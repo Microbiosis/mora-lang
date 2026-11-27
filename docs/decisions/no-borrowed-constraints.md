@@ -22,8 +22,8 @@
 
 1. **统一 `Span` 追踪 Hindley-Milner 类型系统与 5 项 AI-Native 静态检查**：
    - 单一入口 `check_program_witnesses`（`src/typeck/hm/`），编译期强制校验 `DType`、`Shape`（符号维度与广播求解）、`Device`（静态跨设备禁令）、`Resource`（原位修改与别名安全）、`Effect`（封闭效果行包含与自动微分纯度）。
-2. **单遍 `ControlProgram` SSA IR、堆帧状态机 VM 与 `MORABC02` 零源码字节码**：
-   - `MirWitness[] → ControlProgram` 单遍降低、SSA 验证器与优化器（CopyProp / GVN-CSE / LICM / DCE）、显式 `Vec<CallFrame>` 堆帧 VM（`O(1)` 尾调用优化 + 多发定界续延 `Value::Continuation`），以及 `mora build` 零源码 `MORABC02` 单二进制与 `.morac` 预编译字节码直跑。
+2. **单一执行管线（`ControlProgram` SSA IR + 堆帧状态机 VM）与正交前端树**：
+   - 严守**单一执行管线**（绝不恢复树遍历解释器）：前端按职责正交建树（编译期所有权 / 不可变红绿树，服务格式化、容错 LSP、宏卫生与静态类型展开），最终统一降级为 `ControlProgram` SSA IR（含验证器、Perceus FBIP 末次使用复用与 CopyProp/GVN-CSE/LICM/DCE 优化器）并交由显式 `Vec<CallFrame>` 堆帧 VM（`O(1)` 尾调用优化 + 多发定界续延 `Value::Continuation`）执行，以及 `mora build` 零源码单二进制与 `.morac` 预编译字节码直跑。
 3. **原生一等 `Tensor`、`TensorComputeDag` 算子融合、高阶 AD 与零依赖 GPU 驱动后端**：
    - 64 字节对齐紧凑 `AlignedByteBuffer`（含 `f16`/`bf16`/`fp8`/`i4` 半字节打包）、零拷贝多维步幅切片、反向 `grad`/前向 `jvp`/高阶 `grad^n` & HVP、`trace_dag` 4 遍融合（`FusedFlashAttention`、`FusedRmsNormLinear`、`FusedLinearAct`、`FusedElementwise`）、`DagMemoryPlan` 静态草稿复用，以及零外部编译依赖动态加载的 **CUDA PTX / Vulkan SPIR-V / Metal MSL / CPU AVX2+NEON** 后端。
 4. **大模型显存动态调控原语**：

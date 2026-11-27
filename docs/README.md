@@ -7,7 +7,7 @@
 | 文档 | 内容定位 | 状态 |
 | :--- | :--- | :--- |
 | [`mora-spec.md`](mora-spec.md) | **Mora 语言规范（20 章 + 附录）**——词法、语法（§14.2 EBNF）、类型系统、一等 `Tensor` 与 5 项静态检查、自动微分（`grad`/`jvp`/高阶 AD）、`TensorComputeDag` 与 GPU/SIMD 后端、`KVPageAllocator`/`MemoryPool`、Go 式并发、纯 Mora `std/net/http` & `std/mcp`、`MORABC02` 单二进制构建 | **当前事实源（v0.110.0 Wave 1–4 + P1/P2）** |
-| [`architecture-diagram.md`](architecture-diagram.md) | **模块级架构图与职责导览**——`src/` 12 个顶层模块、`std/` 标准库、单遍 `MirWitness[] → ControlProgram` SSA 编译管线、堆帧 VM、零依赖 CUDA/Vulkan/Metal/SIMD 后端与 `MORABC02` 字节码打包 | **当前事实源（v0.110.0 Wave 1–4 + P1/P2）** |
+| [`architecture-diagram.md`](architecture-diagram.md) | **模块级架构图与职责导览**——`src/` 顶层模块、`std/` 标准库、**单一执行管线**（`ControlProgram` SSA IR + 堆帧 VM，绝无第二解释器）与正交前端树演进标准（CST / Typed HIR / `KernelProgram`）、零依赖 CUDA/Vulkan/Metal/SIMD 后端与 `.morac` AOT 字节码打包 | **当前事实源与新架构标准** |
 
 ## 2. 设计基因、演进计划与架构决策
 
@@ -20,6 +20,6 @@
 ## 3. 与仓库其它顶层文档的关系
 
 - [`../README.md`](../README.md) — 项目英文总览、安装指南、CLI 速查、语法速览与模块导图（由 `tests/readme_code_block_census.rs` 自动校验其中全部 `mora` 代码块的可解析性与 HM 类型检查）。
-- [`../AGENTS.md`](../AGENTS.md) — **项目级工程与架构原则的最高约束**（§0 架构优先与从底层原语完整构建、§1.2 单一生产管线、§3 测试同步原则、§6 禁止兼容桥、§7 概念分类准则）。
+- [`../AGENTS.md`](../AGENTS.md) — **项目级工程与架构原则的最高约束**（§0 架构优先与从底层原语完整构建、§1.2 单一执行管线与正交前端树标准、§3 测试同步原则、§6 禁止兼容桥、§7 概念分类准则）。
 - [`../CHANGELOG.md`](../CHANGELOG.md) — 版本演进与架构变更记录（版本号以 [`../Cargo.toml`](../Cargo.toml) 的 `0.110.0` 为唯一事实源）。
 - [`../examples/hm_inference_examples.md`](../examples/hm_inference_examples.md) — 统一 `Span` 追踪 HM 类型推断、一等张量静态检查、并发类型与代数效果示例集。

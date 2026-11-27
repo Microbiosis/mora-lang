@@ -1,6 +1,6 @@
-# Mora 架构图（v0.110.0 Wave 1–4 + P1/P2 收口现状）
+# Mora 架构图（单一执行管线与正交前端树标准）
 
-> 本文档对应当前 `d:\Github\mora-lang` 代码库实际实现（`src/` 顶层模块 + `test_support`，外加独立 workspace crate `std/math/bigint` 与纯 Mora 标准库 `std/net/http.mora`、`std/mcp.mora`），标注 Wave 1–4 及 P1/P2 已落地的单一 Control SSA / AOT 字节码管线、计算图算子融合、零依赖硬件 GPU 后端与云原生并发运行时。
+> 本文档对应 `d:\Github\mora-lang` 代码库实际实现与 P6 架构标准：**严守单一执行管线**（`ControlProgram` SSA IR + 堆帧状态机 VM，绝无第二条解释器），并在执行管线之前按职责正交演进编译期类型安全的树体系（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`），同时保持零外部 Cargo 依赖（`Cargo.lock == 1`）。
 
 ---
 
@@ -83,22 +83,25 @@ flowchart TD
 
 ---
 
-## 二、单一编译与执行主路径（数据流）
+## 二、单一执行管线与正交前端树（目标标准 vs 当前过渡态）
+
+> **核心约束**：**单一执行管线 √（绝无树遍历解释器），非“单一 SSA 管线”教条**。执行后端唯一收口至 `ControlProgram → runtime::vm`（及 GPU `TensorComputeDag` / `KernelProgram`）；前端按职责正交建树，均采用 Rust 编译期所有权 / 不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量。
 
 ```mermaid
 flowchart LR
-    SRC[".mora 源码"] --> CLI_COMP["cli::compile_and_opt"]
-    CLI_COMP --> LEX["Lexer::scan_tokens"]
-    LEX --> PW["ParserV3::parse_witnesses\n(括号深度闸 MAX_NESTING_DEPTH=512\n单语句 Token 闸 MAX_STATEMENT_TOKENS=1024\n迭代 Pratt 解析 emit_pratt_w)"]
-    PW --> CTRL_LOW["mir::control::lower_program\n→ verify_program (SSA 支配/槽位校验)"]
-    CTRL_LOW --> CTRL_OPT["mir::control::optimize_program\n(OptLevel: None / Basic / Aggressive)"]
-    CTRL_OPT --> TYPECK["check_program_witnesses\n(含 import 模块强制检查)"]
-    TYPECK --> VM_EXEC["runtime::vm::execute_program\n+ run_main_task"]
+    SRC[".mora 源码"] --> CST["Tree 1: Red-Green CST\n(无损 Trivia + Error 恢复\n服务 mora fmt 与容错 LSP)"]
+    CST --> HIR["Tree 2: Owned HIR\n(NodeId + DualSpan + MacroScopeSet\n卫生宏展开)"]
+    HIR --> TYPECK["HM + Omega + Trait out + einsum\n→ Typed HIR (含单次降级 KernelProgram)"]
+    TYPECK --> CTRL_LOW["Single Lowering\nTyped HIR → ControlProgram\n→ verify_program"]
+    CTRL_LOW --> CTRL_OPT["mir::control::optimize_program\n(OptLevel 0/1/2 + Perceus FBIP)"]
+    CTRL_OPT --> VM_EXEC["runtime::vm::execute_program\n+ run_main_task (唯一执行管线)"]
     VM_EXEC --> IMP["ControlInst::Import\n(CheckedPath + AsyncIoReactor::run_fs\n+ 运行期强制 typeck 门禁)"]
     VM_EXEC --> PAR["ControlInst::Parallel\n(TaskScheduler::run_indexed_batch\n+ CRDT 环境归并)"]
     VM_EXEC --> IO_SYS["file.* / exec.*\n(CheckedPath + virtual_cwd + AsyncIoReactor\n+ TaskContext 协作取消)"]
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
+
+- **当前过渡态（截至 P6-3B `13cd3ea`）**：前端现行仍通过 `ParserV3::compile` 产出 `MirWitness[]` 并先调用 `lower_program` 再由 `check_program_witnesses` 校验；正按 **Stage A**（`KernelProgram` `SharedSiteId`）→ **Stage B**（`Typed HIR` 替换 `MirWitness` 并理顺 `Typeck → Lower`）→ **Stage C**（`Red-Green CST` 收口 `mora fmt` / 容错 `mora-lsp`）无兼容层切换至上图目标标准。
 
 ---
 

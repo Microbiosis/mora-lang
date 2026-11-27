@@ -1,6 +1,6 @@
 # Mora 语言规范 (v0.110.0)
 
-> **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计，同时具备 Go 的云原生属性，原生具备对 HTTP 与 MCP 服务的友好支持。
+> **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（`std/net/http`、`std/mcp` 等仅为纯 Mora 标准库范例，编译器与运行时核心零协议耦合）。
 > 融合多范式语言设计：Prolog、StreamIt、APL、Clojure、Lisp、Smalltalk、Common Lisp、Ballerina、Logo。
 
 ---
@@ -34,7 +34,7 @@
 
 ### 1.1 设计目标
 
-Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大模型底层与计算图及算子**以及**大模型推理与训练及资源动态调控**，同时具备 **Go 的云原生属性**与对 **HTTP / MCP 服务编写的语言级友好支持**，核心哲学：
+Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大模型底层与计算图及算子**以及**大模型推理与训练及资源动态调控**，同时具备 **Go 式云原生并发**与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，能够直接用 Mora 语言自身构建各类高性能网络服务、分布式网关与自定义应用层协议栈（标准库自带的 `std/net/http`、`std/mcp` 仅为典型范例，核心不内建协议实现），核心哲学：
 
 | 原则 | 含义 |
 |------|------|
@@ -50,7 +50,7 @@ Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大�
 简单的事简单做，复杂的事可以做。
 ```
 
-- **单遍编译 + Control SSA IR + 堆帧 VM**：最小核心语义，通过类型系统、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
+- **单一执行管线（Control SSA IR + 堆帧 VM）+ 正交前端树**：绝不引入第二条执行器（无树遍历解释器）；编译前端按职责正交建树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR），统一降级至唯一执行后端，通过类型系统、`omega` 约束求解、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
 - **核心与库解耦**（v0.110.0 Wave 1）：编译器核心只保留语言原语与 7 个基础内建模块（`json`/`file`/`exec`/`math`/`stats`/`linalg`/`random`），扩展能力（如 `std/math/bigint`）下沉为独立标准库包
 - 借鉴：Rust 的类型安全、Go 的并发工程感、Lisp 的同像性、APL/StreamIt 的向量表达
 
@@ -346,19 +346,23 @@ Int(i) ⊑ Float(f) ⟺ i =_exact f        （i 装不下 f64 时恒为 false）
 
 ## 4. 执行
 
-### 4.1 执行模型（v0.110.0: 单遍 Control SSA IR + 堆帧状态机 VM）
+### 4.1 执行模型（单一执行管线：Control SSA IR + 堆帧状态机 VM）
 
-Mora 采用 **单遍编译 + Control SSA IR + 堆帧状态机 VM** 架构（v0.110.0 Wave 2 & Stage 3A）：
+Mora 严守 **单一执行管线** 架构原则（绝无第二条解释器，严禁恢复 v0.55 已移除的树遍历 AST 解释器），同时在执行管线之前的编译前端采用**职责正交、编译期类型安全的树架构**（零外部依赖、所有权/不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量）：
 
-**唯一生产管线**：
+**架构标准管线（P6 目标态）**：
 ```
-source → Lexer::scan_tokens → ParserV3::compile (parse_witnesses)
-  → MirWitness[] + mir::control::lower_program (ControlProgram SSA IR)
-  → mir::control::verify_program (SSA 支配关系与槽位校验)
-  → typeck::check_mir::check_program_witnesses (单一 Span 追踪 HM 约束求解器 + import 模块检查)
-  → mir::control::optimize_program (OptLevel 0/1/2: CopyProp / GVN-CSE / LICM / DCE)
-  → runtime::vm::execute_program + run_main_task
+source → Lossless Lexer + Resilient Parser → Red-Green CST (无损容错，服务 mora fmt 与 mora-lsp)
+  → Owned HIR (NodeId + DualSpan + MacroScopeSet，含卫生宏展开)
+  → HM + Omega (P6-3) + Trait out (P6-4) + einsum 静态展开 (P6-5) + 5 项 AI-Native 检查
+  → Typed HIR (每节点携带精确类型/效果/分派靶标与单次降级的 SharedSiteId KernelProgram)
+  → mir::control::lower_program → ControlProgram SSA IR + mir::control::verify_program
+  → mir::control::optimize_program (OptLevel 0/1/2 + Perceus FBIP 末次使用复用)
+  → runtime::vm::execute_program + run_main_task (唯一执行管线)
 ```
+
+**当前实现过渡态（截至 P6-3B `13cd3ea`）**：
+前端现行仍经 `Lexer::scan_tokens → ParserV3::compile (MirWitness[] + mir::control::lower_program) → typeck::check_mir::check_program_witnesses → mir::control::optimize_program → runtime::vm::execute_program`，正按 Stage A（`KernelProgram` `SharedSiteId`）→ Stage B（`Typed HIR` 取代 `MirWitness` 并理顺 `Typeck → Lower`）→ Stage C（无损容错 `Red-Green CST` 收口 `mora fmt` / `mora-lsp`）零兼容层推进。
 
 **执行与调度内核**：
 - **堆帧状态机 VM**（`src/runtime/vm/`）：基于显式 `Vec<CallFrame>` 的单一执行引擎，支持 `O(1)` 尾调用帧复用与一等定界续延多发重放（`Value::Continuation`）
@@ -1625,7 +1629,7 @@ v1.0.0  -- 首个长期稳定版本
 
 **v0.110.0** — 全波次（Wave 1–Wave 4 + P1/P2）架构重铸定版：
 - **Wave 1**：移除越位应用层 DSL 与重依赖，`BigInt` 独立至 `std/math/bigint`（**纯 Mora** 标准库模块 `std/math/bigint.mora`），核心收敛为 12 个顶层模块（**v0.110.0 起零第三方生产依赖** —— 原 `libc`/`parking_lot`/`tokio` 已全部清零）。
-- **Wave 2**：统一至单遍 `ControlProgram` SSA IR + 堆帧状态机 VM（`O(1)` TCO + 多发定界续延 `Value::Continuation`）、**自研** `TaskScheduler`/`AsyncIoReactor`（**历史**：原为 Tokio 实现）、Go 式 `spawn`/`channel<T>`/`select`/`context`/`sleep`、非阻塞异步 TCP（`tcp_listen`/`tcp_connect`）与 `FsPolicy`/`CheckedPath` 文件系统隔离。
+- **Wave 2**：统一至单一执行管线 `ControlProgram` SSA IR + 堆帧状态机 VM（`O(1)` TCO + 多发定界续延 `Value::Continuation`）、**自研** `TaskScheduler`/`AsyncIoReactor`（**历史**：原为 Tokio 实现）、Go 式 `spawn`/`channel<T>`/`select`/`context`/`sleep`、非阻塞异步 TCP（`tcp_listen`/`tcp_connect`）与 `FsPolicy`/`CheckedPath` 文件系统隔离。
 - **Wave 3（Stage 3A / 3B / 3C）**：确立严格 `Int`/`Float` 字面量精度与硬件低位宽后缀（`f16`/`bf16`/`fp8`/`i4`..`i64`）、`**`/`@`/`!`、单一 `Span` 追踪 HM 约束求解器、一等 64B 对齐 `Tensor<DType, Shape, Device>` 与 5 项静态检查（DType/Shape/Device/Resource/Effect）、名义泛型 `struct`/`enum`/`@tag`、源码级 `trait`/`impl`/`dyn Trait`、具名/默认参数、多维零拷贝切片与反向自动微分 `grad`/`value_and_grad`/`no_grad`。
 - **Wave 4（Track 4-1 / 4-2 / 4-3 + P1/P2）**：落地 `TensorComputeDag`（`trace_dag` 4 遍算子融合 `FusedFlashAttention`/`FusedRmsNormLinear`/`FusedLinearAct`/`FusedElementwise`、`DagMemoryPlan` 静态草稿复用、`DagPlanCache`）、前向 `jvp` 与多磁带任意阶微分 `grad^n` & HVP、零依赖动态加载 **CUDA PTX / Vulkan SPIR-V / Metal MSL / CPU AVX2+NEON** 硬件计算后端、PagedAttention `KVPageAllocator`（`kv_allocator`）与 64B Slab `MemoryPool`（`memory_pool`）、纯 Mora `std/net/http`（Router/Chunked/Keep-Alive/413/SSE）与 `std/mcp`（Tools/Resources/Prompts/`Struct::schema()`/Stdio）标准库，以及零源码 `MORABC02` 预编译字节码单二进制 `mora build` 与 `.morac`。
 
@@ -1634,7 +1638,7 @@ v1.0.0  -- 首个长期稳定版本
 | 阶段 | 核心里程碑 |
 |------|------------|
 | Wave 1 (`v0.110.0`) | 编译器瘦身解耦、剥离旧解释器与重依赖、`std/math/bigint` 独立化 |
-| Wave 2 (`v0.110.0`) | 单一 `ControlProgram` SSA IR、堆帧状态机 VM、Go 式并发与异步 TCP |
+| Wave 2 (`v0.110.0`) | 单一执行管线（`ControlProgram` SSA IR + 堆帧状态机 VM）、Go 式并发与异步 TCP |
 | Wave 3 (`v0.110.0`) | 精确数值塔、一等 `Tensor`、5 项 AI-Native 静态检查、名义 `struct`/`enum`/`trait`/`impl` 与反向 AD |
 | Wave 4 (`v0.110.0`) | `TensorComputeDag` 深度融合、高阶 AD、零依赖 CUDA/Vulkan/Metal/SIMD 后端、`KVPageAllocator`/`MemoryPool`、纯 Mora `std/net/http` & `std/mcp`、`MORABC02` 单二进制构建 |
 

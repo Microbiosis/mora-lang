@@ -287,7 +287,7 @@ print(d.summary())
 
 | Mora 核心子系统 | 借鉴来源 | 核心机制 | 实现模块（`src/` & `std/`） |
 | :--- | :--- | :--- | :--- |
-| 单遍 Control SSA IR 与优化器 | MLIR / Cranelift SSA | 显式基本块 `BasicBlock`、`ControlInst`、`ControlTerminator`、CopyProp/GVN-CSE/LICM/DCE 与 `MORABC02` 二进制编解码 | `src/mir/control/{ir,lower,verify,opt,codec}.rs` |
+| 单一执行管线 Control SSA IR 与优化器 | MLIR / Cranelift SSA | 显式基本块 `BasicBlock`、`ControlInst`、`ControlTerminator`、Perceus FBIP 借用/复用、CopyProp/GVN-CSE/LICM/DCE 与 `.morac` 二进制编解码（前端树统一降级至此唯一执行层） | `src/mir/control/{ir,lower,liveness,opt,codec}.rs` |
 | 堆帧状态机 VM 与定界续延 | OCaml 5 / Chez Scheme | 显式 `Vec<CallFrame>`、`O(1)` 尾调用帧复用、`CapturedFrames` 多发定界续延切片重放 | `src/runtime/vm/engine.rs`、`src/runtime/vm/continuation.rs` |
 | 5 项 AI-Native 静态检查 | Dex / Jaxtyping / Koka | 单一 `Span` 追踪 HM 求解器：静态校验 `DType`、`Shape`（符号维度）、`Device`、`Resource`（原位别名）、`Effect` | `src/typeck/hm/{mod,infer,stage3c}.rs` |
 | `TensorComputeDag` 与融合后端 | XLA / PyTorch 2 Inductor / FlashAttention-2 | 4 遍融合（`FusedFlashAttention`/`FusedRmsNormLinear`/`FusedLinearAct`/`FusedElementwise`）、`DagMemoryPlan`、动态 CUDA PTX / Vulkan SPIR-V / Metal MSL / CPU AVX2+NEON 后端 | `src/runtime/{compute_dag,simd_kernels}.rs`、`src/runtime/gpu/{mod,cuda,vulkan,metal}.rs` |

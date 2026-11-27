@@ -32,7 +32,7 @@
 >
 > - 引入**隐式语义**（用户看不见的副作用）—— 违反 §6 透明性
 > - 制造**未来技术债**（需要二次重构）—— 违反 §6 扩展成本最小化
-> - 与**项目定位脱节**（Mora 的核心定位是 **AI-native 静态类型语言**，面向大模型底层、计算图与算子、大模型推理/训练与资源动态调控，同时具备 Go 式云原生并发属性并对 HTTP 与 MCP 服务提供语言原语级友好支持；纯字面量语法糖做不到）—— 违反 §6 架构正确性
+> - 与**项目定位脱节**（Mora 的核心定位是 **AI-native 静态类型语言**，面向大模型底层、计算图与算子、大模型推理/训练与资源动态调控，同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，可直接以 Mora 自身构建各类高性能网络服务与应用层协议栈，`std/net/http` 与 `std/mcp` 仅为标准库范例、编译器核心零协议耦合；纯字面量语法糖做不到）—— 违反 §6 架构正确性
 > - 让**测试失去验证意义**（没有类型基础的实现只能 smoke test）—— 违反 §3 测试同步原则
 >
 > ### 0.4 决策矩阵：当「保守」vs「完整」冲突时
@@ -62,16 +62,17 @@
 > ### 0.6 上下文实例（v0.78+ ~ v0.110.0 起强制）
 >
 > - **Wave 1（架构解耦与编译器瘦身）**：核心只保留语言原语与 7 个基础内建模块（`json`/`file`/`exec`/`math`/`stats`/`linalg`/`random`），上层应用耦合构造彻底迁出，`BigInt` 独立至纯 Mora 标准库 `std/math/bigint.mora`（v0.110.0 起 Rust 侧不再有 BigInt 类型）。
-> - **Wave 2（单一 Control SSA 管线、堆帧 VM 与 Go 式云原生并发）**：不做双轨兼容桥，直接收口至 `MirWitness[] → ControlProgram` 单遍 SSA IR、堆帧状态机 VM（`O(1)` 尾调用 + 多发定界续延 `Value::Continuation`）、自研零依赖 `TaskScheduler` / `AsyncIoReactor`、Go 式 `spawn` / 不变 `channel<T>` / 公平 `select` / `context` / `sleep`、非阻塞异步 TCP（`tcp_listen` / `tcp_connect`）与 `FsPolicy` / `CheckedPath` 沙箱隔离。
+> - **Wave 2（单一执行管线、堆帧 VM 与 Go 式云原生并发）**：彻底移除双轨解释器，收口至唯一执行后端 `ControlProgram` SSA IR + 堆帧状态机 VM（`O(1)` 尾调用 + 多发定界续延 `Value::Continuation`）、自研零依赖 `TaskScheduler` / `AsyncIoReactor`、Go 式 `spawn` / 不变 `channel<T>` / 公平 `select` / `context` / `sleep`、非阻塞异步 TCP（`tcp_listen` / `tcp_connect`）与 `FsPolicy` / `CheckedPath` 沙箱隔离。
 > - **Wave 3（精确数值、统一 HM 求解器、一等 Tensor、5 项静态检查与模型语法）**：Stage 3A 严格分离 `Int`/`Float` 字面量与低位宽后缀（`f16`/`bf16`/`fp8`/`i4`..`i64`）、`**`/`@`/`!` 及单一 `Span` 追踪 HM 约束求解器（`check_program_witnesses`）；Stage 3B 构建一等 64B 对齐 `Tensor<DType, Shape, Device>` 与 5 项静态检查（DType/Shape/Device/Resource/Effect）；Stage 3C 落地名义 `struct`/`enum`/`@tag`、源码级 `trait`/`impl`/`dyn Trait`、具名与默认参数、零拷贝多维切片及反向模式 `grad`/`value_and_grad`/`no_grad`。
 > - **Wave 4（AI 原生计算图、硬件 GPU 后端、动态显存调控与云原生标准库闭环）**：原生 `TensorComputeDag`（`trace_dag` 4 遍算子融合 `FusedFlashAttention`/`FusedRmsNormLinear`/`FusedLinearAct`/`FusedElementwise`、`DagMemoryPlan`、`DagPlanCache`）、前向 `jvp` 与多磁带任意阶微分 `grad^n` & HVP、零依赖动态加载 CUDA PTX / Vulkan SPIR-V / Metal MSL / CPU AVX2+NEON 硬件后端、`KVPageAllocator` 与 64B Slab `MemoryPool` 动态资源调控、零源码 `MORABC02` 预编译字节码 `mora build` 单二进制与 `.morac` 直跑，以及纯 Mora `std/net/http`（含 Router/Chunked/Keep-Alive/413/SSE）与 `std/mcp` 标准库。
 > - **Phase P3 & P4（`v0.110.1` ~ `v0.111.0`，0 外部依赖全栈深化）**：P3 落地持久化 `DeviceVramBuffer` VRAM 常驻与原生 `f16`/`bf16` 全 5 核零回退、纯 Mora `std/nn/{safetensors,gguf}` 权重标准库、零依赖原生异步 TLS 1.2/1.3（Schannel/OpenSSL）与 `mora fmt`/`mora test` 工具链；P4 落地 `struct`/`enum`/`impl` 编译期 Const Generics 与 9 运算符 trait 重载、源码级 GPU `kernel` 块（PTX/SPIR-V/MSL/CPU）、16B 未装箱 `RegSlot` 与 `CapturedFrames` M:N 协作式纤程挂起、`DagCostModel` + DType 安全代数优化 + 零依赖严格 W^X x86-64 AVX2/SSE2 原生 JIT、分布式 `ProcessGroup`（进程内保 VRAM + `AsyncIoReactor` TCP Ring）与纳秒级 `TraceProfiler` + 纯 Mora `std/trace.mora`。
 > - **Phase P5（`v0.112.0`，0 外部依赖生产级端到端 LLM 栈）**：P5-1A 完成全仓 `MoraResult<T>` 统一、静态资源配额、统一环境 `EffectRow`、纯 Mora `std/json` 与 Go-1.22 式循环每轮独立闭包捕获（`FreshLocalCell`）；P5-1B 落地 GPU `kernel` v2（`shared` 共享内存、`sync_threads()`、2D/3D 网格、`buf<f16|bf16|u8|i32>` 与位运算，PTX/SPIR-V/MSL/CPU 四端对等）；P5-2 落地内容寻址 RadixAttention 前缀树 + GPU KV swap-out/swap-in 及严格 W^X x86-64 AVX2+FMA `FusedLinearAct` 寄存器分块 GEMM JIT；P5-3 落地 2 阶段带宽最优 TCP Ring AllReduce、P2P `send`/`recv`、2D `TP × DP` `split` 与发射保序 `all_reduce_async`；P5-4/P5-5 落地递归 PyTree `grad`/`value_and_grad`、词法模块导入作用域、纯 Mora `std/nn/{layers,optim,tokenizer,serving}` 全栈 LLM 库、`mora profile`/`mora bench` CLI 及旗舰端到端示例 `examples/llm_train_and_serve_e2e.mora`。
+> - **Phase P6（`v0.113.0` 进行中，纯函数式零拷贝、符号图 AD、可判定形状与正交前端树）**：P6-1 落地 Perceus/FBIP 末次使用借用与原地复用（`dict`/`list`/`Tensor` 主机与 VRAM）；P6-2 落地 SciLean 式多输出符号 `TensorComputeDag` 反向 AD、分块 FlashAttention-2 反向与成本引导重算检查点；P6-3A/3B 落地零依赖 Presburger 线性/单项式求解器 `omega` 与 32 位回绕健全的 GPU `kernel` 共享内存边界验证及四端守卫消除；并确立**单一执行管线 + 正交前端树**标准（零树遍历解释器，前端按职责演进为编译期类型安全的无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR，支撑 P6-3C/D/4/5 与 LSP/`mora fmt`）。
 >
 > ### 0.7 违反本原则的处理
 >
 > 如果 AI 助手提交了「最小实现」型 PR，**用户会拒绝 review**。这不是
-> 用户偏好，是项目定位本身决定的：Mora 是 **AI-native 静态类型语言**（面向大模型底层、计算图与算子、大模型推理/训练与资源动态调控，兼具 Go 式云原生并发与 HTTP/MCP 原语友好支持），
+> 用户偏好，是项目定位本身决定的：Mora 是 **AI-native 静态类型语言**（面向大模型底层、计算图与算子、大模型推理/训练与资源动态调控，兼具 Go 式云原生并发与异步网络/编译期反射等通用原语，可纯用 Mora 构建各类网络服务与应用层协议栈、核心零协议耦合），
 > 这个定位的工程现实是**类型系统与 SSA 编译器/运行时内核强制**承诺的实现完整度——任何妥协
 > 都是对项目定位的背叛。
 >
@@ -95,9 +96,13 @@
 
 ### 1.2 例外（可直接用训练数据）
 
-- Mora 语言自身的语法、语义、执行管线 —— 直接读 `src/` 与 `docs/`（**项目无 AST**，v0.55 去 AST 化后已无 AST 解释器；v0.110.0 Wave 1/2 已移除旧 `src/interpreter/`、9 层 FCFG/EHIR/Core/DAG/JIT 与 HAMT `value/persistent.rs`）
-  - **单一生产主路径（单遍编译 + Control SSA IR）**：`source → Lexer::scan_tokens → ParserV3::compile (parse_witnesses → MirWitness[] + mir::control::lower_program → ControlProgram SSA IR + mir::control::verify_program) → typeck::check_mir::check_program_witnesses (统一 Span 追踪 HM 约束求解器 + 跨模块 import 符号校验) → mir::control::optimize_program (OptLevel 0/1/2) → runtime::vm::execute_program`
-  - **单一执行内核与并发底座**：`src/runtime/vm/`（堆帧状态机 VM，`Vec<CallFrame>`，`O(1)` 尾调用帧复用 + 多发定界续延 `Value::Continuation`）+ `src/runtime/{core,scheduler,reactor,fs}.rs`（`CoreRuntime` + 进程级共享 `EngineShared { scheduler: TaskScheduler, reactor: AsyncIoReactor }`，支持 Go 式 `spawn` / 不变 `channel<T>` / 公平 `select` / 分层取消 `context` / 可取消 `sleep`、`AsyncTcpListener` 以及 `FsPolicy` / `CheckedPath` 文件系统边界隔离），**没有第二条编译或解释路径**
+- Mora 语言自身的语法、语义、编译与执行管线 —— 直接读 `src/` 与 `docs/`（**严格单一执行管线，绝无第二条解释器**：v0.55 已彻底移除旧树遍历 AST 解释器，v0.110.0 Wave 1/2 已移除旧 `src/interpreter/`、9 层 FCFG/EHIR/Core/DAG/JIT 与 HAMT `value/persistent.rs`）
+  - **核心架构标准（单一执行管线 + 正交前端树，而非“单一 SSA 管线”教条）**：
+    - **执行层唯一**：所有 Mora 程序有且仅有一条执行路径——降低至 `ControlProgram` SSA IR（经 `mir::control::verify_program` 与 `optimize_program`）后交由堆帧状态机 VM 执行（设备算子经 `TensorComputeDag` / `KernelProgram` 下沉硬件后端），**严禁恢复任何形式的前端树遍历解释器**。
+    - **前端编译表示按职责正交建树**（均须采用 Rust 编译期所有权树或不可变 `Arc` 红绿树保证无环/单父/无悬空，零外部依赖，绝不用裸 `u32` Arena 降级编译期树不变量）：
+      - **目标标准管线**：`Source → Lossless Lexer + Resilient Parser → Red-Green CST (服务 mora fmt 与容错 mora-lsp) → Owned HIR (NodeId + DualSpan + MacroScopeSet) → HM + Omega + Trait/einsum 展开 → Typed HIR (含单次降级的 SharedSiteId KernelProgram) → mir::control::lower_program → ControlProgram SSA IR → runtime::vm::execute_program`。
+      - **当前代码现状（截至 P6-3B `13cd3ea` 过渡态）**：前端现行入口仍为 `Lexer::scan_tokens → ParserV3::compile (MirWitness[] + mir::control::lower_program) → typeck::check_mir::check_program_witnesses → mir::control::optimize_program → runtime::vm::execute_program`，正按 Stage A/B/C 逐步无兼容层切换至上述标准管线。
+  - **单一执行内核与并发底座**：`src/runtime/vm/`（堆帧状态机 VM，`Vec<CallFrame>`，`O(1)` 尾调用帧复用 + 多发定界续延 `Value::Continuation`）+ `src/runtime/{core,scheduler,reactor,fs}.rs`（`CoreRuntime` + 进程级共享 `EngineShared { scheduler: TaskScheduler, reactor: AsyncIoReactor }`，支持 Go 式 `spawn` / 不变 `channel<T>` / 公平 `select` / 分层取消 `context` / 可取消 `sleep`、`AsyncTcpListener` 以及 `FsPolicy` / `CheckedPath` 文件系统边界隔离），**没有第二条执行器或解释路径**
   - **测试临时目录的唯一入口**：`src/test_support.rs` 的 `TempDir` / `TempFile`（v0.104.6 D475）。根目录、命名、回收策略都只此一处；**别处不得直接调 `std::env::temp_dir()`** —— `tests/test_tempdir_hygiene.rs` 守卫会判失败。此前全仓 163 处散落写法（5+ 种命名、4 种回收策略）在 `%TEMP%` 累积了 9 205 个空目录。
 - 项目内部命名、模块结构、历史 commit 含义 —— 直接 `grep` / `git log`
 - 通用编程语言基础（Rust 语法、Python 语法等）
@@ -247,7 +252,7 @@
 
 ## Code style
 
-- Rust edition 2024, MSRV 1.85
+- Rust edition 2024 (latest stable channel, currently `rustc 1.100.0`; edition floor 1.85)
 - Default `rustfmt` (no `.rustfmt.toml` checked in)
 - Clippy: `cargo clippy --all-targets --all-features -- -D warnings` (CI-enforced, treat warnings as errors)
 - Run `cargo fmt --all` before committing

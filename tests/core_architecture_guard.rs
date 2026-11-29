@@ -135,7 +135,9 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/gpu/mod.rs", 254),
     ("src/runtime/gpu/vulkan.rs", 3151),
     ("src/runtime/gpu/vulkan_spirv.rs", 3344),
-    ("src/runtime/io_driver/epoll.rs", 158),
+    // epoll 后端：+9 行来自 `struct epoll_event` 的架构相关布局声明（x86_64 走
+    // packed、其它架构走 repr(C)）与编译期 ABI 尺寸断言——该 ABI 修正不能省。
+    ("src/runtime/io_driver/epoll.rs", 167),
     ("src/runtime/io_driver/kqueue.rs", 144),
     ("src/runtime/io_driver/mod.rs", 296),
     ("src/runtime/io_driver/wsapoll.rs", 110),

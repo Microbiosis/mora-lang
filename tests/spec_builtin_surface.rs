@@ -17,7 +17,6 @@
 
 use std::sync::Arc;
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
@@ -30,15 +29,15 @@ fn is_unresolved(err: &str, ns: &str) -> bool {
 }
 
 fn run(src: &str) -> Result<Value, String> {
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let msgs: Vec<String> = errs.iter().map(|e| e.message.clone()).collect();
         return Err(format!("TYPECK: {msgs:?}"));
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(arc, &mut core)
         .map(|(v, _)| v)
         .map_err(|e| e.to_string())

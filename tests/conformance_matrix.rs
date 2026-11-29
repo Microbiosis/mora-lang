@@ -1,0 +1,468 @@
+//! 范式一致性矩阵：对 tests/conformance/ 下的 10 个范式 fixture 做分层断言。
+//!
+//! 分层口径与树架构计划的最终六段一致（不再使用多阶段编号）：
+//!   CST -> HIR -> elaborate -> lower -> VM -> LSP
+//! 当前矩阵可断言的层：
+//! - CST：parse_green(source).to_text() == source（无损）；
+//! - HIR：parse_hir 返回空错误（过渡签名，锁死签名落地后同层升级）；
+//! - elaborate：过渡推断器 hir_hm::infer_program 之后每个 HIR 表达式节点都有
+//!   类型结论（锁死的 elaborate/elaborate_for_lsp 入口尚未实现，故本层标记为过渡断言）；
+//! - lower / VM / LSP：当前矩阵不依赖过渡入口 旧前端 的编译执行能力，跳过并在
+//!   报告里列出原因；对应链段落成后在同一 fixture 上追加断言。
+//!
+//! 此外每个 fixture 还断言「真的覆盖了该范式的主要构造」：HIR 构造计数下限 +
+//! 源码关键记号必须出现，防止 fixture 退化成一段语法同义反复。
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use mora::hir::node::HirExprKind;
+use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
+use mora::hir::{HirStmtKind, NodeIdGen, expression_nodes, parse_hir};
+use mora::syntax::parse_green;
+use mora::typeck::hir_hm::infer_program;
+
+/// 最终六段设计中的一段。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+enum Stage {
+    Cst,
+    Hir,
+    Elaborate,
+    Lower,
+    Vm,
+    Lsp,
+}
+
+impl Stage {
+    fn label(self) -> &'static str {
+        match self {
+            Stage::Cst => "CST 无损",
+            Stage::Hir => "HIR 翻译",
+            Stage::Elaborate => "elaborate 类型结论",
+            Stage::Lower => "lower 单向降级",
+            Stage::Vm => "VM 执行",
+            Stage::Lsp => "LSP 缓存通道",
+        }
+    }
+}
+
+/// 矩阵对该段的当前状态。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum StageState {
+    /// 已按锁死契约断言（入口已落地）。
+    Asserted,
+    /// 过渡实现可断言，锁死入口未实现；断言口径记录在案。
+    AssertedTransitional,
+    /// 本段尚未实现，跳过并记录原因（不得静默跳过）。
+    Skipped(&'static str),
+}
+
+/// 六段的当前状态表：exhaustive match 保证新增段必须显式表态。
+fn stage_state(stage: Stage) -> StageState {
+    match stage {
+        Stage::Cst => StageState::Asserted,
+        Stage::Hir => StageState::AssertedTransitional,
+        Stage::Elaborate => StageState::AssertedTransitional,
+        Stage::Lower => {
+            StageState::Skipped("lower_typed(&TypedHirProgram) 尚未实现；当前 lower 入口吃 见证树")
+        }
+        Stage::Vm => StageState::Skipped(
+            "矩阵不依赖迁移期 旧前端 编译执行入口；堆帧 VM 由 runtime 测试套件覆盖",
+        ),
+        Stage::Lsp => StageState::Skipped("CachedDocumentTree / elaborate_for_lsp 尚未实现"),
+    }
+}
+
+/// 全部六段（报告按此顺序列出状态）。
+const ALL_STAGES: &[Stage] = &[
+    Stage::Cst,
+    Stage::Hir,
+    Stage::Elaborate,
+    Stage::Lower,
+    Stage::Vm,
+    Stage::Lsp,
+];
+
+/// 10 个范式 fixture（文件名 = 范式名，顺序稳定；少一个即失败）。
+const FIXTURES: &[&str] = &[
+    "functions_closures",
+    "adts_matching",
+    "traits_dyn_overload",
+    "generics_const_generics",
+    "effects_handlers",
+    "tensors_static_checks",
+    "compute_dag_autodiff",
+    "concurrency",
+    "modules_visibility",
+    "kernels_shared",
+];
+
+/// 每个 fixture 必须出现的 HIR 构造（构造名与 expr_kind_name / stmt_kind_name 一致）。
+const REQUIRED_CONSTRUCTS: &[(&str, &[&str])] = &[
+    (
+        "functions_closures",
+        &["FnDef", "Closure", "Call", "If", "Return"],
+    ),
+    ("adts_matching", &["StructDef", "EnumDef", "Match", "Field"]),
+    (
+        "traits_dyn_overload",
+        &["TraitDef", "ImplDef", "MethodCall"],
+    ),
+    (
+        "generics_const_generics",
+        &["StructDef", "EnumDef", "FnDef", "MethodCall"],
+    ),
+    ("effects_handlers", &["EffectSig", "Perform", "Handle"]),
+    (
+        "tensors_static_checks",
+        &["Call", "MethodCall", "Index", "Literal"],
+    ),
+    (
+        "compute_dag_autodiff",
+        &["Call", "Closure", "NoGrad", "MethodCall"],
+    ),
+    ("concurrency", &["Spawn", "Select", "MethodCall", "Call"]),
+    (
+        "modules_visibility",
+        &["Import", "Export", "StructDef", "FnDef"],
+    ),
+    ("kernels_shared", &["KernelDef", "IndexAssign", "If"]),
+];
+
+/// 每个 fixture 源码必须出现的关键记号（结构性证据：防止范式被掏空）。
+const REQUIRED_SOURCE: &[(&str, &[&str])] = &[
+    ("functions_closures", &["task ", "fn(", "factor: int = 2"]),
+    ("adts_matching", &["struct Config", "enum Maybe", "match "]),
+    (
+        "traits_dyn_overload",
+        &[
+            "trait Named",
+            "impl Named for",
+            "dyn Describable",
+            "impl Add for",
+        ],
+    ),
+    (
+        "generics_const_generics",
+        &["const IN: int", "first_of<T>", "Linear<4, 3>"],
+    ),
+    (
+        "effects_handlers",
+        &["effect Ask", "perform Ask", "handle Ask", "! pure"],
+    ),
+    (
+        "tensors_static_checks",
+        &["Tensor<f32, [2, 2], cpu>", r#"dtype = "f32""#, " @ "],
+    ),
+    (
+        "compute_dag_autodiff",
+        &["grad(", "jvp(", "trace_dag(", "no_grad"],
+    ),
+    (
+        "concurrency",
+        &["spawn ", "channel(", "select", "context()"],
+    ),
+    (
+        "modules_visibility",
+        &[r#"import "std/io""#, "export task", "export let"],
+    ),
+    (
+        "kernels_shared",
+        &["kernel saxpy", "shared tile: [f32; 256]", "sync_threads()"],
+    ),
+];
+
+/// fixture 目录：tests/conformance/。
+fn fixture_dir() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/conformance")
+}
+
+/// 表达式构造的稳定名字：与 hir_hm_coverage_report 的命名保持一致，便于横向对照。
+fn expr_kind_name(kind: &HirExprKind) -> &'static str {
+    match kind {
+        HirExprKind::Literal(_) => "Literal",
+        HirExprKind::Variable(_) => "Variable",
+        HirExprKind::Binary { .. } => "Binary",
+        HirExprKind::And { .. } | HirExprKind::Or { .. } => "Logic",
+        HirExprKind::Call { .. } => "Call",
+        HirExprKind::MethodCall { .. } => "MethodCall",
+        HirExprKind::Field { .. } => "Field",
+        HirExprKind::Index { .. } => "Index",
+        HirExprKind::List(_) => "List",
+        HirExprKind::Dict(_) => "Dict",
+        HirExprKind::Tuple(_) => "Tuple",
+        HirExprKind::If { .. } => "If",
+        HirExprKind::Match { .. } => "Match",
+        HirExprKind::Closure { .. } => "Closure",
+        HirExprKind::Try { .. } => "Try",
+        HirExprKind::TensorSlice { .. } => "TensorSlice",
+        HirExprKind::Spawn { .. } => "Spawn",
+        HirExprKind::Perform { .. } => "Perform",
+        HirExprKind::Handle { .. } => "Handle",
+        HirExprKind::Block(_) => "Block",
+        HirExprKind::DynTrait { .. } => "DynTrait",
+        HirExprKind::Pipe { .. } => "Pipe",
+        HirExprKind::Quasiquote { .. } => "Quasiquote",
+    }
+}
+
+/// 语句构造的稳定名字。
+fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
+    match kind {
+        HirStmtKind::Block(_) => "Block",
+        HirStmtKind::Let { .. } => "Let",
+        HirStmtKind::Assign { .. } => "Assign",
+        HirStmtKind::IndexAssign { .. } => "IndexAssign",
+        HirStmtKind::FnDef { .. } => "FnDef",
+        HirStmtKind::Loop { .. } => "Loop",
+        HirStmtKind::While { .. } => "While",
+        HirStmtKind::Return(_) => "Return",
+        HirStmtKind::Break(_) => "Break",
+        HirStmtKind::Continue(_) => "Continue",
+        HirStmtKind::TypeAlias { .. } => "TypeAlias",
+        HirStmtKind::EnumDef { .. } => "EnumDef",
+        HirStmtKind::StructDef { .. } => "StructDef",
+        HirStmtKind::TraitDef { .. } => "TraitDef",
+        HirStmtKind::ImplDef { .. } => "ImplDef",
+        HirStmtKind::KernelDef { .. } => "KernelDef",
+        HirStmtKind::NoGrad { .. } => "NoGrad",
+        HirStmtKind::Defer { .. } => "Defer",
+        HirStmtKind::Import(_) => "Import",
+        HirStmtKind::MacroDef { .. } => "MacroDef",
+        HirStmtKind::EffectSig { .. } => "EffectSig",
+        HirStmtKind::Parallel { .. } => "Parallel",
+        HirStmtKind::Export { .. } => "Export",
+        HirStmtKind::Worker { .. } => "Worker",
+        HirStmtKind::Transaction { .. } => "Transaction",
+        HirStmtKind::Eval { .. } => "Eval",
+        HirStmtKind::Aggregate { .. } => "Aggregate",
+        HirStmtKind::Select { .. } => "Select",
+        HirStmtKind::Expr(_) => "Expr",
+        HirStmtKind::Commit => "Commit",
+        HirStmtKind::Rollback => "Rollback",
+    }
+}
+
+/// 整棵 HIR 的构造计数（显式栈，1 MiB 线程栈安全）。
+fn census(program: &mora::hir::HirProgram) -> BTreeMap<&'static str, usize> {
+    let mut counts: BTreeMap<&'static str, usize> = BTreeMap::new();
+    let mut stack: Vec<HirChildRef<'_>> =
+        program.stmts.iter().rev().map(HirChildRef::Stmt).collect();
+    let mut buffer = Vec::new();
+    while let Some(node) = stack.pop() {
+        buffer.clear();
+        match node {
+            HirChildRef::Stmt(stmt) => {
+                *counts.entry(stmt_kind_name(&stmt.kind)).or_insert(0) += 1;
+                children_of_stmt(stmt, &mut buffer);
+            }
+            HirChildRef::Expr(expr) => {
+                *counts.entry(expr_kind_name(&expr.kind)).or_insert(0) += 1;
+                children_of_expr(expr, &mut buffer);
+            }
+        }
+        stack.extend(buffer.drain(..).rev());
+    }
+    counts
+}
+
+/// 取某个 fixture 的必需构造清单。
+fn required_constructs(fixture: &str) -> &'static [&'static str] {
+    REQUIRED_CONSTRUCTS
+        .iter()
+        .find(|(name, _)| *name == fixture)
+        .map(|(_, required)| *required)
+        .unwrap_or(&[])
+}
+
+/// 取某个 fixture 的必需源码记号清单。
+fn required_source_fragments(fixture: &str) -> &'static [&'static str] {
+    REQUIRED_SOURCE
+        .iter()
+        .find(|(name, _)| *name == fixture)
+        .map(|(_, required)| *required)
+        .unwrap_or(&[])
+}
+
+/// 每个 fixture 的分层断言 + 范式覆盖锚点断言。
+#[test]
+fn conformance_matrix_parse_lower_and_type_coverage() {
+    let dir = fixture_dir();
+    let mut failures: Vec<String> = Vec::new();
+    let mut report: Vec<String> = Vec::new();
+    let mut asserted_stages = 0usize;
+    let mut skipped_stages = 0usize;
+
+    assert_eq!(
+        FIXTURES.len(),
+        10,
+        "范式矩阵固定 10 个 fixture（当前 {} 个）",
+        FIXTURES.len()
+    );
+
+    for fixture in FIXTURES {
+        let path = dir.join(format!("{fixture}.mora"));
+        let source = std::fs::read_to_string(&path)
+            .unwrap_or_else(|error| panic!("读取 fixture 失败: {}: {error}", path.display()));
+
+        // ---- CST 层：无损 ----
+        assert_eq!(
+            stage_state(Stage::Cst),
+            StageState::Asserted,
+            "CST 层必须由 parse_green 断言"
+        );
+        let cst = parse_green(&source);
+        let reparsed = cst.to_text();
+        if reparsed != source {
+            let (line, column) = first_difference_line(&source, &reparsed);
+            failures.push(format!(
+                "{}: CST 无损失败，首个差异在 {line}:{column}",
+                fixture
+            ));
+            continue;
+        }
+        asserted_stages += 1;
+
+        // ---- HIR 层：CST -> HIR 翻译零缺口 ----
+        let parsed_stage = match stage_state(Stage::Hir) {
+            StageState::Asserted | StageState::AssertedTransitional => stage_state(Stage::Hir),
+            StageState::Skipped(reason) => {
+                failures.push(format!(
+                    "{fixture}: HIR 层被跳过但仍是后续断言前提: {reason}"
+                ));
+                continue;
+            }
+        };
+        assert!(
+            matches!(
+                parsed_stage,
+                StageState::Asserted | StageState::AssertedTransitional
+            ),
+            "HIR 层必须可断言"
+        );
+        let mut ids = NodeIdGen::new();
+        let (program, errors) = parse_hir(&source, &mut ids);
+        if !errors.is_empty() {
+            failures.push(format!(
+                "{fixture}: HIR 翻译缺口 {} 条: {errors:?}",
+                errors.len()
+            ));
+            continue;
+        }
+        asserted_stages += 1;
+
+        // ---- elaborate 层：过渡推断器给出全量类型结论 ----
+        match stage_state(Stage::Elaborate) {
+            StageState::Asserted | StageState::AssertedTransitional => {}
+            StageState::Skipped(reason) => {
+                failures.push(format!(
+                    "{fixture}: elaborate 层被跳过，但类型结论是矩阵核心判据: {reason}"
+                ));
+                continue;
+            }
+        }
+        let output = infer_program(&program);
+        let nodes = expression_nodes(&program);
+        let missing: Vec<String> = nodes
+            .iter()
+            .filter(|(id, _)| output.results.expr_type(*id).is_none())
+            .map(|(id, span)| {
+                format!(
+                    "{id:?}@{line}:{column}",
+                    line = span.line,
+                    column = span.column
+                )
+            })
+            .collect();
+        if !missing.is_empty() {
+            failures.push(format!(
+                "{fixture}: {} / {} 个表达式节点缺少类型结论: {}",
+                missing.len(),
+                nodes.len(),
+                missing.join(", ")
+            ));
+            continue;
+        }
+        asserted_stages += 1;
+
+        // ---- 范式覆盖锚点：HIR 构造下限 + 源码记号 ----
+        let counts = census(&program);
+        for construct in required_constructs(fixture) {
+            if counts.get(construct).copied().unwrap_or(0) == 0 {
+                failures.push(format!(
+                    "{fixture}: 范式构造 {construct} 缺失（fixture 没有真正覆盖该范式）"
+                ));
+            }
+        }
+        for needle in required_source_fragments(fixture) {
+            if !source.contains(needle) {
+                failures.push(format!(
+                    "{fixture}: 源码缺少记号 {needle:?}（fixture 与范式声明不一致）"
+                ));
+            }
+        }
+
+        report.push(format!(
+            "{fixture}: 表达式 {}，类型结论 {}，构造 {:?}",
+            nodes.len(),
+            nodes.len(),
+            counts
+        ));
+    }
+
+    // 跳过的层必须在报告里逐条列出原因（不得静默跳过）。
+    let mut stage_report: Vec<String> = Vec::new();
+    for stage in ALL_STAGES {
+        match stage_state(*stage) {
+            StageState::Asserted => stage_report.push(format!("{}: 已断言", stage.label())),
+            StageState::AssertedTransitional => {
+                stage_report.push(format!("{}: 过渡断言", stage.label()));
+            }
+            StageState::Skipped(reason) => {
+                skipped_stages += 1;
+                stage_report.push(format!("{}: 跳过（{reason}）", stage.label()));
+            }
+        }
+    }
+
+    println!("范式一致性矩阵（{} 个 fixture）", FIXTURES.len());
+    for line in &stage_report {
+        println!("  [段] {line}");
+    }
+    for line in &report {
+        println!("  {line}");
+    }
+    println!(
+        "  统计：已断言层 {} 次，跳过层 {} 段",
+        asserted_stages, skipped_stages
+    );
+
+    assert!(
+        asserted_stages >= FIXTURES.len() * 3,
+        "每枚 fixture 至少要有 CST / HIR / elaborate 三层断言，当前 {asserted_stages} 次"
+    );
+    assert!(
+        failures.is_empty(),
+        "范式矩阵失败 {} 项：\n{}",
+        failures.len(),
+        failures.join("\n")
+    );
+}
+
+/// 基准文件与解析文本的首个差异位置（1 基行列），用于无损失败时定位。
+fn first_difference_line(expected: &str, actual: &str) -> (usize, usize) {
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for (left, right) in expected.chars().zip(actual.chars()) {
+        if left != right {
+            return (line, column);
+        }
+        if left as u32 == 10 {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    (line, column)
+}

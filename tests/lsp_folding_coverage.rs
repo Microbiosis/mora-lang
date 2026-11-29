@@ -214,7 +214,7 @@ fn d138_legal_multiline_brace_match_still_not_folded_known_gap() {
 /// D136 一度把 `match` 记成「根因未定位的缺口」，D137 查明**那是探针的错**：
 /// 我测的是**跨行 arm**（`match v` ⏎ `  1 -> print(1)` ⏎ …），而 `match` 的
 /// arm 体**不能跨行** —— 实测报 `Expected '{' or 'with' after match subject`，
-/// 解析失败 → `parsed_doc_v3` 返回 `None` → 折叠 `[]`。
+/// 解析失败 → 旧文档解析层 返回 `None` → 折叠 `[]`。
 ///
 /// 这条判据的作用是**把主流形态钉住**，让后来者不必再重新推导。
 #[test]

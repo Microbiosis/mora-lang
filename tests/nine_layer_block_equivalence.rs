@@ -22,16 +22,14 @@
 //! D94 实测否证了那条判断：两条路径的 `compose_prompt("p")` 都给出
 //! `"\n## p\n\nhello section"`）。
 
-use mora::cli::compile_and_opt;
 use mora::mir::control::{ControlProgram, OptLevel};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 use std::sync::Arc;
 
 /// 执行一个 ControlProgram，返回 `last_expr`（顶层最后表达式值）。
 fn last_value(prog: ControlProgram) -> mora::error::MoraResult<Value> {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (last, _globals) = execute_program(Arc::new(prog), &mut core)?;
     Ok(last)
 }
@@ -55,13 +53,14 @@ fn d474_block_and_declaration_forms_have_the_expected_last_value() {
     let mut failures: Vec<String> = Vec::new();
     for (name, source, want) in CASES {
         let level = OptLevel::default();
-        let (prog, _witnesses) = match compile_and_opt(source, Some(level)) {
-            Ok(v) => v,
-            Err(e) => {
-                failures.push(format!("  [{name}] 编译失败: {e}"));
-                continue;
-            }
-        };
+        let (prog, _witnesses) =
+            match mora::test_support::pipeline::compile_and_opt(source, Some(level)) {
+                Ok(v) => v,
+                Err(e) => {
+                    failures.push(format!("  [{name}] 编译失败: {e}"));
+                    continue;
+                }
+            };
 
         let got = last_value(prog);
         match got {

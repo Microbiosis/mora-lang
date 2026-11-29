@@ -1,14 +1,6 @@
-//! v0.110.0: 核心 MIR 子系统（Control SSA + Witness + Effect Row + Opt Hints）
+//! v0.110.0: 核心 MIR 子系统（Control SSA）。
+//!
+//! Effect row 类型已迁至 crate::common::types::EffectRow（数据模型唯一 home），
+//! 运行时效应值位于 crate::runtime::effect_data。
 
 pub mod control;
-pub mod effect;
-pub mod hint;
-pub mod witness;
-
-/// 函数参数定义（含可选类型注解和默认值 witness）
-#[derive(Debug, Clone, PartialEq)]
-pub struct Param {
-    pub name: String,
-    pub type_hint: Option<crate::typeck::Type>,
-    pub default: Option<crate::mir::witness::MirWitness>,
-}

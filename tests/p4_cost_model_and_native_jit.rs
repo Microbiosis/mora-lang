@@ -11,16 +11,14 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn eval_source(src: &str) -> Result<Value, String> {
-    let witnesses = ParserV3::parse_witnesses(src).map_err(|e| format!("parse error: {e}"))?;
-    let errors = check_program_witnesses(&witnesses);
+    let witnesses =
+        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     if !errors.is_empty() {
         return Err(errors
             .iter()
@@ -28,8 +26,9 @@ fn eval_source(src: &str) -> Result<Value, String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let (prog, _) = ParserV3::compile(src).map_err(|e| format!("compile error: {e}"))?;
-    let mut rt = CoreRuntime::default();
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let mut rt = mora::test_support::pipeline::runtime();
     let (val, _) =
         execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime error: {e}"))?;
     Ok(val)

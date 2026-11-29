@@ -1,4 +1,4 @@
-//! v0.104.6 D44 / D44b / D45：`parser_v3` 的**恢复路径**三连缺陷。
+//! v0.104.6 D44 / D44b / D45：`旧前端` 的**恢复路径**三连缺陷。
 //!
 //! 三者同源：块体/子体的语句循环在「解析不出内容」时都选择了**静默**——
 //! 前进一 token 继续、或干脆跳过。三种静默各自的后果分别是：
@@ -42,14 +42,13 @@
 
 use std::sync::Arc;
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 fn compile(src: &str) -> Result<(), String> {
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK: {:?}",
@@ -57,7 +56,7 @@ fn compile(src: &str) -> Result<(), String> {
         ));
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(arc, &mut core)
         .map(|_| ())
         .map_err(|e| e.to_string())
@@ -65,9 +64,10 @@ fn compile(src: &str) -> Result<(), String> {
 
 /// 返回 `Ok(None)` 表示运行期结果是 `Nil`（无匹配 arm 时的正确结果）。
 fn run_f64(src: &str) -> Result<Option<f64>, String> {
-    let (prog, _w) = mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
+    let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((Value::Float(f), _)) => Ok(Some(f)),
         Ok((Value::Int(i), _)) => Ok(Some(i as f64)),

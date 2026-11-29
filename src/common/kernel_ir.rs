@@ -1,8 +1,10 @@
 //! Typed GPU kernel intermediate representation (`KernelProgram`) shared across
-//! `parser_v3`, `typeck`, `mir::control` (`MORABC02` codec), `value`, and `runtime::gpu`.
+//! `旧前端`, `typeck`, `mir::control` (`MORABC02` codec), `value`, and `runtime::gpu`.
 //!
 //! Zero external dependencies; compiles directly to CUDA PTX ISA 7.0, Vulkan SPIR-V 1.0,
 //! Metal MSL, and parallel host CPU execution.
+
+use std::collections::HashMap;
 
 use crate::common::DType;
 use crate::error::{MoraError, MoraResult};
@@ -299,6 +301,16 @@ impl KernelBinOp {
 }
 
 /// Typed scalar expression inside a GPU kernel body.
+///
+/// v0.113.0 Stage A: GPU `kernel` 共享内存访问站点的值语义身份。
+///
+/// 取代 v0.112 的节点地址身份（`*const`）：地址随克隆、反序列化与重建全部改变，
+/// 会让已证明免守卫的访问点静默回落 `NeedsRuntimeGuard`。该 ID 在 lowering 期
+/// 单调分配，随 `MORABC02` v4 载荷持久化，因此证明表可脱离 `&KernelProgram`、
+/// 跨 `clone()` 存活。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SharedSiteId(pub u32);
+
 #[derive(Debug, Clone, PartialEq)]
 pub enum KernelExpr {
     ConstI32(i32),
@@ -328,6 +340,7 @@ pub enum KernelExpr {
         elem_ty: KernelScalarType,
     },
     LoadShared {
+        site_id: SharedSiteId,
         shared_idx: usize,
         index: Box<KernelExpr>,
         elem_ty: KernelScalarType,
@@ -392,6 +405,7 @@ pub enum KernelStmt {
         value: KernelExpr,
     },
     StoreShared {
+        site_id: SharedSiteId,
         shared_idx: usize,
         index: KernelExpr,
         value: KernelExpr,
@@ -406,6 +420,21 @@ pub enum KernelStmt {
         cond: KernelExpr,
         body: Vec<KernelStmt>,
     },
+}
+
+/// 仅测试用：为手写的 KernelProgram 分配全局唯一的站点身份。
+///
+/// 生产路径由 KernelLowerCtx 单调分配；测试里不方便线程化计数器，
+/// 故用进程级原子计数，保证同一程序内的站点身份唯一（summary 与解码校验都依赖它）。
+#[cfg(test)]
+pub(crate) mod test_support {
+    use super::SharedSiteId;
+    use std::sync::atomic::{AtomicU32, Ordering};
+
+    pub(crate) fn next_site_id() -> SharedSiteId {
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        SharedSiteId(NEXT.fetch_add(1, Ordering::Relaxed))
+    }
 }
 
 /// Complete typed GPU kernel IR ready for PTX / SPIR-V / MSL / CPU code generation.
@@ -529,12 +558,84 @@ impl KernelProgram {
                 bytes.len() - cursor
             )));
         }
-        Ok(Self {
+        let program = Self {
             name,
             params,
             shared,
             body,
-        })
+        };
+        // v4 载荷不变量：站点身份在整段 KernelProgram 内必须唯一。重复即视为畸形
+        // 字节码拒收，避免伪造载荷让两个访问点共享同一份边界证明。
+        Self::verify_shared_site_ids(&program)?;
+        Ok(program)
+    }
+
+    /// 校验 `SharedSiteId` 在整段载荷内唯一（v4 解码期 fail-closed）。
+    fn verify_shared_site_ids(program: &KernelProgram) -> MoraResult<()> {
+        fn collect_expr(expr: &KernelExpr, out: &mut Vec<SharedSiteId>) {
+            match expr {
+                KernelExpr::LoadShared { site_id, index, .. } => {
+                    out.push(*site_id);
+                    collect_expr(index, out);
+                }
+                KernelExpr::Load { index, .. } => collect_expr(index, out),
+                KernelExpr::Unary { arg, .. } => collect_expr(arg, out),
+                KernelExpr::Binary { lhs, rhs, .. } => {
+                    collect_expr(lhs, out);
+                    collect_expr(rhs, out);
+                }
+                _ => {}
+            }
+        }
+        fn collect_stmts(stmts: &[KernelStmt], out: &mut Vec<SharedSiteId>) {
+            for stmt in stmts {
+                match stmt {
+                    KernelStmt::StoreShared {
+                        site_id,
+                        index,
+                        value,
+                        ..
+                    } => {
+                        out.push(*site_id);
+                        collect_expr(index, out);
+                        collect_expr(value, out);
+                    }
+                    KernelStmt::Store { index, value, .. } => {
+                        collect_expr(index, out);
+                        collect_expr(value, out);
+                    }
+                    KernelStmt::Let { expr, .. } | KernelStmt::Assign { expr, .. } => {
+                        collect_expr(expr, out);
+                    }
+                    KernelStmt::If {
+                        cond,
+                        then_body,
+                        else_body,
+                    } => {
+                        collect_expr(cond, out);
+                        collect_stmts(then_body, out);
+                        collect_stmts(else_body, out);
+                    }
+                    KernelStmt::While { cond, body } => {
+                        collect_expr(cond, out);
+                        collect_stmts(body, out);
+                    }
+                    KernelStmt::SyncThreads => {}
+                }
+            }
+        }
+        let mut ids = Vec::new();
+        collect_stmts(&program.body, &mut ids);
+        let mut seen = std::collections::HashSet::with_capacity(ids.len());
+        for id in ids {
+            if !seen.insert(id) {
+                return Err(MoraError::Serialization(format!(
+                    "duplicate SharedSiteId {} in KernelProgram payload",
+                    id.0
+                )));
+            }
+        }
+        Ok(())
     }
 }
 
@@ -649,11 +750,13 @@ fn encode_expr(buf: &mut Vec<u8>, expr: &KernelExpr) {
         KernelExpr::GridDimY => buf.push(23),
         KernelExpr::GridDimZ => buf.push(24),
         KernelExpr::LoadShared {
+            site_id,
             shared_idx,
             index,
             elem_ty,
         } => {
             buf.push(25);
+            write_u32(buf, site_id.0);
             write_u32(buf, *shared_idx as u32);
             buf.push(elem_ty.tag());
             encode_expr(buf, index);
@@ -736,10 +839,12 @@ fn decode_expr(bytes: &[u8], cursor: &mut usize) -> MoraResult<KernelExpr> {
         23 => Ok(KernelExpr::GridDimY),
         24 => Ok(KernelExpr::GridDimZ),
         25 => {
+            let site_id = SharedSiteId(read_u32(bytes, cursor)?);
             let shared_idx = read_u32(bytes, cursor)? as usize;
             let elem_ty = KernelScalarType::from_tag(read_u8(bytes, cursor)?)?;
             let index = Box::new(decode_expr(bytes, cursor)?);
             Ok(KernelExpr::LoadShared {
+                site_id,
                 shared_idx,
                 index,
                 elem_ty,
@@ -792,11 +897,13 @@ fn encode_stmts(buf: &mut Vec<u8>, stmts: &[KernelStmt]) {
                 encode_stmts(buf, body);
             }
             KernelStmt::StoreShared {
+                site_id,
                 shared_idx,
                 index,
                 value,
             } => {
                 buf.push(6);
+                write_u32(buf, site_id.0);
                 write_u32(buf, *shared_idx as u32);
                 encode_expr(buf, index);
                 encode_expr(buf, value);
@@ -851,10 +958,12 @@ fn decode_stmts(bytes: &[u8], cursor: &mut usize) -> MoraResult<Vec<KernelStmt>>
                 KernelStmt::While { cond, body }
             }
             6 => {
+                let site_id = SharedSiteId(read_u32(bytes, cursor)?);
                 let shared_idx = read_u32(bytes, cursor)? as usize;
                 let index = decode_expr(bytes, cursor)?;
                 let value = decode_expr(bytes, cursor)?;
                 KernelStmt::StoreShared {
+                    site_id,
                     shared_idx,
                     index,
                     value,
@@ -870,4 +979,103 @@ fn decode_stmts(bytes: &[u8], cursor: &mut usize) -> MoraResult<Vec<KernelStmt>>
         out.push(stmt);
     }
     Ok(out)
+}
+
+// ===================================================================
+// P6-3B: GPU kernel 共享内存边界证明的**数据**（单一事实源）
+//
+// 证明算法（omega 分析）在 common/kernel_bounds.rs；本处只定义：
+// 证明表、站点安全分类、站点身份函数、维度上限常量与违规记录。
+// 这样 lowering、kernel 代码生成与类型检查都只依赖数据层，
+// 不再让 runtime 通过算法路径取数据。
+// ===================================================================
+
+/// Maximum per-axis GPU workgroup / block dimension enforced at runtime by
+/// [`crate::runtime::gpu::kernel_compiler::launch_compiled_kernel`] and
+/// [`crate::runtime::gpu::kernel_compiler::emit_spirv_words`].
+///
+/// Matches hardware limits across CUDA/Vulkan/Metal while guaranteeing `0 <= tid < block_dim <= 65535`
+/// so small constant offsets on `thread_idx()` never wrap `i32`.
+pub(crate) const MAX_KERNEL_BLOCK_DIM: u32 = 65_535;
+
+/// Maximum per-axis grid dimension enforced at runtime by
+/// [`crate::runtime::gpu::kernel_compiler::launch_compiled_kernel`], ensuring `grid_dim()` and
+/// `block_idx()` remain non-negative signed `i32` values.
+pub(crate) const MAX_KERNEL_GRID_DIM: u32 = i32::MAX as u32;
+
+/// Static safety classification for one shared-memory access site (`LoadShared` or `StoreShared`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum SharedAccessSafety {
+    /// Statically proven `0 <= idx < len` (or statically unreachable without wraparound):
+    /// backend may elide the runtime shared-memory bounds guard.
+    ProvenInBounds,
+    /// Could not statically prove in-bounds under wrapping `i32` semantics:
+    /// backend must emit a safe runtime bounds guard.
+    NeedsRuntimeGuard,
+}
+
+/// Value-semantic shared-memory bounds proof table keyed by [`SharedSiteId`].
+///
+/// 不携带生命周期、不使用节点地址：克隆 `KernelProgram`、跨 `MORABC02` v4 往返或
+/// 重建程序后站点身份不变，已证明的 `ProvenInBounds` 命中率保持 100%；未知站点在
+/// debug 与 release 下统一 fail-closed 为 `NeedsRuntimeGuard`。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SharedBoundsProofs {
+    /// 站点身份到静态安全分类的证明表；由 common/kernel_bounds.rs 的算法填充。
+    pub(crate) sites: HashMap<SharedSiteId, SharedAccessSafety>,
+}
+
+/// 取 `StoreShared` 站点的值语义身份；非共享写入返回 `None`（调用方 fail-closed）。
+pub(crate) fn store_site_id(stmt: &KernelStmt) -> Option<SharedSiteId> {
+    match stmt {
+        KernelStmt::StoreShared { site_id, .. } => Some(*site_id),
+        _ => None,
+    }
+}
+
+/// 取 `LoadShared` 站点的值语义身份；非共享读取返回 `None`。
+pub(crate) fn load_site_id(expr: &KernelExpr) -> Option<SharedSiteId> {
+    match expr {
+        KernelExpr::LoadShared { site_id, .. } => Some(*site_id),
+        _ => None,
+    }
+}
+
+impl SharedBoundsProofs {
+    pub(crate) fn empty() -> Self {
+        Self {
+            sites: HashMap::new(),
+        }
+    }
+
+    /// Query proven bounds safety for a specific `KernelStmt::StoreShared` IR node.
+    pub(crate) fn safety_for_store(&self, stmt: &KernelStmt) -> SharedAccessSafety {
+        store_site_id(stmt)
+            .and_then(|id| self.sites.get(&id).copied())
+            .unwrap_or(SharedAccessSafety::NeedsRuntimeGuard)
+    }
+
+    /// Query proven bounds safety for a specific `KernelExpr::LoadShared` IR node.
+    pub(crate) fn safety_for_load(&self, expr: &KernelExpr) -> SharedAccessSafety {
+        load_site_id(expr)
+            .and_then(|id| self.sites.get(&id).copied())
+            .unwrap_or(SharedAccessSafety::NeedsRuntimeGuard)
+    }
+
+    #[cfg(test)]
+    pub(crate) fn summary(&self) -> (usize, usize) {
+        let proven = self
+            .sites
+            .values()
+            .filter(|&&s| s == SharedAccessSafety::ProvenInBounds)
+            .count();
+        (proven, self.sites.len())
+    }
+}
+
+/// Compile-time provable out-of-bounds violation inside a GPU `kernel`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct KernelBoundsViolation {
+    pub(crate) constraint: String,
+    pub(crate) context: String,
 }

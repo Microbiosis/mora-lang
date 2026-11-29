@@ -78,8 +78,8 @@ impl Drop for WorkDir {
 }
 
 fn run_runtime(src: &str) -> String {
-    let (prog, _) = mora::parser_v3::ParserV3::compile(src).expect("compile");
-    let mut core = mora::runtime::CoreRuntime::default();
+    let (prog, _) = mora::test_support::pipeline::compile(src).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     match mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core) {
         Ok((v, _)) => format!("{v}"),
         Err(e) => format!("{e}"),

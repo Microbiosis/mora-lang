@@ -11,14 +11,12 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::{CoreRuntime, vm};
-use mora::typeck::check_mir::check_program_witnesses;
+use mora::runtime::vm;
 use mora::value::Value;
 
 fn typecheck_source(src: &str) -> Result<(), String> {
-    let (_, witnesses) = ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let errs = check_program_witnesses(&witnesses);
+    let (_, witnesses) = mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if errs.is_empty() {
         Ok(())
     } else {
@@ -31,8 +29,9 @@ fn typecheck_source(src: &str) -> Result<(), String> {
 }
 
 fn eval_source(src: &str) -> Result<Value, String> {
-    let (prog, witnesses) = ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(errs
             .iter()
@@ -40,7 +39,7 @@ fn eval_source(src: &str) -> Result<Value, String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = vm::execute_program(Arc::new(prog), &mut core).map_err(|e| e.to_string())?;
     Ok(val)
 }

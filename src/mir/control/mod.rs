@@ -1,7 +1,7 @@
 //! v0.110.0: Canonical explicit-CFG Control SSA IR and optimization subsystem.
 //!
-//! Pipeline:
-//! `MirWitness[] -> control::lower::lower_program -> ControlProgram -> control::opt::optimize_program`
+//! Pipeline：
+//! `TypedHirProgram -> control::lower::lower_typed -> ControlProgram -> control::opt::optimize_program`
 
 pub mod codec;
 pub mod ir;
@@ -17,18 +17,17 @@ pub use ir::{
     LocalSlot, ParallelSegment, PatternTarget, Purity, SymId, SymbolTable, UnaryOp, UpvalueDesc,
     UpvalueSlot, VReg, verify_program,
 };
-pub use lower::{lower_program, lower_program_with_dyn_globals};
+pub use lower::{lower_typed, lower_typed_with_dyn_globals};
 pub use opt::{OptLevel, optimize_program, perceus_ownership_pass};
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::parser_v3::ParserV3;
 
+    /// 用单一管线把源码编译成 ControlProgram（与 CLI / VM 完全同一条路径）。
     fn compile_ctrl(src: &str, opt: OptLevel) -> ControlProgram {
-        let (_legacy, witnesses) = ParserV3::compile(src).expect("parse program");
-        let mut prog = lower_program(&witnesses).expect("lower to ControlProgram");
-        optimize_program(&mut prog, opt);
+        let compiled = crate::pipeline::compile_source(src, None, opt).expect("compile program");
+        let prog = compiled.control;
         verify_program(&prog).expect("optimized ControlProgram must pass verification");
         prog
     }
@@ -237,11 +236,10 @@ end
             let path = entry.expect("entry").path();
             if path.extension().and_then(|s| s.to_str()) == Some("mora") {
                 let src = std::fs::read_to_string(&path).expect("read .mora");
-                if let Ok((_, witnesses)) = ParserV3::compile(&src) {
-                    let mut prog = lower_program(&witnesses)
-                        .unwrap_or_else(|e| panic!("{}: lower failed: {e}", path.display()));
-                    optimize_program(&mut prog, OptLevel::Aggressive);
-                    verify_program(&prog)
+                if let Ok(compiled) =
+                    crate::pipeline::compile_source(&src, None, OptLevel::Aggressive)
+                {
+                    verify_program(&compiled.control)
                         .unwrap_or_else(|e| panic!("{}: verify failed: {e}", path.display()));
                     count += 1;
                 }

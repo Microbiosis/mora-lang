@@ -1,0 +1,27 @@
+-- 范式 1：函数与闭包。
+-- 覆盖：task 定义与递归、闭包字面量、高阶函数、默认参数与具名实参、多行体。
+-- W0 边界：`fn(int): int` 形式的函数类型注解当前只保证注解语法可解析，
+-- 高阶签名与闭包类型检查在 W3（elaborate 通道）锁死后升级本例。
+
+task add(a: int, b: int): int
+  return a + b
+end
+
+task count_down(n: int, acc: int): int
+  if n == 0 then
+    return acc
+  end
+  return count_down(n - 1, acc + 1)
+end
+
+task scale(x: int, factor: int = 2): int
+  return x * factor
+end
+
+let add_one = fn(n: int) n + 1 end
+let apply_twice = fn(f, x) f(f(x)) end
+let compose = fn(f, g) fn(x) f(g(x)) end
+let shifted = compose(add_one, add_one)(42)
+let calls = apply_twice(add_one, 1)
+let named = scale(10, factor = 3)
+[count_down(5, 0), shifted, calls, named, add(2, 3)]

@@ -53,7 +53,6 @@
 use mora::mir::control::{
     ControlInst, ControlProgram, ControlTerminator, OptLevel, verify_program,
 };
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use std::path::{Path, PathBuf};
@@ -63,7 +62,7 @@ use std::sync::Arc;
 // ── ① / ② 的性质检查 ────────────────────────────────────────────────
 
 fn compile_and_verify(src: &str, level: OptLevel) -> mora::error::MoraResult<ControlProgram> {
-    let (prog, _) = mora::cli::compile_and_opt(src, Some(level))?;
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(src, Some(level))?;
     verify_program(&prog)?;
     Ok(prog)
 }
@@ -94,7 +93,7 @@ fn d417_construct_yields_a_single_register_space() {
 
     for p in fixtures() {
         let src = std::fs::read_to_string(&p).expect("读 fixture");
-        if mora::cli::compile_and_opt(&src, Some(OptLevel::None)).is_err() {
+        if mora::test_support::pipeline::compile_and_opt(&src, Some(OptLevel::None)).is_err() {
             continue;
         }
         checked += 1;
@@ -119,7 +118,7 @@ fn d417_construct_yields_a_single_register_space() {
 
 fn run_control(src: &str, level: OptLevel) -> String {
     let prog = compile_and_verify(src, level).expect("compile + verify");
-    let mut rt = CoreRuntime::default();
+    let mut rt = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut rt).expect("execute_program");
     val.to_string()
 }

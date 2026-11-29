@@ -4,8 +4,8 @@
 //! （`fcfg::Node::Handle` 缺 `dst` → `witness → FCFG → lower` 重建 MirFunction
 //! → DAG 执行器 `node_ready` 恒 false）发生在**已删除**的 9 层 IR 栈上 ——
 //! 该栈与 `src/interpreter/` 已于 **v0.110.0** 全部删除。当前唯一管线为
-//! `ParserV3::compile → MirWitness[] → mir::control::lower_program → ControlProgram`
-//! → `typeck::check_mir::check_program_witnesses` → `runtime::vm::execute_program`。
+//! `旧前端 compile → 见证树 → mir::control::lower_typed → ControlProgram`
+//! → 旧类型检查器 → `runtime::vm::execute_program`。
 //! 下方「两条编译路径」指历史语境；今天只剩**一条**路径。
 //!
 //! 起因是第三条审计线（效果子系统）撞上的最严重缺陷：
@@ -53,17 +53,14 @@
 
 use std::sync::Arc;
 
-use mora::cli::compile_and_opt;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
-/// 走**生产路径**（`cli::compile_and_opt` = Control SSA + 优化）执行并收集
+/// 走**生产路径**（`pipeline::compile_source` = Control SSA + 优化）执行并收集
 /// `print` 的输出行。默认 banner 由 `execute_program` 不产生。
 fn run_production(src: &str) -> Result<String, String> {
-    let (prog, witnesses) = compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK: {:?}",
@@ -71,7 +68,7 @@ fn run_production(src: &str) -> Result<String, String> {
         ));
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v:?}"))
         .map_err(|e| e.to_string())
@@ -99,11 +96,12 @@ fn d35_handle_bound_to_a_let_does_not_starve_later_statements() {
 /// 绑定值本身可用：`handle` 的整体返回值 = body 末尾表达式的值。
 #[test]
 fn d35_handle_value_is_readable_from_the_binding() {
-    let (_, witnesses) = ParserV3::compile("let r = handle a { 5 } { 7 }").expect("编译");
+    let (_, witnesses) =
+        mora::test_support::pipeline::compile("let r = handle a { 5 } { 7 }").expect("编译");
     // 绑定的值经 `Define` 落到 env，读它需要一个独立程序；这里用
     // 编译期不报错 + 后续语句可执行作为间接断言，真正的取值断言见
     // `handle_value_flows_into_following_computation`。
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "typeck 应放行: {errs:?}");
 }
 
@@ -114,11 +112,12 @@ fn handle_value_flows_into_following_computation() {
     // run_production 只回末表达式值；这里用 `--check` 之外的真实执行：
     // 把结果乘 2 后作为末表达式，若 `r` 是 Nil 则 `nil * 2` 不会是 10。
     let (prog, witnesses) =
-        ParserV3::compile("let r = handle a { 5 } { 7 }\nlet z = r * 2\nz").expect("编译");
-    let errs = check_program_witnesses(&witnesses);
+        mora::test_support::pipeline::compile("let r = handle a { 5 } { 7 }\nlet z = r * 2\nz")
+            .expect("编译");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "typeck: {errs:?}");
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(arc, &mut core).expect("执行");
     assert_eq!(format!("{v:?}"), "Int(10)", "handle 的值应流进后续计算");
 }
@@ -138,14 +137,14 @@ fn d35_nested_handle_does_not_starve_either() {
 /// handle 出现在 task 体内同样不能饿死该 task 内的后续语句。
 #[test]
 fn d35_handle_inside_task_body_does_not_starve() {
-    let (prog, witnesses) = ParserV3::compile(
+    let (prog, witnesses) = mora::test_support::pipeline::compile(
         "task t()\n  let r = handle a { 5 } { 7 }\n  let z = r + 1\n  z\nend\nt()",
     )
     .expect("编译");
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "typeck: {errs:?}");
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(arc, &mut core).expect("顶层执行");
     assert_eq!(format!("{v:?}"), "Int(6)", "task 内的 handle 绑定应可用");
 }
@@ -164,14 +163,14 @@ fn handle_as_a_statement_still_works() {
 /// D14 固件形态：handle body 里用 `assign` 改外层绑定。
 #[test]
 fn handle_body_assign_to_outer_binding_still_works() {
-    let (prog, witnesses) = ParserV3::compile(
+    let (prog, witnesses) = mora::test_support::pipeline::compile(
         "let x = 0.0\nlet t = [10, 20, 30]\nhandle random_random { x = t[1] } { 0.5 }\nx",
     )
     .expect("编译");
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "typeck: {errs:?}");
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(arc, &mut core).expect("执行");
     assert_eq!(
         format!("{v:?}"),
@@ -197,7 +196,7 @@ fn plain_let_binding_unaffected() {
 /// 对 —— 任何只跑一条路径的测试都看不见它。
 ///
 /// v0.104.6 **D474**：原判据是「两条编译路径产出的**指令类别序列**必须
-/// 一致」（`ParserV3::compile` vs `cli::compile_and_opt`）。D474 把差分
+/// 一致」（`旧前端 compile` vs `pipeline::compile_source`）。D474 把差分
 /// 机制整个退役 —— parser 只产 witness、MIR 全部由 9 层产出 ⇒ 这两个
 /// 入口**走同一条路** ⇒ 那条比对成了**恒真**。
 ///
@@ -208,11 +207,11 @@ fn plain_let_binding_unaffected() {
 fn handle_result_binding_is_self_consistent() {
     let src = "let r = handle a { 5 } { 7 }\nlet z = r * 2\nprint(z)";
 
-    let (pipelined, pwit) = compile_and_opt(src, None).expect("编译");
+    let (pipelined, pwit) = mora::test_support::pipeline::compile_and_opt(src, None).expect("编译");
     assert!(
-        check_program_witnesses(&pwit).is_empty(),
+        mora::test_support::pipeline::errors_of(&pwit).is_empty(),
         "typeck 应无错: {:?}",
-        check_program_witnesses(&pwit)
+        mora::test_support::pipeline::errors_of(&pwit)
     );
 
     // ① Handle 指令的 k_dst 必须在**该路径内**被某条指令真正写出
@@ -255,7 +254,7 @@ fn handle_result_binding_is_self_consistent() {
 /// `EffectRowMismatch`（spec :506）。
 #[test]
 fn unhandled_perform_is_rejected_at_compile_time() {
-    let (_, witnesses) = match ParserV3::compile("let r = perform ask 1\nr") {
+    let (_, witnesses) = match mora::test_support::pipeline::compile("let r = perform ask 1\nr") {
         Ok(v) => v,
         // parse 阶段就拒绝也算数（更强的保证）
         Err(e) => {
@@ -263,7 +262,7 @@ fn unhandled_perform_is_rejected_at_compile_time() {
             return;
         }
     };
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "未被 handle 的 perform 应在 typeck 期报错（spec :508）"
@@ -273,7 +272,8 @@ fn unhandled_perform_is_rejected_at_compile_time() {
 /// 有匹配的 `handle` 时放行 —— 与上一条构成对照。
 #[test]
 fn handled_perform_is_accepted() {
-    let (_, witnesses) = ParserV3::compile("handle a { perform a 1 } { 7 }").expect("编译");
-    let errs = check_program_witnesses(&witnesses);
+    let (_, witnesses) =
+        mora::test_support::pipeline::compile("handle a { perform a 1 } { 7 }").expect("编译");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "有 handle 包裹的 perform 应放行: {errs:?}");
 }

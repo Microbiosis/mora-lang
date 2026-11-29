@@ -28,8 +28,8 @@
 //! `Signature` Debug），SHA256 逐字节比对：30286 bytes，hash 相同、0 行差异。
 //! 本文件是那次比对留下的**长期**不变量，dump 本身已随临时 oracle 删除。
 
-use mora::typeck::Type;
-use mora::typeck::dispatch::{module_method_names, module_method_signature};
+use mora::common::types::Type;
+use mora::typeck::methods::{module_method_names, module_method_signature};
 
 /// 走模块分组表的 20 个模块（`ai` / `agent` / `random` 三个**不走**，
 /// 见 `module_level_signature_is_absent_for_the_three_typed_modules`）。

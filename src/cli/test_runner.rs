@@ -2,8 +2,8 @@
 //!
 //! Architecture:
 //! - Discovers `*_test.mora` / `test_*.mora` recursively (or executes explicit `.mora` files).
-//! - Compiles via single-pass `compile_and_opt` and validates every file with the unified
-//!   Span-tracked HM type checker (`check_program_witnesses`).
+//! - Compiles through the single pipeline (`pipeline::compile_source`) and validates every
+//!   file with `elaborate`（唯一类型检查入口）。
 //! - Executes discovered zero-argument `task test_*()` functions (and top-level assertion files)
 //!   concurrently on Mora's own zero-dependency [`TaskScheduler`] (`--jobs N`, `--filter <pat>`),
 //!   isolating module globals per test case so parallel tests never race on top-level state.
@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::mir::control::{ControlProgram, FnId, OptLevel};
-use crate::runtime::CoreRuntime;
 use crate::runtime::scheduler::{TaskContext, TaskScheduler};
 use crate::runtime::vm::{execute_program, list_zero_arg_test_tasks, run_task_by_id};
 use crate::typeck::format_error;
@@ -103,6 +102,9 @@ fn display_test_path(path: &Path) -> String {
     cleaned.to_string_lossy().replace('\\', "/")
 }
 
+/// 预编译导入模块表（编译产物随用例移动，执行时注入 `CoreRuntime`）。
+type PrecompiledModules = Arc<std::collections::HashMap<String, Arc<ControlProgram>>>;
+
 enum ScheduledCase {
     CompileFailure {
         name: String,
@@ -111,10 +113,12 @@ enum ScheduledCase {
     TopLevel {
         name: String,
         prog: Arc<ControlProgram>,
+        modules: PrecompiledModules,
     },
     Task {
         name: String,
         prog: Arc<ControlProgram>,
+        modules: PrecompiledModules,
         fn_id: FnId,
     },
 }
@@ -246,8 +250,25 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
             }
         };
 
-        let (prog, witnesses) = match crate::cli::compile_and_opt(&src, opt_level) {
-            Ok(pair) => pair,
+        let opt = opt_level.unwrap_or_default();
+        let compiled = match crate::pipeline::compile_source_with_diagnostics(&src, None, opt) {
+            Ok(compiled) => compiled,
+            Err(crate::pipeline::PipelineError::Typeck(type_errors)) => {
+                if matches_filter(&rel) {
+                    let diag = type_errors
+                        .iter()
+                        .map(format_error)
+                        .collect::<Vec<_>>()
+                        .join("\n");
+                    cases.push(ScheduledCase::CompileFailure {
+                        name: rel,
+                        error: format!("type error(s):\n{diag}"),
+                    });
+                } else {
+                    filtered_out += 1;
+                }
+                continue;
+            }
             Err(e) => {
                 if matches_filter(&rel) {
                     cases.push(ScheduledCase::CompileFailure {
@@ -261,30 +282,18 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
             }
         };
 
-        let type_errors = crate::typeck::check_mir::check_program_witnesses(&witnesses);
-        if !type_errors.is_empty() {
-            if matches_filter(&rel) {
-                let diag = type_errors
-                    .iter()
-                    .map(format_error)
-                    .collect::<Vec<_>>()
-                    .join("\n");
-                cases.push(ScheduledCase::CompileFailure {
-                    name: rel,
-                    error: format!("type error(s):\n{diag}"),
-                });
-            } else {
-                filtered_out += 1;
-            }
-            continue;
-        }
-
-        let prog = Arc::new(prog);
+        let (entry, modules) = compiled.into_runtime_parts();
+        let modules = Arc::new(modules);
+        let prog = Arc::new(entry);
         let test_tasks = list_zero_arg_test_tasks(&prog);
         if test_tasks.is_empty() {
             let name = format!("{rel}::<top-level>");
             if matches_filter(&name) {
-                cases.push(ScheduledCase::TopLevel { name, prog });
+                cases.push(ScheduledCase::TopLevel {
+                    name,
+                    prog,
+                    modules: Arc::clone(&modules),
+                });
             } else {
                 filtered_out += 1;
             }
@@ -295,6 +304,7 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                     cases.push(ScheduledCase::Task {
                         name: full_name,
                         prog: Arc::clone(&prog),
+                        modules: Arc::clone(&modules),
                         fn_id,
                     });
                 } else {
@@ -338,8 +348,14 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                         elapsed: t0.elapsed(),
                         error: Some(error),
                     },
-                    ScheduledCase::TopLevel { name, prog } => {
-                        let mut core = CoreRuntime::default().with_task_context(task_ctx);
+                    ScheduledCase::TopLevel {
+                        name,
+                        prog,
+                        modules,
+                    } => {
+                        let mut core = crate::test_support::pipeline::runtime()
+                            .with_precompiled_modules((*modules).clone())
+                            .with_task_context(task_ctx);
                         let err = execute_program(prog, &mut core)
                             .err()
                             .map(|e| e.to_string());
@@ -349,8 +365,15 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                             error: err,
                         }
                     }
-                    ScheduledCase::Task { name, prog, fn_id } => {
-                        let mut core = CoreRuntime::default().with_task_context(task_ctx);
+                    ScheduledCase::Task {
+                        name,
+                        prog,
+                        modules,
+                        fn_id,
+                    } => {
+                        let mut core = crate::test_support::pipeline::runtime()
+                            .with_precompiled_modules((*modules).clone())
+                            .with_task_context(task_ctx);
                         let err = match execute_program(Arc::clone(&prog), &mut core) {
                             Ok((_top, globals)) => run_task_by_id(prog, fn_id, globals, &mut core)
                                 .err()

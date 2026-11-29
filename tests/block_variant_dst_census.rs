@@ -3,9 +3,9 @@
 //! ⚠ **历史快照**：本普查的对象是 `mora::mir::fcfg::Node` 这 56 个变体与
 //! `node_result_reg_of` 的对应关系 —— 9 层 IR 栈已于 **v0.110.0** 全部删除
 //! （`src/interpreter/` 同删）。当前唯一管线为
-//! `ParserV3::compile → MirWitness[] → mir::control::lower_program → ControlProgram`
-//! → `typeck::check_mir::check_program_witnesses` → `runtime::vm::execute_program`；
-//! 判据走的 `cli::compile_and_opt` 现在等于 `ParserV3::compile` + `optimize_program`。
+//! `旧前端 compile → 见证树 → mir::control::lower_typed → ControlProgram`
+//! → 旧类型检查器 → `runtime::vm::execute_program`；
+//! 判据走的 `pipeline::compile_source` 现在等于 `旧前端 compile` + `optimize_program`。
 //!
 //! ## 为什么做这件事
 //!
@@ -25,13 +25,10 @@
 //!    **明确报错**（`Failed to parse`），作语句时**后续语句照常执行** ——
 //!    不存在 D120 那种「静默饿死」。
 //!
-//! ⚠ 判据一律走**生产编译入口**（`cli::compile_and_opt`，今天等于
-//! `ParserV3::compile` + `optimize_program`）并**执行产物** ——
+//! ⚠ 判据一律走**生产编译入口**（`pipeline::compile_source`，今天等于
+//! `旧前端 compile` + `optimize_program`）并**执行产物** ——
 //! **历史**缺陷住在 `witness_to_fcfg`，直出路径永远看不到（D120 的教训）。
 
-use mora::cli::compile_and_opt;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
@@ -45,8 +42,9 @@ const BLOCK_FORMS: &[(&str, &str, &str)] = &[(
 )];
 
 fn pipelined_last_value(src: &str) -> Result<String, String> {
-    let (prog, _wit) = compile_and_opt(src, None).map_err(|e| format!("管线编译失败: {e:?}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _wit) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("管线编译失败: {e:?}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     match execute_program(arc, &mut core) {
         Ok((v, _)) => Ok(format!("{v:?}")),
@@ -63,7 +61,7 @@ fn d121_block_forms_as_let_rhs_are_rejected_not_silently_accepted() {
     for (name, block, _) in BLOCK_FORMS {
         let src = format!("let z = {block}\nprint(z)\n");
         assert!(
-            ParserV3::compile(&src).is_err(),
+            mora::test_support::pipeline::compile(&src).is_err(),
             "{name}: 块作 `let` 右值当前必须**解析失败**。\
              若本测试失败，说明它已可作表达式 —— 此时 `Node::{name}` 若仍缺 `dst`，\
              就会重演 D120（`let` 绑定拿哨兵 0 → 后续 Sequence 静默饿死）"
@@ -95,9 +93,9 @@ fn d121_block_forms_as_statements_do_not_starve_following_code() {
 fn d121_direct_and_pipelined_paths_agree_for_block_statements() {
     for (name, _, stmt) in BLOCK_FORMS {
         let src = format!("{stmt}let tail = 77\ntail\n");
-        let (direct, _dw) = ParserV3::compile(&src).expect("直出编译");
+        let (direct, _dw) = mora::test_support::pipeline::compile(&src).expect("直出编译");
         let direct_val = {
-            let mut core = CoreRuntime::default();
+            let mut core = mora::test_support::pipeline::runtime();
             let arc = Arc::new(direct);
             match execute_program(arc, &mut core) {
                 Ok((v, _)) => format!("{v:?}"),

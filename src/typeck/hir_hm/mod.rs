@@ -1,0 +1,371 @@
+//! HIR 输入的 HM 推断（迁移期，构造族 1 + 构造族 2）。
+//!
+//! 定位：把现有 src/typeck/hm/ 的推断算法（合一、替换、泛化）复用到 HIR 上，
+//! 只替换 AST 遍历层。本模块不新写合一器与类型变量表示：
+//! - 元变量由 HMInference::fresh_type_var 铸造；
+//! - 约束用 hm::unify::Constraint 表达，用 hm::unify::solve_spanned 求解；
+//! - 替换用 hm::unify::Substitution::apply 应用；
+//! - let 泛化调用 hm::generalize::generalize；
+//! - 绑定展开调用 HMInference::instantiate_named_binding。
+//!
+//! 遍历范围（构造族 1）：字面量、变量、let（含类型注解）、二元算术/比较、
+//! 直接调用（调用目标用预扫描的 FnDef 签名）、if 分支统一。
+//!
+//! 遍历范围（构造族 2）：`list` / `dict` / `tuple` 字面量（元素类型用 HM 的
+//! fresh 元变量 + 既有 `Constraint` 求解收敛）、下标访问（list 取元素、dict
+//! 取值、tuple 常量下标取位、string 取 char）、字段访问（接收者是程序内 struct
+//! 时查字段表）、程序内 struct 构造（为字段访问提供名义类型来源），以及
+//! `export` 的透明遍历（被包裹声明按原语义推断；否则 exported let 既不登记
+//! 绑定也不遍历其值）。
+//!
+//! 遍历范围（构造族 3）：`FnDef` 体推断。签名分两阶段登记（见
+//! [`FnSignature`]）：预扫描阶段把量化后的 scheme 放进词法基作用域供调用点
+//! 实例化，同时保留同一支箭头的未量化形态作为函数体的工作类型；体推断阶段把
+//! 形参绑进体作用域、用 `return_targets` 栈对 `return` 施加子类型约束；
+//! 体推断结束后按当前 env 的自由变量重新泛化（排除函数自身名字）并回填 scheme。
+//! 语句覆盖 Let / Assign / Return / While / Loop / Block / Expr / FnDef；表达式
+//! 在构造族 1/2 之上补 `and` / `or` 与一元 `!`（三者对操作数的约束与旧检查器
+//! 同口径），因为它们直接决定条件与循环体的覆盖度。
+//!
+//! 遍历范围（构造族 5b）：效果行推断。FnDef 的体在纯数据树行走上迭代到
+//! 不动点（Perform 收集标签、Handle 吸收被捕获标签并合并 handler 行、直接
+//! 调用合并被调行、互递归共同不动点），结果写入箭头类型并作为
+//! [`HirInferOutput::fn_effect_rows`] 供 import 投影；有 `!` 注解时以注解为
+//! 声明行并检查体推断行 ⊆ 注解（闭注解）。树行走只按名字解析直接调用，
+//! 方法调用与内建调用不贡献标签 —— 结果因此是旧管线体行的子集。
+//!
+//! 遍历范围（构造族 4）：可调用体、impl/trait 方法与闭包。
+//! - 可调用体核心抽成 [`Inferencer::infer_callable_body`]：绑形参 → 压
+//!   `return_targets` → 推断体 → 体值 <: 返回。FnDef、impl 方法、trait 默认
+//!   方法与闭包四方共用这一条路径，不各写一份。
+//! - impl/trait 方法由预扫描登记成 [`MethodSignature`]：调用点签名（未注解
+//!   位置为 `Any`）与方法体工作签名（未注解位置为 fresh 元变量）两套并存，
+//!   与旧 HM 的两阶段口径一致；`self` 绑定到目标类型（impl 用
+//!   `HMInference::resolve_impl_target_type` 解析后的形态，trait 默认体绑定到
+//!   `dyn Trait`），`Self` 出现的位置用 `HMInference::substitute_self_type`
+//!   代换，泛型参数按声明登记为刚性类型变量。方法体推断结束后回填返回类型。
+//! - `MethodCall` 只做「推断接收者 → 查表 → 对实参施加约束 → 返回类型」：
+//!   先查本模块登记的 impl/trait 方法，其次复用已落地的纯函数表
+//!   （`builtin_methods` / `ext_methods`（含 `module_method_type`）/
+//!   `net_methods` / `trait_methods::TraitMethodTable`），规则只有一份实现。
+//!   未登记的方法返回 `Unknown` 且不报错（允许漏报、禁止误报）。
+//! - 闭包用 fresh 形参/返回元变量走同一个体推断核心，类型是柯里化箭头；显式
+//!   泛型参数与箭头里的刚性变量包进 `ForAll`，但不参与「按函数名重新泛化」。
+//!   函数值（闭包、函数名绑定、导入的可调用量）的调用走箭头签名实例化。
+//! - 效果行联动：impl/trait 方法体进入同一套不动点（方法调用按接收者可静态
+//!   确定的类型查派发行的并集），结果作为
+//!   [`HirInferOutput::method_effect_rows`] 供 import 投影。
+//!
+//! 遍历范围（构造族 6）：收口剩余构造。
+//! - 表达式侧补齐 `Match`（模式绑定/守卫/分支合并）、`Spawn`（按目标三态推断，
+//!   结果 `task_handle<T>`）、`Perform`（实参推断 + effect 签名结果）、
+//!   `Handle`（结果取 body 值类型；handler 在宽松模式下遍历）、`Try`
+//!   （`result<T,E>` 解包、`T | nil` 去 nil、名义 Result/Option 枚举解包，
+//!   口径同旧 HM）、`DynTrait`（trait object 类型）、`TensorSlice`
+//!   （list/string 单区间切片保持接收者类型；tensor 形状代数只在
+//!   `tensor_rules`，本模块不复制）、`Pipe`（按旧 HM：右侧名字按单实参调用，
+//!   其余按值调用）、`Quasiquote`（各段推断，结果 string）与表达式位置的
+//!   `Block`。
+//! - 语句侧补齐 `StructDef` 字段默认值、`Defer`/`NoGrad`/`Parallel`/
+//!   `Worker`/`Transaction`/`Eval`/`Aggregate`/`IndexAssign`/`Select`
+//!   的子表达式遍历，以及 `KernelDef`/`MacroDef` 体的宽松遍历。
+//! - 语义未接入的子树统一走「宽松模式」：仍然逐个推断并登记结论，但不产生诊断
+//!   （handler 体的 `__argN`、kernel 体的内建名字等词法环境尚未接入，报未绑定
+//!   会变成误报）。
+//!
+//! 至此 `HirExprKind` 的全部变体都有分支，且每种变体都进入子节点；不再存在
+//! 「整棵子树没有结论」的构造。迁移期的硬性方向不变：旧检查器判为合法的程序，
+//! 新推断器不得拒绝（允许漏报，禁止误报）。
+
+use std::collections::{HashMap, HashSet};
+
+use crate::common::types::EffectRow;
+use crate::common::types::TypeHint;
+use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
+use crate::common::{BinaryOp, Literal, Span};
+use crate::hir::results::TypeckResults;
+use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
+use crate::hir::{
+    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
+    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, NodeId,
+};
+use crate::typeck::TypeError;
+use crate::typeck::kernel::KernelArgExpectation;
+use crate::typeck::modules::ImportedModuleSymbols;
+use crate::typeck::solver::error::TypeError as HmTypeError;
+use crate::typeck::solver::error::to_external;
+use crate::typeck::solver::generalize::generalize;
+use crate::typeck::solver::unify::{
+    BinaryConstraint, Constraint, SpannedConstraint, solve_spanned,
+};
+use crate::typeck::solver::{EffectSignature, FnParamSpec, HMInference, env as hm_env};
+use crate::typeck::tensor_rules::{
+    self, MethodArg, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, StaticValue,
+    TensorRule,
+};
+use crate::typeck::trait_methods::TraitMethodTable;
+
+/// 一个 FnDef 名字在直接调用点的契约。
+///
+/// arity / required 按预扫描的形参表得出；checked_params 与 checked_return
+/// 只有形参/返回带「构造族 1/2 可判定的简单注解」时才为真，其余位置保持沉默，
+/// 这是「允许漏报、禁止误报」的落点。
+#[derive(Debug, Clone)]
+struct Callable {
+    arity: usize,
+    required: usize,
+    checked_params: Vec<bool>,
+    checked_return: bool,
+}
+
+/// 词法作用域中的一条绑定。
+#[derive(Debug, Clone)]
+struct Binding {
+    ty: Type,
+    /// 仅 FnDef 名字带调用契约；let 绑定的函数值留给后续构造族。
+    callable: Option<Callable>,
+}
+
+/// 一个 FnDef 的两阶段签名（构造族 3）。
+///
+/// 第一阶段（预扫描）：`scheme` 量化后放进词法基作用域，调用点按它实例化；
+/// 同一支箭头的**未量化**形态（`params` + `ret`）另存于此，作为函数体的工作
+/// 类型——体里的形参绑定与 `return` 约束直接施加在这组元变量上。
+///
+/// 第二阶段（体推断结束）：对工作箭头应用当前替换，按 env 自由变量重新泛化
+/// （排除函数自身名字，否则递归名字会让体里的元变量看起来是「环境自由的」而
+/// 不被量化，多态函数退化成单态），把结果回填到作用域绑定与调用契约。
+///
+/// 之所以要保留未量化的工作箭头：预扫描的 scheme 已把形参/返回元变量量化，
+/// 若体推断也用 scheme 实例化出的一份拷贝，体里对形参的约束不会回流到函数
+/// 签名（与旧 HM 的 `fn_placeholders` 两阶段口径一致）。
+#[derive(Debug, Clone)]
+struct FnSignature {
+    /// 未量化工作箭头里的形参类型（含刚性类型参数与 fresh 元变量）。
+    params: Vec<Type>,
+    /// 未量化工作箭头里的返回类型。
+    ret: Type,
+    /// 声明的泛型参数名，重新泛化时按刚性变量包进 ForAll。
+    type_params: Vec<String>,
+    /// 该函数的效果行（注解声明行，或无注解时的体推断行）。
+    effect_row: EffectRow,
+    /// 调用契约（arity / 默认参数下限 / 可检查的形参与返回标记）。
+    callable: Callable,
+}
+
+/// 程序内 struct 的字段布局（`HirStmtKind::StructDef` 的纯数据投影）。
+///
+/// 只登记声明头的类型参数名与字段类型，不做泛型代换：带类型参数的结构体其
+/// 字段类型里含刚性类型变量，字段访问对这类结构体返回 Unknown（参数代换属于
+/// 后续构造族，见 `Inferencer::infer_field`）。
+#[derive(Debug, Default, Clone)]
+struct StructLayout {
+    type_params: Vec<String>,
+    /// 声明的 const 泛型参数名（impl 方法体里按 int 值绑定，见
+    /// `Inferencer::collect_active_consts`）。
+    const_params: Vec<String>,
+    fields: HashMap<String, Type>,
+    /// 字段声明顺序（位置实参构造按它映射）。
+    field_order: Vec<String>,
+    /// 带默认值的字段名（构造完整性检查用：其余字段必须显式给出）。
+    defaulted_fields: HashSet<String>,
+    /// 是否知道哪些字段带默认值。导入模块的布局投影不带默认值信息，
+    /// 此时跳过构造完整性检查（宁可漏报，不可对合法构造误报）。
+    defaults_known: bool,
+}
+
+/// 程序内 enum 的变体表（`EnumDef` / import 投影的纯数据形态）。
+///
+/// `Try` 对名义 Result/Option 枚举的解包要按枚举声明的类型参数代换载荷类型；
+/// 本推断器没有 HM 的 `enum_defs` 求解状态，因此单独持有一份只读投影。
+#[derive(Debug, Clone, Default)]
+struct EnumLayout {
+    type_params: Vec<String>,
+    /// const 泛型参数名（构造与 impl 代换按「类型参数在前、const 参数在后」
+    /// 的声明头顺序处理，与 struct 布局同口径）。
+    const_params: Vec<String>,
+    variants: Vec<(String, Vec<Type>)>,
+}
+
+/// 可调用体的种类：决定体值 <: 返回的约束文案，不改变推断算法本身。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CallableKind {
+    FnDef,
+    ImplMethod,
+    TraitDefaultMethod,
+    Closure,
+}
+
+impl CallableKind {
+    /// 体值对返回类型的约束提示（诊断来源说明）。
+    fn return_hint(self) -> &'static str {
+        match self {
+            Self::FnDef => "函数体的值类型必须与返回类型相容",
+            Self::ImplMethod => "方法体的值类型必须与返回类型相容",
+            Self::TraitDefaultMethod => "trait 默认方法体的值类型必须与返回类型相容",
+            Self::Closure => "闭包体的值类型必须与返回类型相容",
+        }
+    }
+}
+
+/// 一个 impl/trait 方法的注册签名（构造族 4）。
+///
+/// 两套类型并存，对应旧 HM 的两阶段口径：
+/// - `params` / `ret` 是**调用点**看到的签名（未注解位置为 `Any`），方法分派
+///   按它做接收者泛型代换、形参名对齐与实参约束；
+/// - `work_params` / `work_ret` 是**方法体**的工作类型（未注解位置为 fresh
+///   元变量），体推断把形参约束与 `return` 约束施加在这组类型上。
+///
+/// 方法体推断结束后只回填 `ret`（与旧 HM `infer_impl_def` 回填返回类型的
+/// 口径一致）；形参保持声明形态。
+#[derive(Debug, Clone)]
+struct MethodSignature {
+    /// 方法名。
+    name: String,
+    /// trait impl / trait 声明时的 trait 名；固有 impl 为 None。
+    trait_name: Option<String>,
+    /// 目标类型的规范键（接收者匹配用：`Concrete` 取名字、`list` 取 `list`、
+    /// 标量取规范类型名）。与 `receiver_target_key` 的输出同构。
+    target_key: String,
+    /// 目标类型的类型参数名（`impl Box<T>` 的 T）；分派时按接收者实参代换。
+    target_type_params: Vec<String>,
+    /// 声明头与方法的泛型参数名（不含目标类型参数时作为方法自有参数实例化）。
+    method_type_params: Vec<String>,
+    /// 调用点签名：不含 self 的形参类型（未注解为 Any）。
+    params: Vec<Type>,
+    /// 调用点签名的形参名。
+    param_names: Vec<String>,
+    /// 调用点签名的返回类型（未注解为 Any，方法体推断后回填）。
+    ret: Type,
+    /// 是否有 self（分派只匹配带接收者的方法）。
+    has_self: bool,
+    /// 方法体的工作形参（含 self 位；未注解为 fresh 元变量）。
+    work_params: Vec<Type>,
+    /// 方法体的工作返回类型。
+    work_ret: Type,
+}
+
+/// 方法分派结果。
+enum MethodResolution {
+    /// 来自本模块登记的 impl/trait 方法：带调用点签名，可对实参施加约束。
+    /// 装箱是为了避免与 `External(Type)` 形成过大的变体尺寸差。
+    Registered(Box<MethodSignature>),
+    /// 来自已落地的纯函数方法表（builtin / ext / net / trait 表）：只有返回类型。
+    External(Type),
+}
+
+/// 推断器：HIR 遍历 + 约束产生，类型算法全部委托给复用的 HMInference。
+struct Inferencer {
+    hm: HMInference,
+    /// 词法作用域栈（HIR 遍历层的簿记，不是类型算法的一部分）。
+    scopes: Vec<HashMap<String, Binding>>,
+    /// 程序内 struct 字段表（纯数据查询，供字段访问与构造识别使用）。
+    struct_layouts: HashMap<String, StructLayout>,
+    /// 本模块 `kernel` 声明的降级产物（定义点已通过共享内存边界验证）。
+    /// `.launch` / `.emit_spirv_words` 站点按静态几何再复验一次时按名查它；
+    /// 导入 kernel 只投影形参签名，没有可执行程序，因此不在此表。
+    kernel_programs: HashMap<String, crate::common::kernel_ir::KernelProgram>,
+    /// 程序内 enum 变体表（含 import 投影）：`Try` 名义枚举解包的来源。
+    enum_layouts: HashMap<String, EnumLayout>,
+    /// effect 签名表（本模块 `EffectSig` 声明 + import 投影）：`Perform` 的结果
+    /// 类型与实参数目契约来源。
+    effect_signatures: HashMap<String, EffectSignature>,
+    /// 顶层 `kernel` / `macro` 声明名（只做名字可见性绑定，不参与顶层绑定投影）。
+    callable_decls: HashSet<String>,
+    /// 当前推断的是导入模块体（`infer_module`）而不是根程序。
+    ///
+    /// 旧管线只对导入模块的导出签名做类型投影、不检查模块体；新管线的 elaborate
+    /// 会真正编译并检查模块体。为了不把 std 里历史遗留的 unknown 操作数拼接变成
+    /// 新误报（旧管线从未检查这些体），「字符串 + 未知操作数」这条旧 HM 诊断只对
+    /// 根程序恢复（lisp 负例），模块体保持迁移期静默口径。
+    imported_module: bool,
+    /// 当前表达式递归深度（上限 `hir::MAX_EXPR_NESTING`，与 HIR 翻译同一口径）。
+    expr_depth: usize,
+    /// 深度超限诊断只报一次（避免每层都产生诊断）。
+    depth_error_reported: bool,
+    /// 已遍历表达式的原始类型；求解完成后统一应用替换再写入结论侧表。
+    recorded_exprs: Vec<(NodeId, Type)>,
+    /// 已遍历 let 语句的绑定类型。
+    recorded_bindings: Vec<(NodeId, Type)>,
+    /// 顶层值声明（let/task/macro/kernel）的名字，按声明顺序去重。
+    top_level_names: Vec<String>,
+    /// 预扫描的函数签名（含未量化工作箭头），先出现者生效。
+    fn_signatures: HashMap<String, FnSignature>,
+    /// 当前函数体的返回类型栈：`return` 对栈顶施加子类型约束。
+    return_targets: Vec<Type>,
+    /// FnDef 名 → 效果行（HIR 侧不动点推断结果；签名与调用点共用）。
+    effect_rows: HashMap<String, EffectRow>,
+    /// 导入模块已推断出的效果行，作为不动点初始表（跨模块调用由此传播）。
+    imported_effect_rows: HashMap<String, EffectRow>,
+    /// 本模块固有 impl 方法签名（按声明顺序，先出现者优先）。
+    inherent_methods: Vec<MethodSignature>,
+    /// 本模块 trait impl 方法签名（按声明顺序）。
+    trait_impl_methods: Vec<MethodSignature>,
+    /// 本模块 trait 声明的方法签名（含默认体），供 `dyn Trait` 与 trait impl
+    /// 默认方法分派。
+    trait_method_sigs: Vec<MethodSignature>,
+    /// (trait 名, 目标类型名)：trait impl 关系，用于把 trait 默认方法派发到
+    /// 实现类型（HIR 的父 trait 链 lowering 尚未实现，这里只看直接关系）。
+    impl_trait_pairs: Vec<(String, String)>,
+    /// trait 方法返回类型的纯函数表（任务 2 已落地的共享表，分派链的一环）。
+    trait_table: TraitMethodTable,
+    /// trait 名 → 父 trait 名（supertrait 链，方法分派按链匹配）。
+    trait_parents: HashMap<String, Vec<String>>,
+    /// impl 方法 → 效果行（键 (trait 名或空串, 目标类型, 方法)），供预扫描填签名
+    /// 的效果行与 import 投影。
+    method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。效果行树行走与
+    /// 闭包体行走用它合并被调方法的效果。
+    method_dispatch_rows: HashMap<(String, String), EffectRow>,
+    /// 程序内名义类型名（识别 `let 绑定 = 构造(...)` 的接收者类型）。
+    nominal_names: HashSet<String>,
+    /// 当前可调用体里的维度泛型参数（impl/task 的 const 泛型、形状符号名）。
+    /// 张量形状表达式里的 `B` / `S` 在 HIR 上是变量表达式，只有这里登记过才能
+    /// 翻成 `DimExpr::Symbolic`；同时这些名字在体作用域里按 int 值绑定。
+    active_const_params: HashSet<String>,
+    /// 梯度跟踪的张量变量（`requires_grad=true` 构造 / `with_grad` / `grad` 输入）。
+    grad_tracked_tensors: HashSet<String>,
+    /// 零拷贝视图变量（`transpose` / `reshape` / 切片结果）。
+    view_aliased_tensors: HashSet<String>,
+    /// 被视图/别名引用过的源张量变量（原位写会破坏别名安全）。
+    aliased_source_tensors: HashSet<String>,
+    /// 命名可调用值的形参规范（名字/默认值/最小元数），供具名实参与默认参数对齐。
+    fn_param_specs: HashMap<String, FnParamSpec>,
+    /// 活跃函数形参表栈：`(形参名, 被原地修改的下标)`，体推断期间收集。
+    active_fn_mut_stack: Vec<(Vec<String>, HashSet<usize>)>,
+    /// 函数名 → 被 `.fill_`/`.add_`/`.mul_` 原地修改的形参下标（跨过程资源检查）。
+    fn_mutates_tensor_params: HashMap<String, HashSet<usize>>,
+    /// `no_grad` 嵌套深度：块内的表达式不产生梯度跟踪张量。
+    no_grad_depth: usize,
+    /// handler 体里 `__argN` 未绑定的抑制深度（effect 签名缺失时的宽松口径）。
+    handler_arg_suppression: usize,
+    /// memory_pool 变量 → 静态字节配额（静态资源检查用，旧 HM 同口径）。
+    pool_byte_quotas: HashMap<String, usize>,
+    /// 延迟求解的数值约束：数值塔要求先让调用点/注解把元变量定下来再判提升，
+    /// 否则 `x + 1` 会在第一次调用时把 x 固定成 int，丢失数值塔多态。
+    pending_numerics: Vec<SpannedConstraint>,
+    errors: Vec<TypeError>,
+}
+
+mod api;
+mod diagnostics;
+mod effect_row;
+mod env;
+mod expr;
+mod method_dispatch;
+mod pattern;
+mod prescan;
+mod signature;
+mod stmt;
+#[cfg(test)]
+mod tests;
+mod type_util;
+
+pub(crate) use diagnostics::externalize_hm_error;
+pub(crate) use effect_row::*;
+pub(crate) use type_util::*;
+
+pub use api::{
+    HirInferOutput, infer_imported_program_with_modules, infer_module, infer_program,
+    infer_program_with_modules,
+};

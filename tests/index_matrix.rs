@@ -35,7 +35,7 @@
 //! `MirInst::IndexAssign` 仍在调它（手写 MIR / SSA 降级路径可达）—— 该 MIR 栈
 //! 已随 v0.110.0 一并退役，现存调用点是 `ControlInst::IndexAssign`
 //! （`src/mir/control/ir.rs` → `runtime::vm::value_ops::index_assign_value`），
-//! 而 `src/parser_v3/` 零构造 ⇒ **源码层仍不可达**。
+//! 而 `src/旧前端/` 零构造 ⇒ **源码层仍不可达**。
 //! `tests/list_semantics.rs` **早已精确记录**了这一点。
 //!
 //! ## 矩阵实际结论
@@ -216,7 +216,7 @@ fn d320_index_matrix_behaviour_is_pinned() {
 
 /// **已记录的 IR 层限制**：下标赋值语法在 v0.104.6 移除，但 `index_assign_value`
 /// 仍有 IR 层调用点（`ControlInst::IndexAssign` → `runtime::vm::value_ops`），
-/// **不是死代码**；只是 `src/parser_v3/` 零构造，源码层不可达。
+/// **不是死代码**；只是 `src/旧前端/` 零构造，源码层不可达。
 ///
 /// `tests/list_semantics.rs` 已记录这一点；本条把它与「源码层确实是解析错误」
 /// 一起钉住，防止将来有人照着解析错误把该函数删掉。

@@ -19,15 +19,13 @@ use mora::error::MoraError;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::{completion_v3, hover_v3};
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::{check_program_witnesses, infer_program_types};
 use mora::value::Value;
 use mora::value::tensor::{AlignedByteBuffer, Tensor};
 fn typeck_errors(src: &str) -> Result<Vec<mora::typeck::TypeError>, String> {
-    let (_prog, witnesses) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    Ok(check_program_witnesses(&witnesses))
+    let (_prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    Ok(mora::test_support::pipeline::errors_of(&witnesses))
 }
 
 fn assert_typecheck_ok(src: &str) {
@@ -56,28 +54,28 @@ fn assert_typecheck_fails(src: &str, needle: &str) {
 }
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn compile_check_and_expect_runtime_err(src: &str) -> MoraError {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "expected runtime failure (not type error) for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(Arc::new(prog), &mut core)
         .expect_err(&format!("expected runtime error for:\n{src}"))
 }
@@ -171,7 +169,7 @@ fn track3b1_non_erased_low_bitwidth_scalars_and_exact_arithmetic() {
         "8i4\n", "-9i4\n", "128i8\n", "-129i8\n", "-1u8\n", "256u8\n",
     ] {
         assert!(
-            ParserV3::compile(bad).is_err(),
+            mora::test_support::pipeline::compile(bad).is_err(),
             "out-of-range literal `{bad}` must fail at parse/lex time"
         );
     }
@@ -601,20 +599,18 @@ fn track3b2_check4_and_check5_resource_scoping_aliasing_interproc_and_effects() 
                  t.fill_(1.0f16)\n\
                  return t\n\
                end\n";
-    let (_prog, witnesses) = ParserV3::compile(src).expect("compile");
-    let info = infer_program_types(&witnesses);
-    let fn_ty = info
-        .env_types
+    let rows = mora::test_support::pipeline::fn_effect_rows(src).expect("compile");
+    let row = rows
         .get("mutate_and_sample")
-        .expect("mutate_and_sample in env");
-    let ty_str = fn_ty.name();
+        .expect("mutate_and_sample row");
+    let labels = row.labels();
     assert!(
-        ty_str.contains("tensor_mutate"),
-        "expected tensor_mutate in effect row, got: {ty_str}"
+        labels.contains(&"tensor_mutate"),
+        "expected tensor_mutate in effect row, got: {labels:?}"
     );
     assert!(
-        ty_str.contains("random_random"),
-        "expected random_random in effect row, got: {ty_str}"
+        labels.contains(&"random_random"),
+        "expected random_random in effect row, got: {labels:?}"
     );
 }
 
@@ -637,12 +633,7 @@ fn spanned_mora_error_and_lsp_tensor_support() {
     let mut docs = HashMap::new();
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: text.to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(uri.to_string(), text.to_string()),
     );
     let mut td = std::collections::BTreeMap::new();
     td.insert("uri".to_string(), JsonVal::String_(uri.to_string()));

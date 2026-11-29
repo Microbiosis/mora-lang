@@ -26,13 +26,13 @@
 //! `return` 此前**没有任何作用域检查** —— 同一函数里
 //! `break` / `continue` 早就有守卫（`EmitContext::loop_stack` +
 //! `"Break outside loop"` / `"Continue outside loop"`，见
-//! `parser_v3/emit_definitions.rs`），唯独 `return` 直接
+//! `旧前端/emit_definitions.rs`），唯独 `return` 直接
 //! `emit(MirInst::Return(..))` 到当前寄存器空间。落在程序顶层时，
 //! 那条 `Return` 就是**顶层函数**的返回 → 整个程序结束。
 //!
 //! ## 为什么能只改一行就判对
 //!
-//! 判据用 `EmitContext::is_program_top`，**只有 `ParserV3::new` 会置
+//! 判据用 `EmitContext::is_program_top`，**只有 `旧前端 new` 会置
 //! `true`**。程序顶层是**唯一**不属于任何函数体的寄存器空间：task /
 //! closure / macro / worker / transaction / observe / update 等体都是
 //! `EmitContext::new()`（即 `false`），而 `if` / `for` / `while` 的体
@@ -64,14 +64,13 @@
 use std::sync::Arc;
 
 use mora::mir::control::ControlProgram;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 fn compile(src: &str) -> Result<ControlProgram, String> {
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK: {:?}",
@@ -83,7 +82,7 @@ fn compile(src: &str) -> Result<ControlProgram, String> {
 
 fn run(src: &str) -> Result<Value, String> {
     let prog = compile(src)?;
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(Arc::new(prog), &mut core)
         .map(|(v, _)| v)
         .map_err(|e| e.to_string())

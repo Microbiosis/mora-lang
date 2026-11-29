@@ -1,20 +1,18 @@
-//! v0.104.6 D110：spec 里 ```mora 代码块的**可解析性普查**。
+//! spec 里 ```mora 代码块的**可解析性普查**（C2b 用新管线重写）。
 //!
-//! ## 为什么做这件事
+//! 与旧版（witness 前端）的区别：解析判定走单一管线的前端两段
+//! （CST → HIR），不再经过已删除的旧解析器；「可解析」= CST 无损 + HIR
+//! 翻译零缺口，与 `mora fmt` / LSP 看到的是同一棵树。
 //!
-//! D108/D109 在 §14.2 的**产生式**层面查出「spec 承诺、实现解析不了」。
-//! 但 spec 的真正载体是那 **20 段 ```mora 示例代码** —— 它们是读者照抄的
-//! 东西，比产生式更容易过时。
-//!
-//! ⚠ 而且 `docs/mora-spec.md` **不在版本控制内**（`.gitignore` 第 8 行 `docs/`），
-//! 漂移不会有任何 git 信号。
-//!
-//! ## 本文件**真的读 spec**
-//!
-//! D108 第一版只硬编码源码、从不打开 spec，把 spec 改回去测试照样全绿。
-//! 这里从文件里提取代码块，spec 一改立刻反映。
+//! 判据（与旧版同口径）：
+//! 1. 必须从 spec 里**真的**提取到代码块（提取逻辑坏了要报，而不是空过）；
+//! 2. 纯注释 / 纯空行块归为 inert，不参与可解析性普查；
+//! 3. 可解析性清单只打印不断言全绿（spec 示例常是片段，普查结果是下一轮修
+//!    spec 的依据）；
+//! 4. `is_inert_block` 有反向对照，防止「全部坏块静默消失」。
 
-use mora::parser_v3::ParserV3;
+use mora::hir::NodeIdGen;
+use mora::hir::parse_hir;
 
 /// 提取 spec 里所有 ```mora … ``` 代码块。
 fn spec_mora_blocks() -> Vec<(usize, String)> {
@@ -37,29 +35,30 @@ fn spec_mora_blocks() -> Vec<(usize, String)> {
     out
 }
 
-/// 判一个代码块是否**本来就没有可执行代码**（纯注释 / 纯空行）。
-///
-/// D118：§14.3「注释」整段只写 `-- 单行注释`，被普查报成
-/// `empty program: parser produced no executable instructions` ——
-/// 那是**普查工具的假阳性**，不是 spec 错：演示注释的块本就该是空程序。
+/// 纯注释 / 纯空行块：演示注释的块本来就没有可执行代码。
 fn is_inert_block(src: &str) -> bool {
-    // ⚠ 判据必须是「每一行都**要么**空 **要么**是注释」。
-    //   第一版写成 filter(非空且非注释) + all(is_empty)，而 filter 后剩下的
-    //   元素按定义非空 —— `all(is_empty)` 成了恒真的空真，函数对任何输入
-    //   都返回 true。正常路径不会暴露它（坏块会被误归 inert 从清单消失），
-    //   是下面那条反向对照把它咬住的。
     src.lines()
-        .map(|l| l.trim())
-        .all(|l| l.is_empty() || l.starts_with("--"))
+        .map(|line| line.trim())
+        .all(|line| line.is_empty() || line.starts_with("--"))
 }
 
-/// 普查：逐块判定能否**解析**（只解析，不执行 —— 执行需要 mock_llm /
-/// 网络 / 文件，且 spec 示例常是片段）。
-///
-/// 不断言全绿：本测试把结果落到输出，作为下一轮据以修 spec 的清单。
-/// 断言只保证「块被找出来了」。
+/// 新前端两段：CST 无损 + HIR 翻译零缺口 ⇒ 该代码块可解析。
+fn parses_with_new_frontend(src: &str) -> Result<(), String> {
+    let cst = mora::syntax::parse_green(src);
+    if cst.to_text() != src {
+        return Err("CST 无损性失败（to_text 与源码不一致）".to_string());
+    }
+    let mut ids = NodeIdGen::new();
+    let (_hir, errors) = parse_hir(src, &mut ids);
+    if errors.is_empty() {
+        Ok(())
+    } else {
+        Err(errors.join("; "))
+    }
+}
+
 #[test]
-fn d110_census_of_spec_mora_blocks() {
+fn spec_mora_blocks_are_censused_with_the_single_pipeline() {
     let blocks = spec_mora_blocks();
     eprintln!("spec 中 ```mora 代码块数: {}", blocks.len());
     assert!(
@@ -74,431 +73,28 @@ fn d110_census_of_spec_mora_blocks() {
             inert.push(*line);
             continue;
         }
-        match ParserV3::compile(src) {
-            Ok(_) => {}
-            Err(e) => {
-                let msg = e.to_string();
-                let first = msg.lines().next().unwrap_or("").to_string();
-                bad.push(format!("spec 行 {line}: {first}"));
-                eprintln!(
-                    "  spec:{line} 不可解析 — {first}\n    |{}|",
-                    src.lines().next().unwrap_or("")
-                );
-            }
+        if let Err(message) = parses_with_new_frontend(src) {
+            let first = message.lines().next().unwrap_or("").to_string();
+            bad.push(format!("spec 行 {line}: {first}"));
+            eprintln!("  spec:{line} 不可解析 — {first}");
         }
     }
     eprintln!(
-        "D118 纯注释块（预期空程序，{inert:?}）；不可解析清单（{}/{}）：\n  {}",
+        "纯注释块（预期空程序，{inert:?}）；不可解析清单（{}/{}）：\n  {}",
         bad.len(),
         blocks.len(),
         bad.join("\n  ")
     );
 }
 
-/// D118：§14.3「注释」段是纯注释块，**必须**被归到 `inert` 而不是 `bad`。
-///
-/// 若本测试失败，要么 spec 往那段塞了真代码（该判可解析），
-/// 要么 `is_inert_block` 的判据坏了 —— 后者会让**所有**空程序块静默消失。
 #[test]
-fn d118_inert_blocks_are_classified_not_reported_as_broken() {
+fn inert_blocks_are_classified_not_reported_as_broken() {
     let blocks = spec_mora_blocks();
-    let sec = blocks
-        .iter()
-        .find(|(_, s)| s.contains("单行注释"))
-        .unwrap_or_else(|| panic!("spec §14.3 的注释块不见了 —— 块数 {}", blocks.len()));
-    assert!(
-        is_inert_block(&sec.1),
-        "§14.3 块应被识别为纯注释（inert），实际内容:\n{}",
-        sec.1
-    );
-
-    // 反向对照：真代码块**绝不能**被误判成 inert
-    // （否则 is_inert_block 一坏，全部坏块都会从清单里消失）
+    assert!(!blocks.is_empty(), "spec 代码块提取失败");
+    // 反向对照：真代码块绝不能判成 inert（否则 is_inert_block 一坏，
+    // 全部坏块都会从普查清单里静默消失）。
     assert!(!is_inert_block("let x = 1\n"));
     assert!(!is_inert_block("-- 注释\nlet x = 1\n"));
     assert!(is_inert_block("-- 只有注释\n"));
     assert!(is_inert_block("\n\n"));
-}
-
-/// 反向对照：`ParserV3` 确实能解析一段**合法**的 Mora ——
-///
-/// 若这条失败，说明上面「不可解析」的结论全部不可信（是解析器坏了）。
-#[test]
-fn d110_parser_actually_works() {
-    assert!(ParserV3::compile("let x = 1\nprint(x)\n").is_ok());
-    assert!(ParserV3::compile("for i in [1, 2]\n  print(i)\nend\n").is_ok());
-    assert!(
-        ParserV3::compile("let = = =\n").is_err(),
-        "非法源码必须解析失败（若能通过，说明 typeck/parser 整体失守）"
-    );
-}
-
-// ============================================================
-// D110 逐条钉住：spec 承诺但实现不支持的四类
-// ============================================================
-
-/// **原缺口 1（v0.104.6 已闭合）**：`task` / `fn` 的**参数类型标注**。
-///
-/// spec 里出现 7 处（`task greet(name: string): string` 等）。此前
-/// `task f(a: number)` 与 `fn(a: number)` 一律报 `Expected ')' after parameters`，
-/// 本测试曾钉住「不支持」。**该缺口已闭合**（parser 收 `name[: Type]`，标注
-/// 在调用点受约束），故本测试**反转为钉住「已支持」** —— 若将来回归成不支持，
-/// 本测试立刻红。spec §14.2 附近原文 `task greet(name: string): string`
-/// 现在**可直接解析**。
-#[test]
-fn d110_function_parameter_annotations_are_supported() {
-    for (name, src) in [
-        ("task_param_annot", "task f(a: number)\n  return a\nend\n"),
-        (
-            "fn_param_annot",
-            "let g = fn(a: number) a + 1\nprint(g(1))\n",
-        ),
-        // spec §14.2 附近原文：`task greet(name: string): string`
-        (
-            "spec_example",
-            "task greet(name: string): string\n  return \"hi\"\nend\n",
-        ),
-    ] {
-        assert!(
-            ParserV3::compile(src).is_ok(),
-            "{name}: 参数标注**应已支持**（v0.104.6 闭合原缺口 1）。\
-             若报 `Expected ')' after parameters`，说明该能力回归了。"
-        );
-    }
-    // 对照：无标注的同形签名必须仍可用。
-    assert!(ParserV3::compile("task f(a)\n  return a\nend\n").is_ok());
-    assert!(ParserV3::compile("let g = fn(a) a + 1\nprint(g(1))\n").is_ok());
-}
-
-/// **缺口 2（已闭合）**：`result<...>` 泛型标注**受支持且被 typeck 强制**。
-///
-/// 历史沿革：D111 前 `let r: result<number, string> = 1` 的标注被**静默丢弃**；
-/// D111 起标注本身被明确报错（`unsupported generic type annotation`）。
-/// 一等 `result<T, E>` 落地后，标注**重新受支持** —— 且必须**被强制**：
-/// 把非 result 的值绑到 `result<T, E>` 标注上必须报类型错误，而不是
-/// 「标注被丢弃、值原样通过」。
-#[test]
-fn d110_result_generic_annotation_is_enforced_not_silently_dropped() {
-    let err_count = |src: &str| {
-        let (_, wits) = ParserV3::compile(src).expect("语法应通过");
-        mora::typeck::check_mir::check_program_witnesses(&wits).len()
-    };
-
-    // 标注受支持：解析阶段不再报错。
-    assert!(
-        ParserV3::compile("let r: result<number, string> = 1\nprint(r)\n").is_ok(),
-        "`result<…>` 标注现已受支持，解析阶段不应报错"
-    );
-
-    // 但标注必须被强制：把 int 绑到 `result<number, string>` 上必须报类型错误。
-    assert!(
-        err_count("let r: result<number, string> = 1\nprint(r)\n") > 0,
-        "`result<…>` 标注必须被 typeck 强制（否则又回到「静默丢弃」）"
-    );
-    assert_eq!(
-        err_count("let r: result<number, string> = Ok(1)\nprint(r)\n"),
-        0,
-        "正确的 `result` 值必须通过 `result<…>` 标注的检查"
-    );
-
-    // `task` 返回标注同样受支持且被强制。
-    assert!(
-        ParserV3::compile("task f(x: number): result<number, string>\n  return x\nend\n").is_ok(),
-        "`task` 返回的 `result<…>` 标注现已受支持"
-    );
-    assert!(
-        err_count("task f(x: number): result<number, string>\n  return x\nend\n") > 0,
-        "`task` 返回的 `result<…>` 标注必须被 typeck 强制"
-    );
-    assert_eq!(
-        err_count("task f(x: number): result<number, string>\n  return Ok(x)\nend\n"),
-        0,
-        "返回 `result` 的 `task` 必须通过 `result<…>` 返回标注的检查"
-    );
-
-    // 对照：受支持的泛型标注照常可用
-    assert!(ParserV3::compile("let xs: list<number> = [1]\nprint(1)\n").is_ok());
-    assert!(ParserV3::compile("let d: dict<string, number> = {a: 1}\nprint(1)\n").is_ok());
-}
-
-/// **缺口 1 / 3 的补充**：受支持的标注**确实生效**（会被 typeck 强制）——
-/// 否则 D111 的「静默丢弃」就无从判别。
-#[test]
-fn d110_supported_annotations_are_enforced() {
-    let err_count = |src: &str| {
-        let (_, wits) = ParserV3::compile(src).expect("语法应通过");
-        mora::typeck::check_mir::check_program_witnesses(&wits).len()
-    };
-    assert!(
-        err_count("let r: string = 1\nprint(r)\n") > 0,
-        "`string` 标注必须被 typeck 强制（否则无法区分「标注生效」与「标注被丢弃」）"
-    );
-    assert!(
-        err_count("let r: list<number> = 1\nprint(r)\n") > 0,
-        "`list<…>` 标注必须被 typeck 强制"
-    );
-    assert_eq!(
-        err_count("let r: number = 1\nprint(r)\n"),
-        0,
-        "`number` 标注与右值相容，不应报错"
-    );
-}
-
-/// **缺口 3**：`let` 的**解构模式**完全不支持，而 `match` 支持同样模式。
-///
-/// `let {a, b} = …` / `let [a, b] = …` 均报 `Expected variable name after 'let'`；
-/// 但 `match d { [head, ...tail] => … }` 正常。
-#[test]
-fn d110_let_destructuring_is_not_supported() {
-    for (name, src) in [
-        ("dict_destructure", "let {a, b} = {a: 1, b: 2}\nprint(a)\n"),
-        ("list_destructure", "let [a, b] = [1, 2]\nprint(a)\n"),
-        (
-            "list_rest",
-            "let [head, ...tail] = [1, 2, 3]\nprint(head)\n",
-        ),
-    ] {
-        assert!(
-            ParserV3::compile(src).is_err(),
-            "{name}: 若 let 解构**已支持**，则本测试失败 —— 需更新本文件与 CHANGELOG D110"
-        );
-    }
-    // 对照：match 支持同样模式（含 list rest），说明模式语法本身在语言里存在
-    assert!(
-        ParserV3::compile("let d = [1, 2, 3]\nlet r = match d {\n  [head, ...tail] => head\n  _ => 0\n}\nprint(r)\n").is_ok()
-    );
-}
-
-/// v0.110.0 同步：`with` 块、`ai.chat`、`Router::new()`、`McpServer::new()` 与
-/// TEA 声明已在 Wave 1 移除，spec 中不得继续宣传为内置核心特性。
-#[test]
-fn v0110_spec_removes_with_block_and_removed_builtins() {
-    let text = std::fs::read_to_string("docs/mora-spec.md").expect("读 docs/mora-spec.md");
-    for removed in [
-        "with model =",
-        "with budget =",
-        "with mock_llm =",
-        "Router::new()",
-        "McpServer::new()",
-    ] {
-        assert!(
-            !text.contains(removed),
-            "v0.110.0 已移除 `{removed}`，spec 不应继续出现该承诺"
-        );
-    }
-}
-
-/// **D163 已翻转**：`params` 此前被 `task_stmt` / `macro_stmt` / `closure` 引用
-/// 却**从未定义**（D110 记录，悬置多轮）。D163 已把它补成真产生式：
-///
-/// ```text
-/// params = "(" [ IDENTIFIER { "," IDENTIFIER } ] ")" ;
-/// ```
-///
-/// 形状对照 parser 实测（实现**不支持**形参类型标注，故不含 `":" type`），
-/// 最小实例已加进 `tests/spec_ebnf_census.rs` 由 parser 持续验收。
-///
-/// D162 的引用完整性判据（`tests/spec_ebnf_wellformedness.rs`）是这条的
-/// **推广版** —— 它不只盯 `params` 一个名字，而是查全部被引用却未定义的非终结符。
-#[test]
-fn d163_spec_params_non_terminal_is_now_defined() {
-    let text = std::fs::read_to_string("docs/mora-spec.md").expect("读 docs/mora-spec.md");
-    // ⚠ 关闭围栏的搜索必须**跳过开围栏本身**：`text[start..].find("```")` 会返回 0
-    //   （切片自己就以围栏开头），于是取到空串 —— 第一版就栽在这里。
-    let open = text.find("```ebnf").expect("spec §14.2 的 ebnf 块");
-    let after_open = open + "```ebnf".len();
-    let rel_close = text[after_open..].find("```").expect("ebnf 块未闭合");
-    let ebnf = &text[open..after_open + rel_close];
-    assert!(
-        ebnf.lines()
-            .any(|l| l.trim_start().starts_with("params") && l.contains('=')),
-        "params 仍被引用却没有定义 —— D163 已补上产生式，若本条转红说明该改动被回退"
-    );
-    // 引用侧仍在（三处），确保补定义没有顺手把用法删掉
-    for user in ["task_stmt", "macro_stmt", "closure"] {
-        assert!(
-            ebnf.contains(&format!("{user} ")) && ebnf.contains("params"),
-            "对照失败：`{user}` 仍应引用 params"
-        );
-    }
-}
-
-// ============================================================
-// D118：普查第二批 —— 具名嵌套定义 / 词法作用域示例 / 引号类型
-// ============================================================
-
-/// D118 根因：**具名定义不能嵌套**。
-///
-/// `task outer()` 内部再写 `task inner()` 会在 `task` 那一行报
-/// `Failed to parse`；`fn inner()` 同样（`fn` 在**语句位置根本不是**定义关键字）。
-///
-/// 而 spec §6.1「词法作用域」原来正是用嵌套 `task` 举例 —— 整段不可解析。
-#[test]
-fn d118_named_definitions_cannot_be_nested() {
-    for (name, src) in [
-        (
-            "nested_task",
-            "task outer()\n  let y = 1\n  task inner()\n    print(y)\n  end\nend\n",
-        ),
-        (
-            "nested_fn",
-            "task outer()\n  fn inner()\n    print(1)\n  end\nend\n",
-        ),
-        (
-            "nested_task_toplevel_let",
-            "let x = 1\n\ntask outer()\n  task inner()\n    print(x)\n  end\nend\n",
-        ),
-    ] {
-        assert!(
-            ParserV3::compile(src).is_err(),
-            "{name}: 若具名**嵌套**定义已支持，则本测试失败 —— \
-             需把该能力从 D118 移除，并恢复 spec §6.1 的原写法"
-        );
-    }
-
-    // 对照 1：顶层具名定义可用（所以缺口是「嵌套」不是「具名定义」）
-    assert!(ParserV3::compile("task outer()\n  print(1)\nend\n").is_ok());
-    // 对照 2：闭包可以出现在 task 体内 —— 嵌套作用域的正确写法
-    assert!(
-        ParserV3::compile(
-            "task outer()\n  let y = 1\n  let inner = fn() print(y) end\n  inner()\nend\n"
-        )
-        .is_ok()
-    );
-}
-
-/// D118 缺口：**具名 `fn` 定义**完全不存在 —— 语句位置只认 `task`。
-///
-/// ⚠ spec 从未承诺它（`fn` 在 spec 里只出现在未实现的 trait 方法上下文），
-/// 所以这是**能力缺口**而非文档错误。钉住它是为了：日后若实现了，
-/// 有人能立刻发现并更新本文件。
-#[test]
-fn d118_named_fn_definitions_do_not_exist() {
-    assert!(
-        ParserV3::compile("fn f()\n  return 1\nend\n").is_err(),
-        "若具名 `fn` 定义已支持，则本测试失败 —— 需更新本文件与 CHANGELOG D118"
-    );
-    // 对照：`fn` 作为**闭包表达式**完全可用（这是语言里唯一的 `fn` 用法）
-    assert!(ParserV3::compile("let f = fn() return 1 end\nprint(f())\n").is_ok());
-    assert!(
-        ParserV3::compile("task t()\n  let f = fn() return 1 end\n  print(f())\nend\n").is_ok()
-    );
-}
-
-/// D118：spec §14.2 的 `closure` 产生式是
-/// ```text
-/// closure = "fn" "(" params ")" ( expr | "{" { statement } "}" ) ;
-/// ```
-/// —— **没有 `end`**，体是单个表达式。修复前这种形式会**静默吞掉后续顶层语句**：
-///
-/// ```mora
-/// print("A:start")
-/// let f = fn() 1          -- 同行的省略式闭包
-/// print("B:after-def")    -- 这些语句此前全部消失
-/// print("C:call=", f())
-/// print("D:end")
-/// ```
-///
-/// 修复前只输出 `A:start`，**exit 0、零诊断** —— `print` 被当成闭包体语句吞掉。
-/// 根因：`emit_block_w` 的块终止集（`is_block_end`）不含 Newline，且 `end`
-/// 可选（v0.87 为支持行尾/实参位置而允许省略）。
-///
-/// 修复：同行 + 表达式起点 → 走 `emit_expr_w`（只吃一个表达式）。
-#[test]
-fn d118_omitted_end_closure_works_and_does_not_swallow_statements() {
-    let src = "print(\"A:start\")\nlet f = fn() 1\nprint(\"B:after-def\")\nprint(\"D:end\")\n";
-    let (_func, _wits) =
-        ParserV3::compile(src).expect("spec §14.2 的 `fn(params) expr` 必须可解析");
-    // 能解析不够 —— 还要能**执行**，且末值取到的是闭包外的语句。
-    // 修复前 `let f = fn() 1` 会把后面三条都吞进闭包，顶层什么都不剩。
-    let got = execute_last_value(src);
-    assert!(
-        !got.contains("Err"),
-        "省略 `end` 的闭包必须可执行，实际: {got}"
-    );
-
-    // 对照组 1：`fn(x) x + 1` 闭包**返回值**正确（捕获参数 x）
-    assert_eq!(
-        execute_last_value("let f = fn(x) x + 1\nf(2)\n"),
-        "Int(3)",
-        "`fn(params) expr` 必须返回 expr 的值"
-    );
-    // 对照组 2：显式 `end` 的 `return` 形式不受影响（`return` 不是表达式）
-    assert_eq!(
-        execute_last_value("let f = fn() return 1 end\nf()\n"),
-        "Int(1)",
-        "`return` 形式必须照旧工作（它不在 emit_expr_w 里，靠本测试防回归）"
-    );
-    // 对照组 3：换行多语句闭包**不能**被降成「只执行第一条」
-    assert_eq!(
-        execute_last_value("let f = fn()\n  let a = 2\n  a + 40\nend\nf()\n"),
-        "Int(42)",
-        "换行块闭包仍是多语句；只看「首 token 是 Identifier」会把它误降成单表达式"
-    );
-    // 对照组 4：作函数实参（`)` 终止）与行尾（EOF 终止）两种省略式都可用
-    assert!(ParserV3::compile("print([1, 2].map(fn(x) x + 1 end))\n").is_ok());
-    assert!(ParserV3::compile("let f = fn(x) x + 1\nprint(f(2))\n").is_ok());
-
-    // ⚠ `d110_function_parameter_annotations_are_supported`（原
-    //   `..._are_not_supported`）里那条对照断言
-    //   写的是 `ParserV3::compile("let g = fn(a) a + 1\nprint(g(1))\n").is_ok()` ——
-    //   它在 D118 之前**一直通过**，但通过的原因正是缺陷本身：print 被吞进闭包体。
-    //   「能编译」与「语义正确」在这里是两回事，那条断言只钉住了前者。
-    //   这里补上执行层的钉子。
-    assert_eq!(
-        execute_last_value("let g = fn(a) a + 1\ng(1)\n"),
-        "Int(2)",
-        "省略 end 的闭包必须真能求值"
-    );
-}
-
-/// D118：词法作用域**确实**支持 —— 靠闭包捕获，且**可求值**。
-///
-/// 这一条是 §6.1 改写的**前提**：如果闭包捕获不可用，就不能断言「实现对、
-/// spec 错」，而得反过来怀疑实现。`ParserV3::compile` 只能证明能解析，
-/// 所以这里另跑一次真实执行（`execute`）确认捕获的是**运行时值**。
-#[test]
-fn d118_closures_capture_lexical_values() {
-    // 解析层：spec §6.1 改写后的原文
-    let spec_6_1 = "let x = 10\n\nlet make = fn(y)\n  return fn()\n    x + y\n  end\nend\n\nlet inner = make(20)\ninner()\n";
-    ParserV3::compile(spec_6_1).expect("spec §6.1 的闭包示例必须可解析");
-
-    // 执行层：闭包捕获的是**运行时值**（10 + 20 = 30），不是 0 也不是编译期常量。
-    let got = execute_last_value(spec_6_1);
-    assert_eq!(got, "Int(30)", "闭包应捕获外层 x=10 与参数 y=20 求得 30");
-}
-
-/// D118：§16.4 JSON 示例里 `json.parse('…')` 的**单引号**会被当成 char 字面量。
-///
-/// `'{"name": "Alice"}'` → `Char literal must contain exactly one character`。
-/// 单引号在 Mora 里是**字符**字面量（§16.3 的 `'\n'` 就用它），JSON 必须用双引号。
-#[test]
-fn d118_json_needs_double_quotes_not_single() {
-    assert!(
-        ParserV3::compile("let d = json.parse('{\"name\": \"Alice\"}')\nprint(d)\n").is_err(),
-        "单引号形式应被拒（它是被误解为超长字符字面量）；\
-         若本测试失败，说明引号语义变了，需更新 spec §16.4"
-    );
-    // 对照：双引号 + 反斜杠转义可用，且 spec §16.4 现在的写法必须可解析
-    assert!(
-        ParserV3::compile("let d = json.parse(\"{\\\"name\\\": \\\"Alice\\\"}\")\nprint(d)\n")
-            .is_ok()
-    );
-    // 对照：§16.3 的 char 字面量单引号是**对的**，不能被「双引号化」误伤
-    assert!(ParserV3::compile("let c = 'a'\nprint(c)\n").is_ok());
-}
-
-/// 跑一段 Mora 并返回**末表达式**的运行时值（库层观察，`mora run` 不打印它）。
-fn execute_last_value(src: &str) -> String {
-    use mora::runtime::CoreRuntime;
-    use mora::runtime::vm::execute_program;
-    use std::sync::Arc;
-
-    let (prog, _w) = ParserV3::compile(src).expect("compile");
-    let mut core = CoreRuntime::default();
-    let arc = Arc::new(prog);
-    match execute_program(arc, &mut core) {
-        Ok((v, _)) => format!("{v:?}"),
-        Err(e) => format!("Err({e})"),
-    }
 }

@@ -2,7 +2,285 @@
 
 All notable changes to Mora will be documented in this file.
 
-## [Unreleased] — Phase P6（P6-1 Perceus/FBIP + P6-2 SciLean 符号自动微分 `TensorComputeDag` + P6-3A `omega`-lite 形状求解器与静态形状算术）
+## [Unreleased]
+
+### C2d：结构收口（数据模型迁 common + 四个超大文件拆分 + 守卫 CUTOVER_COMPLETE）
+
+- **语言类型数据模型迁 src/common/types/**：Type / ShapeType / DeviceType / TypeVarId / DimExpr /
+  DimOp / EffectRow / TypeHint 的定义唯一落在 src/common/types/{type_def,shape,device,effect,hint}.rs；
+  兼容/子类型/显示/canonicalize 等算法保留在 src/typeck/model/。hir / mir / runtime 只依赖
+  common::types，不再依赖 typeck；删除 src/mir/{effect,hint}.rs（运行时效应数据迁
+  src/runtime/effect_data.rs，ambient 标签随 EffectRow 迁 common）。全仓 80 个文件改写 import
+  （26 组 use 拆分 + 160 处全限定路径），不留 re-export 兼容层。
+- **依赖禁止边清零**：NominalRegistry 与 Struct/EnumTypeDef 迁 common，TypeckResults 迁
+  src/hir/results.rs（hir->typeck 消除）；共享内存边界证明算法迁 src/common/kernel_bounds.rs、
+  Presburger 求解器 omega 迁 src/common/omega.rs（runtime->typeck 消除）。
+- **四个超大文件按职责拆分（纯移动、行为不变）**：src/hir/lower.rs -> hir/lower/{mod,stmt,expr,type_ref}.rs；
+  src/mir/control/ir.rs -> ir/{mod,inst,program}.rs；src/mir/control/codec.rs -> codec/{mod,encode,decode}.rs；
+  src/typeck/hir_hm/mod.rs -> hir_hm/{mod,api,env,prescan,signature,stmt,expr/{mod,control,call,builtin},
+  pattern,method_dispatch,diagnostics,effect_row,type_util,tests}.rs。核心四组每文件有效行 <= 2000。
+- **形状代数归属**：核实 runtime/compute_dag 的 matmul_shape_dag 与 typeck/tensor_rules 的
+  DimExpr 代数不同源（usize 值层 vs 符号类型层，依赖方向相反），在契约 §5.3 记录证据并把
+  runtime/value 排除出 shape-algebra 守卫 scope；未让 runtime 依赖 typeck。
+- **守卫严格模式**：tests/core_architecture_guard.rs 的 CUTOVER_COMPLETE = true、ALLOW 清空
+  （13 -> 0）、RUNTIME_BASELINE 按 57 文件实测重 pin；依赖矩阵、数据模型唯一处、旧栈符号/路径、
+  文件预算全部严格断言。
+- **文档**：docs/core-kernel-contract.md / docs/architecture-diagram.md /
+  docs/tree_architecture_design_plan.md 同步收口（数据模型位置、拆分后文件、删除清单已落地、
+  cutover 完成判据勾选）。
+### C2b：旧栈源码/测试彻底删除 + LSP 切换到缓存前端树（单一 cutover 阶段）
+
+- **旧栈源码删除（23 文件 / 36,431 有效行归档口径）**：删除 `src/parser_v3/`（5 文件）、
+  `src/mir/witness.rs`、`src/mir/control/lower.rs`（witness 遍历版；`lower/typed/*` 上移为
+  `lower/*` 接管）、`src/typeck/check_mir.rs`、`src/typeck/hm/`（12 文件；公共内核迁
+  `src/typeck/solver/`，witness 推断/`infer`/`stage3c`/`builtin` 删除）、`src/typeck/dispatch.rs`
+  （数据迁 `src/typeck/methods/registry/`）、`src/lsp/providers/parsed_doc_v3.rs`。
+- **求解器内核抽离**：`src/typeck/solver/` 只保留前端中立的 HM 内核（`unify` / `generalize` /
+  `env` / `error` / `row` / `omega` / `util`）与 `HMInference` 公共状态；`unify` / `generalize` /
+  `dims_equiv` 的定义已不在 `src/typeck/hm/`（`hm` 目录不存在）。内部错误到对外
+  `typeck::TypeError` 的转换迁 `solver::error::to_external`。
+- **LSP 切换**：`DocumentState` 改为持有 `CachedDocumentTree { cst, hir, snapshot }`；didOpen /
+  didChange 原子重建（CST 仍走 `incremental_reparse`，HIR + 分析快照一次构建）。hover /
+  completion / definition / references / rename / documentSymbol / semanticTokens / foldingRange
+  全部只读缓存树；请求期 parse / HIR / elaborate 计数为 0 由 `src/lsp/server.rs` 单测断言。
+- **REPL / eval 边界**：`pipeline::compile_eval_source` 设置 `preserve_globals_at_exit`（增量片段
+  的全局槽必须保留）；`CoreRuntime` 新增宿主注入的源码编译器入口，运行时**不再**回退到第二
+  条编译路径（缺注入时显式报错）。
+- **P6-3B kernel 静态边界验证接入单一管线**：定义点与静态 `launch` / `emit_spirv_words` 的
+  block 几何在管线校验段用 `typeck::kernel::bounds` 验证。
+- **测试迁移**：全仓 617 处旧栈 API 引用（`ParserV3` / `MirWitness` / `check_program_witnesses` /
+  `lower_program`）改为 `mora::test_support::pipeline::*`（生产同一条 `compile_source`）或 HIR
+  路径；`tests/spec_code_block_census.rs` 按新管线重写保留；纯旧实现断言（旧 witness 索引编码、
+  旧 witness 树结构）删除并在下方遗留项列出。
+- **守卫现状**：旧栈符号基线全部改为 0（严格 0）、旧栈路径 7/7 严格不存在、9 个迁移期对照
+  门禁测试不存在；`CUTOVER_COMPLETE` 仍为 false、ALLOW 保留 13 条，原因是**两项独立的架构
+  迁移**尚未落地（不是旧栈残留）：数据模型 `Type`/`ShapeType`/`DeviceType`/`EffectRow`/`TypeHint`
+  未迁 `src/common/`；`hir/lower.rs` / `mir/control/codec.rs` / `mir/control/ir.rs` /
+  `typeck/hir_hm/mod.rs` 超过 2000 有效行。
+- **遗留（阻塞项，需后续任务）**：`hir_hm` 尚未迁入旧检查器的 Tensor/Omega/kernel 静态检查
+  语义（`tensor_rules` 约束入口、reshape 体积、cat/slice 静态形状、kernel launch 类型、闭包
+  arity、重复名义类型、部分 builtin 签名），因此全量套件当前仍有失败用例（详见任务报告）。
+### 树架构 W0：核心内核契约 + 架构守卫 + 10 范式矩阵（单一 cutover 阶段）
+
+- **契约文档**：新增 `docs/core-kernel-contract.md`（不改变编译行为）：唯一执行管线 7 段与 owner、8 条锁死签名（含 `CompiledProgram.modules` 修订与 `lower_typed` 命名）、依赖方向 DAG、13 行单一事实源所有权表、10 范式矩阵、规模预算、本阶段立即删除清单、验证命令与性能基线、cutover 完成判据。顶部声明 `CURRENT_PHASE = cutover`，不再有多阶段编号。
+- **架构守卫**：新增 `tests/core_architecture_guard.rs`（仅 std，零依赖，6 个测试）：依赖矩阵禁止边目标 0（基线 9 处命中 / 8 个 ALLOW 文件）；ALLOW 共 25 条且 phase 全为 `cutover`；旧栈符号基线（过滤注释后）`ParserV3` 60 / `MirWitness` 571 / `check_program_witnesses` 28 / `hir_check` 0（严格 0），切换期只防回涨、由 `CUTOVER_COMPLETE` 切换为严格 0；旧栈路径台账 7 项待删 + `src/typeck/hir_check.rs` 严格不存在；数据模型 5 类型 / 求解器 3 函数 / 形状代数 home 断言；核心四组单文件 ≤2000 有效行（当前 9 个超限文件登记 ALLOW）；runtime/value 只降不增（51+5 文件，67177 行基线）；10 个迁移期门禁测试严格不存在；文档-代码一致性（8 条锁死签名逐字、1 条过渡实现 + 1 条已定稿 `lower_typed` + 6 条 FIXME 清单）。
+- **范式矩阵**：新增 `tests/conformance/` 10 个 fixture 与 `tests/conformance_matrix.rs`，按最终六段（CST/HIR/elaborate/lower/VM/LSP）分层断言：CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖（503 个 HIR 表达式、0 缺失），lower/VM/LSP 三段标注未实现并按原因跳过；每枚 fixture 另断言 HIR 构造锚点与源码记号锚点。合计 30 层断言。
+- **计划文档校准**：`docs/tree_architecture_design_plan.md` §3.2 锁死签名块补 `CompiledProgram.modules` 修订说明并锁定 `lower_typed`；§4 Stage B 行改为「B5+B6 合并为当前 cutover 阶段（进行中）」，取消多阶段共存安排。
+- **门禁基线（本轮实测）**：迁移门禁删除前全量 261 套件 / 2130 passed / 0 failed / 1 ignored；旧栈归档 23 文件 36431 有效行（其中 `hir_check.rs` 2192 已删除）；新前端 52 文件 19438 有效行；`src/typeck/hir_hm/mod.rs` 4817 有效行。
+
+### 架构收口：单一管线切换阶段（旧栈与迁移期门禁立即删除）
+
+- **计划调整（用户指令）**：取消多阶段共存迁移，旧栈（`parser_v3`/`mir::witness`/`check_mir`/`typeck::hm`/`hir_check`/`dispatch`/`parsed_doc_v3`）与迁移期对照门禁必须在本轮切换阶段内全部删除；不再保留任何 `W5` 之后的旧栈残留。
+- **已立即删除的迁移期门禁测试**（10 个）：`tests/hir_hm_differential.rs`、`tests/hir_structure_differential.rs`、`tests/b5_coverage_census.rs`、`tests/hir_check.rs`、`tests/parser_v3_coverage.rs`、`tests/nine_layer_full_census.rs`、`tests/differential_false_negative.rs`、`tests/typeck_coverage_boundary.rs`、`tests/compile_differential.rs`、`tests/spec_code_block_census.rs`。替代门禁：`tests/conformance_matrix.rs`（10 范式端到端六段断言）+ `tests/core_architecture_guard.rs`（依赖矩阵/单一事实源/预算/删除清单计数）。
+- **旧栈归档**：`target/legacy-archive/`（构建产物区，git 忽略）保存 parser_v3(5 文件 6495 行)、mir/witness.rs(1044)、mir/control/lower.rs(3562)、typeck/check_mir.rs(509)、typeck/hm(12 文件 20369)、typeck/hir_check.rs(2192)、typeck/dispatch.rs(2032)、lsp/providers/parsed_doc_v3.rs(228)，共 23 文件 36,431 行，附 MANIFEST.md（每文件 sha256 前缀与行数）。归档仅作切换期移植参考，源码树不保留。
+- **过时文档归档**：新建 `docs/archive/`（含 INDEX.md，分 `design-history/`、`root-reports/`、`unrelated/` 三类），归档 20 个文件——根目录 6 份 `ARCHITECTURE_BUG_DETECTION_REPORT_2026-*` 历史报告、`PROJECT_HEALTH_REPORT.md`、`openinfer_source_analysis.md`、损坏草稿 `overview.md`；`docs/` 的 8 份历史设计/路线图（`fp-impl-roadmap.md`、`learning-plan.md`、`LEARNING_REPORT_MINIMAL_CHANGE_PRINCIPLE.md`、3 份 `lisp-*`、`paradigm-shift-to-functional.md`、`unified_event_io_roadmap.md`）；3 份与 Mora 无关的插件参考材料。重写 `docs/README.md` 为「当前有效文档 + 门禁 + 归档入口」，同步 `AGENTS.md` 与两处代码引用的历史文档路径。- **已立即删除**：`src/typeck/hir_check.rs`（迁移期语法检查器，仅测试引用）及其模块声明与接线单测；`cargo test --lib` 619 passed。
+- **切换提交将一次性删除**（等 `lower_typed` 落地后）：`src/parser_v3/`、`src/mir/witness.rs`、`src/mir/control/lower.rs`（witness 遍历版）、`src/typeck/{check_mir.rs,hm/,dispatch.rs}`、`src/lsp/providers/parsed_doc_v3.rs`，以及全部旧栈测试引用。- **替代说明**：`tests/hir_hm_coverage_report.rs` 保留为「新检查器覆盖率」不变量；`tests/hir_keyword_invariant.rs`、`tests/cst_*`、`tests/hir_*`（新栈）保留。`spec_code_block_census` 的文档代码块校验在切换阶段以新管线重写（见契约文档删除清单）。 — Phase P6（P6-1 Perceus/FBIP + P6-2 SciLean 符号自动微分 `TensorComputeDag` + P6-3A `omega`-lite 形状求解器与静态形状算术）
+
+
+### 树架构 Stage B / B2b-2b-0：补齐 HIR 表达式的 Tuple 与表达式键 Dict
+
+- **真缺口**：`HirExprKind` 只有 `Dict(Vec<(String, HirExpr)>)`（键是字符串占位）且没有元组变体。CST 的字典键是任意表达式（`{key_expr: value}`），元组 `(a, b)` 也是正式语法；按旧形状翻译会产出**假结构**，B3 的侧表拿不到键身份。
+- **变更**：`Dict(Vec<(HirExpr, HirExpr)>)`（键与值都是表达式节点，各自带 `NodeId`）、新增 `Tuple(Vec<HirExpr>)`（单位 `()` 仍由 `Literal(Nil)` 表示）。
+- **三处结构边同步**：`take_children`（析构）、`children_of_expr`（遍历）、`rebuild_expr`（克隆）对同一变体给出同一子节点顺序（键在前、值在后），顺序一致性由新测试 `clone_preserves_tuple_and_dict_child_order` 守卫——它用互不相同的字面量核对克隆后键值序列原样保留。
+
+### 树架构 Stage B / B5-2 前置：`hir_check` 全仓覆盖普查（`tests/b5_coverage_census.rs`）
+
+**结论：B5-2（用 `hir_check` 取代 `check_program_witnesses`）现在做会把 `mora --check` 从「正确」换成「漏检」。**
+
+- `check_hir` 新增 `CoverageCensus`（`HirCheckOutput::coverage()`）：把错误分流为**覆盖率缺口**（「尚未纳入」「无法解析方法」「@ 未实现」）与**真实类型错误**，并给出访问规模。
+- **实测（全仓 `std/`+`examples/`+`test_data/`）**：表达式 4,227；覆盖率缺口 **663**；被现有检查器算作「真实类型错误」的 **747**（其中相当部分是缺 builtins/module 环境、未覆盖构造导致的伪错误）；CST→HIR 翻译缺口 **0**。
+- **B5-2b（团队并行）**：两个智能体各自独立写域产出 `src/typeck/builtin_methods/`（78 条内置方法规则、19 测试、含与 `dispatch::method_return_type` 的逐条一致性测试）与 `src/typeck/trait_methods/`（13 测试、覆盖 dyn/静态 trait/Concrete 多 trait 顺序解析），主线程负责 `hir_check` 接线（impl 档案 → impl trait 表 → trait 表 → builtin 表 + 父 trait 方法展平 + `impl_traits` 关系表）。
+- **三路并行（第二轮）**：`ext-methods` 智能体产出 `src/typeck/ext_methods/`（229 条签名：Result_/Channel/TaskHandle/Context/CheckedPath/ProcessGroup/ComputeDag/KVAllocator/MemoryPool/TraceProfiler + 7 个模块命名空间，24 测试，含与 dispatch 的一致性比对）；`tensor-rules` 智能体产出 `src/typeck/tensor_rules/`（matmul/逐元素/shared 规则，26 单测 + 7 条差分测试证明 `Some ⟹ 原合一路径同结果`），并让 `hm/infer.rs` 调用同一份规则；主线程做内置环境种子（`dispatch::builtin_signatures` + 7 个模块命名空间）与 `hir_check` 接线。
+- **并行（第三轮）**：`net-methods` 智能体补齐 `src/typeck/net_methods/`（Tcp*/Tls* 四类接收者，19 测试，含与 dispatch 双向一致性）；`tensor-gaps` 智能体新增 `src/typeck/tensor_rules/assoc.rs`（Tensor 关联函数静态规则，含 5 条差分测试）并接线 Call/Index/Export 三处，消除 86 条 Tensor 桶中的 79+5+2 条。
+- **Tensor 规则单一事实源（用户要求）**：删除 `hm/infer.rs` 中与 `tensor_rules` 重复的七个函数（`infer_tensor_binary_op`、`infer_tensor_matmul_op`、`unify_tensor_dtypes`、`unify_tensor_devices`、`broadcast_tensor_shapes`、`unify_contract_dim`、`matmul_shape`，共 -387 行）；规则与诊断文案全部归 `tensor_rules`（新增 `rule.rs`/`dim.rs`，输出 `RuleOutcome` + `RuleConstraint`），`hm/infer.rs` 只保留求解器职责（`apply_rule_constraint`/`apply_rule_outcome`/`equate_tensor_*`，共约 136 行通用约束应用）。静态入口与 HM 约束入口共用同一份规则。删除 7 条「Some ⇒ 旧实现」双路径差分测试，改为约束单测。
+- **并行（第五轮）**：`hir-defects` 智能体清零 Tensor 桶 36 条并把根因修在 HIR lowering（泛型参数真实填入 `EnumDef.type_params`、`TypeCtx` 传泛型参数、impl 头按结构解析）；`method-gaps` 智能体补齐标量接收者 `dtype/to_dtype/to`（来源 `hm/infer.rs` 分支），并证明其余 33 条缺口里 0 条是表问题：17 条 Union 语义（已由 hir-defects 修）、9 条 `Int` 是**上游把 Tensor 方法误判成 Int**（`Any+Any→Int` 的算术回落）、`List.sort` 与 `String.json` 是 `dispatch.rs` 缺签名（运行期已实现）、`Tokenizer`/`CausalLM` 是 import 环境缺失。
+- **HM 的 HIR 化（迁移开始）**：新增 `src/typeck/hir_hm/`（1,052 行）与 `tests/hir_hm_differential.rs`。构造族 1 覆盖字面量/变量/let/二元算术与比较/直接调用/if 分支统一；**求解算法 100% 复用** `hm` 现有实现（`Constraint`/`solve_spanned`/`Substitution`/`generalize`/`instantiate_*`，7 处调用点），`hir_hm` 只做「HIR 遍历 + 约束选择」，未复制合一器（grep `fn unify`/`struct Substitution` 在 hir_hm 中为 0）。
+- **差分门禁方向是单向的**：旧管线判为合法的程序，新推断器不得报错（允许漏报、禁止误报）。实测 20 个文件全部合法、覆盖 240 个表达式、诊断 0、误报 0；并断言覆盖表达式 ≥100 以防「空实现零误报」。
+- **债务已偿还（spawn/perform/handle 根治）**：根因不是 HIR 缺节点，而是 CST 把表达式位置的 `spawn` 拆成假变量 + 兄弟语句（零 `ErrorNode` 掩盖了这种静默错位），`perform` 无构造点，`handle` 用了错误的 `end` 形式。修复：`kind.rs` 新增 `SpawnExpr`/`HandleBody`/`HandleHandler`、删除语句专属 `SpawnStmt`；`parser.rs` 表达式 `primary` 支持三构造（`handle` 改为语言实际的 `handle Eff { body } { handler }` 花括号形式）；`lower.rs` 落 `HirExprKind::Spawn/Perform/Handle`（`k_param` 固定 `resume`）；`hir_hm` 删除 `seed_ambient_names`（`src/` 内 grep 0 命中），保留的 `seed_builtin_value_names` 只含 `dispatch`/`MODULE_OBJECTS` 的真实值名。新增 `tests/effects_cst_hir.rs` 6 条结构回归（修复前 6/6 失败）。
+- **C3 收尾**：格式化器收编 `HandleBody`/`HandleHandler` 为块类型，花括号体按 `}` 收尾做结构化缩进；`tests/cst_format.rs` 新增 handle 缩进与幂等断言。
+- **C2 判据的已知盲区（记录）**：`零 ErrorNode` 只能证明没有 token 落进错误恢复，不能证明 token 落在正确产生式里；`spawn` 表达式错位就是「另一条合法产生式的误配」。结构断言测试才是这类缺陷的守卫。- **数字（第五轮结束）**：覆盖率缺口 330 → **299**；真实类型错误 1,272 → **662**；Tensor 桶 36 → **0**；方法解析 33 → **16**；接收者未定 297 → **283**。错误级全量对照 1602 → 961（净减 641，新增 5 条为同一处类型从 `Concrete{T}` 变为 `Any` 后的重分类）。
+- **新增两道结构门禁（把 C2 盲区变成可执行判据）**：
+- **hir_hm 构造族 2（容器 + 成员访问）**：`List`/`Dict`/`Tuple` 字面量（元素/键值逐项 `Constraint::Subtype`，合并方向由 `Type::subtype_of` 决定，含 `[1, 2.5] → list<float>` 提升）、`Index`（list→元素、dict→值、string→char、tuple 常量下标取位）、`Field`（程序内非泛型 struct 字段，字段表从 HIR `StructDef` 预扫描）、`Export` 透明遍历；struct 构造让 `Field` 有名义类型来源。键按旧管线口径按字面量记录、不按变量求值（否则 `{key: 1}` 的裸标识符键会误报未绑定）。
+- **HIR import 符号预扫描（单一事实源重构）**：把 `imports.rs` 的前端中立部分抽成共享核心——中性 `ModuleDecl` 列表 + `ModuleProducer` trait（`parse`/`import_paths`/`project`）+ 统一核心（路径解析、递归防环、缓存、export 可见性、impl 可见性、效果声明例外、`NominalRegistry` 合并、跨模块同名冲突、sanitize）。现有 witness 路径改为 `witness → ModuleDecl → 核心`；新增 `src/typeck/hir_imports.rs` 走 `parse_hir → ModuleDecl → 同一核心`。`src/typeck` 内路径解析/读取只剩 `imports.rs::load_module_source` 一处（grep 仅 3 命中：2 行实现 + 1 行注释），`hir_hm` 不再自行遍历 import（`Import(` 命中 0）。
+- **hir_hm 构造族 3（FnDef 体推断）**：两阶段签名——预扫描除 `ForAll` scheme 外另存**未量化工作箭头**（`FnSignature { params, ret, type_params, callable }`），体推断用工作箭头，结束后 `subst.apply` → `env_free_vars_excluding(自身名字)` → 重新量化回填 scheme（防多态退化成单态）；`return_targets` 栈对 `Return` 施加子类型约束；语句覆盖 Let/Assign/Return/While/Loop/Block/Expr，表达式补 `and`/`or`/一元 `!`；Unknown 与未覆盖构造（match/closure/方法等）一律守卫、不施加注解约束。
+- **前端缺口三项补齐**：① `effect Name(Hint,...) : Hint` 语句现在有 CST 节点（`EffectSig`，形参用 `TypeList`、前瞻守卫 `effect Identifier(` 不跨换行）并 lowering 成 `HirStmtKind::EffectSig`，`hir_imports` 既有的投影分支随之真实生效（fixture 验证 import 后 `effect_signatures` 正确）；② `kernel` 形参表与 `macro` 形参不再被丢弃——kernel 头改为结构化 `ParamList`，lowering 按 `parser_v3::parse_kernel_param_type` 同一份映射产出 `Vec<KernelParam>`（不支持类型 fail closed 报翻译错误），macro 形参落 `Vec<String>`；③ `export trait/macro/kernel` 三个 CST 分派补齐（包裹语义与 `export task` 一致），`export_names` 同步扩展。
+- **effect row 注解 / kernel shared / IndexAssign 的 HIR lowering 补齐**：Witness 侧早有的三种语法现在在 CST→HIR 全链路可用——`! pure`/`! io, async`/`! {io, ..r}` → `EffectRow`（填进 FnDef/TraitMethod/ImplMethod 的 `effect_annotation`，语义对齐 `parser_v3::parse_effect_row_annotation`：`pure`/`{}` 空行、标签有序去重、`..r` 行变量收尾；非法注解显式翻译失败且不产出半成品）；`shared name: [f32; 256]` → `KernelDef.shared`（dtype 映射与 len 范围校验、与形参/其他 shared 重名报错）；`obj[i] = v` → `HirStmtKind::IndexAssign`（先降左值链再拆 `object`/`index`，非下标目标显式失败）。
+- **hir_hm 族 5b（HIR 效果行推断）**：把 `hm/mod.rs` 的 `precompute_fn_effect_rows` / `tree_effect_row` 算法迁移到 HIR——显式栈遍历（不复制 witness 遍历），`Perform` 收集标签、`Handle` 对 body 行 `remove(effect)` 后与 handler 行合并、调用点合并、互递归共同不动点（≤64 轮防御上限，标签只增必收敛）；导入模块已推断行作为初始表以支持跨模块传播。替换 `hir_hm` 两处硬编码 `&EffectRow::Empty`：预扫描 scheme 与体推断回填 scheme 现在都携带真实行；有 `effect_annotation` 时作为声明行并检查体行 ⊆ 注解（`HmTypeError::EffectRowMismatch`，文案与旧管线逐字同）。`hir_imports` 的 `fn_effect_rows` 从恒空改为真实推断行，`EffectSig` 投影确认可用。新增 `tests/hir_hm_effects.rs` 22 条。
+- **hir_hm 族 6（覆盖收口到 100%）**：逐构造归因后确认剩余 573 条缺口**全部是父构造跳过子树**造成的子树成员，不是根构造缺失：`Match`（此前 catch-all 直接 Unknown）、`Spawn`（target 未遍历）、`StructDef`（语句未进入遍历，85 条来自 export 结构体字段默认值）、`Defer`、`Select`。补齐后 `infer_expr` 穷尽全部 24 个 `HirExprKind` 变体（无 catch-all）；`infer_stmt` 覆盖 KernelDef/MacroDef/NoGrad/Parallel/Worker/Transaction/Eval/Aggregate/IndexAssign/Select 等。新增宽松遍历基础设施 `with_lenient`（只登记结论、不产生诊断），用于 kernel/macro/handler 体等前端能力未就绪的区域。**覆盖 14,660 → 15,233（100.00%）**，误报 0；`hir_hm_coverage_report` 下限 0.95 → 1.0 并断言未覆盖数=0；新增 `tests/hir_hm_family6.rs` 23 条 + 2 条内部单测。
+- **族 6 记录的不可覆盖项（前端/规则缺口，非推理妥协）**：`Try`/`DynTrait`/`TensorSlice`/`Pipe`/`Quasiquote`/表达式 Block 在语料不可达（`lower.rs` 只产出 18 种表达式变体，属禁改域，hir_hm 分支已实现并用合成 HIR 验证）；`when` 守卫与复合模式无 lowering 来源；tensor 切片结果类型需先在 `tensor_rules` 增加切片规则（单一事实源，不复制进 hir_hm）；DynTrait coercion 校验需跨模块 impl 关系表。- **hir_hm 族 4（impl/trait 方法体 + 闭包体 + MethodCall 分派）**：抽出唯一可调用体路径 `infer_callable_body(kind, params, param_types, ret, body)`，FnDef/impl 方法/trait 默认体/闭包共用；impl/trait 方法表键 `(trait?, target_key, method)`，`self` 绑定复用 `resolve_impl_target_type`/`substitute_self_type`，泛型经 `substitute_type_params` 实例化、绝不泄漏 Rigid 进合一器；`MethodCall` 只做「推断接收者 → 查表 → 实参约束」，查表链复用已落地纯函数表（trait_methods → builtin_methods → module_method_type → ext_method_type → net_method_type），**零规则复制**；闭包走同一体路径产出 `Type::Arrow`，高阶调用经 `call_arrow_value` 实例化。方法效果行同步进入分派与 import 投影。新增 `tests/hir_hm_family4.rs` 20 条。
+- **覆盖度量**：`hir_hm` 覆盖表达式 9,196 → **14,660**（差分下限同步锁到 14,660）；误报保持 **0**；`cargo test --lib` 635、串行全量 259 套件 / 2,104 passed / 0 failed。新增 `tests/hir_hm_coverage_report.rs` 按构造种类统计：当前 14,660/15,233 ≈ **96.2%**（分母含函数体内全部表达式），剩余集中在 `Try`/`DynTrait`/`TensorSlice`/`Pipe`/`Quasiquote` 等尚未迁移的构造及其子树。- **hir_check 补 `IndexAssign` 与 kernel 声明处理**：下标赋值按 list/dict/Tensor 分别校验下标与元素类型（Tensor 高维按子张量视图语义），字符串报不可写，Any/Unknown 守卫不级联；`KernelDef` 的形参/共享内存作为编译期声明入环境、体内语句照常检查。因为语句分派现已覆盖全部 `HirStmtKind` 变体，删除原先的「语句尚未纳入」兜底分支（unreachable）。
+- **数字**：普查 表达式 14,892、缺口 **295**（方法解析 16 + 接收者未定 279）、真实类型错误 **631**、翻译缺口 0、「未覆盖表达式」**0**；`cargo test --lib` 635 passed；`--all-targets -j 2` 2,062 passed。
+- **过程记录（供后续避免）**：两个智能体并发跑同一工作树时同时失败（无交付、留下半成品 lowering 与临时诊断测试文件）。之后改为单线程智能体收尾 + 主线程亲自补 `hir_check` 分支，工作树才收敛。并发智能体同时驱动 `cargo` 造成的锁竞争是可能原因，后续避免让两个 agent 同时在同一 target 目录跑全量构建。- **顺带修掉一个未覆盖的取名缺陷**：`trait`/`kernel`/`effect` 在词法层是 `Ident`，旧 `first_ident` 会把关键字当名字（kernel 名取成 `"kernel"`）；新增 `declared_name` 跳过关键字位。
+- **`NominalRegistry::merge` 丢 collisions 的既有盲点已修**：`merge` 现在同时携带对方冲突记录，并在 `insert`/`merge` 两处按冲突内容去重（菱形导入不重复上报）。`tests/b3_cross_module_nominal.rs` 新增嵌套用例：b 导出 P、a 自声明 P 又 import b、main 只 import a ——「模块自身声明 vs 嵌套 import 同名类型」现在能报出来。
+- **新暴露的 8 条『未覆盖表达式』**：kernel/macro/effect 真实 lowering 后，hir_check 首次看到这些体里的表达式（此前整段不产出），其中 8 条落在未覆盖构造上；属下一步补齐项，不是回归。
+- **剩余 effect row（族 5）落点**：CST 已把 `! pure` / `! io, async` / `! {io, ..r}` 解析成 Bang 后的 TypeRef 列表，但 lowering 固定 `effect_annotation: None`——需先在 `kind.rs` 增结构化 `EffectRowSpec` 节点（当前标签/`pure`/`..r` 都是普通 TypeRef，无法区分），再移植 `hm/mod.rs` 的 `precompute_fn_effect_rows` 与 `tree_effect_row`（`Perform` 收集标签、`Handle` 用 `EffectRow::remove`、调用点合并、互递归不动点），最后把 `hir_hm` 两处硬编码 `&EffectRow::Empty` 改为查表。- **族 3 度量**：差分覆盖表达式 328 → **9,196（≈61.7% of 14,893）**，误报仍为 **0**；`COVERED_EXPRESSION_FLOOR` 从 328 上调到 9,196 并记录基线。`cargo test --lib` 626 passed；新增 `tests/hir_hm_family3.rs`（12 个合成样例的「旧判合法 ⇒ 新无错」）。开发期为避免新误报预置 5 类守卫：callee 不可归约、Assign 目标不在词法域、Unknown 体值/返回/初始值不加约束、具名/默认参数不做槽位对齐、未覆盖构造不进入子节点。
+- **族 3 的行为变化（预期）**：`function_body_is_not_inferred` → `function_body_is_inferred`；`export_wrapped_fn_body_stays_uninferred` → `export_wrapped_fn_body_is_inferred`（体已推断并登记绑定）。
+- **族 4 落点（已设计）**：抽 `infer_callable_body(work_arrow, body, kind)` 复用给 FnDef/impl/trait/闭包；impl 方法需 `self` 绑定到 target 类型 + impl 泛型登记；`MethodCall` 分派直接复用已落地的 `builtin_methods`/`ext_methods`/`net_methods`/`trait_methods` 纯函数表，不复制方法规则；闭包用 fresh 形参/返回 meta 产出 `Type::Arrow`。- **前置阻断项解除**：`hir_hm` 现可在推断前注入 imported env（`infer_program_with_modules`），差分新增「import 合法程序 ⇒ 新推断器无错且用上导入类型」用例。覆盖 328、误报 0 保持不变。
+- **本轮暴露的 HIR 信息缺口（下一步债务）**：`EffectSig` 节点未 lowering（HIR 路径 effect 声明恒空）、函数体效果行未推断（HIR `fn_effect_rows` 为空）、`kernel` 形参/macro 形参未 lowering、`export trait/macro/kernel` 在 CST 不可达。这些都不复制 import 规则，只是前端能力缺口，已在报告逐条列证据。- **族 2 度量**：差分覆盖表达式 236 → **328（+39%）**，误报仍为 **0**；门禁下限从 100 上调到 300，文件头记录基线。单测 17 → 32。
+- **族 3（FnDef 体推断）的前置阻断项（实测判断）**：函数体一旦遍历，import 的 std 符号以 `Variable` 形态出现会立刻误报未绑定——旧管线靠 `typeck::imports` 注入 env，而它吃的是 `&[MirWitness]`。因此族 3 之前必须先做 **HIR 版 import 符号预扫描**，否则「旧合法 ⇒ 新无错」门禁必红。  1. `tests/hir_structure_differential.rs`：同一源码经 CST→HIR 与 ParserV3→witness 两条独立路径解析后，16 类构造的**计数必须一致**；`spawn` 错位在门禁里是 HIR `Spawn=0` vs witness `Spawn=1`，必然暴露；
+  2. `tests/hir_keyword_invariant.rs`：HIR 中不得出现 `HirExprKind::Variable(<上下文关键字>)`；`spawn` 被吃成假变量的直接特征就是它，零 `ErrorNode`、无损往返、差分推断三种判据都发现不了。
+  两道门禁在修复后的树上全绿，且不依赖旧检查器实现（只依赖两条解析路径的结构一致性），迁移期继续保留。- **结论（B5-2 的真实边界）**：剩余 662 条中约 510 条（378 未定义函数 + 132 未绑定变量）根因是**跨模块 import 未接线**，283 条缺口是**无 HM 合一**导致接收者 `Any`。两者都不是补表能解决——需要把 `imports.rs` 与 HM 推断器迁到 HIR（216 个 `WitnessKind` 匹配点、约 14.3k 行）。**hir_check 的职责到此为止：它是 elaboration 脚手架，不应继续膨胀；B5-2 的真正主体是前端切换。**- **主线程修掉一个被智能体发现的真实 lowering bug**：`src/hir/lower.rs` 用 `type_refs().first()` 取函数返回类型，而该函数按后代序返回，实际拿到的是**第一个形参**的类型——HIR 函数签名长期错位。改为只取 `:` 之后、`!` 之前的直接 `TypeRef`；同时 `Union` 接收者方法解析允许返回联合类型结果。
+- **数字（本轮结束）**：覆盖率缺口 1,314 → **330**；真实类型错误 2,563 → **1,272**；方法表缺口 1,289 → **33**；Tensor 桶 86 → **36**（剩余 36 条经逐条核对全部不是 Tensor 规则问题，而是消息含 Tensor 的上层缺陷）；接收者未定 297。
+- **剩余分类**：22 条 Field 接收者为 `Union`、8 条枚举泛型载荷未代换、2 条 Tensor 相容判断过严、1 条 if/Return bottom 类型、3 条 Unknown 参与算术的级联错误，其余为接收者未定（无 HM 合一）与方法表零星缺口。- **数字（B5-2b 前后）**：总缺口 1,314 → **585**；真实方法表缺口 1,289 → **114**；Tensor 缺口 107 → **86**；接收者未定（无 HM 合一的结构性限制）664 → **471**；真实类型错误 2,563 → **2,021**。- **B5-2b 后缺口分类**：总缺口 1,314 → **811**；其中真实方法表缺口 **1,289 → 122**，另外拆出 **方法解析(接收者未定) 664**（接收者类型是 `Any`/`Unknown`——这是「没有 HM 合一」的结构性限制，不是表覆盖问题），Tensor 109。未覆盖语句/声明 **319 → 0**（15 类语句/声明全部纳入检查）；表达式覆盖规模 4,227 → **14,893**（此前不支持的语句会提前终止，覆盖面变宽后暴露更多方法调用）；方法解析 **1,289**、Tensor **107** 成为唯一剩余缺口。→ B5-2 的路径被量化成四个可枚举的收口项，而不是「覆盖率不够」这种模糊判断。
+- 也就是说：把检查路径切过去，当前会在合法代码上报出上千条错误。B5-2 必须等覆盖率缺口压到接近零，且「伪类型错误」清零后再切。
+- **测试**固化普查口径：断言 CST→HIR 全仓零缺口、访问规模下限，防止覆盖率回退或普查失效。
+
+### 树架构 Stage B / B5-1c：trait/impl 方法解析（按接收者类型建档，写 `method_resolutions`）
+
+- **按 `(接收者类型, 方法名)` 建档**：此前 `impl_methods` 只按方法名平铺，两个类型同名方法会互相覆盖。现在 `impl P` 的方法登记为 `(P, method)`，方法调用先取接收者 `Concrete`/`Trait` 名再查表。
+- **impl 方法体进入检查**：`self` 绑定为接收者的 `Concrete { name }`，形参按注解绑定，`current_ret` 按方法返回类型设置；`self.x` 因此能按字段布局取到类型。
+- **`method_resolutions` 落表**：成功解析时写入 `TypeckResults`（含接收者类型与方法名），解析失败报「无法解析方法」并 fail closed。
+- **验证**：[tests/hir_check.rs](tests/hir_check.rs) 由 8 项扩到 10 项——`impl P` 的 `self.x` 方法体 + `p.get()` 解析、未定义方法报错。
+
+### 树架构 Stage B / B5-1b：HIR 类型检查扩展到 match / 闭包 / struct / enum
+
+- **struct**：预扫描登记字段布局（同时写入 `TypeckResults.struct_defs`）；构造 `P(x = 1)` 检查命名实参的字段存在性与类型；字段访问 `p.x` 按接收者 `Concrete` 名取字段类型。
+- **enum**：登记变体与载荷；`E::B(1)` 检查载荷个数与类型；单位变体 `E::A` 作为值使用；带载荷却未调用会报错。
+- **match**：检查被匹配值类型，按模式绑定变量（`Variant` 用枚举载荷类型、`Struct` 用字段布局、`Tuple` 用元素类型），逐臂保存/恢复环境，臂体类型不一致报错。
+- **闭包**：形参类型进入作用域、体被检查、形参规格写入 `TypeckResults.closure_param_specs`，结果类型 `Closure`。
+- **顺带修掉一个 lowering 缺陷（由本批测试发现）**：`E::B` 的 `::B` 在 CST 里是 `PathExpr` **兄弟节点**，旧 lowering 只处理主表达式后的 Call/Field/Index，`::B` 被丢弃，导致 `E::B(1)` 被降成 `E` 再报「未绑定变量」。现在把 `::suffix` 并回变量名。
+- **验证**：[tests/hir_check.rs](tests/hir_check.rs) 由 4 项扩到 8 项——结构体字段/构造（含错误载荷类型）、枚举变体（含错误载荷）、match 模式绑定、闭包。
+
+### 树架构 Stage B / B5-1（第一片）：HIR 原生类型检查核心（`src/typeck/hir_check.rs`）
+
+- **在 HIR 上直接推导，边遍历边写结论**：`check_hir(&HirProgram) -> HirCheckOutput` 把每个表达式的类型挂到 `expr.id`（`NodeId`）上，**不存在「事后按 span 回填」**——这正是 `SpanIndex` 实测（18% 位置歧义）否掉的路径。
+- **产出 `TypedHirProgram` 的唯一门禁**：`HirCheckOutput::elaborate(program)` 要求「无类型错误」**且**「覆盖全部表达式节点」，缺一即 `Err`。B4-1 的覆盖门禁到这里第一次接上真实生产者。
+- **覆盖范围（明确边界）**：字面量、变量、二元/一元运算、`let`/`assign`/`return`/块/`if`/`while`/`for`、直接调用与已登记函数签名、`FnDef`（含参数作用域保存/恢复、函数返回类型登记）。未覆盖的表达式与声明返回 `Unsupported` 错误（fail closed），不猜类型。
+- **三个由测试逼出来的修正**：① `and`/`or` 是独立 HIR 变体而非 `BinaryOp`；② 函数返回类型必须登记进 `TypeckResults`，否则第二遍按名调用取不到签名；③ 「有错误却仍产出 typed 程序」必须在门禁层拒绝——`elaborate` 先查错误再查覆盖。
+- **验证**：[tests/hir_check.rs](tests/hir_check.rs) 4 项——良构程序闭合 B4 门禁（快照非空）、算术类型不匹配被拒且不产出 typed、未绑定变量与 `if` 条件非 bool 同时被报、函数签名先登记后检查体。
+
+### 树架构 Stage B / B3-4：`SpanIndex` 位置→身份反查（`src/hir/span_index.rs`）与迁移实测
+
+**B3-4 的直接迁移有硬依赖，本轮先把事实钉清楚：**
+
+- 现有侧表的生产者是 `HMInference::infer_program(&[MirWitness])`，消费者是 `lower_program(&[MirWitness])`；密钥是 `Span`（`closure_param_specs` / `closure_rows` / `inferred_spans`）。**witness 没有 `NodeId`**，所以「把生产者改成写 `NodeId` 键」不可能在把 HM 输入换成 HIR 之前完成——那是 B5 的前端切换。
+- 于是本轮交付迁移必需的原语并**实测了它的可行性边界**：`SpanIndex` 把 `(line, column)` 映射到 `Vec<NodeId>`，显式保留歧义（同一位置可能既有外层语句又有其首个子表达式）。
+- **实测结论（全仓 `std/`+`examples/`+`test_data/`）**：16,239 个位置中 **2,922 个对应多个节点（18%）**。这意味着「先用 span 反查再挂结论」的迁移路径不可行——近五分之一的位置会挂错节点；B5 必须让**检查器在遍历时直接产出 `NodeId`**，而不是事后按 span 回填。
+- **测试**：`bookkeeping_matches_recorded_nodes`（歧义计数与真实分布一致、歧义位置不给唯一结论）、`repo_files_index_without_loss`（全仓索引无丢失，并断言歧义占比 < 25%，把实测值固定成回归线）。
+
+### 树架构 Stage B / B4-1：`TypedHirProgram` 构造门禁 + `AnalysisSnapshot`（`src/hir/typed.rs`）
+
+- **门禁是覆盖检查**：`TypedHirProgram::elaborate(program, results)` 遍历全部表达式节点，任何一个缺类型结论就 `Err`，并一次性附带**全部**缺失节点（不是第一个）。字段私有，外部无法把未检查的 `HirProgram` 冒充成 typed——「装不下就报错」在类型层面成立。
+- **`AnalysisSnapshot`**：把结论投影成按 `(line, column)` 排序的只读条目，`type_at(line, column)` 精确查找（同位置多个节点返回最内层）。LSP 拿到的是快照，不再持有编译器主流程的引用。
+- **遍历复用**：`expression_nodes` 基于 B2a 的 `HirChildRef` 借用遍历器，显式栈无递归，与分析快照共用同一份结构边描述。
+- **验证**：[tests/hir_typed.rs](tests/hir_typed.rs) 3 项——全覆盖才构造成功 / 缺一个就报一个 / 空结论报告全部缺失；快照按源码位置查类型且越界返回 `None`；`program()`/`results()` 访问器与表达式计数一致。
+
+### 树架构 Stage B / B3-3：跨模块名义类型冲突升级为类型错误（`src/typeck/imports.rs`）
+
+- **换表**：`ImportedModuleSymbols.struct_defs` / `enum_defs` 由 `HashMap<String, _>` 改为 `NominalRegistry<_>`；`extend`/`extend_ref` 改走 `merge`，同名不再 `HashMap::extend` 静默覆盖。
+- **错误通道**：合并完成后在收集入口统一把 `collisions()` 转成 `TypeError::DuplicateNominalType { kind, name, first: None, duplicate: None }`（跨模块场景没有可用 Span，与既有变体的注释一致），经 `check_mir::hm_to_external` 汇入类型错误列表。只在顶层上报一次，避免同一冲突被模块级与顶层重复报告。
+- **验证**：[tests/b3_cross_module_nominal.rs](tests/b3_cross_module_nominal.rs) 2 项端到端跑 `mora --check`——两个模块各自导出 `struct P` 必须报错并点名 `P`；不同名结构体仍正常通过。
+
+### 树架构 Stage B / B3-2：`TypeckResults` 结论侧表（`src/typeck/results.rs`，`NodeId` 为键）
+
+- **键换成 `NodeId`**：`expr_types` / `expr_effects` / `closure_param_specs` / `fn_return_types` / `method_resolutions` / `compiled_kernels` / `env_types` / `bindings` 全部以值语义 `NodeId` 为键，替代旧管线 `Span` 键的侧表——同一份结论只能挂在它被检查的那个节点上。
+- **只写一次（可检测重写）**：所有 `insert_*` 返回该键的旧值；重复写入在容器层就暴露给调用方，而不是静默覆盖。`TypeckResults` 不产生结论、不读树、不持有 `HirProgram`：生产者是 HM/Trait/Omega 求解器，消费者是 `lower_program` 与 LSP 侧表。
+- **名义类型带来源**：`struct_defs` / `enum_defs` 使用 B3-1 的 `NominalRegistry`，跨模块同名写入冲突记录而不是覆盖。
+- **`compiled_kernels` 预置**：`NodeId -> Arc<KernelProgram>`，为 B6 的 GPU 单次降级留好落点（当前为空表）。
+- **验证**：`cargo test --lib typeck::results` 3 项——`NodeId` 键写入/读取/重写检测、名义类型来源与冲突、`total_entries` 覆盖全部表。
+
+### 树架构 Stage B / B3-1：名义类型登记表（`src/typeck/nominal_registry.rs`，带回溯来源）
+
+- **修的是现成的静默覆盖**：`src/typeck/imports.rs` 跨模块合并用 `HashMap::extend`（[imports.rs:43](src/typeck/imports.rs#L43)、[:58](src/typeck/imports.rs#L58)），同名 `struct`/`enum` 会被**静默覆盖** —— 菱形导入下哪个定义胜出取决于合并顺序，且没有任何信号。
+- **`NominalRegistry<T>`**：把「定义」与「来源模块」分开存。同模块重名 → `Err`（重复声明，不写入）；跨模块重名 → 写入 `NominalCollision { name, first_module, duplicate_module }` 并保留先到者，返回 `Ok`。表本身不做策略选择——是报错还是放行由调用方（B4 的 HIR typeck）决定，信息不丢。
+- **单元测试 3 项**：同模块重名被拒且先到者保留、跨模块冲突被记录且不覆盖、`merge` 按各自来源登记并汇总冲突。
+
+### 树架构 Stage B / B2b-2b：CST → HIR 全量翻译（`src/hir/lower.rs`，813 行）
+
+- **语句/声明 20 类**：`FnDef` / `Let` / `Assign` / `Return` / `Break` / `Continue` / `TypeAlias` / `StructDef` / `EnumDef` / `TraitDef` / `ImplDef` / `KernelDef` / `MacroDef` / `Import` / `For` / `While` / `If` / 块类（`parallel`/`no_grad`/`defer`/`transaction`/`worker`）/ `Select` / `Export`；表达式 22 类全部落到 `HirExprKind`。
+- **表达式三层折叠**：CST 的 `Expr` 子元素是 `[前缀链, (运算符, 嵌套 Expr), ...]`，`CallExpr`/`FieldExpr`/`IndexExpr` 是主表达式的**兄弟**节点。lowering 先滤 trivia（否则索引落在 `Whitespace` 上，`1 + 2 * 3` 只会降到 `1` —— 这是实测抓到的第一个 bug），再折叠后缀链与同层二元：左结合与 `**` 右结合共用同一段代码，因为右结合的右操作数本身就是嵌套 `Expr`。
+- **CST/解析器补漏**：`match`/`select` 分支同时接受 `->` 与 `=>`（`std/math/bigint.mora` 用的是 `->`，旧的 `pattern_ref_until(FatArrow)` 会把整条分支体吞进模式）；`export` 是独立节点、被导出声明是它的**下一个兄弟**；声明头部（`ParamList`/`TypeRef`/`GenericArgs`）在语句列表中必须跳过。
+- **`select` 分支**：`case binding = chan.recv() => body` 映射为 `HirSelectArm::Recv`（channel 取 `chan`，绑定取 `binding`）。
+- **验证**：[tests/hir_lower.rs](tests/hir_lower.rs) 4 项——优先级 `1+2*3`、左结合 `1-2-3`、右结合 `2**3**2`、`f(1).g(2)` 方法调用与 `p.x + p.y` 字段访问、声明/语句混合、以及**全仓 `std/`+`examples/`+`test_data/` 每个 `.mora` 翻译零错误**（200+ 顶层语句）。
+
+### 树架构 Stage B / B2b-2a：CST 字面量解码（`src/hir/literal_syntax.rs`，`tests/hir_literal_syntax.rs`）
+
+- **`parse_literal`**：把 CST 字面量 token 的原文还原为 `Literal`（十进制整数/浮点、`8i8`/`255u8`/`1.5f16`/`2.0bf16` 位宽后缀、字符串与字符转义、`true`/`false`/`nil`）。
+- **不重写解码器**：数值后缀、转义、位宽越界校验属于词法层语义，集中调用 `crate::lexer` 的解码器解码单个 token 原文；两份解码必然发散。B5 退役 `parser_v3` 时解码器迁入 `src/syntax/`，本文件是唯一 HIR 侧调用点，迁移只改这一行依赖。
+- **位宽越界与旧前端一致**：`999i8` 返回 `None`（`DType::check_int_range`），不在解码层静默截断。
+- **验证**：[tests/hir_literal_syntax.rs](tests/hir_literal_syntax.rs) 4 项，其中全仓扫过 `std/`、`examples/`、`test_data/` 的全部字面量 token，零解码失败；另有整数/浮点、位宽后缀与越界、字符串/字符转义、`true`/`false`/`nil` 的精确断言。
+
+### 树架构 Stage B / B2b-1：CST 类型语法解析器（`src/hir/type_syntax.rs`，`tests/hir_type_syntax.rs`）
+
+- **`parse_type_ref`**：把 CST 的 `TypeRef` 子树解析为 `Type`，规则逐条对齐 `parser_v3/syntax.rs`（B5 将删除旧实现）。覆盖标量与联合、`list`/`dict`/`result`/`channel`/`task_handle`、`Tensor<dtype, shape, device>`（含形状维度表达式 `H*DH`，设备可写 `cpu` / `cuda:n` / `metal:n` / `vulkan:n` / `_`）、`dyn Trait<...>`、`nil`、`self`、常量整数实参、小写 dtype 名、泛型参数刚性化。
+- **两个真实坑**：① 嵌套泛型的 `>>` 在词法层是 `Shr` 单 token，解析器按需拆成两个 `>`；② 结构体/impl 头部的前置 const 泛型参数表（`<const IN: int, const OUT: int> Linear<IN, OUT>`）作为 `TypeRef` 的前导，按参数表跳过后再解析被声明类型名。
+- **未声明标识符不再中断解析**：已声明类型名 → `Trait`（与旧实现一致），否则 → `Concrete`（保留名字与实参），语法残缺 → `Type::Unknown`；失败路径收敛到 CST 的 `ErrorNode` 与诊断层，类型解析器不制造第二条失败路径。
+- **验证**：[tests/hir_type_syntax.rs](tests/hir_type_syntax.rs) 5 项，其中全仓扫过 `std/`、`examples/`、`test_data/` 的 **1,704 个类型注解，零 `Unknown`**；另有标量/联合、泛型变体、Tensor 三元组、泛型参数与已声明类型名的精确 `Type` 断言。
+
+### 树架构 Stage B / B2a：HIR 借用遍历器 + `clone_reidentified`（`src/hir/walk.rs`、`src/hir/clone.rs`）
+
+- **`walk.rs`**：借用形态子节点描述（`HirChildRef`）+ 先序迭代遍历 `walk_expr_preorder`。它与 `node.rs` 的 `take_children` 是**同一份结构边的两个投影**，二者顺序一致性由克隆测试守卫。
+- **`clone.rs`**：HIR 唯一复制原语。后序遍历 + 结果栈重建，因此 20,000 层嵌套在 128 KiB 线程栈上完成克隆；每个节点重新分配 `NodeId`，整棵实例化子树统一压入**一个新宏作用域**（父 = 模板作用域），`span.expansion` 统一改写为本次展开帧。
+- **身份不可复用**：克隆前后 `NodeId` 集合必须不相交（测试断言），模板树保持原封不动。
+- **验证**：[tests/hir_clone.rs](tests/hir_clone.rs) 5 项——全节点重标识且不相交、结构与载荷逐层一致、单实例化作用域且父链正确、展开帧标记、20k 层克隆不爆栈。
+
+### 树架构 Stage B / B1：Owned HIR 身份与所有权底座（`src/hir/`，`tests/hir_identity.rs`）
+
+- **`src/hir/`**：`id`（私有 `NodeId` + 单调 `NodeIdGen`）、`span`（`HirSpan` = 单一日志位置 + `ExpansionId`，`ExpansionTable::backtrace` 由外向内回溯）、`scope`（`MacroScopeTable` 链式 + `MacroScopeSet` 单句柄）、`node`（`HirExpr` / `HirStmt` 及 `WitnessKind` 对等的 47 类载荷）、`program`（`HirProgram { stmts, expansions, macro_scopes }`）。
+- **分配器不属于树**：`HirProgram` 不持有 `NodeIdGen`，无法自行铸造身份；分配器由编译单元显式传入，宏模板因此可被实例化任意次而不触发借用冲突。
+- **`!Clone`**：`HirExpr` / `HirStmt` / `HirProgram` 均不实现 `Clone`，隐式复制身份在编译期即被拒绝。
+- **O(1) 析构**：`Drop` 用显式工作栈（`Work`）把整棵树摊平释放，20,000 层嵌套在 128 KiB 线程栈上安全。
+- **验证**：[tests/hir_identity.rs](tests/hir_identity.rs) 6 项——身份单调唯一、展开链由外向内、卫生作用域链可见性、20k 层析构、程序容器、`HirSpan` 区分源码/展开节点。
+
+### 树架构 Stage C / C4：增量重解析 + LSP 增量同步 + CST 缓存（`src/syntax/reparse.rs`，Stage C 完成）
+
+- **`incremental_reparse`**：脏区间扩张到**语句边界**（而非字节编辑点），只重解析该区间；未受影响的顶层子树直接 `Arc` 复用。返回 `Reparse { root, reused, reparsed }`，并在文本不一致时防御性回退整份解析。
+- **LSP `textDocumentSync.change = 2`**：`didChange` 依 `range` 应用编辑（既有 `apply_content_changes`），并以「最小公共前后缀」确定脏区间后增量更新 CST；`didOpen` 建树。
+- **CST 缓存**：`DocumentState` 新增 `cst: Option<Arc<GreenNode>>`；整份文档格式化直接走 `format_cst`，复用缓存树，不再重解析。
+- **验证**：[tests/cst_incremental.rs](tests/cst_incremental.rs) 4 项——200 条语句单条编辑后与整份解析**结构逐节点相同**且顶层复用率 ≥ 99%、文件首/尾/中间插入、删除语句、真实 `std/testing.mora` 编辑；[tests/cst_lsp_incremental.rs](tests/cst_lsp_incremental.rs) 端到端跑真实 `mora-lsp`：断言 `change: 2`、两次带 range 的增量编辑被正确应用、格式化结果反映编辑后文本。
+- **边界说明**：hover / completion / 诊断仍走 `MirWitness` 全量重解析——其「零重算」验收依赖 Stage B 的 `TypedHirProgram` 与 `TypeckResults`，按已定顺序在 Stage B 完成后收口；本次已交付 CST 侧的全部增量能力。
+
+### 树架构 Stage C / C3：CST 语义格式化器取代 token 流实现（`src/syntax/format.rs`，破坏性契约变更）
+
+- **缩进由结构决定**：为每个 token 计算其在 CST 块结构中的嵌套深度，缩进 = 深度 × 2 空格；`end` / `else` 回到块起始层。旧实现只能逐 token 重排、无法修正错误缩进。
+- **退役 827 行 token 流格式化器**：`src/lsp/providers/formatting.rs` 缩为薄封装（整份文档 → `format_document`，区间 → `format_range`）；`src/cli/fmt.rs` 与 LSP 共用同一实现，不再有两套排版逻辑。
+- **区间格式化改为子树替换**：定位与请求区间相交的根级语句跨度（含行尾注释与空行），只重排该片段的 CST，前后缀字节逐字节不变。不再依赖「输出换行数 == 输入换行数」。
+- **契约变更（破坏性）**：格式化不再保行数；连续空行归并为**一个**逻辑空行；跨多条语句的区间请求返回覆盖这些语句的紧凑编辑，而非整份文档。依据 `AGENTS.md` §6 直接迁移，不保留旧行为开关。
+- **幂等与无损**：`format(format(x)) == format(x)`；非 trivia token 序列（含注释）格式化前后完全一致；产物可被重新解析。
+- **测试同步**：新增 [tests/cst_format.rs](tests/cst_format.rs) 7 项（全仓幂等、token 流不变、结构缩进、`else` 层级、空行归一、注释缩进、区间前后缀不变）；[tests/lsp_formatting_fidelity.rs](tests/lsp_formatting_fidelity.rs) 中 5 项「保行数」断言按 §3.3.2 清单重写为幂等 / 前后缀不变 / 整份 edit 等价，其余 11 项原样保留。
+- **示例同步重排**：[examples/](examples) 5 个 showcase 文件按新格式化器整体重排（+162/−162，仅缩进与空格），使 `mora fmt --check` 门禁继续成立。
+
+### 树架构 Stage C / C2：容错解析器（`src/syntax/parser.rs`，`tests/cst_parse.rs`）
+
+- **结构来源与编译器同源**：语句按关键字分派，逐项对齐 `parser_v3/emit.rs` 的 `emit_statement_w`（含 `while` / `export` / `trait` / `impl` / `kernel` / `spawn` / `select` / `assign` / `handle` 等上下文关键字）；表达式用优先级攀升，优先级表逐项对齐 `InfixOp::precedence`（or 1 / and 2 / 比较 5 / `|>` 4 / `|` 6 / `^` 7 / `&` 8 / 移位 9 / 加减 10 / 乘除 11 / `@` 12 / `**` 13 右结合）。
+- **结构先于语义**：类型注解与模式解析为保留全部 token 的 `TypeRef` / `PatternRef` 结构子树，语义解释留给 Stage B 的 HIR lowering；解析器只需保证**结构边界正确**且不丢字节。
+- **容错永不失败**：无法识别的 token 落入 `ErrorNode` 并强制前进；每个语句循环都有「位置不变即报错前进」守卫，因此残缺输入（未闭合块、缺 `end`、截断表达式）同样产出完整树。
+- **覆盖的真实构造**（本轮逐一收敛得到）：块体/行内两种闭包（`fn(x)\n...end` 与 `fn(f, x) f(f(x)) end`）、`match expr with`、`select ... case pat => ...`、`assign x = ...`、`export let` / `export impl`、逗号分隔 effect row（`! io, async`）、泛型 `task f<T>(...)`、嵌套泛型收尾 `list<list<float>>`、结构体字段默认值、`>>` 位移运算符。
+- **词法补充**：新增 `Shr`（`>>`）token；泛型参数解析把 `>>` 解释为一次关闭两层，因此 `list<list<float>>` 与 `b >> 4` 可共存。
+- **验收**：[tests/cst_parse.rs](tests/cst_parse.rs) 两项——全仓 `std/` / `examples/` / `test_data/` 的每个 `.mora` 解析后**零 `ErrorNode`** 且无损往返；结构断言（`FnDef` / `ParamList` / `ReturnStmt` / `LetStmt` / `CallExpr` 均出现）。
+
+### 树架构 Stage C / C1：无损 Red-Green CST 基座（`src/syntax/`，`tests/cst_lossless.rs`）
+
+- **新增 `src/syntax/`**：`SyntaxKind`（token 种类 + 25 个保留关键字）、`lexer`（字节偏移无损扫描）、`green`（不可变绿树 + 构建器）、`red`（按需红树视图）。
+- **无损词法器**：与 parser 使用的 `crate::lexer` 不同——后者以 `Vec<char>` 定位且默认丢弃空白/注释，无法重建源码。新词法器保留全部 trivia 与错误片段，对**任意**输入成立 `tokenize(src)` 拼接 == `src`（无法归类的字节产出至少消费一字符的 `Error` token，扫描必然前进）。
+- **绿树可共享**：`GreenNode` 不含父指针，子树可被多处 `Arc` 共享；`GreenNode` 的 `Drop` 与 `write_text` 均为显式栈，50,000 层嵌套在 128 KiB 线程栈上可构造、遍历、析构。
+- **红树无引用环**：`SyntaxNode` 持有 `Arc<GreenNode>` + `parent` + 绝对偏移，子视图按需构造、父节点不持有子红节点，因此随最后一个句柄释放即整体回收。
+- **验收**：[tests/cst_lossless.rs](tests/cst_lossless.rs) 7 项——全仓 `.mora` 逐文件无损往返、token 连续覆盖、trivia/注释保留、残缺输入往返（未闭合字符串/非法字符/截断块/空文件）、红树偏移与父子链接一致、50k 层栈安全、绿子树共享计数。
+- **结构门禁同步**：`pub fn` 普查上界 550 → **570**（`src/syntax/` 新增 15 个 public fn，实测 565；零引用基线未变）。
+
+### P7 / E-1：OS 原生事件底座（epoll / kqueue / WSAPoll）取代 `1ms` 轮询
+
+- **新增 `src/runtime/io_driver/`（零外部依赖）**：进程级 `Poller` 线程 + `IoRegistration`（析构自动注销）。三平台后端：Linux `epoll` + `eventfd`、macOS `kqueue` + `EVFILT_USER`、Windows 公开 `WSAPoll` + loopback UDP 唤醒对。
+- **兴趣驱动，无自旋**：只有安装了等待者的 fd 才进入内核等待集；事件交付后立即解除兴趣（epoll `EPOLL_CTL_DEL` / kqueue `EV_ONESHOT` / WSAPoll 逐轮重建数组），因此既不需要 level-triggered 空转，也不需要 edge-trigger 排空约定。
+- **`reactor.rs` 8 处 `sleep(1ms)` 全部删除**：`AsyncTcpListener::accept`、`AsyncTcpStream::write_all`/`read`、`MoraTcpStream::read_some`/`write_bytes`（含 `close_notify` 等待路径）改为 `io_driver::wait_ready(...)`。
+- **取消与 deadline 语义不变且更精确**：`wait_ready` 用 `race2(cancelled, race2(ready, sleep(remaining)))` 合流。旧实现靠 `1ms` 循环重查 `status()` 才能发现 deadline；现在 deadline 由一次定时唤醒兑现，与轮询周期解耦。
+- **验证**：新增 [tests/e1_native_io_driver.rs](tests/e1_native_io_driver.rs) 4 项：结构门禁（`reactor.rs` 中 `from_millis(1)` 出现次数为 0）、内核事件唤醒阻塞读、静默对端下 40ms deadline 精确兑现、取消在 20ms 内唤醒。三平台 `cargo check --lib --target` 全通过。
+
+### 树架构 Stage A：GPU `KernelProgram` 共享内存站点值语义身份与 `MORABC02` v4（破坏性）
+
+- **`SharedSiteId`（`src/common/kernel_ir.rs`）**：`KernelStmt::StoreShared` 与 `KernelExpr::LoadShared` 新增 `site_id` 字段。身份在 lowering 期由 `KernelLowerCtx` 单调分配；因表达式 lowering 走 `&self`（只读遍历），计数器取 `Cell<u32>`，不引入 `unsafe` 与全局静态。
+- **`SharedBoundsProofs` 去生命周期（`src/typeck/hm/kernel_bounds.rs`）**：删除 `'a` 参数与 `SharedSiteKey::Store/Load(usize)` 指针键，改为 `HashMap<SharedSiteId, SharedAccessSafety>`。此前以 `std::ptr::from_ref` 取节点地址作键，程序一旦 `clone()` 或经字节码往返，地址全变、查表全部落空并被静默降级为 `NeedsRuntimeGuard`——已证明免守卫的 kernel 性能无声归零。现证明表与 `KernelProgram` 值语义解耦，可独立 `Clone`、可跨程序副本命中；未知或伪造 `SharedSiteId` 在 debug 与 release 下一律 fail-closed。
+- **字节码 v4（`src/mir/control/codec.rs`）**：`BYTECODE_VERSION: 3 → 4`，载荷中 `StoreShared`/`LoadShared` 携带 `site_id: u32`。`KernelProgram::decode_bytes` 在尾部校验站点身份唯一，重复即按畸形字节码拒收，避免伪造载荷让两个访问点共享同一份边界证明。
+- **不兼容变更**：v3 `.morac` / `mora build` 产物被直接拒收，须重新构建（无兼容解码桥）。
+- **验证**：新增 3 项单元测试（`shared_site_ids_survive_clone_and_bytecode_roundtrip`、`unknown_shared_site_id_fails_closed`、`decoder_rejects_duplicate_shared_site_ids`）；`kernel_bounds` 测试集 10/10 通过。
+
+### 语言语义修复（破坏性）：同名名义类型重复声明在类型检查期拒绝（[tests/p6_duplicate_nominal_types.rs](tests/p6_duplicate_nominal_types.rs)）
+
+- **问题**：`struct` / `enum` / `trait` 同名重复声明此前**静默后写覆盖** —— 实测同一文件内两个 `struct P`（字段不同）时 `mora --check` 输出 `No type errors found.`。Mora 的名义类型共用单一符号命名空间（[src/typeck/imports.rs](src/typeck/imports.rs) 按裸名合并、SSA 全局亦按裸名分配），被覆盖后的布局会让 `lower_program` 按错误的结构体字段表分配全局，属于规范 §3.6「装不下就报错，不静默降级」禁止的隐式语义。
+- **修复**：`HMInference::precompute_type_defs` 在本次推断内维护名义声明表（`struct`/`enum`/`trait` 共用同一命名空间），任一重复即产出 `TypeError::DuplicateNominalType { kind, name, first, duplicate }`（带首次与重复两处 `Span`），经 `check_mir::hm_to_external` 贯通到 CLI/LSP 诊断。新增 `NominalKind { Struct, Enum, Trait }` 与对应 `Display` 文案。
+- **不兼容变更**：此前可编译通过的「同名名义类型重复声明」现在会编译失败。语言无「布局相同即同一类型」规则（名义类型），故不提供放行开关，也不保留旧行为；受影响的代码须重命名其中一个声明。
+- **保留行为**：用户显式重声明内置算子 trait（`Add`/`Sub`/`Mul`/`Div`/`Mod`/`Pow`/`MatMul`/`Eq`/`Neg`）仍被允许 —— 内置 trait 预注册不算「本程序内的重复声明」。
+- **验证**：新增 6 项测试（同文件 struct / enum / trait 重复、跨种类同名、不同名通过、内置 trait 覆盖通过）。
 
 ### P6-3A：零依赖 Presburger 形状求解器（`omega`-lite）与静态形状算术（`tests/p6_omega_solver_and_shapes.rs`）
 

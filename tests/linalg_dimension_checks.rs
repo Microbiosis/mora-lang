@@ -18,14 +18,13 @@
 //! （`nan + 1`、`nan > 0` 都不报错）；而 `matmul` 返回 `[]` 时，调用方
 //! **无法区分「结果就是空矩阵」与「参数写错了」**。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn run(src: &str) -> Result<String, String> {
-    let (prog, _w) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))

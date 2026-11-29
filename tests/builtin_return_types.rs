@@ -44,8 +44,6 @@
 //! 一律返回**声明的**结果类型（`peel_all_arrows`）。内建的返回类型永远不是
 //! 函数，故剥到最里层安全；用户闭包可能真的返回函数，那条路径**不剥**。
 
-use mora::typeck::check_mir::check_program_witnesses;
-
 /// **只跑类型检查**，不执行。
 ///
 /// D68 的断言全部是「标注是否被 typeck 接受 / 拒绝」，与运行期无关。若改用
@@ -53,9 +51,9 @@ use mora::typeck::check_mir::check_program_witnesses;
 /// 「系统找不到指定的文件」，`run().is_err()` 照样为真 —— 测的就不是标注
 /// 了。`compose_prompt` 同理（需要先定义 prompt section）。
 fn typeck(src: &str) -> Result<(), String> {
-    let (_func, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = check_program_witnesses(&witnesses);
+    let (_func, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if errs.is_empty() {
         Ok(())
     } else {

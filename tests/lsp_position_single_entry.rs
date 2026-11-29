@@ -2,7 +2,7 @@
 //!
 //! ## 缺陷：D245 修漏了 2/6 处，且漏的是最危险的两处
 //!
-//! D245 在 `parsed_doc_v3::pos_of` 建了唯一收口，并修了 `hover` /
+//! D245 在 旧文档解析层的 `pos_of` 建了唯一收口，并修了 `hover` /
 //! `definition` / `formatting` / `server` 四处。但 `rename.rs` 与
 //! `references.rs` **各写了一遍**同样的转换、**没有**跟着改：
 //!
@@ -99,12 +99,7 @@ fn docs() -> HashMap<String, DocumentState> {
     let mut m = HashMap::new();
     m.insert(
         URI.to_string(),
-        DocumentState {
-            uri: URI.to_string(),
-            text: DOC.to_string(),
-            version: 1,
-            diagnostics: vec![],
-        },
+        DocumentState::for_test(URI.to_string(), DOC.to_string()),
     );
     m
 }

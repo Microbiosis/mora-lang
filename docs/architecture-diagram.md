@@ -13,26 +13,25 @@ flowchart TD
         LSP_BIN["bin/lsp.rs\nLSP Server (mora-lsp)"]
     end
 
-    subgraph FRONTEND["前端层 Frontend"]
-        LEX["lexer.rs\n词法分析 → Token"]
-        PARSE["parser_v3/\n迭代 Pratt 语法解析 (emit_pratt_w)\n→ MirWitness[] + 深度/Token 闸"]
+    subgraph FRONTEND["前端层 Frontend（正交前端树）"]
+        LEX["syntax/lexer + parser\n无损词法 → Red-Green CST（容错，ErrorNode 不中断）"]
+        HIR["hir/\nCST → Owned HIR（NodeId + HirSpan + MacroScopeSet\n+ 卫生宏作用域）"]
     end
 
     subgraph IR_OPT["中间表示、优化与 AOT 字节码 Control SSA IR"]
-        WIT["mir/witness.rs\nMirWitness 树 + 迭代 Drop/遍历"]
-        HINT["mir/hint.rs\n类型与参数提示"]
-        EFFECT["mir/effect.rs\nEffectRow + ambient 效果表"]
-        CTRL_IR["mir/control/ir.rs\nControlProgram / BasicBlock / ControlInst\nControlTerminator + Purity + verify_program"]
-        LOWER["mir/control/lower.rs\nMirWitness[] → ControlProgram 直接降出"]
+        TYPED["hir/{typed.rs,results.rs}\nTypedHirProgram（每个表达式都有类型结论）\n+ AnalysisSnapshot（LSP 只读投影）"]
+        CTRL_IR["mir/control/ir/（mod / inst / program）\nControlProgram / BasicBlock / ControlInst\nControlTerminator + Purity + verify_program"]
+        LOWER["mir/control/lower/\nTypedHirProgram → ControlProgram 纯单向降出\n（scope / expr / stmt / pattern / kernel）"]
         OPT["mir/control/opt.rs\nOptLevel (0/1/2): CopyProp / GVN-CSE / LICM / DCE"]
-        CODEC["mir/control/codec.rs\nMORABC02 确定性 LEB128 字节码编解码 + FNV-1a 校验"]
+        CODEC["mir/control/codec/（mod / encode / decode）\nMORABC02 确定性 LEB128 字节码编解码 + FNV-1a 校验"]
     end
 
-    subgraph TYPECK["静态类型检查层 (Stage 3A/3B/3C & Wave 4 统一 HM 求解器)"]
-        CHECK["typeck/check_mir.rs\ncheck_program_witnesses (唯一入口)"]
-        HM["typeck/hm/\nSpan 追踪 HM 约束求解 + Rigid 泛型 + row-poly + Value Restriction + 5 项 AI 检查"]
-        DISPATCH["typeck/dispatch.rs\n方法/内建签名"]
-        IMPORTS["typeck/imports.rs\n跨模块 export (含 struct/enum/trait/impl) 与菱形 import 传播"]
+    subgraph TYPECK["静态类型检查层（单一求解器 + 单一检查入口）"]
+        CHECK["typeck/elaborate.rs\nelaborate（唯一检查/装配入口）\n+ elaborate_for_lsp（只读快照）"]
+        HM["typeck/hir_hm/\nHIR 上的 HM 推断（约束产生 + 效果行不动点）"]
+        SOLVER["typeck/solver/\n前端中立的求解内核：unify / generalize / env / error / row / omega"]
+        METHODS["typeck/methods/\n内建/方法/模块签名数据（唯一事实源）"]
+        MODULES["typeck/modules/\n跨模块 import 符号预扫描 + 虚拟模块表"]
     end
 
     subgraph VM["单一执行内核 runtime/vm/"]
@@ -57,6 +56,11 @@ flowchart TD
         RAND["runtime/random.rs\n线程安全 PRNG 与 ambient random"]
     end
 
+    subgraph COMMON_LAYER["公共数据与中立算法 common/"]
+        COMMON_TYPES["common/types/\nType / ShapeType / DeviceType / DimExpr / EffectRow / TypeHint\n（数据模型唯一 home）"]
+        COMMON_ALGO["common/{omega,kernel_bounds,nominal_registry}.rs\nPresburger 求解器 / kernel 共享内存边界证明 / 名义登记表\n（typeck 与 runtime 的共同中立层）"]
+    end
+
     subgraph BUILTINS_VALUE["内建域、值与基础底座"]
         BUILTINS["runtime/builtins/\n纯方法分发 + registry + domain modules ({file,exec,math,stats,linalg,traits})"]
         VALUE["value.rs + value/{list,display,tensor}.rs\nValue (Channel/TaskHandle/Context/Tcp/Tensor/ComputeDag/KVAllocator/MemoryPool)\nEnvironment: HashMap + Arc<Environment> 父链"]
@@ -70,8 +74,10 @@ flowchart TD
     end
 
     ENTRY --> FRONTEND
-    FRONTEND --> IR_OPT
-    IR_OPT --> TYPECK
+    FRONTEND --> TYPECK
+    COMMON_LAYER --> FRONTEND
+    COMMON_LAYER --> TYPECK
+    TYPECK --> IR_OPT
     IR_OPT --> VM
     TYPECK --> VM
     VM --> AI_RUNTIME
@@ -101,15 +107,15 @@ flowchart LR
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
 
-- **当前过渡态（截至 P6-3B `13cd3ea`）**：前端现行仍通过 `ParserV3::compile` 产出 `MirWitness[]` 并先调用 `lower_program` 再由 `check_program_witnesses` 校验；正按 **Stage A**（`KernelProgram` `SharedSiteId`）→ **Stage B**（`Typed HIR` 替换 `MirWitness` 并理顺 `Typeck → Lower`）→ **Stage C**（`Red-Green CST` 收口 `mora fmt` / 容错 `mora-lsp`）无兼容层切换至上图目标标准。
-
+- **当前状态（v0.113.0 C2d 完成）**：上图标准管线已落地——syntax（Red-Green CST）→ hir（Owned HIR，lower 拆为 mod/stmt/expr/type_ref）→ typeck::elaborate（hir_hm 按职责拆为 16 个文件）→ mir::control::lower（lower_typed 纯单向降出）→ runtime::vm。语言类型数据模型唯一位于 src/common/types/（算法在 typeck/model/），omega/kernel_bounds/nominal 在 common/ 中立层；旧栈（parser_v3 / mir::witness / check_mir / typeck::hm / dispatch / parsed_doc_v3）已从源码树删除；唯一生产入口是 pipeline::compile_source。
 ---
 
 ## 三、LSP 架构（`mora-lsp`）
 
 - **入口**：[src/bin/lsp.rs](file:///d:/Github/mora-lang/src/bin/lsp.rs) 运行于 OS 默认栈，启动 `lsp::server::Server::new().run()`。
 - **有界 stdio 分帧**：[src/lsp/transport.rs](file:///d:/Github/mora-lang/src/lsp/transport.rs) 强制执行 `MAX_CONTENT_LENGTH`（16 MiB）、`MAX_HEADER_LINES`（64）、`MAX_HEADER_LINE_BYTES`（8 KiB）与冲突 `Content-Length` 拒绝。
-- **统一 JSON 内核**：[src/lsp/json.rs](file:///d:/Github/mora-lang/src/lsp/json.rs) 通过 `flow::json::parse_json_with` 复用唯一的显式栈迭代 RFC 8259 解析器（`MAX_JSON_DEPTH = 256`）与统一字符串转义，同时保留 LSP 数值线格式。
+- **统一 JSON 内核**：LSP 直接复用 `flow::json` 的唯一显式栈迭代 RFC 8259 解析器（`MAX_JSON_DEPTH = 256`），不保留第二份 JSON 实现。
+- **缓存前端树**：`lsp::document::CachedDocumentTree { cst, hir, snapshot }` 在 didOpen / didChange 一次构建（CST 增量重解析），请求期只读，不重新解析 / 推断。
 - **Provider 层**：[src/lsp/providers/](file:///d:/Github/mora-lang/src/lsp/providers/mod.rs) 提供诊断、hover、补全、跳转、引用、重命名、文档符号、格式化与语义高亮。
 
 ---

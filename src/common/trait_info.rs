@@ -1,7 +1,7 @@
-//! v0.110.0: Trait 注册条目与方法签名（位于 `common/` 基础层，供 `parser_v3`、`mir`、`typeck` 与 `runtime` 共享）。
+//! v0.110.0: Trait 注册条目与方法签名（位于 `common/` 基础层，供 `旧前端`、`mir`、`typeck` 与 `runtime` 共享）。
 //!
 //! 分层关系：
-//!   `parser_v3` / `mir` / `typeck` / `runtime` → `common` (`TraitInfo` / `TraitMethodSig`)
+//!   `旧前端` / `mir` / `typeck` / `runtime` → `common` (`TraitInfo` / `TraitMethodSig`)
 //!
 //! 类型：
 //! - `TraitInfo` — trait 注册条目（name + parents + methods）

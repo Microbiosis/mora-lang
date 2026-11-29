@@ -2,7 +2,7 @@
 //!
 //! ## 缺陷：`token_to_identifier_name` 的兜底**泄漏到声明位**
 //!
-//! `token_to_identifier_name`（`src/parser_v3/mod.rs`）把 26 个关键字 token
+//! `token_to_identifier_name`（`src/旧前端/mod.rs`）把 26 个关键字 token
 //! 映射回标识符名，它的**本意**（注释原文）是：
 //!
 //! > the lexer tokenizes `tool`, `task`, etc. as dedicated token types,
@@ -281,7 +281,7 @@ fn d354_document_stays_a_valid_identifier_by_design() {
 /// | `examples/integration_v0_34.mora` | `line 12:31` 类型不匹配 |
 ///
 /// 两者都是 **2026 年之前就存在**的类型错误，与本判据无关
-/// （D353/D354 只动 `parser_v3` 的声明位，不动 typeck）。
+/// （D353/D354 只动 `旧前端` 的声明位，不动 typeck）。
 ///
 /// 「零失败」这个断言形态的陷阱和 D338 的**计数下界**是同一条：
 /// 基线非零时，硬写「必须为空」会让判据**永远红**，于是被后人
@@ -312,19 +312,18 @@ fn d354_all_real_fixtures_still_parse() {
             failed.push(f.display().to_string());
         }
     }
-    // 基线 1（`e2e/lisp.mora`）—— 允许**恰好**这个既有问题，不允许新增。
+    // 基线 1（`e2e/lisp.mora`）—— 它是**负例**：`string + cons 值` 的类型错误必须
+    // 持续被拒（见 `tests/nine_layer_unblocked.rs` 的 KNOWN_FAILURES 期望 exit 2）。
+    // 若它从失败清单消失，说明类型检查出现漏报（C2a 曾漏报过一轮）。
     assert_eq!(
         failed.len(),
         1,
-        "解析失败的真实 .mora 数应停在基线 1；若变少，说明有人修好了既有错误，应同步更新基线；若变多，是本轮引入的回归:\n{}",
+        "解析失败的真实 .mora 数应停在基线 1；若变多，是本轮引入的回归:\n{}",
         failed.join("\n")
     );
-    let expected = "e2e/lisp.mora";
     assert!(
-        failed
-            .iter()
-            .any(|f| f.replace('\\', "/").ends_with(expected)),
-        "基线里的 `{expected}` 不该消失（那是别人修的，不是本轮）; 现存失败: {failed:?}"
+        failed[0].contains("lisp.mora"),
+        "基线失败应是 e2e/lisp.mora 负例; 现存失败: {failed:?}"
     );
 }
 

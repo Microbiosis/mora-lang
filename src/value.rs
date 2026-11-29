@@ -549,7 +549,7 @@ impl Value {
                     .find(|(_, k)| std::mem::discriminant(k) == std::mem::discriminant(kind))
                     .map(|(n, _)| *n);
                 return match name {
-                    Some(n) => crate::typeck::dispatch::module_method_names(n)
+                    Some(n) => crate::typeck::methods::module_method_names(n)
                         .into_iter()
                         .map(str::to_string)
                         .collect(),

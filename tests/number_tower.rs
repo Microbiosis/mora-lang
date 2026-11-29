@@ -4,7 +4,7 @@
 //!
 //! 本语言的**无后缀数值字面量一律是 `Float`**（`1` / `1.5` / `-1` / `1 + 2`），
 //! `Int` 需要 `i` 后缀（`1i`），`BigInt` 需要 `n` 后缀（`999n`）。而
-//! `parser_v3/syntax.rs` 把 `number` 标注解析为 `Type::Int`，于是
+//! `旧前端/syntax.rs` 把 `number` 标注解析为 `Type::Int`，于是
 //!
 //! ```mora
 //! let a: number = 1        → expected int, got float   ❌
@@ -47,20 +47,19 @@
 
 use std::sync::Arc;
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 fn run(src: &str) -> Result<Value, String> {
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let msgs: Vec<String> = errs.iter().map(|e| e.message.clone()).collect();
         return Err(format!("TYPECK: {msgs:?}"));
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(arc, &mut core)
         .map(|(v, _)| v)
         .map_err(|e| e.to_string())

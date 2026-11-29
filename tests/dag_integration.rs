@@ -5,14 +5,12 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
 
 fn run_dag_path(source: &str) -> mora::error::MoraResult<()> {
-    let (prog, _witnesses) = ParserV3::compile(source)?;
+    let (prog, _witnesses) = mora::test_support::pipeline::compile(source)?;
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (_, globals) = execute_program(arc.clone(), &mut core)?;
     let _ = run_main_task(arc, globals, &mut core)?;
     Ok(())
@@ -35,8 +33,8 @@ fn dag_task_with_main_no_crash() {
 fn dag_hm_basic_demo_no_crash() {
     let source = std::fs::read_to_string("examples/hm_basic_demo.mora")
         .expect("should read hm_basic_demo.mora");
-    let (prog, _witnesses) = ParserV3::compile(&source).expect("compile");
-    let mut core = CoreRuntime::default();
+    let (prog, _witnesses) = mora::test_support::pipeline::compile(&source).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(Arc::new(prog), &mut core).expect("hm_basic_demo 应能跑通");
     eprintln!("VM result: {:?}", v);
 }
@@ -44,12 +42,12 @@ fn dag_hm_basic_demo_no_crash() {
 #[test]
 fn repeated_control_program_runs_keep_isolated_globals() {
     let src = "let c = 0i\nc = c + 1i\nc";
-    let (prog, _witnesses) = ParserV3::compile(src).expect("compile");
+    let (prog, _witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
     let arc = Arc::new(prog);
 
-    let mut core1 = CoreRuntime::default();
+    let mut core1 = mora::test_support::pipeline::runtime();
     let (v1, _) = execute_program(arc.clone(), &mut core1).expect("first run");
-    let mut core2 = CoreRuntime::default();
+    let mut core2 = mora::test_support::pipeline::runtime();
     let (v2, _) = execute_program(arc, &mut core2).expect("second run");
 
     assert_eq!(format!("{v1:?}"), "Int(1)");

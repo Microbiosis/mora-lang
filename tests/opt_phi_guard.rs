@@ -177,21 +177,23 @@ fn real_for_fixtures_survive_optimization() {
 #[test]
 fn loop_carried_register_makes_construct_emit_phis() {
     use mora::mir::control::{OptLevel, verify_program};
-    use mora::runtime::CoreRuntime;
+
     use mora::runtime::vm::execute_program;
     use std::sync::Arc;
 
     let src = "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n";
-    let (p0, _) = mora::cli::compile_and_opt(src, Some(OptLevel::None)).expect("compile opt=0");
-    let (p1, _) = mora::cli::compile_and_opt(src, Some(OptLevel::Basic)).expect("compile opt=1");
+    let (p0, _) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::None))
+        .expect("compile opt=0");
+    let (p1, _) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::Basic))
+        .expect("compile opt=1");
     verify_program(&p0).expect("opt=0 verify_program");
     verify_program(&p1).expect("opt=1 verify_program");
     assert!(
         p1.functions[p1.entry.0 as usize].blocks.len() > 1,
         "循环函数应当保持多块 CFG 结构"
     );
-    let mut rt0 = CoreRuntime::default();
-    let mut rt1 = CoreRuntime::default();
+    let mut rt0 = mora::test_support::pipeline::runtime();
+    let mut rt1 = mora::test_support::pipeline::runtime();
     let v0 = execute_program(Arc::new(p0), &mut rt0)
         .expect("run opt=0")
         .0;
@@ -207,7 +209,8 @@ fn phi_incoming_covers_every_predecessor_d418() {
     use mora::mir::control::{OptLevel, verify_program};
     let src = "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n";
     for level in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {
-        let (prog, _) = mora::cli::compile_and_opt(src, Some(level)).expect("compile");
+        let (prog, _) =
+            mora::test_support::pipeline::compile_and_opt(src, Some(level)).expect("compile");
         verify_program(&prog).unwrap_or_else(|e| panic!("verify failed at {level:?}: {e}"));
     }
 }
@@ -216,14 +219,15 @@ fn phi_incoming_covers_every_predecessor_d418() {
 #[test]
 fn straight_line_function_still_goes_through_ssa() {
     use mora::mir::control::{OptLevel, verify_program};
-    use mora::runtime::CoreRuntime;
+
     use mora::runtime::vm::execute_program;
     use std::sync::Arc;
 
     let src = "let a = 1\nlet b = 2\na + b\n";
-    let (prog, _) = mora::cli::compile_and_opt(src, Some(OptLevel::Basic)).expect("compile");
+    let (prog, _) =
+        mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::Basic)).expect("compile");
     verify_program(&prog).expect("straight-line verify_program");
-    let mut rt = CoreRuntime::default();
+    let mut rt = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut rt).expect("run");
     assert_eq!(val.to_string(), "3");
 }

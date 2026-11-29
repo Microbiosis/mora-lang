@@ -125,11 +125,20 @@ impl MoraError {
     }
 
     /// Return a new error with `prefix` prepended while preserving the structured variant and span.
+    ///
+    /// 例外：`Spanned { source: Typeck(..) }` 加前缀后退化为 `Typeck`。前缀表示
+    /// 「这条错误来自另一个上下文」（如 `import 'm.mora': ` / `eval: compile error: `），
+    /// 而 `span` 指向的是**被导入/被求值源码**里的位置，不是调用方源码的位置；
+    /// 保留这个 span 会让调用方把它当成自己的位置来定位（跨文件错位）。
+    /// 诊断文本本身已带模块前缀与行列号，位置信息不丢失。
     pub fn with_prefix(&self, prefix: &str) -> Self {
         match self {
-            Self::Spanned { span, source } => Self::Spanned {
-                span: *span,
-                source: Box::new(source.with_prefix(prefix)),
+            Self::Spanned { span, source } => match source.as_ref() {
+                Self::Typeck(_) => Self::Typeck(format!("{prefix}{}", source.message())),
+                _ => Self::Spanned {
+                    span: *span,
+                    source: Box::new(source.with_prefix(prefix)),
+                },
             },
             _ => {
                 let prefixed = format!("{prefix}{}", self.message());

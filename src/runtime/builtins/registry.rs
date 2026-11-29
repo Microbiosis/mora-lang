@@ -62,13 +62,13 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
 
 #[cfg(test)]
 mod tests {
-    use crate::runtime::CoreRuntime;
+
     use crate::runtime::vm::execute_named;
     use crate::value::Value;
 
     #[test]
     fn merge_with_builtin_sets_per_key_strategy() {
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime();
         execute_named(
             "merge_with",
             vec![
@@ -87,7 +87,7 @@ mod tests {
 
     #[test]
     fn merge_with_accumulates_multiple_keys() {
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime();
         for (k, s) in [
             ("a", "append"),
             ("b", "add"),
@@ -112,7 +112,7 @@ mod tests {
 
     #[test]
     fn merge_with_unknown_strategy_errors() {
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime();
         let err = execute_named(
             "merge_with",
             vec![
@@ -127,7 +127,7 @@ mod tests {
 
     #[test]
     fn testcase_instrumented_branches_reachable() {
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime();
         let n = execute_named("len", vec![Value::List(vec![].into())], &mut core).unwrap();
         assert_eq!(n, Value::Int(0));
         let n = execute_named("len", vec![Value::String("ab".into())], &mut core).unwrap();

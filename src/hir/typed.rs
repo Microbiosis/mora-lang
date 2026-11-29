@@ -1,0 +1,317 @@
+//! `TypedHirProgram`：**只有通过类型检查的 HIR 才存在的类型**。
+//!
+//! 设计要点（与 tree_architecture_design_plan.md §3.2 一致）：
+//! - 字段私有，外部无法把未检查的 `HirProgram` 冒充成 typed；唯一的构造入口是
+//!   `elaborate`，它要求 `TypeckResults` **覆盖每一个表达式节点**——缺一个就 fail closed，
+//!   不产出「部分有类型」的程序（§0.6「装不下就报错」）。
+//! - `AnalysisSnapshot` 是给 LSP 的只读投影：按源码位置索引的类型结论，与编译器主流程解耦。
+
+use crate::common::Span;
+use crate::common::types::Type;
+use crate::hir::NodeId;
+use crate::hir::program::HirProgram;
+use crate::hir::results::TypeckResults;
+use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
+use crate::hir::{HirExpr, HirStmt, HirStmtKind};
+
+/// 一个没有被类型检查覆盖的表达式节点。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct MissingType {
+    pub id: NodeId,
+    pub span: Span,
+}
+
+/// 一个被导入模块的 lowering 元信息。
+///
+/// 由 elaborate 阶段一次性解析（本地 + 全部递归导入模块），lowering 只读它，
+/// 不解析任何源码文件，从而满足「零前端重入」。
+#[derive(Debug, Clone, Default)]
+pub struct ImportedModuleInfo {
+    /// 模块路径（std/... 或文件路径），用于去重与诊断。
+    pub path: String,
+    /// 该模块导出的名义 struct 布局。
+    pub struct_metas: Vec<ImportedStructMeta>,
+    /// 该模块导出 task 的返回名义类型名（task_name -> base_type）。
+    pub task_return_types: Vec<(String, String)>,
+}
+
+/// 导入模块中一个名义 struct 的 lowering 元信息。
+#[derive(Debug, Clone)]
+pub struct ImportedStructMeta {
+    pub name: String,
+    /// (字段名, 字段基础类型名)；无名义基础类型时为 None。
+    pub fields: Vec<(String, Option<String>)>,
+}
+
+/// 已类型检查的 HIR 程序。
+pub struct TypedHirProgram {
+    program: HirProgram,
+    results: TypeckResults,
+    /// 导入模块的 lowering 元信息；无 import 的程序为空。
+    imported: Vec<ImportedModuleInfo>,
+}
+
+impl std::fmt::Debug for TypedHirProgram {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TypedHirProgram")
+            .field("statements", &self.program.len())
+            .field("expr_types", &self.results.expr_type_count())
+            .field("imported", &self.imported.len())
+            .finish()
+    }
+}
+
+impl TypedHirProgram {
+    /// 唯一的构造入口：要求每个表达式节点都有类型结论。
+    ///
+    /// 返回 %B%Err%B% 时附带全部缺失节点（不是第一个），调用方可一次性报告。
+    pub fn elaborate(
+        program: HirProgram,
+        results: TypeckResults,
+    ) -> Result<Self, Vec<MissingType>> {
+        Self::elaborate_with_imports(program, results, Vec::new())
+    }
+
+    /// 带跨模块元信息的构造入口：imported 由 elaborate 阶段的 import 预扫描填充。
+    ///
+    /// 覆盖检查与 [Self::elaborate] 完全一致：缺一个表达式结论就整体失败。
+    pub fn elaborate_with_imports(
+        program: HirProgram,
+        results: TypeckResults,
+        imported: Vec<ImportedModuleInfo>,
+    ) -> Result<Self, Vec<MissingType>> {
+        let mut missing = Vec::new();
+        for (id, span) in expression_nodes(&program) {
+            if results.expr_type(id).is_none() {
+                missing.push(MissingType { id, span });
+            }
+        }
+        if missing.is_empty() {
+            Ok(Self {
+                program,
+                results,
+                imported,
+            })
+        } else {
+            Err(missing)
+        }
+    }
+
+    pub fn program(&self) -> &HirProgram {
+        &self.program
+    }
+
+    pub fn results(&self) -> &TypeckResults {
+        &self.results
+    }
+
+    /// 导入模块的 lowering 元信息（由 elaborate 阶段填充）。
+    pub fn imported(&self) -> &[ImportedModuleInfo] {
+        &self.imported
+    }
+
+    /// 生成给 LSP 的位置索引快照。
+    pub fn snapshot(&self) -> AnalysisSnapshot {
+        let mut entries = Vec::new();
+        for (id, span) in expression_nodes(&self.program) {
+            if let Some(ty) = self.results.expr_type(id) {
+                entries.push(SnapshotEntry {
+                    id,
+                    line: span.line,
+                    column: span.column,
+                    ty: ty.clone(),
+                });
+            }
+        }
+        entries.sort_by_key(|entry| (entry.line, entry.column));
+        AnalysisSnapshot {
+            entries,
+            bindings: Vec::new(),
+            fn_returns: Vec::new(),
+        }
+    }
+}
+
+/// 一条位置索引：某节点在某处具有某类型。
+#[derive(Debug, Clone)]
+pub struct SnapshotEntry {
+    pub id: NodeId,
+    pub line: usize,
+    pub column: usize,
+    pub ty: Type,
+}
+
+/// 一条绑定索引：let / fn 声明的名字、声明位置（1 基）与结论类型。
+///
+/// 位置落点与 SnapshotEntry 同口径：节点 span 起点，1 基行列。
+#[derive(Debug, Clone)]
+pub struct SnapshotBinding {
+    pub name: String,
+    pub line: usize,
+    pub column: usize,
+    pub ty: Type,
+}
+
+/// 只读分析快照（LSP hover / completion / 语义高亮用）。
+///
+/// 只含已经推出的结论；没有被类型检查覆盖的节点不出现在快照里。LSP 请求期只读
+/// 本结构，不重新解析 / 推断。
+#[derive(Debug, Default)]
+pub struct AnalysisSnapshot {
+    entries: Vec<SnapshotEntry>,
+    bindings: Vec<SnapshotBinding>,
+    fn_returns: Vec<(String, Type)>,
+}
+
+impl AnalysisSnapshot {
+    /// 精确位置查找（同一位置有多个节点时返回最后一个，即最深/最内层的结论）。
+    pub fn type_at(&self, line: usize, column: usize) -> Option<&Type> {
+        self.entries
+            .iter()
+            .rev()
+            .find(|entry| entry.line == line && entry.column == column)
+            .map(|entry| &entry.ty)
+    }
+
+    pub fn entries(&self) -> &[SnapshotEntry] {
+        &self.entries
+    }
+
+    /// 全部绑定（按声明先序；同名按出现顺序保留）。
+    pub fn bindings(&self) -> &[SnapshotBinding] {
+        &self.bindings
+    }
+
+    /// 命名函数的返回类型（fn 声明的推断结果）。
+    pub fn fn_return_type(&self, name: &str) -> Option<&Type> {
+        self.fn_returns
+            .iter()
+            .find(|(candidate, _)| candidate == name)
+            .map(|(_, ty)| ty)
+    }
+
+    pub fn len(&self) -> usize {
+        self.entries.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.entries.is_empty()
+    }
+}
+
+impl AnalysisSnapshot {
+    /// 从类型检查结论直接构造快照（LSP 通道使用）。
+    ///
+    /// 与 [`TypedHirProgram::snapshot`] 的区别：不要求覆盖全部表达式节点——
+    /// 没有被推断出类型的节点直接缺席，其余结论照常按位置排序。
+    pub fn from_results(program: &HirProgram, results: &TypeckResults) -> Self {
+        let mut entries = Vec::new();
+        for (id, span) in expression_nodes(program) {
+            if let Some(ty) = results.expr_type(id) {
+                entries.push(SnapshotEntry {
+                    id,
+                    line: span.line,
+                    column: span.column,
+                    ty: ty.clone(),
+                });
+            }
+        }
+        entries.sort_by_key(|entry| (entry.line, entry.column));
+        let mut fn_returns: Vec<(String, Type)> = results
+            .fn_return_types()
+            .map(|(name, ty)| (name.to_string(), ty.clone()))
+            .collect();
+        fn_returns.sort_by(|left, right| left.0.cmp(&right.0));
+        AnalysisSnapshot {
+            entries,
+            bindings: binding_nodes(program, results),
+            fn_returns,
+        }
+    }
+}
+
+/// 先序遍历整棵程序，收集 let / fn 声明节点上的绑定结论（显式栈，无递归）。
+///
+/// 绑定结论由推断器写在声明语句的 NodeId 上（见 TypeckResults::binding）；本函数只
+/// 负责把 NodeId 结论投影回源码位置与名字，供 LSP 侧按名字/行号查询。
+fn binding_nodes(program: &HirProgram, results: &TypeckResults) -> Vec<SnapshotBinding> {
+    enum Node<'a> {
+        Stmt(&'a HirStmt),
+        Expr(&'a HirExpr),
+    }
+    let mut out = Vec::new();
+    let mut stack: Vec<Node<'_>> = program.stmts.iter().rev().map(Node::Stmt).collect();
+    let mut buf: Vec<HirChildRef<'_>> = Vec::new();
+    while let Some(node) = stack.pop() {
+        buf.clear();
+        match node {
+            Node::Stmt(stmt) => {
+                let name = match &stmt.kind {
+                    HirStmtKind::Let { name, .. } | HirStmtKind::FnDef { name, .. } => {
+                        Some(name.as_str())
+                    }
+                    _ => None,
+                };
+                if let Some(name) = name
+                    && let Some(ty) = results.binding(stmt.id)
+                {
+                    out.push(SnapshotBinding {
+                        name: name.to_string(),
+                        line: stmt.span.span.line,
+                        column: stmt.span.span.column,
+                        ty: ty.clone(),
+                    });
+                }
+                children_of_stmt(stmt, &mut buf);
+            }
+            Node::Expr(expr) => {
+                children_of_expr(expr, &mut buf);
+            }
+        }
+        for child in buf.drain(..).rev() {
+            stack.push(match child {
+                HirChildRef::Stmt(stmt) => Node::Stmt(stmt),
+                HirChildRef::Expr(expr) => Node::Expr(expr),
+            });
+        }
+    }
+    out
+}
+
+/// 迭代遍历整棵程序，按源码顺序给出全部表达式节点（显式栈，无递归）。
+pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeId, Span)> {
+    let mut out = Vec::new();
+    let mut stack: Vec<HirChildRef<'_>> = Vec::new();
+    for stmt in program.stmts.iter().rev() {
+        stack.push(HirChildRef::Stmt(stmt));
+    }
+    let mut buf = Vec::new();
+    while let Some(node) = stack.pop() {
+        buf.clear();
+        match node {
+            HirChildRef::Expr(expr) => {
+                out.push((expr.id, expr.span.span));
+                children_of_expr(expr, &mut buf);
+            }
+            HirChildRef::Stmt(stmt) => {
+                // GPU `kernel` 体的类型结论不来自 HIR HM：它由 `typeck::kernel`
+                // 在降级期按 kernel 标量域（i32/f32/f64/bool 与 buffer 元素）检查，
+                // 结论留在 `KernelProgram` 里而不是 `TypeckResults`。因此 kernel 体
+                // 不纳入「每个表达式节点都必须有 HM 结论」的覆盖门禁。
+                if !matches!(stmt.kind, HirStmtKind::KernelDef { .. }) {
+                    children_of_stmt(stmt, &mut buf);
+                }
+            }
+        }
+        for child in buf.drain(..).rev() {
+            stack.push(child);
+        }
+    }
+    out.reverse();
+    out
+}
+
+/// 供外部在测试或 LSP 侧识别未类型节点的辅助：表达式节点总数。
+pub fn expression_count(program: &HirProgram) -> usize {
+    expression_nodes(program).len()
+}

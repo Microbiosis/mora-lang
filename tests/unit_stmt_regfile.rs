@@ -30,7 +30,7 @@
 //! `transaction` 语句本身在**父上下文**里只 emit 一条无 `dst` 的
 //! `MirInst::Transaction`（body / compensation 各自在独立寄存器空间里降维），
 //! **父上下文一个寄存器都没分配**。可它却把哨兵 `0` 当作「本语句的值寄存器」
-//! 返回（`parser_v3/emit.rs::emit_transaction_w` 末行）。
+//! 返回（`旧前端/emit.rs::emit_transaction_w` 末行）。
 //!
 //! 当它是所在块的**末条语句**时，块级 `emit_tail_return(Some(0))` 就把 reg 0
 //! 写进 `Return` —— 而 `n_regs` 仍是 0。`node_ready` 的 `reg_ready[*r]`
@@ -73,22 +73,21 @@ use mora::mir::control::{
     BasicBlock, BlockId, ControlConst, ControlFunction, ControlInst, ControlProgram,
     ControlTerminator, FnId, FunctionKind, SymbolTable, VReg,
 };
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
-/// 走生产路径（`cli::compile_and_opt` + `execute_program`）执行源码。
+/// 走生产路径（`pipeline::compile_source` + `execute_program`）执行源码。
 fn run(src: &str) -> Result<Value, String> {
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK: {:?}",
             errs.iter().map(|e| e.message.clone()).collect::<Vec<_>>()
         ));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(Arc::new(prog), &mut core).map_err(|e| e.to_string())?;
     Ok(v)
 }
@@ -210,7 +209,7 @@ fn dummy_program(
 #[test]
 fn regfile_inconsistency_is_a_clean_error_not_a_panic() {
     let prog = dummy_program(0, vec![], ControlTerminator::Return(Some(VReg(0))));
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let res = execute_program(Arc::new(prog), &mut core);
     let err = res
         .expect_err("越界寄存器引用必须返回错误；否则索引越界 panic")
@@ -229,7 +228,7 @@ fn out_of_range_write_is_a_clean_error() {
         vec![ControlInst::Const(VReg(3), ControlConst::Int(1))],
         ControlTerminator::Return(None),
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let res = execute_program(Arc::new(prog), &mut core);
     let err = res
         .expect_err("越界写必须返回错误；否则 regs[3] 索引越界 panic")
@@ -248,7 +247,7 @@ fn in_range_highest_register_is_not_rejected() {
         vec![ControlInst::Const(VReg(0), ControlConst::Int(7))],
         ControlTerminator::Return(Some(VReg(0))),
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(Arc::new(prog), &mut core)
         .expect("引用最高位寄存器是合法的，前置校验不得误拒");
     assert!(

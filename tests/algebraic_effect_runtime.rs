@@ -189,21 +189,26 @@ fn d363_two_performs_in_one_handler_body() {
     );
 }
 
-/// **handler 体是表达式不是语句块** —— 体内用 `perform` 会被 typeck 拒。
+/// **handler 体里的 `perform` 冒泡到外层 handler**。
 ///
-/// 记为**既有约束**（不是缺陷）：`handle` 的 handler 体是单个表达式。
+/// 语义：`handle` 的 handler 体与 body 一样是表达式位置；表达式位置允许
+/// `perform`（前端 P6 起 CST/HIR 都有 `PerformExpr`，不再是「未绑定变量」）。
+/// handler 体内发起的 `Ai` 不被内层 `Bi` 捕获，冒泡到外层的 `Ai` handler，
+/// 因此结果是 `A:x`。本测试记录该能力（旧管线曾把表达式位置 `perform`
+/// 当成未绑定变量报错，属前端能力缺口，已随正交前端树删除）。
 #[test]
-fn d363_handler_body_is_an_expression_not_a_block() {
+fn d363_handler_body_perform_bubbles_to_outer_handler() {
     let (code, got) = ev(
         "let r = handle Ai {\n  handle Bi {\n    perform Ai(\"x\")\n  } {\n    \"B:\" + perform Ai(\"y\")\n  }\n} {\n  \"A:\" + __arg0\n}\nprint(r)\n",
     );
     assert_eq!(
-        code, 2,
-        "handler 体内用 perform 应被拒; 实得 exit={code} out={got}"
+        code, 0,
+        "handler 体内的 perform 应冒泡到外层 handler; 实得 exit={code} out={got}"
     );
-    assert!(
-        got.contains("Unbound variable 'perform'"),
-        "应是「perform 在表达式位置不是变量」; 实得: {got}"
+    assert_eq!(
+        got.trim(),
+        "A:x",
+        "外层 Ai handler 应处理冒泡上来的 perform（内层 Bi 不匹配）; 实得: {got}"
     );
 }
 

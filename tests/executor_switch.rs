@@ -3,20 +3,19 @@
 //! ⚠ **历史快照**：本文件头原描述的是「9 层差分绿时返回管线产出的
 //! `MirFunction`、红时回落 `emit.rs` 直出」的双路径 —— 该 9 层 IR 与差分
 //! 回落机制已于 **v0.110.0** 全部删除。今天**只有一条**编译路径：
-//! `ParserV3::compile → MirWitness[] → mir::control::lower_program → ControlProgram`
+//! `旧前端 compile → 见证树 → mir::control::lower_typed → ControlProgram`
 //! → `optimize_program`。
 //! 本测试走完整生产路径（`compile_and_opt` → `execute_program`）断言执行结果。
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::value::Value;
 use std::sync::Arc;
 
 /// 生产路径执行：compile_and_opt → execute_program + run_main_task。
 fn run_production(source: &str) -> Value {
-    let (prog, _witnesses) =
-        mora::cli::compile_and_opt(source, None).expect("compile_and_opt failed");
-    let mut core = CoreRuntime::default();
+    let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, None)
+        .expect("compile_and_opt failed");
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(prog);
     let (last, globals) = execute_program(prog_arc.clone(), &mut core)
         .unwrap_or_else(|e| panic!("execute failed: {}", e));
@@ -129,8 +128,9 @@ fn switch_chained_method_calls() {
 #[test]
 fn switch_while_break() {
     let source = std::fs::read_to_string("tests/fixtures/e2e/loop_break.mora").unwrap();
-    let (prog, _) = mora::cli::compile_and_opt(&source, None).expect("compile_and_opt failed");
-    let mut core = CoreRuntime::default();
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(&source, None)
+        .expect("compile_and_opt failed");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     let (top, globals) = execute_program(arc.clone(), &mut core).unwrap();
     let _ = run_main_task(arc.clone(), globals.clone(), &mut core);
@@ -151,8 +151,9 @@ fn switch_while_break() {
 fn switch_while_continue() {
     // 1+2+4+5 = 12（i==3 时 continue，跳过 3）
     let source = "let total = 0i\nlet i = 0i\nwhile i < 5i\n  i = i + 1i\n  if i == 3i\n    continue\n  end\n  total = total + i\nend\ntotal";
-    let (prog, _) = mora::cli::compile_and_opt(source, None).expect("compile_and_opt failed");
-    let mut core = CoreRuntime::default();
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(source, None)
+        .expect("compile_and_opt failed");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     let (last, globals) =
         execute_program(arc.clone(), &mut core).expect("while_continue execute failed");
@@ -169,8 +170,9 @@ fn switch_while_continue() {
 fn switch_for_break() {
     // 1+2+3+4+5 = 15
     let source = "let total = 0i\nfor i in [1i, 2i, 3i, 4i, 5i]\n  total = total + i\nend\ntotal";
-    let (prog, _) = mora::cli::compile_and_opt(source, None).expect("compile_and_opt failed");
-    let mut core = CoreRuntime::default();
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(source, None)
+        .expect("compile_and_opt failed");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     let (last, globals) = execute_program(arc.clone(), &mut core).expect("for sum execute failed");
     let _ = run_main_task(arc, globals, &mut core);

@@ -1,45 +1,27 @@
-//! v0.104.6 D381 —— 全仓 **`_ => {}` 静默兜底**普查：28 处里**只有 3 处**真正用户可达
+//! v0.104.6 D381 —— 全仓 **`_ => {}` 静默兜底**普查（v0.113.0 架构下重写）
 //!
-//! D380 在 `main.rs` 找到 3 处 flag 解析的静默兜底，并总结「普查要跨层」。
-//! 本轮把普查推到**全仓**，回答一个具体问题：
-//! **28 处 `_ => {}` 里，有多少是真正「用户输入非法 ⇒ 静默无效果」的？**
+//! D380 在 `main.rs` 找到 flag 解析的静默兜底，并总结「普查要跨层」。
+//! 本文件把普查推到全仓，回答一个具体问题：
+//! **`_ => {}` 里有多少是真正「用户输入非法 ⇒ 静默无效果」的？**
 //!
-//! ## 普查结果：28 处 / 17 个文件，但**只有 3 处**是解析层的兜底
+//! ## 类别不变，判据换成「按路径扫描」
 //!
-//! | 类别 | 数量 | 性质 |
-//! |---|---|---|
-//! | **CLI flag 解析**（`main.rs:123/220/269`）| **3** | ⚠️ **用户可达**，D380 已钉 |
-//! | **中途检查**（match 失败就 `continue` 往下走）| 多数 | ✅ 安全 |
-//! | **最终兜底**（`dispatch.rs:269` 等）| 少数 | ✅ **明确报错** |
+//! | 类别 | 性质 |
+//! |---|---|
+//! | **CLI flag 解析**（`main.rs`）| ⚠️ **用户可达**，D380 已钉 |
+//! | **中途检查**（match 失败就 `continue` 往下走）| ✅ 安全 |
+//! | **最终兜底**（分派失败处）| ✅ **必须明确报错** |
 //!
-//! 「中途检查」占绝大多数，典型形态：
+//! 旧判据写死了 10 个文件路径（`dispatch.rs` / `typeck/hm/infer.rs` /
+//! `mir/control/lower.rs` / `旧前端/emit.rs` 等）。v0.113.0 单一切换阶段删除了
+//! 旧栈（旧解析器目录与 witness 管线），这些路径已不存在 —— 固定清单会把
+//! 「文件被移动」误报成普查失败。故改为**递归扫描当前 `src/`**：
+//! 文件数下界证明扫描真的覆盖到代码，总数区间防止静默兜底大规模增长。
 //!
-//! ```rust
-//! // dispatch.rs:72-82 —— `::` 构造器检查，匹配不到就继续往下
-//! match name {
-//!     "Router::new"   => return Ok(...),
-//!     "McpServer::new" => return Ok(...),
-//!     _ => {}          // ← 中途检查，不是终点
-//! }
-//! // …后面还有真正的分派与最终兜底
-//! ```
+//! ## 判据形态：**钉住「哪几处真危险」**，而不是逐个数字
 //!
-//! ## 关键：`dispatch.rs` 的最终兜底**明确报错**
-//!
-//! ```rust
-//! // dispatch.rs:269
-//! _ => Err(format!("Value is not callable: {}", value)),
-//! ```
-//!
-//! ⇒ **「方法调用失败」不会静默成功**。
-//! 同理 `numeric_helpers.rs:42/52/54` 的三处 `_ => {}` 后面
-//! 都跟着 `call_math_method(method, &full_args)?`（L61）⇒ 那里会报错。
-//!
-//! ## 判据形态：**钉住「哪几处真危险」**，而不是「有 28 处」
-//!
-//! 本文件用**源码断言 + 行为断言**双向固定结论：
-//! - 源码层：`main.rs` 的 `_ => {}` **恰好 3 处**，且都在 CLI 解析上下文
-//! - 源码层：`dispatch.rs` 的最终兜底**含 `Err(`**
+//! - 源码层：`main.rs` 的 `_ => {}` **恰好 1 处**（`--version`/`--help` 预扫描）
+//! - 源码层：`runtime/vm/builtins.rs` 的最终兜底**含 `Err(`**
 //! - 行为层：错拼 flag 静默回落（D380 的结论仍然成立）
 
 /// 统计某文件里**独立成行的** `_ => {}` 数量。
@@ -60,37 +42,55 @@ fn read(rel: &str) -> String {
 
 /// **全仓兜底总数**：钉住普查规模，防止「悄悄新增了一堆」。
 ///
-/// 全仓（17 个文件）共 **28** 处；本判据只抽查其中 12 个代表文件
-/// （合计 18 处），并给出 `[12, 40]` 的区间 ——
-/// 低于 12 说明文件被移动/重命名（需重新普查），
-/// 高于 40 说明新增了**大量**静默兜底（需重新分类）。
+/// 改为递归扫描当前 `src/`（旧栈删除后固定文件清单已失效）：
+/// - 文件数下界证明扫描真的覆盖到代码，而不是扫到 0 个静默通过；
+/// - 总数区间只防「大规模新增」，不逐文件钉数字 —— 路径迁移不再误报。
 #[test]
 fn d381_repo_wide_silent_arm_census() {
+    let src_root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+    let (files, total) = count_silent_arms_in_tree(&src_root);
+    eprintln!("D381 全仓 `_ => {{}}` 静默兜底普查：{total} 处 / {files} 个文件");
+    assert!(
+        files >= 20,
+        "src/ 中带 `_ => {{}}` 的文件数 {files} 过低 —— 扫描是否失效或代码被搬走？"
+    );
+    assert!(
+        total >= 40,
+        "全仓 `_ => {{}}` 兜底数 {total} 过低 —— 扫描是否失效？（当前基线约 90 处）"
+    );
+    assert!(
+        total <= 200,
+        "全仓 `_ => {{}}` 兜底数 {total} 超过上限 200 —— \
+         新增了大量静默兜底，必须重新普查并分类（中途检查 / 最终兜底 / 解析层）"
+    );
+}
+
+/// 递归统计 `dir` 下全部 `.rs` 中独立成行的 `_ => {}` / `_ => {},`。
+fn count_silent_arms_in_tree(dir: &std::path::Path) -> (usize, usize) {
+    let mut files = 0usize;
     let mut total = 0usize;
-    for f in [
-        "src/main.rs",
-        "src/cli/repl.rs",
-        "src/runtime/builtins/numeric.rs",
-        "src/mir/control/opt.rs",
-        "src/mir/control/lower.rs",
-        "src/mir/control/ir.rs",
-        "src/parser_v3/emit.rs",
-        "src/value.rs",
-        "src/typeck/mod.rs",
-        "src/typeck/hm/infer.rs",
-    ] {
-        total += count_silent_arms(&read(f));
+    let mut stack = vec![dir.to_path_buf()];
+    while let Some(current) = stack.pop() {
+        let Ok(entries) = std::fs::read_dir(&current) else {
+            continue;
+        };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.extension().and_then(|s| s.to_str()) == Some("rs") {
+                let Ok(src) = std::fs::read_to_string(&path) else {
+                    continue;
+                };
+                let count = count_silent_arms(&src);
+                if count > 0 {
+                    files += 1;
+                    total += count;
+                }
+            }
+        }
     }
-    assert!(
-        total >= 10,
-        "抽查 10 个保留文件的 `_ => {{}}` 兜底数 {total} 过低 —— \
-         是不是有文件被移动/重命名了？需重新普查"
-    );
-    assert!(
-        total <= 30,
-        "抽查的兜底数 {total} 超过上限 30 —— \
-         **必须重新普查**并分类（中途检查 / 最终兜底 / 解析层）"
-    );
+    (files, total)
 }
 
 /// **`main.rs` 只剩 1 处**（`--version`/`--help` 预扫描）。

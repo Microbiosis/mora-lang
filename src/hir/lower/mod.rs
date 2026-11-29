@@ -1,0 +1,438 @@
+//! CST → HIR 翻译：表达式 / 语句 / 声明。
+//!
+//! 结构来源是 Red-Green CST（crate::syntax）。翻译显式失败而不是猜测：
+//! 无法确定语义的构造返回错误字符串，由 parse_hir 汇总，绝不产出假结构。
+//!
+//! 表达式三层：前缀链（主表达式 + 后缀调用/字段/下标）→ 同层二元左结合折叠 → 一元前缀。
+//! 优先级体现在「右操作数被包成新的 Expr 节点」上，因此左结合与幂运算右结合共用同一段折叠代码。
+
+// 翻译器是机械的节点分派：嵌套 if 让「先判类型、再判内容」的层次显式可读，
+// 折叠成 let-chain 反而把两个不同性质的判断压进一行；标量转换处的 into_iter
+// 是为了对 Vec 与迭代器两种形状保持同一调用写法。
+#![allow(
+    clippy::collapsible_if,
+    clippy::while_let_loop,
+    clippy::useless_conversion
+)]
+
+use crate::common::kernel_ir::{KernelParam, KernelParamType, KernelScalarType, KernelSharedArray};
+use crate::common::types::EffectRow;
+use crate::common::types::TypeHint;
+use crate::common::{BinaryOp, Literal, Span};
+use crate::hir::id::NodeIdGen;
+use crate::hir::node::{
+    HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
+    HirParam, HirPattern, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind,
+    HirStructField, HirTraitMethod,
+};
+use crate::hir::program::HirProgram;
+use crate::hir::scope::MacroScopeSet;
+use crate::hir::span::HirSpan;
+use crate::hir::type_syntax::{TypeCtx, parse_type_ref_syntax};
+use crate::syntax::green::{GreenChild, GreenNode, GreenToken};
+use crate::syntax::red::{SyntaxElement, SyntaxNode, SyntaxToken};
+use crate::syntax::{SyntaxKind, parse};
+
+/// HIR 表达式的递归深度上限。
+///
+/// 依据：HIR 比源码多一层 `Expr` 包装（`UnaryExpr -> Expr -> UnaryExpr ...`，
+/// 左结合二元/Pipe 链同理），实测**每个源码层约合 2 层 HIR 递归**。旧管线把
+/// 450 层一元表达式与 450 层加法链判为合法（`w2_3_continuations_and_tco`，
+/// 旧 `旧前端::MAX_NESTING_DEPTH = 512` 只数括号/token 层），而 2000 层
+/// `|>` 管道必须得到清晰的编译期诊断（exit 2）。取 1200（实测：450 层一元≈900 HIR 层、450 层加法≈900 层；2000 层管道≈2000+ 层）：450 层（≈900 HIR
+/// 层）通过；2000 层（≈4000 HIR 层）在上限处报错。递归 HIR 翻译在该深度内需要
+/// 足够 OS 栈，CLI 因此在显式 16 MiB 栈工作线程上运行（见 `src/main.rs`）。
+pub const MAX_EXPR_NESTING: usize = 1200;
+
+pub struct Lower<'a> {
+    pub ids: &'a mut NodeIdGen,
+    pub source: &'a str,
+    pub errors: Vec<String>,
+    /// 当前表达式递归深度（见 [`MAX_EXPR_NESTING`]）。
+    expr_depth: usize,
+    /// 当前作用域内可用的泛型参数名（声明头声明的 + 外层 impl/trait 继承的）。
+    ///
+    /// 类型注解里的裸名只有在作用域内才会被解析成刚性类型变量
+    /// （`Type::TypeVar(TypeVarId::Rigid(name))`），否则保留为具名类型。作用域随
+    /// 声明进入/退出显式保存与恢复，不做隐式全局推断。
+    generic_params: Vec<String>,
+}
+
+mod expr;
+mod stmt;
+mod type_ref;
+
+use stmt::is_expr_kind;
+
+impl<'a> Lower<'a> {
+    pub fn new(ids: &'a mut NodeIdGen, source: &'a str) -> Self {
+        Self {
+            ids,
+            source,
+            errors: Vec::new(),
+            expr_depth: 0,
+            generic_params: Vec::new(),
+        }
+    }
+
+    fn span(&self, offset: u32) -> Span {
+        offset_to_span(self.source, offset as usize)
+    }
+
+    fn fail(&mut self, node: &SyntaxNode, message: &str) {
+        let span = self.span(node.text_range().0);
+        self.errors.push(format!(
+            "{} at {}:{}",
+            message,
+            span.line + 1,
+            span.column + 1
+        ));
+    }
+
+    /// 按字节偏移上报翻译错误（模式 / 切片这类只有 token、没有子节点可定位的位置）。
+    fn fail_at(&mut self, offset: u32, message: &str) {
+        let span = self.span(offset);
+        self.errors.push(format!(
+            "{} at {}:{}",
+            message,
+            span.line + 1,
+            span.column + 1
+        ));
+    }
+
+    fn expr_node(&mut self, offset: u32, kind: HirExprKind) -> HirExpr {
+        HirExpr::new(
+            self.ids.alloc(),
+            HirSpan::new(self.span(offset)),
+            MacroScopeSet::empty(),
+            kind,
+        )
+    }
+
+    fn stmt_node(&mut self, offset: u32, kind: HirStmtKind) -> HirStmt {
+        HirStmt::new(
+            self.ids.alloc(),
+            HirSpan::new(self.span(offset)),
+            MacroScopeSet::empty(),
+            kind,
+        )
+    }
+
+    fn block(&mut self, offset: u32, stmts: Vec<HirStmt>) -> HirStmt {
+        self.stmt_node(offset, HirStmtKind::Block(stmts))
+    }
+
+    fn first_expr_child(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
+        for element in node.children() {
+            if let SyntaxElement::Node(child) = element {
+                if is_expr_kind(child.kind()) {
+                    if let Some(expr) = self.lower_expr(&child) {
+                        return Some(expr);
+                    }
+                }
+            }
+        }
+        None
+    }
+}
+
+impl<'a> Lower<'a> {
+    /// 一个字段上的编译期 `@tag(k=v, flag, ...)` 元数据（与 旧前端 同口径）。
+    fn lower_field_tags(&mut self, field: &SyntaxNode) -> Vec<(String, String)> {
+        let tokens: Vec<std::sync::Arc<SyntaxToken>> = field
+            .descendant_tokens()
+            .into_iter()
+            .filter(|token| !token.kind().is_trivia())
+            .collect();
+        let mut tags: Vec<(String, String)> = Vec::new();
+        let mut index = 0usize;
+        while index + 1 < tokens.len() {
+            let is_tag = tokens[index].kind() == SyntaxKind::At
+                && tokens[index + 1].kind() == SyntaxKind::Ident
+                && tokens[index + 1].text() == "tag";
+            if !is_tag {
+                index += 1;
+                continue;
+            }
+            index += 2;
+            if tokens.get(index).map(|token| token.kind()) != Some(SyntaxKind::LParen) {
+                continue;
+            }
+            index += 1;
+            while index < tokens.len() && tokens[index].kind() != SyntaxKind::RParen {
+                if tokens[index].kind() == SyntaxKind::Comma {
+                    index += 1;
+                    continue;
+                }
+                let key_token = tokens[index].clone();
+                if key_token.kind() != SyntaxKind::Ident {
+                    self.fail_at(key_token.offset(), "@tag 的键必须是标识符");
+                    break;
+                }
+                let key = key_token.text().to_string();
+                index += 1;
+                let value =
+                    if tokens.get(index).map(|token| token.kind()) == Some(SyntaxKind::Assign) {
+                        index += 1;
+                        let Some(value_token) = tokens.get(index).cloned() else {
+                            self.fail_at(key_token.offset(), "@tag 的值缺少 token");
+                            break;
+                        };
+                        index += 1;
+                        match self.tag_value_text(&value_token) {
+                            Some(value) => value,
+                            None => {
+                                self.fail_at(value_token.offset(), "@tag 的值必须是字面量或标识符");
+                                continue;
+                            }
+                        }
+                    } else {
+                        "true".to_string()
+                    };
+                if tags.iter().any(|(existing, _)| existing == &key) {
+                    self.fail_at(key_token.offset(), &format!("@tag 的键 {key} 重复"));
+                    continue;
+                }
+                tags.push((key, value));
+            }
+            if index < tokens.len() && tokens[index].kind() == SyntaxKind::RParen {
+                index += 1;
+            }
+        }
+        tags
+    }
+
+    /// `@tag` 值 token 的文本（与 旧前端 的 parse_struct_field_tags 一一对应）。
+    fn tag_value_text(&mut self, token: &SyntaxToken) -> Option<String> {
+        match token.kind() {
+            SyntaxKind::StringLit
+            | SyntaxKind::CharLit
+            | SyntaxKind::IntLit
+            | SyntaxKind::FloatLit
+            | SyntaxKind::TypedIntLit
+            | SyntaxKind::TypedFloatLit => {
+                let literal = crate::hir::literal_syntax::parse_literal(
+                    token.kind(),
+                    token.text(),
+                    self.span(token.offset()),
+                )
+                .ok()?;
+                Some(match literal {
+                    Literal::String(value, _) => value,
+                    Literal::Char(value, _) => value.to_string(),
+                    Literal::Int(value, _) | Literal::TypedInt(value, _, _) => value.to_string(),
+                    Literal::Float(value, _) | Literal::TypedFloat(value, _, _) => {
+                        value.to_string()
+                    }
+                    Literal::Bool(value, _) => value.to_string(),
+                    _ => return None,
+                })
+            }
+            SyntaxKind::TrueKw => Some("true".to_string()),
+            SyntaxKind::FalseKw => Some("false".to_string()),
+            SyntaxKind::Ident => Some(token.text().to_string()),
+            _ => None,
+        }
+    }
+}
+
+/// 字节偏移 → （行, 列）。
+pub fn offset_to_span(source: &str, offset: usize) -> Span {
+    let offset = offset.min(source.len());
+    let (mut line, mut line_start) = (0usize, 0usize);
+    for (index, ch) in source.char_indices() {
+        if index >= offset {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            line_start = index + 1;
+        }
+    }
+    Span::new(line, offset - line_start)
+}
+
+/// 二元运算符映射（与 旧前端 的 InfixOp 一致）。
+pub fn binary_op(kind: SyntaxKind, _text: &str) -> Option<BinaryOp> {
+    Some(match kind {
+        SyntaxKind::Plus => BinaryOp::Add,
+        SyntaxKind::Minus => BinaryOp::Sub,
+        SyntaxKind::Star => BinaryOp::Mul,
+        SyntaxKind::Slash => BinaryOp::Div,
+        SyntaxKind::Percent => BinaryOp::Mod,
+        SyntaxKind::StarStar => BinaryOp::Pow,
+        SyntaxKind::At => BinaryOp::MatMul,
+        SyntaxKind::EqEq => BinaryOp::Equal,
+        SyntaxKind::NotEq => BinaryOp::NotEqual,
+        SyntaxKind::Less => BinaryOp::Less,
+        SyntaxKind::Greater => BinaryOp::Greater,
+        SyntaxKind::LessEq => BinaryOp::LessEqual,
+        SyntaxKind::GreaterEq => BinaryOp::GreaterEqual,
+        SyntaxKind::Shl => BinaryOp::Shl,
+        SyntaxKind::Shr => BinaryOp::Shr,
+        SyntaxKind::Caret => BinaryOp::BitXor,
+        SyntaxKind::Pipe => BinaryOp::BitOr,
+        SyntaxKind::Amp => BinaryOp::BitAnd,
+        _ => return None,
+    })
+}
+
+/// 入口：解析源码并翻译为 HIR。错误以字符串列表返回（空 = 全部翻译成功）。
+///
+/// 词法诊断与规模超限（深嵌套 / 超长单行）在构造 CST 之前由
+/// [crate::syntax::precheck_errors] 给出：这些输入不应进入递归下降，
+/// 也不应把「为什么错」降级成无信息量的通用信息。
+pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> (HirProgram, Vec<String>) {
+    let precheck = crate::syntax::precheck_errors(source);
+    if !precheck.is_empty() {
+        return (HirProgram::new(Vec::new()), precheck);
+    }
+    let root = parse(source);
+    let mut lower = Lower::new(ids, source);
+    let stmts = lower.lower_stmt_list(&root);
+    (HirProgram::new(stmts), lower.errors)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::types::{Type, TypeVarId};
+    use crate::hir::NodeIdGen;
+
+    fn lower(source: &str) -> Vec<HirStmt> {
+        let mut ids = NodeIdGen::new();
+        let (program, errors) = parse_hir(source, &mut ids);
+        assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
+        program.stmts
+    }
+
+    fn find(stmts: &[HirStmt], pred: impl Fn(&HirStmtKind) -> bool) -> &HirStmt {
+        stmts
+            .iter()
+            .find(|stmt| pred(&stmt.kind))
+            .expect("测试程序里必须有目标声明")
+    }
+
+    fn is_rigid(ty: Option<&Type>, expected: &str) -> bool {
+        matches!(ty, Some(Type::TypeVar(TypeVarId::Rigid(name))) if name == expected)
+    }
+
+    #[test]
+    fn enum_type_params_reach_hir_and_payload_vars_are_rigid() {
+        let stmts = lower("enum R<T>\nOk(T)\nErr(string)\nend\n");
+        let enum_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::EnumDef { .. }));
+        let HirStmtKind::EnumDef {
+            type_params,
+            variants,
+            ..
+        } = &enum_stmt.kind
+        else {
+            unreachable!("上面已按 EnumDef 过滤");
+        };
+        assert_eq!(type_params, &vec!["T".to_string()]);
+        assert!(is_rigid(Some(variants[0].payload_types[0].to_type()), "T"));
+    }
+
+    #[test]
+    fn struct_const_params_and_impl_header_are_structural() {
+        let source = "struct L < const IN: int, const OUT: int >\nx: int\nend\nimpl < const IN: int, const OUT: int > L < IN, OUT >\ntask f(self): int\nreturn 1\nend\nend\n";
+        let stmts = lower(source);
+        let struct_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::StructDef { .. }));
+        let HirStmtKind::StructDef {
+            type_params,
+            const_params,
+            ..
+        } = &struct_stmt.kind
+        else {
+            unreachable!("上面已按 StructDef 过滤");
+        };
+        assert!(type_params.is_empty());
+        assert_eq!(const_params, &vec!["IN".to_string(), "OUT".to_string()]);
+
+        let impl_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::ImplDef { .. }));
+        let HirStmtKind::ImplDef {
+            target_type,
+            target_generics,
+            const_params,
+            ..
+        } = &impl_stmt.kind
+        else {
+            unreachable!("上面已按 ImplDef 过滤");
+        };
+        assert_eq!(const_params, &vec!["IN".to_string(), "OUT".to_string()]);
+        // 头部按结构解析：目标类型只留名字，泛型实参逐项解析成刚性参数。
+        assert_eq!(target_type, "L");
+        assert_eq!(target_generics.len(), 2);
+        assert!(is_rigid(Some(target_generics[0].to_type()), "IN"));
+        assert!(is_rigid(Some(target_generics[1].to_type()), "OUT"));
+    }
+
+    #[test]
+    fn generic_fn_params_and_return_types_are_rigid() {
+        let stmts = lower("task id<T>(x: T): T\nreturn x\nend\n");
+        let fn_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::FnDef { .. }));
+        let HirStmtKind::FnDef {
+            type_params,
+            params,
+            return_type,
+            ..
+        } = &fn_stmt.kind
+        else {
+            unreachable!("上面已按 FnDef 过滤");
+        };
+        assert_eq!(type_params, &vec!["T".to_string()]);
+        assert!(is_rigid(
+            params[0].type_hint.as_ref().map(|hint| hint.to_type()),
+            "T"
+        ));
+        assert!(is_rigid(
+            return_type.as_ref().map(|hint| hint.to_type()),
+            "T"
+        ));
+    }
+
+    #[test]
+    fn trait_impl_header_separates_trait_name_and_target() {
+        let source = "trait Concat\ntask concat(self, other: any): any\nend\nstruct M\nend\nimpl Concat for M\ntask concat(self, other: any): any\nreturn self\nend\nend\n";
+        let stmts = lower(source);
+        let impl_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::ImplDef { .. }));
+        let HirStmtKind::ImplDef {
+            trait_name,
+            target_type,
+            ..
+        } = &impl_stmt.kind
+        else {
+            unreachable!("上面已按 ImplDef 过滤");
+        };
+        // `for` 是关键字 token：按结构解析时仍要识别，trait 名与目标类型不能互换。
+        assert_eq!(trait_name.as_deref(), Some("Concat"));
+        assert_eq!(target_type, "M");
+    }
+
+    #[test]
+    fn trait_and_trait_method_type_params_are_recorded() {
+        let stmts = lower("trait C<T>\ntask run<U>(self, x: U): T\nend\n");
+        let trait_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::TraitDef { .. }));
+        let HirStmtKind::TraitDef {
+            type_params,
+            methods,
+            ..
+        } = &trait_stmt.kind
+        else {
+            unreachable!("上面已按 TraitDef 过滤");
+        };
+        assert_eq!(type_params, &vec!["T".to_string()]);
+        assert_eq!(methods[0].type_params, vec!["U".to_string()]);
+        assert!(is_rigid(
+            methods[0].return_type.as_ref().map(|hint| hint.to_type()),
+            "T"
+        ));
+        assert!(is_rigid(
+            methods[0].params[1]
+                .type_hint
+                .as_ref()
+                .map(|hint| hint.to_type()),
+            "U"
+        ));
+    }
+}

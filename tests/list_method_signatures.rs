@@ -3,7 +3,7 @@
 //! ## 缺陷
 //!
 //! spec §12 方法表承诺这些 List 方法，运行期也确实实现了（全部实测可用），
-//! 但 `typeck::dispatch::method_signature_builtin` 里**没有它们的签名**。
+//! 但 `typeck::methods::method_signature_builtin` 里**没有它们的签名**。
 //! 无签名 → 返回未解算的 `TypeVar` → 与**任何**类型标注都「相容」→
 //! **类型标注形同虚设**：
 //!
@@ -22,23 +22,20 @@
 //! `map`/`filter`/`push` 同做法）；元素类型本身不可知的用 `Any`
 //! （`flatten` 的内层可以是异质，如 `[[1],["x"]]`）。
 
-use mora::cli::compile_and_opt;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use std::sync::Arc;
 
 fn diagnostics(src: &str) -> Vec<String> {
-    let (_f, wits) = compile_and_opt(src, None).expect("应能编译");
-    check_program_witnesses(&wits)
+    let (_f, wits) = mora::test_support::pipeline::compile_and_opt(src, None).expect("应能编译");
+    mora::test_support::pipeline::errors_of(&wits)
         .iter()
         .map(|e| e.message.clone())
         .collect()
 }
 
 fn run(src: &str) -> String {
-    let (prog, _w) = compile_and_opt(src, None).expect("compile");
-    let mut core = CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     format!("{}", execute_program(arc, &mut core).expect("run").0)
 }

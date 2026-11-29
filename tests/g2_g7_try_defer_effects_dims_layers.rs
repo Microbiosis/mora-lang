@@ -9,23 +9,21 @@
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<String> {
-    let (_, witnesses) = ParserV3::compile(src).expect("source should parse");
-    check_program_witnesses(&witnesses)
+    let (_, witnesses) = mora::test_support::pipeline::compile(src).expect("source should parse");
+    mora::test_support::pipeline::errors_of(&witnesses)
         .into_iter()
         .map(|e| format!("line {}: {}", e.line, e.message))
         .collect()
 }
 
 fn eval_checked(src: &str) -> Value {
-    let (mut prog, witnesses) = ParserV3::compile(src).expect("source should compile");
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).expect("source should compile");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors:\n{}",
@@ -35,14 +33,15 @@ fn eval_checked(src: &str) -> Value {
             .join("\n")
     );
     optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("program should run");
     val
 }
 
 fn eval_checked_expect_runtime_err(src: &str) -> String {
-    let (mut prog, witnesses) = ParserV3::compile(src).expect("source should compile");
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).expect("source should compile");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors:\n{}",
@@ -52,7 +51,7 @@ fn eval_checked_expect_runtime_err(src: &str) -> String {
             .join("\n")
     );
     optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let err = execute_program(Arc::new(prog), &mut core).expect_err("expected runtime error");
     err.to_string()
 }
@@ -710,11 +709,11 @@ let ans = match res with
 end
 ans
 "#;
-    let (mut prog, witnesses) = ParserV3::compile(src).expect("compile");
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "type errors: {errs:?}");
     optimize_program(&mut prog, OptLevel::Aggressive);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("execute O2");
     assert_eq!(val, Value::Int(3));
 

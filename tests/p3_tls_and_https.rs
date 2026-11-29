@@ -19,35 +19,32 @@ use std::sync::Arc;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errors = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errors.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errors:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn compile_check_expect_runtime_err(src: &str) -> String {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errors = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errors.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errors:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(Arc::new(prog), &mut core) {
         Ok((v, _)) => panic!("expected runtime error, got Ok({v:?}) for:\n{src}"),
         Err(e) => e.to_string(),
@@ -55,9 +52,9 @@ fn compile_check_expect_runtime_err(src: &str) -> String {
 }
 
 fn assert_typecheck_fails(src: &str) {
-    let (_prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errors = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errors.is_empty(),
         "expected static HM type error for:\n{src}"
@@ -282,12 +279,7 @@ let _ = read_request("not-a-stream")
     let uri = "file:///p3_tls.mora";
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: "import \"std/net/tls\"\n".to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(uri.to_string(), "import \"std/net/tls\"\n".to_string()),
     );
     let comp = completion_v3(
         &docs,

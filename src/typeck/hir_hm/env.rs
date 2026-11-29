@@ -1,0 +1,372 @@
+//! Inferencer 的构造、import 注入、作用域 env、推断主流程与收尾。
+
+use super::*;
+
+impl Inferencer {
+    pub(crate) fn new() -> Self {
+        Self {
+            hm: HMInference::new(),
+            scopes: vec![HashMap::new()],
+            struct_layouts: HashMap::new(),
+            kernel_programs: HashMap::new(),
+            enum_layouts: HashMap::new(),
+            effect_signatures: HashMap::new(),
+            callable_decls: HashSet::new(),
+            imported_module: false,
+            expr_depth: 0,
+            depth_error_reported: false,
+            recorded_exprs: Vec::new(),
+            recorded_bindings: Vec::new(),
+            top_level_names: Vec::new(),
+            fn_signatures: HashMap::new(),
+            return_targets: Vec::new(),
+            effect_rows: HashMap::new(),
+            imported_effect_rows: HashMap::new(),
+            inherent_methods: Vec::new(),
+            trait_impl_methods: Vec::new(),
+            trait_method_sigs: Vec::new(),
+            impl_trait_pairs: Vec::new(),
+            trait_table: TraitMethodTable::new(),
+            trait_parents: HashMap::new(),
+            method_effect_rows: HashMap::new(),
+            method_dispatch_rows: HashMap::new(),
+            nominal_names: HashSet::new(),
+            active_const_params: HashSet::new(),
+            grad_tracked_tensors: HashSet::new(),
+            view_aliased_tensors: HashSet::new(),
+            aliased_source_tensors: HashSet::new(),
+            fn_param_specs: HashMap::new(),
+            active_fn_mut_stack: Vec::new(),
+            fn_mutates_tensor_params: HashMap::new(),
+            no_grad_depth: 0,
+            handler_arg_suppression: 0,
+            pool_byte_quotas: HashMap::new(),
+            pending_numerics: Vec::new(),
+            errors: Vec::new(),
+        }
+    }
+
+    /// 新建推断器并把 import 预扫描得到的符号注入 env。
+    pub(crate) fn with_imports(imported: &ImportedModuleSymbols) -> Self {
+        let mut inferencer = Self::new();
+        inferencer.imported_effect_rows = imported.fn_effect_rows.clone();
+        // effect 签名与 enum 变体表随 import 注入：Perform 的结果类型、Try 的
+        // 名义 Result/Option 解包需要被导入模块的声明。
+        for (label, signature) in &imported.effect_signatures {
+            inferencer
+                .effect_signatures
+                .insert(label.clone(), signature.clone());
+        }
+        for (name, def) in imported.enum_defs.iter() {
+            inferencer.enum_layouts.insert(
+                name.clone(),
+                EnumLayout {
+                    type_params: def.type_params.clone(),
+                    const_params: def.const_params.clone(),
+                    variants: def.variants.clone(),
+                },
+            );
+        }
+        inferencer.inject_imported(imported);
+        inferencer.inject_imported_nominals(imported);
+        inferencer
+    }
+
+    /// 把导入符号注入 HM env 与词法基作用域。
+    ///
+    /// apply_to_hm 让 instantiate_named_binding 能取到导入类型；基作用域注入让
+    /// 变量查找直接命中导入名（二者缺一都会导致导入符号被当作未绑定）。
+    pub(crate) fn inject_imported(&mut self, imported: &ImportedModuleSymbols) {
+        imported.apply_to_hm(&mut self.hm);
+        for (name, ty) in &imported.env_bindings {
+            self.bind_base(
+                name.clone(),
+                Binding {
+                    ty: ty.clone(),
+                    // 导入函数的调用契约不在本构造族内：直接调用返回 Unknown，
+                    // 不报错（与迁移期「允许漏报、禁止误报」一致）。
+                    callable: None,
+                },
+            );
+        }
+    }
+
+    /// 把导入模块的名义类型布局、impl 方法签名与形参规范注入本推断器。
+    ///
+    /// 只注入纯数据，不重跑任何检查：字段访问、方法分派、具名实参对齐都需要
+    /// 看到导入声明（旧 HM 的 HMInference 由 apply_to_hm 注入同一份数据）。
+    pub(crate) fn inject_imported_nominals(&mut self, imported: &ImportedModuleSymbols) {
+        for (name, def) in imported.struct_defs.iter() {
+            if self.struct_layouts.contains_key(name) {
+                continue;
+            }
+            let mut layout = StructLayout {
+                type_params: def.type_params.clone(),
+                const_params: def.const_params.clone(),
+                fields: HashMap::with_capacity(def.fields.len()),
+                field_order: Vec::with_capacity(def.fields.len()),
+                defaulted_fields: HashSet::new(),
+                // 导入投影只有字段布局，没有默认值信息。
+                defaults_known: false,
+            };
+            for field in &def.fields {
+                layout.fields.insert(field.name.clone(), field.ty.clone());
+                layout.field_order.push(field.name.clone());
+            }
+            self.struct_layouts.insert(name.clone(), layout);
+        }
+        for (key, signature) in &imported.inherent_impls {
+            let (target, method) = key.clone();
+            self.inherent_methods.push(MethodSignature {
+                name: method,
+                trait_name: None,
+                target_key: target,
+                target_type_params: signature.target_type_params.clone(),
+                method_type_params: signature.type_params.clone(),
+                params: signature
+                    .params
+                    .iter()
+                    .map(|(_, ty, _)| ty.clone())
+                    .collect(),
+                param_names: signature
+                    .params
+                    .iter()
+                    .map(|(name, _, _)| name.clone())
+                    .collect(),
+                ret: signature.return_type.clone(),
+                has_self: signature.has_self,
+                work_params: signature
+                    .params
+                    .iter()
+                    .map(|(_, ty, _)| ty.clone())
+                    .collect(),
+                work_ret: signature.return_type.clone(),
+            });
+        }
+        for (key, signature) in &imported.trait_impl_methods {
+            let (trait_name, target, method) = key.clone();
+            self.trait_impl_methods.push(MethodSignature {
+                name: method,
+                trait_name: Some(trait_name),
+                target_key: target,
+                target_type_params: signature.target_type_params.clone(),
+                method_type_params: signature.type_params.clone(),
+                params: signature
+                    .params
+                    .iter()
+                    .map(|(_, ty, _)| ty.clone())
+                    .collect(),
+                param_names: signature
+                    .params
+                    .iter()
+                    .map(|(name, _, _)| name.clone())
+                    .collect(),
+                ret: signature.return_type.clone(),
+                has_self: signature.has_self,
+                work_params: signature
+                    .params
+                    .iter()
+                    .map(|(_, ty, _)| ty.clone())
+                    .collect(),
+                work_ret: signature.return_type.clone(),
+            });
+        }
+        for pair in &imported.trait_impl_pairs {
+            if !self.impl_trait_pairs.contains(pair) {
+                self.impl_trait_pairs.push(pair.clone());
+            }
+        }
+        for (name, spec) in &imported.fn_param_specs {
+            self.fn_param_specs
+                .entry(name.clone())
+                .or_insert_with(|| spec.clone());
+        }
+        for (trait_name, def) in &imported.trait_defs {
+            self.trait_parents
+                .entry(trait_name.clone())
+                .or_insert_with(|| def.parents.clone());
+            for method in &def.methods {
+                if self.trait_method_sigs.iter().any(|sig| {
+                    sig.name == method.name
+                        && sig
+                            .trait_name
+                            .as_deref()
+                            .is_some_and(|existing| existing == trait_name)
+                }) {
+                    continue;
+                }
+                self.trait_method_sigs.push(MethodSignature {
+                    name: method.name.clone(),
+                    trait_name: Some(trait_name.clone()),
+                    target_key: trait_name.clone(),
+                    target_type_params: def.type_params.clone(),
+                    method_type_params: method.type_params.clone(),
+                    params: method.params.iter().map(|(_, ty, _)| ty.clone()).collect(),
+                    param_names: method
+                        .params
+                        .iter()
+                        .map(|(name, _, _)| name.clone())
+                        .collect(),
+                    ret: method.return_type.clone(),
+                    has_self: method.has_self,
+                    work_params: method.params.iter().map(|(_, ty, _)| ty.clone()).collect(),
+                    work_ret: method.return_type.clone(),
+                });
+            }
+        }
+    }
+
+    pub(crate) fn run(&mut self, program: &HirProgram) {
+        self.collect_top_level_names(program);
+        // ambient 效果（random / tensor 原地写）的静态签名先于用户声明登记。
+        self.seed_ambient_effect_signatures();
+        // 同名名义类型检查先于任何登记：重复声明时后写者的定义不得覆盖先写者。
+        self.check_duplicate_nominal_declarations(program);
+        self.seed_builtin_value_names();
+        // 效果行先于签名预扫描计算：注册签名时要用推断结果填充箭头行。
+        self.compute_effect_rows(program);
+        self.prescan_fn_defs(program);
+        // GPU `kernel` / `macro` 是顶层可调用声明：调用点在类型层只需「名字已绑定」
+        // （返回类型由运行期/宏展开决定），绑定为 Unknown 可调用量即可，不猜签名。
+        self.prescan_callable_decls(program);
+        self.prescan_type_aliases(program);
+        self.prescan_struct_layouts(program);
+        // enum 变体表与 effect 签名表只服务 Try / Perform / Handle 的推论，
+        // 不参与签名注册，因此在方法签名预扫描之前登记即可。
+        self.prescan_enum_layouts(program);
+        self.prescan_effect_signatures(program);
+        self.nominal_names = collect_nominal_names(program);
+        // 方法签名依赖 struct 布局（目标类型的类型参数名）与效果行（方法体行），
+        // 因此排在两者之后、语句推断之前。
+        self.prescan_method_signatures(program);
+        // trait 继承图与 impl 完整性在语句推断之前检查：环会让方法分派的上溯
+        // 递归失去不动点，缺方法则应在编译期就给出具体诊断。
+        self.check_trait_hierarchy(program);
+        self.check_impl_trait_completeness(program);
+        self.check_impl_trait_effect_contracts();
+        for stmt in &program.stmts {
+            let _ = self.infer_stmt(stmt);
+        }
+        // 推断边界：延迟的数值约束在这里按三遍口径统一求解。
+        self.flush_numerics();
+        // 效果行已由不动点算好；程序边界的未处理效果在类型推断之后统一报出
+        // （与旧 HM 的 infer_program 一致：先收集体行，再查边界）。
+        self.check_program_effect_boundary(program);
+    }
+
+    pub(crate) fn finish(self) -> HirInferOutput {
+        let mut results = TypeckResults::new();
+        for (id, raw) in &self.recorded_exprs {
+            let _ = results.insert_expr_type(*id, self.hm.subst.apply(raw));
+        }
+        for (id, raw) in &self.recorded_bindings {
+            let _ = results.insert_binding(*id, self.hm.subst.apply(raw));
+        }
+        let mut top_bindings = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+        for name in &self.top_level_names {
+            if !seen.insert(name.clone()) {
+                continue;
+            }
+            // kernel / macro 不进入顶层绑定表：它们的签名由 import producer
+            // （`typeck::modules::hir::project_module`）按声明头专门投影成
+            // `GpuKernel(形参种类)` / 宏形参个数；若这里再投影一次 Unknown，
+            // 会覆盖那份更精确的签名。
+            if self.callable_decls.contains(name) {
+                continue;
+            }
+            let Some(binding) = self.scopes.first().and_then(|scope| scope.get(name)) else {
+                continue;
+            };
+            top_bindings.push((name.clone(), self.hm.subst.apply(&binding.ty)));
+        }
+        HirInferOutput {
+            results,
+            errors: self.errors,
+            top_bindings,
+            fn_effect_rows: self.effect_rows,
+            method_effect_rows: self.method_effect_rows,
+            imported_infos: Vec::new(),
+            known_named_types: std::collections::HashSet::new(),
+        }
+    }
+
+    // ------------------------------------------------------------------
+    // 作用域
+    // ------------------------------------------------------------------
+
+    pub(crate) fn push_scope(&mut self) {
+        self.scopes.push(HashMap::new());
+    }
+
+    pub(crate) fn pop_scope(&mut self) {
+        if self.scopes.len() > 1 {
+            self.scopes.pop();
+        }
+    }
+
+    pub(crate) fn bind_current(&mut self, name: String, binding: Binding) {
+        if let Some(scope) = self.scopes.last_mut() {
+            scope.insert(name, binding);
+        }
+    }
+
+    pub(crate) fn bind_base(&mut self, name: String, binding: Binding) {
+        if let Some(scope) = self.scopes.first_mut() {
+            scope.insert(name, binding);
+        }
+    }
+
+    pub(crate) fn lookup(&self, name: &str) -> Option<&Binding> {
+        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    // ------------------------------------------------------------------
+    // 预扫描：内建名字与 FnDef 签名
+    // ------------------------------------------------------------------
+
+    /// 登记 ambient 效果签名（random 族的参数/返回类型；与旧 HM 的种子一致）。
+    pub(crate) fn seed_ambient_effect_signatures(&mut self) {
+        use crate::common::types::ambient;
+        let number = Type::Union(vec![Type::Int, Type::Float]);
+        let entries: [(&str, Vec<Type>, Type); ambient::RANDOM_LABELS.len()] = [
+            ("random_random", Vec::new(), Type::Float),
+            (
+                "random_rand_int",
+                vec![number.clone(), number.clone()],
+                Type::Int,
+            ),
+            (
+                "random_rand_float",
+                vec![number.clone(), number.clone()],
+                Type::Float,
+            ),
+            (
+                "random_rand_choice",
+                vec![Type::List(Box::new(Type::Any))],
+                Type::Any,
+            ),
+            ("random_seed", vec![number], Type::Nil),
+            (
+                "random_shuffle",
+                vec![Type::List(Box::new(Type::Any))],
+                Type::List(Box::new(Type::Any)),
+            ),
+        ];
+        for (label, params, result) in entries {
+            self.hm
+                .effect_signatures
+                .entry(label.to_string())
+                .or_insert(EffectSignature { params, result });
+        }
+    }
+
+    /// 效果行树行走可用的表。
+    pub(crate) fn row_tables(&self) -> RowTables<'_> {
+        RowTables {
+            fn_rows: &self.effect_rows,
+            dispatch_rows: &self.method_dispatch_rows,
+            nominal_names: &self.nominal_names,
+        }
+    }
+}

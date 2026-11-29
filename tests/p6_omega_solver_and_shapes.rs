@@ -15,25 +15,23 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::{CoreRuntime, vm};
+use mora::runtime::vm;
 use mora::typeck::TypeError;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<TypeError> {
-    let (_, witnesses) = ParserV3::compile(src).expect("parse source");
-    check_program_witnesses(&witnesses)
+    let (_, witnesses) = mora::test_support::pipeline::compile(src).expect("parse source");
+    mora::test_support::pipeline::errors_of(&witnesses)
 }
 
 fn eval_checked(src: &str) -> Value {
-    let (prog, witnesses) = ParserV3::compile(src).expect("parse source");
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src).expect("parse source");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected typecheck errors: {errs:?}\nsource:\n{src}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = vm::execute_program(Arc::new(prog), &mut core).expect("execute program");
     val
 }

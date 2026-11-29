@@ -4,7 +4,7 @@
 -- 逐条断言退出码为 0 且 stdout 逐行匹配。
 --
 -- 为什么必须有这条：同文件里的库内测试走 `run_mir`，**绕过 typeck**；
--- 而 `mora run` 会在 main.rs:409 跑 `check_program_witnesses_bidirectional`，
+-- 而 `mora run` 会在 main.rs:409 跑 `旧类型检查器（双向层）`，
 -- 出错就 `process::exit(2)`。所以「typeck 放行 → 运行期报 Undefined」
 -- 这一族缺陷（str/int/float/bool 全家）只有在真实 CLI 上才暴露完整。
 --

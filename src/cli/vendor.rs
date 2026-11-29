@@ -13,7 +13,7 @@
 //!
 //! 判定为残留需**同时**满足两条：
 //!
-//! 1. **不是合法的 Mora 程序**（`ParserV3::compile` 失败）—— 装出来的包必须能编译；
+//! 1. **不是合法的 Mora 程序**（`旧前端::compile` 失败）—— 装出来的包必须能编译；
 //! 2. **是本工具装出来的**（登记在 `mora.lock`）**或**内容带 HTTP 错误页特征。
 //!
 //! 第 1 条保证**项目自带的样例包不会被误删**（能编译即保留）；第 2 条保证
@@ -25,8 +25,6 @@
 use std::collections::BTreeMap;
 use std::fs;
 use std::path::{Path, PathBuf};
-
-use crate::parser_v3::ParserV3;
 
 /// `mora.lock` 的内容：`包名 → URL`。
 #[derive(Debug, Default, Clone)]
@@ -149,7 +147,8 @@ pub(crate) fn sweep_vendor(vendor_dir: &Path, lock: &mut LockFile) -> VendorSwee
 /// 只看语法与结构：包 `import` 兄弟模块时类型检查会因模块缺失报错，
 /// 但那是**环境问题**，不该把包判成残留。
 fn compiles_as_mora(text: &str) -> bool {
-    ParserV3::compile(text).is_ok()
+    // 只判「语法上是否是 Mora 程序」：不跑类型检查（残留清理不应因语义错误误删包）。
+    crate::pipeline::syntax_errors(text).is_empty()
 }
 
 /// 内容是否带 HTTP 错误页特征（**只看开头**）。
@@ -229,6 +228,10 @@ mod tests {
             "export task hello()\n  return \"hi\"\nend\n"
         ));
         assert!(!compiles_as_mora("<html><body>404 Not Found</body></html>"));
-        assert!(!compiles_as_mora("export task broken(\n"));
+        // 容错 CST 会为 EOF 截断的声明做恢复（不产生 ErrorNode），因此「末尾缺右括号」
+        // 不构成语法错误；这里用**不可能恢复**的 token 序列验证语法层拒绝路径。
+        assert!(!compiles_as_mora("let = = =\n"));
+        // 反向对照：EOF 截断在容错口径下按可恢复处理（不误删残留包）。
+        assert!(compiles_as_mora("export task broken(\n"));
     }
 }

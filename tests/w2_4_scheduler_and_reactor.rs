@@ -19,8 +19,6 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use mora::error::{MoraError, MoraResult};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::reactor::{AsyncIoReactor, AsyncTcpListener};
 use mora::runtime::scheduler::{Select2, TaskContext, TaskScheduler};
 use mora::runtime::vm::execute_program;
@@ -417,8 +415,8 @@ let spin = fn()
 end
 spin
 "#;
-    let (prog, _w) = ParserV3::compile(loop_src).expect("compile spin");
-    let mut base_core = CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile(loop_src).expect("compile spin");
+    let mut base_core = mora::test_support::pipeline::runtime();
     let sched = Arc::clone(base_core.scheduler());
     let (closure, _globals) = execute_program(Arc::new(prog), &mut base_core).expect("eval fn");
 
@@ -451,8 +449,8 @@ let tx_spin = fn()
 end
 tx_spin
 "#;
-    let (tx_prog, _w) = ParserV3::compile(tx_src).expect("compile tx_spin");
-    let mut tx_core = CoreRuntime::default();
+    let (tx_prog, _w) = mora::test_support::pipeline::compile(tx_src).expect("compile tx_spin");
+    let mut tx_core = mora::test_support::pipeline::runtime();
     let tx_sched = Arc::clone(tx_core.scheduler());
     let (tx_closure, _) = execute_program(Arc::new(tx_prog), &mut tx_core).expect("eval tx fn");
 
@@ -492,10 +490,11 @@ parallel
 end
 sum
 "#;
-    let (prog, _w) = ParserV3::compile(merge_src).expect("compile parallel merge");
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(merge_src).expect("compile parallel merge");
     let arc = Arc::new(prog);
     for _ in 0..3 {
-        let mut core = CoreRuntime::default();
+        let mut core = mora::test_support::pipeline::runtime();
         let (val, _) = execute_program(Arc::clone(&arc), &mut core).expect("parallel merge");
         assert_eq!(val, Value::Int(60));
     }
@@ -503,7 +502,8 @@ sum
     // 2. Pre-cancelled context on CoreRuntime stops parallel worker batch deterministically
     let cancelled_ctx = TaskContext::root();
     cancelled_ctx.cancel("stop parallel batch");
-    let mut cancelled_core = CoreRuntime::default().with_task_context(cancelled_ctx);
+    let mut cancelled_core =
+        mora::test_support::pipeline::runtime().with_task_context(cancelled_ctx);
     let err = execute_program(arc, &mut cancelled_core)
         .expect_err("cancelled context must abort parallel execution");
     assert_eq!(err.kind_name(), "cancelled");
@@ -522,8 +522,9 @@ parallel
 end
 x
 "#;
-    let (err_prog, _w) = ParserV3::compile(err_src).expect("compile parallel error");
-    let mut core = CoreRuntime::default();
+    let (err_prog, _w) =
+        mora::test_support::pipeline::compile(err_src).expect("compile parallel error");
+    let mut core = mora::test_support::pipeline::runtime();
     let worker_err = execute_program(Arc::new(err_prog), &mut core)
         .expect_err("division by zero in parallel worker must propagate");
     assert_eq!(worker_err.kind_name(), "runtime");

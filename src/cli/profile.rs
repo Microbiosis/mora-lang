@@ -12,9 +12,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::mir::control::OptLevel;
-use crate::runtime::CoreRuntime;
 use crate::runtime::profiler::{format_chrome_trace_json, global_handle};
-use crate::runtime::vm::{execute_program, run_main_task};
+use crate::runtime::vm::{execute_program_with_compiler, run_main_task_with_compiler};
 use crate::typeck::format_error;
 
 fn print_profile_usage() {
@@ -110,30 +109,34 @@ pub fn run_profile(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
         }
     };
 
-    let (prog, witnesses) = match crate::cli::compile_and_opt(&source, opt_level) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("mora profile: {path}: {e}");
+    let opt = opt_level.unwrap_or_default();
+    let compiled = match crate::pipeline::compile_source_with_diagnostics(&source, None, opt) {
+        Ok(compiled) => compiled,
+        Err(crate::pipeline::PipelineError::Typeck(type_errors)) => {
+            for err in &type_errors {
+                eprintln!("{}", format_error(err));
+            }
+            eprintln!("\n{} type error(s) found.", type_errors.len());
+            return 2;
+        }
+        Err(other) => {
+            eprintln!("mora profile: {path}: {other}");
             return 2;
         }
     };
 
-    let type_errors = crate::typeck::check_mir::check_program_witnesses(&witnesses);
-    if !type_errors.is_empty() {
-        for err in &type_errors {
-            eprintln!("{}", format_error(err));
-        }
-        eprintln!("\n{} type error(s) found.", type_errors.len());
-        return 2;
-    }
-
+    let compiler = crate::cli::source_compiler(opt_level);
     let prof = global_handle();
     prof.start();
     let wall_start = Instant::now();
-    let mut core = CoreRuntime::default();
-    let prog_arc = Arc::new(prog);
-    let run_res = execute_program(Arc::clone(&prog_arc), &mut core)
-        .and_then(|(_top, globals)| run_main_task(prog_arc, globals, &mut core));
+    let (entry, modules) = compiled.into_runtime_parts();
+    let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let prog_arc = Arc::new(entry);
+    let run_res =
+        execute_program_with_compiler(Arc::clone(&prog_arc), &mut core, Arc::clone(&compiler))
+            .and_then(|(_top, globals)| {
+                run_main_task_with_compiler(prog_arc, globals, &mut core, compiler)
+            });
     let wall_elapsed = wall_start.elapsed();
     prof.stop();
 

@@ -5,7 +5,7 @@
 //!   无锁、无 static、无初始化标志。Clone 按值复制：各 worker 各自独立
 //!   推进序列，并发从「共享一把锁」变成「值拷贝即隔离」。
 //! - **副作用是 ambient effect**：`random.<method>(...)` 调用对应
-//!   [`crate::mir::effect::ambient`] 里的标签，运行时由根状态兜底应答，
+//!   [`crate::common::types::ambient`] 里的标签，运行时由根状态兜底应答，
 //!   用户 `handle random_seed { ... }` 可按动态作用域覆写；
 //!   类型层把调用记入效果行（每操作一个 ambient 签名，签名预置于
 //!   typeck 的 `effect_signatures`）。
@@ -78,7 +78,7 @@ impl Xoshiro256 {
     }
 
     /// ambient effect 操作分发：label 见
-    /// [`crate::mir::effect::ambient::RANDOM_LABELS`]，args 为方法调用实参
+    /// [`crate::common::types::ambient::RANDOM_LABELS`]，args 为方法调用实参
     /// （不含方法名 —— 操作已由标签编码）。`&mut self` 线性推进状态。
     ///
     /// 错误消息与 v0.91 保持逐字一致（运行时防御消息；类型层签名是第一道门）。
@@ -320,7 +320,7 @@ mod tests {
 
     #[test]
     fn labels_cover_all_methods() {
-        use crate::mir::effect::ambient;
+        use crate::common::types::ambient;
         // 方法 ↔ 标签一致：每个标签都能被 dispatch_op 分发（到达参数校验
         // 或正常返回，而不是 unknown label）。用户面 unknown-method 错误
         // 在 method_dispatch 层产生。

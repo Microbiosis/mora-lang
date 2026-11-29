@@ -32,9 +32,9 @@
 use std::sync::Arc;
 
 fn run(src: &str) -> String {
-    let (prog, _w) = mora::parser_v3::ParserV3::compile(src).unwrap_or_else(|e| panic!("{e}"));
+    let (prog, _w) = mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("{e}"));
     let arc = Arc::new(prog);
-    let mut core = mora::runtime::CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match mora::runtime::vm::execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v}"),
         Err(e) => panic!("run failed: {e}"),

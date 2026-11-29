@@ -39,9 +39,9 @@
 /// **只跑类型检查**，不执行 —— 本文件断言的全是「标注是否被 typeck 接受」。
 /// 用 `run()` 会把运行期失败（文件不存在、无网络）混进来，变成假阳性。
 fn typeck(src: &str) -> Result<(), String> {
-    let (_func, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (_func, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if errs.is_empty() {
         Ok(())
     } else {

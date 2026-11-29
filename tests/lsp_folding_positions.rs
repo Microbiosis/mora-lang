@@ -11,7 +11,7 @@
 //!
 //! ## 缺陷二：多语句块**根本不产生折叠**
 //!
-//! `parser_v3/emit.rs::block_witness` 给多条语句的 body 构造 `Sequence` 时，
+//! `旧前端/emit.rs::block_witness` 给多条语句的 body 构造 `Sequence` 时，
 //! 用的是**外层构造的 span**（即 `task` 那一行）。于是
 //! `body.span.line == expr.span.line` → `body.span.line > expr.span.line` 为假
 //! → 区间不产生。

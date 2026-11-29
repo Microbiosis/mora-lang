@@ -12,18 +12,16 @@
 //! 这些 runtime 测试验证「闭包 + task → `execute_program` → `run_main_task`」
 //! 真实端到端路径。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn run_via_execute(source: &str) -> Result<(), String> {
-    let (prog, witnesses) = ParserV3::compile(source).map_err(|e| e.to_string())?;
-    let type_errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(source).map_err(|e| e.to_string())?;
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return Err(format!("typeck: {} error(s)", type_errs.len()));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = std::sync::Arc::new(prog);
     let (_, globals) = execute_program(prog_arc.clone(), &mut core).map_err(|e| e.to_string())?;
     let _ = run_main_task(prog_arc, globals, &mut core).map_err(|e| e.to_string())?;
@@ -59,7 +57,7 @@ fn closure_reused_across_calls_via_mir() {
     // 用 for 循环驱动多次调用。
     //
     // 注：原测试源码用 `if s == 60 then\n  print(...)\nend`（then 独占行）
-    // — ParserV3 的 `if then` 要求 then 与分支同行，该形态从诞生起就
+    // — 旧前端 的 `if then` 要求 then 与分支同行，该形态从诞生起就
     // 解析失败（pre-existing，v0.75.11 修复为可解析形态）。
     let src = r#"
 task main()

@@ -31,8 +31,8 @@
 /// 跑一段源码，返回其末表达式值。
 fn run(src: &str) -> Result<mora::value::Value, String> {
     use std::sync::Arc;
-    let (prog, _w) = mora::parser_v3::ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let mut core = mora::runtime::CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     let (r, globals) = mora::runtime::vm::execute_program(Arc::clone(&arc), &mut core)
         .map_err(|e| e.to_string())?;

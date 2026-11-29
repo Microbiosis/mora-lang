@@ -1,5 +1,4 @@
 use mora::lexer::Lexer;
-use mora::parser_v3::ParserV3;
 
 #[test]
 fn test_token_stream_inline_closure() {
@@ -12,7 +11,7 @@ fn test_token_stream_inline_closure() {
         );
     }
 
-    match ParserV3::compile(src) {
+    match mora::test_support::pipeline::compile(src) {
         Ok((prog, _)) => {
             let func = prog.func(prog.entry);
             println!("SUCCESS: {} blocks", func.blocks.len());
@@ -30,7 +29,7 @@ fn test_token_stream_inline_closure() {
 fn test_direct_compile_closure() {
     let src = "fn(f) f(21)";
     println!("Trying to compile: {:?}", src);
-    let result = ParserV3::compile(src);
+    let result = mora::test_support::pipeline::compile(src);
     match &result {
         Ok((prog, _)) => {
             let func = prog.func(prog.entry);
@@ -53,7 +52,7 @@ fn test_direct_compile_closure() {
 #[test]
 fn test_compile_closure_with_end() {
     let src = "fn(f)\n  f(21)\nend";
-    let result = ParserV3::compile(src);
+    let result = mora::test_support::pipeline::compile(src);
     match &result {
         Ok((prog, _)) => {
             let func = prog.func(prog.entry);
@@ -72,7 +71,7 @@ fn test_compile_closure_with_end() {
 #[test]
 fn test_compile_closure_with_braces() {
     let src = "fn(f) { f(21) }";
-    let result = ParserV3::compile(src);
+    let result = mora::test_support::pipeline::compile(src);
     match &result {
         Ok((prog, _)) => {
             let func = prog.func(prog.entry);

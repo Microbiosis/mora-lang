@@ -1,0 +1,26 @@
+-- 范式 9：模块与可见性。
+-- 覆盖：import 声明、export 包裹的声明、私有声明、跨声明引用。
+-- W0 边界：`parse_hir(modules: Option<&VirtualModules>)` 的锁死签名在 W3 落地，
+-- 本例当前只经 parse_hir + infer_program 走默认模块解析；跨模块可见性负例
+-- 由 tests/hir_hm_differential.rs 与 tests/b3_cross_module_nominal.rs 覆盖。
+
+import "std/io"
+
+struct Point
+  x: int
+  y: int
+end
+
+task private_helper(p: Point): int
+  return p.x + p.y
+end
+
+export task origin(): Point
+  return Point(x=0, y=0)
+end
+
+export let version: string = "w0"
+
+let p = Point(x=1, y=2)
+let sum = private_helper(p)
+[sum, origin(), version]

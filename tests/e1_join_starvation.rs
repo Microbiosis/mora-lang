@@ -24,16 +24,15 @@
 //! 6 种形态 × **正反两条路径**。原始 E1 只在 then 侧饿死、else 侧本就好
 //! —— 两条路径**不对称**，只测一条会得到「没问题」的错误结论。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 /// 跑一段源码，返回顶层 body 的值（格式化后断言）。
 fn run(source: &str) -> String {
-    let (prog, _w) = ParserV3::compile(source).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(source).unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),

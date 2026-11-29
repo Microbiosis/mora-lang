@@ -4,7 +4,7 @@
 //! ## 缺陷
 //!
 //! `Value::methods()` 的 `Value::Builtin` 臂已经接上
-//! `typeck::dispatch::module_method_names()`（D171 做的），但该函数对这三个
+//! `typeck::methods::module_method_names()`（D171 做的），但该函数对这三个
 //! 模块 `_ => return Vec::new()`，而 `value.rs` 那条注释写的是
 //! 「**故意**不在表内 —— 它们有各自的精确 `Type` 变体与专用分派路径」。
 //!

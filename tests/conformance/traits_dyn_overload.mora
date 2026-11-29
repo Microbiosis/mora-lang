@@ -1,0 +1,57 @@
+-- 范式 3：trait / impl / dyn 分派 / 运算符重载。
+-- 覆盖：trait 与超 trait、默认方法、固有 impl、`impl Trait for Type`、
+-- dyn 类型注解、`impl Add/Neg for` 运算符重载的方法条分发。
+
+trait Named
+  task label(self): string
+end
+
+trait Describable: Named
+  task describe(self): string
+    return "item:" + self.label()
+  end
+end
+
+struct Layer
+  name: string
+  width: int
+end
+
+impl Layer
+  task new_square(n: int): Layer
+    return Layer(name="sq", width=n)
+  end
+end
+
+impl Named for Layer
+  task label(self): string
+    return self.name
+  end
+end
+
+impl Describable for Layer
+end
+
+struct Vec2
+  x: float
+  y: float
+end
+
+impl Add for Vec2
+  task add(self, rhs: Vec2): Vec2
+    return Vec2(self.x + rhs.x, self.y + rhs.y)
+  end
+end
+
+impl Neg for Vec2
+  task neg(self): Vec2
+    return Vec2(-self.x, -self.y)
+  end
+end
+
+let l = Layer::new_square(64)
+let d: dyn Describable = l
+let v: Vec2 = Vec2(3.0, 4.0)
+let sum: Vec2 = v + Vec2(1.0, 2.0)
+let nv = -sum
+[d.describe(), l.label(), str(nv.x), str(l.width)]

@@ -45,14 +45,13 @@
 //! 与这里的末值选取是**两件事**，故不构成 D58 回归。仅记录。
 
 use mora::mir::control::{ControlProgram, OptLevel};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::value::Value;
 use std::sync::Arc;
 
 /// 跑整个程序：顶层 body（取末值）+ `main` task。
 fn run_program(prog: ControlProgram) -> mora::error::MoraResult<Value> {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(prog);
     let (last, globals) = execute_program(prog_arc.clone(), &mut core)?;
     run_main_task(prog_arc, globals, &mut core)?;
@@ -104,17 +103,20 @@ fn d96_missing_result_reg_arm_is_latent_not_live() {
     let mut divergent = Vec::new();
 
     for (name, source) in CASES {
-        let (p_none, _) = match mora::cli::compile_and_opt(source, Some(OptLevel::None)) {
-            Ok(v) => v,
-            Err(e) => {
-                report.push(format!("{name}: COMPILE_ERR {e}"));
-                continue;
-            }
-        };
-        let (p_basic, _) = mora::cli::compile_and_opt(source, Some(OptLevel::Basic))
-            .expect("OptLevel::Basic compile");
-        let (p_aggr, _) = mora::cli::compile_and_opt(source, Some(OptLevel::Aggressive))
-            .expect("OptLevel::Aggressive compile");
+        let (p_none, _) =
+            match mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::None)) {
+                Ok(v) => v,
+                Err(e) => {
+                    report.push(format!("{name}: COMPILE_ERR {e}"));
+                    continue;
+                }
+            };
+        let (p_basic, _) =
+            mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::Basic))
+                .expect("OptLevel::Basic compile");
+        let (p_aggr, _) =
+            mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::Aggressive))
+                .expect("OptLevel::Aggressive compile");
 
         let r_none = run_program(p_none);
         let r_basic = run_program(p_basic);

@@ -10,7 +10,10 @@ docs/*
 !docs/mora-spec.md
 !docs/architecture-diagram.md
 !docs/influences.md
-!docs/learning-plan.md
+!docs/core-kernel-contract.md
+!docs/tree_architecture_design_plan.md
+!docs/p6_v0113_master_plan.md
+!docs/archive/
 !docs/decisions/
 docs/decisions/llm-config-cascade.md
 docs/decisions/circuit-numeric-contract.md

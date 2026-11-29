@@ -19,8 +19,8 @@
 //! | 环节 | 状态 |
 //! |------|------|
 //! | `lexer.rs:357` 的 `'` 分支 → `TokenType::Char(ch)` | ✅ 早已实现 |
-//! | `parser_v3/rel.rs:533` 声明式 term 解析 | ✅ 已接 |
-//! | `parser_v3/emit.rs` 主表达式发射器 | ❌ **漏了**（D15） |
+//! | `旧前端/rel.rs:533` 声明式 term 解析 | ✅ 已接 |
+//! | `旧前端/emit.rs` 主表达式发射器 | ❌ **漏了**（D15） |
 //!
 //! 后果不止「少个语法」：`Value::Char` 有 Display 臂、有
 //! `Value::methods()` 条目、且由 `s[i]` 字符串索引产生，却在源码层**无法直接
@@ -30,18 +30,15 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn run(src: &str) -> String {
     // typeck 守卫：断言必须是「用户真写得出来」的代码（见 builtin_gaps.rs 同款说明）
-    let (prog, witnesses) = match ParserV3::compile(src) {
+    let (prog, witnesses) = match mora::test_support::pipeline::compile(src) {
         Ok(v) => v,
         Err(e) => return format!("COMPILE-ERR: {e}"),
     };
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return format!(
             "TYPECK-REJECT: {:?}",
@@ -49,7 +46,7 @@ fn run(src: &str) -> String {
         );
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -62,10 +59,10 @@ fn expect_runtime_only(cases: &[(&str, &str, &str)]) {
     let mut failures = Vec::new();
     for (name, src, want) in cases {
         let got = {
-            let (prog, _w) = ParserV3::compile(&format!("{src}\n"))
+            let (prog, _w) = mora::test_support::pipeline::compile(&format!("{src}\n"))
                 .unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
             let arc = Arc::new(prog);
-            let mut core = CoreRuntime::default();
+            let mut core = mora::test_support::pipeline::runtime();
             match execute_program(arc, &mut core) {
                 Ok((v, _)) => format!("{v:?}"),
                 Err(e) => format!("ERR: {e}"),
@@ -119,10 +116,10 @@ fn char_literal_goes_through_both_compile_paths() {
     // 不同入口行为不同。
     let src = "let c = 'x'\nc\n";
     let bare = run(src);
-    let pipe = match mora::cli::compile_and_opt(src, None) {
+    let pipe = match mora::test_support::pipeline::compile_and_opt(src, None) {
         Ok((p, _)) => {
             let arc = Arc::new(p);
-            let mut core = CoreRuntime::default();
+            let mut core = mora::test_support::pipeline::runtime();
             match execute_program(arc, &mut core) {
                 Ok((v, _)) => format!("{v:?}"),
                 Err(e) => format!("ERR: {e}"),

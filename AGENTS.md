@@ -148,7 +148,7 @@
 
 - **语言规范**: `docs/mora-spec.md` (20 章)
 - **影响分析**: `docs/influences.md` (9 语言)
-- **学习计划**: `docs/learning-plan.md` (6 阶段)
+- **历史学习计划（归档）**: `docs/archive/design-history/learning-plan.md`（历史资料，不作为计划）
 - **变更日志**: `CHANGELOG.md`
 
 ## 5. 版本管理

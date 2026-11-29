@@ -14,22 +14,19 @@
 //! | D30 | `TokenType::Error(msg)` 零消费点，词法诊断全被丢弃 | `lexical_error_ahead` |
 //!
 //! **栈安全说明**：`cargo test` 的测试线程默认 2 MB 栈，而
-//! `ParserV3` 是递归下降。故本文件**只**对「超限」输入调用
-//! `ParserV3::compile` —— 超限闸是**前置于递归**的（词法括号深度 /
+//! `旧前端` 是递归下降。故本文件**只**对「超限」输入调用
+//! `旧前端 compile` —— 超限闸是**前置于递归**的（词法括号深度 /
 //! 单语句 token 数都是 O(n) 迭代扫描），所以超限输入不碰递归、
 //! 不可能爆栈。对「阈值以内」的用例刻意取小深度（原崩溃点 21/32
 //! 已足够证明回归修复），不把 2 MB 测试线程推到边界。
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 /// 编译（不过 typeck）—— 用于断言**解析期**诊断（D25 / D27 / D30）。
 fn compile_only(src: &str) -> Result<(), String> {
-    ParserV3::compile(src)
+    mora::test_support::pipeline::compile(src)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }
@@ -41,8 +38,9 @@ fn compile_only(src: &str) -> Result<(), String> {
 /// `e2e_helpers::assert_source_ok` 同语义。故要断言具体数值时，
 /// 源码末尾必须是一个裸表达式而非 `print(...)`。
 fn run(src: &str) -> Result<String, String> {
-    let (prog, witnesses) = ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK-REJECT: {:?}",
@@ -50,7 +48,7 @@ fn run(src: &str) -> Result<String, String> {
         ));
     }
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v:?}"))
         .map_err(|e| e.to_string())
@@ -58,7 +56,7 @@ fn run(src: &str) -> Result<String, String> {
 
 /// 同 [`run`]，但在**显式大栈线程**上执行。
 ///
-/// `cargo test` 的测试线程默认只有 **2 MB** 栈，而 `ParserV3`（递归下降）、
+/// `cargo test` 的测试线程默认只有 **2 MB** 栈，而 `旧前端`（递归下降）、
 /// typeck、DAG 分析会依次递归遍历同一棵深树 —— 三段叠加容易在测试进程里
 /// 自身爆栈（实测 0xc00000fd），那是**测试装置的栈不够**，不是被测代码的
 /// 缺陷。CLI 侧已用 64 MB 栈线程解决同一问题（见 `main.rs` 的 `main`），
@@ -81,7 +79,7 @@ fn run_deep(src: &str) -> Result<String, String> {
 ///
 /// 修复前：`print((((…1…))))` 在 **21 层**就 `has overflowed its stack`
 /// （`mora run` 与 `mora --check` **同崩** —— 它调的是同一个
-/// `ParserV3::compile`），进程 abort、无退出码、无任何定位信息。
+/// `旧前端 compile`），进程 abort、无退出码、无任何定位信息。
 #[test]
 fn d25_paren_nesting_over_limit_is_a_diagnosis_not_a_crash() {
     let n = 5000;
@@ -364,9 +362,12 @@ fn d29_multiline_import_does_not_swallow_next_line() {
         "import nosuchmod\n\nprint(1)",
         "let x = 1\nimport nosuchmod\nprint(x)",
     ] {
-        let (_, witnesses) = ParserV3::compile(src).expect("应能编译出 import 语句");
-        let errs = check_program_witnesses(&witnesses);
-        let joined = errs
+        // 缺失模块以**类型诊断**形式报告（模块解析失败不中断编译，v0.113.0 的
+        // 导入错误通道）；错误文本必须点名源码里写的模块名 —— 若路径抽取跨行
+        // 吞掉下一行标识符，报出来的就是 nosuchmodprint。
+        let (_program, witnesses) = mora::test_support::pipeline::compile(src)
+            .expect("缺失模块作为类型诊断报告，编译本身不中断");
+        let joined = mora::test_support::pipeline::errors_of(&witnesses)
             .iter()
             .map(|e| e.message.clone())
             .collect::<Vec<_>>()
@@ -385,10 +386,11 @@ fn d29_multiline_import_does_not_swallow_next_line() {
 /// 规范形式（spec `import_stmt = "import" STRING`）不受影响。
 #[test]
 fn d29_canonical_quoted_import_still_resolves() {
-    let (func, witnesses) =
-        ParserV3::compile("import \"tests/fixtures/e2e/import_handle_index.mora\"\nprint(h2())")
-            .expect("规范引号 import 必须能编译");
-    let errs = check_program_witnesses(&witnesses);
+    let (func, witnesses) = mora::test_support::pipeline::compile(
+        "import \"tests/fixtures/e2e/import_handle_index.mora\"\nprint(h2())",
+    )
+    .expect("规范引号 import 必须能编译");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "规范 import 不应报错: {errs:?}");
     let _ = func;
 }

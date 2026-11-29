@@ -16,17 +16,15 @@ use mora::flow::json::{JsonParser, JsonValue};
 use mora::lsp::server::Server;
 use mora::lsp::transport::{read_message, write_message};
 use mora::mir::control::{OptLevel, optimize_program};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::compute_dag::backend_for_device;
 use mora::runtime::scheduler::{TaskContext, TaskScheduler};
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Result<Value, String> {
-    let (mut prog, witnesses) = ParserV3::compile(src).map_err(|e| format!("compile: {e}"))?;
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let formatted = errs
             .iter()
@@ -36,7 +34,7 @@ fn compile_check_and_run(src: &str) -> Result<Value, String> {
         return Err(format!("typeck:\n{formatted}"));
     }
     optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog = Arc::new(prog);
     let (last, globals) =
         execute_program(Arc::clone(&prog), &mut core).map_err(|e| format!("runtime: {e}"))?;

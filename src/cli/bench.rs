@@ -3,7 +3,7 @@
 //! Architecture:
 //! - Discovers `*_bench.mora` and `bench_*.mora` recursively under given paths (or runs explicit
 //!   `.mora` files), skipping `target`, `.git`, `vendor`, etc.
-//! - Compiles and HM type-checks each benchmark file once, executes top-level setup once,
+//! - Compiles and type-checks each benchmark file once through the single pipeline, executes top-level setup once,
 //!   and discovers every zero-argument `task bench_*()` function.
 //! - Runs warmup iterations followed by timed iterations (`--iters <N>`, `--warmup <W>`,
 //!   `--filter <pat>`) and prints a formatted table with `min`, `p50`, `p95`, `mean`, and `ops/s`.
@@ -14,7 +14,6 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::mir::control::OptLevel;
-use crate::runtime::CoreRuntime;
 use crate::runtime::vm::{execute_program, list_zero_arg_bench_tasks, run_task_by_id};
 use crate::typeck::format_error;
 
@@ -249,23 +248,24 @@ pub fn run_bench(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                 continue;
             }
         };
-        let (prog, witnesses) = match crate::cli::compile_and_opt(&source, opt_level) {
-            Ok(v) => v,
+        let opt = opt_level.unwrap_or_default();
+        let compiled = match crate::pipeline::compile_source_with_diagnostics(&source, None, opt) {
+            Ok(compiled) => compiled,
+            Err(crate::pipeline::PipelineError::Typeck(type_errors)) => {
+                eprintln!("FAIL {disp}: type check failed:");
+                for err in &type_errors {
+                    eprintln!("  {}", format_error(err));
+                }
+                failed += 1;
+                continue;
+            }
             Err(e) => {
                 eprintln!("FAIL {disp}: {e}");
                 failed += 1;
                 continue;
             }
         };
-        let type_errors = crate::typeck::check_mir::check_program_witnesses(&witnesses);
-        if !type_errors.is_empty() {
-            eprintln!("FAIL {disp}: type check failed:");
-            for err in &type_errors {
-                eprintln!("  {}", format_error(err));
-            }
-            failed += 1;
-            continue;
-        }
+        let (prog, modules) = compiled.into_runtime_parts();
 
         let bench_tasks = list_zero_arg_bench_tasks(&prog);
         if bench_tasks.is_empty() {
@@ -273,7 +273,7 @@ pub fn run_bench(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
         }
 
         let prog_arc = Arc::new(prog);
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(modules);
         let globals = match execute_program(Arc::clone(&prog_arc), &mut core) {
             Ok((_v, g)) => g,
             Err(e) => {

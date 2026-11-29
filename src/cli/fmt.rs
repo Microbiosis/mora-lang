@@ -1,13 +1,13 @@
 //! v0.110.1: First-class `mora fmt` source formatter CLI.
 //!
-//! Shares the single canonical token-stream formatter (`crate::lsp::providers::formatting::format_mora_source`)
-//! with `mora-lsp` so CLI formatting and editor save-on-format stay 100% identical with zero duplication.
+//! 与 `mora-lsp` 共享唯一 CST 格式化器（`crate::syntax::format::format_document`），
+//! 因此 CLI 与编辑器保存时格式化结果逐字节一致。
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::lsp::providers::format_mora_source;
+use crate::syntax::format::format_document;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -108,7 +108,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
             return 1;
         }
         let src = crate::cli::strip_bom(&raw);
-        let formatted = format_mora_source(src);
+        let formatted = format_document(src);
         if check_only {
             if formatted != src {
                 eprintln!("<stdin>");
@@ -147,7 +147,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        let formatted = format_mora_source(&src);
+        let formatted = format_document(&src);
         if let Err(e) = io::stdout().write_all(formatted.as_bytes()) {
             eprintln!("mora fmt: failed to write stdout: {e}");
             return 1;
@@ -166,7 +166,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        let formatted = format_mora_source(&src);
+        let formatted = format_document(&src);
         if formatted != src {
             if check_only {
                 unformatted.push(path.clone());

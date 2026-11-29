@@ -199,8 +199,8 @@ const CASES: &[Case] = &[
 ///
 /// `Any` / `Unknown` 返回空集 —— 调用方据此判定「本条不做约束」，
 /// 而不是误当成「不许是任何类型」。
-fn allowed_runtime_names(ty: &mora::typeck::Type) -> BTreeSet<String> {
-    use mora::typeck::Type;
+fn allowed_runtime_names(ty: &mora::common::types::Type) -> BTreeSet<String> {
+    use mora::common::types::Type;
     let mut out = BTreeSet::new();
     match ty {
         Type::String => {
@@ -313,7 +313,7 @@ fn declared_return_type_admits_the_runtime_type() {
             continue;
         }
 
-        let sig = mora::typeck::dispatch::module_method_signature(c.module, c.method)
+        let sig = mora::typeck::methods::module_method_signature(c.module, c.method)
             .unwrap_or_else(|| panic!("{} 没有签名 —— 清单与签名表不一致", c.key));
         let allowed = allowed_runtime_names(&sig.return_type);
         if allowed.is_empty() {

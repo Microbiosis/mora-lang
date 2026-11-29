@@ -27,16 +27,14 @@
 
 use std::sync::Arc;
 
-use mora::cli::compile_and_opt;
 use mora::mir::control::OptLevel;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 
 fn via_optimized(src: &str) -> String {
-    let (prog, _w) =
-        compile_and_opt(src, Some(OptLevel::Aggressive)).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::Aggressive))
+        .unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -44,10 +42,10 @@ fn via_optimized(src: &str) -> String {
 }
 
 fn via_unoptimized(src: &str) -> String {
-    let (prog, _w) =
-        compile_and_opt(src, Some(OptLevel::None)).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::None))
+        .unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),

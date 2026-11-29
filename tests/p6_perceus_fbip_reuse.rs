@@ -11,23 +11,18 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use mora::mir::control::{
-    ControlInst, OptLevel, lower_program, lower_program_with_dyn_globals, optimize_program,
-};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
+use mora::mir::control::{ControlInst, OptLevel, optimize_program};
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn run_at(src: &str, level: OptLevel) -> Value {
-    let (mut prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "type errors for:\n{src}\ngot: {errs:?}");
     optimize_program(&mut prog, level);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
@@ -288,11 +283,12 @@ fn backend_usable(dev: &str) -> bool {
     let src = format!(
         "let t = tensor([1.0, 2.0]).to_device(\"{dev}\")\nprint((t + 1.0).to_device(\"cpu\").to_list())\n"
     );
-    let (mut prog, witnesses) = ParserV3::compile(&src).expect("设备探针必须能编译");
-    let errors = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(&src).expect("设备探针必须能编译");
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errors.is_empty(), "设备探针类型错误 {errors:?}");
     optimize_program(&mut prog, OptLevel::None);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(Arc::new(prog), &mut core) {
         Ok(_) => true,
         Err(e) => {
@@ -408,7 +404,8 @@ end
 let base = {"a": 1}
 [inspect_len(base), grow(base).len()]
 "#;
-    let (mut prog, _) = ParserV3::compile(src).expect("compile borrow inference program");
+    let (mut prog, _) =
+        mora::test_support::pipeline::compile(src).expect("compile borrow inference program");
     optimize_program(&mut prog, OptLevel::None);
     let borrows_of = |name: &str| -> Vec<bool> {
         prog.functions
@@ -504,8 +501,8 @@ let y = x + 1.0
             .any(|i| matches!(i, ControlInst::MoveGlobal(..)))
     };
 
-    let (_, witnesses) = ParserV3::compile(src).expect("compile REPL chunk");
-    let chunk = lower_program_with_dyn_globals(&witnesses, &[]).expect("lower REPL chunk");
+    let chunk =
+        mora::pipeline::compile_eval_source(src, &[], OptLevel::None).expect("compile REPL chunk");
     assert!(
         chunk.preserve_globals_at_exit,
         "REPL chunks capture their globals after execution"
@@ -515,8 +512,7 @@ let y = x + 1.0
         "a chunk whose globals are captured must not transfer global ownership out of its slot"
     );
 
-    let (_, witnesses) = ParserV3::compile(src).expect("compile script");
-    let mut script = lower_program(&witnesses).expect("lower script");
+    let mut script = mora::test_support::pipeline::compile_control(src).expect("compile script");
     assert!(!script.preserve_globals_at_exit);
     optimize_program(&mut script, OptLevel::None);
     assert!(
@@ -903,8 +899,9 @@ fbip_reset_stats()
 let res = loop_driver(50)
 res.push(fbip_stats())
 "#;
-    let (mut prog, witnesses) = ParserV3::compile(src).expect("compile borrowed params test");
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).expect("compile borrowed params test");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "type errors: {errs:?}");
     optimize_program(&mut prog, OptLevel::Basic);
     let borrows_of = |name: &str| -> Vec<bool> {
@@ -1050,7 +1047,8 @@ end)
     let ir_probe = format!(
         "task many(): list<int>\n{big_lets}  return [{big_reg_elems}]\nend\nmany().len()\n"
     );
-    let (mut prog, _) = ParserV3::compile(&ir_probe).expect("compile >64-input ListLit");
+    let (mut prog, _) =
+        mora::test_support::pipeline::compile(&ir_probe).expect("compile >64-input ListLit");
     optimize_program(&mut prog, OptLevel::None);
     let many_fn = prog
         .functions
@@ -1474,8 +1472,8 @@ let out: list<any> = []
 out.push(wrapped).push(read_only(Verdict::Err))
 "#;
     let (mut prog, witnesses) =
-        ParserV3::compile(src).expect("compile custom impl summary program");
-    assert!(check_program_witnesses(&witnesses).is_empty());
+        mora::test_support::pipeline::compile(src).expect("compile custom impl summary program");
+    assert!(mora::test_support::pipeline::errors_of(&witnesses).is_empty());
     optimize_program(&mut prog, OptLevel::None);
     let borrows_of = |pred: &dyn Fn(&str) -> bool| -> Vec<bool> {
         prog.functions
@@ -1597,9 +1595,9 @@ let item = BoxVal(payload = {"a": 1, "b": 2})
 let same = wrap_default(item)
 run_loop(same)
 "#;
-    let (mut prog, witnesses) =
-        ParserV3::compile(src).expect("compile trait default borrow summary program");
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .expect("compile trait default borrow summary program");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "unexpected type errors: {errs:?}");
     optimize_program(&mut prog, OptLevel::None);
     let borrows_of = |pred: &dyn Fn(&str) -> bool| -> Vec<bool> {
@@ -1667,7 +1665,8 @@ end
 
 caller()
 "#;
-    let (mut base_borrow, _) = ParserV3::compile(borrow_src).expect("compile borrow program");
+    let (mut base_borrow, _) =
+        mora::test_support::pipeline::compile(borrow_src).expect("compile borrow program");
     optimize_program(&mut base_borrow, OptLevel::None);
     verify_program(&base_borrow).expect("baseline program verifies");
 
@@ -1795,7 +1794,8 @@ end
 
 extract(Pair(a = 1, b = 2))
 "#;
-    let (mut base_proj, _) = ParserV3::compile(proj_src).expect("compile project program");
+    let (mut base_proj, _) =
+        mora::test_support::pipeline::compile(proj_src).expect("compile project program");
     optimize_program(&mut base_proj, OptLevel::None);
     verify_program(&base_proj).expect("baseline projection verifies");
 
@@ -1894,9 +1894,10 @@ import "{helper_lit}"
 outer(eval)
 "#
     );
-    let (mut prog, _witnesses) = ParserV3::compile(&main_src).expect("compile main");
+    let (mut prog, _witnesses) =
+        mora::test_support::pipeline::compile(&main_src).expect("compile main");
     optimize_program(&mut prog, OptLevel::None);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) =
         execute_program(Arc::new(prog), &mut core).expect("execute eval with borrowed param");
     assert_eq!(int(&val), 6);

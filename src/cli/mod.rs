@@ -15,28 +15,22 @@ use std::path::Path;
 use std::process;
 
 use crate::error::{MoraError, MoraResult};
-use crate::parser_v3::ParserV3;
 
-/// 单遍编译与优化入口：`ParserV3::compile` 产出 `ControlProgram` 与 `MirWitness[]`，
-/// 并按指定（或环境变量回落）优化等级执行 `mir::control::optimize_program`。
-/// 调用方负责完成 `check_program_witnesses` 类型检查。
-pub fn compile_and_opt(
-    source: &str,
+/// 运行时源码编译闭包（`eval` / REPL 片段）：注入给 VM，运行时不依赖前端模块。
+///
+/// 闭包捕获优化等级：每次编译都按 CLI 的 `--opt` 决定 SSA 优化级别。
+pub fn source_compiler(
     opt_level: Option<crate::mir::control::OptLevel>,
-) -> MoraResult<(
-    crate::mir::control::ControlProgram,
-    Vec<crate::mir::witness::MirWitness>,
-)> {
-    let witnesses = ParserV3::parse_witnesses(source)?;
-    let mut prog = crate::mir::control::lower_program(&witnesses)?;
-    let level = opt_level.unwrap_or_default();
-    crate::mir::control::optimize_program(&mut prog, level);
-    crate::mir::control::verify_program(&prog)?;
-    Ok((prog, witnesses))
+) -> crate::runtime::vm::SourceCompiler {
+    let opt = opt_level.unwrap_or_default();
+    std::sync::Arc::new(move |source: &str, dyn_names: &[String]| {
+        crate::pipeline::compile_eval_source(source, dyn_names, opt)
+    })
 }
+
 /// v0.104.6 D191：读源码时**剥掉开头的 UTF-8 BOM**。
 ///
-/// BOM（U+FEFF）是**编码产物**，不是源码内容 —— 但 `ParserV3` 会如实拒绝它：
+/// BOM（U+FEFF）是**编码产物**，不是源码内容 —— 但 CST 词法层会如实拒绝它：
 /// `Unexpected character '\u{feff}' at line 1, column 1`。于是：
 ///
 /// - 文件：整个程序解析失败；

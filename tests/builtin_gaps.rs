@@ -44,18 +44,15 @@
 use mora::test_support::TempFile;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 /// 跑一段 Mora 源码，返回 `Value` 的 Debug 形态或 `ERR: …`。
 ///
 /// **同时跑 typeck** —— 本文件的断言都必须是「用户真写得出来」的代码。
 fn run(src: &str) -> String {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "这段源码被 typeck 拒绝，本测试却在断言它的行为 —— 断言的是用户写不出来的代码。\n\
@@ -63,7 +60,7 @@ fn run(src: &str) -> String {
         errs.iter().map(|e| e.message.clone()).collect::<Vec<_>>()
     );
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -73,9 +70,10 @@ fn run(src: &str) -> String {
 /// 只跑运行期、**故意绕过 typeck** —— 专用于记录「运行期已支持、typeck 尚未
 /// 放行」的能力。**它不能证明「用户写得出来」。**
 fn run_runtime_only(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
+    let (prog, _w) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -188,9 +186,9 @@ fn d1_range_rejects_bad_args_instead_of_silently_defaulting() {
         "ERR: range() step must not be 0 (would never terminate)",
     )]);
     // Stage 3A：typeck 对非数值实参直接在静态期拒绝，运行期路径同样拒绝。
-    let (_p, w) = ParserV3::compile("range(0, \"x\")\n").expect("compile");
+    let (_p, w) = mora::test_support::pipeline::compile("range(0, \"x\")\n").expect("compile");
     assert!(
-        !check_program_witnesses(&w).is_empty(),
+        !mora::test_support::pipeline::errors_of(&w).is_empty(),
         "range(0, \"x\") 应被静态类型检查拒绝"
     );
     assert_eq!(
@@ -331,9 +329,9 @@ fn d4_conversion_builtins_report_bad_input() {
         ("int([1,2])\n", "ERR: int() does not accept list"),
         ("float({a:1})\n", "ERR: float() does not accept dict"),
     ] {
-        let (_p, w) = ParserV3::compile(src).expect("compile");
+        let (_p, w) = mora::test_support::pipeline::compile(src).expect("compile");
         assert!(
-            !check_program_witnesses(&w).is_empty(),
+            !mora::test_support::pipeline::errors_of(&w).is_empty(),
             "{src} 应被静态类型检查拒绝"
         );
         assert_eq!(run_runtime_only(src), rt_want);
@@ -406,7 +404,7 @@ fn canonical_sum_spelling_is_stable() {
 // ─────────────────────────────────────────────────────────────────────
 
 /// 库内测试走 `execute`，**绕过 typeck**。而 `mora run` 会在
-/// `main.rs:409` 跑 `check_program_witnesses`，出错即
+/// `main.rs:409` 跑 `旧类型检查器`，出错即
 /// `process::exit(2)`。D4 那一族（typeck 放行、运行期报 Undefined）
 /// 只有在这条路径上才完整暴露，所以必须补一条子进程 e2e。
 #[test]
@@ -608,8 +606,8 @@ fn module_prefix_called_bare_does_not_panic() {
         let prev = std::panic::take_hook();
         std::panic::set_hook(Box::new(|_| {}));
         let r_typeck = catch_unwind(AssertUnwindSafe(|| {
-            let (_prog, w) = ParserV3::compile(&src).expect("compile");
-            check_program_witnesses(&w)
+            let (_prog, w) = mora::test_support::pipeline::compile(&src).expect("compile");
+            mora::test_support::pipeline::errors_of(&w)
         }));
         let r_rt = catch_unwind(AssertUnwindSafe(|| run_runtime_only(&src)));
         std::panic::set_hook(prev);
@@ -824,12 +822,12 @@ fn prompt_string_syntax_is_retired() {
 // D14：import 进来的模块里 handle + 索引
 // ─────────────────────────────────────────────────────────────────────
 
-/// `import` 编译被导入的模块时走**裸 `ParserV3::compile` 的 witness 路径**
+/// `import` 编译被导入的模块时走**裸 `旧前端 compile` 的 witness 路径**
 /// （不过**历史** 9 层管线 —— 该管线已于 v0.110.0 随旧 MIR 一并删除），而 witness 把读索引编码成 `Call("[]")`、lower 此前
 /// 未解码 → `Undefined function or task: []`。
 ///
 /// 判据必须走**真实 CLI** —— Rust 侧只能模拟裸路径，`import` 这个生产
-/// 入口只有 CLI 才真正经过（`mir_import` → `ParserV3::compile`）。
+/// 入口只有 CLI 才真正经过（`mir_import` → `旧前端 compile`）。
 /// 详细根因见 `tests/pipeline_equivalence.rs` 的文件头。
 #[test]
 fn imported_module_handle_index_works() {
@@ -871,7 +869,7 @@ fn imported_module_handle_index_works() {
 /// | `AiResult` | ✅ v0.104.6 已从 `ai.chat` 返回类型移除 |
 ///
 /// **幽灵类型本身无害** —— 它们既不能被构造出值，也写不成类型标注
-/// （`parser_v3/syntax.rs:738` 的标注白名单只有 7 个名字，其余报
+/// （`旧前端/syntax.rs:738` 的标注白名单只有 7 个名字，其余报
 /// `unsupported type annotation`）。真正危险的是**幽灵类型被挂进一个可达
 /// production 的签名**：`AiResult` 当年正是 `ai.chat` 的返回类型，于是
 /// `ai.chat` 的返回值谁也消费不了，整个主打能力从源码层不可达（D9）。
@@ -1240,7 +1238,7 @@ fn ambient_state_recovers_after_a_failed_call() {
 /// 漂了就会「标签在权威名单里但方法映射找不到」，或反之。
 #[test]
 fn ambient_labels_and_method_mapping_agree() {
-    use mora::mir::effect::ambient;
+    use mora::common::types::ambient;
     let mut failures = Vec::new();
     for label in ambient::RANDOM_LABELS {
         let Some(method) = label.strip_prefix("random_") else {

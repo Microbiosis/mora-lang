@@ -1,0 +1,357 @@
+//! HIR lowering 子模块（纯移动自原 `src/hir/lower.rs`，行为不变）。
+//!
+//! 类型引用与声明头 lowering：类型注解、泛型子句/实参、impl/trait 头部结构。
+
+use super::*;
+
+impl<'a> Lower<'a> {
+    pub(super) fn lower_type(&self, node: &SyntaxNode) -> TypeHint {
+        // 注解里的泛型参数名按刚性类型变量解析（`T` → `TypeVar(Rigid("T"))`）。
+        //
+        // 已声明类型名集合暂不传入：`type_syntax` 把「已声明名字」归为 `Trait`
+        // （约束位语义，与旧 旧前端 一致），而注解位置的 struct/enum 是名义类型
+        // （`Concrete`）；传进来会让所有名义类型注解变成 `Trait`，与构造/字段访问得到的
+        // `Concrete` 不再相等。该归类差异需要随 trait 约束语法一起迁移，不能靠这里改。
+        let declared = std::collections::HashSet::new();
+        let ctx = TypeCtx::new(&self.generic_params, &declared);
+        TypeHint::from_type(parse_type_ref_syntax(node, &ctx))
+    }
+
+    /// 直接子节点中的泛型参数子句（`task f<T>` / `struct S<T>` 的 `<T>`）。
+    ///
+    /// 形参表与返回类型里的泛型实参位于 `TypeRef` 子树内部，不是本节点的直接
+    /// 子节点，因此这里不会误取。
+    pub(super) fn generic_clause(&self, node: &SyntaxNode) -> Option<SyntaxNode> {
+        self.direct_child(node, SyntaxKind::GenericArgs)
+    }
+
+    /// 按种类取一个直接子节点（不进入后代）。
+    pub(super) fn direct_child(&self, node: &SyntaxNode, kind: SyntaxKind) -> Option<SyntaxNode> {
+        node.children()
+            .into_iter()
+            .find_map(|element| match element {
+                SyntaxElement::Node(child) if child.kind() == kind => Some((*child).clone()),
+                _ => None,
+            })
+    }
+
+    /// 解析声明头的泛型参数子句：类型参数与常量参数分开返回。
+    ///
+    /// 与 `旧前端::parse_generic_clause_with_consts` 同一条语法：逗号分隔的条目，
+    /// `const NAME: int` 记常量参数，其余记类型参数。无法解析的条目按翻译失败上报，
+    /// 不猜名字（猜测会造出第二套语义）。
+    pub(super) fn lower_generic_clause(&mut self, clause: &SyntaxNode) -> GenericClause {
+        let mut parsed = GenericClause::default();
+        for item in split_generic_items(clause) {
+            let is_const = item
+                .first()
+                .is_some_and(|token| token.kind() == SyntaxKind::Ident && token.text() == "const");
+            if is_const {
+                match item
+                    .iter()
+                    .skip(1)
+                    .find(|token| token.kind() == SyntaxKind::Ident)
+                {
+                    Some(token) => parsed.const_params.push(token.text().to_string()),
+                    None => self.fail(clause, "const 泛型参数缺少名字"),
+                }
+            } else {
+                match item.iter().find(|token| token.kind() == SyntaxKind::Ident) {
+                    Some(token) => parsed.type_params.push(token.text().to_string()),
+                    None => self.fail(clause, "泛型参数子句缺少参数名"),
+                }
+            }
+        }
+        parsed
+    }
+
+    /// 把泛型实参子句（`<IN, 4, list<int>>`）解析成类型注解列表。
+    ///
+    /// 逐项复用类型语法解析器（在条目 token 上重建一个 `TypeRef` 绿节点），
+    /// 不另写一套类型名到 `Type` 的映射。
+    pub(super) fn lower_generic_args(
+        &self,
+        clause: &SyntaxNode,
+        generic_params: &[String],
+    ) -> Vec<TypeHint> {
+        let declared = std::collections::HashSet::new();
+        let ctx = TypeCtx::new(generic_params, &declared);
+        split_generic_items(clause)
+            .into_iter()
+            .map(|item| {
+                let children = item
+                    .iter()
+                    .map(|token| GreenChild::Token(GreenToken::new(token.kind(), token.text())))
+                    .collect();
+                let node = GreenNode::new(SyntaxKind::TypeRef, children);
+                TypeHint::from_type(crate::hir::type_syntax::parse_type_ref(&node, &ctx))
+            })
+            .collect()
+    }
+
+    /// 进入一层泛型作用域：替换外层参数（函数/结构体/枚举/方法体自有参数）。
+    ///
+    /// 返回进入前的参数列表，调用方在离开作用域时用它恢复。
+    pub(super) fn replace_generics(&mut self, names: Vec<String>) -> Vec<String> {
+        std::mem::replace(&mut self.generic_params, names)
+    }
+
+    /// 进入一层泛型作用域：外层参数 + 本层参数（impl/trait 方法继承声明头参数）。
+    ///
+    /// 返回进入前的参数列表，调用方在离开作用域时用它恢复。
+    pub(super) fn extend_generics(&mut self, names: &[String]) -> Vec<String> {
+        let saved = self.generic_params.clone();
+        self.generic_params.extend(names.iter().cloned());
+        saved
+    }
+
+    pub(super) fn restore_generics(&mut self, saved: Vec<String>) {
+        self.generic_params = saved;
+    }
+
+    /// 签名返回类型：取 `:` 之后、`!`（effect row）之前的**直接** TypeRef 子节点。
+    ///
+    /// 不能用 `type_refs().first()`：它按后代序返回，形参列表里的类型会排在最前，
+    /// 于是返回类型被错设成第一个形参的类型（会让整个 HIR 签名错位）。
+    pub(super) fn direct_signature_type(&self, node: &SyntaxNode) -> Option<SyntaxNode> {
+        let mut seen_colon = false;
+        for element in node.children() {
+            match &element {
+                SyntaxElement::Token(token) => match token.kind() {
+                    SyntaxKind::Colon => seen_colon = true,
+                    SyntaxKind::Bang => return None,
+                    _ => {}
+                },
+                SyntaxElement::Node(child) => {
+                    if seen_colon && child.kind() == SyntaxKind::TypeRef {
+                        return Some((**child).clone());
+                    }
+                }
+            }
+        }
+        None
+    }
+
+    pub(super) fn type_refs(&self, node: &SyntaxNode) -> Vec<SyntaxNode> {
+        let mut out: Vec<SyntaxNode> = Vec::new();
+        collect_type_refs(node, &mut out);
+        out
+    }
+
+    /// 声明名：跳过开头的上下文关键字后第一个标识符。
+    ///
+    /// `trait` / `kernel` / `effect` 在词法层都是 `Ident`（上下文关键字），
+    /// 直接取「第一个 Ident」会把关键字本身当成名字；`macro` 是 `MacroKw`，
+    /// 但走同一入口可以让四类声明的取名规则一致。
+    pub(super) fn declared_name(&self, node: &SyntaxNode, keyword: &str) -> String {
+        let mut skipped_keyword = false;
+        for token in node.descendant_tokens() {
+            if token.kind() != SyntaxKind::Ident {
+                continue;
+            }
+            if !skipped_keyword && token.text() == keyword {
+                skipped_keyword = true;
+                continue;
+            }
+            return token.text().to_string();
+        }
+        String::new()
+    }
+
+    pub(super) fn first_ident(&self, node: &SyntaxNode) -> Option<String> {
+        node.descendant_tokens()
+            .into_iter()
+            .find(|token| token.kind() == SyntaxKind::Ident)
+            .map(|token| token.text().to_string())
+    }
+
+    /// 跳过指定上下文关键字后的首个 `Ident`。
+    ///
+    /// `assign x = 2` 的 CST 里 `assign` 本身是 `Ident` token（上下文关键字），
+    /// 直接取首个 Ident 会把关键字当成赋值目标名（静默写错变量）；这里跳过它。
+    pub(super) fn first_ident_except_keyword(
+        &self,
+        node: &SyntaxNode,
+        keyword: &str,
+    ) -> Option<String> {
+        node.descendant_tokens()
+            .into_iter()
+            .filter(|token| token.kind() == SyntaxKind::Ident)
+            .find(|token| token.text() != keyword)
+            .map(|token| token.text().to_string())
+    }
+}
+
+pub(super) fn collect_type_refs(node: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
+    if node.kind() == SyntaxKind::TypeRef {
+        out.push(node.clone());
+        return;
+    }
+    for element in node.children() {
+        if let SyntaxElement::Node(child) = element {
+            collect_type_refs(&child, out);
+        }
+    }
+}
+
+/// 声明头的泛型参数子句解析结果。
+#[derive(Debug, Default, Clone)]
+pub(super) struct GenericClause {
+    pub(super) type_params: Vec<String>,
+    pub(super) const_params: Vec<String>,
+}
+
+impl GenericClause {
+    /// 全部参数名（类型参数在前、常量参数在后），供类型注解作用域使用。
+    pub(super) fn all_names(&self) -> Vec<String> {
+        self.type_params
+            .iter()
+            .chain(self.const_params.iter())
+            .cloned()
+            .collect()
+    }
+}
+
+/// 元素是否为 trivia（空白 / 换行 / 注释）。
+pub(super) fn is_trivia_element(element: &SyntaxElement) -> bool {
+    match element {
+        SyntaxElement::Token(token) => token.kind().is_trivia(),
+        SyntaxElement::Node(node) => node.kind() == SyntaxKind::Comment,
+    }
+}
+
+/// 取泛型子句 `<...>` 的内部 token，并按顶层逗号切成条目。
+///
+/// 最外层尖括号是子句结构，不属于任何条目；条目内部的 `<` / `>` 按深度保留，
+/// `>>`（`Shr`）一次关闭两层，同样按深度处理。括号组内的逗号不切分。
+pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<std::sync::Arc<SyntaxToken>>> {
+    let tokens: Vec<std::sync::Arc<SyntaxToken>> = clause
+        .descendant_tokens()
+        .into_iter()
+        .filter(|token| !token.kind().is_trivia())
+        .collect();
+    if tokens.len() < 2 {
+        return Vec::new();
+    }
+    // 首 token 是子句的 `<`，末 token 是子句的闭合 `>`（`>>` 由解析器拆出单独的 `>`）。
+    let body = &tokens[1..tokens.len() - 1];
+    let mut items: Vec<Vec<std::sync::Arc<SyntaxToken>>> = Vec::new();
+    let mut current: Vec<std::sync::Arc<SyntaxToken>> = Vec::new();
+    let mut angle = 0i32;
+    let mut group = 0i32;
+    for token in body {
+        match token.kind() {
+            SyntaxKind::Less => {
+                angle += 1;
+                current.push(token.clone());
+            }
+            SyntaxKind::Greater => {
+                angle -= 1;
+                current.push(token.clone());
+            }
+            SyntaxKind::Shr => {
+                angle -= 2;
+                current.push(token.clone());
+            }
+            SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => {
+                group += 1;
+                current.push(token.clone());
+            }
+            SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                group -= 1;
+                current.push(token.clone());
+            }
+            SyntaxKind::Comma if angle <= 0 && group <= 0 => {
+                if !current.is_empty() {
+                    items.push(std::mem::take(&mut current));
+                }
+            }
+            _ => current.push(token.clone()),
+        }
+    }
+    if !current.is_empty() {
+        items.push(current);
+    }
+    items
+}
+
+/// `impl` / `trait` 头部的结构化分解结果。
+#[derive(Debug, Default)]
+pub(super) struct HeaderShape {
+    /// 声明泛型参数子句（`impl<T>` / `trait Foo<T>` 的 `<T>`）。
+    pub(super) clause: Option<SyntaxNode>,
+    /// 头部出现的类型名（impl：trait 名、目标名；trait：trait 名）。
+    pub(super) names: Vec<String>,
+    /// trait 父链：`trait A: B, C` 的 `:` 之后的父 trait 名（按源码顺序）。
+    pub(super) parents: Vec<String>,
+    /// 名字后面的泛型实参子句，按出现顺序。
+    pub(super) arg_groups: Vec<SyntaxNode>,
+    /// impl 头部是否出现 `for`。
+    pub(super) saw_for: bool,
+}
+
+/// 分解 `impl` 头部：声明子句只可能出现在最前面（`impl<T> Trait<T> for Target<T>`）。
+pub(super) fn impl_header_shape(header: &SyntaxNode) -> HeaderShape {
+    let mut shape = HeaderShape::default();
+    let mut first_element = true;
+    for element in header.children() {
+        if is_trivia_element(&element) {
+            continue;
+        }
+        match &element {
+            SyntaxElement::Node(child) if child.kind() == SyntaxKind::GenericArgs => {
+                if first_element {
+                    shape.clause = Some((**child).clone());
+                } else {
+                    shape.arg_groups.push((**child).clone());
+                }
+            }
+            SyntaxElement::Token(token) => {
+                // `for` 在词法层是关键字 token（ForKw），不能只按 Ident 判断。
+                if token.text() == "for" {
+                    shape.saw_for = true;
+                } else if token.kind() == SyntaxKind::Ident {
+                    shape.names.push(token.text().to_string());
+                }
+            }
+            _ => {}
+        }
+        first_element = false;
+    }
+    shape
+}
+
+/// 分解 `trait` 头部：名字之后、`:` 之前的第一个泛型子句是声明子句；
+/// `:` 之后的标识符序列（逗号分隔）是父 trait 链（对齐 旧前端 emit_trait_def_w）。
+pub(super) fn trait_header_shape(header: &SyntaxNode) -> HeaderShape {
+    let mut shape = HeaderShape::default();
+    let mut seen_name = false;
+    let mut seen_colon = false;
+    for element in header.children() {
+        if is_trivia_element(&element) {
+            continue;
+        }
+        match &element {
+            SyntaxElement::Token(token) => match token.kind() {
+                SyntaxKind::Colon => seen_colon = true,
+                SyntaxKind::Ident if !seen_name => {
+                    shape.names.push(token.text().to_string());
+                    seen_name = true;
+                }
+                SyntaxKind::Ident if seen_colon => {
+                    shape.parents.push(token.text().to_string());
+                }
+                _ => {}
+            },
+            SyntaxElement::Node(child) if child.kind() == SyntaxKind::GenericArgs => {
+                if seen_name && !seen_colon && shape.clause.is_none() {
+                    shape.clause = Some((**child).clone());
+                } else {
+                    shape.arg_groups.push((**child).clone());
+                }
+            }
+            _ => {}
+        }
+    }
+    shape
+}

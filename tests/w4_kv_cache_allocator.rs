@@ -10,30 +10,27 @@ use std::sync::Arc;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn assert_typecheck_fails(src: &str) {
-    let (_prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "expected static type error for:\n{src}\nbut typeck succeeded"
@@ -127,9 +124,9 @@ let kv = kv_allocator(2, 2, 1, 2)
 kv.alloc_seq(1)
 kv.append_tokens(1, 6)
 "#;
-    let (prog, w) = ParserV3::compile(oom_src).expect("compile");
-    assert!(check_program_witnesses(&w).is_empty());
-    let mut core = CoreRuntime::default();
+    let (prog, w) = mora::test_support::pipeline::compile(oom_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&w).is_empty());
+    let mut core = mora::test_support::pipeline::runtime();
     let err = execute_program(Arc::new(prog), &mut core).expect_err("OOM expected");
     assert!(
         err.to_string().contains("out of memory"),
@@ -189,9 +186,9 @@ kv.alloc_seq(1)
 kv.append_tokens(1, 2)
 kv.append_tokens(1, 4)
 "#;
-    let (prog, w) = ParserV3::compile(quota_err_src).expect("compile");
-    assert!(check_program_witnesses(&w).is_empty());
-    let mut core = CoreRuntime::default();
+    let (prog, w) = mora::test_support::pipeline::compile(quota_err_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&w).is_empty());
+    let mut core = mora::test_support::pipeline::runtime();
     let err = execute_program(Arc::new(prog), &mut core).expect_err("quota error expected");
     assert!(
         err.to_string().contains("quota exceeded"),
@@ -339,9 +336,9 @@ let p = memory_pool(128)
 let a = p.zeros([16], "f64")
 let b = p.zeros([8], "f64")
 "#;
-    let (prog, w) = ParserV3::compile(oom_src).expect("compile");
-    assert!(check_program_witnesses(&w).is_empty());
-    let mut core = CoreRuntime::default();
+    let (prog, w) = mora::test_support::pipeline::compile(oom_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&w).is_empty());
+    let mut core = mora::test_support::pipeline::runtime();
     let err = execute_program(Arc::new(prog), &mut core).expect_err("pool quota error expected");
     assert!(
         err.to_string().contains("MemoryPool quota exceeded"),
@@ -355,9 +352,9 @@ let a = p.zeros([8], "f64")
 p.release(a)
 p.release(a)
 "#;
-    let (prog2, w2) = ParserV3::compile(dbl_src).expect("compile");
-    assert!(check_program_witnesses(&w2).is_empty());
-    let mut core2 = CoreRuntime::default();
+    let (prog2, w2) = mora::test_support::pipeline::compile(dbl_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&w2).is_empty());
+    let mut core2 = mora::test_support::pipeline::runtime();
     let err2 = execute_program(Arc::new(prog2), &mut core2).expect_err("double release error");
     assert!(
         err2.to_string().contains("already released"),
@@ -370,9 +367,9 @@ let a = p.zeros([2, 4], "f64")
 let vt = a.transpose(0, 1)
 p.release(vt)
 "#;
-    let (prog3, w3) = ParserV3::compile(view_src).expect("compile");
-    assert!(check_program_witnesses(&w3).is_empty());
-    let mut core3 = CoreRuntime::default();
+    let (prog3, w3) = mora::test_support::pipeline::compile(view_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&w3).is_empty());
+    let mut core3 = mora::test_support::pipeline::runtime();
     let err3 = execute_program(Arc::new(prog3), &mut core3).expect_err("view release error");
     assert!(
         err3.to_string().contains("strided tensor view"),
@@ -396,12 +393,10 @@ fn w4_kv_allocator_static_types_and_lsp_completion() {
     let uri = "file:///w4_kv.mora";
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: "let kv = kv_allocator(4, 2, 1, 2)\nlet mp = memory_pool(1024)\n".to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(
+            uri.to_string(),
+            "let kv = kv_allocator(4, 2, 1, 2)\nlet mp = memory_pool(1024)\n",
+        ),
     );
     let comp = completion_v3(
         &docs,

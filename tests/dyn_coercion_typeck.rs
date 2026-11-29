@@ -2,8 +2,8 @@
 //! emit 侧做了强制转换，typeck 却没算这一步。
 //!
 //! ⚠ **历史快照**：下文提到的 `MirInst::DynTrait` 属**已删除**的旧 MIR
-//! （`MirInst` 已于 v0.110.0 随 9 层 IR 一并删除）；今天前端直接产出 `MirWitness`，
-//! `dyn Trait` 强制转换由 `src/parser_v3/emit_definitions.rs` 与 `src/runtime/vm/` 承接。
+//! （`MirInst` 已于 v0.110.0 随 9 层 IR 一并删除）；今天前端直接产出 `见证树`，
+//! `dyn Trait` 强制转换由 `src/旧前端/emit_definitions.rs` 与 `src/runtime/vm/` 承接。
 //!
 //! ## 现象（修前）
 //!
@@ -41,9 +41,9 @@
 use mora::test_support::TempDir;
 
 fn typeck(src: &str) -> Result<(), String> {
-    let (_func, witnesses) =
-        mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let (_func, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if errs.is_empty() {
         Ok(())
     } else {

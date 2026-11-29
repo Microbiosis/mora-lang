@@ -15,10 +15,10 @@ let ch_a = channel(2)
 let ch_b = channel(2)
 
 let w1 = spawn fn()
-  ch_a.send("worker-a:ready")
+ch_a.send("worker-a:ready")
 end
 let w2 = spawn fn()
-  ch_b.send("worker-b:ready")
+ch_b.send("worker-b:ready")
 end
 
 let received = 0
@@ -39,17 +39,17 @@ struct PredictArgs
 end
 
 let srv = server("mora-showcase-mcp", "0.110.1")
-assign srv = srv.typed_tool("echo_budget", "Report prompt length and token budget", PredictArgs::schema(), fn(args: dict<string, any>)
-  let p = str(args.get("prompt"))
-  let budget = int(str(args.get("max_tokens")))
-  return "prompt_len=" + str(p.len()) + ",budget=" + str(budget)
+assign srv = srv.typed_tool("echo_budget", "Report prompt length and token budget", PredictArgs ::schema(), fn(args: dict<string, any>)
+let p = str(args.get("prompt"))
+let budget = int(str(args.get("max_tokens")))
+return "prompt_len=" + str(p.len()) + ",budget=" + str(budget)
 end)
 assign srv = srv.resource("mora://info", "info", "Runtime status", "text/plain", fn(_u: string) "mora-cloud-ready" end)
 
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 let srv_task = spawn fn()
-  return srv.serve_listener(listener, 3)
+return srv.serve_listener(listener, 3)
 end
 
 -- 1. Health endpoint

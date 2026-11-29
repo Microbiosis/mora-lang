@@ -23,23 +23,20 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 /// 编译 → typeck → execute，返回末值。
 fn run(src: &str) -> String {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile: {e}\n{src}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "被 typeck 拒绝 —— 断言的是用户写不出来的代码。\n源：{src}\n错误：{:?}",
         errs.iter().map(|e| e.message.clone()).collect::<Vec<_>>()
     );
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -110,17 +107,17 @@ fn no_silent_wrong_value() {
 #[test]
 fn curried_partial_application_still_rejected() {
     let src_partial = "let add = fn(x, y) x + y end\nadd(1)\n";
-    let (_func, witnesses) = ParserV3::compile(src_partial).expect("compile");
-    let errs = check_program_witnesses(&witnesses);
+    let (_func, witnesses) = mora::test_support::pipeline::compile(src_partial).expect("compile");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "二元闭包少传实参的部分应用应被 typeck 拒绝"
     );
 
     let src_curried = "let mk = fn(x) fn(y) x + y end end\nmk(1)(2)\n";
-    let (_func2, witnesses2) = ParserV3::compile(src_curried).expect("compile");
+    let (_func2, witnesses2) = mora::test_support::pipeline::compile(src_curried).expect("compile");
     assert!(
-        check_program_witnesses(&witnesses2).is_empty(),
+        mora::test_support::pipeline::errors_of(&witnesses2).is_empty(),
         "单参柯里化闭包完整调用 mk(1)(2) 应合法通过"
     );
 }

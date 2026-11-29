@@ -33,7 +33,7 @@
 //! | `hm/mod.rs:1154` | `MsgDef` | ✅ 正确（只有类型名，无表达式） |
 //! | `hm/mod.rs:1178` | `EffectSig` | ✅ 正确（纯类型层） |
 //!
-//! `MirWitness::children()` **早已枚举** `MacroDef => vec![body]` ——
+//! `见证树::children()` **早已枚举** `MacroDef => vec![body]` ——
 //! 又是「枚举器有、typeck 不用」的同一形态（与 D270/D271/D273 一致）。
 //!
 //! ## 用户可见后果：静默错值（真实 CLI）
@@ -81,20 +81,20 @@
 //! 这正是 D273 里拒绝直接遍历 `sub_witnesses()` 的同一条理由：
 //! **假阳性比假阴性更糟。**
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 use std::sync::Arc;
 
 fn typeck_error_count(src: &str) -> usize {
-    let (_f, w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile 应成功: {e}"));
-    mora::typeck::check_mir::check_program_witnesses(&w).len()
+    let (_f, w) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile 应成功: {e}"));
+    mora::test_support::pipeline::errors_of(&w).len()
 }
 
 fn run(source: &str) -> Result<Value, String> {
-    let (prog, _w) = ParserV3::compile(source).map_err(|e| format!("compile: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(source).map_err(|e| format!("compile: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| v)

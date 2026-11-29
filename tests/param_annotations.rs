@@ -15,13 +15,11 @@
 //!
 //! 本文件锁住「能解析 + 标注生效 + 裸形参零回归」三条性质。
 
-use mora::typeck::check_mir::check_program_witnesses;
-
 /// 编译并 typecheck，返回类型错误数。
 fn typecheck(src: &str) -> Result<usize, String> {
-    let (_, witnesses) = mora::parser_v3::ParserV3::compile(src)
+    let (_, witnesses) = mora::test_support::pipeline::compile(src)
         .map_err(|e| format!("解析失败（应能解析）: {e}"))?;
-    Ok(check_program_witnesses(&witnesses).len())
+    Ok(mora::test_support::pipeline::errors_of(&witnesses).len())
 }
 
 /// `task` 形参标注：能解析，且正确实参通过。

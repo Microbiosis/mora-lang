@@ -1,4 +1,8 @@
-//! Interactive REPL runner backed directly by `CoreRuntime` and the Control SSA VM.
+//! Interactive REPL runner backed directly by `CoreRuntime`、单一编译管线与 Control SSA VM。
+//!
+//! 每一轮：全量 `pipeline::check_source`（发现类型/语法错误就丢弃输入）→
+//! `pipeline::compile_repl_chunk`（会话环境名按动态名解析）→ VM 执行 →
+//! 把片段声明的全局写进会话环境，供后续轮次引用。
 
 use crate::runtime::CoreRuntime;
 use crate::value::Value;
@@ -88,7 +92,7 @@ fn strip_repl_literals(line: &str) -> String {
 
 /// Start an interactive REPL session with a fresh [`CoreRuntime`].
 pub fn run_repl() {
-    let mut core = CoreRuntime::default();
+    let mut core = crate::test_support::pipeline::runtime();
     run_repl_with(&mut core);
 }
 
@@ -141,41 +145,45 @@ pub fn run_repl_with(core: &mut CoreRuntime) {
         if !repl_input_is_complete(&pending) {
             continue;
         }
-        let func_witnesses = match crate::parser_v3::ParserV3::parse_witnesses(&pending) {
-            Ok(ws) => ws,
-            Err(_) => {
-                eprintln!("parse error: 语法错误，已放弃当前输入");
-                pending.clear();
-                continue;
-            }
-        };
 
+        // 1) 全量检查（已接受片段 + 本次输入）：有诊断就丢弃本次输入，不进会话。
         let mut candidate = accepted_source.clone();
         candidate.push_str(&pending);
-        let type_errs = match crate::parser_v3::ParserV3::parse_witnesses(&candidate) {
-            Ok(ws) => crate::typeck::check_mir::check_program_witnesses(&ws),
-            Err(e) => {
-                eprintln!("parse error: {}", e);
+        match crate::pipeline::check_source(&candidate, None) {
+            Ok(_) => {}
+            Err(crate::pipeline::PipelineError::Typeck(type_errs)) => {
+                for e in &type_errs {
+                    eprintln!("type error: {}", e.message);
+                }
                 pending.clear();
                 continue;
             }
-        };
-        if !type_errs.is_empty() {
-            for e in &type_errs {
-                eprintln!("type error: {}", e.message);
+            Err(other) => {
+                eprintln!("{}", other);
+                pending.clear();
+                continue;
             }
-            pending.clear();
-            continue;
         }
         accepted_source.push_str(&pending);
-        pending.clear();
+        let chunk = std::mem::take(&mut pending);
 
-        match crate::runtime::vm::execute_repl_chunk(
-            &func_witnesses,
-            crate::mir::control::OptLevel::default(),
-            core,
-        ) {
-            Ok(value) => {
+        // 2) 编译并执行增量片段：会话环境里的名字按动态名解析。
+        let dyn_names = crate::runtime::vm::collect_env_names(&core.environment);
+        let opt_level = crate::mir::control::OptLevel::default();
+        let prog = match crate::pipeline::compile_repl_chunk(&chunk, &dyn_names, opt_level) {
+            Ok(prog) => std::sync::Arc::new(prog),
+            Err(e) => {
+                eprintln!("type error: {}", e.message());
+                continue;
+            }
+        };
+        match crate::runtime::vm::execute_program(std::sync::Arc::clone(&prog), core) {
+            Ok((value, globals)) => {
+                for (idx, meta) in prog.globals.iter().enumerate() {
+                    let guard = globals[idx].lock();
+                    core.environment
+                        .define(meta.name.clone(), guard.0.clone(), guard.1);
+                }
                 if !matches!(value, Value::Nil) {
                     println!("= {}", value);
                 }

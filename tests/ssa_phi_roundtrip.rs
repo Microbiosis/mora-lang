@@ -27,7 +27,6 @@
 //! 每条都对应本文件下面的一条判据。
 
 use mora::mir::control::{ControlProgram, OptLevel, verify_program};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use std::collections::HashSet;
@@ -38,14 +37,15 @@ use std::sync::Arc;
 // ── 通用工具 ─────────────────────────────────────────────────────────
 
 fn control_of(src: &str, level: OptLevel) -> ControlProgram {
-    let (prog, _) = mora::cli::compile_and_opt(src, Some(level)).expect("编译应当成功");
+    let (prog, _) =
+        mora::test_support::pipeline::compile_and_opt(src, Some(level)).expect("编译应当成功");
     verify_program(&prog).expect("verify_program 应当通过");
     prog
 }
 
 fn run_control(src: &str, level: OptLevel) -> String {
     let prog = control_of(src, level);
-    let mut rt = CoreRuntime::default();
+    let mut rt = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut rt).expect("execute_program 应当成功");
     val.to_string()
 }

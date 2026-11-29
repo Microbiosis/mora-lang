@@ -14,14 +14,13 @@
 //!
 //! 同一个 `as` 表达式在 `Float` 上饱和、在 `Int` 上截断 —— **只测一侧会漏**。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn run(src: &str) -> Result<String, String> {
-    let (prog, _w) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))

@@ -1149,7 +1149,7 @@ impl TaskScheduler {
         })
     }
 
-    /// Process-wide lazily initialized shared scheduler used by `CoreRuntime::default()`.
+    /// Process-wide lazily initialized shared scheduler used by `crate::test_support::pipeline::runtime()`.
     pub fn shared() -> Arc<Self> {
         Arc::clone(
             SHARED_SCHEDULER

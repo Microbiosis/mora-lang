@@ -33,11 +33,10 @@
 //! （并放开其可见性到 `pub(crate)`）。守卫 `g` 同样在绑定就位下递归 ——
 //! `x when x > 0` 引用绑定。
 
-use mora::typeck::check_mir::check_program_witnesses;
-
 fn typeck(src: &str) -> Result<Vec<String>, String> {
-    let (_f, w) = mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    let errs = check_program_witnesses(&w);
+    let (_f, w) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&w);
     if errs.is_empty() {
         Ok(vec![])
     } else {
@@ -46,8 +45,9 @@ fn typeck(src: &str) -> Result<Vec<String>, String> {
 }
 
 fn run(src: &str) -> Result<String, String> {
-    let (p, _w) = mora::parser_v3::ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = mora::runtime::CoreRuntime::default();
+    let (p, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = std::sync::Arc::new(p);
     mora::runtime::vm::execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))

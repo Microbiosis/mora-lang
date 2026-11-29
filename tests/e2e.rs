@@ -89,10 +89,10 @@ fn e2e_assign_statement_recognized() {
     let v = assert_source_ok("let n = 0i\nwhile n < 3i\n  assign n = n + 1i\nend\nn");
     assert_eq!(num(v), 3.0, "while 体内 assign 应生效");
     // 未绑定的目标必须被拒（assign 是更新，不是声明）
-    let r = mora::cli::compile_and_opt("assign zzz = 1i\n", None);
+    let r = mora::test_support::pipeline::compile_and_opt("assign zzz = 1i\n", None);
     assert!(r.is_ok(), "语法上应可编译（语义由 typeck 拒）");
     let ws = r.expect("compile ok").1;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&ws);
+    let errs = mora::test_support::pipeline::errors_of(&ws);
     assert!(!errs.is_empty(), "assign 到未绑定名字必须报错");
 }
 
@@ -108,8 +108,8 @@ fn e2e_assign_statement_recognized() {
 fn e2e_loop_bodies_are_typechecked() {
     use e2e_helpers::assert_source_ok;
     let errs_of = |src: &str| -> Vec<String> {
-        let (_, ws) = mora::cli::compile_and_opt(src, None).expect("compile");
-        mora::typeck::check_mir::check_program_witnesses(&ws)
+        let (_, ws) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
+        mora::test_support::pipeline::errors_of(&ws)
             .iter()
             .map(mora::typeck::format_error)
             .collect()
@@ -334,9 +334,12 @@ fn e2e_match_arm_body_need_not_match_scrutinee() {
         v
     );
     // 反向契约：arm 之间**不兼容**时仍必须报错
-    let (_, ws) = mora::cli::compile_and_opt("match 1i {\n  1i => \"str\"\n  _ => 42i\n}\n", None)
-        .expect("compile");
-    let errs = mora::typeck::check_mir::check_program_witnesses(&ws);
+    let (_, ws) = mora::test_support::pipeline::compile_and_opt(
+        "match 1i {\n  1i => \"str\"\n  _ => 42i\n}\n",
+        None,
+    )
+    .expect("compile");
+    let errs = mora::test_support::pipeline::errors_of(&ws);
     assert!(
         !errs.is_empty(),
         "异质 arm body（String vs Int）必须被拒，实际无错误"
@@ -455,8 +458,8 @@ x
 "#;
     let res = (|| -> Result<(), String> {
         let (_, witnesses) =
-            mora::parser_v3::ParserV3::compile(bogus).map_err(|e| format!("parse: {}", e))?;
-        let type_errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+            mora::test_support::pipeline::compile(bogus).map_err(|e| format!("parse: {}", e))?;
+        let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
         if !type_errs.is_empty() {
             return Err(format!("{} type error(s)", type_errs.len()));
         }
@@ -472,14 +475,14 @@ x
 #[test]
 fn e2e_parse_error_is_reported() {
     let bogus = r#"let x = "unterminated"#;
-    let res = mora::parser_v3::ParserV3::compile(bogus);
+    let res = mora::test_support::pipeline::compile(bogus);
     assert!(
         res.is_err(),
         "expected parser error for unterminated string, got Ok"
     );
 }
 
-/// v0.103: `cli::compile_and_opt` 遇到语法错误必须返回 `Err`，而非 panic。
+/// v0.103: `pipeline::compile_source` 遇到语法错误必须返回 `Err`，而非 panic。
 ///
 /// 缺陷：该函数用 `unwrap_or_else(|e| panic!("compile_and_opt failed: {e}"))`
 /// 包住解析失败，于是 `mora <file>` / `mora --check <file>` / record /
@@ -490,7 +493,7 @@ fn e2e_parse_error_is_reported() {
 /// `eprintln!` + 退出码 2（见 src/main.rs / src/cli/record.rs）。
 #[test]
 fn e2e_compile_and_opt_returns_err_on_parse_error() {
-    let res = mora::cli::compile_and_opt("let x = (1i +\n", None);
+    let res = mora::test_support::pipeline::compile_and_opt("let x = (1i +\n", None);
     assert!(
         res.is_err(),
         "语法错误必须以 Err 返回（此前 panic），实际 Ok"
@@ -632,8 +635,8 @@ fn e2e_export_visibility_runs() {
 #[test]
 fn e2e_export_private_symbol_not_visible() {
     let src = "import \"tests/fixtures/mod_export.mora\"\nlet x = hidden";
-    let witnesses = mora::parser_v3::ParserV3::compile(src).expect("parse").1;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+    let witnesses = mora::test_support::pipeline::compile(src).expect("parse").1;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "未 export 的 hidden 必须在 typeck 阶段被拒，实际无错"
@@ -652,9 +655,9 @@ fn builtin_module_objects_pass_typeck() {
 ",
             name
         );
-        let (_f, w) = mora::parser_v3::ParserV3::compile(&src)
+        let (_f, w) = mora::test_support::pipeline::compile(&src)
             .unwrap_or_else(|e| panic!("{} 编译失败: {}", name, e));
-        let errs = mora::typeck::check_mir::check_program_witnesses(&w);
+        let errs = mora::test_support::pipeline::errors_of(&w);
         assert!(
             errs.is_empty(),
             "模块对象 {} 不应在 typeck 报错: {:?}",
@@ -670,7 +673,7 @@ fn builtin_module_objects_pass_typeck() {
 #[test]
 fn module_objects_are_registered_in_globals() {
     use mora::value::MODULE_OBJECTS;
-    let core = mora::runtime::CoreRuntime::default();
+    let core = mora::test_support::pipeline::runtime();
     let env = core.environment();
     for (name, _) in MODULE_OBJECTS {
         assert!(
@@ -773,7 +776,7 @@ fn e2e_if_then_block_and_single_stmt_forms() {
     // then + break（语句而非表达式）
     ok("for i in [1i, 2i, 3i]\n  if i == 2i then break end\n  print(i)\nend\n1i");
     // 三种拼写在 execute 直调下都返回尾值 7（精确值验证）
-    use mora::runtime::CoreRuntime;
+
     use mora::runtime::vm::execute_program;
     use std::sync::Arc;
     for src in [
@@ -781,8 +784,8 @@ fn e2e_if_then_block_and_single_stmt_forms() {
         "if true then\n  print(\"p\")\nend\n7i\n",
         "if false then\n  print(\"t\")\nelse\n  print(\"e\")\nend\n7i\n",
     ] {
-        let (prog, _w) = mora::cli::compile_and_opt(src, None).expect("compile");
-        let mut core = CoreRuntime::default();
+        let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
+        let mut core = mora::test_support::pipeline::runtime();
         let arc = Arc::new(prog);
         let (v, _) = execute_program(arc, &mut core).expect("execute");
         assert!(
@@ -871,7 +874,6 @@ fn e2e_string_method_arities_match_runtime() {
 /// 同样返回哨兵 0。改用真实分配的寄存器。
 #[test]
 fn e2e_empty_blocks_do_not_panic() {
-    use mora::runtime::CoreRuntime;
     use mora::runtime::vm::execute_program;
     use mora::value::Value;
     use std::sync::Arc;
@@ -895,8 +897,8 @@ fn e2e_empty_blocks_do_not_panic() {
             8.0,
         ),
     ] {
-        let (prog, _w) = mora::cli::compile_and_opt(src, None).expect("compile");
-        let mut core = CoreRuntime::default();
+        let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
+        let mut core = mora::test_support::pipeline::runtime();
         let arc = Arc::new(prog);
         let (v, _) = execute_program(arc, &mut core).expect("execute 不得 panic");
         let n = match v {
@@ -1009,7 +1011,7 @@ fn e2e_task_lexical_visibility_runs() {
 #[test]
 fn return_emits_result_register() {
     use mora::mir::control::{ControlInst, ControlTerminator, FunctionKind};
-    let (prog, _w) = mora::parser_v3::ParserV3::compile(
+    let (prog, _w) = mora::test_support::pipeline::compile(
         "task f(n)
   return n + 100i
 end",

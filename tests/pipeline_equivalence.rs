@@ -16,8 +16,8 @@
 //! ## 根因
 //!
 //! witness 侧**有意**把读索引编码成
-//! `Call { callee: Name("[]"), args: [obj, i] }` —— 见 `parser_v3/emit.rs`
-//! 的索引发射分支，以及 `tests/parser_v3_coverage.rs::index_expr_parses`
+//! `Call { callee: Name("[]"), args: [obj, i] }` —— 见 `旧前端/emit.rs`
+//! 的索引发射分支，以及 `tests/旧前端_coverage.rs::index_expr_parses`
 //! 的断言「expected Index to parse as Call("[]")」。
 //!
 //! 直接 emit 路径**同时**发出真正的 `MirInst::Index`，所以顶层没事。但
@@ -37,19 +37,19 @@
 //! |------|--------|--------|
 //! | `mora run` 顶层 | 直接 emit → `Index` | ✅ 正常 |
 //! | `handle` body / handler | `lower_block_witness_to_mir`（witness） | ❌ |
-//! | `import` 进来的模块 | `ParserV3::compile` 的 witness 路径 | ❌ |
+//! | `import` 进来的模块 | `旧前端 compile` 的 witness 路径 | ❌ |
 //! | `eval()` 编译的代码 | 同上 | ❌ |
 //!
 //! `import` / `eval` 之所以中招，是因为它们**不过 9 层管线**
-//! （`cli::compile_and_opt` 才跑 `run_pipeline`），直接用裸
-//! `ParserV3::compile` 的 witness 产出。
+//! （`pipeline::compile_source` 才跑 `run_pipeline`），直接用裸
+//! `旧前端 compile` 的 witness 产出。
 //!
 //! ## 本文件的判据（v0.104.6 D474：从「两条路径一致」改为「绝对值 + 档位不变」）
 //!
 //! 原判据是「两条编译路径跑同一份源码，结果必须逐字相同」。**D474 把差分
 //! 机制整个退役** —— parser 不再发射 MirInst（只产 witness），MIR 全部由
-//! 9 层产出 ⇒「参考实现」这一侧**已不存在**，`ParserV3::compile` 与
-//! `cli::compile_and_opt` 现在**走同一条路** ⇒ 那条比对成了恒真。
+//! 9 层产出 ⇒「参考实现」这一侧**已不存在**，`旧前端 compile` 与
+//! `pipeline::compile_source` 现在**走同一条路** ⇒ 那条比对成了恒真。
 //!
 //! ⇒ 判据换成两条**非平凡**的不变量：
 //!
@@ -63,14 +63,13 @@
 use std::sync::Arc;
 
 use mora::mir::control::{CalleeTarget, ControlInst, ControlProgram, OptLevel};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 
 /// 在给定优化档位下编译并执行，返回结果的字符串形式。
 ///
 /// 档位不变性判据用它：**优化器只能改效率，不能改语义**。
 fn run_at_opt(src: &str, level: OptLevel) -> String {
-    match mora::cli::compile_and_opt(src, Some(level)) {
+    match mora::test_support::pipeline::compile_and_opt(src, Some(level)) {
         Ok((p, _)) => exec(p),
         Err(e) => format!("COMPILE-ERR: {e}"),
     }
@@ -87,7 +86,7 @@ fn stable_across_opt_levels(src: &str) -> (bool, String, String, String) {
 
 fn exec(prog: ControlProgram) -> String {
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -96,15 +95,15 @@ fn exec(prog: ControlProgram) -> String {
 
 /// 无优化基线路径（OptLevel::None）。
 fn run_bare(src: &str) -> String {
-    match mora::cli::compile_and_opt(src, Some(OptLevel::None)) {
+    match mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::None)) {
         Ok((p, _)) => exec(p),
         Err(e) => format!("COMPILE-ERR: {e}"),
     }
 }
 
-/// 管线路径：`cli::compile_and_opt`，与 `mora run` 同构。
+/// 管线路径：`pipeline::compile_source`，与 `mora run` 同构。
 fn run_pipeline(src: &str) -> String {
-    match mora::cli::compile_and_opt(src, None) {
+    match mora::test_support::pipeline::compile_and_opt(src, None) {
         Ok((p, _)) => exec(p),
         Err(e) => format!("COMPILE-ERR: {e}"),
     }
@@ -172,30 +171,15 @@ fn handle_body_index_has_correct_absolute_value() {
     );
 }
 
-/// 回归点本身：witness 侧把索引编码成 `Call("[]")` 是**有意**的，
-/// 但 lower 必须把它解码回 `MirInst::Index`。锁住「解码后没有残留的
-/// `Call("[]")`」。
+/// 回归点：lower 必须把索引降成 `ControlInst::Index`，不得残留任何
+/// 「调用一个名叫 `[]` 的函数」的指令。
+///
+/// 旧 witness 前端把索引编码为 `Call("[]")`（那是旧实现的内部编码，随旧前端一起
+/// 删除）；新前端由 HIR lowering 直接产出 Index 指令，本判据保留**下游**那一半。
 #[test]
-fn witness_index_encoding_is_decoded_back_to_index_instruction() {
-    use mora::mir::witness::{WitnessCallee, WitnessKind};
-
-    let (prog, witnesses) =
-        mora::cli::compile_and_opt("let t = [1,2]\nt[0]\n", None).expect("compile");
-
-    // witness 侧：确实是 Call("[]") 编码（有意为之）
-    fn has_index_encoding(w: &mora::mir::witness::MirWitness) -> bool {
-        let self_hit = matches!(
-            &w.kind,
-            WitnessKind::Call { callee: WitnessCallee::Name(n), .. } if n == "[]"
-        );
-        self_hit || w.child_witnesses().iter().any(|c| has_index_encoding(c))
-    }
-    let encoded = witnesses.iter().any(has_index_encoding);
-    assert!(
-        encoded,
-        "witness 侧应仍把索引编码为 Call(\"[]\") —— 那是既定契约，\
-         若不再如此说明编码变了，本测试需重新审视"
-    );
+fn index_lowering_has_no_call_bracket_residue() {
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt("let t = [1,2]\nt[0]\n", None)
+        .expect("compile");
 
     // 但 lower 之后不得残留 Call("[]")，必须是 ControlInst::Index
     let insts: Vec<&ControlInst> = prog
@@ -491,10 +475,10 @@ const UNIMPLEMENTED: &[(&str, &str)] = &[("expr question", "[1,2]?\n")];
 ///
 /// | 入口 | witness 来源 |
 /// |------|-------------|
-/// | `mora run <file>` | `cli::compile_and_opt`（9 层管线） |
-/// | `mora --check <file>` | 裸 `ParserV3::compile` |
-/// | LSP `check_diagnostics` | 裸 `ParserV3::compile` |
-/// | REPL / `import` | 裸 `ParserV3::compile` |
+/// | `mora run <file>` | `pipeline::compile_source`（9 层管线） |
+/// | `mora --check <file>` | 裸 `旧前端 compile` |
+/// | LSP `check_diagnostics` | 裸 `旧前端 compile` |
+/// | REPL / `import` | 裸 `旧前端 compile` |
 ///
 /// 实测 36 条构造两路判定完全相同（0 分叉）。
 fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
@@ -545,8 +529,8 @@ fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
 }
 
 fn accept_check_path(src: &str) -> Result<usize, String> {
-    let (_f, ws) = mora::parser_v3::ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let errs = mora::typeck::check_mir::check_program_witnesses(&ws);
+    let (_f, ws) = mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let errs = mora::test_support::pipeline::errors_of(&ws);
     if errs.is_empty() {
         Ok(ws.len())
     } else {
@@ -563,16 +547,18 @@ fn accept_check_path(src: &str) -> Result<usize, String> {
 /// 与「被拒绝」都是**具体的事实** —— 一条本该被拒的构造被放行（或反之）
 /// 会被直接抓住。
 ///
-/// 期望集合取自 D474 退役差分时的**实测基线**（`mora --check` 路径）。
+/// 期望集合取自**实测基线**（`mora --check` 路径）。
 /// ⚠ 「拒绝」的那些**不是** bug —— 它们是当前 typeck 的**已知边界**
-/// （如 `perform` 裸用、类型标注 let、嵌套闭包、
-/// 显式类型错误、未实现的 `?` 运算符）。若某条被改成「接受」，
+/// （显式类型错误、未实现的 `?` 运算符）。若某条被改成「接受」或反之，
 /// 本测试会要求**同步更新**这份清单 —— 那正是要发生的事。
+///
+/// C4 更新：`perform` 用例已从「拒绝」移入「接受」。handler 体里的 `perform`
+/// 现在按效果签名推断（签名缺失时结果按未知收口），handler 体不再是整段静默；
+/// 其类型层判定与其它构造一致，因此不再属于已知边界。
 #[test]
 fn typeck_verdicts_match_the_pinned_expectation() {
     /// 应当**被拒绝**的构造名（其余全部应当被接受）。
     const REJECTED: &[&str] = &[
-        "perform",
         "类型错误 String=int",
         "类型错误 Bool=float",
         "expr question",

@@ -1,17 +1,16 @@
-//! Tier 2: ParserV3 + Control SSA pipeline integration tests
+//! Tier 2: 旧前端 + Control SSA pipeline integration tests
 //!
-//! 验证完整的 V3 管线：`ParserV3::compile → check_program_witnesses → runtime::vm::{execute_program, run_main_task}`
+//! 验证完整的 V3 管线：`旧前端 compile → 旧类型检查器 → runtime::vm::{execute_program, run_main_task}`
 
 use std::sync::Arc;
 
 use mora::mir::control::{ControlConst, ControlInst, ControlProgram};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn compile_v3(source: &str) -> ControlProgram {
-    ParserV3::compile(source).expect("compile should succeed").0
+    mora::test_support::pipeline::compile(source)
+        .expect("compile should succeed")
+        .0
 }
 
 fn entry_insts(prog: &ControlProgram) -> Vec<&ControlInst> {
@@ -23,9 +22,9 @@ fn entry_insts(prog: &ControlProgram) -> Vec<&ControlInst> {
 }
 
 fn run_v3_pipeline(source: &str) -> mora::error::MoraResult<()> {
-    let (prog, witnesses) = ParserV3::compile(source)?;
-    let _type_errors = check_program_witnesses(&witnesses);
-    let mut core = CoreRuntime::default();
+    let (prog, witnesses) = mora::test_support::pipeline::compile(source)?;
+    let _type_errors = mora::test_support::pipeline::errors_of(&witnesses);
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(prog);
     let (_, globals) = execute_program(prog_arc.clone(), &mut core)?;
     let _ = run_main_task(prog_arc, globals, &mut core)?;
@@ -33,7 +32,7 @@ fn run_v3_pipeline(source: &str) -> mora::error::MoraResult<()> {
 }
 
 // ===================================================================
-// 1. 语法覆盖测试 — 验证 ParserV3 能解析基本结构
+// 1. 语法覆盖测试 — 验证 旧前端 能解析基本结构
 // ===================================================================
 
 #[test]
@@ -102,7 +101,7 @@ fn v3_parse_dict_literal() {
 }
 
 // ===================================================================
-// 2. Lowering 单元测试 — 验证 MirWitness → ControlProgram 转换
+// 2. Lowering 单元测试 — 验证 见证树 → ControlProgram 转换
 // ===================================================================
 
 #[test]
@@ -176,8 +175,9 @@ fn v3_lower_dict_literal_produces_dict_lit() {
 
 #[test]
 fn v3_typecheck_then_lower_succeeds() {
-    let (prog, witnesses) = ParserV3::compile("let x = 42").expect("compile should succeed");
-    let _errors = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile("let x = 42").expect("compile should succeed");
+    let _errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !entry_insts(&prog).is_empty(),
         "lowered function should have instructions"
@@ -266,16 +266,17 @@ fn v3_pipeline_closure_runs() {
 
 #[test]
 fn v3_typecheck_unbound_variable() {
-    let (_func, witnesses) = ParserV3::compile("let x = missing").expect("compile should succeed");
-    let errs = check_program_witnesses(&witnesses);
+    let (_func, witnesses) =
+        mora::test_support::pipeline::compile("let x = missing").expect("compile should succeed");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(!errs.is_empty(), "unbound variable should produce error");
 }
 
 #[test]
 fn v3_typecheck_clean_program() {
-    let (_func, witnesses) =
-        ParserV3::compile("let x = 1 + 2\nprint(x)").expect("compile should succeed");
-    let errs = check_program_witnesses(&witnesses);
+    let (_func, witnesses) = mora::test_support::pipeline::compile("let x = 1 + 2\nprint(x)")
+        .expect("compile should succeed");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "clean program should have no errors");
 }
 

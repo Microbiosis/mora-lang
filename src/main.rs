@@ -5,28 +5,41 @@ use std::env;
 use std::path::Path;
 use std::process;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::typeck::format_error;
 
 /// 编译与优化管线入口位于 `mora::cli::compile_and_opt`；
 /// 本文件提供 run_file / run_check / run_repl 与 CLI dispatch。
 fn main() {
-    if let Some(bundle) = mora::cli::bundle::try_load_embedded_bundle() {
-        let code = mora::cli::bundle::run_bundled_program(bundle);
-        if code != 0 {
-            process::exit(code);
-        }
-        return;
-    }
-    // v0.110.0 W2.3: Iterative Pratt expression parsing (emit_pratt_w / emit_unary_w)
-    // and the heap-framed stackful VM (VmEngine) eliminate recursive expression/frame
-    // OS-stack explosion, running directly on the default OS thread stack while enforcing
-    // parser_v3::MAX_NESTING_DEPTH / MAX_STATEMENT_TOKENS up front.
-    let code = dispatch();
+    // 前端是递归树（CST -> HIR -> HM 推断），深度上限见 `hir::MAX_EXPR_NESTING = 512`。
+    // Windows 主线程默认 OS 栈只有 1 MiB，450 层一元表达式的合法程序会在此超限；
+    // 旧管线靠迭代式 Pratt/unary 解析规避，新 HIR 前端需要显式栈预算。因此把 CLI
+    // 主体放到 16 MiB 栈的工作线程执行，深度上限仍由 HIR 层诊断兜底（超限 exit 2，
+    // 不依赖栈溢出）。
+    const CLI_STACK_BYTES: usize = 16 * 1024 * 1024;
+    let code = std::thread::Builder::new()
+        .name("mora-cli".to_string())
+        .stack_size(CLI_STACK_BYTES)
+        .spawn(cli_main)
+        .and_then(|handle| {
+            handle.join().map_err(|_| {
+                std::io::Error::other("CLI worker thread panicked (stack overflow or abort)")
+            })
+        })
+        .unwrap_or_else(|error| {
+            eprintln!("mora: failed to run CLI worker thread: {error}");
+            101
+        });
     if code != 0 {
         process::exit(code);
     }
+}
+
+/// CLI 主体（在与 `hir::MAX_EXPR_NESTING` 匹配的显式栈预算线程上运行）。
+fn cli_main() -> i32 {
+    if let Some(bundle) = mora::cli::bundle::try_load_embedded_bundle() {
+        return mora::cli::bundle::run_bundled_program(bundle);
+    }
+    dispatch()
 }
 
 fn dispatch() -> i32 {
@@ -205,37 +218,49 @@ fn run_file(path: &str, opt_level: Option<mora::mir::control::OptLevel>) {
         }
     };
 
-    // W2.3: 单遍编译为 ControlProgram + witness
-    let (prog, witnesses) = match mora::cli::compile_and_opt(&source, opt_level) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("{}: {}", path, e);
+    // 单一编译管线：CST -> HIR -> elaborate -> lower_typed（错误按类型诊断通道输出）
+    let opt = opt_level.unwrap_or_default();
+    let compiled = match mora::pipeline::compile_source_with_diagnostics(&source, None, opt) {
+        Ok(compiled) => compiled,
+        Err(mora::pipeline::PipelineError::Typeck(type_errors)) => {
+            for err in &type_errors {
+                eprintln!("{}", format_error(err));
+            }
+            eprintln!("\n{} type error(s) found.", type_errors.len());
+            process::exit(2);
+        }
+        Err(mora::pipeline::PipelineError::Syntax(detail)) => {
+            // 诊断单独一行（不粘在路径行上）：很多工具/测试按行过滤路径行，
+            // 粘连会让位置信息随路径一起被过滤掉。
+            eprintln!("{}: parse error", path);
+            eprintln!("{}", detail);
+            process::exit(2);
+        }
+        Err(other) => {
+            eprintln!("{}: {}", path, other);
             process::exit(2);
         }
     };
 
-    // 静态类型检查（单一 Span 追踪 HM 约束求解器）
-    let type_errors = mora::typeck::check_mir::check_program_witnesses(&witnesses);
-    if !type_errors.is_empty() {
-        for err in &type_errors {
-            eprintln!("{}", format_error(err));
+    let compiler = mora::cli::source_compiler(opt_level);
+    let (entry, modules) = compiled.into_runtime_parts();
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let prog_arc = std::sync::Arc::new(entry);
+    let (_top_val, globals) = match mora::runtime::vm::execute_program_with_compiler(
+        std::sync::Arc::clone(&prog_arc),
+        &mut core,
+        std::sync::Arc::clone(&compiler),
+    ) {
+        Ok(v) => v,
+        Err(e) => {
+            eprintln!("Runtime error (VM): {}", e);
+            process::exit(1);
         }
-        eprintln!("\n{} type error(s) found.", type_errors.len());
-        process::exit(2);
-    }
-
-    let mut core = CoreRuntime::default();
-    let prog_arc = std::sync::Arc::new(prog);
-    let (_top_val, globals) =
-        match mora::runtime::vm::execute_program(std::sync::Arc::clone(&prog_arc), &mut core) {
-            Ok(v) => v,
-            Err(e) => {
-                eprintln!("Runtime error (VM): {}", e);
-                process::exit(1);
-            }
-        };
+    };
     // 执行完顶层语句后查找并调用 main task
-    if let Err(e) = mora::runtime::vm::run_main_task(prog_arc, globals, &mut core) {
+    if let Err(e) =
+        mora::runtime::vm::run_main_task_with_compiler(prog_arc, globals, &mut core, compiler)
+    {
         eprintln!("Runtime error (VM main): {}", e);
         process::exit(1);
     }
@@ -252,23 +277,26 @@ fn run_check(path: &str) {
         }
     };
 
-    let witnesses = match ParserV3::parse_witnesses(&source) {
-        Ok(w) => w,
-        Err(e) => {
-            eprintln!("{}: {}", path, e);
+    match mora::pipeline::check_source(&source, None) {
+        Ok((_typed, expressions)) => {
+            println!("No type errors found. ({} expressions)", expressions);
+        }
+        Err(mora::pipeline::PipelineError::Typeck(type_errors)) => {
+            for err in &type_errors {
+                eprintln!("{}", format_error(err));
+            }
+            eprintln!("\n{} type error(s) found.", type_errors.len());
             process::exit(2);
         }
-    };
-
-    let type_errors = mora::typeck::check_mir::check_program_witnesses(&witnesses);
-    if type_errors.is_empty() {
-        println!("No type errors found. ({} expressions)", witnesses.len());
-    } else {
-        for err in &type_errors {
-            eprintln!("{}", format_error(err));
+        Err(mora::pipeline::PipelineError::Syntax(detail)) => {
+            eprintln!("{}: parse error", path);
+            eprintln!("{}", detail);
+            process::exit(2);
         }
-        eprintln!("\n{} type error(s) found.", type_errors.len());
-        process::exit(2);
+        Err(other) => {
+            eprintln!("{}: {}", path, other);
+            process::exit(2);
+        }
     }
 }
 

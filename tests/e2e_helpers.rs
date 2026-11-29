@@ -1,5 +1,5 @@
 //! v0.77: E2E test harness — 镜像 main.rs::run_file 的完整调用栈：
-//!   cli::compile_and_opt → typeck::check_program_witnesses
+//!   pipeline::compile_source → typeck::旧类型检查器
 //!   → mir::vm::execute → mir::vm::run_main_task
 //!
 //! 与 parser_v2_integration.rs 那种依赖 cwd 的 read_to_string 不同，
@@ -17,9 +17,8 @@
 
 #![allow(dead_code)]
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::{TypeError, check_mir::check_program_witnesses, format_error};
+use mora::typeck::{TypeError, format_error};
 use mora::value::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};
@@ -71,17 +70,17 @@ pub fn run_e2e(name: &str) -> E2eResult {
 /// v0.103: 与 [`run_e2e`] 同链路，但直接吃源码字符串（不读 fixture）——
 /// 供只需要几行源码的精确断言测试使用，免去为每个语义细节建 fixture。
 pub fn run_source(source: &str) -> E2eResult {
-    let (func, witnesses) = match mora::parser_v3::ParserV3::compile(source) {
+    let (func, witnesses) = match mora::test_support::pipeline::compile(source) {
         Ok(f) => f,
         Err(e) => return E2eResult::CompileError(e.to_string()),
     };
 
-    let type_errs = check_program_witnesses(&witnesses);
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return E2eResult::TypeErrors(type_errs);
     }
 
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(func);
 
     let (last_expr, globals) = match execute_program(Arc::clone(&prog_arc), &mut core) {

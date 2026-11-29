@@ -12,18 +12,16 @@
 //! α.12 验证 DynTrait cast 表达式从 parser → lowering → interp 完整链路，
 //! 构造 Value::TraitObject 包内嵌 expr。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn run_via_execute(source: &str) -> Result<(), String> {
-    let (prog, witnesses) = ParserV3::compile(source).map_err(|e| e.to_string())?;
-    let type_errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(source).map_err(|e| e.to_string())?;
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return Err(format!("typeck: {} error(s)", type_errs.len()));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = std::sync::Arc::new(prog);
     let (_, globals) =
         execute_program(std::sync::Arc::clone(&arc), &mut core).map_err(|e| e.to_string())?;
@@ -61,7 +59,7 @@ end
 // v0.85: Compile path (single-pass emit) tests for the 3 new features.
 // =================================================================
 // The legacy tests above use `parse_code_v3` (parse→lower path).
-// These tests use `ParserV3::compile` (single-pass emit path) which
+// These tests use `旧前端 compile` (single-pass emit path) which
 // exercises the new emit_call_tail_w / emit_let_w / emit_with_w code.
 
 use mora::mir::control::{ControlInst, ControlProgram};
@@ -69,7 +67,7 @@ use mora::mir::control::{ControlInst, ControlProgram};
 /// Helper: compile via single-pass path and return the ControlProgram.
 fn compile_prog(source: &str) -> ControlProgram {
     let (prog, _witnesses) =
-        mora::parser_v3::ParserV3::compile(source).expect("compile should succeed");
+        mora::test_support::pipeline::compile(source).expect("compile should succeed");
     prog
 }
 

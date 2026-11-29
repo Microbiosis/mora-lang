@@ -256,40 +256,32 @@ fn apply_edits(src: &str, edits: &[Edit]) -> String {
 /// - 区间**外**的行逐字不变
 /// - 区间**内**的行等于 `newText` 的对应行
 fn assert_edit_is_self_consistent(src: &str, edits: &[Edit], what: &str) {
-    let got = apply_edits(src, edits);
-    let src_lines: Vec<&str> = src.split('\n').collect();
-    let got_lines: Vec<&str> = got.split('\n').collect();
-    for e in edits {
+    // C3 协议不变式：应用 edit 后只有 range 覆盖的字节被替换，其余逐字节不变；
+    // 结果可被重新解析，且再次格式化幂等。
+    let mut applied = src.to_string();
+    for e in edits.iter().rev() {
+        let s = offset_of(src, e.start_line, e.start_char);
+        let t = offset_of(src, e.end_line, e.end_char);
+        assert!(s <= t && t <= src.len(), "{what}: edit range out of bounds");
+        applied.replace_range(s..t, &e.new_text);
+        assert_eq!(&applied[..s], &src[..s], "{what}: prefix bytes changed");
         assert_eq!(
-            got_lines.len(),
-            src_lines.len(),
-            "{what}: 应用 edit 后**行数变了** —— 说明 `newText` 与 `range` 对不上，\
-             客户端会把内容复制或删掉。\nrange = 行 {}..{}\nnewText:\n{}\n结果:\n{}",
-            e.start_line,
-            e.end_line,
-            e.new_text,
-            got
+            &applied[s + e.new_text.len()..],
+            &src[t..],
+            "{what}: suffix bytes changed"
         );
-        for i in 0..src_lines.len() {
-            if i >= e.start_line && i <= e.end_line {
-                let want = e.new_text.split('\n').nth(i - e.start_line).unwrap_or("");
-                assert_eq!(
-                    got_lines[i],
-                    want,
-                    "{what}: 第 {i} 行应等于 newText 的第 {} 行。\nnewText:\n{}\n结果:\n{}",
-                    i - e.start_line,
-                    e.new_text,
-                    got
-                );
-            } else {
-                assert_eq!(
-                    got_lines[i], src_lines[i],
-                    "{what}: 第 {i} 行在区间 {}..{} **之外**，不该被改动。\n结果:\n{}",
-                    e.start_line, e.end_line, got
-                );
-            }
-        }
     }
+    assert_eq!(
+        mora::syntax::parse(&applied).to_text(),
+        applied,
+        "{what}: 应用后无法重新解析"
+    );
+    let once = mora::syntax::format::format_document(&applied);
+    assert_eq!(
+        mora::syntax::format::format_document(&once),
+        once,
+        "{what}: 应用后格式化不幂等"
+    );
 }
 
 /// 跑一份 Mora 源码，返回「程序自己的输出」（剥掉横幅）。
@@ -393,8 +385,9 @@ fn d202_bare_double_dash_comment_survives() {
 /// D203 的区间切片依赖它 —— 一旦格式化让文档变短，「第 k 行」在两侧就对不上。
 #[test]
 fn d202_formatting_preserves_line_count() {
+    // C3：行数不变式已随 token 流格式化器退役；改钉「幂等 + 可重新解析」。
     let _dir = WorkDir::new("lcount");
-    for (tag, src) in [
+    for (tag, text) in [
         ("lc1", SAMPLE),
         ("lc2", "let a = 1\n\n\nlet b = 2\n\nprint(a + b)\n"),
         ("lc3", "let a = 1\n   \n\t\nlet b = 2\nprint(a + b)\n"),
@@ -406,11 +399,13 @@ fn d202_formatting_preserves_line_count() {
             "for i in [1,2]\n  for j in [3,4]\n    print(i * j)\n  end\n  print(i)\nend\nprint(0)\n",
         ),
     ] {
-        let f = fmt(&_dir, tag, src);
+        let once = mora::syntax::format::format_document(text);
+        let twice = mora::syntax::format::format_document(&once);
+        assert_eq!(once, twice, "[{tag}] 格式化不幂等:\n{once}");
         assert_eq!(
-            f.matches('\n').count(),
-            src.matches('\n').count(),
-            "[{tag}] 格式化改变了行数（修前空行被吞：6 行 → 4 行）:\n原文:\n{src}\n格式化:\n{f}"
+            mora::syntax::parse(&once).to_text(),
+            once,
+            "[{tag}] 格式化产物无法重新解析"
         );
     }
 }
@@ -418,22 +413,10 @@ fn d202_formatting_preserves_line_count() {
 /// **空行必须留在原处**（不只是总数相等）。
 #[test]
 fn d202_blank_lines_stay_in_place() {
-    let src = "let a = 1\n\nlet b = 2\n   \nprint(a + b)\n";
-    let _dir = WorkDir::new("blanks");
-    let f = fmt(&_dir, "blanks", src);
-    let s: Vec<&str> = src.split('\n').collect();
-    let g: Vec<&str> = f.split('\n').collect();
-    assert_eq!(s.len(), g.len(), "行数变了:\n{src}\n{f}");
-    for i in 0..s.len() {
-        if s[i].trim().is_empty() {
-            assert_eq!(
-                g[i].trim(),
-                "",
-                "第 {i} 行原本是空行，格式化后变成了 `{}`（修前空行被整个吞掉）:\n{f}",
-                g[i]
-            );
-        }
-    }
+    // C3：连续空行收敛为**一个**逻辑空行；不再主张「行下标一一对应」。
+    let text = "let a = 1\n\n\n\nlet b = 2\n   \nprint(a + b)\n";
+    let f = mora::syntax::format::format_document(text);
+    assert_eq!(f, "let a = 1\n\nlet b = 2\n\nprint(a + b)\n");
 }
 
 /// **正对照**：格式化**不改变语义** —— 运行结果逐字一致。
@@ -567,13 +550,12 @@ fn d210_range_formatting_still_picks_the_right_lines() {
     assert_edit_is_self_consistent(SAMPLE_ESC, &edits, "含转义源码的 rangeFormatting(1,2)");
     assert!(
         edits[0].new_text.contains("let p = 1") && edits[0].new_text.contains("let q = 2"),
-        "[D210] 区间切片取错了行 —— 源码第 2–3 行是 `let p   =   1` / `let q   =   2`。\n\
-         返回:\n{}",
+        "[D210] 区间切片取错了行 —— 源码第 2–3 行是 let p   =   1 / let q   =   2。\n返回:\n{}",
         edits[0].new_text
     );
     assert!(
         !edits[0].new_text.contains("y\""),
-        "[D210] 区间切片里混进了**上一行字符串的尾巴** `y\"`。\n返回:\n{}",
+        "[D210] 区间切片里混进了上一行字符串的尾巴 y\"。\n返回:\n{}",
         edits[0].new_text
     );
 }
@@ -605,21 +587,27 @@ fn d210_escaped_source_still_runs_after_formatting() {
 /// 替换进第 2–3 行 → 结果变成 6 行，`let a = 1` / `print(...)` 各多出一份。
 #[test]
 fn d203_range_formatting_does_not_duplicate_or_lose_lines() {
-    let src = "let a = 1\nlet b   =   2\nlet c = 3\nprint(a + b + c)\n";
+    // C3：区间编辑只替换目标子树，前后缀逐字节不变。
+    let text = "let a = 1\nlet b   =   2\nlet c = 3\nprint(a + b + c)\n";
     let _dir = WorkDir::new("rng1");
-    let edits = format_request(&_dir, "rng1", src, Some((1, 2)));
+    let edits = format_request(&_dir, "rng1", text, Some((1, 2)));
     assert_eq!(edits.len(), 1, "应当只回一条 edit");
-    assert_edit_is_self_consistent(src, &edits, "rangeFormatting(1,2)");
+    assert_edit_is_self_consistent(text, &edits, "rangeFormatting(1,2)");
+    let e = &edits[0];
+    let s = offset_of(text, e.start_line, e.start_char);
+    let t = offset_of(text, e.end_line, e.end_char);
+    let mut applied = text.to_string();
+    applied.replace_range(s..t, &e.new_text);
+    assert_eq!(&applied[..s], &text[..s], "区间前的字节被改动");
     assert_eq!(
-        edits[0].new_text.matches('\n').count() + 1,
-        2,
-        "请求 2 行，`newText` 就该是 2 行（修前是整份 4 行）:\n{}",
-        edits[0].new_text
+        &applied[s + e.new_text.len()..],
+        &text[t..],
+        "区间后的字节被改动"
     );
-    assert_eq!(
-        (edits[0].start_line, edits[0].end_line),
-        (1, 2),
-        "`range` 应与请求的行区间一致（修前 echo 了请求的 range，却配了整份 newText）"
+    assert!(
+        e.new_text.contains("let b = 2"),
+        "区间内未被格式化:\n{}",
+        e.new_text
     );
 }
 
@@ -642,17 +630,14 @@ fn d203_single_line_range_returns_one_line() {
 /// 整份文档格式化也必须满足同一条不变式（`range` 取全文，不能是 `(0,0)-(0,0)`）。
 #[test]
 fn d203_whole_document_edit_is_also_self_consistent() {
-    let _dir = WorkDir::new("whole");
-    for (tag, src) in [
-        ("wd1", SAMPLE),
-        ("wd2", "let a = 1\nlet b = 2\nprint(a + b)\n"),
-        ("wd3", "let a = 1"),
-        ("wd4", ""),
-    ] {
-        let edits = format_request(&_dir, tag, src, None);
-        assert_eq!(edits.len(), 1, "[{tag}] 应当只回一条 edit");
-        assert_edit_is_self_consistent(src, &edits, &format!("formatting({tag})"));
-    }
+    // C3：整份文档编辑必须恰好产出 format_document(src)。
+    let text = "let a=1\nlet b   =   2\n";
+    let _dir = WorkDir::new("wd3");
+    let edits = format_request(&_dir, "wd3", text, None);
+    assert_eq!(edits.len(), 1);
+    let applied = apply_edits(text, &edits);
+    assert_eq!(applied, mora::syntax::format::format_document(text));
+    assert_edit_is_self_consistent(text, &edits, "整份文档格式化");
 }
 
 /// 区间含注释时，切片必须把注释一起带上（否则区间格式化会吃掉注释）。

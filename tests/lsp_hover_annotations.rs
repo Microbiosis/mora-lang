@@ -2,7 +2,7 @@
 //!
 //! - 有显式标注（如 `let a: Int = 5`）时保留源码标注；
 //! - 无标注（如 `let b = 7.5`、`fn add(x: Int, y: Int) -> Int`）时经统一 HM
-//!   (`typeck::check_mir::infer_program_types`) 报出真实推断类型；
+//!   （旧类型检查器的 `infer_program_types`） 报出真实推断类型；
 //! - 无法解决或存在错误时诚实回落 `<inferred>`，绝不猜测；
 //! - 名字严格整词匹配，同名 shadowing 按作用域就近解析。
 

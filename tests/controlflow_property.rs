@@ -388,9 +388,9 @@ static SAMPLE_COUNT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicU
 fn check(stmts: Vec<Stmt>, init: [f64; 3]) {
     let src = render_program(&stmts, init);
     let expected = reference(&stmts, init);
-    let (prog, _w) = mora::parser_v3::ParserV3::compile(&src)
+    let (prog, _w) = mora::test_support::pipeline::compile(&src)
         .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerror: {e}"));
-    let mut core = mora::runtime::CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (got, _) = mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("run failed:\n{src}\nerror: {e}"));
     assert_eq!(
@@ -515,9 +515,9 @@ fn control_flow_matches_reference() {
         let src = render_program(&stmts, init);
         let expected = reference(&stmts, init);
 
-        let (prog, _w) = mora::parser_v3::ParserV3::compile(&src)
+        let (prog, _w) = mora::test_support::pipeline::compile(&src)
             .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerror: {e}"));
-        let mut core = mora::runtime::CoreRuntime::default();
+        let mut core = mora::test_support::pipeline::runtime();
         let (got, _) = mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core)
             .unwrap_or_else(|e| panic!("run failed:\n{src}\nerror: {e}"));
 

@@ -47,7 +47,7 @@
 //! [let a = 1, a]       → parse error（首行）；依赖 a 的第二行静默无输出
 //! ```
 //!
-//! 根因**未定位**（`ParserV3::compile` 对同一文本在文件里能过、在 REPL 的
+//! 根因**未定位**（`旧前端 compile` 对同一文本在文件里能过、在 REPL 的
 //! 首行上失败），本轮不臆断。已记入 CHANGELOG 待查。
 
 use std::io::Write;

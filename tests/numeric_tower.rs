@@ -42,20 +42,17 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 /// 跑一段源码，返回 `Value` 的 Debug 形态。
 ///
 /// **同时跑 typeck** —— 本文件里所有断言都必须是「用户真写得出来」的代码。
 fn run(src: &str) -> String {
-    let (prog, witnesses) = match ParserV3::compile(src) {
+    let (prog, witnesses) = match mora::test_support::pipeline::compile(src) {
         Ok(v) => v,
         Err(e) => panic!("compile failed: {e}\n--- src ---\n{src}"),
     };
-    let errs = check_program_witnesses(&witnesses);
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "这段源码被 typeck 拒绝，本测试却在断言它的行为 —— 断言的是用户写不出来的代码。\n\
@@ -63,7 +60,7 @@ fn run(src: &str) -> String {
         errs.iter().map(|e| e.message.clone()).collect::<Vec<_>>()
     );
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -72,12 +69,12 @@ fn run(src: &str) -> String {
 
 /// 只跑运行期、**故意绕过 typeck**。
 fn run_runtime_only(src: &str) -> String {
-    let (prog, _w) = match ParserV3::compile(src) {
+    let (prog, _w) = match mora::test_support::pipeline::compile(src) {
         Ok(v) => v,
         Err(e) => return format!("COMPILE-ERR: {e}"),
     };
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -461,14 +458,14 @@ fn list_broadcast_still_rejects_non_numeric_operands() {
         ("str * number", "\"a\" * 2\n"),
         ("str + number", "\"a\" + 2.5\n"),
     ] {
-        let (func, witnesses) = match ParserV3::compile(src) {
+        let (func, witnesses) = match mora::test_support::pipeline::compile(src) {
             Ok(v) => v,
             Err(e) => {
                 failures.push(format!("  [{name}] 编译失败：{e}"));
                 continue;
             }
         };
-        let errs = check_program_witnesses(&witnesses);
+        let errs = mora::test_support::pipeline::errors_of(&witnesses);
         if errs.is_empty() {
             failures.push(format!("  [{name}] typeck 竟放行了：{src}"));
         } else {

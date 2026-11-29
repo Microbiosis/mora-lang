@@ -1,12 +1,12 @@
 //! v0.55 Phase A: Parser V3 minimal grammar coverage
 //!
-//! 验证 ParserV3::compile 能正确编译基本语法结构。
+//! 验证 旧前端 compile 能正确编译基本语法结构。
 //! 旧 parse_code_v3 路径已删除（AGENTS.md §6 禁止兼容桥）。
 
-use mora::parser_v3::ParserV3;
-
 fn compile_ok(src: &str) -> mora::mir::control::ControlProgram {
-    ParserV3::compile(src).expect("compile should succeed").0
+    mora::test_support::pipeline::compile(src)
+        .expect("compile should succeed")
+        .0
 }
 
 #[test]
@@ -66,7 +66,7 @@ fn task_compiles() {
 #[test]
 fn import_compiles() {
     // import 语句编译成功（文件不存在时 parser 不验证，运行时才报错）
-    let result = ParserV3::compile("import \"some_module\"");
+    let result = mora::test_support::pipeline::compile("import \"some_module\"");
     // import 可能因文件不存在在编译阶段就失败，这是可接受的
     assert!(result.is_ok() || result.is_err(), "import should not panic");
 }
@@ -84,7 +84,7 @@ fn closure_compiles() {
 #[test]
 fn mcp_server_compiles() {
     // McpServer::new() 可能需要特定的运行时上下文
-    let result = ParserV3::compile("let mcp = McpServer::new()");
+    let result = mora::test_support::pipeline::compile("let mcp = McpServer::new()");
     // 如果编译失败，这是可接受的（运行时依赖）
     assert!(
         result.is_ok() || result.is_err(),

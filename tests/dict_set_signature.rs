@@ -33,14 +33,11 @@
 //! —— 若只放宽形参而仍返回 `Dict(k, v)`，存进去的 `Any` 与声明的 `v`
 //! 会对不上，`e["b"]` 又会被按 `v` 复查而报错（实测会这样）。
 
-use mora::cli::compile_and_opt;
-use mora::parser_v3::ParserV3;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::typeck::format_error;
 
 fn diagnostics(src: &str) -> Vec<String> {
-    let (_f, wits) = compile_and_opt(src, None).expect("应能编译");
-    check_program_witnesses(&wits)
+    let (_f, wits) = mora::test_support::pipeline::compile_and_opt(src, None).expect("应能编译");
+    mora::test_support::pipeline::errors_of(&wits)
         .iter()
         .map(format_error)
         .collect()
@@ -160,8 +157,8 @@ fn d127_neighbouring_dict_signatures_are_untouched() {
                let n: number = d.len()\n\
                let g = d.get(\"a\")\n\
                print(ks, vs, n, g)\n";
-    let (_f, wits) = ParserV3::compile(src).expect("语法应通过");
-    let errs = check_program_witnesses(&wits);
+    let (_f, wits) = mora::test_support::pipeline::compile(src).expect("语法应通过");
+    let errs = mora::test_support::pipeline::errors_of(&wits);
     assert!(
         errs.is_empty(),
         "keys/values/len/get 的签名不受 `set` 改动影响; 实际: {:?}",

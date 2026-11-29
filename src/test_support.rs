@@ -273,6 +273,204 @@ impl Drop for TempFile {
     }
 }
 
+// ======================================================================
+// 单一管线测试辅助（替代已删除的 witness API）
+// ======================================================================
+
+/// 测试侧对**单一编译管线**的薄封装。
+///
+/// 旧栈删除后，测试不再有 `旧前端 compile`（解析 + 旧 lowering）与
+/// `旧类型检查器`（旧 witness 类型检查）。本模块让测试仍能表达
+/// 「解析 + 类型检查 + lowering」这件事，但走的是生产用的同一条管线
+/// （`pipeline::compile_source_with_diagnostics`）。
+///
+/// 与旧 API 的语义对应：
+/// - 旧前端的解析 + 降低入口只做语法与结构，**不**做类型检查；这里类型错误也会
+///   返回 `Ok((占位 ControlProgram, 诊断))`，让「先编译、再单独看诊断」的测试
+///   写法保持成立；
+/// - 旧类型检查器返回诊断列表；这里用
+///   [`pipeline::errors_of`] 投影（诊断在第一次 `compile` 时已算好，不重复推断）。
+pub mod pipeline {
+    use crate::error::{MoraError, MoraResult};
+    use crate::mir::control::{
+        BasicBlock, BlockId, ControlFunction, ControlProgram, ControlTerminator, FnId,
+        FunctionKind, KillMask, OptLevel, SymbolTable,
+    };
+    use crate::typeck::TypeError;
+
+    /// 契约一致的空程序：入口函数存在，且是一个直接 `return nil` 的合法 CFG。
+    ///
+    /// 只在「编译失败但测试只关心诊断」的路径使用，不会被真正执行。入口必须可
+    /// 解析（`verify_program` 通过），否则「`Ok` 就意味着可验证的程序」这条
+    /// 测试管线契约会被破坏（proptest 会拿到 entry 越界的占位程序）。
+    fn placeholder_control() -> ControlProgram {
+        let main_id = FnId(0);
+        let entry_block = BlockId(0);
+        let main = ControlFunction {
+            id: main_id,
+            name: None,
+            kind: FunctionKind::Main,
+            params: Vec::new(),
+            param_has_default: Vec::new(),
+            param_borrows: Vec::new(),
+            upvalues: Vec::new(),
+            shared_locals: Vec::new(),
+            local_names: Vec::new(),
+            n_locals: 0,
+            n_regs: 0,
+            blocks: vec![BasicBlock {
+                id: entry_block,
+                params: Vec::new(),
+                insts: Vec::new(),
+                inst_kill_masks: Vec::new(),
+                term_kill_mask: KillMask::Empty,
+                terminator: ControlTerminator::Return(None),
+            }],
+            entry: entry_block,
+            handler_k_slot: None,
+            handler_arg_slots: Vec::new(),
+        };
+        ControlProgram {
+            symbols: SymbolTable::new(),
+            functions: vec![main],
+            entry: main_id,
+            globals: Vec::new(),
+            preserve_globals_at_exit: false,
+        }
+    }
+
+    /// 单一管线编译：成功给 (ControlProgram, 空诊断)；有类型诊断时给
+    /// (尽力降低出的 ControlProgram, 诊断)。
+    ///
+    /// 与旧前端 compile 的语义对应：旧前端只解析 + 降低、不跑类型检查，因此
+    /// 「先编译、后单独看诊断（或直接执行）」的测试写法必须仍能拿到可执行的程序。
+    /// 这里在类型检查失败后再做一次**宽松降低**（错误节点按 Type::Error 占位），
+    /// 让执行路径与负例诊断路径互不干扰。
+    ///
+    /// 语法错误与 lowering 失败仍返回 Err（语法上不可编译的程序不应被当成
+    /// 「有类型错误」）。
+    pub fn compile_with_opt(
+        src: &str,
+        opt: Option<OptLevel>,
+    ) -> MoraResult<(ControlProgram, Vec<TypeError>)> {
+        let opt = opt.unwrap_or_default();
+        match crate::pipeline::compile_source_with_diagnostics(src, None, opt) {
+            Ok(program) => Ok((program.control, Vec::new())),
+            Err(crate::pipeline::PipelineError::Typeck(errors)) => {
+                let control = lenient_lower(src, opt).unwrap_or_else(|_| placeholder_control());
+                Ok((control, errors))
+            }
+            Err(crate::pipeline::PipelineError::Syntax(message)) => Err(MoraError::Parse(message)),
+            Err(crate::pipeline::PipelineError::Other(error)) => Err(error),
+        }
+    }
+
+    /// 宽松降低：推断照常跑，缺少结论的表达式节点按 Type::Error 占位后降低。
+    ///
+    /// 只用于测试：生产管线不允许「带诊断继续降低」。
+    fn lenient_lower(src: &str, opt: OptLevel) -> MoraResult<ControlProgram> {
+        let mut ids = crate::hir::NodeIdGen::new();
+        let (hir, syntax_errors) = crate::hir::parse_hir(src, &mut ids);
+        if !syntax_errors.is_empty() {
+            return Err(MoraError::Parse(syntax_errors.join("; ")));
+        }
+        let output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
+        let mut results = output.results;
+        for (id, _span) in crate::hir::typed::expression_nodes(&hir) {
+            if results.expr_type(id).is_none() {
+                let _ = results.insert_expr_type(id, crate::common::types::Type::Error);
+            }
+        }
+        let typed = crate::hir::TypedHirProgram::elaborate_with_imports(
+            hir,
+            results,
+            output.imported_infos,
+        )
+        .map_err(|missing| {
+            MoraError::Other(format!(
+                "测试宽松降低：{} 个表达式节点仍缺类型结论",
+                missing.len()
+            ))
+        })?;
+        let mut control = crate::mir::control::lower_typed(&typed)?;
+        crate::mir::control::optimize_program(&mut control, opt);
+        crate::mir::control::verify_program(&control)?;
+        Ok(control)
+    }
+
+    /// 测试用运行时：注入单一管线的源码编译器（eval / 宏展开需要）。
+    ///
+    /// 生产入口由 CLI 注入；测试里用 crate::test_support::pipeline::runtime() 时没有注入，运行期会
+    /// 显式报错（本仓禁止运行期回退到第二条编译路径）。
+    pub fn runtime() -> crate::runtime::CoreRuntime {
+        crate::runtime::CoreRuntime::default()
+            .with_source_compiler(crate::cli::source_compiler(None))
+    }
+    /// 默认优化等级（`OptLevel::default()`）的单一管线编译。
+    pub fn compile(src: &str) -> MoraResult<(ControlProgram, Vec<TypeError>)> {
+        compile_with_opt(src, None)
+    }
+
+    /// 与旧 `mora::pipeline::compile_source(src, opt)` 同形状：测试里用于指定优化等级。
+    pub fn compile_and_opt(
+        src: &str,
+        opt: Option<OptLevel>,
+    ) -> MoraResult<(ControlProgram, Vec<TypeError>)> {
+        compile_with_opt(src, opt)
+    }
+
+    /// 只要控制流程序（无类型错误时才有意义）。
+    pub fn compile_control(src: &str) -> MoraResult<ControlProgram> {
+        compile(src).map(|(control, _)| control)
+    }
+
+    /// 编译并返回诊断（旧类型检查器的直接替代）。
+    pub fn type_errors(src: &str) -> MoraResult<Vec<TypeError>> {
+        compile(src).map(|(_, errors)| errors)
+    }
+
+    /// 旧前端的 witness 解析入口的直接替代：返回诊断列表（不重复推断）。
+    pub fn parse_errors(src: &str) -> MoraResult<Vec<TypeError>> {
+        type_errors(src)
+    }
+
+    /// 已算好的诊断列表（旧 旧类型检查器(&witnesses) 的直接替代）。
+    pub fn errors_of(errors: &[TypeError]) -> Vec<TypeError> {
+        errors.to_vec()
+    }
+
+    /// 把源码解析成 HIR（测试侧只需语法/翻译成功，不做类型检查）。
+    fn parse(src: &str) -> MoraResult<crate::hir::HirProgram> {
+        let mut ids = crate::hir::NodeIdGen::new();
+        let (hir, errors) = crate::hir::parse_hir(src, &mut ids);
+        if errors.is_empty() {
+            Ok(hir)
+        } else {
+            Err(MoraError::Parse(errors.join("; ")))
+        }
+    }
+
+    /// 顶层 let / fn 绑定名 → 推断类型（旧 infer_program_types 的投影）。
+    pub fn binding_types(src: &str) -> MoraResult<Vec<(String, crate::common::types::Type)>> {
+        let hir = parse(src)?;
+        let snapshot = crate::typeck::elaborate::elaborate_for_lsp(&hir, None);
+        Ok(snapshot
+            .bindings()
+            .iter()
+            .map(|binding| (binding.name.clone(), binding.ty.clone()))
+            .collect())
+    }
+
+    /// 命名函数 / task 的推断效果行（旧 HM 环境里函数箭头上的 row）。
+    pub fn fn_effect_rows(
+        src: &str,
+    ) -> MoraResult<std::collections::HashMap<String, crate::common::types::EffectRow>> {
+        let hir = parse(src)?;
+        let output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
+        Ok(output.fn_effect_rows)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::target_dir_from_env;

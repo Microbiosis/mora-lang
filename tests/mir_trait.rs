@@ -10,18 +10,16 @@
 //! 生成 `ControlFunction`（`FunctionKind::TraitDefault` / trait 方法体），
 //! dispatch 由 `src/runtime/builtins/traits.rs` 完成。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn run_via_execute(source: &str) -> Result<(), String> {
-    let (prog, witnesses) = ParserV3::compile(source).map_err(|e| e.to_string())?;
-    let type_errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(source).map_err(|e| e.to_string())?;
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return Err(format!("typeck: {} error(s)", type_errs.len()));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = std::sync::Arc::new(prog);
     let (_, globals) =
         execute_program(std::sync::Arc::clone(&arc), &mut core).map_err(|e| e.to_string())?;

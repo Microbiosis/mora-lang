@@ -5,18 +5,16 @@ use std::io::Write;
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-use mora::parser_v3::ParserV3;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn mora_bin() -> &'static str {
     env!("CARGO_BIN_EXE_mora")
 }
 
 fn assert_typecheck_fails(src: &str) {
-    let (_prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "expected static HM type error for:\n{src}\nbut typeck succeeded"
@@ -184,7 +182,8 @@ end
         assert!(pass2.status.success());
         let s2 = String::from_utf8_lossy(&pass2.stdout);
         assert_eq!(s1, s2, "mora fmt is not idempotent on {rel}");
-        ParserV3::compile(&s1).unwrap_or_else(|e| panic!("formatted {rel} failed to compile: {e}"));
+        mora::test_support::pipeline::compile(&s1)
+            .unwrap_or_else(|e| panic!("formatted {rel} failed to compile: {e}"));
     }
 }
 

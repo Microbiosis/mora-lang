@@ -6,14 +6,12 @@
 //! 本文件测量并钉住该契约。它是**库层**观察 —— `mora run` 不打印末表达式，
 //! 只有嵌入方（`e2e_helpers::run_source` 等）能看到。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn last_expr(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).expect("compile");
-    let mut core = CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile(src).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{:?}", v),

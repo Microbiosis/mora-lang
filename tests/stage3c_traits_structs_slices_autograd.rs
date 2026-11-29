@@ -18,15 +18,13 @@ use std::sync::Arc;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn typeck_errors(src: &str) -> Result<Vec<mora::typeck::TypeError>, String> {
-    let (_prog, witnesses) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    Ok(check_program_witnesses(&witnesses))
+    let (_prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    Ok(mora::test_support::pipeline::errors_of(&witnesses))
 }
 
 fn assert_typecheck_ok(src: &str) {
@@ -55,14 +53,14 @@ fn assert_typecheck_fails(src: &str, needle: &str) {
 }
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
@@ -256,31 +254,41 @@ let f = fn(x: int, bias: int = 5) x + bias end
         )
     );
 
-    let kw_err =
-        ParserV3::compile("task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, bogus=2)\n")
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_else(|| panic!("expected compile/typeck rejection for unknown keyword"));
+    // 旧行为证据：C2b 前生产 compile 对类型诊断返回 Err；C2b 切换后测试管线的
+    // `pipeline::compile` 按 `src/test_support.rs` 的契约返回 Ok(占位程序, 诊断)，
+    // 因此这里改用 `type_errors` 读取诊断文本（断言内容不变）。
+    let kw_errors = mora::test_support::pipeline::type_errors(
+        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, bogus=2)\n",
+    )
+    .expect("parse must succeed");
+    let kw_err = kw_errors
+        .iter()
+        .map(mora::typeck::format_error)
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
         kw_err.contains("unknown keyword argument"),
-        "unexpected error: {kw_err}"
+        "expected unknown-keyword diagnostic, got: {kw_err}"
     );
-    let dup_err =
-        ParserV3::compile("task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, a=2)\n")
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_else(|| panic!("expected compile/typeck rejection for duplicate keyword"));
+    let dup_errors = mora::test_support::pipeline::type_errors(
+        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, a=2)\n",
+    )
+    .expect("parse must succeed");
+    let dup_err = dup_errors
+        .iter()
+        .map(mora::typeck::format_error)
+        .collect::<Vec<_>>()
+        .join("\n");
     assert!(
         dup_err.contains("duplicate") || dup_err.contains("multiple"),
-        "unexpected error: {dup_err}"
+        "expected duplicate-keyword diagnostic, got: {dup_err}"
     );
-    let miss_err =
-        ParserV3::compile("task g(a: int, b: int = 1): int\n  return a + b\nend\ng(b=2)\n")
-            .err()
-            .map(|e| e.to_string())
-            .unwrap_or_else(|| {
-                panic!("expected compile/typeck rejection for missing required param")
-            });
+    let miss_err = mora::test_support::pipeline::compile(
+        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(b=2)\n",
+    )
+    .err()
+    .map(|e| e.to_string())
+    .unwrap_or_else(|| panic!("expected compile/typeck rejection for missing required param"));
     assert!(
         miss_err.contains("missing required"),
         "unexpected error: {miss_err}"
@@ -450,12 +458,7 @@ fn stage3c_lsp_completion_exposes_new_keywords() {
     let uri = "file:///stage3c.mora";
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: "let x = 1\n".to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(uri.to_string(), "let x = 1\n".to_string()),
     );
     let comp = completion_v3(
         &docs,

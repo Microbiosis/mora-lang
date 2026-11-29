@@ -17,14 +17,13 @@
 //! **有意设计**（有注释声明），不是被错误前提掩盖的缺陷。
 //! 真正破例的只有 `cov` 一个。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn run(src: &str) -> Result<String, String> {
-    let (prog, _w) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))

@@ -1,25 +1,30 @@
-# `docs/` — 文档索引（v0.110.0）
+# `docs/` — 文档索引
 
-> **规则：每个主题只有一份事实源。** 本文件是 `docs/` 目录的总入口；所有核心文档均纳入 Git 版本控制，并由 CI 中的规范守卫测试（`spec_ebnf_census`、`spec_code_block_census`、`spec_ebnf_parity`、`spec_ebnf_wellformedness`、`pipe_multiline`、`control_quasiquote_and_match`）持续校验。
+> **规则：每个主题只有一份事实源。** 本文件是 `docs/` 目录的总入口。历史文档统一放在 [`archive/`](archive/INDEX.md)，不参与规则判定。
 
-## 1. 语言规范与当前架构事实（写代码前优先查阅）
-
-| 文档 | 内容定位 | 状态 |
-| :--- | :--- | :--- |
-| [`mora-spec.md`](mora-spec.md) | **Mora 语言规范（20 章 + 附录）**——词法、语法（§14.2 EBNF）、类型系统、一等 `Tensor` 与 5 项静态检查、自动微分（`grad`/`jvp`/高阶 AD）、`TensorComputeDag` 与 GPU/SIMD 后端、`KVPageAllocator`/`MemoryPool`、Go 式并发、纯 Mora `std/net/http` & `std/mcp`、`MORABC02` 单二进制构建 | **当前事实源（v0.110.0 Wave 1–4 + P1/P2）** |
-| [`architecture-diagram.md`](architecture-diagram.md) | **模块级架构图与职责导览**——`src/` 顶层模块、`std/` 标准库、**单一执行管线**（`ControlProgram` SSA IR + 堆帧 VM，绝无第二解释器）与正交前端树演进标准（CST / Typed HIR / `KernelProgram`）、零依赖 CUDA/Vulkan/Metal/SIMD 后端与 `.morac` AOT 字节码打包 | **当前事实源与新架构标准** |
-
-## 2. 设计基因、演进计划与架构决策
+## 1. 当前有效文档（写代码前优先查阅）
 
 | 文档 | 内容定位 | 状态 |
 | :--- | :--- | :--- |
-| [`influences.md`](influences.md) | **语言设计影响源**——9 门语言设计基因在 Mora `v0.110.0` 中的落地映射与底层原语对照 | **已按 v0.110.0 校准** |
-| [`learning-plan.md`](learning-plan.md) | **语言特性与架构演进蓝图**——从基础函数式/模式匹配/同像性到 Wave 1–4（一等张量、计算图融合、显存页池、Go 式并发、纯 Mora HTTP/MCP 与单二进制交付）的实现映射 | **已按 v0.110.0 校准** |
-| [`decisions/no-borrowed-constraints.md`](decisions/no-borrowed-constraints.md) | **架构决策记录（ADR）**——项目自治原则与核心技术护城河 | **Active（v0.110.0 校准）** |
+| [`mora-spec.md`](mora-spec.md) | **Mora 语言规范**——词法、语法、类型系统、一等 Tensor 与静态检查、自动微分、`TensorComputeDag`、Go 式并发、标准库与 `MORABC02` 单二进制 | 当前事实源（语义以本文件为准） |
+| [`architecture-diagram.md`](architecture-diagram.md) | 模块级架构图与职责导览（单一执行管线 + 正交前端树） | 当前事实源（cutover 阶段随管线切换同步更新） |
+| [`core-kernel-contract.md`](core-kernel-contract.md) | **内核一致性契约**——唯一管线、锁死签名、依赖方向、单一事实源所有者、范式矩阵、文件预算、立即删除清单 | 当前事实源（由 `tests/core_architecture_guard.rs` 强制） |
+| [`tree_architecture_design_plan.md`](tree_architecture_design_plan.md) | 树架构设计方案与阶段状态（CST / Typed HIR / Kernel IR / 单一执行管线） | 当前事实源（阶段状态随实现更新） |
+| [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | 当前阶段计划 |
+| [`influences.md`](influences.md) | 语言设计影响源与底层原语对照 | 参考文档 |
+| [`decisions/`](decisions/) | 架构决策记录（ADR） | 按条目生效 |
+
+## 2. 门禁与测试（与文档断言一一对应）
+
+- `tests/core_architecture_guard.rs`：依赖方向矩阵、单一事实源、文件预算、删除清单计数、文档-代码签名一致。
+- `tests/conformance_matrix.rs` + `tests/conformance/*.mora`：10 个语言范式端到端一致（CST → HIR → 类型检查 → 降级 → VM → LSP）。
+- `tests/cst_lossless.rs` / `cst_parse.rs` / `cst_format.rs` / `cst_incremental.rs`：CST 无损、容错、格式化、增量。
+- `tests/hir_keyword_invariant.rs` / `hir_identity.rs` / `hir_clone.rs` / `hir_type_syntax.rs` / `hir_literal_syntax.rs` / `hir_lower.rs`：HIR 结构不变量。
+- `tests/hir_hm_coverage_report.rs` / `hir_hm_effects.rs` / `hir_hm_family3.rs` / `hir_hm_family4.rs` / `hir_hm_family6.rs`：HIR 推断覆盖与范式行为。
 
 ## 3. 与仓库其它顶层文档的关系
 
-- [`../README.md`](../README.md) — 项目英文总览、安装指南、CLI 速查、语法速览与模块导图（由 `tests/readme_code_block_census.rs` 自动校验其中全部 `mora` 代码块的可解析性与 HM 类型检查）。
-- [`../AGENTS.md`](../AGENTS.md) — **项目级工程与架构原则的最高约束**（§0 架构优先与从底层原语完整构建、§1.2 单一执行管线与正交前端树标准、§3 测试同步原则、§6 禁止兼容桥、§7 概念分类准则）。
-- [`../CHANGELOG.md`](../CHANGELOG.md) — 版本演进与架构变更记录（版本号以 [`../Cargo.toml`](../Cargo.toml) 的 `0.110.0` 为唯一事实源）。
-- [`../examples/hm_inference_examples.md`](../examples/hm_inference_examples.md) — 统一 `Span` 追踪 HM 类型推断、一等张量静态检查、并发类型与代数效果示例集。
+- [`../README.md`](../README.md)：项目总览与使用说明（代码块由 `tests/readme_code_block_census.rs` 校验）。
+- [`../AGENTS.md`](../AGENTS.md)：AI 编码助手最高约束（§0 架构优先 / §1.2 单一执行管线与正交前端树 / §6 禁止兼容桥）。
+- [`../CHANGELOG.md`](../CHANGELOG.md)：版本与架构变更记录。
+- [`../examples/hm_inference_examples.md`](../examples/hm_inference_examples.md)：类型推断与静态检查示例集。

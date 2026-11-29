@@ -14,30 +14,27 @@ use std::sync::Arc;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn assert_typecheck_fails(src: &str) {
-    let (_prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "expected static type error for:\n{src}\nbut typeck succeeded"
@@ -105,12 +102,7 @@ let c = a @ b
     let uri = "file:///p2_gpu.mora";
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: "let d = Tensor::devices()\n".to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(uri.to_string(), "let d = Tensor::devices()\n".to_string()),
     );
     let comp = completion_v3(
         &docs,

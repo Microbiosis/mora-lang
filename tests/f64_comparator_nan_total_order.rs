@@ -30,8 +30,6 @@
 //!
 //! **排列穷举不变式**（D241 同款）+ **真实 Mora 源码**端到端。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
@@ -99,8 +97,8 @@ fn d242_partial_cmp_plus_equal_is_the_broken_form() {
 }
 
 fn run(source: &str) -> String {
-    let (prog, _w) = ParserV3::compile(source).expect("compile");
-    let mut core = CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile(source).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),

@@ -1,0 +1,26 @@
+-- 范式 8：Go 式云原生并发。
+-- 覆盖：spawn（直接调用 / 闭包目标）、channel 发送接收、select 的 case 绑定与
+-- default 臂、task_handle.join、context、可取消 sleep。
+-- W0 边界：取消传播与公平性由 runtime 测试套件覆盖，矩阵只校验前端树与类型结论。
+
+task work(x: int): int
+  sleep(1)
+  return x * 2
+end
+
+let ch = channel(4)
+let h = spawn work(21)
+let replies = channel(1)
+let producer = spawn fn()
+  replies.send("done")
+end
+let doubled = h.join()
+let producer_done = producer.join()
+let reply = replies.recv()
+select
+  case msg = ch.recv() => print("recv:", msg)
+  default -> print("none")
+end
+let picked = reply
+let ctx = context()
+[doubled, producer_done, reply, picked, ctx]

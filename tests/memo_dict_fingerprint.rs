@@ -50,17 +50,16 @@
 use std::sync::Arc;
 
 fn run(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v}"),
         Err(e) => format!("ERR: {e}"),
     }
 }
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 
 fn cases() -> Vec<(&'static str, &'static str, &'static str)> {

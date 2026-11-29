@@ -9,30 +9,27 @@ use std::sync::Arc;
 use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for:\n{src}\ngot: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn assert_typecheck_fails(src: &str) {
-    let (_prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|_e| panic!("compile failed:\n{src}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !errs.is_empty(),
         "expected static type error for:\n{src}\nbut typeck succeeded"
@@ -139,9 +136,9 @@ closed
     assert_eq!(closed, Value::Bool(true));
 
     // Verify accept(ctx) aborts cleanly on context cancellation:
-    let (prog, witnesses) = ParserV3::compile(src).expect("compile");
-    assert!(check_program_witnesses(&witnesses).is_empty());
-    let mut core = CoreRuntime::default();
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&witnesses).is_empty());
+    let mut core = mora::test_support::pipeline::runtime();
     let _ = execute_program(Arc::new(prog), &mut core).expect("outer script succeeds");
 
     // Direct cancelled accept must return Cancelled/Timeout error:
@@ -151,9 +148,10 @@ let ctx = context()
 ctx.cancel("stop accept")
 listener.accept(ctx)
 "#;
-    let (prog2, witnesses2) = ParserV3::compile(cancel_err_src).expect("compile");
-    assert!(check_program_witnesses(&witnesses2).is_empty());
-    let mut core2 = CoreRuntime::default();
+    let (prog2, witnesses2) =
+        mora::test_support::pipeline::compile(cancel_err_src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&witnesses2).is_empty());
+    let mut core2 = mora::test_support::pipeline::runtime();
     let err = execute_program(Arc::new(prog2), &mut core2)
         .expect_err("cancelled accept must fail cleanly");
     assert!(
@@ -202,12 +200,10 @@ l.close()
     let uri = "file:///w2_tcp.mora";
     docs.insert(
         uri.to_string(),
-        DocumentState {
-            uri: uri.to_string(),
-            text: "let l = tcp_listen(\"127.0.0.1:0\")\n".to_string(),
-            version: 1,
-            diagnostics: Vec::new(),
-        },
+        DocumentState::for_test(
+            uri.to_string(),
+            "let l = tcp_listen(\"127.0.0.1:0\")\n".to_string(),
+        ),
     );
     let comp = completion_v3(
         &docs,

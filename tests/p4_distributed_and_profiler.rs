@@ -12,16 +12,14 @@
 use std::net::TcpListener;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::scheduler::TaskScheduler;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn eval_typechecked_with_workers(src: &str, workers: usize) -> Result<Value, String> {
-    let witnesses = ParserV3::parse_witnesses(src).map_err(|e| format!("parse error: {e}"))?;
-    let errors = check_program_witnesses(&witnesses);
+    let witnesses =
+        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     if !errors.is_empty() {
         return Err(errors
             .iter()
@@ -29,9 +27,10 @@ fn eval_typechecked_with_workers(src: &str, workers: usize) -> Result<Value, Str
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let (prog, _) = ParserV3::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
     let sched = Arc::new(TaskScheduler::with_worker_threads(workers).expect("create scheduler"));
-    let mut rt = CoreRuntime::default().with_scheduler(sched);
+    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(sched);
     let (val, _) =
         execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime error: {e}"))?;
     Ok(val)
@@ -372,9 +371,9 @@ fn p4_4_static_typeck_rejects_misused_process_group_and_profiler_apis() {
         ),
     ];
     for (src, label) in cases {
-        let witnesses =
-            ParserV3::parse_witnesses(src).unwrap_or_else(|e| panic!("{label} parse: {e}"));
-        let errs = check_program_witnesses(&witnesses);
+        let witnesses = mora::test_support::pipeline::parse_errors(src)
+            .unwrap_or_else(|e| panic!("{label} parse: {e}"));
+        let errs = mora::test_support::pipeline::errors_of(&witnesses);
         assert!(
             !errs.is_empty(),
             "expected HM typechecker to reject invalid {label} program:\n{src}"

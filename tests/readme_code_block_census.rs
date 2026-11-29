@@ -11,8 +11,6 @@
 //! D108 第一版只硬编码源码、从不打开 spec，把 spec 改回去测试照样全绿 ——
 //! 那不是「一致性测试」，只是语法冒烟。
 
-use mora::parser_v3::ParserV3;
-
 /// 提取 README 里所有 ```mora … ``` 代码块。
 fn readme_mora_blocks() -> Vec<(usize, String)> {
     let text = std::fs::read_to_string("README.md").expect("读 README.md");
@@ -45,9 +43,9 @@ fn d117_census_of_readme_mora_blocks() {
 
     let mut bad = Vec::new();
     for (line, src) in &blocks {
-        match ParserV3::compile(src) {
+        match mora::test_support::pipeline::compile(src) {
             Ok((_prog, witnesses)) => {
-                let type_errors = mora::typeck::check_mir::check_program_witnesses(&witnesses);
+                let type_errors = mora::test_support::pipeline::errors_of(&witnesses);
                 if !type_errors.is_empty() {
                     let msg = mora::typeck::format_error(&type_errors[0]);
                     bad.push(format!("README 行 {line} 类型检查失败: {msg}"));
@@ -76,6 +74,6 @@ fn d117_census_of_readme_mora_blocks() {
 /// 反向对照：解析器确实能解析合法 Mora。
 #[test]
 fn d117_parser_actually_works() {
-    assert!(ParserV3::compile("let x = 1\nprint(x)\n").is_ok());
-    assert!(ParserV3::compile("let = = =\n").is_err());
+    assert!(mora::test_support::pipeline::compile("let x = 1\nprint(x)\n").is_ok());
+    assert!(mora::test_support::pipeline::compile("let = = =\n").is_err());
 }

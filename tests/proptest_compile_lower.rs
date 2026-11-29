@@ -1,6 +1,6 @@
-//! v0.77 / v0.110.0: Zero-dependency deterministic property tests — `ParserV3::compile` robustness.
+//! v0.77 / v0.110.0: Zero-dependency deterministic property tests — `旧前端 compile` robustness.
 //!
-//! Verifies that `ParserV3::compile` never panics on arbitrary token/character combinations and
+//! Verifies that `旧前端 compile` never panics on arbitrary token/character combinations and
 //! that every successful compilation produces a verifiable, non-empty `ControlProgram`.
 
 struct SplitMix64(u64);
@@ -67,7 +67,7 @@ fn compile_never_panics() {
         for _ in 0..count {
             src.push_str(fragments[rng.gen_range(fragments.len())]);
         }
-        let _ = mora::parser_v3::ParserV3::compile(&src);
+        let _ = mora::test_support::pipeline::compile(&src);
     }
 }
 
@@ -81,8 +81,19 @@ fn successful_compile_has_nonempty_body() {
         for _ in 0..len {
             src.push(alphabet[rng.gen_range(alphabet.len())] as char);
         }
-        if let Ok((prog, _)) = mora::parser_v3::ParserV3::compile(&src) {
-            assert!(mora::mir::control::verify_program(&prog).is_ok());
+        if let Ok((prog, errors)) = mora::test_support::pipeline::compile(&src) {
+            // 测试管线的契约：Ok 一律给出可验证的程序。有类型诊断时是契约一致的
+            // 空程序占位（入口存在且 CFG 合法），因此 verify 对两条路径都必须成立。
+            assert!(
+                mora::mir::control::verify_program(&prog).is_ok(),
+                "compile returned a program that fails verification for: {:?}",
+                src
+            );
+            if !errors.is_empty() {
+                // 带诊断的 Ok 只承诺占位程序合法，不承诺有代码（见 test_support
+                // 的 compile 契约）。
+                continue;
+            }
             let entry = prog.func(prog.entry);
             let has_code =
                 entry.blocks.iter().any(|b| !b.insts.is_empty()) || prog.functions.len() > 1;

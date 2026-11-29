@@ -1,19 +1,18 @@
-//! v0.110.0: LSP completion provider —— 关键字 / 内建 / 模块 / 用户符号的合并补全。
+//! LSP completion provider —— 关键字 / 内建 / 模块 / 用户符号的合并补全。
 //!
 //! 数据来源（按插入顺序，后者不覆盖前者）：
-//! - 文档内的 `let` / `fn` 定义（经 `MirWitness` 提取，类型由
-//!   `typeck::check_mir::infer_program_types` 推断）—— `CompletionItemKind` 6（Variable）；
-//! - `runtime::builtins::RUNTIME_BUILTIN_NAMES` —— 10（Property）；
-//! - `value::MODULE_OBJECTS` —— 9（Module）；
-//! - `STAGE3B_TYPES_AND_CTORS`（Stage 3B 数值类型与 `Tensor` 构造子）—— 7（Class）；
-//! - `CANONICAL_KEYWORDS` —— 14（Keyword）。
+//! - 文档内的 let / fn 定义（HIR 提取，类型来自分析快照）—— kind 6（Variable）；
+//! - runtime::builtins::RUNTIME_BUILTIN_NAMES —— 10（Property）；
+//! - value::MODULE_OBJECTS —— 9（Module）；
+//! - STAGE3B_TYPES_AND_CTORS（Stage 3B 数值类型与 Tensor 构造子）—— 7（Class）；
+//! - CANONICAL_KEYWORDS —— 14（Keyword）。
 //!
-//! 所有条目按名称去重，先到先得。
+//! 所有条目按名称去重，先到先得；请求期只读 CachedDocumentTree。
 
 use std::collections::{BTreeSet, HashMap};
 
-use super::parsed_doc_v3;
-use super::parsed_doc_v3::{format_hm_type, make_completion};
+use super::hir_tree;
+use super::position::{format_type, make_completion};
 use crate::flow::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
@@ -190,37 +189,46 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
         None => return Value::Array(vec![]),
     };
 
-    if !docs.contains_key(uri) {
+    let Some(doc) = docs.get(uri) else {
         return Value::Array(vec![]);
-    }
+    };
 
     let mut items: Vec<Value> = Vec::new();
     let mut seen: BTreeSet<String> = BTreeSet::new();
 
-    if let Some((_text, exprs)) = parsed_doc_v3::parsed_doc_v3(docs, uri) {
-        let info = crate::typeck::check_mir::infer_program_types(&exprs);
-        for (name, def_span) in parsed_doc_v3::collect_definitions_v3(&exprs) {
-            if seen.insert(name.clone()) {
-                let detail = info
-                    .bindings
-                    .iter()
-                    .find(|(sp, b_name, _)| *sp == def_span && b_name == &name)
-                    .and_then(|(_, _, ty)| format_hm_type(ty))
-                    .or_else(|| info.env_types.get(&name).and_then(format_hm_type));
-                items.push(make_completion(
-                    &name,
-                    6.0,
-                    Some(detail.as_deref().unwrap_or("variable")),
-                ));
-            }
+    for (name, def_span) in hir_tree::collect_definitions(&doc.tree.hir) {
+        if seen.insert(name.clone()) {
+            let detail = doc
+                .tree
+                .snapshot
+                .bindings()
+                .iter()
+                .rev()
+                .find(|binding| {
+                    binding.name == name
+                        && binding.line == def_span.line
+                        && binding.column == def_span.column
+                })
+                .and_then(|binding| format_type(&binding.ty))
+                .or_else(|| {
+                    doc.tree
+                        .snapshot
+                        .fn_return_type(&name)
+                        .and_then(format_type)
+                });
+            items.push(make_completion(
+                &name,
+                6.0,
+                Some(detail.as_deref().unwrap_or("variable")),
+            ));
         }
     }
 
     for &builtin in crate::runtime::builtins::RUNTIME_BUILTIN_NAMES {
         if seen.insert(builtin.to_string()) {
-            let detail = crate::typeck::check_mir::lookup_builtin_or_module_type(builtin)
+            let detail = hir_tree::builtin_or_module_type(builtin)
                 .as_ref()
-                .and_then(format_hm_type);
+                .and_then(format_type);
             items.push(make_completion(
                 builtin,
                 10.0,

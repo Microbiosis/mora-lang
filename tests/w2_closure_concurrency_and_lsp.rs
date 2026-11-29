@@ -8,16 +8,14 @@ use std::io::Write;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::{TypeError, check_mir::check_program_witnesses, format_error};
+use mora::typeck::{TypeError, format_error};
 use mora::value::Value;
 
 fn compile_typecheck_run(source: &str) -> Value {
-    let (program, witnesses) =
-        ParserV3::compile(source).unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (program, witnesses) = mora::test_support::pipeline::compile(source)
+        .unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let rendered: Vec<String> = errs.iter().map(format_error).collect();
         panic!(
@@ -26,7 +24,7 @@ fn compile_typecheck_run(source: &str) -> Value {
             source
         );
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog = Arc::new(program);
     let (last, globals) = execute_program(Arc::clone(&prog), &mut core)
         .unwrap_or_else(|e| panic!("execute_program failed: {e}\n{source}"));
@@ -40,9 +38,9 @@ fn compile_typecheck_run(source: &str) -> Value {
 }
 
 fn compile_typecheck_run_err(source: &str) -> String {
-    let (program, witnesses) =
-        ParserV3::compile(source).unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (program, witnesses) = mora::test_support::pipeline::compile(source)
+        .unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let rendered: Vec<String> = errs.iter().map(format_error).collect();
         panic!(
@@ -51,7 +49,7 @@ fn compile_typecheck_run_err(source: &str) -> String {
             source
         );
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog = Arc::new(program);
     let (_last, globals) = execute_program(Arc::clone(&prog), &mut core)
         .expect("program init should succeed before runtime failure");
@@ -61,26 +59,26 @@ fn compile_typecheck_run_err(source: &str) -> String {
 }
 
 fn compile_and_typecheck(source: &str) -> Vec<TypeError> {
-    let (_program, witnesses) =
-        ParserV3::compile(source).unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
-    check_program_witnesses(&witnesses)
+    let (_program, witnesses) = mora::test_support::pipeline::compile(source)
+        .unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
+    mora::test_support::pipeline::errors_of(&witnesses)
 }
 
 #[test]
 fn engine_shared_shares_scheduler_and_reactor_across_cloned_runtimes() {
-    let mut core1 = CoreRuntime::default();
+    let mut core1 = mora::test_support::pipeline::runtime();
     let mut core2 = core1.clone();
     assert!(Arc::ptr_eq(core1.shared(), core2.shared()));
     assert!(Arc::ptr_eq(core1.scheduler(), core2.scheduler()));
     assert!(Arc::ptr_eq(core1.reactor(), core2.reactor()));
 
-    let (p1, w1) = ParserV3::compile("let secret = 101i\nsecret").expect("p1");
-    assert!(check_program_witnesses(&w1).is_empty());
+    let (p1, w1) = mora::test_support::pipeline::compile("let secret = 101i\nsecret").expect("p1");
+    assert!(mora::test_support::pipeline::errors_of(&w1).is_empty());
     let (v1, _) = execute_program(Arc::new(p1), &mut core1).expect("exec1");
     assert_eq!(v1, Value::Int(101));
 
-    let (p2, w2) = ParserV3::compile("let other = 202i\nother").expect("p2");
-    assert!(check_program_witnesses(&w2).is_empty());
+    let (p2, w2) = mora::test_support::pipeline::compile("let other = 202i\nother").expect("p2");
+    assert!(mora::test_support::pipeline::errors_of(&w2).is_empty());
     let (v2, _) = execute_program(Arc::new(p2), &mut core2).expect("exec2");
     assert_eq!(v2, Value::Int(202));
 }

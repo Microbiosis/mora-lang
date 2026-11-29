@@ -3,8 +3,8 @@
 //! ## 现象
 //!
 //! `mora --repl` 用 `read_line` **一行一行**读，每行独立走
-//! `ParserV3::compile`（**历史** `src/interpreter/mod.rs:736-748`；今
-//! `src/parser_v3/mod.rs`），**没有多行累积**。
+//! `旧前端 compile`（**历史** `src/interpreter/mod.rs:736-748`；今
+//! `src/旧前端/mod.rs`），**没有多行累积**。
 //! 于是 REPL 里最基本的东西用不了：
 //!
 //! ```text
@@ -126,7 +126,7 @@ fn repl_single_line_and_state_carryover_still_work() {
     );
 }
 
-/// 交互式 REPL 的另一条独立轴：它走**裸 `ParserV3::compile`**，
+/// 交互式 REPL 的另一条独立轴：它走**裸 `旧前端 compile`**，
 /// 不过 9 层管线（与 `import` / `eval()` 同一条路）。D14 已在**根因**
 /// （witness 的 `Call("[]")` 未解码）修掉，所以这里只需要确认
 /// `handle` 块内的索引在 REPL 里也正常。

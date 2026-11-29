@@ -1,7 +1,7 @@
 //! v0.87: Lisp homoiconicity 三件套 — gensym / read / macroexpand 测试
 //!
 //! 测试策略：inline 源码风格（不依赖 fixture），每条测试独立构造 `CoreRuntime`
-//! 和 Environment。通过 ParserV3::compile → execute + run_main_task 执行，
+//! 和 Environment。通过 旧前端 compile → execute + run_main_task 执行，
 //! 将结果存入模块级变量 __result，再从 env 中取出断言。
 //!
 //! 架构注意事项：
@@ -12,16 +12,14 @@
 //!   （gensym 是"volatile" builtin，但 DAG 层尚不知）—— 用多个 let 绑定规避
 //! - v0.84 JSON 对称性：2 + 3 结果为 Float(5.0)（+ 操作语义升级），用字符串比较断言
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::value::Value;
 use std::sync::Arc;
 
 fn run_mora(source: &str) -> Result<Value, String> {
-    let (prog, _witnesses) =
-        ParserV3::compile(source).map_err(|e| format!("compile error: {}", e))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _witnesses) = mora::test_support::pipeline::compile(source)
+        .map_err(|e| format!("compile error: {}", e))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(prog);
     let (_, globals) = execute_program(Arc::clone(&prog_arc), &mut core)
         .map_err(|e| format!("execute error: {}", e))?;

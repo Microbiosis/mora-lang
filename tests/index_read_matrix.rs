@@ -24,14 +24,14 @@
 //! | `m["a"]` / `m["zzz"]` | 1 / **nil** | ✅ 缺失返回 nil 不报错（Python 风格）|
 //! | `xs[true]` / `5[0]` | exit 1 *cannot index* | ✅ |
 //!
-//! ## 索引**赋值**：**整条链路是死代码**
+//! ## 索引**赋值**：基础设施完整，**语法可达性仅限 GPU kernel 体**
 //!
-//! `WitnessKind::IndexAssign` → `MirInst::IndexAssign`（**历史**指令名）→
-//! `h_index_assign` → `index_assign_value` 在 `src/mir/` 与 `src/typeck/` 共
-//! **23 个文件 54 处**都有定义与传递，**但 `src/parser_v3/` 零构造** ——
-//! **没有任何语法能产生它**。
+//! HIR `HirStmtKind::IndexAssign` → Control IR `ControlInst::IndexAssign` →
+//! `index_assign_value` 全链路完整；常规 Mora 宿主代码里 `xs[0] = 9` 仍是
+//! 语法错误（容器值语义不可变），只有 GPU `kernel ... end` 体内的全局显存
+//! 缓冲写入 `out[idx] = v` 能产生它（CST 前瞻守卫 `in_kernel_body`）。
 //!
-//! 实测四种候选写法全部不可达：
+//! 实测四种候选写法在**宿主代码**里全部不可达：
 //!
 //! ```text
 //! xs[0] = 9      → exit 2  Failed to parse
@@ -203,7 +203,7 @@ fn d361_type_mismatch_index_errors_without_full_dump() {
 /// **索引赋值的三种候选写法全部不可达**。
 ///
 /// 这是**否定轮的核心观测**：整条 `IndexAssign` 链路在 `src/mir/` 与
-/// `src/typeck/` 有 54 处定义与传递，但 `src/parser_v3/` **零构造**。
+/// `src/typeck/` 有 54 处定义与传递，但 `src/旧前端/` **零构造**。
 ///
 /// 判定为「功能未接通」而非「静默错值」—— 没有「本该是 A 却是 B」，
 /// 是「压根没法表达」。⇒ 只报告，**不擅动**（与 D346 `xform` 同类）。
@@ -244,54 +244,94 @@ fn d361_list_set_is_a_value_semantics_method_not_index_assignment() {
     );
 }
 
-/// **源码层断言**：`IndexAssign` 在 MIR/typeck 层有定义，且在 v0.111.0（P4-1B）之后
-/// 仅在 `parser_v3` 的 GPU `kernel ... end` 体（`self.scope.in_kernel_body`）内构造 1 处
-/// 用于全局显存缓冲写入 `buf[idx] = expr`；常规 Mora 宿主代码中的 `list`/`dict` 下标赋值
-/// 仍不可达（由 `d361_index_assignment_has_no_reachable_syntax` 钉住）。
+/// **三层断言**：`IndexAssign` 是 HIR / Control IR 的完整基础设施，语法可达性
+/// **仅限 GPU `kernel ... end` 体**（全局显存缓冲写入 `buf[idx] = expr`）。
+///
+/// v0.113.0 Stage C 起前端是 CST → HIR：旧 witness 断言已无对象，判据改写为
+/// 1) HIR 变体与 lowering 存在；2) Control IR 传递它；3) 语法可达性只有 kernel 体
+///    （宿主代码的 `xs[1] = 9` 仍由 CST 前瞻守卫拒绝，见 `d361_index_assignment_has_no_reachable_syntax`）。
 #[test]
-fn d361_index_assign_defined_in_mir_but_never_built_by_parser() {
+fn d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body() {
     let root = concat!(env!("CARGO_MANIFEST_DIR"), "/src");
 
-    // witness 侧：定义完整
-    let witness = std::fs::read_to_string(format!("{root}/mir/witness.rs")).expect("读 witness.rs");
+    // 1) HIR / Control IR 的定义与传递链完整。
+    let hir_node = std::fs::read_to_string(format!("{root}/hir/node.rs")).expect("读 hir/node.rs");
     assert!(
-        witness.contains("IndexAssign {"),
-        "`WitnessKind::IndexAssign` 应仍定义在 witness.rs"
+        hir_node.contains("IndexAssign {"),
+        "HirStmtKind::IndexAssign 应定义在 hir/node.rs"
+    );
+    let hir_lower =
+        std::fs::read_to_string(format!("{root}/hir/lower/stmt.rs")).expect("读 hir/lower/stmt.rs");
+    assert!(
+        hir_lower.contains("HirStmtKind::IndexAssign"),
+        "HIR lowering 应产出 IndexAssign"
+    );
+    let control_ir = std::fs::read_to_string(format!("{root}/mir/control/ir/inst.rs"))
+        .expect("读 control/ir/inst.rs");
+    assert!(
+        control_ir.contains("IndexAssign("),
+        "Control IR 应在传递 IndexAssign"
     );
 
-    // parser 侧：严格仅在 `in_kernel_body` 守卫下出现 1 处（GPU `kernel` 全局缓冲写入）
-    let mut parser_hits = 0usize;
-    let mut kernel_guarded = false;
-    for entry in std::fs::read_dir(format!("{root}/parser_v3")).expect("读 parser_v3") {
-        let p = entry.expect("dir entry").path();
-        if p.extension().and_then(|s| s.to_str()) != Some("rs") {
-            continue;
-        }
-        let src = std::fs::read_to_string(&p).expect("读 rs");
-        let hits = src.matches("IndexAssign").count();
-        parser_hits += hits;
-        if hits > 0 && src.contains("self.scope.in_kernel_body") {
-            kernel_guarded = true;
+    // 2) kernel 体：CST 产出 IndexAssign 节点，HIR 落成 HirStmtKind::IndexAssign。
+    let kernel_src =
+        "kernel fill(out: buf<f32>, n: i32)\n  let idx = global_id()\n  out[idx] = 1.0\nend\n";
+    let kernel_cst = mora::syntax::parse(kernel_src);
+    assert_eq!(kernel_cst.to_text(), kernel_src, "CST 必须无损");
+    assert_eq!(
+        count_of_kind(&kernel_cst, mora::syntax::SyntaxKind::IndexAssign),
+        1,
+        "kernel 体内的 `out[idx] = 1.0` 必须落成 IndexAssign 节点"
+    );
+    let mut ids = mora::hir::NodeIdGen::new();
+    let (kernel_hir, errors) = mora::hir::parse_hir(kernel_src, &mut ids);
+    assert!(errors.is_empty(), "kernel 体翻译必须成功: {errors:?}");
+    let mut kernel_index_assign = 0usize;
+    for stmt in &kernel_hir.stmts {
+        if let mora::hir::HirStmtKind::KernelDef { body, .. } = &stmt.kind {
+            kernel_index_assign += body
+                .iter()
+                .filter(|stmt| matches!(stmt.kind, mora::hir::HirStmtKind::IndexAssign { .. }))
+                .count();
         }
     }
     assert_eq!(
-        parser_hits, 1,
-        "parser_v3 中 IndexAssign 应仅在 GPU kernel 体缓冲写入路径出现 1 处（实得 {parser_hits} 处）"
-    );
-    assert!(
-        kernel_guarded,
-        "parser_v3 的 IndexAssign 构造必须受 `self.scope.in_kernel_body` 严格守卫"
+        kernel_index_assign, 1,
+        "kernel 体的 IndexAssign 必须出现在 HIR 里"
     );
 
-    // 但控制 IR 管线确实在传递它（否则就不是「死代码」而是「没实现」）
-    let control_ir =
-        std::fs::read_to_string(format!("{root}/mir/control/ir.rs")).expect("读 control/ir.rs");
-    let control_lower = std::fs::read_to_string(format!("{root}/mir/control/lower.rs"))
-        .expect("读 control/lower.rs");
-    assert!(
-        control_lower.contains("WitnessKind::IndexAssign")
-            && control_lower.contains("ControlInst::IndexAssign")
-            && control_ir.contains("IndexAssign("),
-        "Control IR 管线应在传递 IndexAssign（这正是它属于「完整基础设施 + 零入口」的原因）"
+    // 3) 宿主代码：`xs[0] = 9` 仍是语法错误（CST ErrorNode），且不产生 IndexAssign。
+    let host_src = "let xs = [1, 2]\nxs[0] = 9\n";
+    let host_cst = mora::syntax::parse(host_src);
+    assert_eq!(host_cst.to_text(), host_src, "CST 必须无损");
+    assert_eq!(
+        count_of_kind(&host_cst, mora::syntax::SyntaxKind::IndexAssign),
+        0,
+        "宿主代码不能产生 IndexAssign 节点"
     );
+    assert!(
+        count_of_kind(&host_cst, mora::syntax::SyntaxKind::ErrorNode) > 0,
+        "宿主代码的下标赋值必须落成 ErrorNode（语法错误）"
+    );
+}
+
+/// 指定种类的全部 CST 节点数（显式栈遍历，避免深树递归）。
+fn count_of_kind(
+    root: &std::sync::Arc<mora::syntax::red::SyntaxNode>,
+    kind: mora::syntax::SyntaxKind,
+) -> usize {
+    let mut count = 0usize;
+    let mut stack: Vec<std::sync::Arc<mora::syntax::red::SyntaxNode>> =
+        vec![std::sync::Arc::clone(root)];
+    while let Some(node) = stack.pop() {
+        if node.kind() == kind {
+            count += 1;
+        }
+        for child in node.children() {
+            if let mora::syntax::red::SyntaxElement::Node(child) = child {
+                stack.push(child);
+            }
+        }
+    }
+    count
 }

@@ -25,10 +25,10 @@ use std::sync::Arc;
 
 /// 跑一段源码，返回顶层 body 的值（格式化后便于断言）。
 fn run(src: &str) -> String {
-    let (prog, _w) = mora::parser_v3::ParserV3::compile(src)
+    let (prog, _w) = mora::test_support::pipeline::compile(src)
         .unwrap_or_else(|e| panic!("compile failed for:\n{src}\n{e}"));
     let arc = Arc::new(prog);
-    let mut core = mora::runtime::CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match mora::runtime::vm::execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),

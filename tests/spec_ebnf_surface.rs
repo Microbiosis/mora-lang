@@ -34,17 +34,16 @@
 
 use std::sync::Arc;
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 
-/// 走**生产路径**（`cli::compile_and_opt`，与 `mora run` 同构）。
+/// 走**生产路径**（`pipeline::compile_source`，与 `mora run` 同构）。
 fn pipe(src: &str) -> String {
-    let (prog, _w) = match mora::cli::compile_and_opt(src, None) {
+    let (prog, _w) = match mora::test_support::pipeline::compile_and_opt(src, None) {
         Ok(v) => v,
         Err(e) => return format!("COMPILE-ERR: {e}"),
     };
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("OK:{v:?}"),
         Err(e) => format!("RUN-ERR:{e}"),
@@ -217,7 +216,7 @@ fn pipe_into_named_function_works() {
 /// | `orchestrate` | OK | 失败 | 失败 |
 /// | `import_stmt` | 运行期解析 | 失败 | 失败 |
 ///
-/// 机制：`parser_v3` 有**两个**语句分派器 —— `emit_statement_w`（顶层）与
+/// 机制：`旧前端` 有**两个**语句分派器 —— `emit_statement_w`（顶层）与
 /// `emit_statement_expr_w`（嵌套）。后者只覆盖「动作类」语句，**不含任何
 /// 声明类**。`worker` / `parallel` / `observe` / `transaction` 等能嵌套正是因为
 /// 它们在后者里；`macro` 不能嵌套却能嵌进 `with` 块，说明这不是刻意的
@@ -282,9 +281,8 @@ fn declaration_statements_work_at_top_level() {
 fn trait_machinery_exists_on_the_runtime_side() {
     use mora::common::trait_info::{TraitInfo, TraitMethodSig};
     use mora::mir::control::{ControlInst, SymId, VReg};
-    use mora::runtime::CoreRuntime;
 
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     core.register_trait(
         "T".to_string(),
         TraitInfo {

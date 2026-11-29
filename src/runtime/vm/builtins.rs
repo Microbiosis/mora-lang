@@ -12,9 +12,9 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::common::Span;
+use crate::common::types::ambient;
 use crate::error::{MoraError, MoraResult};
 use crate::mir::control::BuiltinFnId;
-use crate::mir::effect::ambient;
 use crate::runtime::CoreRuntime;
 use crate::runtime::builtins::impls::{eval_borrowing_builtin_slots, eval_pure_builtin};
 use crate::runtime::builtins::method::{eval_borrowing_method_slots, eval_pure_method};

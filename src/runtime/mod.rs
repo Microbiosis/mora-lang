@@ -9,6 +9,9 @@
 pub mod autograd;
 pub(crate) mod autograd_higher_order;
 pub mod builtins;
+pub mod effect_data;
+/// v0.113.0 E-1: 进程级 OS 原生事件底座（epoll / kqueue / WSAPoll）。
+pub(crate) mod io_driver;
 // Wave 4: Native TensorComputeDag, operator fusion & DeviceBackend abstraction
 pub mod compute_dag;
 pub mod core;

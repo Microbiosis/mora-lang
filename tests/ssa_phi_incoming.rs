@@ -25,14 +25,14 @@
 //! 循环，过程本身留在各条注释里。
 
 use mora::mir::control::{ControlProgram, OptLevel, verify_program};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use std::sync::Arc;
 
 /// 编译一个含 `for` 循环的程序并验证其 ControlProgram。
 fn control_of(src: &str, level: OptLevel) -> ControlProgram {
-    let (prog, _w) = mora::cli::compile_and_opt(src, Some(level)).expect("compile should succeed");
+    let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, Some(level))
+        .expect("compile should succeed");
     verify_program(&prog).expect("verify_program should succeed");
     prog
 }
@@ -63,7 +63,7 @@ fn d254_phi_incoming_covers_every_predecessor() {
         let mut results = Vec::new();
         for level in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {
             let prog = control_of(src, level);
-            let mut rt = CoreRuntime::default();
+            let mut rt = mora::test_support::pipeline::runtime();
             let (val, _) = execute_program(Arc::new(prog), &mut rt).expect("execute_program");
             results.push(val.to_string());
         }
@@ -165,7 +165,8 @@ fn d256_ssa_definition_targets_are_unique() {
             mora::mir::control::OptLevel::Basic,
             mora::mir::control::OptLevel::Aggressive,
         ] {
-            let (prog, _) = mora::cli::compile_and_opt(src, Some(opt)).expect("compile");
+            let (prog, _) =
+                mora::test_support::pipeline::compile_and_opt(src, Some(opt)).expect("compile");
             mora::mir::control::verify_program(&prog).unwrap_or_else(|e| {
                 panic!("Control SSA invariants violated at {opt:?} for {src:?}: {e}")
             });

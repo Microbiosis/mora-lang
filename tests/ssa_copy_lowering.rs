@@ -39,8 +39,8 @@ use mora::mir::control::{ControlProgram, OptLevel, verify_program};
 
 /// 编译并跑激进优化后的 ControlProgram。
 fn optimized_control(src: &str) -> ControlProgram {
-    let (prog, _) =
-        mora::cli::compile_and_opt(src, Some(OptLevel::Aggressive)).expect("编译应当成功");
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::Aggressive))
+        .expect("编译应当成功");
     verify_program(&prog).expect("verify_program 应当通过");
     prog
 }
@@ -86,13 +86,13 @@ fn d420_ssa_output_never_uses_dot_tmp_env_names() {
 
 #[test]
 fn d420_ssa_copy_lowers_to_register_copy() {
-    let (prog, _) = mora::cli::compile_and_opt(
+    let (prog, _) = mora::test_support::pipeline::compile_and_opt(
         "let x = if 1 > 0\n  7\nelse\n  8\nend\nx\n",
         Some(mora::mir::control::OptLevel::Aggressive),
     )
     .expect("compile");
     mora::mir::control::verify_program(&prog).expect("verify");
-    let mut core = mora::runtime::CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) =
         mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core).expect("execute");
     assert_eq!(v, mora::value::Value::Int(7));

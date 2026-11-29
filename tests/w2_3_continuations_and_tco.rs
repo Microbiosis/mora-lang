@@ -9,16 +9,14 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn check_and_run(src: &str) -> Result<Value, String> {
-    let (mut prog, witnesses) = ParserV3::compile(src).map_err(|e| e.to_string())?;
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(format!(
             "TYPECK: {}",
@@ -29,7 +27,7 @@ fn check_and_run(src: &str) -> Result<Value, String> {
         ));
     }
     optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core).map_err(|e| e.to_string())?;
     Ok(val)
 }
@@ -229,8 +227,9 @@ let ok = handle Eff {
 }
 ok
 "#;
-    let (_, w_ok) = ParserV3::compile(valid).expect("compile valid explicit resume");
-    let errs_ok = check_program_witnesses(&w_ok);
+    let (_, w_ok) =
+        mora::test_support::pipeline::compile(valid).expect("compile valid explicit resume");
+    let errs_ok = mora::test_support::pipeline::errors_of(&w_ok);
     assert!(
         errs_ok.is_empty(),
         "valid explicit resume failed typeck: {errs_ok:?}"
@@ -246,8 +245,9 @@ handle Eff {
   "not-an-int"
 }
 "#;
-    let (_, w_bad_ret) = ParserV3::compile(bad_ret).expect("compile bad handler return");
-    let errs_bad_ret = check_program_witnesses(&w_bad_ret);
+    let (_, w_bad_ret) =
+        mora::test_support::pipeline::compile(bad_ret).expect("compile bad handler return");
+    let errs_bad_ret = mora::test_support::pipeline::errors_of(&w_bad_ret);
     assert!(
         !errs_bad_ret.is_empty(),
         "handler returning String while body returns Int must fail typeck"
@@ -262,8 +262,9 @@ handle Eff {
   resume("wrong-type")
 }
 "#;
-    let (_, w_bad_arg) = ParserV3::compile(bad_arg).expect("compile bad resume arg");
-    let errs_bad_arg = check_program_witnesses(&w_bad_arg);
+    let (_, w_bad_arg) =
+        mora::test_support::pipeline::compile(bad_arg).expect("compile bad resume arg");
+    let errs_bad_arg = mora::test_support::pipeline::errors_of(&w_bad_arg);
     assert!(
         !errs_bad_arg.is_empty(),
         "passing String to `resume` when perform expects Int must fail typeck"

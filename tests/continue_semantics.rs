@@ -19,15 +19,14 @@
 //! 不跳过分别放进两支），应当得到**完全相同**的结果；而把 `continue` 整个
 //! 删掉，则应当恰好多出被跳过的那些次。三者交叉即可独立判定对错。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn run(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),

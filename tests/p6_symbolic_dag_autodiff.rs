@@ -20,19 +20,17 @@
 use std::sync::Arc;
 
 use mora::error::MoraResult;
-use mora::parser_v3::ParserV3;
-use mora::runtime::{CoreRuntime, vm};
-use mora::typeck::check_mir::check_program_witnesses;
+use mora::runtime::vm;
 use mora::value::Value;
 
 fn eval_source(src: &str) -> MoraResult<Value> {
-    let (prog, witnesses) = ParserV3::compile(src)?;
-    let errors = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)?;
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errors.is_empty(),
         "unexpected typeck errors: {errors:?}\nsource:\n{src}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = vm::execute_program(Arc::new(prog), &mut core)?;
     Ok(val)
 }
@@ -507,8 +505,8 @@ true
 
     // 2. Static HM purity check rejects in-place tensor_mutate inside trace_value_and_grad_dag
     let impure_src = "task bad(x: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>\n  x.fill_(1.0)\n  return x\nend\ntrace_value_and_grad_dag(bad, Tensor::zeros([2]))\n";
-    let (_, witnesses) = ParserV3::compile(impure_src).expect("parse impure");
-    let diags = check_program_witnesses(&witnesses);
+    let (_, witnesses) = mora::test_support::pipeline::compile(impure_src).expect("parse impure");
+    let diags = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         diags
             .iter()

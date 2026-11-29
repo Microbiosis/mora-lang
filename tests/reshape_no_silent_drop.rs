@@ -17,7 +17,7 @@
 //!
 //! | 出处 | 内容 |
 //! |---|---|
-//! | `docs/learning-plan.md:166` | 「元素按 ravel 顺序复制，**不足则循环重复**」—— 方向是「补」，**从未说「多就丢」** |
+//! | `docs/archive/design-history/learning-plan.md:166` | 「元素按 ravel 顺序复制，**不足则循环重复**」—— 方向是「补」，**从未说「多就丢」** |
 //! | `docs/mora-spec.md:1068` | 只写「重塑列表」 |
 //! | `tests/list_methods.rs:110` | `// 既有行为：不足时循环重复已有前缀补齐` —— **填充**是设计 |
 //! | `tests/list_methods.rs` 的 6 条 reshape 判据 | 全是「恰好」或「填充」，**无一条覆盖截断** |
@@ -137,7 +137,7 @@ fn d325_reshape_padding_and_exact_shapes_unchanged() {
         ("[1,2,3,4].reshape(2,2)", "[[1, 2], [3, 4]]"),
         ("[1,2,3,4].reshape(1,4)", "[[1, 2, 3, 4]]"),
         ("[1,2,3,4].reshape(4,1)", "[[1], [2], [3], [4]]"),
-        // 填充：**循环重复**已有前缀（learning-plan.md:166 记的「既有行为」）
+        // 填充：**循环重复**已有前缀（docs/archive/design-history/learning-plan.md:166 记的「既有行为」）
         ("[1,2,3,4].reshape(2,3)", "[[1, 2, 3], [4, 1, 2]]"),
         ("[1,2,3,4].reshape(3,2)", "[[1, 2], [3, 4], [1, 2]]"),
     ] {

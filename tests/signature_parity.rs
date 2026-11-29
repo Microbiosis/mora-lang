@@ -24,15 +24,14 @@
 use mora::test_support::TempFile;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::dispatch::builtin_signatures;
+use mora::typeck::methods::builtin_signatures;
 
 fn run(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
         Err(e) => format!("ERR: {e}"),
@@ -89,7 +88,7 @@ fn runtime_type_of(expr: &str) -> String {
 ///
 /// `type_of()` 只能报**外层构造名**（`List(Int)` → `list`），元素类型
 /// 报不出来，故带参数的写法只取外层。
-fn declared_type_string(t: &mora::typeck::Type) -> String {
+fn declared_type_string(t: &mora::common::types::Type) -> String {
     let s = t.name().to_lowercase();
     // 泛型写作 `list<float>` / `dict<string, any>`，去掉参数部分只留外层构造名
     s.split_once('<').map(|(h, _)| h.to_string()).unwrap_or(s)
@@ -212,7 +211,7 @@ fn range_element_type_matches_runtime() {
         .expect("range 应在签名表里")
         .1;
     let list_ty = match &sig.return_type {
-        mora::typeck::Type::List(inner) => inner.name().to_lowercase(),
+        mora::common::types::Type::List(inner) => inner.name().to_lowercase(),
         other => panic!("range 应返回 List，实得 {other:?}"),
     };
     assert_eq!(
@@ -416,8 +415,8 @@ fn method_runtime_return_types_match_expectations() {
 /// 两边任一漂移都会被抓到 —— 期望值是人抄的，声明是代码里的。
 #[test]
 fn method_declared_return_types_match_expectations() {
-    use mora::typeck::Type;
-    use mora::typeck::dispatch::method_signature;
+    use mora::common::types::Type;
+    use mora::typeck::methods::method_signature;
 
     let recv_ty = |r: &str| -> Type {
         match r {
@@ -455,8 +454,8 @@ fn method_declared_return_types_match_expectations() {
 /// "Expected 0 arguments, got 1"；v0.103 Router.route 三参被误报零参）。
 #[test]
 fn method_declared_arity_matches_runtime() {
-    use mora::typeck::Type;
-    use mora::typeck::dispatch::method_signature;
+    use mora::common::types::Type;
+    use mora::typeck::methods::method_signature;
 
     // (receiver, method, 声明的用户参���数, 实调用里实参数)
     let cases: &[(&str, &str, usize, &str, &str)] = &[

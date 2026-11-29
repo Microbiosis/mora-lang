@@ -110,7 +110,7 @@ fn short_circuit_keeps_the_value_semantics() {
 
 /// 生产路径编译（witness → Control SSA）。
 fn compile_production(src: &str) -> ControlProgram {
-    mora::parser_v3::ParserV3::compile(src).expect("解析").0
+    mora::test_support::pipeline::compile(src).expect("解析").0
 }
 
 /// 判据 ②：entry block 必须先经 `Branch` 短路决策，rhs 的 `Call(bump)` 必须在后续基本块发射（不得在 Branch 前急切求值）。

@@ -35,16 +35,15 @@
 //!    **与 D102 同源：写判据/复现式之前先确认它在当前实现下成立。**
 
 use mora::mir::control::OptLevel;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{execute_program, run_main_task};
 
 /// 应用 Control IR 优化（不 panic 且通过校验 — 管线正确性由等价性测试治理）。
 fn optimize_without_panic(source: &str, level: OptLevel) {
-    let (prog, _witnesses) =
-        mora::cli::compile_and_opt(source, Some(level)).expect("compile should succeed");
+    let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, Some(level))
+        .expect("compile should succeed");
     mora::mir::control::verify_program(&prog).expect("verify_program should succeed");
     let prog_arc = std::sync::Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     if let Ok((_, globals)) = execute_program(prog_arc.clone(), &mut core) {
         let _ = run_main_task(prog_arc, globals, &mut core);
     }
@@ -54,11 +53,11 @@ fn optimize_without_panic(source: &str, level: OptLevel) {
 fn assert_task_equiv(source: &str) {
     let run =
         |level: Option<OptLevel>| -> Result<(mora::value::Value, mora::value::Value), String> {
-            let (prog, _witnesses) =
-                mora::cli::compile_and_opt(source, level).map_err(|e| e.to_string())?;
+            let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, level)
+                .map_err(|e| e.to_string())?;
             mora::mir::control::verify_program(&prog).map_err(|e| e.to_string())?;
             let prog_arc = std::sync::Arc::new(prog);
-            let mut core = CoreRuntime::default();
+            let mut core = mora::test_support::pipeline::runtime();
             let (v, globals) =
                 execute_program(prog_arc.clone(), &mut core).map_err(|e| e.to_string())?;
             let tv = run_main_task(prog_arc, globals, &mut core).map_err(|e| e.to_string())?;
@@ -115,10 +114,10 @@ fn task_arithmetic_equiv() {
 /// v0.75.7 修复后此场景必须等价。
 fn assert_top_level_equiv(source: &str) {
     let run = |level: Option<OptLevel>| -> Result<mora::value::Value, String> {
-        let (prog, _witnesses) =
-            mora::cli::compile_and_opt(source, level).map_err(|e| e.to_string())?;
+        let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, level)
+            .map_err(|e| e.to_string())?;
         mora::mir::control::verify_program(&prog).map_err(|e| e.to_string())?;
-        let mut core = CoreRuntime::default();
+        let mut core = mora::test_support::pipeline::runtime();
         let (v, _) =
             execute_program(std::sync::Arc::new(prog), &mut core).map_err(|e| e.to_string())?;
         Ok(v)
@@ -166,9 +165,9 @@ fn task_loop_equiv() {
 fn dag_algebraic_placeholder_fix_regression() {
     let source = "let x = 10\nlet y = x + 0\ny\n";
     let (prog, _witnesses) =
-        mora::cli::compile_and_opt(source, Some(OptLevel::Aggressive)).unwrap();
+        mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::Aggressive)).unwrap();
     mora::mir::control::verify_program(&prog).unwrap();
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(std::sync::Arc::new(prog), &mut core).unwrap();
     assert_eq!(v.to_string(), "10");
 }
@@ -176,7 +175,8 @@ fn dag_algebraic_placeholder_fix_regression() {
 #[test]
 fn deconstruct_skips_return_none() {
     let source = "let x = 42\nx\n";
-    let (prog, _witnesses) = mora::cli::compile_and_opt(source, Some(OptLevel::Basic)).unwrap();
+    let (prog, _witnesses) =
+        mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::Basic)).unwrap();
     mora::mir::control::verify_program(&prog).unwrap();
     assert!(
         !prog.functions[prog.entry.0 as usize]
@@ -188,7 +188,7 @@ fn deconstruct_skips_return_none() {
             )),
         "优化后顶层隐式返回不应发射 Return(None)"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(std::sync::Arc::new(prog), &mut core).unwrap();
     assert_eq!(v.to_string(), "42");
 }
@@ -199,7 +199,8 @@ fn deconstruct_skips_return_none() {
 fn taskdef_survives_ssa_optimization() {
     let source = "task main()\n  return 1 + 2\nend\n";
     let (mut prog, _witnesses) =
-        mora::cli::compile_and_opt(source, Some(OptLevel::None)).expect("compile");
+        mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::None))
+            .expect("compile");
     let has_reg_task = |p: &mora::mir::control::ControlProgram| {
         p.functions.iter().any(|f| {
             f.blocks.iter().any(|b| {
@@ -217,7 +218,7 @@ fn taskdef_survives_ssa_optimization() {
         "Aggressive 优化后 RegisterTask 必须保留"
     );
     let prog_arc = std::sync::Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (_, globals) = execute_program(prog_arc.clone(), &mut core).expect("exec");
     let res = run_main_task(prog_arc, globals, &mut core).expect("run_main_task");
     assert_eq!(res.to_string(), "3");

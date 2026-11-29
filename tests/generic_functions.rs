@@ -11,13 +11,11 @@
 //! 4. 泛型容器（`list<T>`）可用；
 //! 5. 作用域严格：泛型名不泄漏；首字母重复报错；裸参零回归。
 
-use mora::typeck::check_mir::check_program_witnesses;
-
 /// 编译 + typecheck，返回类型错误数（解析失败会 panic，便于定位）。
 fn type_errors(src: &str) -> usize {
-    let (_, witnesses) = mora::parser_v3::ParserV3::compile(src)
+    let (_, witnesses) = mora::test_support::pipeline::compile(src)
         .unwrap_or_else(|e| panic!("应能解析（{src:?}）: {e}"));
-    check_program_witnesses(&witnesses).len()
+    mora::test_support::pipeline::errors_of(&witnesses).len()
 }
 
 /// 泛型函数可声明，且**按调用点各自单形化**：不同类型实参都通过。
@@ -65,12 +63,16 @@ fn generic_container_works() {
 /// 泛型名**不泄漏**到函数外：`T` 只在该泛型声明内是类型变量。
 #[test]
 fn generic_param_does_not_leak() {
-    // 函数体外的 `T` 仍应报「未知类型注解」⇒ 解析失败。
+    // 函数体外的 `T` 仍应报「未知类型注解」。
+    // 旧行为证据：C2b 前生产 compile 对类型诊断返回 Err；C2b 切换后测试管线的
+    // `pipeline::compile` 按 `src/test_support.rs` 的契约把类型诊断折叠为
+    // Ok(占位程序, 诊断)，故此处改用 `type_errors` 断言诊断非空（语义不变）。
+    let errors = mora::test_support::pipeline::type_errors(
+        "task f<T>(x: T)\n  return x\nend\nlet v: T = 1\nprint(v)\n",
+    )
+    .expect("parse must succeed");
     assert!(
-        mora::parser_v3::ParserV3::compile(
-            "task f<T>(x: T)\n  return x\nend\nlet v: T = 1\nprint(v)\n"
-        )
-        .is_err(),
+        !errors.is_empty(),
         "泛型作用域必须严格配对：`T` 不得泄漏到函数外被当作类型变量"
     );
 }

@@ -4,9 +4,7 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
-use mora::parser_v3::ParserV3;
-use mora::runtime::{CoreRuntime, vm::execute_program};
-use mora::typeck::check_mir::check_program_witnesses;
+use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 const PAYLOAD_BYTES: usize = 100_003;
@@ -37,11 +35,12 @@ fn measure(template: &str, n: usize) -> usize {
     let source = template
         .replace("$TEXT", &"x".repeat(PAYLOAD_BYTES))
         .replace("$COUNT", &n.to_string());
-    let (mut program, witnesses) = ParserV3::compile(&source).expect("编译共享读取测试");
-    let errors = check_program_witnesses(&witnesses);
+    let (mut program, witnesses) =
+        mora::test_support::pipeline::compile(&source).expect("编译共享读取测试");
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errors.is_empty(), "{errors:?}");
     optimize_program(&mut program, OptLevel::Basic);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let program = Arc::new(program);
     PAYLOAD_ALLOCATIONS.with(|count| count.set(0));
     let (value, _) = execute_program(program, &mut core).expect("执行共享读取测试");

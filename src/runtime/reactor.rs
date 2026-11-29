@@ -12,11 +12,14 @@ use std::time::{Duration, Instant};
 
 use crate::common::sync::Mutex;
 use crate::error::{MoraError, MoraResult};
+use crate::runtime::io_driver::{Direction, IoRegistration, RawIoHandle, wait_ready};
 use crate::runtime::scheduler::{AsyncNotify, Select2, TaskContext, TaskScheduler, race2, sleep};
 
 /// Async TCP listener backed by non-blocking [`std::net::TcpListener`] with cancellation support.
 pub struct AsyncTcpListener {
     inner: StdTcpListener,
+    /// v0.113.0 E-1: 原生事件注册项，析构即注销。
+    reg: Arc<IoRegistration>,
 }
 
 impl AsyncTcpListener {
@@ -24,7 +27,8 @@ impl AsyncTcpListener {
     pub async fn bind(addr: &str) -> MoraResult<Self> {
         let inner = StdTcpListener::bind(addr)?;
         inner.set_nonblocking(true)?;
-        Ok(Self { inner })
+        let reg = IoRegistration::new(RawIoHandle::of_listener(&inner))?;
+        Ok(Self { inner, reg })
     }
 
     /// Return the resolved local socket address bound by this listener.
@@ -44,19 +48,13 @@ impl AsyncTcpListener {
             match self.inner.accept() {
                 Ok((stream, addr)) => {
                     stream.set_nonblocking(true)?;
-                    return Ok((AsyncTcpStream { inner: stream }, addr));
+                    let reg = IoRegistration::new(RawIoHandle::of_stream(&stream))?;
+                    return Ok((AsyncTcpStream { inner: stream, reg }, addr));
                 }
                 Err(e)
                     if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted =>
                 {
-                    if let Some(c) = ctx {
-                        match race2(c.cancelled(), sleep(Duration::from_millis(1))).await {
-                            Select2::First(err) => return Err(err),
-                            Select2::Second(()) => {}
-                        }
-                    } else {
-                        sleep(Duration::from_millis(1)).await;
-                    }
+                    wait_ready(&self.reg, Direction::Read, ctx).await?;
                 }
                 Err(e) => return Err(MoraError::from(e)),
             }
@@ -67,6 +65,8 @@ impl AsyncTcpListener {
 /// Async buffered-free TCP stream wrapper over non-blocking [`std::net::TcpStream`].
 pub struct AsyncTcpStream {
     inner: StdTcpStream,
+    /// v0.113.0 E-1: 原生事件注册项，析构即注销。
+    reg: Arc<IoRegistration>,
 }
 
 impl AsyncTcpStream {
@@ -122,7 +122,8 @@ impl AsyncTcpStream {
             },
             None => connect_fut.await?,
         };
-        Ok(Self { inner: stream })
+        let reg = IoRegistration::new(RawIoHandle::of_stream(&stream))?;
+        Ok(Self { inner: stream, reg })
     }
 
     /// Write an entire byte slice asynchronously while honoring cancellation.
@@ -142,14 +143,7 @@ impl AsyncTcpStream {
                 Err(e)
                     if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted =>
                 {
-                    if let Some(c) = ctx {
-                        match race2(c.cancelled(), sleep(Duration::from_millis(1))).await {
-                            Select2::First(err) => return Err(err),
-                            Select2::Second(()) => {}
-                        }
-                    } else {
-                        sleep(Duration::from_millis(1)).await;
-                    }
+                    wait_ready(&self.reg, Direction::Write, ctx).await?;
                 }
                 Err(e) => return Err(MoraError::from(e)),
             }
@@ -168,14 +162,7 @@ impl AsyncTcpStream {
                 Err(e)
                     if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted =>
                 {
-                    if let Some(c) = ctx {
-                        match race2(c.cancelled(), sleep(Duration::from_millis(1))).await {
-                            Select2::First(err) => return Err(err),
-                            Select2::Second(()) => {}
-                        }
-                    } else {
-                        sleep(Duration::from_millis(1)).await;
-                    }
+                    wait_ready(&self.reg, Direction::Read, ctx).await?;
                 }
                 Err(e) => return Err(MoraError::from(e)),
             }
@@ -293,6 +280,8 @@ impl MoraTcpListener {
 /// async writes, and lock-free `.close()` wakeup + [`TaskContext`] cancellation support.
 pub struct MoraTcpStream {
     raw: Mutex<Option<StdTcpStream>>,
+    /// v0.113.0 E-1: 与底层 fd 同生命周期的原生事件注册项。
+    reg: Arc<IoRegistration>,
     read_buf: Mutex<Vec<u8>>,
     local_addr: String,
     peer_addr: String,
@@ -317,6 +306,7 @@ impl MoraTcpStream {
         let peer_addr = stream.peer_addr()?.to_string();
         Ok(Arc::new(Self {
             raw: Mutex::new(Some(stream.inner)),
+            reg: stream.reg,
             read_buf: Mutex::new(Vec::new()),
             local_addr,
             peer_addr,
@@ -374,17 +364,11 @@ impl MoraTcpStream {
                     if self.is_closed() {
                         return Err(MoraError::Io("TCP stream is closed".to_string()));
                     }
-                    let wait_tick = race2(close_fut, sleep(Duration::from_millis(1)));
-                    if let Some(c) = ctx {
-                        match race2(c.cancelled(), wait_tick).await {
-                            Select2::First(err) => return Err(err),
-                            Select2::Second(Select2::First(())) => {
-                                return Err(MoraError::Io("TCP stream is closed".to_string()));
-                            }
-                            Select2::Second(Select2::Second(())) => {}
+                    match race2(close_fut, wait_ready(&self.reg, Direction::Read, ctx)).await {
+                        Select2::First(()) => {
+                            return Err(MoraError::Io("TCP stream is closed".to_string()));
                         }
-                    } else if let Select2::First(()) = wait_tick.await {
-                        return Err(MoraError::Io("TCP stream is closed".to_string()));
+                        Select2::Second(res) => res?,
                     }
                 }
                 Err(e) => return Err(MoraError::from(e)),
@@ -493,17 +477,11 @@ impl MoraTcpStream {
                     if e.kind() == ErrorKind::WouldBlock || e.kind() == ErrorKind::Interrupted =>
                 {
                     let close_fut = self.close_notify.notified();
-                    let wait_tick = race2(close_fut, sleep(Duration::from_millis(1)));
-                    if let Some(c) = ctx {
-                        match race2(c.cancelled(), wait_tick).await {
-                            Select2::First(err) => return Err(err),
-                            Select2::Second(Select2::First(())) => {
-                                return Err(MoraError::Io("TCP stream is closed".to_string()));
-                            }
-                            Select2::Second(Select2::Second(())) => {}
+                    match race2(close_fut, wait_ready(&self.reg, Direction::Write, ctx)).await {
+                        Select2::First(()) => {
+                            return Err(MoraError::Io("TCP stream is closed".to_string()));
                         }
-                    } else if let Select2::First(()) = wait_tick.await {
-                        return Err(MoraError::Io("TCP stream is closed".to_string()));
+                        Select2::Second(res) => res?,
                     }
                 }
                 Err(e) => return Err(MoraError::from(e)),

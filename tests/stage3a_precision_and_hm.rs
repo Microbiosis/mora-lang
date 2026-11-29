@@ -6,26 +6,25 @@
 //!   let-polymorphism with ML Value Restriction, Type::Error poison recovery,
 //!   BuiltinModule fail-closed diagnostics, and undefined free-function rejection.
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 use std::sync::Arc;
 
 fn typeck_errors(src: &str) -> Result<Vec<mora::typeck::TypeError>, String> {
-    let (_prog, witnesses) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    Ok(check_program_witnesses(&witnesses))
+    let (_prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    Ok(mora::test_support::pipeline::errors_of(&witnesses))
 }
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) = ParserV3::compile(src).expect("source must compile");
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(src).expect("source must compile");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "unexpected type errors for {src:?}: {errs:?}"
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("execution must succeed");
     val
 }
@@ -94,7 +93,7 @@ fn track3a1_numeric_literals_underscores_scientific_and_suffixes() {
         "1e+",
         "99999999999999999999999999",
     ] {
-        let res = ParserV3::compile(&format!("{bad_lit}\n"));
+        let res = mora::test_support::pipeline::compile(&format!("{bad_lit}\n"));
         assert!(
             res.is_err(),
             "malformed/unsupported numeric literal `{bad_lit}` must fail to compile"
@@ -138,9 +137,10 @@ fn track3a1_matmul_vectors_matrices_and_type_rejection() {
         );
     }
 
-    let (prog, witnesses) = ParserV3::compile("[1, 2] @ [1, 2, 3]\n").expect("compile");
-    assert!(check_program_witnesses(&witnesses).is_empty());
-    let mut core = CoreRuntime::default();
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile("[1, 2] @ [1, 2, 3]\n").expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&witnesses).is_empty());
+    let mut core = mora::test_support::pipeline::runtime();
     assert!(execute_program(Arc::new(prog), &mut core).is_err());
 }
 

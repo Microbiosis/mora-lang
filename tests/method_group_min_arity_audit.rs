@@ -27,7 +27,6 @@
 //! ⇒ 「下限过紧」在本仓是**孤例**，不是系统性缺口。但 D81 的判据**结构上**
 //! 覆盖不到这一侧（见下），所以本条把这条全称核对补上。
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::builtins::linalg::call_linalg_method;
 use mora::runtime::builtins::math::call_math_method;
 use mora::runtime::builtins::stats::call_stats_method;
@@ -52,7 +51,7 @@ fn l(xs: Vec<Value>) -> Value {
 /// 只断言 `is_err()` 会被「类型不对」之类的其它错误蒙对（D336 教训）。
 #[test]
 fn d338_every_min_arity_ge2_method_rejects_one_fewer_arg_at_runtime() {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
 
     // (人类可读标签, min_arity, 少传一个时的实参, 期望错误里的数字)
     let cases: Vec<(&str, usize, Vec<Value>, &str)> = vec![
@@ -143,7 +142,7 @@ fn d338_every_min_arity_ge2_method_rejects_one_fewer_arg_at_runtime() {
 /// `exec.parallel` 少传实参会**成功**（它本来就只需要 1 个）。
 #[test]
 fn d338_exec_parallel_min_arity_is_one_after_d337_fix() {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     // 单参（缺 cmds）必须报错 —— 但那是因为**一个都不给**
     let err = call_exec_method(&mut core, "parallel", &[])
         .expect_err("一个实参都不给必须报错")
@@ -168,7 +167,7 @@ fn d338_exec_parallel_min_arity_is_one_after_d337_fix() {
 /// 这条是主断言的**镜像** —— 防止有人把「放宽下限」误当成「不检查下限」。
 #[test]
 fn d338_min_arity_1_methods_also_reject_zero_args() {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     for (label, err) in [
         ("math.sqrt", call_math_method("sqrt", &[]).err()),
         ("stats.mean", call_stats_method("mean", &[]).err()),

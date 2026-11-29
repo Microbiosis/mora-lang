@@ -11,9 +11,7 @@
 //!    Float runtime types (`2.5 * 0i -> 0.0`) and IEEE-754 semantics
 //!    (`Inf * 0i -> NaN`, `NaN * 0i -> NaN`).
 
-use mora::cli::compile_and_opt;
 use mora::mir::control::{CalleeTarget, ControlInst, ControlTerminator, OptLevel};
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use mora::value::Value;
@@ -24,8 +22,9 @@ const OPT_LEVELS: [OptLevel; 3] = [OptLevel::None, OptLevel::Basic, OptLevel::Ag
 const CLI_OPTS: [Option<&str>; 3] = [None, Some("--opt=1"), Some("--opt=2")];
 
 fn eval_with_opt(src: &str, opt: OptLevel) -> Value {
-    let (prog, _witnesses) = compile_and_opt(src, Some(opt)).expect("compile source");
-    let mut core = CoreRuntime::default();
+    let (prog, _witnesses) =
+        mora::test_support::pipeline::compile_and_opt(src, Some(opt)).expect("compile source");
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(Arc::new(prog), &mut core)
         .expect("execute top")
         .0
@@ -100,7 +99,8 @@ print(total)
     // Structural IR check: `Call(Fn(tick))` must remain inside the loop body
     // (reachable after the conditional loop header branch, not hoisted into entry block).
     for level in [OptLevel::Basic, OptLevel::Aggressive] {
-        let (optimized, _) = compile_and_opt(ntrip_src, Some(level)).expect("compile");
+        let (optimized, _) =
+            mora::test_support::pipeline::compile_and_opt(ntrip_src, Some(level)).expect("compile");
         let main_fn = optimized.func(optimized.entry);
         let entry_has_call = main_fn.blocks[main_fn.entry.0 as usize]
             .insts

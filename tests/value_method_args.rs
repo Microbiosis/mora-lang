@@ -33,15 +33,14 @@
 //! 「本就正确 · 作样板」。**那是错的** —— 那次只审了**负数**一侧，
 //! 没审**类型**一侧：两者都只匹配 `Float`，`Int` 实参同样被拒。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use std::sync::Arc;
 
 fn run(src: &str) -> Result<String, String> {
-    let (prog, _w) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))
@@ -124,7 +123,7 @@ fn d153_crush_json_and_tail_accept_int_max() {
 
 /// D153 主判据 ⑤：错类型必须报**类型错**，不得报「没传」（归因正确）。
 ///
-/// ⚠ **可达性说明（D154 更正）**：本文件用 `ParserV3::compile` + `execute`，
+/// ⚠ **可达性说明（D154 更正）**：本文件用 `旧前端 compile` + `execute`，
 /// **绕过 typeck**。而真实 CLI（`mora <file>` / `mora --check`）会先跑 typeck，
 /// 同一段程序在**用户手上一条都到不了运行期**：
 ///
@@ -229,18 +228,19 @@ fn d153_already_correct_siblings_not_regressed() {
 
 /// D154：钉住**真实 CLI 路径**（带 typeck）对错类型实参的行为。
 ///
-/// 本文件其余判据用 `ParserV3::compile` + `execute` 绕过 typeck；
+/// 本文件其余判据用 `旧前端 compile` + `execute` 绕过 typeck；
 /// 而 `mora <file>` / `mora --check` **会**先跑 typeck，在那里错类型实参
-/// 一条都到不了运行期。本条用 `cli::compile_and_opt` +
-/// `check_program_witnesses` 复现真实链路。
+/// 一条都到不了运行期。本条用 `pipeline::compile_source` +
+/// `旧类型检查器` 复现真实链路。
 ///
 /// 它的存在理由是**让 D153 的 ⑤ 不再自欺**：那条断言的运行期消息，
 /// 用户在 CLI 上永远看不到。
 #[test]
 fn d154_cli_rejects_wrong_typed_arg_before_runtime() {
     let typeck = |src: &str| -> Result<(), String> {
-        let (_f, w) = mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-        let errs = mora::typeck::check_mir::check_program_witnesses(&w);
+        let (_f, w) = mora::test_support::pipeline::compile_and_opt(src, None)
+            .map_err(|e| format!("COMPILE: {e}"))?;
+        let errs = mora::test_support::pipeline::errors_of(&w);
         if errs.is_empty() {
             Ok(())
         } else {

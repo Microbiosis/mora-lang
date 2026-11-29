@@ -26,12 +26,11 @@
 //! **不动的部分**：`max_concurrent = 0` 仍钳到 1（既有行为）；
 //! `max_concurrent` / `timeout_ms` 显式传 `nil` 与**缺参**同义。
 
-use mora::runtime::CoreRuntime;
 use mora::runtime::builtins::call_exec_method;
 use mora::value::Value;
 
 fn exec(args: &[Value]) -> Result<Value, String> {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     call_exec_method(&mut core, "parallel", args).map_err(|e| e.to_string())
 }
 

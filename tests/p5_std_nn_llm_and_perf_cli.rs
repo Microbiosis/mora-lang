@@ -11,19 +11,16 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed:\n{e}"));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "unexpected type errors:\n{errs:?}");
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("VM execution failed:\n{e}"));
     val
@@ -50,8 +47,9 @@ let fc: Linear<4, 3> = Linear<4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"),
 let bad_x: Tensor<f32, [2, 5], cpu> = Tensor::ones([2, 5], "f32", "cpu")
 let _y = fc.forward(bad_x)
 "#;
-    let (_, bad_witnesses) = ParserV3::compile(bad_shape_src).expect("parse bad linear");
-    let bad_errs = check_program_witnesses(&bad_witnesses);
+    let (_, bad_witnesses) =
+        mora::test_support::pipeline::compile(bad_shape_src).expect("parse bad linear");
+    let bad_errs = mora::test_support::pipeline::errors_of(&bad_witnesses);
     assert!(
         !bad_errs.is_empty(),
         "Linear<4, 3>.forward(Tensor<f32, [2, 5]>) must fail static shape check"

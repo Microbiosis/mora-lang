@@ -1,0 +1,1465 @@
+//! 表达式降低：表达式的 HIR 变体到 Control SSA 指令的映射。
+//!
+//! 由旧 lower.rs 的 lower_expr / lower_expr_chain / lower_expr_single 移植：
+//! 二元、短路、管道、方法调用链走显式堆栈的迭代实现（任意深度不爆线程栈），
+//! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 保持旧语义。
+
+use crate::common::BinaryOp;
+use crate::error::{MoraError, MoraResult};
+use crate::hir::{
+    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirSelectArm, HirSliceAxis,
+    HirSpawnTarget, HirStmt,
+};
+use crate::mir::control::ir::{
+    BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlQqSegment,
+    ControlSelectArm, ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId,
+    UnaryOp, VReg,
+};
+
+use super::pattern::compile_pattern;
+use super::state::{
+    ChildBody, FlowState, ProgramLowerer, ScopeStack, VarBinding, literal_to_const,
+    module_object_by_name, scan_max_handler_arg, uses_identifier,
+};
+
+/// 依据返回值类型做统一调度：链式构造走迭代实现，其余逐变体降低。
+pub(super) fn lower_expr(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    expr: &HirExpr,
+    in_tail: bool,
+) -> MoraResult<FlowState> {
+    if matches!(
+        &expr.kind,
+        HirExprKind::Binary { .. }
+            | HirExprKind::Or { .. }
+            | HirExprKind::And { .. }
+            | HirExprKind::Pipe { .. }
+            | HirExprKind::MethodCall { .. }
+            | HirExprKind::Field { .. }
+    ) || matches!(
+        &expr.kind,
+        HirExprKind::Call {
+            callee: HirCallee::Builtin(HirBuiltinOp::Neg | HirBuiltinOp::Not),
+            args,
+            named_args,
+        } if args.len() == 1 && named_args.is_empty()
+    ) {
+        return lower_expr_chain(stack, prog, expr);
+    }
+    lower_expr_single(stack, prog, expr, in_tail)
+}
+
+/// 用显式堆栈迭代降低 Binary / Or / And / Pipe / MethodCall / Field 链，
+/// 任意深度的运算符或一元链都不会溢出 OS 线程栈。
+fn lower_expr_chain(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    root: &HirExpr,
+) -> MoraResult<FlowState> {
+    use crate::value::BuiltinKind;
+
+    enum ChainTask<'a> {
+        Eval(&'a HirExpr),
+        EmitUnary {
+            op: UnaryOp,
+        },
+        EmitBinary {
+            op: BinaryOp,
+        },
+        EmitPipe,
+        EmitModuleCall {
+            kind: BuiltinKind,
+            method: &'a str,
+            arg_count: usize,
+            named_keys: Vec<&'a str>,
+        },
+        EmitMethodCall {
+            method: &'a str,
+            arg_count: usize,
+            named_keys: Vec<&'a str>,
+        },
+        StartShortCircuit {
+            right: &'a HirExpr,
+            is_or: bool,
+            prev_vals_len: usize,
+        },
+        EndShortCircuit {
+            merge_bb: BlockId,
+            merge_reg: VReg,
+            prev_vals_len: usize,
+        },
+    }
+
+    fn unwind_terminated(
+        tasks: &mut Vec<ChainTask<'_>>,
+        vals: &mut Vec<VReg>,
+        stack: &mut ScopeStack,
+    ) -> bool {
+        while let Some(task) = tasks.pop() {
+            if let ChainTask::EndShortCircuit {
+                merge_bb,
+                merge_reg,
+                prev_vals_len,
+            } = task
+            {
+                vals.truncate(prev_vals_len);
+                vals.push(merge_reg);
+                stack.current_mut().switch_to(merge_bb);
+                return true;
+            }
+        }
+        false
+    }
+
+    /// 把语法糖方法调用（模块对象或普通方法）压入迭代任务栈。
+    fn push_method_call<'a>(
+        tasks: &mut Vec<ChainTask<'a>>,
+        stack: &mut ScopeStack,
+        prog: &mut ProgramLowerer,
+        receiver: &'a HirExpr,
+        method: &'a str,
+        args: &'a [HirExpr],
+        named_args: &'a [(String, HirExpr)],
+    ) {
+        let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
+        if let HirExprKind::Variable(mod_name) = &receiver.kind
+            && stack.resolve_binding(prog, mod_name, false).is_none()
+            && let Some(kind) = module_object_by_name(mod_name)
+        {
+            tasks.push(ChainTask::EmitModuleCall {
+                kind,
+                method,
+                arg_count: args.len(),
+                named_keys,
+            });
+            for (_, v) in named_args.iter().rev() {
+                tasks.push(ChainTask::Eval(v));
+            }
+            for a in args.iter().rev() {
+                tasks.push(ChainTask::Eval(a));
+            }
+        } else {
+            tasks.push(ChainTask::EmitMethodCall {
+                method,
+                arg_count: args.len(),
+                named_keys,
+            });
+            for (_, v) in named_args.iter().rev() {
+                tasks.push(ChainTask::Eval(v));
+            }
+            for a in args.iter().rev() {
+                tasks.push(ChainTask::Eval(a));
+            }
+            tasks.push(ChainTask::Eval(receiver));
+        }
+    }
+
+    let mut tasks = vec![ChainTask::Eval(root)];
+    let mut vals: Vec<VReg> = Vec::new();
+
+    while let Some(task) = tasks.pop() {
+        match task {
+            ChainTask::Eval(expr) => match &expr.kind {
+                HirExprKind::Call {
+                    callee: HirCallee::Builtin(HirBuiltinOp::Neg),
+                    args,
+                    named_args,
+                } if args.len() == 1 && named_args.is_empty() => {
+                    tasks.push(ChainTask::EmitUnary { op: UnaryOp::Neg });
+                    tasks.push(ChainTask::Eval(&args[0]));
+                }
+                HirExprKind::Call {
+                    callee: HirCallee::Builtin(HirBuiltinOp::Not),
+                    args,
+                    named_args,
+                } if args.len() == 1 && named_args.is_empty() => {
+                    tasks.push(ChainTask::EmitUnary { op: UnaryOp::Not });
+                    tasks.push(ChainTask::Eval(&args[0]));
+                }
+                HirExprKind::Binary { left, op, right } => {
+                    tasks.push(ChainTask::EmitBinary { op: *op });
+                    tasks.push(ChainTask::Eval(right));
+                    tasks.push(ChainTask::Eval(left));
+                }
+                HirExprKind::Pipe { left, right } => {
+                    tasks.push(ChainTask::EmitPipe);
+                    tasks.push(ChainTask::Eval(right));
+                    tasks.push(ChainTask::Eval(left));
+                }
+                HirExprKind::Or { left, right } => {
+                    tasks.push(ChainTask::StartShortCircuit {
+                        right,
+                        is_or: true,
+                        prev_vals_len: vals.len(),
+                    });
+                    tasks.push(ChainTask::Eval(left));
+                }
+                HirExprKind::And { left, right } => {
+                    tasks.push(ChainTask::StartShortCircuit {
+                        right,
+                        is_or: false,
+                        prev_vals_len: vals.len(),
+                    });
+                    tasks.push(ChainTask::Eval(left));
+                }
+                HirExprKind::MethodCall {
+                    receiver,
+                    method,
+                    args,
+                    named_args,
+                } => {
+                    push_method_call(&mut tasks, stack, prog, receiver, method, args, named_args);
+                }
+                HirExprKind::Field { object, field } => {
+                    push_method_call(&mut tasks, stack, prog, object, field, &[], &[]);
+                }
+                _ => match lower_expr_single(stack, prog, expr, false)? {
+                    FlowState::Active(r) => vals.push(r),
+                    FlowState::Terminated => {
+                        if !unwind_terminated(&mut tasks, &mut vals, stack) {
+                            return Ok(FlowState::Terminated);
+                        }
+                    }
+                },
+            },
+            ChainTask::EmitUnary { op } => {
+                let src = vals.pop().expect("unary arg reg present");
+                let dst = stack.current_mut().alloc_reg();
+                stack.current_mut().emit(ControlInst::Unary(dst, op, src));
+                vals.push(dst);
+            }
+            ChainTask::EmitBinary { op } => {
+                let rhs = vals.pop().expect("rhs reg present");
+                let lhs = vals.pop().expect("lhs reg present");
+                let dst = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::Binary(dst, lhs, op, rhs));
+                vals.push(dst);
+            }
+            ChainTask::EmitPipe => {
+                let rhs = vals.pop().expect("pipe rhs reg present");
+                let lhs = vals.pop().expect("pipe lhs reg present");
+                let dst = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::Pipe { dst, lhs, rhs });
+                vals.push(dst);
+            }
+            ChainTask::EmitModuleCall {
+                kind,
+                method,
+                arg_count,
+                named_keys,
+            } => {
+                let named_start = vals.len() - named_keys.len();
+                let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
+                let named_args: Vec<(SymId, VReg)> = named_keys
+                    .into_iter()
+                    .zip(named_vals)
+                    .map(|(k, r)| (prog.intern(k), r))
+                    .collect();
+                let start = vals.len() - arg_count;
+                let arg_regs: Vec<VReg> = vals.drain(start..).collect();
+                let dst = stack.current_mut().alloc_reg();
+                let method_sym = prog.intern(method);
+                stack.current_mut().emit(ControlInst::ModuleCall {
+                    dst,
+                    module: kind,
+                    method: method_sym,
+                    args: arg_regs,
+                    named_args,
+                });
+                vals.push(dst);
+            }
+            ChainTask::EmitMethodCall {
+                method,
+                arg_count,
+                named_keys,
+            } => {
+                let named_start = vals.len() - named_keys.len();
+                let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
+                let named_args: Vec<(SymId, VReg)> = named_keys
+                    .into_iter()
+                    .zip(named_vals)
+                    .map(|(k, r)| (prog.intern(k), r))
+                    .collect();
+                let start = vals.len() - arg_count;
+                let arg_regs: Vec<VReg> = vals.drain(start..).collect();
+                let recv_reg = vals.pop().expect("method receiver reg present");
+                let dst = stack.current_mut().alloc_reg();
+                let method_sym = prog.intern(method);
+                if arg_regs.is_empty()
+                    && named_args.is_empty()
+                    && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
+                    && let Some(fmap) = prog.struct_fields.get(&sname)
+                    && let Some(nested_opt) = fmap.get(method).cloned()
+                {
+                    if let Some(nested) = nested_opt
+                        && prog.struct_fields.contains_key(&nested)
+                    {
+                        stack.current_mut().reg_struct_ty.insert(dst, nested);
+                    }
+                    stack.current_mut().emit(ControlInst::ProjectField {
+                        dst,
+                        receiver: recv_reg,
+                        field: method_sym,
+                    });
+                } else {
+                    stack.current_mut().emit(ControlInst::MethodCall {
+                        dst,
+                        receiver: recv_reg,
+                        method: method_sym,
+                        args: arg_regs,
+                        named_args,
+                    });
+                }
+                vals.push(dst);
+            }
+            ChainTask::StartShortCircuit {
+                right,
+                is_or,
+                prev_vals_len,
+            } => {
+                let lv = vals.pop().expect("short-circuit lhs reg present");
+                let lb = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::Unary(lb, UnaryOp::Truthy, lv));
+                let (rhs_bb, _) = stack.current_mut().new_block(0);
+                let (merge_bb, merge_params) = stack.current_mut().new_block(1);
+                let merge_reg = merge_params[0];
+                if is_or {
+                    stack.current_mut().terminate(ControlTerminator::Branch {
+                        cond: lb,
+                        then_bb: merge_bb,
+                        then_args: vec![lb],
+                        else_bb: rhs_bb,
+                        else_args: Vec::new(),
+                    });
+                } else {
+                    stack.current_mut().terminate(ControlTerminator::Branch {
+                        cond: lb,
+                        then_bb: rhs_bb,
+                        then_args: Vec::new(),
+                        else_bb: merge_bb,
+                        else_args: vec![lb],
+                    });
+                }
+                stack.current_mut().switch_to(rhs_bb);
+                tasks.push(ChainTask::EndShortCircuit {
+                    merge_bb,
+                    merge_reg,
+                    prev_vals_len,
+                });
+                tasks.push(ChainTask::Eval(right));
+            }
+            ChainTask::EndShortCircuit {
+                merge_bb,
+                merge_reg,
+                ..
+            } => {
+                let rv = vals.pop().expect("short-circuit rhs reg present");
+                let rb = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::Unary(rb, UnaryOp::Truthy, rv));
+                stack.current_mut().terminate(ControlTerminator::Jump {
+                    target: merge_bb,
+                    args: vec![rb],
+                });
+                stack.current_mut().switch_to(merge_bb);
+                vals.push(merge_reg);
+            }
+        }
+    }
+
+    Ok(vals
+        .pop()
+        .map(FlowState::Active)
+        .unwrap_or(FlowState::Terminated))
+}
+
+/// 逐变体降低单个表达式（链式构造已在 lower_expr 分流，不在此处理）。
+fn lower_expr_single(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    expr: &HirExpr,
+    in_tail: bool,
+) -> MoraResult<FlowState> {
+    match &expr.kind {
+        HirExprKind::Literal(lit) => Ok(FlowState::Active(
+            stack.current_mut().emit_const(literal_to_const(lit)),
+        )),
+
+        HirExprKind::Variable(name) => Ok(FlowState::Active(stack.emit_read_var(prog, name))),
+
+        HirExprKind::Binary { .. }
+        | HirExprKind::Or { .. }
+        | HirExprKind::And { .. }
+        | HirExprKind::Pipe { .. }
+        | HirExprKind::MethodCall { .. }
+        | HirExprKind::Field { .. } => unreachable!("routed via lower_expr_chain"),
+
+        HirExprKind::Index { object, index } => {
+            let obj = match lower_expr(stack, prog, object, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let idx = match lower_expr(stack, prog, index, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::Index(dst, obj, idx));
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::List(items) => {
+            let mut regs = Vec::with_capacity(items.len());
+            for item in items {
+                match lower_expr(stack, prog, item, false)? {
+                    FlowState::Active(r) => regs.push(r),
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                }
+            }
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::ListLit(dst, regs));
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::Dict(entries) => {
+            let mut pairs = Vec::with_capacity(entries.len());
+            for (key, value) in entries {
+                let key_sym = dict_key_symbol(prog, key)?;
+                let vr = match lower_expr(stack, prog, value, false)? {
+                    FlowState::Active(r) => r,
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                };
+                pairs.push((key_sym, vr));
+            }
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::DictLit(dst, pairs));
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::DynTrait {
+            expr: inner,
+            trait_name,
+            generics,
+        } => {
+            let src = match lower_expr(stack, prog, inner, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let dst = stack.current_mut().alloc_reg();
+            let tsym = prog.intern(trait_name);
+            let gen_strs = generics
+                .iter()
+                .map(|g| g.to_type().name().to_string())
+                .collect();
+            stack.current_mut().emit(ControlInst::MakeDynTrait {
+                dst,
+                src,
+                trait_name: tsym,
+                generics: gen_strs,
+            });
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::Quasiquote { segments } => {
+            // 与前端既有编码一致：Literal(String) 是冻结片段，
+            // Literal(Bool(true)) 是 unquote-splice 标记位，其余表达式是 unquote。
+            let mut out_segs = Vec::new();
+            let mut pending_splice = false;
+            for seg in segments {
+                if !pending_splice
+                    && matches!(
+                        seg.kind,
+                        HirExprKind::Literal(crate::common::Literal::Bool(true, _))
+                    )
+                {
+                    pending_splice = true;
+                    continue;
+                }
+                if pending_splice {
+                    pending_splice = false;
+                    let r = match lower_expr(stack, prog, seg, false)? {
+                        FlowState::Active(r) => r,
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    };
+                    out_segs.push(ControlQqSegment::UnquoteSplice(r));
+                } else if let HirExprKind::Literal(crate::common::Literal::String(s, _)) = &seg.kind
+                {
+                    out_segs.push(ControlQqSegment::Quote(s.clone()));
+                } else {
+                    let r = match lower_expr(stack, prog, seg, false)? {
+                        FlowState::Active(r) => r,
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    };
+                    out_segs.push(ControlQqSegment::Unquote(r));
+                }
+            }
+            let dst = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::Quasiquote(dst, out_segs));
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::Call {
+            callee,
+            args,
+            named_args,
+        } => lower_call(stack, prog, callee, args, named_args, in_tail),
+
+        HirExprKind::Closure { params, body, .. } => {
+            let (fn_id, captures) = stack.lower_child_fn_with_params(
+                prog,
+                None,
+                FunctionKind::Closure,
+                None,
+                params,
+                body,
+                None,
+                true,
+            )?;
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::MakeClosure {
+                dst,
+                fn_id,
+                captures,
+            });
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => lower_if(
+            stack,
+            prog,
+            cond,
+            then_branch,
+            else_branch.as_deref(),
+            in_tail,
+        ),
+
+        HirExprKind::Match { scrutinee, arms } => {
+            lower_match(stack, prog, scrutinee, arms, in_tail)
+        }
+
+        HirExprKind::Perform { effect, args } => {
+            let mut arg_regs = Vec::with_capacity(args.len());
+            for a in args {
+                match lower_expr(stack, prog, a, false)? {
+                    FlowState::Active(r) => arg_regs.push(r),
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                }
+            }
+            let esym = prog.intern(effect);
+            let (resume_bb, params) = stack.current_mut().new_block(1);
+            stack.current_mut().terminate(ControlTerminator::Perform {
+                effect: esym,
+                args: arg_regs,
+                resume_bb,
+            });
+            stack.current_mut().switch_to(resume_bb);
+            Ok(FlowState::Active(params[0]))
+        }
+
+        HirExprKind::Handle {
+            effect,
+            body,
+            handler,
+            k_param,
+        } => {
+            let (body_fn, body_captures) = stack.lower_child_fn(
+                prog,
+                None,
+                FunctionKind::HandleBody,
+                None,
+                &[],
+                body,
+                None,
+                true,
+            )?;
+            let arg_count = scan_max_handler_arg(handler);
+            let auto_resume = !uses_identifier(&ChildBody::Stmt(handler), k_param);
+            let (handler_fn, handler_captures) = stack.lower_child_fn(
+                prog,
+                None,
+                FunctionKind::HandleHandler,
+                None,
+                &[],
+                handler,
+                Some((k_param, arg_count)),
+                true,
+            )?;
+            let esym = prog.intern(effect);
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::Handle {
+                dst,
+                effect: esym,
+                body_fn,
+                body_captures,
+                handler_fn,
+                handler_captures,
+                auto_resume,
+            });
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::TensorSlice { target, axes } => {
+            let tgt_reg = match lower_expr(stack, prog, target, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let mut compiled_axes = Vec::with_capacity(axes.len());
+            for ax in axes {
+                let c_ax = match ax {
+                    HirSliceAxis::Index(e) => match lower_expr(stack, prog, e, false)? {
+                        FlowState::Active(r) => ControlSliceAxis::Index(r),
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    },
+                    HirSliceAxis::Range { start, stop, step } => {
+                        let s_r = if let Some(e) = start {
+                            match lower_expr(stack, prog, e, false)? {
+                                FlowState::Active(r) => Some(r),
+                                FlowState::Terminated => return Ok(FlowState::Terminated),
+                            }
+                        } else {
+                            None
+                        };
+                        let e_r = if let Some(e) = stop {
+                            match lower_expr(stack, prog, e, false)? {
+                                FlowState::Active(r) => Some(r),
+                                FlowState::Terminated => return Ok(FlowState::Terminated),
+                            }
+                        } else {
+                            None
+                        };
+                        let st_r = if let Some(e) = step {
+                            match lower_expr(stack, prog, e, false)? {
+                                FlowState::Active(r) => Some(r),
+                                FlowState::Terminated => return Ok(FlowState::Terminated),
+                            }
+                        } else {
+                            None
+                        };
+                        ControlSliceAxis::Range {
+                            start: s_r,
+                            stop: e_r,
+                            step: st_r,
+                        }
+                    }
+                    HirSliceAxis::Ellipsis => ControlSliceAxis::Ellipsis,
+                    HirSliceAxis::NewAxis => ControlSliceAxis::NewAxis,
+                };
+                compiled_axes.push(c_ax);
+            }
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::TensorSlice {
+                dst,
+                target: tgt_reg,
+                axes: compiled_axes,
+            });
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::Try { expr: inner } => {
+            let src_reg = match lower_expr(stack, prog, inner, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let is_ok = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::TryProbe(is_ok, src_reg));
+            let (ok_bb, _) = stack.current_mut().new_block(0);
+            let (err_bb, _) = stack.current_mut().new_block(0);
+            stack.current_mut().terminate(ControlTerminator::Branch {
+                cond: is_ok,
+                then_bb: ok_bb,
+                then_args: Vec::new(),
+                else_bb: err_bb,
+                else_args: Vec::new(),
+            });
+            stack.current_mut().switch_to(err_bb);
+            stack
+                .current_mut()
+                .terminate(ControlTerminator::Return(Some(src_reg)));
+            stack.current_mut().switch_to(ok_bb);
+            let val_reg = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::TryUnwrap(val_reg, src_reg));
+            Ok(FlowState::Active(val_reg))
+        }
+
+        HirExprKind::Block(stmt) => super::stmt::lower_stmt(stack, prog, stmt, in_tail),
+
+        HirExprKind::Spawn { target } => lower_spawn(stack, prog, target),
+
+        HirExprKind::Tuple(_) => Err(MoraError::Parse(
+            "元组表达式没有运行时表示，无法降低到 ControlProgram".to_string(),
+        )),
+    }
+}
+
+/// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
+fn dict_key_symbol(prog: &mut ProgramLowerer, key: &HirExpr) -> MoraResult<SymId> {
+    match &key.kind {
+        HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),
+        HirExprKind::Variable(name) => Ok(prog.intern(name)),
+        _ => Err(MoraError::Parse(
+            "字典字面量的键必须是标识符或字符串字面量".to_string(),
+        )),
+    }
+}
+
+enum ResolvedCallee {
+    Target(CalleeTarget),
+    NotOp,
+    NegOp,
+    AssertOp,
+}
+
+fn resolve_callee_target(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    callee: &HirCallee,
+) -> MoraResult<Option<ResolvedCallee>> {
+    match callee {
+        HirCallee::Evaluated(e) => {
+            let creg = match lower_expr(stack, prog, e, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(None),
+            };
+            Ok(Some(ResolvedCallee::Target(CalleeTarget::Value(creg))))
+        }
+        HirCallee::Name(name) | HirCallee::GenericName { name, .. } | HirCallee::Var(name) => {
+            if let Some(binding) = stack.resolve_binding(prog, name, false) {
+                match binding {
+                    VarBinding::Global(g) => match prog.globals[g.0 as usize].kind {
+                        crate::mir::control::ir::GlobalKind::Task(fn_id) => {
+                            Ok(Some(ResolvedCallee::Target(CalleeTarget::Fn(fn_id))))
+                        }
+                        _ => {
+                            let creg =
+                                super::state::emit_load_binding(stack.current_mut(), prog, binding);
+                            Ok(Some(ResolvedCallee::Target(CalleeTarget::Value(creg))))
+                        }
+                    },
+                    _ => {
+                        let creg =
+                            super::state::emit_load_binding(stack.current_mut(), prog, binding);
+                        Ok(Some(ResolvedCallee::Target(CalleeTarget::Value(creg))))
+                    }
+                }
+            } else if let Some(bfn) = BuiltinFnId::from_name(name) {
+                Ok(Some(ResolvedCallee::Target(CalleeTarget::Builtin(bfn))))
+            } else {
+                let sym = prog.intern(name);
+                Ok(Some(ResolvedCallee::Target(CalleeTarget::DynGlobal(sym))))
+            }
+        }
+        HirCallee::Builtin(op) => match op {
+            HirBuiltinOp::Print => Ok(Some(ResolvedCallee::Target(CalleeTarget::Builtin(
+                BuiltinFnId::Print,
+            )))),
+            HirBuiltinOp::Length => Ok(Some(ResolvedCallee::Target(CalleeTarget::Builtin(
+                BuiltinFnId::Len,
+            )))),
+            HirBuiltinOp::Not => Ok(Some(ResolvedCallee::NotOp)),
+            HirBuiltinOp::Neg => Ok(Some(ResolvedCallee::NegOp)),
+            HirBuiltinOp::Assert => Ok(Some(ResolvedCallee::AssertOp)),
+        },
+        HirCallee::Method(..) => unreachable!("handled by caller"),
+    }
+}
+
+fn lower_spawn(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    target: &HirSpawnTarget,
+) -> MoraResult<FlowState> {
+    let compiled_target = match target {
+        HirSpawnTarget::MethodCall {
+            receiver,
+            method,
+            args,
+            named_args,
+        } => {
+            let recv_reg = match lower_expr(stack, prog, receiver, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let mut arg_regs = Vec::with_capacity(args.len());
+            for a in args {
+                match lower_expr(stack, prog, a, false)? {
+                    FlowState::Active(r) => arg_regs.push(r),
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                }
+            }
+            let mut named_regs = Vec::with_capacity(named_args.len());
+            for (k, v) in named_args {
+                match lower_expr(stack, prog, v, false)? {
+                    FlowState::Active(r) => named_regs.push((prog.intern(k), r)),
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                }
+            }
+            ControlSpawnTarget::MethodCall {
+                receiver: recv_reg,
+                method: prog.intern(method),
+                args: arg_regs,
+                named_args: named_regs,
+            }
+        }
+        HirSpawnTarget::Call {
+            callee,
+            args,
+            named_args,
+        } => {
+            if let HirCallee::Method(obj, method) = callee {
+                let recv_reg = if args.is_empty() {
+                    stack.emit_read_var(prog, obj)
+                } else {
+                    match lower_expr(stack, prog, &args[0], false)? {
+                        FlowState::Active(r) => r,
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    }
+                };
+                let rest = if args.is_empty() { &[] } else { &args[1..] };
+                let mut arg_regs = Vec::with_capacity(rest.len());
+                for a in rest {
+                    match lower_expr(stack, prog, a, false)? {
+                        FlowState::Active(r) => arg_regs.push(r),
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    }
+                }
+                let mut named_regs = Vec::with_capacity(named_args.len());
+                for (k, v) in named_args {
+                    match lower_expr(stack, prog, v, false)? {
+                        FlowState::Active(r) => named_regs.push((prog.intern(k), r)),
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    }
+                }
+                ControlSpawnTarget::MethodCall {
+                    receiver: recv_reg,
+                    method: prog.intern(method),
+                    args: arg_regs,
+                    named_args: named_regs,
+                }
+            } else {
+                let Some(resolved) = resolve_callee_target(stack, prog, callee)? else {
+                    return Ok(FlowState::Terminated);
+                };
+                let ResolvedCallee::Target(ct) = resolved else {
+                    return Err(MoraError::Runtime(
+                        "spawn target must be a callable function or task".to_string(),
+                    ));
+                };
+                let mut arg_regs = Vec::with_capacity(args.len());
+                for a in args {
+                    match lower_expr(stack, prog, a, false)? {
+                        FlowState::Active(r) => arg_regs.push(r),
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    }
+                }
+                let mut named_regs = Vec::with_capacity(named_args.len());
+                for (k, v) in named_args {
+                    match lower_expr(stack, prog, v, false)? {
+                        FlowState::Active(r) => named_regs.push((prog.intern(k), r)),
+                        FlowState::Terminated => return Ok(FlowState::Terminated),
+                    }
+                }
+                ControlSpawnTarget::Call {
+                    target: ct,
+                    args: arg_regs,
+                    named_args: named_regs,
+                }
+            }
+        }
+        HirSpawnTarget::Expr(expr) => {
+            let reg = match lower_expr(stack, prog, expr, false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            ControlSpawnTarget::Callable(reg)
+        }
+    };
+    let dst = stack.current_mut().alloc_reg();
+    stack.current_mut().emit(ControlInst::Spawn {
+        dst,
+        target: compiled_target,
+    });
+    Ok(FlowState::Active(dst))
+}
+
+pub(super) fn lower_select(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    arms: &[HirSelectArm],
+) -> MoraResult<FlowState> {
+    let mut compiled_arms = Vec::with_capacity(arms.len());
+    for arm in arms {
+        match arm {
+            HirSelectArm::Recv {
+                binding,
+                channel,
+                body,
+            } => {
+                let ch_reg = match lower_expr(stack, prog, channel, false)? {
+                    FlowState::Active(r) => r,
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                };
+                let params: Vec<String> = binding.iter().cloned().collect();
+                let (body_fn, captures) = stack.lower_child_fn(
+                    prog,
+                    None,
+                    FunctionKind::SelectArm,
+                    None,
+                    &params,
+                    body,
+                    None,
+                    true,
+                )?;
+                compiled_arms.push(ControlSelectArm::Recv {
+                    channel: ch_reg,
+                    has_binding: binding.is_some(),
+                    body_fn,
+                    captures,
+                });
+            }
+            HirSelectArm::Send {
+                channel,
+                value,
+                body,
+            } => {
+                let ch_reg = match lower_expr(stack, prog, channel, false)? {
+                    FlowState::Active(r) => r,
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                };
+                let val_reg = match lower_expr(stack, prog, value, false)? {
+                    FlowState::Active(r) => r,
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                };
+                let (body_fn, captures) = stack.lower_child_fn(
+                    prog,
+                    None,
+                    FunctionKind::SelectArm,
+                    None,
+                    &[],
+                    body,
+                    None,
+                    true,
+                )?;
+                compiled_arms.push(ControlSelectArm::Send {
+                    channel: ch_reg,
+                    value: val_reg,
+                    body_fn,
+                    captures,
+                });
+            }
+            HirSelectArm::Timeout { ms, body } => {
+                let ms_reg = match lower_expr(stack, prog, ms, false)? {
+                    FlowState::Active(r) => r,
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                };
+                let (body_fn, captures) = stack.lower_child_fn(
+                    prog,
+                    None,
+                    FunctionKind::SelectArm,
+                    None,
+                    &[],
+                    body,
+                    None,
+                    true,
+                )?;
+                compiled_arms.push(ControlSelectArm::Timeout {
+                    ms: ms_reg,
+                    body_fn,
+                    captures,
+                });
+            }
+            HirSelectArm::Default { body } => {
+                let (body_fn, captures) = stack.lower_child_fn(
+                    prog,
+                    None,
+                    FunctionKind::SelectArm,
+                    None,
+                    &[],
+                    body,
+                    None,
+                    true,
+                )?;
+                compiled_arms.push(ControlSelectArm::Default { body_fn, captures });
+            }
+        }
+    }
+    let dst = stack.current_mut().alloc_reg();
+    stack.current_mut().emit(ControlInst::Select {
+        dst,
+        arms: compiled_arms,
+    });
+    Ok(FlowState::Active(dst))
+}
+
+fn lower_call(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    callee: &HirCallee,
+    args: &[HirExpr],
+    named_args: &[(String, HirExpr)],
+    in_tail: bool,
+) -> MoraResult<FlowState> {
+    // HirCallee::Method(obj, m)：args[0] 当接收者，或零实参时回落读取变量 obj
+    //（与 typeck 侧口径一致）。
+    if let HirCallee::Method(obj, method) = callee {
+        let recv_reg = if args.is_empty() {
+            stack.emit_read_var(prog, obj)
+        } else {
+            match lower_expr(stack, prog, &args[0], false)? {
+                FlowState::Active(r) => r,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            }
+        };
+        let rest_args = if args.is_empty() { &[] } else { &args[1..] };
+        let mut arg_regs = Vec::with_capacity(rest_args.len());
+        for a in rest_args {
+            match lower_expr(stack, prog, a, false)? {
+                FlowState::Active(r) => arg_regs.push(r),
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            }
+        }
+        let mut named_regs = Vec::with_capacity(named_args.len());
+        for (k, v) in named_args {
+            match lower_expr(stack, prog, v, false)? {
+                FlowState::Active(r) => named_regs.push((prog.intern(k), r)),
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            }
+        }
+        let dst = stack.current_mut().alloc_reg();
+        let method_sym = prog.intern(method);
+        if arg_regs.is_empty()
+            && named_regs.is_empty()
+            && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
+            && let Some(fmap) = prog.struct_fields.get(&sname)
+            && let Some(nested_opt) = fmap.get(method).cloned()
+        {
+            if let Some(nested) = nested_opt
+                && prog.struct_fields.contains_key(&nested)
+            {
+                stack.current_mut().reg_struct_ty.insert(dst, nested);
+            }
+            stack.current_mut().emit(ControlInst::ProjectField {
+                dst,
+                receiver: recv_reg,
+                field: method_sym,
+            });
+        } else if (method == "new" || method == "from_dict")
+            && let HirCallee::Method(obj, _) = callee
+            && prog.struct_fields.contains_key(obj)
+        {
+            stack.current_mut().reg_struct_ty.insert(dst, obj.clone());
+            stack.current_mut().emit(ControlInst::MethodCall {
+                dst,
+                receiver: recv_reg,
+                method: method_sym,
+                args: arg_regs,
+                named_args: named_regs,
+            });
+        } else {
+            stack.current_mut().emit(ControlInst::MethodCall {
+                dst,
+                receiver: recv_reg,
+                method: method_sym,
+                args: arg_regs,
+                named_args: named_regs,
+            });
+        }
+        return Ok(FlowState::Active(dst));
+    }
+
+    let callee_struct_out: Option<String> = match callee {
+        HirCallee::Name(n) | HirCallee::GenericName { name: n, .. } | HirCallee::Var(n) => {
+            let ctor_cand = match n.split_once("::") {
+                Some((t, "new" | "from_dict")) => Some(t),
+                None => Some(n.as_str()),
+                _ => None,
+            };
+            ctor_cand
+                .filter(|t| prog.struct_fields.contains_key(*t))
+                .map(str::to_string)
+                .or_else(|| {
+                    prog.task_return_type
+                        .get(n.as_str())
+                        .filter(|t| prog.struct_fields.contains_key(*t))
+                        .cloned()
+                })
+        }
+        _ => None,
+    };
+
+    // 显式泛型/const 构造调用 Linear<4, 3>(w, b) 或 Linear<4, 3>::new(w, b)。
+    if let HirCallee::GenericName { name, type_args } = callee {
+        let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
+        let mut const_args: Vec<(SymId, i64)> = Vec::new();
+        if let Some((type_params, const_params)) = prog.struct_const_meta.get(base_type).cloned() {
+            // 形参顺序 = 类型参数在前、const 参数在后（HIR 声明头的参数子句按此拆分）。
+            // 实参逐位对齐这条顺序：只有落在 const 参数位上的整数字面量才是 const 实参。
+            let ordered: Vec<&String> = type_params.iter().chain(const_params.iter()).collect();
+            for (param, arg_hint) in ordered.iter().zip(type_args.iter()) {
+                if const_params.contains(*param)
+                    && let crate::common::types::Type::ConstInt(n) = arg_hint.to_type()
+                {
+                    const_args.push((prog.intern(param), *n));
+                }
+            }
+        }
+        let Some(resolved) = resolve_callee_target(stack, prog, callee)? else {
+            return Ok(FlowState::Terminated);
+        };
+        let mut arg_regs = Vec::with_capacity(args.len());
+        for a in args {
+            match lower_expr(stack, prog, a, false)? {
+                FlowState::Active(r) => arg_regs.push(r),
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            }
+        }
+        let mut named_regs: Vec<(SymId, VReg)> = Vec::with_capacity(named_args.len());
+        for (k, v) in named_args {
+            match lower_expr(stack, prog, v, false)? {
+                FlowState::Active(r) => named_regs.push((prog.intern(k), r)),
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            }
+        }
+        if let ResolvedCallee::Target(target) = resolved {
+            let dst = stack.current_mut().alloc_reg();
+            if let Some(st) = callee_struct_out {
+                stack.current_mut().reg_struct_ty.insert(dst, st);
+            }
+            stack.current_mut().emit(ControlInst::CallGeneric {
+                dst,
+                target,
+                const_args,
+                args: arg_regs,
+                named_args: named_regs,
+            });
+            return Ok(FlowState::Active(dst));
+        }
+    }
+
+    let Some(resolved) = resolve_callee_target(stack, prog, callee)? else {
+        return Ok(FlowState::Terminated);
+    };
+
+    let mut arg_regs = Vec::with_capacity(args.len());
+    for a in args {
+        match lower_expr(stack, prog, a, false)? {
+            FlowState::Active(r) => arg_regs.push(r),
+            FlowState::Terminated => return Ok(FlowState::Terminated),
+        }
+    }
+    let mut named_regs: Vec<(String, VReg)> = Vec::with_capacity(named_args.len());
+    for (k, v) in named_args {
+        match lower_expr(stack, prog, v, false)? {
+            FlowState::Active(r) => named_regs.push((k.clone(), r)),
+            FlowState::Terminated => return Ok(FlowState::Terminated),
+        }
+    }
+
+    match resolved {
+        ResolvedCallee::NotOp => {
+            let arg = arg_regs
+                .into_iter()
+                .next()
+                .ok_or_else(|| MoraError::Parse("Unary not expects 1 argument".to_string()))?;
+            let dst = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::Unary(dst, UnaryOp::Not, arg));
+            Ok(FlowState::Active(dst))
+        }
+        ResolvedCallee::NegOp => {
+            let arg = arg_regs
+                .into_iter()
+                .next()
+                .ok_or_else(|| MoraError::Parse("Unary - expects 1 argument".to_string()))?;
+            let dst = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::Unary(dst, UnaryOp::Neg, arg));
+            Ok(FlowState::Active(dst))
+        }
+        ResolvedCallee::AssertOp => {
+            let arg = arg_regs
+                .into_iter()
+                .next()
+                .ok_or_else(|| MoraError::Parse("assert expects 1 argument".to_string()))?;
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::Assert(dst, arg));
+            Ok(FlowState::Active(dst))
+        }
+        ResolvedCallee::Target(target) => {
+            // 静态解析到 CalleeTarget::Fn(fn_id) 的调用做编译期关键字重排与默认槽填充。
+            let (final_args, final_named) = if let CalleeTarget::Fn(fn_id) = target
+                && let Some(param_specs) = prog.task_param_specs.get(&fn_id).cloned()
+                && (!named_regs.is_empty()
+                    || (arg_regs.len() < param_specs.len()
+                        && param_specs[arg_regs.len()..]
+                            .iter()
+                            .all(|(_, has_def)| *has_def)))
+            {
+                let mut slots: Vec<Option<VReg>> = vec![None; param_specs.len()];
+                if arg_regs.len() > param_specs.len() {
+                    // 实参过多交给运行时 arity 诊断，保持错误口径一致。
+                    let sym_named = named_regs
+                        .into_iter()
+                        .map(|(k, r)| (prog.intern(&k), r))
+                        .collect();
+                    (arg_regs, sym_named)
+                } else {
+                    for (i, r) in arg_regs.into_iter().enumerate() {
+                        slots[i] = Some(r);
+                    }
+                    for (kw, r) in named_regs {
+                        let Some(idx) = param_specs.iter().position(|(pname, _)| pname == &kw)
+                        else {
+                            return Err(MoraError::Parse(format!(
+                                "unknown keyword argument '{}' in call",
+                                kw
+                            )));
+                        };
+                        if slots[idx].is_some() {
+                            return Err(MoraError::Parse(format!(
+                                "multiple values provided for parameter '{}'",
+                                kw
+                            )));
+                        }
+                        slots[idx] = Some(r);
+                    }
+                    let mut out_args = Vec::with_capacity(param_specs.len());
+                    for (idx, (pname, has_def)) in param_specs.iter().enumerate() {
+                        if let Some(r) = slots[idx] {
+                            out_args.push(r);
+                        } else if *has_def {
+                            let missing = stack.current_mut().emit_const(ControlConst::MissingArg);
+                            out_args.push(missing);
+                        } else {
+                            return Err(MoraError::Parse(format!(
+                                "missing required argument '{}'",
+                                pname
+                            )));
+                        }
+                    }
+                    (out_args, Vec::new())
+                }
+            } else {
+                let sym_named = named_regs
+                    .into_iter()
+                    .map(|(k, r)| (prog.intern(&k), r))
+                    .collect();
+                (arg_regs, sym_named)
+            };
+
+            let can_tail_call = in_tail
+                && final_named.is_empty()
+                && stack.current_mut().kind != FunctionKind::Main
+                && !matches!(target, CalleeTarget::Builtin(_));
+            if can_tail_call {
+                stack.current_mut().terminate(ControlTerminator::TailCall {
+                    target,
+                    args: final_args,
+                });
+                return Ok(FlowState::Terminated);
+            }
+            let dst = stack.current_mut().alloc_reg();
+            if let Some(st) = callee_struct_out {
+                stack.current_mut().reg_struct_ty.insert(dst, st);
+            }
+            stack.current_mut().emit(ControlInst::Call {
+                dst,
+                target,
+                args: final_args,
+                named_args: final_named,
+            });
+            Ok(FlowState::Active(dst))
+        }
+    }
+}
+
+fn lower_if(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    cond: &HirExpr,
+    then_branch: &HirStmt,
+    else_branch: Option<&HirStmt>,
+    in_tail: bool,
+) -> MoraResult<FlowState> {
+    let cond_reg = match lower_expr(stack, prog, cond, false)? {
+        FlowState::Active(r) => r,
+        FlowState::Terminated => return Ok(FlowState::Terminated),
+    };
+    let cond_bool = stack.current_mut().alloc_reg();
+    stack
+        .current_mut()
+        .emit(ControlInst::Unary(cond_bool, UnaryOp::Truthy, cond_reg));
+
+    let (then_bb, _) = stack.current_mut().new_block(0);
+    let (else_bb, _) = stack.current_mut().new_block(0);
+    let (merge_bb, merge_params) = stack.current_mut().new_block(1);
+    let merge_reg = merge_params[0];
+
+    stack.current_mut().terminate(ControlTerminator::Branch {
+        cond: cond_bool,
+        then_bb,
+        then_args: Vec::new(),
+        else_bb,
+        else_args: Vec::new(),
+    });
+
+    stack.current_mut().branch_depth += 1;
+    let mut reached_merge = false;
+
+    stack.current_mut().switch_to(then_bb);
+    if let FlowState::Active(tr) = super::stmt::lower_stmt(stack, prog, then_branch, in_tail)? {
+        reached_merge = true;
+        stack.current_mut().terminate(ControlTerminator::Jump {
+            target: merge_bb,
+            args: vec![tr],
+        });
+    }
+
+    stack.current_mut().switch_to(else_bb);
+    match else_branch {
+        Some(ew) => {
+            if let FlowState::Active(er) = super::stmt::lower_stmt(stack, prog, ew, in_tail)? {
+                reached_merge = true;
+                stack.current_mut().terminate(ControlTerminator::Jump {
+                    target: merge_bb,
+                    args: vec![er],
+                });
+            }
+        }
+        None => {
+            let nil_r = stack.current_mut().emit_nil();
+            reached_merge = true;
+            stack.current_mut().terminate(ControlTerminator::Jump {
+                target: merge_bb,
+                args: vec![nil_r],
+            });
+        }
+    }
+    stack.current_mut().branch_depth -= 1;
+
+    if !reached_merge {
+        return Ok(FlowState::Terminated);
+    }
+
+    stack.current_mut().switch_to(merge_bb);
+    Ok(FlowState::Active(merge_reg))
+}
+
+fn lower_match(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer,
+    scrutinee: &HirExpr,
+    arms: &[HirMatchArm],
+    in_tail: bool,
+) -> MoraResult<FlowState> {
+    let scrut_reg = match lower_expr(stack, prog, scrutinee, false)? {
+        FlowState::Active(r) => r,
+        FlowState::Terminated => return Ok(FlowState::Terminated),
+    };
+
+    let (merge_bb, merge_params) = stack.current_mut().new_block(1);
+    let merge_reg = merge_params[0];
+
+    stack.current_mut().branch_depth += 1;
+
+    for arm in arms {
+        stack.current_mut().push_lexical_scope();
+        let compiled_pat = compile_pattern(stack, prog, &arm.pattern);
+        if !stack.current_mut().loop_scope_bases.is_empty() {
+            let mut pat_slots: Vec<crate::mir::control::ir::LocalSlot> = stack
+                .current_mut()
+                .local_scopes
+                .last()
+                .map(|m| m.values().copied().collect())
+                .unwrap_or_default();
+            pat_slots.sort_unstable_by_key(|s| s.0);
+            for slot in pat_slots {
+                stack.current_mut().emit(ControlInst::FreshLocalCell(slot));
+            }
+        }
+        let ok_reg = stack.current_mut().alloc_reg();
+        stack.current_mut().emit(ControlInst::MatchPattern {
+            dst_ok: ok_reg,
+            val: scrut_reg,
+            pattern: compiled_pat,
+        });
+
+        let (matched_bb, _) = stack.current_mut().new_block(0);
+        let (next_arm_bb, _) = stack.current_mut().new_block(0);
+        stack.current_mut().terminate(ControlTerminator::Branch {
+            cond: ok_reg,
+            then_bb: matched_bb,
+            then_args: Vec::new(),
+            else_bb: next_arm_bb,
+            else_args: Vec::new(),
+        });
+
+        stack.current_mut().switch_to(matched_bb);
+        if let Some(guard_expr) = &arm.guard {
+            match lower_expr(stack, prog, guard_expr, false)? {
+                FlowState::Active(greg) => {
+                    let gbool = stack.current_mut().alloc_reg();
+                    stack
+                        .current_mut()
+                        .emit(ControlInst::Unary(gbool, UnaryOp::Truthy, greg));
+                    let (body_bb, _) = stack.current_mut().new_block(0);
+                    stack.current_mut().terminate(ControlTerminator::Branch {
+                        cond: gbool,
+                        then_bb: body_bb,
+                        then_args: Vec::new(),
+                        else_bb: next_arm_bb,
+                        else_args: Vec::new(),
+                    });
+                    stack.current_mut().switch_to(body_bb);
+                }
+                FlowState::Terminated => {
+                    stack.current_mut().pop_lexical_scope();
+                    stack.current_mut().switch_to(next_arm_bb);
+                    continue;
+                }
+            }
+        }
+
+        if let FlowState::Active(arm_val) =
+            super::stmt::lower_stmt(stack, prog, &arm.body, in_tail)?
+        {
+            stack.current_mut().terminate(ControlTerminator::Jump {
+                target: merge_bb,
+                args: vec![arm_val],
+            });
+        }
+        stack.current_mut().pop_lexical_scope();
+        stack.current_mut().switch_to(next_arm_bb);
+    }
+
+    stack.current_mut().branch_depth -= 1;
+
+    // 所有臂都不匹配时落到 Nil（与 parser 恢复契约一致）。
+    let nil_r = stack.current_mut().emit_nil();
+    stack.current_mut().terminate(ControlTerminator::Jump {
+        target: merge_bb,
+        args: vec![nil_r],
+    });
+
+    stack.current_mut().switch_to(merge_bb);
+    Ok(FlowState::Active(merge_reg))
+}

@@ -1,6 +1,6 @@
 -- v0.104.6 D14 固件：被 import 的模块。
 --
--- `import` 走裸 `ParserV3::compile` 的 witness 路径（不过 9 层管线），
+-- `import` 走裸 `旧前端 compile` 的 witness 路径（不过 9 层管线），
 -- 而 witness 把读索引编码成 `Call("[]")`，此前 lower 未解码 →
 -- `Undefined function or task: []`。
 --

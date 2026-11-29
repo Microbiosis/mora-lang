@@ -4,13 +4,12 @@
 //! variants surfaces diagnostics in the shape consumed by CLI `--check`
 //! and the LSP server.
 
-use mora::parser_v3::ParserV3;
 use mora::typeck::TypeError;
-use mora::typeck::check_mir::check_program_witnesses;
 
 fn typecheck(src: &str) -> Vec<TypeError> {
-    let (_func, witnesses) = ParserV3::compile(src).expect("compile should succeed");
-    check_program_witnesses(&witnesses)
+    let (_func, witnesses) =
+        mora::test_support::pipeline::compile(src).expect("compile should succeed");
+    mora::test_support::pipeline::errors_of(&witnesses)
 }
 
 fn first_err(errs: &[TypeError]) -> &TypeError {
@@ -179,9 +178,9 @@ fn list_map_keeps_int_elements_clean() {
 /// **首个调用点单态化**。本测试原断言「identity 可用两种实参」——那是
 /// **假阳性**。
 ///
-/// 原因：本文件原先用 `check_program_witnesses`（**弱**检查器），而**生产
+/// 原因：本文件原先用 `旧类型检查器`（**弱**检查器），而**生产
 /// 路径**（`main.rs:447,500` 的 `run_file` / REPL）用的是
-/// `check_program_witnesses`（**强**检查器）。弱检查器放行了
+/// `旧类型检查器`（**强**检查器）。弱检查器放行了
 /// 强检查器会拒的程序，于是测试「通过」了 —— 但真实 CLI 早就 exit 2：
 ///
 /// ```text
@@ -317,7 +316,7 @@ fn imported_effect_signature_enforces_arg_type() {
     );
 }
 
-/// v0.104.6 D56：改用**生产同款**检查器（`check_program_witnesses`）
+/// v0.104.6 D56：改用**生产同款**检查器（`旧类型检查器`）
 /// 后，本测试的「恰好 1 条错误」不再成立 —— 强的检查器给出 **2 条**，且两条
 /// 是**同一个**不匹配被报了两次：
 ///
@@ -326,7 +325,7 @@ fn imported_effect_signature_enforces_arg_type() {
 /// Type mismatch: expected Int, got String at line 3, column 3
 /// ```
 ///
-/// 列号不同（19 vs 3）导致 `check_program_witnesses` 里
+/// 列号不同（19 vs 3）导致 `旧类型检查器` 里
 /// 按 line+column 去重的过滤漏掉其中一条 —— 这是**诊断质量**问题
 /// （同一处冲突报两遍、且位置不一致），不是两个独立缺陷，故本测试不断言
 /// 条数。

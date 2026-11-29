@@ -71,6 +71,11 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
   stats_ch.send(init_stats)
 
   -- Spawn cooperative continuous-batching worker fiber processing queued requests with RadixAttention!
+  -- Telemetry counters are maintained as plain locals: `dict.get` is statically
+  -- `V | nil`, and feeding that union straight into arithmetic is a type error.
+  let served = 0
+  let tokens = 0
+  let prefix = 0
   let worker_handle = spawn fn()
     while true
       let item = req_ch.recv()
@@ -92,8 +97,11 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
       end
       -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
       -- so immediate post-completion `/metrics` queries observe exact counts without races.
+      assign served = served + 1
+      assign tokens = tokens + gen_ids.len()
+      assign prefix = prefix + hit_tokens
       let st = stats_ch.recv()
-      let next_st = st.set("requests_served", st.get("requests_served") + 1).set("tokens_generated", st.get("tokens_generated") + gen_ids.len()).set("prefix_hit_tokens", st.get("prefix_hit_tokens") + hit_tokens)
+      let next_st = st.set("requests_served", served).set("tokens_generated", tokens).set("prefix_hit_tokens", prefix)
       stats_ch.send(next_st)
       r.reply_ch.send(TokenDelta(token_id = -1, text = "", done = true, prefix_hit_tokens = hit_tokens))
     end
@@ -257,3 +265,4 @@ export task build_mcp_server(engine: ServingEngine): McpServer
   end)
   return srv
 end
+

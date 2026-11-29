@@ -8,23 +8,20 @@
 //! 3. 可覆写：用户 `handle random_* { ... }` 按动态作用域截获；
 //! 4. 并发自然属性：实例/线程间序列按值隔离，无共享无锁。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 /// 编译 + typeck + 运行，返回最后表达式值。任何失败 panic。
 fn compile_and_run(src: &str) -> Value {
-    let (prog, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed: {}", e));
-    let errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed: {}", e));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         errs.is_empty(),
         "type errors: {:?}",
         errs.iter().map(|e| format!("{:?}", e)).collect::<Vec<_>>()
     );
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     execute_program(std::sync::Arc::new(prog), &mut core)
         .map(|(v, _)| v)
         .unwrap_or_else(|e| panic!("run failed: {}", e))
@@ -32,9 +29,9 @@ fn compile_and_run(src: &str) -> Value {
 
 /// 编译 + typeck，返回 typeck 错误（用于断言拒绝）。
 fn type_errors(src: &str) -> Vec<String> {
-    let (_func, witnesses) =
-        ParserV3::compile(src).unwrap_or_else(|e| panic!("compile failed: {}", e));
-    check_program_witnesses(&witnesses)
+    let (_func, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed: {}", e));
+    mora::test_support::pipeline::errors_of(&witnesses)
         .into_iter()
         .map(|e| format!("{:?}", e))
         .collect()
@@ -173,8 +170,8 @@ fn interpreters_are_isolated_across_threads() {
     // v0.91 全局 Mutex 语义下两条线程共享同一序列，本断言在交错下
     // 不稳定；v0.99 状态按值隔离后成为稳定性质。
     let h1 = std::thread::spawn(|| {
-        let mut core = CoreRuntime::default();
-        let (prog, _) = ParserV3::compile(
+        let mut core = mora::test_support::pipeline::runtime();
+        let (prog, _) = mora::test_support::pipeline::compile(
             "task main()\n  random.seed(123)\n  [random.random(), random.random()]\nend",
         )
         .unwrap();
@@ -183,8 +180,8 @@ fn interpreters_are_isolated_across_threads() {
             .0
     });
     let h2 = std::thread::spawn(|| {
-        let mut core = CoreRuntime::default();
-        let (prog, _) = ParserV3::compile(
+        let mut core = mora::test_support::pipeline::runtime();
+        let (prog, _) = mora::test_support::pipeline::compile(
             "task main()\n  random.seed(456)\n  [random.random(), random.random()]\nend",
         )
         .unwrap();

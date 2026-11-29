@@ -8,19 +8,18 @@
 
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
 use mora::runtime::CoreRuntime;
 use mora::runtime::scheduler::TaskScheduler;
 use mora::runtime::vm::{
     CapturedFrames, RegSlot, VmEngine, VmOutcome, VmYield, execute_program, init_globals,
     materialize_frame,
 };
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn eval_with_runtime(src: &str, rt: &mut CoreRuntime) -> Result<Value, String> {
-    let witnesses = ParserV3::parse_witnesses(src).map_err(|e| format!("parse error: {e}"))?;
-    let errors = check_program_witnesses(&witnesses);
+    let witnesses =
+        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     if !errors.is_empty() {
         return Err(errors
             .iter()
@@ -28,7 +27,8 @@ fn eval_with_runtime(src: &str, rt: &mut CoreRuntime) -> Result<Value, String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let (prog, _) = ParserV3::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
     let (val, _) =
         execute_program(Arc::new(prog), rt).map_err(|e| format!("runtime error: {e}"))?;
     Ok(val)
@@ -105,7 +105,7 @@ assert_eq(c2, 22)
 assert(fsum > 2499.9 and fsum < 2500.1)
 [total, tsum, c2]
 "#;
-    let mut rt = CoreRuntime::default();
+    let mut rt = mora::test_support::pipeline::runtime();
     let val = eval_with_runtime(src, &mut rt).expect("unboxed hot loop must pass");
     assert_eq!(
         val,
@@ -125,7 +125,7 @@ let x = 9223372036854775807
 let y = x + 1
 y
 "#;
-    let mut rt2 = CoreRuntime::default();
+    let mut rt2 = mora::test_support::pipeline::runtime();
     let err = eval_with_runtime(overflow_src, &mut rt2)
         .expect_err("i64::MAX + 1 must still raise overflow error");
     assert!(
@@ -154,15 +154,15 @@ let out = handle Choice {
 }
 out
 "#;
-    let (prog, witnesses) = ParserV3::compile(src).expect("compile");
-    assert!(check_program_witnesses(&witnesses).is_empty());
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
+    assert!(mora::test_support::pipeline::errors_of(&witnesses).is_empty());
     let prog = Arc::new(prog);
     let globals = init_globals(&prog);
     let entry = prog.entry;
     let entry_frame =
         materialize_frame(prog, entry, globals, Arc::new(Vec::new()), &[]).expect("entry frame");
 
-    let mut rt = CoreRuntime::default();
+    let mut rt = mora::test_support::pipeline::runtime();
     let mut frames: CapturedFrames =
         vec![mora::runtime::vm::CallFrame::Script(Box::new(entry_frame))];
     let mut preempt_count = 0usize;
@@ -200,7 +200,7 @@ fn p4_2b_mn_fibers_120_concurrent_tasks_on_2_worker_threads() {
     // rendezvous, `select`, and `handle.join()`. Under a 1:1 blocking model on 2 workers
     // this would immediately deadlock; under P4-2 cooperative frame suspension it finishes cleanly!
     let scheduler = Arc::new(TaskScheduler::with_worker_threads(2).expect("2-worker scheduler"));
-    let mut rt = CoreRuntime::default().with_scheduler(Arc::clone(&scheduler));
+    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(Arc::clone(&scheduler));
 
     let src = r#"
 task cpu_spin(iters: int, tag: int): int
@@ -280,7 +280,7 @@ end
 #[test]
 fn p4_2b_mn_fiber_tcp_echo_and_cancellation_on_2_worker_threads() {
     let scheduler = Arc::new(TaskScheduler::with_worker_threads(2).expect("2-worker scheduler"));
-    let mut rt = CoreRuntime::default().with_scheduler(Arc::clone(&scheduler));
+    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(Arc::clone(&scheduler));
 
     let src = r#"
 task handle_client(conn: TcpStream): int

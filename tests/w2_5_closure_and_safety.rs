@@ -19,16 +19,14 @@ use mora::flow::{MAX_JSON_DEPTH, json_to_value, type_name, value_to_json};
 use mora::lsp::transport::{
     MAX_CONTENT_LENGTH, MAX_HEADER_LINE_BYTES, MAX_HEADER_LINES, read_message,
 };
-use mora::parser_v3::ParserV3;
 use mora::runtime::CoreRuntime;
 use mora::runtime::scheduler::TaskContext;
 use mora::runtime::vm::{execute_program, execute_value};
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::{HostObject, Value};
 
 fn eval_with_core(src: &str, core: &mut CoreRuntime) -> MoraResult<Value> {
-    let (prog, _w) = ParserV3::compile(src)?;
+    let (prog, _w) = mora::test_support::pipeline::compile(src)?;
     let (val, _) = execute_program(Arc::new(prog), core)?;
     Ok(val)
 }
@@ -187,15 +185,16 @@ fn typeck_and_vm_import_both_reject_type_errors_in_imported_module() {
     // 3a. Compile-time / `--check` path (`typeck::imports`)
     let abs_for_mora = bad_mod.to_string_lossy().replace('\\', "/");
     let main_abs = format!("import \"{abs_for_mora}\"\n1i\n");
-    let (_prog, witnesses) = ParserV3::compile(&main_abs).expect("compile main");
-    let type_errs = check_program_witnesses(&witnesses);
+    let (_prog, witnesses) =
+        mora::test_support::pipeline::compile(&main_abs).expect("compile main");
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
         !type_errs.is_empty(),
-        "check_program_witnesses must report type error inside imported module"
+        "旧类型检查器 must report type error inside imported module"
     );
 
     // 3b. Runtime `ControlInst::Import` gate even when caller executes directly without pre-typeck
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confined root");
     let main_rel = "import \"bad_mod.mora\"\n1i\n";
@@ -226,10 +225,10 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
 
     let host_cwd_before = std::env::current_dir().expect("host cwd");
 
-    let mut core_a = CoreRuntime::default()
+    let mut core_a = mora::test_support::pipeline::runtime()
         .with_fs_root(&sandbox)
         .expect("confine A");
-    let mut core_b = CoreRuntime::default()
+    let mut core_b = mora::test_support::pipeline::runtime()
         .with_fs_root(&sandbox)
         .expect("confine B");
 
@@ -317,7 +316,7 @@ fn fs_confined_blocks_symlink_junction_and_dangling_target_escape() {
     let escape_dir_link = sandbox.join("escape_dir");
     create_dir_link(&escape_dir_link, &outside);
 
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(&sandbox)
         .expect("confine");
 
@@ -361,7 +360,7 @@ fn fs_reactor_and_file_builtin_honor_task_context_cancellation() {
     let ctx = TaskContext::root();
     ctx.cancel("aborted by user");
 
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confine")
         .with_task_context(ctx.clone());
@@ -473,7 +472,7 @@ impl HostObject for CounterHost {
 #[test]
 fn external_host_object_supports_display_eq_methods_vm_dispatch_and_json() {
     let dir = TempDir::new("w2_5_host_object");
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confine");
 
@@ -511,9 +510,10 @@ fn external_host_object_supports_display_eq_methods_vm_dispatch_and_json() {
     assert_eq!(value_to_json(&v_opaque), "\"<external:counter>\"");
 
     // Live VM method dispatch receiving `&mut CoreRuntime`
-    let (prog, _w) =
-        ParserV3::compile("fn(c) [type_of(c), c.inc(5i), c.get(), c.cwd(), methods_of(c)] end")
-            .expect("compile closure");
+    let (prog, _w) = mora::test_support::pipeline::compile(
+        "fn(c) [type_of(c), c.inc(5i), c.get(), c.cwd(), methods_of(c)] end",
+    )
+    .expect("compile closure");
     let (closure_val, _) =
         execute_program(Arc::new(prog), &mut core).expect("evaluate closure literal");
     let res = execute_value(closure_val, vec![v1.clone()], &mut core)
@@ -537,7 +537,8 @@ fn external_host_object_supports_display_eq_methods_vm_dispatch_and_json() {
     assert_eq!(res, Value::List(expected_items.into()));
 
     // Unknown method returns clean MoraError::Runtime through VM dispatch
-    let (bad_prog, _w) = ParserV3::compile("fn(c) c.nope() end").expect("compile bad call");
+    let (bad_prog, _w) =
+        mora::test_support::pipeline::compile("fn(c) c.nope() end").expect("compile bad call");
     let (bad_fn, _) = execute_program(Arc::new(bad_prog), &mut core).expect("eval closure");
     let err = execute_value(bad_fn, vec![v1], &mut core).expect_err("unknown method must fail");
     assert!(matches!(err, MoraError::Runtime(_)), "got: {err:?}");
@@ -554,7 +555,7 @@ fn exec_parallel_inherits_virtual_cwd_without_mutating_process_cwd() {
     let expected_sub = sub.canonicalize().expect("canonicalize sandbox/sub");
     let host_cwd_before = std::env::current_dir().expect("host cwd before");
 
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(&sandbox)
         .expect("confine");
 
@@ -591,7 +592,7 @@ fn exec_parallel_honors_task_context_cancellation_before_and_during_execution() 
     // 1. Pre-cancelled TaskContext must abort before spawning subprocesses.
     let pre_ctx = TaskContext::root();
     pre_ctx.cancel("pre-cancelled exec");
-    let mut pre_core = CoreRuntime::default()
+    let mut pre_core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confine pre")
         .with_task_context(pre_ctx);
@@ -605,7 +606,7 @@ fn exec_parallel_honors_task_context_cancellation_before_and_during_execution() 
     // 2. Mid-flight cancellation must terminate running child process group promptly.
     let mid_ctx = TaskContext::root();
     let cancel_handle = mid_ctx.clone();
-    let mut mid_core = CoreRuntime::default()
+    let mut mid_core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confine mid")
         .with_task_context(mid_ctx);

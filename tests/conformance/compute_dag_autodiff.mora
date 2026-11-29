@@ -1,0 +1,22 @@
+-- 范式 7：符号计算图与自动微分。
+-- 覆盖：trace_dag 捕获闭包、compile/run、grad/jvp 反向与正向微分、no_grad 语句、
+-- Tensor 上的链式方法调用。
+-- W0 边界：多输出符号图与检查点重算在 P6-2 已落地，矩阵此处只校前端树与类型结论。
+
+task loss_fn(w: Tensor<f64, [2, 2], cpu>): float
+  let x = tensor([[1.0, -0.5], [0.25, 2.0]], dtype = "f64")
+  let y = (x @ w).gelu()
+  return (y * y).sum()
+end
+
+let w0 = tensor([[0.4, -0.2], [0.3, 0.8]], dtype = "f64")
+let dw = grad(loss_fn)(w0)
+let pair = jvp(loss_fn, w0, tensor([[1.0, 0.0], [0.0, 1.0]], dtype = "f64"))
+no_grad
+  let detached = (w0 * w0).sum()
+  [detached]
+end
+let raw_dag = trace_dag(fn(x) (x * x).sum() end, w0)
+let compiled = raw_dag.compile()
+let out = compiled.run(w0)
+[dw, pair[1], raw_dag.node_count(), compiled.op_names(), out]

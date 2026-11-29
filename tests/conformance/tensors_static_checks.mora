@@ -1,0 +1,17 @@
+-- 范式 6：一等 Tensor 与 5 项静态检查的载体。
+-- 覆盖：tensor 字面量（dtype/device 具名实参）、Tensor<DType,Shape,Device> 注解、
+-- matmul / 逐元素 / 标量广播、reshape、下标、sum、静态构造器与方法表。
+-- W0 边界：切片（TensorSlice）尚未在 HIR lowering 产出，按 W3 再补；矩阵此处
+-- 只要求全部表达式有类型结论，具体 DType/Shape 判定由 tensor_rules 单测覆盖。
+
+let a = tensor([[1.0, 2.0], [3.0, 4.0]], dtype = "f32", device = "cpu")
+let b: Tensor<f32, [2, 2], cpu> = a @ a
+let c = a + a
+let scaled = a * 2.0f32
+let flat = b.reshape([4])
+let row = flat[0]
+let total = (a * a).sum()
+let devs: list<string> = Tensor::devices()
+let info: dict<string, string> = Tensor::device_info("cpu")
+let dt = a.dtype()
+[b, c, scaled, row, total, devs.len(), info.get("compute_capability"), dt]

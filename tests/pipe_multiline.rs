@@ -19,14 +19,12 @@
 //! （`let a = 1` 换行 `print(6)`），被吞掉的换行就是语句分隔符 ——
 //! 两条语句会被并成一条。本文件的对照组专门盯这一条。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn last_value(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).expect("compile");
-    let mut core = CoreRuntime::default();
+    let (prog, _w) = mora::test_support::pipeline::compile(src).expect("compile");
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v:?}"),
@@ -42,7 +40,7 @@ fn last_value(src: &str) -> String {
 fn d119_spec_section_7_6_multiline_pipe_runs() {
     // spec §7.6 的管道段（`upper` / `split` 均已实现；`map` / `filter` 在方法表里）
     let src = "let xs = [1, 2, 3]\n  |> map(fn(x) x * 2 end)\n  |> filter(fn(x) x > 2 end)\nxs\n";
-    ParserV3::compile(src).expect("spec §7.6 的跨行管道必须可解析");
+    mora::test_support::pipeline::compile(src).expect("spec §7.6 的跨行管道必须可解析");
     assert_eq!(
         last_value(src),
         "List([Int(4), Int(6)])",
@@ -54,7 +52,7 @@ fn d119_spec_section_7_6_multiline_pipe_runs() {
 #[test]
 fn d119_multiline_pipe_accepts_string_receiver() {
     let src = "let r = \"hello world\"\n  |> upper()\n  |> split(\" \")\nr\n";
-    ParserV3::compile(src).expect("字符串接收者的跨行管道必须可解析");
+    mora::test_support::pipeline::compile(src).expect("字符串接收者的跨行管道必须可解析");
     assert_eq!(
         last_value(src),
         "List([String(\"HELLO\"), String(\"WORLD\")])",
@@ -66,7 +64,8 @@ fn d119_multiline_pipe_accepts_string_receiver() {
 #[test]
 fn d119_pipe_may_start_inline_then_continue_across_lines() {
     let src = "let r = \"hello world\" |> upper()\n  |> split(\" \")\nr\n";
-    ParserV3::compile(src).expect("首个 `|>` 同行、其余跨行的混排形态必须可解析");
+    mora::test_support::pipeline::compile(src)
+        .expect("首个 `|>` 同行、其余跨行的混排形态必须可解析");
     assert_eq!(
         last_value(src),
         "List([String(\"HELLO\"), String(\"WORLD\")])"
@@ -91,7 +90,7 @@ fn d119_pipe_may_start_inline_then_continue_across_lines() {
 fn d119_newlines_do_not_merge_following_statements() {
     // `let a = 1` 之后没有 `|>` —— 那个换行必须原样退回给块语句循环
     let src = "let a = 1\nlet b = a + 1\nb\n";
-    ParserV3::compile(src).expect("普通多语句必须可解析");
+    mora::test_support::pipeline::compile(src).expect("普通多语句必须可解析");
     assert_eq!(
         last_value(src),
         "Int(2)",
@@ -100,7 +99,7 @@ fn d119_newlines_do_not_merge_following_statements() {
 
     // 管道**之后**的换行同样不能把下一条语句并进管道表达式
     let src2 = "let d = fn(x) x * 2\nlet r = 5 |> d\nlet z = 100\nz\n";
-    ParserV3::compile(src2).expect("管道后接普通语句必须可解析");
+    mora::test_support::pipeline::compile(src2).expect("管道后接普通语句必须可解析");
     assert_eq!(
         last_value(src2),
         "Int(100)",
@@ -132,7 +131,7 @@ fn d119_single_line_pipe_is_unchanged() {
 fn d119_sources_without_pipe_are_unaffected() {
     // 裸函数调用 + 后续语句：换行分隔必须完好
     let src = "let a = len([1, 2])\nprint(a)\nlet b = 1\nb\n";
-    ParserV3::compile(src).expect("无管道源码必须照常解析");
+    mora::test_support::pipeline::compile(src).expect("无管道源码必须照常解析");
     assert_eq!(last_value(src), "Int(1)");
 }
 
@@ -143,7 +142,7 @@ fn d119_sources_without_pipe_are_unaffected() {
 #[test]
 fn d119_bare_or_union_annotation_is_not_treated_as_a_pipe() {
     let src = "let x: string | number = 1\nprint(x)\nprint(\"after\")\n";
-    let (_f, wits) = ParserV3::compile(src).expect("union 标注必须照常可解析");
+    let (_f, wits) = mora::test_support::pipeline::compile(src).expect("union 标注必须照常可解析");
     // 后续语句仍在顶层（没被并进标注表达式）
     assert_eq!(
         last_value("let x: string | number = 1\nlet y = 7\ny\n"),
@@ -160,7 +159,7 @@ fn d119_bare_or_union_annotation_is_not_treated_as_a_pipe() {
 #[test]
 fn d119_multiline_binary_operator_is_still_not_supported() {
     assert!(
-        ParserV3::compile("let b = a\n  + 1\nprint(b)\n").is_err(),
+        mora::test_support::pipeline::compile("let b = a\n  + 1\nprint(b)\n").is_err(),
         "跨行二元运算若已支持，则本测试失败 —— 需更新本文件与 CHANGELOG D119"
     );
 }
@@ -196,7 +195,7 @@ fn d119_spec_section_7_6_pipe_block_parses_verbatim() {
         block.contains("|>"),
         "对照组失败：§7.6 的块里应仍含 `|>`（若 spec 改写，删掉本测试）"
     );
-    ParserV3::compile(block).unwrap_or_else(|e| {
+    mora::test_support::pipeline::compile(block).unwrap_or_else(|e| {
         panic!("spec §7.6 的管道示例必须**逐字**可解析，实际块:\n{block}\n\n错误: {e}")
     });
 }

@@ -512,7 +512,7 @@ mod tests_v043_exec {
     use crate::value::Value;
 
     fn call_exec(method: &str, args: &[Value]) -> MoraResult<Value> {
-        let mut core = CoreRuntime::default();
+        let mut core = crate::test_support::pipeline::runtime();
         call_exec_method(&mut core, method, args)
     }
 
@@ -739,7 +739,7 @@ mod tests_v043_exec {
         const ITERS: usize = 200;
         const PERMITS: usize = 4;
 
-        let core = CoreRuntime::default();
+        let core = crate::test_support::pipeline::runtime();
         let sched = Arc::clone(core.reactor().scheduler());
         let sem = Arc::new(AsyncSemaphore::new(PERMITS));
         let remaining = sched.block_on(async {

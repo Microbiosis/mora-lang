@@ -4,8 +4,8 @@
 //!
 //! 同一个内建名的语义在仓内**多点独立登记**，靠约定保持一致、实际漂移：
 //!
-//! 1. typeck 权威签名表 `typeck::dispatch::builtin_signatures()`
-//! 2. typeck 本地兜底 `typeck::hm::builtin::builtin_callee_ty` 的 match
+//! 1. typeck 权威签名表 `typeck::methods::builtin_signatures()`
+//! 2. typeck 本地兜底 `typeck::solver::builtin::builtin_callee_ty` 的 match
 //!    （含 `"car" | "cdr" | "uncurry"` 这类多模式 arm）
 //! 3. 运行期分发 `runtime::vm::builtins` 的 `match`（内建名清单见
 //!    `runtime::builtins::registry::RUNTIME_BUILTIN_NAMES`）
@@ -190,11 +190,11 @@ fn call_expr(name: &str) -> String {
 
 /// 跑一次 typeck，返回是否**报**类型错。
 fn typecheck_rejects(src: &str) -> bool {
-    let (_, witnesses) = match mora::parser_v3::ParserV3::compile(src) {
+    let (_, witnesses) = match mora::test_support::pipeline::compile(src) {
         Ok(v) => v,
         Err(e) => panic!("探针源码应能解析（{src:?}）：{e}"),
     };
-    !mora::typeck::check_mir::check_program_witnesses(&witnesses).is_empty()
+    !mora::test_support::pipeline::errors_of(&witnesses).is_empty()
 }
 
 /// **主判据**：每个**具体返回类型**的运行期内建都必须**有签名** ——
@@ -235,7 +235,7 @@ fn loose_builtins_at_least_parse() {
         };
         let src = render(name, t);
         // 解析必须成功（证明内建名真实可用、探针非笔误）。
-        let res = mora::parser_v3::ParserV3::compile(&src);
+        let res = mora::test_support::pipeline::compile(&src);
         assert!(
             res.is_ok(),
             "宽松内建 `{name}` 的探针无法解析（探针有笔误或内建名拼错）：\

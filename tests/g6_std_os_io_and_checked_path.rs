@@ -8,16 +8,15 @@
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
-use mora::parser_v3::ParserV3;
 use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn compile_check_and_run_with(src: &str, core: &mut CoreRuntime) -> Result<Value, String> {
-    let (mut prog, witnesses) = ParserV3::compile(src).map_err(|e| format!("compile: {e}"))?;
-    let errs = check_program_witnesses(&witnesses);
+    let (mut prog, witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         let formatted = errs
             .iter()
@@ -47,7 +46,7 @@ fn as_str_list(v: Value) -> Vec<String> {
 #[test]
 fn g6_std_os_and_checked_path_capabilities_confined_and_unrestricted() {
     let tmp = TempDir::new("g6_std_os");
-    let mut confined = CoreRuntime::default()
+    let mut confined = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined runtime");
 
@@ -92,7 +91,7 @@ let rel_read = check_path("notes.txt").read_text()
     assert_eq!(out[13], "hello mora");
 
     // Unrestricted runtime sees `is_confined() == false` and can read `env_or`.
-    let mut unrestricted = CoreRuntime::default();
+    let mut unrestricted = mora::test_support::pipeline::runtime();
     let out_un = as_str_list(
         compile_check_and_run_with(
             r#"
@@ -112,7 +111,7 @@ fn g6_checked_path_confined_sandbox_blocks_escapes_and_enforces_pure_effects() {
     let tmp = TempDir::new("g6_sandbox_deny");
 
     // 1. Direct parent traversal via `check_path("../escape.txt")` denied
-    let mut c1 = CoreRuntime::default()
+    let mut c1 = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined");
     let e1 = compile_check_and_run_with(
@@ -129,7 +128,7 @@ check_path("../escape.txt")
     );
 
     // 2. Traversal via `checked_path.join("../../escape.txt")` denied
-    let mut c2 = CoreRuntime::default()
+    let mut c2 = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined");
     let e2 = compile_check_and_run_with(
@@ -148,7 +147,7 @@ sub.join("../../escape.txt")
     );
 
     // 3. `env(...)` and `home_dir()` denied under confined sandbox
-    let mut c3 = CoreRuntime::default()
+    let mut c3 = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined");
     let e3 = compile_check_and_run_with(
@@ -173,7 +172,7 @@ end
 let p = check_path("demo.mora")
 inspect_name(p)
 "#;
-    let mut c4 = CoreRuntime::default()
+    let mut c4 = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined");
     let v = compile_check_and_run_with(pure_ok, &mut c4).expect("pure path inspection must pass");
@@ -184,8 +183,8 @@ task illegal_read(p: checked_path): string ! pure
   return p.read_text()
 end
 "#;
-    let (_, w) = ParserV3::compile(pure_viol).expect("parse");
-    let errs = check_program_witnesses(&w);
+    let (_, w) = mora::test_support::pipeline::compile(pure_viol).expect("parse");
+    let errs = mora::test_support::pipeline::errors_of(&w);
     assert!(
         !errs.is_empty(),
         "calling checked_path.read_text() inside `! pure` must be rejected by HM"
@@ -195,7 +194,7 @@ end
 #[test]
 fn g6_std_io_buffered_streams_lines_binary_and_async_io() {
     let tmp = TempDir::new("g6_std_io");
-    let mut core = CoreRuntime::default()
+    let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(tmp.path())
         .expect("confined");
 
@@ -250,7 +249,7 @@ let async_back = r_handle.join()
 
 #[test]
 fn g6_core_runtime_fiber_registry_sharing_and_list_matmul_parity() {
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let src = r#"
 struct Counter
   base: int

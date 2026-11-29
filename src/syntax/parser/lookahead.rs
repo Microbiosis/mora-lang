@@ -1,0 +1,263 @@
+//! CST 解析器的 token 前瞻判定。
+//!
+//! 这些函数只读 token 序列（`Parser::toks` / `Parser::pos`），不构造节点，
+//! 用于区分「上下文关键字 vs 普通标识符」「泛型实参子句 vs 比较运算」等歧义。
+//! 与主解析流程拆开是为了守住 src/syntax 的单文件行数预算（<= 2000 行）。
+
+use crate::syntax::SyntaxKind;
+
+impl super::Parser<'_> {
+    /// `spawn` 形状的前瞻判定（对齐 旧前端 is_spawn_form）：
+    ///
+    /// `spawn` 在词法层只是标识符，只有后接一个表达式起点时才是上下文关键字。
+    /// 后一个有效 token 若是赋值/后缀/中缀运算符或语句分隔符，`spawn` 退回普通标识符。
+    pub(super) fn is_spawn_form(&self) -> bool {
+        let mut idx = self.pos + 1;
+        while let Some(token) = self.toks.get(idx) {
+            if matches!(token.kind, SyntaxKind::Whitespace | SyntaxKind::Comment) {
+                idx += 1;
+            } else {
+                break;
+            }
+        }
+        let Some(token) = self.toks.get(idx) else {
+            return false;
+        };
+        !matches!(
+            token.kind,
+            SyntaxKind::Assign
+                | SyntaxKind::Dot
+                | SyntaxKind::Comma
+                | SyntaxKind::RParen
+                | SyntaxKind::RBracket
+                | SyntaxKind::RBrace
+                | SyntaxKind::Newline
+                | SyntaxKind::Plus
+                | SyntaxKind::Minus
+                | SyntaxKind::Star
+                | SyntaxKind::StarStar
+                | SyntaxKind::Slash
+                | SyntaxKind::Percent
+                | SyntaxKind::EqEq
+                | SyntaxKind::NotEq
+                | SyntaxKind::Greater
+                | SyntaxKind::Less
+                | SyntaxKind::GreaterEq
+                | SyntaxKind::LessEq
+                | SyntaxKind::Arrow
+                | SyntaxKind::FatArrow
+                | SyntaxKind::Colon
+        )
+    }
+
+    /// `select` 形式的前瞻判定（对齐 旧前端 的 is_select_form）。
+    ///
+    /// `select` 在词法层只是标识符：只有后面（可跨换行）紧跟 `{`、标识符
+    /// （arms 的 `case` 绑定 / `default`）或 `(` 时才是 select 构造，
+    /// 否则退回普通标识符或普通调用。
+    pub(super) fn is_select_form(&self) -> bool {
+        let mut index = self.pos + 1;
+        while let Some(SyntaxKind::Whitespace | SyntaxKind::Comment | SyntaxKind::Newline) =
+            self.kind_at(index)
+        {
+            index += 1;
+        }
+        matches!(
+            self.kind_at(index),
+            Some(SyntaxKind::LBrace | SyntaxKind::Ident | SyntaxKind::LParen)
+        )
+    }
+
+    /// `no_grad` 形式的前瞻判定（对齐 旧前端 is_no_grad_form）：
+    /// 后面（跳过同一行的空白/注释）紧跟换行、`do` 或 `{` 才是块构造，
+    /// 否则 `no_grad` 仍是普通标识符。
+    pub(super) fn is_no_grad_form(&self) -> bool {
+        let mut index = self.pos + 1;
+        while let Some(SyntaxKind::Whitespace | SyntaxKind::Comment) = self.kind_at(index) {
+            index += 1;
+        }
+        matches!(
+            self.kind_at(index),
+            Some(SyntaxKind::Newline | SyntaxKind::DoKw | SyntaxKind::LBrace)
+        )
+    }
+
+    /// 当前位置之前的最后一个显著 token 是否是名字（标识符 / self）。
+    ///
+    /// 泛型实参子句 `Name<A, B>` 只允许出现在名字之后；其它位置的 `<` 一律是
+    /// 比较运算符。
+    pub(super) fn previous_significant_is_name(&self) -> bool {
+        let mut index = self.pos;
+        while index > 0 {
+            index -= 1;
+            let Some(token) = self.toks.get(index) else {
+                return false;
+            };
+            if token.kind.is_trivia() {
+                continue;
+            }
+            return matches!(token.kind, SyntaxKind::Ident | SyntaxKind::SelfKw);
+        }
+        false
+    }
+
+    /// 当前位置的 `<` 是否是泛型实参子句：配对到 `>`（或 `>>`）之后紧跟 `(` 或 `::`。
+    ///
+    /// 只做 token 前瞻，不构造节点；配平过程不跨换行与 `end`（声明头不会跨行）。
+    pub(super) fn at_generic_call_form(&self) -> bool {
+        let mut index = self.pos;
+        let mut depth = 0i32;
+        loop {
+            let Some(kind) = self.kind_at(index) else {
+                return false;
+            };
+            match kind {
+                SyntaxKind::Less => depth += 1,
+                SyntaxKind::Greater => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        index += 1;
+                        break;
+                    }
+                }
+                SyntaxKind::Shr => {
+                    // 嵌套 list<list<int>> 的收尾：一个 >> token 关闭两层。
+                    depth -= 2;
+                    if depth <= 0 {
+                        index += 1;
+                        break;
+                    }
+                }
+                SyntaxKind::Newline | SyntaxKind::EndKw => return false,
+                _ => {}
+            }
+            index += 1;
+        }
+        if depth > 0 {
+            return false;
+        }
+        while let Some(SyntaxKind::Whitespace | SyntaxKind::Comment) = self.kind_at(index) {
+            index += 1;
+        }
+        matches!(
+            self.kind_at(index),
+            Some(SyntaxKind::LParen | SyntaxKind::ColonColon)
+        )
+    }
+
+    /// `effect Name(` 形式的前瞻判定（对齐 旧前端 的 `effect` 守卫）。
+    ///
+    /// `effect` 在词法层只是标识符：只有后面紧跟「标识符 + 左括号」时才是
+    /// 上下文关键字，否则退回普通标识符（`effect = 1` / `effect(x)`）。
+    pub(super) fn is_effect_form(&self) -> bool {
+        let Some(name) = self.next_sig_same_line(self.pos + 1) else {
+            return false;
+        };
+        if self.kind_at(name) != Some(SyntaxKind::Ident) {
+            return false;
+        }
+        let Some(paren) = self.next_sig_same_line(name + 1) else {
+            return false;
+        };
+        self.kind_at(paren) == Some(SyntaxKind::LParen)
+    }
+
+    /// `trait Name` 形式的前瞻判定（对齐 旧前端 is_trait_form）。
+    pub(super) fn is_trait_decl_form(&self) -> bool {
+        self.next_sig_same_line(self.pos + 1)
+            .is_some_and(|index| self.kind_at(index) == Some(SyntaxKind::Ident))
+    }
+
+    /// `kernel Name(` 形式的前瞻判定（对齐 旧前端 is_kernel_form）。
+    pub(super) fn is_kernel_decl_form(&self) -> bool {
+        let Some(name) = self.next_sig_same_line(self.pos + 1) else {
+            return false;
+        };
+        if self.kind_at(name) != Some(SyntaxKind::Ident) {
+            return false;
+        }
+        let Some(paren) = self.next_sig_same_line(name + 1) else {
+            return false;
+        };
+        self.kind_at(paren) == Some(SyntaxKind::LParen)
+    }
+
+    /// `shared name:` 形式的前瞻判定（对齐 旧前端 的 is_shared_decl）：
+    /// `shared` 后紧跟一个标识符、再紧跟冒号才是共享内存声明；否则
+    /// `shared` 仍按普通标识符参与表达式语句。
+    pub(super) fn is_shared_decl_form(&self) -> bool {
+        let Some(name) = self.next_sig_same_line(self.pos + 1) else {
+            return false;
+        };
+        if self.kind_at(name) != Some(SyntaxKind::Ident) {
+            return false;
+        }
+        let Some(colon) = self.next_sig_same_line(name + 1) else {
+            return false;
+        };
+        self.kind_at(colon) == Some(SyntaxKind::Colon)
+    }
+
+    /// 从 `idx` 起跳过空白与注释（不跨换行）后的下一个有效 token 下标。
+    ///
+    /// 换行是语句分隔符：跨过换行的前瞻会把下一条语句误当成同一个声明。
+    pub(super) fn next_sig_same_line(&self, idx: usize) -> Option<usize> {
+        let mut i = idx;
+        while let Some(token) = self.toks.get(i) {
+            match token.kind {
+                SyntaxKind::Whitespace | SyntaxKind::Comment => i += 1,
+                _ => return Some(i),
+            }
+        }
+        None
+    }
+
+    /// 从当前位置起跳过 trivia/换行后的第一个有效 token 是否是 `|>`。
+    pub(super) fn next_significant_is_pipe_arrow(&self) -> bool {
+        let mut index = self.pos;
+        while let Some(token) = self.toks.get(index) {
+            if token.kind.is_trivia() {
+                index += 1;
+                continue;
+            }
+            return token.kind == SyntaxKind::PipeArrow;
+        }
+        false
+    }
+
+    /// `object[index] = value` 形状的前瞻判定。
+    ///
+    /// 只有表达式顶层的 `=` 且其左侧最后一个有效 token 是闭合的 `]` 时才按
+    /// IndexAssign 解析；`ident = expr` 由 `expr_stmt` 的普通赋值分支先拦下，
+    /// `==` / `!=` 是不同 token 种类，不会误判。
+    pub(super) fn at_index_assign_form(&self) -> bool {
+        let mut depth = 0i32;
+        let mut previous: Option<SyntaxKind> = None;
+        let mut index = self.pos;
+        while let Some(token) = self.toks.get(index) {
+            let kind = token.kind;
+            // 只有空白与注释可以跨过；换行是语句分隔符，前瞻到此为止。
+            if matches!(kind, SyntaxKind::Whitespace | SyntaxKind::Comment) {
+                index += 1;
+                continue;
+            }
+            match kind {
+                SyntaxKind::Newline | SyntaxKind::EndKw => return false,
+                SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => depth += 1,
+                SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                    if depth == 0 {
+                        return false;
+                    }
+                    depth -= 1;
+                }
+                SyntaxKind::Assign if depth == 0 => {
+                    return previous == Some(SyntaxKind::RBracket);
+                }
+                _ => {}
+            }
+            previous = Some(kind);
+            index += 1;
+        }
+        false
+    }
+}

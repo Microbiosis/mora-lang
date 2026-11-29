@@ -10,7 +10,7 @@
 //!   directly on the stackful VM with O(1) precompiled `import` dispatch (zero lexing, parsing,
 //!   typechecking, or optimization overhead on cold start).
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{HashMap, HashSet};
 use std::fs;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -18,15 +18,11 @@ use std::sync::Arc;
 
 use crate::cli::read_source;
 use crate::error::{MoraError, MoraResult};
+use crate::mir::control::OptLevel;
 use crate::mir::control::codec::{
     CompiledPackage, decode_package, encode_package, is_bytecode_bytes,
 };
-use crate::mir::control::{OptLevel, optimize_program, verify_program};
-use crate::mir::witness::{MirWitness, WitnessKind};
-use crate::parser_v3::ParserV3;
-use crate::runtime::CoreRuntime;
-use crate::typeck::check_mir::check_program_witnesses_with_modules;
-use crate::typeck::format_error;
+use crate::typeck::modules::VirtualModules;
 
 /// Standalone executable trailer magic identifying an appended `MORABC02` bytecode payload.
 pub(crate) const BUNDLE_FOOTER_MAGIC: &[u8; 12] = b"MORABC02TAIL";
@@ -40,37 +36,40 @@ fn encode_opt_level(opt: Option<OptLevel>) -> u8 {
     }
 }
 
-fn collect_imports_from_witnesses(
-    witnesses: &[MirWitness],
+/// 解析一个 import 路径为源码：内嵌 std → cwd 相对路径 → 入口文件所在目录相对路径。
+fn load_import_source(path: &str, base_dir: Option<&Path>) -> MoraResult<String> {
+    if let Some(std_src) = crate::resolve_std_module(path) {
+        return Ok(std_src.to_string());
+    }
+    let direct = Path::new(path);
+    if direct.exists() {
+        return read_source(direct);
+    }
+    if let Some(dir) = base_dir {
+        let nested = dir.join(direct);
+        if nested.exists() {
+            return read_source(&nested);
+        }
+    }
+    Err(MoraError::Io(format!(
+        "mora build: cannot resolve imported module '{path}'"
+    )))
+}
+
+/// 深度优先收集 import 闭包的源码（虚拟模块表 = 路径 -> 源码）。
+fn collect_import_sources(
+    source: &str,
     base_dir: Option<&Path>,
     visited: &mut HashSet<String>,
-    out_modules: &mut HashMap<String, String>,
+    out_modules: &mut VirtualModules,
 ) -> MoraResult<()> {
-    for w in witnesses {
-        if let WitnessKind::Import(path) = &w.kind {
-            if !visited.insert(path.clone()) {
-                continue;
-            }
-            let src = if let Some(std_src) = crate::resolve_std_module(path) {
-                std_src.to_string()
-            } else {
-                let direct = Path::new(path);
-                if direct.exists() {
-                    read_source(direct)?
-                } else if let Some(dir) = base_dir
-                    && dir.join(direct).exists()
-                {
-                    read_source(&dir.join(direct))?
-                } else {
-                    return Err(MoraError::Io(format!(
-                        "mora build: cannot resolve imported module '{path}'"
-                    )));
-                }
-            };
-            out_modules.insert(path.clone(), src.clone());
-            let child_w = ParserV3::parse_witnesses_with_modules(&src, Some(out_modules))?;
-            collect_imports_from_witnesses(&child_w, base_dir, visited, out_modules)?;
+    for path in crate::pipeline::import_paths(source).map_err(|error| error.into_mora())? {
+        if !visited.insert(path.clone()) {
+            continue;
         }
+        let module_source = load_import_source(&path, base_dir)?;
+        out_modules.insert(path.clone(), module_source.clone());
+        collect_import_sources(&module_source, base_dir, visited, out_modules)?;
     }
     Ok(())
 }
@@ -85,52 +84,24 @@ pub(crate) fn compile_package(
     let base_dir = entry_path.parent();
     let opt = opt_level.unwrap_or_default();
 
-    // 1. Discover transitive import closure (local files + stdlib modules).
-    let initial_w = ParserV3::parse_witnesses(&entry_source)?;
+    // 1. 深度优先收集 import 闭包源码（本地文件 + stdlib 模块），作为虚拟模块表。
     let mut visited = HashSet::new();
-    let mut source_modules = HashMap::new();
-    collect_imports_from_witnesses(&initial_w, base_dir, &mut visited, &mut source_modules)?;
-
+    let mut source_modules: VirtualModules = HashMap::new();
+    collect_import_sources(&entry_source, base_dir, &mut visited, &mut source_modules)?;
     let mods_opt = if source_modules.is_empty() {
         None
     } else {
         Some(&source_modules)
     };
 
-    // 2. Compile, HM-check, optimize, and SSA-verify the entry program.
-    let (mut entry_prog, entry_witnesses) =
-        ParserV3::compile_with_modules(&entry_source, mods_opt)?;
-    let type_errors = check_program_witnesses_with_modules(&entry_witnesses, mods_opt);
-    if !type_errors.is_empty() {
-        let formatted: Vec<String> = type_errors.iter().map(format_error).collect();
-        return Err(MoraError::Typeck(formatted.join("\n")));
-    }
-    optimize_program(&mut entry_prog, opt);
-    verify_program(&entry_prog)?;
-
-    // 3. Precompile, HM-check, optimize, and SSA-verify every imported module into ControlProgram IR.
-    let mut sorted_mods: Vec<(&String, &String)> = source_modules.iter().collect();
-    sorted_mods.sort_by(|a, b| a.0.cmp(b.0));
-    let mut compiled_modules = BTreeMap::new();
-    for (mod_path, mod_src) in sorted_mods {
-        let (mut mod_prog, mod_witnesses) = ParserV3::compile_with_modules(mod_src, mods_opt)?;
-        let mod_errs = check_program_witnesses_with_modules(&mod_witnesses, mods_opt);
-        if !mod_errs.is_empty() {
-            let formatted: Vec<String> = mod_errs.iter().map(format_error).collect();
-            return Err(MoraError::Typeck(format!(
-                "in imported module '{mod_path}':\n{}",
-                formatted.join("\n")
-            )));
-        }
-        optimize_program(&mut mod_prog, opt);
-        verify_program(&mod_prog)?;
-        compiled_modules.insert(mod_path.clone(), mod_prog);
-    }
+    // 2. 单一管线编译入口与全部递归导入模块（类型检查、SSA 降低、优化、校验各一次）。
+    let compiled = crate::pipeline::compile_source(&entry_source, mods_opt, opt)?;
+    let modules = compiled.module_map();
 
     Ok(CompiledPackage {
         opt_level: encode_opt_level(opt_level),
-        entry: entry_prog,
-        modules: compiled_modules,
+        entry: compiled.control,
+        modules,
     })
 }
 
@@ -256,7 +227,7 @@ pub fn run_bundled_program(pkg: CompiledPackage) -> i32 {
         .into_iter()
         .map(|(k, v)| (k, Arc::new(v)))
         .collect();
-    let mut core = CoreRuntime::default().with_precompiled_modules(precompiled);
+    let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(precompiled);
     let prog_arc = Arc::new(pkg.entry);
     let (_top, globals) =
         match crate::runtime::vm::execute_program(Arc::clone(&prog_arc), &mut core) {

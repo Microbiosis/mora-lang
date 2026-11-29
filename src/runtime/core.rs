@@ -163,6 +163,8 @@ pub struct CoreRuntime {
     pub(crate) session: ExecSession,
     /// Explicit dynamic namespace strictly for `eval()`, REPL sessions, and module export bridges.
     pub(crate) environment: Environment,
+    /// 宿主注入的源码编译闭包（`eval` / 未预编译 `import` 用）；运行时不依赖前端模块。
+    pub(crate) source_compiler: Option<crate::runtime::vm::SourceCompiler>,
 }
 
 fn default_environment() -> Environment {
@@ -205,6 +207,7 @@ impl Default for CoreRuntime {
             registry: Arc::new(TypeMetadataRegistry::default()),
             session: ExecSession::default(),
             environment: default_environment(),
+            source_compiler: None,
         }
     }
 }
@@ -218,7 +221,15 @@ impl CoreRuntime {
             registry: Arc::clone(&self.registry),
             session: self.session.fork_for_fiber(),
             environment: self.environment.clone(),
+            source_compiler: self.source_compiler.clone(),
         }
+    }
+
+    /// 注入源码编译闭包（`eval` / 未预编译 `import`）：宿主（CLI / REPL / 测试驱动）
+    /// 提供 `pipeline` 的编译入口，运行时只持有闭包，不依赖任何前端模块。
+    pub fn with_source_compiler(mut self, compiler: crate::runtime::vm::SourceCompiler) -> Self {
+        self.source_compiler = Some(compiler);
+        self
     }
 
     /// 只读访问当前运行时环境（供测试与诊断检查内置绑定）。

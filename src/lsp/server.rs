@@ -3,7 +3,7 @@
 //! 设计：
 //! - 单线程同步循环：read → parse → dispatch → write response
 //! - DocumentState 持有打开文档（uri → 文本 + 版本号 + 最新一次 HM 类型诊断；
-//!   `MirWitness` 树按需现算、不缓存）
+//!   `见证树` 树按需现算、不缓存）
 //! - 路由表：method 字符串 → handler 函数
 //!
 //! 不实现：cancel（v1 协议太复杂）、progress（用不上）、window/workDoneProgress。
@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Write};
 use std::sync::Mutex;
 
+use super::document::CachedDocumentTree;
 use super::transport;
 use crate::common::lock::lock_or_recover;
 use crate::flow::json::{JsonParser as Parser, JsonValue as Value};
@@ -21,13 +22,37 @@ pub struct Server {
     shutdown: Mutex<bool>,
 }
 
-/// 一份打开文档的内部状态
+/// 一份打开文档的内部状态。
+///
+/// tree 是 didOpen / didChange 时一次性构建的缓存前端树（CST + HIR + 分析快照）；
+/// 请求期只读它，不重新解析 / 推断。
 pub struct DocumentState {
     pub uri: String,
     pub text: String,
     pub version: i64,
-    /// 最新一次 typeck 的错误（用 LSP 推送 diagnostics）
+    /// 最新一次构建得到的诊断（LSP 推送用）
     pub diagnostics: Vec<Diagnostic>,
+    /// 缓存前端树。
+    pub tree: CachedDocumentTree,
+}
+
+impl DocumentState {
+    /// 测试用构造：走与 didOpen 相同的构建路径（CST + HIR + 分析快照 + 诊断）。
+    ///
+    /// 集成测试直接调用 provider 时不再手工拼 CachedDocumentTree；CST 这类内部
+    /// 字段不出现在测试代码里。
+    pub fn for_test(uri: impl Into<String>, text: impl Into<String>) -> Self {
+        let text = text.into();
+        let tree = CachedDocumentTree::build(&text);
+        let diagnostics = diagnostics_from_tree(&tree);
+        Self {
+            uri: uri.into(),
+            text,
+            version: 1,
+            diagnostics,
+            tree,
+        }
+    }
 }
 
 #[derive(Debug, Clone)]
@@ -55,20 +80,57 @@ impl Server {
         }
     }
 
+    /// LSP 工作线程的显式栈预算。
+    ///
+    /// 前端是递归树（CST -> HIR -> HM 推断），与 CLI 的 16 MiB 工作线程同一口径
+    /// （见 `src/main.rs`）。LSP 进程可能由编辑器在任意栈大小的线程上启动
+    /// （Windows 主线程默认 1 MiB），因此消息循环不依赖调用方栈：一律放到带预算
+    /// 的工作线程上执行，外层栈只负责创建线程与 join。
+    const LSP_STACK_BYTES: usize = 16 * 1024 * 1024;
+
+    /// 在显式栈预算的工作线程上执行 `body`（结果原样返回）。
+    ///
+    /// 使用 scoped 线程：`body` 可以借用主循环的读写端与 `Server` 自身，
+    /// 不需要任何所有权搬移，也不会把 LSP 状态复制两份。
+    fn with_lsp_stack<T: Send>(body: impl FnOnce() -> T + Send) -> io::Result<T> {
+        std::thread::scope(|scope| {
+            let handle = std::thread::Builder::new()
+                .name("mora-lsp-worker".to_string())
+                .stack_size(Self::LSP_STACK_BYTES)
+                .spawn_scoped(scope, body)
+                .map_err(|error| {
+                    io::Error::other(format!("failed to spawn LSP worker thread: {error}"))
+                })?;
+            handle
+                .join()
+                .map_err(|_| io::Error::other("LSP worker thread panicked"))
+        })
+    }
+
     /// 主循环（绑定进程标准输入输出）
     pub fn run(&mut self) -> io::Result<()> {
-        let mut reader = BufReader::new(io::stdin());
-        let stdout = io::stdout();
-        let mut writer = stdout.lock();
-        self.run_with_io(&mut reader, &mut writer)
+        let this = &mut *self;
+        Self::with_lsp_stack(move || {
+            let stdin = io::stdin();
+            let mut reader = BufReader::new(stdin);
+            let stdout = io::stdout();
+            let mut writer = stdout.lock();
+            this.run_loop(&mut reader, &mut writer)
+        })?
     }
 
     /// 通用 JSON-RPC 2.0 主循环（支持任意 `Read` / `Write` 传输流，便于确定性测试与嵌入）
-    pub fn run_with_io<R: Read, W: Write>(
+    pub fn run_with_io<R: Read + Send, W: Write + Send>(
         &mut self,
         reader: &mut R,
         writer: &mut W,
     ) -> io::Result<()> {
+        let this = &mut *self;
+        Self::with_lsp_stack(move || this.run_loop(reader, writer))?
+    }
+
+    /// 消息循环本体：在工作线程的 16 MiB 栈上逐条读、分派、写响应。
+    fn run_loop<R: Read, W: Write>(&mut self, reader: &mut R, writer: &mut W) -> io::Result<()> {
         loop {
             let raw = match transport::read_message(reader)? {
                 Some(s) => s,
@@ -127,17 +189,13 @@ impl Server {
                 *lock_or_recover(&self.shutdown, "lsp_shutdown") = true;
             }
             "textDocument/didOpen" => {
-                if let Some(doc) = parse_doc_params(&params) {
-                    let diags = self.check_diagnostics(&doc.text);
+                if let Some(mut doc) = parse_doc_params(&params) {
+                    // parse_doc_params 已经构建过缓存树；诊断直接从树上取，不再重解析。
+                    let diags = diagnostics_from_tree(&doc.tree);
+                    doc.diagnostics = diags.clone();
                     let uri = doc.uri.clone();
                     let mut docs = lock_or_recover(&self.docs, "lsp_docs");
-                    docs.insert(
-                        uri.clone(),
-                        DocumentState {
-                            diagnostics: diags.clone(),
-                            ..doc
-                        },
-                    );
+                    docs.insert(uri.clone(), doc);
                     drop(docs);
                     let _ = self.publish_diagnostics_to(&uri, &diags, writer);
                 }
@@ -152,7 +210,18 @@ impl Server {
                         docs.get(&uri).map(|d| d.text.clone()).unwrap_or_default()
                     };
                     let text = apply_content_changes(&base, &changes);
-                    let diags = self.check_diagnostics(&text);
+                    // v0.113.0 Stage C/C4：CST 只重解析脏区间（incremental_reparse），
+                    // 其余顶层子树按 Arc 复用；HIR 与分析快照从新文本原子重建。
+                    let tree = {
+                        let docs = lock_or_recover(&self.docs, "lsp_docs");
+                        match docs.get(&uri) {
+                            Some(existing) => {
+                                CachedDocumentTree::rebuild(&existing.tree, &base, &text)
+                            }
+                            None => CachedDocumentTree::build(&text),
+                        }
+                    };
+                    let diags = diagnostics_from_tree(&tree);
                     let mut docs = lock_or_recover(&self.docs, "lsp_docs");
                     docs.insert(
                         uri.clone(),
@@ -161,6 +230,7 @@ impl Server {
                             text,
                             version,
                             diagnostics: diags.clone(),
+                            tree,
                         },
                     );
                     drop(docs);
@@ -182,16 +252,11 @@ impl Server {
                     .and_then(|t| t.get("uri"))
                     .and_then(|u| u.as_str())
                 {
-                    let text_opt = lock_or_recover(&self.docs, "lsp_docs")
+                    // 保存不改变文本：直接复用文档缓存树里的诊断，不重新构建。
+                    let diags = lock_or_recover(&self.docs, "lsp_docs")
                         .get(uri)
-                        .map(|d| d.text.clone());
-                    if let Some(text) = text_opt {
-                        let diags = self.check_diagnostics(&text);
-                        let mut docs = lock_or_recover(&self.docs, "lsp_docs");
-                        if let Some(d) = docs.get_mut(uri) {
-                            d.diagnostics = diags.clone();
-                        }
-                        drop(docs);
+                        .map(|d| d.diagnostics.clone());
+                    if let Some(diags) = diags {
                         let _ = self.publish_diagnostics_to(uri, &diags, writer);
                     }
                 }
@@ -238,7 +303,7 @@ impl Server {
         // textDocumentSync
         let mut tds = std::collections::BTreeMap::new();
         tds.insert("openClose".to_string(), Value::Bool(true));
-        tds.insert("change".to_string(), Value::Number(1.0));
+        tds.insert("change".to_string(), Value::Number(2.0));
         tds.insert("save".to_string(), Value::Bool(true));
         capabilities.insert("textDocumentSync".to_string(), Value::Object(tds));
 
@@ -366,80 +431,6 @@ impl Server {
     // ============================================================
     // Diagnostics（typeck → LSP Diagnostic）
     // ============================================================
-    /// v0.104.6 D101：把 parser 的错误消息转成一条 LSP `Diagnostic`。
-    ///
-    /// 行号优先取消息里的 `at line N`（parser 的位置格式，1-based → 0-based），
-    /// 退化到 `line N` / `第 N 行`，都没有则落在第 0 行。列号一律 0 ——
-    /// parser 的错误消息不带列号，与其编一个不如留 0（编辑器会指向行首）。
-    fn parse_error_diagnostic(msg: &str) -> Diagnostic {
-        let line_1 = ["at line ", "line ", "第 "]
-            .iter()
-            .find_map(|marker| {
-                let i = msg.find(marker)? + marker.len();
-                let rest = &msg[i..];
-                let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-                if digits.is_empty() {
-                    None
-                } else {
-                    digits.parse::<usize>().ok()
-                }
-            })
-            .unwrap_or(1);
-        Diagnostic {
-            line: line_1.saturating_sub(1),
-            column: 0,
-            end_line: line_1.saturating_sub(1),
-            end_column: 1,
-            severity: 1, // Error
-            message: msg.to_string(),
-            source: "mora-parser".to_string(),
-        }
-    }
-
-    fn check_diagnostics(&self, text: &str) -> Vec<Diagnostic> {
-        let witnesses = match crate::parser_v3::ParserV3::parse_witnesses(text) {
-            Ok(w) => w,
-            Err(e) => return vec![Self::parse_error_diagnostic(e.message())],
-        };
-        let errs = crate::typeck::check_mir::check_program_witnesses(&witnesses);
-        errs.into_iter()
-            .map(|e| {
-                // v0.05: line/column 都是 1-based (typeck)，LSP 是 0-based
-                //   column 默认 0 表示"未知"，减 1 后 = -1 → saturating_sub 保证不溢出
-                let line_0 = e.line.saturating_sub(1);
-                let col_0 = e.column.saturating_sub(1);
-                // v0.05: 把 expected/actual/hint 拼到 message 里（LSP 暂不支持结构化字段）
-                let mut message = e.message.clone();
-                if e.expected.is_some() || e.actual.is_some() || e.hint.is_some() {
-                    message.push('\n');
-                    if let Some(exp) = &e.expected {
-                        message.push_str(&format!("  expected: {}\n", exp));
-                    }
-                    if let Some(act) = &e.actual {
-                        message.push_str(&format!("  actual:   {}\n", act));
-                    }
-                    if let Some(hint) = &e.hint {
-                        message.push_str(&format!("  hint:     {}\n", hint));
-                    }
-                    // 去掉末尾换行
-                    message = message.trim_end_matches('\n').to_string();
-                }
-                // v0.05: end 列号策略
-                //   - column > 0 → 精确定位 (col_0 + 1)
-                //   - column = 0 (未知) → 整行标记 (end_column = 1，让 VS Code 高亮行首)
-                let end_col_0 = if e.column == 0 { 1 } else { col_0 + 1 };
-                Diagnostic {
-                    line: line_0,
-                    column: col_0,
-                    end_line: line_0,
-                    end_column: end_col_0,
-                    severity: 1,
-                    message,
-                    source: "mora-typeck".to_string(),
-                }
-            })
-            .collect()
-    }
 
     fn publish_diagnostics_to<W: Write>(
         &self,
@@ -537,11 +528,13 @@ pub fn parse_doc_params(params: &Value) -> Option<DocumentState> {
     let uri = td.get("uri")?.as_str()?.to_string();
     let text = td.get("text")?.as_str()?.to_string();
     let version = td.get("version").and_then(|v| v.as_i64()).unwrap_or(0);
+    let tree = CachedDocumentTree::build(&text);
     Some(DocumentState {
         uri,
         text,
         version,
         diagnostics: vec![],
+        tree,
     })
 }
 
@@ -551,11 +544,7 @@ fn pos_of(v: Option<&Value>) -> (usize, usize) {
         Some(p) => p,
         None => return (0, 0),
     };
-    // v0.104.6 D245：转发到 `providers::parsed_doc_v3::pos_of` —— 那才是
-    // 全部入站位置的**唯一收口**。此前本函数自带 `.max(0)`（D194）而
-    // `definition` / `hover` / `formatting` 三处各写一遍且**都没有**守卫，
-    // 同一个仓库里两套行为。现四处共用一处。
-    super::providers::parsed_doc_v3::pos_of(p.get("line"), p.get("character"))
+    super::providers::position::pos_of(p.get("line"), p.get("character"))
 }
 
 /// v0.104.6 D194：按 LSP 规范应用 `contentChanges`。
@@ -579,7 +568,7 @@ fn pos_of(v: Option<&Value>) -> (usize, usize) {
 /// 影响：任何按声明使用增量同步的编辑器，**敲第一个键就丢掉整个文件**，
 /// 之后 hover / 符号 / 诊断 / 补全全部空转。
 pub fn apply_content_changes(base: &str, changes: &[Value]) -> String {
-    use crate::lsp::providers::parsed_doc_v3::position_to_offset;
+    use crate::lsp::providers::position::position_to_offset;
     let mut text = base.to_string();
     for ch in changes {
         let new_text = ch.get("text").and_then(|t| t.as_str()).unwrap_or("");
@@ -611,9 +600,226 @@ pub fn parse_change_params(params: &Value) -> Option<(String, i64, Vec<Value>)> 
     Some((uri, version, changes))
 }
 
+/// 把 CST / HIR 翻译阶段的语法错误消息转成一条 LSP Diagnostic。
+///
+/// 行号优先取消息里的 `at line N`（1-based → 0-based），退化到 `line N` / `第 N 行`；
+/// 列号一律 0（消息不带列号，编辑器会指向行首）。
+fn parse_error_diagnostic(msg: &str) -> Diagnostic {
+    let line_1 = ["at line ", "line ", "第 "]
+        .iter()
+        .find_map(|marker| {
+            let i = msg.find(marker)? + marker.len();
+            let rest = &msg[i..];
+            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
+            if digits.is_empty() {
+                None
+            } else {
+                digits.parse::<usize>().ok()
+            }
+        })
+        .unwrap_or(1);
+    Diagnostic {
+        line: line_1.saturating_sub(1),
+        column: 0,
+        end_line: line_1.saturating_sub(1),
+        end_column: 1,
+        severity: 1, // Error
+        message: msg.to_string(),
+        source: "mora-parser".to_string(),
+    }
+}
+
+/// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按列号给）。
+fn type_error_diagnostic(error: &crate::typeck::TypeError) -> Diagnostic {
+    let line_0 = error.line.saturating_sub(1);
+    let col_0 = error.column.saturating_sub(1);
+    let mut message = error.message.clone();
+    if error.expected.is_some() || error.actual.is_some() || error.hint.is_some() {
+        message.push('\n');
+        if let Some(expected) = &error.expected {
+            message.push_str(&format!("  expected: {}\n", expected));
+        }
+        if let Some(actual) = &error.actual {
+            message.push_str(&format!("  actual:   {}\n", actual));
+        }
+        if let Some(hint) = &error.hint {
+            message.push_str(&format!("  hint:     {}\n", hint));
+        }
+        message = message.trim_end_matches('\n').to_string();
+    }
+    let end_col_0 = if error.column == 0 { 1 } else { col_0 + 1 };
+    Diagnostic {
+        line: line_0,
+        column: col_0,
+        end_line: line_0,
+        end_column: end_col_0,
+        severity: 1,
+        message,
+        source: "mora-typeck".to_string(),
+    }
+}
+
+/// 缓存树里的全部诊断：语法错误在前（已发生就无法继续推断），类型诊断随后。
+fn diagnostics_from_tree(tree: &CachedDocumentTree) -> Vec<Diagnostic> {
+    let mut out: Vec<Diagnostic> = tree
+        .syntax_errors
+        .iter()
+        .map(|message| parse_error_diagnostic(message))
+        .collect();
+    out.extend(tree.type_errors.iter().map(type_error_diagnostic));
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// 构造一个 JSON 对象。
+    fn obj(entries: Vec<(&str, Value)>) -> Value {
+        let mut map = std::collections::BTreeMap::new();
+        for (key, value) in entries {
+            map.insert(key.to_string(), value);
+        }
+        Value::Object(map)
+    }
+
+    fn str_value(text: &str) -> Value {
+        Value::String_(text.to_string())
+    }
+
+    fn num(value: f64) -> Value {
+        Value::Number(value)
+    }
+
+    fn request(id: i64, method: &str, params: Value) -> Value {
+        obj(vec![
+            ("jsonrpc", str_value("2.0")),
+            ("id", num(id as f64)),
+            ("method", str_value(method)),
+            ("params", params),
+        ])
+    }
+
+    /// 一个带类型错误的程序：hover / 补全 / 定义 / 引用 / 重命名 / 符号 /
+    /// 语义高亮 / 折叠都必须在**不重建前端树**的前提下给出结果。
+    #[test]
+    fn requests_read_the_cached_tree_without_rebuilding_it() {
+        let uri = "file:///tmp/c2b_lsp_cache.mora";
+        let text = "let alpha: Int = 1\nlet beta = alpha + 2\nfn add(x: Int) -> Int\n  x + 1\n\nif beta > 1\n  add(beta)\n";
+        let mut server = Server::new();
+        let mut out = Vec::new();
+        let before = crate::lsp::document::build_counts();
+        let open = obj(vec![
+            ("jsonrpc", str_value("2.0")),
+            ("method", str_value("textDocument/didOpen")),
+            (
+                "params",
+                obj(vec![(
+                    "textDocument",
+                    obj(vec![
+                        ("uri", str_value(uri)),
+                        ("languageId", str_value("mora")),
+                        ("version", num(1.0)),
+                        ("text", str_value(text)),
+                    ]),
+                )]),
+            ),
+        ]);
+        server.handle_message_to(open, &mut out).expect("didOpen");
+        let after_open = crate::lsp::document::build_counts();
+        assert_eq!(after_open.0, before.0 + 1, "didOpen 应全量解析一次");
+        assert_eq!(after_open.1, before.1 + 1, "didOpen 应翻译 HIR 一次");
+        assert_eq!(after_open.2, before.2 + 1, "didOpen 应推断一次");
+
+        let position = obj(vec![("line", num(1.0)), ("character", num(4.0))]);
+        let doc_ref = obj(vec![("uri", str_value(uri))]);
+        let requests = vec![
+            request(
+                1,
+                "textDocument/hover",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    ("position", position.clone()),
+                ]),
+            ),
+            request(
+                2,
+                "textDocument/completion",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    ("position", position.clone()),
+                ]),
+            ),
+            request(
+                3,
+                "textDocument/definition",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    ("position", position.clone()),
+                ]),
+            ),
+            request(
+                4,
+                "textDocument/references",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    ("position", position.clone()),
+                    (
+                        "context",
+                        obj(vec![("includeDeclaration", Value::Bool(true))]),
+                    ),
+                ]),
+            ),
+            request(
+                5,
+                "textDocument/documentSymbol",
+                obj(vec![("textDocument", doc_ref.clone())]),
+            ),
+            request(
+                6,
+                "textDocument/semanticTokens/full",
+                obj(vec![("textDocument", doc_ref.clone())]),
+            ),
+            request(
+                7,
+                "textDocument/foldingRange",
+                obj(vec![("textDocument", doc_ref.clone())]),
+            ),
+            request(
+                8,
+                "textDocument/formatting",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    (
+                        "options",
+                        obj(vec![
+                            ("tabSize", num(2.0)),
+                            ("insertSpaces", Value::Bool(true)),
+                        ]),
+                    ),
+                ]),
+            ),
+            request(
+                9,
+                "textDocument/rename",
+                obj(vec![
+                    ("textDocument", doc_ref.clone()),
+                    ("position", position.clone()),
+                    ("newName", str_value("gamma")),
+                ]),
+            ),
+        ];
+        for message in requests {
+            server
+                .handle_message_to(message, &mut out)
+                .expect("request");
+        }
+        let after_requests = crate::lsp::document::build_counts();
+        assert_eq!(
+            after_requests, after_open,
+            "请求期不得重新解析 / 翻译 HIR / 推断（缓存树必须复用）"
+        );
+    }
 
     #[test]
     fn handle_notification_without_id_no_panic() {

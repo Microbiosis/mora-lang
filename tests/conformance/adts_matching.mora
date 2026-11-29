@@ -1,0 +1,40 @@
+-- 范式 2：代数数据类型与模式匹配。
+-- 覆盖：带默认字段的 struct、泛型 enum、载荷枚举、变体模式；字面量/通配模式。
+-- W0 边界：struct 解构模式（`Config { host: h, .. }`）尚未在 HIR lowering 产出，
+-- 按 W3 计划再升级本例（当前用字段访问 + 字面量模式覆盖匹配）。
+
+struct Config
+  host: string = "localhost"
+  port: int = 8080
+end
+
+enum Maybe<T>
+  Just(T)
+  Nothing
+end
+
+enum Shape
+  Circle(float)
+  Rect(float, float)
+end
+
+task area(s: Shape): float
+  match s with
+    Shape::Circle(r) -> 3.14 * r * r
+    Shape::Rect(w, h) -> w * h
+  end
+end
+
+task unwrap_or(m: Maybe<int>, fallback: int): int
+  match m with
+    Maybe::Just(v) -> v
+    Maybe::Nothing -> fallback
+  end
+end
+
+let c = Config(port = 9000)
+let label = match c.port with
+  9000 -> "nine"
+  _ -> "other"
+end
+[area(Shape::Circle(2.0)), area(Shape::Rect(3.0, 4.0)), unwrap_or(Maybe::Just(41), 0), unwrap_or(Maybe::Nothing, 7), label, c.host]

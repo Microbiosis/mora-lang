@@ -39,19 +39,19 @@
 //! 「早先一轮曾把它误判为作用域缺陷，spec 定性后已否证」。
 //! 本轮是**同一个误判的第二次**。本条把结论钉在这里以防第三次。
 
-use mora::typeck::check_mir::check_program_witnesses;
-
 fn typeck(src: &str) -> Result<Vec<String>, String> {
-    let (_p, w) = mora::cli::compile_and_opt(src, None).map_err(|e| format!("COMPILE: {e}"))?;
-    Ok(check_program_witnesses(&w)
+    let (_p, w) = mora::test_support::pipeline::compile_and_opt(src, None)
+        .map_err(|e| format!("COMPILE: {e}"))?;
+    Ok(mora::test_support::pipeline::errors_of(&w)
         .iter()
         .map(|e| e.message.clone())
         .collect())
 }
 
 fn run(src: &str) -> Result<String, String> {
-    let (p, _w) = mora::parser_v3::ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = mora::runtime::CoreRuntime::default();
+    let (p, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = std::sync::Arc::new(p);
     mora::runtime::vm::execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))

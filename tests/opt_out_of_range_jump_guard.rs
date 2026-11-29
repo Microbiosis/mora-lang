@@ -166,14 +166,17 @@ end
         mora::mir::control::OptLevel::Basic,
         mora::mir::control::OptLevel::Aggressive,
     ] {
-        let (prog, _) = mora::cli::compile_and_opt(src, Some(opt)).expect("compile");
+        let (prog, _) =
+            mora::test_support::pipeline::compile_and_opt(src, Some(opt)).expect("compile");
         mora::mir::control::verify_program(&prog)
             .unwrap_or_else(|e| panic!("verify_program failed at {opt:?}: {e}"));
     }
 
-    let (opt_prog, _) =
-        mora::cli::compile_and_opt(src, Some(mora::mir::control::OptLevel::Aggressive))
-            .expect("compile opt=2");
+    let (opt_prog, _) = mora::test_support::pipeline::compile_and_opt(
+        src,
+        Some(mora::mir::control::OptLevel::Aggressive),
+    )
+    .expect("compile opt=2");
     let main_fn = opt_prog.func(opt_prog.entry);
     // 可达块中每条 Branch 的 then/else 目标必在块表内，Return 必终止控制流
     for b in &main_fn.blocks {
@@ -202,9 +205,10 @@ end
         mora::mir::control::OptLevel::Basic,
         mora::mir::control::OptLevel::Aggressive,
     ] {
-        let (prog, _) = mora::cli::compile_and_opt(src, Some(opt)).expect("compile");
+        let (prog, _) =
+            mora::test_support::pipeline::compile_and_opt(src, Some(opt)).expect("compile");
         mora::mir::control::verify_program(&prog).expect("verify");
-        let mut core = mora::runtime::CoreRuntime::default();
+        let mut core = mora::test_support::pipeline::runtime();
         let (v, _) = mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core)
             .expect("execute");
         assert_eq!(

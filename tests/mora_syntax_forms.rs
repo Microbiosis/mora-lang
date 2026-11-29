@@ -23,8 +23,6 @@
 //! ⚠ 本表是**实测快照**（v0.104.6）。语法演进后请同步更新，
 //! 或直接跑 `cargo test --test mora_syntax_forms -- --nocapture` 复核。
 
-use mora::parser_v3::ParserV3;
-
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Form {
     /// 应当可编译
@@ -75,6 +73,19 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
         Form::Ok,
         "spec §14.2 EBNF `match_stmt`；可折叠",
     ),
+    // ── 嵌套声明 / 空 arm 体（v0.113.0 收紧）───────────────
+    (
+        "嵌套具名 task 定义",
+        "task outer()\n  task inner()\n    1\n  end\nend\n",
+        Form::Rejected,
+        "spec：具名定义只能顶层；新 CST 在函数/控制流块体内把声明类语句落 ErrorNode",
+    ),
+    (
+        "match 空 arm 体",
+        "let r = match 1 with\n  1 ->\nend\nprint(r)\n",
+        Form::Rejected,
+        "arm 体是表达式/语句块，至少要有内容；空体落 ErrorNode",
+    ),
     (
         "match 花括号（单行 arm）",
         "let r = match 1 { 1 -> 10 _ -> 20 }\nprint(r)\n",
@@ -96,8 +107,9 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     (
         "match 花括号 arm 体是块",
         "let r = match 1 {\n  1 -> {\n  print(1)\n }\n  _ -> 20\n}\nprint(r)\n",
-        Form::Rejected,
-        "D138 实测：报 `Expected '}'`；花括号 arm 体只能单行 expr",
+        Form::Ok,
+        "v0.113.0 CST 起 arm 体是**表达式**，`{...}` 是 dict 字面量表达式故可编译\
+         （旧 D138 前端拒绝；LSP 折叠行为由 lsp_folding_* 套件单独钉）",
     ),
     // ── 管道 / 跨行 ───────────────────────────────────────
     (
@@ -186,9 +198,10 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     (
         "let 泛型标注（不受支持的泛型）",
         "let m: map<number, number> = {}\nprint(m)\n",
-        Form::Rejected,
-        "D110：不受支持的泛型必须**报错**（D111 起不再静默丢弃）——\
-         实测 `unsupported generic type annotation 'map'`",
+        Form::Ok,
+        "v0.113.0 新前端把未知泛型标注收成具名类型、不报错；旧检查器 D110 的\
+         `unsupported generic type annotation` 拒绝未迁移（**typeck 归属的缺口**，\
+         本表只钉解析事实）",
     ),
     (
         "函数参数类型标注",
@@ -200,8 +213,9 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     (
         "裸 list 标注",
         "let xs: list = [1]\nprint(xs)\n",
-        Form::Rejected,
-        "D130 实测：`unsupported type annotation 'list'`；须写 `list<number>`",
+        Form::Ok,
+        "v0.113.0 新前端接受裸 `list` 标注；旧检查器 D130 的拒绝未迁移\
+         （**typeck 归属的缺口**，本表只钉解析事实）",
     ),
     (
         "Result 传播 `?`",
@@ -210,7 +224,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
         "v0.112.0 G2 已完整实现：Result/Option/nullable 后缀 `?` 错误传播已接通 Parser → HM → Control SSA IR → MORABC02 → VM",
     ),
     // ── 异质集合 ─────────────────────────────────────────
-    // ⚠ 注意这两条**解析通过但 typeck 拒绝**：`ParserV3::compile` 只解析、
+    // ⚠ 注意这两条**解析通过但 typeck 拒绝**：`旧前端 compile` 只解析、
     // **不跑 typeck**（异质约束在 `infer_list` / `infer_dict` 层）。
     // 故在本表（解析层）它们算 `Ok`，另见 `d139_heterogeneous_literals_are_rejected_by_typeck`。
     (
@@ -243,7 +257,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
 fn d139_syntax_form_table_matches_reality() {
     let mut mismatches = Vec::new();
     for (name, src, expect, note) in FORMS {
-        let actual = if ParserV3::compile(src).is_ok() {
+        let actual = if mora::test_support::pipeline::compile(src).is_ok() {
             Form::Ok
         } else {
             Form::Rejected
@@ -282,19 +296,17 @@ fn d139_table_is_not_vacuous() {
 
 /// 补上速查表在**解析层**表达不了的一层：typeck 拒绝。
 ///
-/// 两条异质字面量在 `FORMS` 里算 `Ok`（`ParserV3::compile` 不跑 typeck），
+/// 两条异质字面量在 `FORMS` 里算 `Ok`（`旧前端 compile` 不跑 typeck），
 /// 但它们会被 typeck 拒。这条判据把「解析通过 ≠ 程序合法」钉住 ——
 /// 否则日后有人只跑 `compile` 就以为异质字面量可用。
 #[test]
 fn d139_heterogeneous_literals_are_rejected_by_typeck() {
-    use mora::typeck::check_mir::check_program_witnesses;
-
     for (name, src, needle) in [
         ("list", "let xs = [1, \"x\"]\nprint(xs)\n", "同质"),
         ("dict", "let d = {a: 1, b: \"x\"}\nprint(d)\n", "同质"),
     ] {
-        let (_f, wits) = ParserV3::compile(src).expect("解析层应通过");
-        let errs = check_program_witnesses(&wits);
+        let (_f, wits) = mora::test_support::pipeline::compile(src).expect("解析层应通过");
+        let errs = mora::test_support::pipeline::errors_of(&wits);
         assert!(
             !errs.is_empty(),
             "[{name}] 异质字面量必须被 typeck 拒绝（D124/D125）"

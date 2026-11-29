@@ -36,12 +36,7 @@ fn docs() -> HashMap<String, DocumentState> {
     let mut m = HashMap::new();
     m.insert(
         URI.to_string(),
-        DocumentState {
-            uri: URI.to_string(),
-            text: DOC.to_string(),
-            version: 1,
-            diagnostics: vec![],
-        },
+        DocumentState::for_test(URI.to_string(), DOC.to_string()),
     );
     m
 }

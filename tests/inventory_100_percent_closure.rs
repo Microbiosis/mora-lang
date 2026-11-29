@@ -11,13 +11,9 @@
 use std::path::Path;
 use std::sync::Arc;
 
-use mora::mir::effect::ambient;
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
+use mora::common::types::ambient;
 use mora::runtime::scheduler::TaskScheduler;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
-use mora::typeck::hm::HMInference;
 use mora::value::Value;
 
 fn walk_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
@@ -35,8 +31,9 @@ fn walk_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn eval_typechecked(src: &str, workers: usize) -> Result<Value, String> {
-    let witnesses = ParserV3::parse_witnesses(src).map_err(|e| format!("parse error: {e}"))?;
-    let errs = check_program_witnesses(&witnesses);
+    let witnesses =
+        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !errs.is_empty() {
         return Err(errs
             .iter()
@@ -44,9 +41,10 @@ fn eval_typechecked(src: &str, workers: usize) -> Result<Value, String> {
             .collect::<Vec<_>>()
             .join("\n"));
     }
-    let (prog, _) = ParserV3::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
     let sched = Arc::new(TaskScheduler::with_worker_threads(workers).expect("scheduler"));
-    let mut rt = CoreRuntime::default().with_scheduler(sched);
+    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(sched);
     let (v, _) = execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime: {e}"))?;
     Ok(v)
 }
@@ -156,8 +154,8 @@ fn inventory_100_typeck_static_resource_quotas_and_unified_effect_rows() {
         ),
     ];
     for (src, msg) in rejected_cases {
-        let w = ParserV3::parse_witnesses(src).expect("parse");
-        let errs = check_program_witnesses(&w);
+        let w = mora::test_support::pipeline::parse_errors(src).expect("parse");
+        let errs = mora::test_support::pipeline::errors_of(&w);
         assert!(!errs.is_empty(), "{msg}:\n{src}");
     }
 
@@ -168,9 +166,9 @@ p.set_quota(1024)
 let t = p.alloc([64], "f64")
 assert_eq(t.numel(), 64)
 "#;
-    let w_ok = ParserV3::parse_witnesses(ok_src).expect("parse ok_src");
+    let w_ok = mora::test_support::pipeline::parse_errors(ok_src).expect("parse ok_src");
     assert!(
-        check_program_witnesses(&w_ok).is_empty(),
+        mora::test_support::pipeline::errors_of(&w_ok).is_empty(),
         "valid quota update should typecheck cleanly"
     );
 
@@ -201,38 +199,31 @@ task pure_math(x: int): int
   return x * 2 + 1
 end
 "#;
-    let w_eff = ParserV3::parse_witnesses(eff_src).expect("parse eff_src");
-    let mut hm = HMInference::new();
-    let _ = hm.infer_program(&w_eff);
-    assert!(hm.errors.is_empty(), "eff_src errs: {:?}", hm.errors);
+    let errs = mora::test_support::pipeline::type_errors(eff_src).expect("parse eff_src");
+    assert!(errs.is_empty(), "eff_src errs: {errs:?}");
+    let rows = mora::test_support::pipeline::fn_effect_rows(eff_src).expect("effect rows");
 
-    let io_row = hm.fn_effect_rows.get("io_reader").expect("io_reader row");
+    let io_row = rows.get("io_reader").expect("io_reader row");
     assert!(
         io_row.contains(ambient::IO_LABEL),
         "io_reader must track 'io' effect, got {io_row}"
     );
-    let sleep_row = hm
-        .fn_effect_rows
-        .get("async_sleeper")
-        .expect("async_sleeper row");
+    let sleep_row = rows.get("async_sleeper").expect("async_sleeper row");
     assert!(
         sleep_row.contains(ambient::ASYNC_LABEL),
         "async_sleeper must track 'async' effect, got {sleep_row}"
     );
-    let spawn_row = hm
-        .fn_effect_rows
-        .get("async_spawner")
-        .expect("async_spawner row");
+    let spawn_row = rows.get("async_spawner").expect("async_spawner row");
     assert!(
         spawn_row.contains(ambient::ASYNC_LABEL),
         "async_spawner must track 'async' effect, got {spawn_row}"
     );
-    let net_row = hm.fn_effect_rows.get("net_client").expect("net_client row");
+    let net_row = rows.get("net_client").expect("net_client row");
     assert!(
         net_row.contains(ambient::IO_LABEL) && net_row.contains(ambient::ASYNC_LABEL),
         "net_client must track both 'io' and 'async' effects, got {net_row}"
     );
-    let pure_row = hm.fn_effect_rows.get("pure_math").expect("pure_math row");
+    let pure_row = rows.get("pure_math").expect("pure_math row");
     assert!(
         pure_row.is_empty(),
         "pure_math must infer empty/pure effect row, got {pure_row}"
@@ -363,11 +354,11 @@ end
 total
 "#;
 
-    let witnesses = ParserV3::parse_witnesses(src).expect("parse");
-    let errs = check_program_witnesses(&witnesses);
+    let witnesses = mora::test_support::pipeline::parse_errors(src).expect("parse");
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(errs.is_empty(), "typeck errs: {errs:?}");
 
-    let (mut prog, _) = ParserV3::compile(src).expect("compile");
+    let (mut prog, _) = mora::test_support::pipeline::compile(src).expect("compile");
     // Verify FreshLocalCell survives OptLevel::Aggressive (Purity::Effectful, never DCE/LICM'd).
     optimize_program(&mut prog, OptLevel::Aggressive);
     let has_fresh_cell = prog.functions.iter().any(|f| {
@@ -383,7 +374,7 @@ total
     );
 
     let sched = Arc::new(TaskScheduler::with_worker_threads(2).expect("scheduler"));
-    let mut rt = CoreRuntime::default().with_scheduler(sched);
+    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(sched);
     let (val, _) = execute_program(Arc::new(prog), &mut rt).expect("exec optimized program");
     // sum_{i=0..4} sum_{j=0..8} (i*10 + j) = 8*(0+10+20+30) + 4*(0+..+7) = 480 + 112 = 592
     assert_eq!(val, Value::Int(592));

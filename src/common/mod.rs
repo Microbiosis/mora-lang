@@ -1,14 +1,18 @@
 //! 共享类型定义
 //!
-//! 被 parser_v3、mir、typeck 和 runtime 共同引用的基础类型。
+//! 被 旧前端、mir、typeck 和 runtime 共同引用的基础类型。
 
 pub mod dtype;
 pub(crate) mod dynlib;
+pub mod kernel_bounds;
 pub mod kernel_ir;
 pub mod lock;
+pub mod nominal_registry;
+pub mod omega;
 pub mod sync;
 pub mod sys;
 pub mod trait_info;
+pub mod types;
 
 pub use dtype::{
     DType, Device, ScalarBinaryOut, ScalarValue, bf16_bits_to_f64, f16_bits_to_f64,

@@ -23,7 +23,8 @@
 use std::sync::Arc;
 
 fn run(src: &str) -> String {
-    let (func, witnesses) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (func, witnesses) =
+        mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
     // v0.104.6 D52：**必须过 typeck**。此前本文件只做 `compile` + `execute`，
     // 完全绕过类型检查 —— 于是「两种写法运行期一致」可以在**其中一种编译器
     // 根本不接受**的情况下照样「通过」。真实踩中的例子：
@@ -39,7 +40,7 @@ fn run(src: &str) -> String {
     //
     // 加这道关的代价很低（本文件用例都是刻意写成能过 typeck 的），收益是
     // 「两种写法**都被编译器接受**且**运行期一致**」这一更强的不变量。
-    let type_errs = check_program_witnesses(&witnesses);
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return format!(
             "TYPECK-ERR: {:?}",
@@ -50,17 +51,14 @@ fn run(src: &str) -> String {
         );
     }
     let arc = Arc::new(func);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v}"),
         Err(e) => format!("ERR: {e}"),
     }
 }
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
-use mora::typeck::check_mir::check_program_witnesses;
 
 /// `(配对名, 源码, 期望结果)` —— 源码内部对两种写法做相等性比较。
 ///

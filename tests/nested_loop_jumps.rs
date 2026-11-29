@@ -3,7 +3,7 @@
 //! ## 缺陷背景
 //!
 //! 循环出口标签要到 body 全部 emit 之后才知道，历史上靠「body 结束后扫
-//! `body_start..body_end` 全区间重写标签」回填（`src/parser_v3/emit.rs` 与
+//! `body_start..body_end` 全区间重写标签」回填（`src/旧前端/emit.rs` 与
 //! `src/mir/lower.rs` 各一份）。该区间在**嵌套循环**时包含内层循环的全部
 //! 指令 —— 外层回填会把内层已正确指向「内层出口 / 内层增量」的标签覆盖成
 //! 外层的：
@@ -272,7 +272,7 @@ fn while_continue_bare_expression() {
 // 最内层 `break` 返回 Nil（应 8）。「尾部是否追加一条 `print`」会翻转结果。
 //
 // **范围**（路径对照实验确认）：`while`+`continue` 坏；`while` 无跳转、
-// `while`+`break`、`for`+`break` 均正确。`ParserV3::compile` 与
+// `while`+`break`、`for`+`break` 均正确。`旧前端 compile` 与
 // `compile_and_opt` 两条路径结果**一致**（此前「路径差异」的猜测已被证伪），
 // 故与编译路径无关。DAG 结构本身经逐节点核对是**正确**的（手工模拟执行链：
 // k=0→1→2(continue 跳回 k=3)→3→4→5→退出，n 应为 4）。
@@ -350,14 +350,14 @@ fn while_continue_bare_expression() {
 ///
 /// 本用例走 `compile_and_opt`（CLI 同款链路）：**只有它会跑 `apply_rules`**，
 /// 而折叠正是死块产生的源头。`e2e_helpers::run_source` 走裸
-/// `ParserV3::compile`、不跑 `apply_rules`，在该路径下末表达式求值另有既有限制
+/// `旧前端 compile`、不跑 `apply_rules`，在该路径下末表达式求值另有既有限制
 /// （pristine HEAD 同样返回 Nil），与本缺陷无关，故不纳入断言。
 #[test]
 fn if_as_value_not_starved_by_dead_branch() {
     use std::sync::Arc;
     let run = |src: &str| -> Value {
-        let (p, _w) = mora::cli::compile_and_opt(src, None).expect("compile");
-        let mut core = mora::runtime::CoreRuntime::default();
+        let (p, _w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
+        let mut core = mora::test_support::pipeline::runtime();
         let arc = Arc::new(p);
         mora::runtime::vm::execute_program(arc, &mut core)
             .expect("execute")

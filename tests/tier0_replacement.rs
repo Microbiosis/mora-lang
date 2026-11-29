@@ -6,16 +6,15 @@
 use std::sync::Arc;
 
 use mora::mir::control::ControlProgram;
-use mora::parser_v3::ParserV3;
 use mora::runtime::CoreRuntime;
 use mora::runtime::vm::{ModuleGlobals, execute_program, run_main_task};
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 /// 公共执行入口：compile → typeck → execute_program → run_main_task
 fn run_via_execute(source: &str) -> Result<(), String> {
-    let (prog, witnesses) = ParserV3::compile(source).map_err(|e| e.to_string())?;
-    let type_errs = check_program_witnesses(&witnesses);
+    let (prog, witnesses) =
+        mora::test_support::pipeline::compile(source).map_err(|e| e.to_string())?;
+    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
     if !type_errs.is_empty() {
         return Err(format!(
             "typeck: {} error(s); first = {}",
@@ -23,7 +22,7 @@ fn run_via_execute(source: &str) -> Result<(), String> {
             type_errs[0].message
         ));
     }
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     let prog_arc = Arc::new(prog);
     let (_, globals) = execute_program(prog_arc.clone(), &mut core).map_err(|e| e.to_string())?;
     let _ = run_main_task(prog_arc, globals, &mut core).map_err(|e| e.to_string())?;
@@ -67,7 +66,7 @@ end
 }
 
 // ─── 3. 类型系统 (type system) ──────────────────────────────────────
-// mir::lower::typecheck_mir_exprs 必须在 MIR 路径之前通过，验证解耦。
+// 旧 MIR 路径上的表达式类型检查 必须在 MIR 路径之前通过，验证解耦。
 // type alias + enum 经 MIR 落到 env（α.3）。
 // 注：脚本内多个 task 跨 task 调用时，MIR task 注册表只覆盖同一 func body；
 // 单 task 内联 if/return 同样能验证类型→MIR 链。
@@ -112,8 +111,9 @@ end
 #[test]
 fn runtime_transaction_success_path_via_mir() {
     let src = "let x = 0i\ntransaction\n  x = 2i\nend\nx\n";
-    let (prog, _) = ParserV3::compile(src).expect("compile transaction success");
-    let mut core = CoreRuntime::default();
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).expect("compile transaction success");
+    let mut core = mora::test_support::pipeline::runtime();
     let (v, _) = execute_program(Arc::new(prog), &mut core).expect("transaction success path");
     assert_eq!(v, Value::Int(2), "成功路径应保留 body 对 x 的修改");
 }
@@ -121,8 +121,9 @@ fn runtime_transaction_success_path_via_mir() {
 #[test]
 fn runtime_transaction_rollback_path_via_mir() {
     let src = "let x = 0i\ntransaction\n  x = 1i\n  rollback\ncompensation\n  x = 99i\nend\n";
-    let (prog, _) = ParserV3::compile(src).expect("compile transaction rollback");
-    let mut core = CoreRuntime::default();
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).expect("compile transaction rollback");
+    let mut core = mora::test_support::pipeline::runtime();
     let result = execute_program(Arc::new(prog), &mut core);
     assert!(result.is_err(), "rollback must surface as Err");
     assert!(
@@ -181,8 +182,9 @@ parallel
 end
 x
 ";
-    let (prog, _) = ParserV3::compile(src).expect("compile merge_with grow_only_set");
-    let mut core = CoreRuntime::default();
+    let (prog, _) =
+        mora::test_support::pipeline::compile(src).expect("compile merge_with grow_only_set");
+    let mut core = mora::test_support::pipeline::runtime();
     let (res, _) = execute_program(Arc::new(prog), &mut core).expect("worker merge run");
     assert_eq!(
         extract_float_list(res),
@@ -206,8 +208,8 @@ parallel
 end
 x
 ";
-    let (prog, _) = ParserV3::compile(src).expect("compile worker lww");
-    let mut core = CoreRuntime::default();
+    let (prog, _) = mora::test_support::pipeline::compile(src).expect("compile worker lww");
+    let mut core = mora::test_support::pipeline::runtime();
     let (res, _) = execute_program(Arc::new(prog), &mut core).expect("worker lww run");
     assert_eq!(
         extract_float_list(res),

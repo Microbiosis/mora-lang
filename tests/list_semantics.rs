@@ -23,17 +23,16 @@
 use std::sync::Arc;
 
 fn run(src: &str) -> String {
-    let (prog, _w) = ParserV3::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).unwrap_or_else(|e| panic!("compile: {e}"));
     let arc = Arc::new(prog);
-    let mut core = CoreRuntime::default();
+    let mut core = mora::test_support::pipeline::runtime();
     match execute_program(arc, &mut core) {
         Ok((v, _)) => format!("{v}"),
         Err(e) => format!("ERR: {e}"),
     }
 }
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 
 /// `(用例名, 源码, 期望)` —— 期望值为迁移完成后实测所得。
@@ -193,7 +192,7 @@ fn list_semantics_match_baseline() {
 #[test]
 fn index_assignment_is_not_reachable_from_source() {
     // 这条要观察**编译失败**，故不能用上面的 `run()`（它遇错即 panic）。
-    let compile = |src: &str| match ParserV3::compile(src) {
+    let compile = |src: &str| match mora::test_support::pipeline::compile(src) {
         Ok(_) => "COMPILES".to_string(),
         Err(e) => format!("PARSE_ERR: {e}"),
     };

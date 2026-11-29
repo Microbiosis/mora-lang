@@ -1,0 +1,35 @@
+-- 范式 4：泛型与编译期 const generics。
+-- 覆盖：泛型 struct 的 const 参数、泛型 impl 与泛型方法、泛型函数、泛型 enum。
+-- W0 边界：const 实参的静态形状约束由 HM/Tensor 规则判定，矩阵此处只要求
+-- 全部表达式有类型结论（W5 收口后改为断言具体形状）。
+
+struct Linear<const IN: int, const OUT: int>
+  weight: Tensor<f32, [IN, OUT], cpu>
+  bias: Tensor<f32, [OUT], cpu>
+end
+
+impl<const IN: int, const OUT: int> Linear<IN, OUT>
+  task forward<B>(self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu>
+    return (x @ self.weight) + self.bias
+  end
+
+  task dims(self): list<int>
+    return [IN, OUT]
+  end
+end
+
+task first_of<T>(items: list<T>): T
+  return items[0]
+end
+
+enum Pair<A, B>
+  Pair(A, B)
+end
+
+let w = Tensor::from_list([[1.0, 0.0, 2.0], [0.0, 1.0, -1.0], [2.0, 0.0, 1.0], [0.0, 2.0, 0.5]], "f32")
+let b = Tensor::from_list([0.5, -0.5, 1.0], "f32")
+let layer: Linear<4, 3> = Linear(w, b)
+let x = Tensor::from_list([[1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 0.0, 2.0]], "f32")
+let y: Tensor<f32, [2, 3], cpu> = layer.forward(x)
+let p = Pair::Pair(1, "one")
+[first_of([10, 20]), layer.dims(), p, y]

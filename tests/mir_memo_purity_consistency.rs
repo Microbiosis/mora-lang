@@ -5,15 +5,15 @@
 //! 对有副作用的指令标纯或合并成一次，会导致副作用被跳过或重复丢失。
 //!
 //! W2.3 将优化器收敛为单一路线：
-//! - `src/mir/control/ir.rs::ControlInst::purity()` 是唯一权威纯度表（LICM / DCE 共用）
+//! - `src/mir/control/ir/inst.rs::ControlInst::purity()` 是唯一权威纯度表（LICM / DCE 共用）
 //! - `src/mir/control/opt.rs::gvn_cse()` 的 `ExprKey` 匹配决定可 CSE/GVN 合并的指令
 
 use std::path::Path;
 
 /// 从 `ControlInst::purity()` 提取 `=> Purity::Pure` 分支覆盖的所有变体名。
 fn pure_purity_variants() -> Vec<String> {
-    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mir/control/ir.rs");
-    let src = std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("读 ir.rs 失败: {e}"));
+    let full = Path::new(env!("CARGO_MANIFEST_DIR")).join("src/mir/control/ir/inst.rs");
+    let src = std::fs::read_to_string(&full).unwrap_or_else(|e| panic!("读 ir/inst.rs 失败: {e}"));
     let start = src
         .find("pub fn purity(&self) -> Purity")
         .expect("control/ir.rs 里找不到 ControlInst::purity");

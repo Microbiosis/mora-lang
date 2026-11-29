@@ -19,8 +19,8 @@ let greeting = "Hello, HM!"
 let is_active = true
 let empty = nil
 
-print("x =", x)          -- inferred as int
-print("pi =", pi)        -- inferred as float
+print("x =", x) -- inferred as int
+print("pi =", pi) -- inferred as float
 print("greeting =", greeting) -- inferred as string
 print("is_active =", is_active) -- inferred as bool
 
@@ -28,15 +28,15 @@ print("is_active =", is_active) -- inferred as bool
 -- Example 2: Binary Operations with Constraint Checking
 -- ===================================================================
 
-let sum = x + 10         -- int + int -> int (OK)
-let difference = x - 5   -- int - int -> int (OK)
-let product = x * 2      -- int * int -> int (OK)
+let sum = x + 10 -- int + int -> int (OK)
+let difference = x - 5 -- int - int -> int (OK)
+let product = x * 2 -- int * int -> int (OK)
 
 -- print(sum / 2)         -- Would infer: float / int -> ERROR!
 
 -- Comparison operators return bool
-let is_greater = x > 10  -- returns bool
-let equals_ten = (x == 10)  -- returns bool
+let is_greater = x > 10 -- returns bool
+let equals_ten = (x == 10) -- returns bool
 
 print("sum =", sum)
 print("difference =", difference)
@@ -52,7 +52,7 @@ let add_one = fn(n) n + 1 end
 
 -- Apply the closure
 let result1 = add_one(x)
-print("add_one(42) =", result1)   -- should be 43
+print("add_one(42) =", result1) -- should be 43
 
 -- Double function
 let double = fn(n) n * 2 end
@@ -69,8 +69,8 @@ print("add_three(10, 15, 20) =", add_three(10, 15, 20))
 -- Identity function - gets polymorphic type via let-generalization
 let identity = fn(x) x end
 
-print("identity(42) =", identity(42))        -- infers arg is int
-print("identity(pi) =", identity(pi))        -- infers arg is float
+print("identity(42) =", identity(42)) -- infers arg is int
+print("identity(pi) =", identity(pi)) -- infers arg is float
 
 -- Apply a function twice: higher-order function takes a closure as an argument
 let apply_twice = fn(f, x) f(f(x)) end
@@ -83,20 +83,20 @@ print("apply_twice(add_one)(10) =", apply_twice(add_one, 10))
 -- ===================================================================
 
 let compute = fn(x)
-  let y = x * 2
-  let z = y + 3
-  let w = z * z
-  return w
+let y = x * 2
+let z = y + 3
+let w = z * z
+return w
 end
 
-print("compute(4) =", compute(4))   -- ((4*2)+3)^2 = 11^2 = 121
+print("compute(4) =", compute(4)) -- ((4*2)+3)^2 = 11^2 = 121
 
 -- ===================================================================
 -- Example 6: List Construction (Basic Test)
 -- ===================================================================
 
-let numbers = [1, 2, 3, 4, 5]   -- Should infer list<int>
-let floats = [1.1, 2.2, 3.3]    -- Should infer list<float>
+let numbers = [1, 2, 3, 4, 5] -- Should infer list<int>
+let floats = [1.1, 2.2, 3.3] -- Should infer list<float>
 
 print("numbers =", numbers)
 print("floats =", floats)
@@ -106,8 +106,8 @@ print("floats =", floats)
 -- ===================================================================
 
 -- Mora dictionaries are homogeneous: all values must share one type.
-let simple_dict = {key: "value"}
-let int_dict = {a: 1, b: 2, c: 3}
+let simple_dict = { key: "value"}
+let int_dict = { a: 1, b: 2, c: 3}
 
 print("simple_dict =", simple_dict)
 print("int_dict =", int_dict)

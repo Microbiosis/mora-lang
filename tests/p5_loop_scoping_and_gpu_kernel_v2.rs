@@ -9,16 +9,14 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::value::Value;
 
 fn check_source(src: &str) -> Result<(), String> {
-    let witnesses = ParserV3::parse_witnesses(src).map_err(|e| format!("parse error: {e}"))?;
-    let errors = check_program_witnesses(&witnesses);
+    let witnesses =
+        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
+    let errors = mora::test_support::pipeline::errors_of(&witnesses);
     if errors.is_empty() {
         Ok(())
     } else {
@@ -32,8 +30,9 @@ fn check_source(src: &str) -> Result<(), String> {
 
 fn eval_source(src: &str) -> Result<Value, String> {
     check_source(src)?;
-    let (prog, _witnesses) = ParserV3::compile(src).map_err(|e| format!("compile error: {e}"))?;
-    let mut rt = CoreRuntime::default();
+    let (prog, _witnesses) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let mut rt = mora::test_support::pipeline::runtime();
     let (val, _globals) =
         execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime error: {e}"))?;
     Ok(val)
@@ -581,7 +580,7 @@ kernel k_bad_sh(x: buf<f32>)
 end
 "#;
     assert!(
-        ParserV3::parse_witnesses(bad_shared_len).is_err(),
+        mora::test_support::pipeline::parse_errors(bad_shared_len).is_err(),
         "zero-length shared array must fail parse"
     );
 }

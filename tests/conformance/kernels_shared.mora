@@ -1,0 +1,31 @@
+-- 范式 10：源码级 GPU kernel 与 shared 内存。
+-- 覆盖：kernel 声明与 buf 形参、shared 数组声明、global_id、共享内存读写、
+-- sync_threads 屏障、emit_ptx/emit_spirv_words/emit_msl、launch 调用。
+-- W0 边界：四后端数值等价与共享内存边界证明由 GPU/守卫测试覆盖，矩阵只校
+-- 前端树与类型结论。
+
+kernel saxpy(a: f32, x: buf<f32>, y: buf<f32>, out: buf<f32>, n: i32)
+  let idx = global_id()
+  if idx < n then
+    out[idx] = a * x[idx] + y[idx]
+  end
+end
+
+kernel tiled_scale(x: buf<f32>, out: buf<f32>, n: i32)
+  shared tile: [f32; 256]
+  let idx = global_id()
+  if idx < n then
+    tile[idx] = x[idx]
+    sync_threads()
+    out[idx] = tile[idx] * 2.0
+  end
+end
+
+let ptx = saxpy.emit_ptx()
+let words = saxpy.emit_spirv_words(64)
+let msl = saxpy.emit_msl()
+let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32")
+let y = Tensor::from_list([10.0, 20.0, 30.0, 40.0], "f32")
+let out = Tensor::zeros([4], "f32")
+saxpy.launch(1, 64, 2.5f32, x, y, out, 4)
+[ptx, words.len(), msl.len(), out.to_list()]

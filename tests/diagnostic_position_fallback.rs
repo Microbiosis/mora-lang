@@ -15,7 +15,7 @@
 //!
 //! ## 根因
 //!
-//! `typeck::hm::Constraint`（`Eq` / `Numeric` / `RowEq`）**不携带 span** ——
+//! `typeck::solver::Constraint`（`Eq` / `Numeric` / `RowEq`）**不携带 span** ——
 //! 约束先入队、最后由 `solve_constraints` 统一求解，于是 `unify` 失败时
 //! 只能报 `span: None`，一路渲染成 `line 0`。
 //!
@@ -29,14 +29,12 @@
 //!
 //! 分界就是**「当场检查」还是「入队后统一求解」**。
 
-use mora::cli::compile_and_opt;
-use mora::typeck::check_mir::check_program_witnesses;
 use mora::typeck::format_error;
 
 /// 编译 + typeck，返回渲染后的诊断文本（走真实的 `format_error`）。
 fn diagnostics(src: &str) -> Vec<String> {
-    let (_f, wits) = compile_and_opt(src, None).expect("应能编译");
-    check_program_witnesses(&wits)
+    let (_f, wits) = mora::test_support::pipeline::compile_and_opt(src, None).expect("应能编译");
+    mora::test_support::pipeline::errors_of(&wits)
         .iter()
         .map(format_error)
         .collect()
@@ -130,7 +128,6 @@ fn d126_diagnostics_with_a_real_position_keep_it() {
 /// 这正是 known-gap 测试**转红即是信号**的用法。
 #[test]
 fn d161_closure_arity_is_now_checked_with_position() {
-    use mora::parser_v3::ParserV3;
     for (name, src, want) in [
         (
             "too_few",
@@ -143,8 +140,8 @@ fn d161_closure_arity_is_now_checked_with_position() {
             "Expected 2 arguments, got 3",
         ),
     ] {
-        let (_f, wits) = ParserV3::compile(src).expect("语法应通过");
-        let errs = check_program_witnesses(&wits);
+        let (_f, wits) = mora::test_support::pipeline::compile(src).expect("语法应通过");
+        let errs = mora::test_support::pipeline::errors_of(&wits);
         assert_eq!(
             errs.len(),
             1,

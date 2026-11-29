@@ -1,0 +1,499 @@
+//! CST 语义格式化器：缩进由**结构**决定，而非源码行数。
+//!
+//! 与退役的 token 流格式化器（原 `lsp/providers/formatting.rs`，827 行）的本质区别：
+//!
+//! - 旧实现必须维持「输出换行数 == 输入换行数」，否则 LSP 区间编辑的行号会错位；
+//!   因此它无法修正错误缩进、无法合并/拆分空行，只是逐 token 重排。
+//! - 本实现按 CST 的块结构计算每个 token 的**嵌套深度**，缩进 = 深度 × 2 空格；
+//!   空行按规则归一（连续空行压成一个空行），注释随所属结构缩进。
+//!
+//! 策略（显式声明，避免隐式语义）：
+//! 1. **保留作者的行断**：不在 C3 引入自动折行决策；换行位置沿用源码中语句级换行。
+//! 2. **重算行首缩进**：块体 +1 层，`end` / `else` 回到块起始层。
+//! 3. **规范 token 间空白**：运算符两侧、逗号之后各一个空格；括号/下标/点号内侧不加空格。
+//! 4. **空行归一**：块内连续 ≥2 个换行收敛为一个空行（最多保留一个）。
+//! 5. 幂等：`format(format(x)) == format(x)`。
+
+use super::green::{GreenChild, GreenNode};
+use super::kind::SyntaxKind;
+
+const INDENT: usize = 2;
+const NEWLINE_MARKER: usize = usize::MAX;
+
+/// 整份文档格式化。
+pub fn format_document(src: &str) -> String {
+    format_cst(&super::parse_green(src))
+}
+
+/// 从已有的绿树格式化（LSP 复用缓存 CST，避免重复解析）。
+pub fn format_cst(root: &super::green::GreenNode) -> String {
+    let mut depths = Vec::new();
+    let mut in_generics = Vec::new();
+    assign_depths(root, 0, &mut depths, &mut in_generics, false);
+    let tokens: Vec<(SyntaxKind, &str)> = collect_tokens(root);
+    debug_assert_eq!(tokens.len(), depths.len(), "token/depth stream mismatch");
+    debug_assert_eq!(
+        tokens.len(),
+        in_generics.len(),
+        "token/generic stream mismatch"
+    );
+    render(&tokens, &depths, &in_generics)
+}
+
+/// 区间格式化：返回 (起止字节, 替换文本)。
+///
+/// 定位**覆盖请求区间的最小语句/声明节点**，只重排该子树；前后缀逐字节不变，
+/// 因此不依赖任何行数不变式。
+pub fn format_range(
+    src: &str,
+    start_byte: usize,
+    end_byte: usize,
+) -> Option<(usize, usize, String)> {
+    let root = super::parse(src);
+    let (start_byte, end_byte) = if start_byte <= end_byte {
+        (start_byte, end_byte)
+    } else {
+        (end_byte, start_byte)
+    };
+    if start_byte >= src.len() {
+        return None;
+    }
+    let end_byte = end_byte.min(src.len());
+
+    // 根级子节点中与请求区间相交的首尾项（trivia 不参与定位）。
+    let children = root.children();
+    let mut first: Option<usize> = None;
+    let mut last: Option<usize> = None;
+    for (idx, child) in children.iter().enumerate() {
+        let (cs, ce) = child.text_range();
+        if (ce as usize) > start_byte && (cs as usize) < end_byte.max(start_byte + 1) {
+            first.get_or_insert(idx);
+            last = Some(idx);
+        }
+    }
+    let (s, e) = match (first, last) {
+        (Some(f), Some(l)) => {
+            let s = children[f].text_range().0 as usize;
+            // 跨度尾部吸收到下一个根级子节点之前，从而带上行尾注释与空行。
+            let e = children
+                .get(l + 1)
+                .map(|child| child.text_range().0 as usize)
+                .unwrap_or(src.len());
+            (s, e)
+        }
+        _ => return None,
+    };
+    if s >= e || s >= src.len() {
+        return None;
+    }
+    let mut replaced = String::new();
+    let indent = " ".repeat(depth_of(&root, s as u32) * INDENT);
+    for (i, line) in format_subtree(&src[s..e]).lines().enumerate() {
+        if i > 0 {
+            replaced.push('\n');
+        }
+        if line.trim().is_empty() {
+            continue;
+        }
+        replaced.push_str(&indent);
+        replaced.push_str(line.trim_start());
+    }
+    Some((s, e, replaced))
+}
+fn format_subtree(src: &str) -> String {
+    let root = super::parse_green(src);
+    let mut depths = Vec::new();
+    let mut in_generics = Vec::new();
+    assign_depths(&root, 0, &mut depths, &mut in_generics, false);
+    let tokens: Vec<(SyntaxKind, &str)> = collect_tokens(&root);
+    render(&tokens, &depths, &in_generics)
+}
+
+fn depth_of(root: &std::sync::Arc<super::red::SyntaxNode>, start: u32) -> usize {
+    let mut cur = (**root).clone();
+    let mut depth = 0usize;
+    loop {
+        let mut next = None;
+        for child in cur.children() {
+            if let super::red::SyntaxElement::Node(n) = child {
+                let (cs, ce) = n.text_range();
+                if cs <= start && start < ce {
+                    next = Some((*n).clone());
+                    break;
+                }
+            }
+        }
+        match next {
+            Some(n) => {
+                if is_block_kind(n.kind()) {
+                    depth += 1;
+                }
+                cur = n;
+            }
+            None => return depth,
+        }
+    }
+}
+
+fn is_block_kind(kind: SyntaxKind) -> bool {
+    matches!(
+        kind,
+        SyntaxKind::FnDef
+            | SyntaxKind::StructDef
+            | SyntaxKind::EnumDef
+            | SyntaxKind::TraitDef
+            | SyntaxKind::ImplDef
+            | SyntaxKind::KernelDef
+            | SyntaxKind::MacroDef
+            | SyntaxKind::IfExpr
+            | SyntaxKind::ElseBranch
+            | SyntaxKind::ForStmt
+            | SyntaxKind::WhileStmt
+            | SyntaxKind::MatchExpr
+            | SyntaxKind::SelectStmt
+            | SyntaxKind::BlockStmt
+            | SyntaxKind::HandleBody
+            | SyntaxKind::HandleHandler
+    )
+}
+
+fn collect_tokens(node: &GreenNode) -> Vec<(SyntaxKind, &str)> {
+    let mut out = Vec::new();
+    fn walk<'a>(node: &'a GreenNode, out: &mut Vec<(SyntaxKind, &'a str)>) {
+        for child in node.children() {
+            match child {
+                GreenChild::Token(t) => out.push((t.kind(), t.text())),
+                GreenChild::Node(n) => walk(n, out),
+            }
+        }
+    }
+    walk(node, &mut out);
+    out
+}
+
+/// 为每个 token 计算缩进深度（相对索引，避免全局/相对混算）。
+///
+/// `in_generics` 标记该 token 是否位于泛型实参/形参内部，供渲染器对 `<`/`>` 采取
+/// 无空格规则（与比较运算符区分开）。
+fn assign_depths(
+    node: &GreenNode,
+    depth: usize,
+    out: &mut Vec<usize>,
+    in_generics: &mut Vec<bool>,
+    generic_ctx: bool,
+) {
+    let block = is_block_kind(node.kind());
+    let (body_start, body_end) = if block {
+        body_range(node)
+    } else {
+        (usize::MAX, 0)
+    };
+    let node_generic = generic_ctx || matches!(node.kind(), SyntaxKind::GenericArgs);
+    let mut idx = 0usize;
+    for child in node.children() {
+        match child {
+            GreenChild::Token(t) => {
+                let in_body = block && idx >= body_start && idx < body_end;
+                let line_depth = if in_body { depth + 1 } else { depth };
+                if t.kind() == SyntaxKind::Newline {
+                    out.push(NEWLINE_MARKER);
+                } else {
+                    out.push(line_depth);
+                }
+                in_generics.push(node_generic);
+                idx += 1;
+            }
+            GreenChild::Node(n) => {
+                let n_tokens = count_tokens(n);
+                let in_body = block && idx >= body_start && idx < body_end;
+                // else 分支是 parent 的兄弟层关键字，不能随 body 一起缩进。
+                let child_depth = if in_body && n.kind() != SyntaxKind::ElseBranch {
+                    depth + 1
+                } else {
+                    depth
+                };
+                assign_depths(n, child_depth, out, in_generics, node_generic);
+                idx += n_tokens;
+            }
+        }
+    }
+}
+
+/// 块体在本节点内的相对 token 区间：`[第一个换行之后, 最后一个 end 之前)`。
+fn body_range(node: &GreenNode) -> (usize, usize) {
+    let mut idx = 0usize;
+    let mut start = usize::MAX;
+    for child in node.children() {
+        match child {
+            GreenChild::Token(t) => {
+                if t.kind() == SyntaxKind::Newline && start == usize::MAX {
+                    start = idx + 1;
+                }
+                idx += 1;
+            }
+            GreenChild::Node(n) => idx += count_tokens(n),
+        }
+    }
+    if start == usize::MAX {
+        return (usize::MAX, 0);
+    }
+    let end = last_end_index(node)
+        .or_else(|| last_rbrace_index(node))
+        .unwrap_or(idx);
+    (start, end)
+}
+
+/// 最后一个 end 关键词在「本节点 token 序列」中的下标（不存在返回 None）。
+/// 最后一个 `}` 在本节点内的相对 token 下标（花括号体的闭合）。
+fn last_rbrace_index(node: &GreenNode) -> Option<usize> {
+    let mut idx = 0usize;
+    let mut last = None;
+    for child in node.children() {
+        match child {
+            GreenChild::Token(t) => {
+                if t.kind() == SyntaxKind::RBrace {
+                    last = Some(idx);
+                }
+                idx += 1;
+            }
+            GreenChild::Node(n) => idx += count_tokens(n),
+        }
+    }
+    last
+}
+
+fn last_end_index(node: &GreenNode) -> Option<usize> {
+    let mut idx = 0usize;
+    let mut last = None;
+    for child in node.children() {
+        match child {
+            GreenChild::Token(t) => {
+                if t.kind() == SyntaxKind::EndKw {
+                    last = Some(idx);
+                }
+                idx += 1;
+            }
+            GreenChild::Node(n) => idx += count_tokens(n),
+        }
+    }
+    last
+}
+
+fn count_tokens(node: &GreenNode) -> usize {
+    node.children()
+        .iter()
+        .map(|c| match c {
+            GreenChild::Token(_) => 1,
+            GreenChild::Node(n) => count_tokens(n),
+        })
+        .sum()
+}
+
+struct Renderer {
+    out: String,
+    line_start: bool,
+    prev: Option<SyntaxKind>,
+    /// 当前处于「期待操作数」位置（决定下一个 -/!/& 是一元还是二元）。
+    expect_operand: bool,
+    /// 上一个 token 是否是前缀运算符（其后不加空格）。
+    prev_unary: bool,
+    /// 上一个 token 是否位于泛型实参内部。
+    prev_generic: bool,
+}
+
+fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool]) -> String {
+    let mut r = Renderer {
+        out: String::new(),
+        line_start: true,
+        prev: None,
+        expect_operand: true,
+        prev_unary: false,
+        prev_generic: false,
+    };
+    let mut i = 0usize;
+    while i < tokens.len() {
+        let (kind, text) = tokens[i];
+        if depths[i] == NEWLINE_MARKER {
+            // 连续换行归一：语句间最多保留一个空行。
+            // 换行之间可能夹着纯空白 token（缩进/行尾空格），一并跨过。
+            let mut count = 0usize;
+            while i < tokens.len() {
+                if depths[i] == NEWLINE_MARKER {
+                    count += 1;
+                    i += 1;
+                } else if tokens[i].0 == SyntaxKind::Whitespace {
+                    i += 1;
+                } else {
+                    break;
+                }
+            }
+            r.newline(if count >= 2 { 2 } else { 1 });
+            continue;
+        }
+        let depth = depths[i];
+        if kind.is_trivia() && kind != SyntaxKind::Comment {
+            i += 1;
+            continue;
+        }
+        if kind == SyntaxKind::Comment {
+            if r.line_start {
+                r.write_indent(depth);
+            } else {
+                r.push_char(' ');
+            }
+            r.push_str(text.trim_end());
+            r.line_start = false;
+            i += 1;
+            continue;
+        }
+        if r.line_start {
+            r.write_indent(depth);
+        } else if r.need_space(kind, in_generics[i])
+            && !(r.prev == Some(SyntaxKind::At)
+                && kind == SyntaxKind::Ident
+                && tokens.get(i + 1).map(|(k, _)| *k) == Some(SyntaxKind::LParen))
+        {
+            r.push_char(' ');
+        }
+        r.push_str(text);
+        r.after_token(kind, in_generics[i]);
+        i += 1;
+    }
+    if r.out.is_empty() {
+        return String::new();
+    }
+    if !r.out.ends_with('\n') {
+        r.out.push('\n');
+    }
+    r.out
+}
+
+impl Renderer {
+    fn newline(&mut self, count: usize) {
+        while self.out.ends_with(' ') {
+            self.out.pop();
+        }
+        if self.out.is_empty() {
+            return;
+        }
+        if !self.out.ends_with('\n') {
+            self.out.push('\n');
+        }
+        if count >= 2 && !self.out.ends_with("\n\n") {
+            self.out.push('\n');
+        }
+        self.line_start = true;
+        self.prev = None;
+        self.expect_operand = true;
+    }
+
+    fn write_indent(&mut self, depth: usize) {
+        for _ in 0..depth * INDENT {
+            self.out.push(' ');
+        }
+        self.line_start = false;
+    }
+
+    fn push_char(&mut self, c: char) {
+        self.out.push(c);
+    }
+
+    fn push_str(&mut self, s: &str) {
+        self.out.push_str(s);
+    }
+
+    fn need_space(&self, next: SyntaxKind, next_generic: bool) -> bool {
+        let Some(prev) = self.prev else {
+            return false;
+        };
+        use SyntaxKind::*;
+        // 泛型实参：dict<string, any> / Tensor<f32, [B], cpu>
+        if next_generic && matches!(next, Less | Greater | Shr) {
+            return false;
+        }
+        if self.prev_generic && matches!(prev, Less) {
+            return false;
+        }
+        // 紧贴左侧的 token
+        if matches!(
+            next,
+            Comma | RParen | RBracket | RBrace | Colon | Semicolon | Dot | Question
+        ) {
+            return false;
+        }
+        // 紧贴右侧的 token
+        if matches!(prev, LParen | LBracket | Dot | ColonColon | Backtick) {
+            return false;
+        }
+        if next == LParen || next == LBracket {
+            // 调用/下标紧贴；类型位置的 [ 前面已有空格（prev 为 Colon 等）
+            return matches!(
+                prev,
+                Colon | Assign | Plus | Minus | Star | Slash | EqEq | Less | Greater | Pipe | Comma
+            );
+        }
+        if prev == Comma {
+            return true;
+        }
+        // 前缀运算符后不加空格（只对真正的一元用法成立）
+        if self.prev_unary && matches!(prev, Minus | Bang | Amp | AmpMut) {
+            return false;
+        }
+        true
+    }
+
+    fn after_token(&mut self, kind: SyntaxKind, generic: bool) {
+        use SyntaxKind::*;
+        self.prev_generic = generic;
+        if generic && matches!(kind, Greater | Shr) {
+            // 泛型实参收尾：后面不是操作数位置（`Tensor<f32, [B]> ! io` 的 `!` 属于 effect row）。
+            self.expect_operand = false;
+            self.prev = Some(kind);
+            return;
+        }
+        // 发出该 token 之前是否处于操作数位置，决定它是不是前缀运算符。
+        self.prev_unary = self.expect_operand && matches!(kind, Minus | Bang | Amp | AmpMut);
+        self.prev = Some(kind);
+        let after_operand_pos = self.expect_operand;
+        let _ = after_operand_pos;
+        self.expect_operand = matches!(
+            kind,
+            LParen
+                | LBracket
+                | LBrace
+                | Comma
+                | Colon
+                | Assign
+                | FatArrow
+                | Arrow
+                | ReturnKw
+                | InKw
+                | ThenKw
+                | ElseKw
+                | LetKw
+                | Plus
+                | Minus
+                | Star
+                | Slash
+                | Percent
+                | StarStar
+                | At
+                | Pipe
+                | PipeArrow
+                | Amp
+                | AmpMut
+                | Bang
+                | EqEq
+                | NotEq
+                | Less
+                | Greater
+                | LessEq
+                | GreaterEq
+                | Shl
+                | Shr
+                | Caret
+                | DotDot
+                | DotDotDot
+        );
+    }
+}

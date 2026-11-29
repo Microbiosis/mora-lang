@@ -34,14 +34,13 @@
 //!
 //! 与同族一致：`document.parse` 的 path 同样要求字符串（D153 已修）。
 
-use mora::parser_v3::ParserV3;
-use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use std::sync::Arc;
 
 fn run(src: &str) -> Result<String, String> {
-    let (prog, _w) = ParserV3::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
-    let mut core = CoreRuntime::default();
+    let (prog, _w) =
+        mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
+    let mut core = mora::test_support::pipeline::runtime();
     let arc = Arc::new(prog);
     execute_program(arc, &mut core)
         .map(|(v, _)| format!("{v}"))
@@ -106,8 +105,8 @@ fn d155_json_parse_string_paths_unchanged() {
 #[test]
 fn d155_module_method_params_are_declared_any() {
     let src = "json.parse(5)\n";
-    let (_f, w) = mora::cli::compile_and_opt(src, None).expect("编译");
-    let errs = mora::typeck::check_mir::check_program_witnesses(&w);
+    let (_f, w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("编译");
+    let errs = mora::test_support::pipeline::errors_of(&w);
     assert!(
         errs.is_empty(),
         "前提：模块方法形参声明为 `Type::Any`，故 `json.parse(5)` 应**过不了 typeck**；\

@@ -280,7 +280,7 @@ fn call_method_list_inner(
             // 做聚合（`sum` / 循环累加）的代码都会拿到**错误的数**。
             //
             // 为什么这不是「设计」：
-            // - `docs/learning-plan.md:53` 写的是「元素按 ravel 顺序复制，
+            // - `docs/archive/design-history/learning-plan.md:53` 写的是「元素按 ravel 顺序复制，
             //   不足则循环重复，但多出元素绝不静默丢弃（报错拦截）」——
             //   方向是「补」，从未说「多就丢」，反而明文禁止静默丢弃；
             // - `docs/mora-spec.md:1110` 只说「重塑列表」；

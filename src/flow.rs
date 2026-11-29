@@ -660,7 +660,7 @@ pub use json::{MAX_JSON_DEPTH, escape_json_string, json_to_value, value_to_json}
 mod tests {
     use super::*;
     use crate::common::BinaryOp;
-    use crate::typeck::Type;
+    use crate::common::types::Type;
 
     /// v0.38: eval_binary Add(Int, Int) -> Int.
     #[test]

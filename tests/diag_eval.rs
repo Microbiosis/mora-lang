@@ -1,11 +1,10 @@
-use mora::parser_v3::ParserV3;
 use mora::value::Value;
 use std::sync::Arc;
 
 fn run_mora(source: &str) -> Result<Value, String> {
-    let mut core = mora::runtime::CoreRuntime::default();
-    let (prog, _witnesses) =
-        ParserV3::compile(source).map_err(|e| format!("compile error: {}", e))?;
+    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, _witnesses) = mora::test_support::pipeline::compile(source)
+        .map_err(|e| format!("compile error: {}", e))?;
     let prog_arc = Arc::new(prog);
     let (_, globals) = mora::runtime::vm::execute_program(Arc::clone(&prog_arc), &mut core)
         .map_err(|e| format!("execute error: {}", e))?;

@@ -11,12 +11,10 @@
 //! 用 PowerShell 驱动 CLI、按 `Parse error:` 子串判定「是否解析失败」，
 //! 而实际错误串还有 `Failed to parse at line N` —— 于是把**完全解析不了**的
 //! `trait` / `impl` 误判为「OK」。**判据的分类不完备 = 结论不可信。**
-//! 本文件直接调 `ParserV3::compile`，二值判定，无歧义。
-
-use mora::parser_v3::ParserV3;
+//! 本文件直接调 `旧前端 compile`，二值判定，无歧义。
 
 fn parses(src: &str) -> Result<(), String> {
-    ParserV3::compile(src)
+    mora::test_support::pipeline::compile(src)
         .map(|_| ())
         .map_err(|e| e.to_string())
 }

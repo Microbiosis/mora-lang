@@ -6,11 +6,14 @@
 //!    （旧实现靠 `1ms` 循环重查 `status()`，deadline 精度与 CPU 占用挂钩）。
 
 use std::future::Future;
+use std::sync::Arc;
 use std::task::{Context, Poll, Waker};
 use std::time::{Duration, Instant};
 
 use mora::runtime::reactor::{AsyncTcpListener, AsyncTcpStream};
 use mora::runtime::scheduler::TaskContext;
+use mora::runtime::vm::execute_program;
+use mora::value::Value;
 
 fn reactor_source() -> &'static str {
     include_str!("../src/runtime/reactor.rs")
@@ -116,4 +119,89 @@ fn cancellation_wakes_a_blocked_read() {
         let msg = format!("{err}");
         assert!(msg.contains("test cancel"), "unexpected error: {msg}");
     });
+}
+
+/// 跑一段 Mora 脚本并返回程序值。
+fn run_script(src: &str) -> Value {
+    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let errs = mora::test_support::pipeline::errors_of(&witnesses);
+    assert!(errs.is_empty(), "unexpected type errors:\n{src}\n{errs:?}");
+    let mut core = mora::test_support::pipeline::runtime();
+    let (val, _) = execute_program(Arc::new(prog), &mut core)
+        .unwrap_or_else(|e| panic!("runtime error:\n{src}\nerr: {e}"));
+    val
+}
+
+/// 同一 socket 上的多个并发读**必须都能被唤醒**。
+///
+/// 回归：`Slot` 每个方向原本只保存**一个** waker，后来者会覆盖先到者，事件派发
+/// 只唤醒被保留下来的那一个 —— 先到的等待者永远收不到唤醒（丢唤醒 → 永久挂起）。
+/// 修前该脚本稳定返回 `[false, true]`（一个读永久挂起），修后稳定 `[true, true]`。
+#[test]
+fn concurrent_readers_on_one_stream_are_all_woken() {
+    let src = r#"
+let listener = tcp_listen("127.0.0.1:0")
+let addr = listener.local_addr()
+let server = spawn fn()
+  let c = listener.accept()
+  let h1 = spawn fn() return c.read_line() end
+  let h2 = spawn fn() return c.read_line() end
+  sleep(800)
+  return [h1.is_done(), h2.is_done()]
+end
+let client = tcp_connect(addr)
+sleep(250)
+client.write("a\n")
+sleep(200)
+client.write("b\n")
+server.join()
+"#;
+    let val = run_script(src);
+    let Value::List(items) = val else {
+        panic!("expected list of reader states, got {val:?}");
+    };
+    let items = items.to_vec();
+    assert_eq!(items.len(), 2, "expected two reader states, got {items:?}");
+    assert_eq!(
+        items[0],
+        Value::Bool(true),
+        "first reader must be woken, got {items:?}"
+    );
+    assert_eq!(
+        items[1],
+        Value::Bool(true),
+        "second reader must be woken, got {items:?}"
+    );
+}
+
+/// 关闭一条连接后，同进程内的后续 I/O 必须仍然可用。
+///
+/// 回归：`tcp_stream.close()` 原先只关 socket、保留注册项，已关闭的 socket 会继续
+/// 留在内核等待集里。Linux 的 epoll 只把这一项跳过（`epoll_ctl` 返回 `EBADF`），
+/// 而 Windows 的 `WSAPoll` 遇到数组里的无效 socket 会**整次失败**（`WSAENOTSOCK`），
+/// reactor 于是不再派发任何事件 → 同进程后续 I/O 全部挂起。
+#[test]
+fn io_still_works_after_a_stream_is_closed() {
+    let src = r#"
+let listener = tcp_listen("127.0.0.1:0")
+let addr = listener.local_addr()
+let s1 = tcp_connect(addr)
+let c1 = listener.accept()
+s1.write("x\n")
+let first = c1.read_line()
+s1.close()
+-- 关闭之后再做一次完整的 I/O 往返
+let s2 = tcp_connect(addr)
+let c2 = listener.accept()
+s2.write("y\n")
+let second = c2.read_line()
+first + second
+"#;
+    let val = run_script(src);
+    assert_eq!(
+        val,
+        Value::String("x\ny\n".to_string()),
+        "I/O after close must still round-trip"
+    );
 }

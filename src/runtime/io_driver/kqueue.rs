@@ -123,7 +123,13 @@ impl Backend {
                     std::ptr::null(),
                 )
             };
-            if n <= 0 {
+            if n < 0 {
+                // `kevent` 出错时（如变更列表里有已关闭的 fd → EBADF）退避后用新
+                // 快照重试：原地空转会变成热自旋，且一个事件都不再派发。
+                std::thread::sleep(std::time::Duration::from_micros(200));
+                continue;
+            }
+            if n == 0 {
                 continue;
             }
             for event in events.iter().take(n as usize) {

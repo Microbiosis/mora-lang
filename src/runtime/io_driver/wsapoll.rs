@@ -14,6 +14,11 @@ const POLLRDNORM: i16 = 0x0100;
 const POLLWRNORM: i16 = 0x0010;
 const POLLERR: i16 = 0x0001;
 const POLLHUP: i16 = 0x0002;
+/// `POLLNVAL`：socket 无效。**取 Winsock 的值，不是 POSIX 的 0x0020**
+/// （Winsock 里 0x0020 是 `POLLWRBAND`）。
+const POLLNVAL: i16 = 0x0004;
+/// `WSAENOTSOCK`：socket 句柄无效（winsock2.h 的 WSA 错误码，与 errno 空间不同）。
+const WSAENOTSOCK: i32 = 10038;
 
 #[repr(C)]
 struct WsaPollFd {
@@ -24,6 +29,7 @@ struct WsaPollFd {
 
 unsafe extern "system" {
     fn WSAPoll(fds: *mut WsaPollFd, nfds: u32, timeout: i32) -> i32;
+    fn WSAGetLastError() -> i32;
 }
 
 pub(super) struct Backend {
@@ -87,7 +93,20 @@ impl Backend {
             }
             // SAFETY: 数组元素按 Winsock 的 WSAPOLLFD 布局构造，长度与指针一致。
             let n = unsafe { WSAPoll(fds.as_mut_ptr(), fds.len() as u32, -1) };
-            if n <= 0 {
+            if n < 0 {
+                // `WSAPoll` 与 `poll(2)` 不同：数组里只要有**一个**无效 socket，
+                // 整次调用就失败（WSAENOTSOCK），而不是只跳过那一个。在这里原地
+                // 空转 `continue` 会变成热自旋，且一个事件都不再派发 —— 进程内后续
+                // 所有 IO 等待永久挂起。退避后用新快照重试：失效的注册项已被注销，
+                // 下一轮快照不再包含它。
+                // SAFETY: `WSAGetLastError` 无参数、无内存访问，取当前线程的最后
+                // 一个 Winsock 错误码。
+                let err = unsafe { WSAGetLastError() };
+                let delay = if err == WSAENOTSOCK { 200 } else { 1000 };
+                std::thread::sleep(std::time::Duration::from_micros(delay));
+                continue;
+            }
+            if n == 0 {
                 continue;
             }
             if fds[0].revents != 0 {
@@ -98,7 +117,9 @@ impl Backend {
                 if revents == 0 {
                     continue;
                 }
-                let err = revents & (POLLERR | POLLHUP) != 0;
+                // `POLLNVAL` 表示 socket 已失效：当作错误事件唤醒等待者，让它
+                // 重试系统调用并拿到真实错误，而不是无声地一直挂着。
+                let err = revents & (POLLERR | POLLHUP | POLLNVAL) != 0;
                 let readable = err || (*want_read && revents & POLLRDNORM != 0);
                 let writable = err || (*want_write && revents & POLLWRNORM != 0);
                 poller.dispatch(*token, readable, writable);

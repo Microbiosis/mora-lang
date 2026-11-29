@@ -17,9 +17,14 @@ use crate::runtime::scheduler::{AsyncNotify, Select2, TaskContext, TaskScheduler
 
 /// Async TCP listener backed by non-blocking [`std::net::TcpListener`] with cancellation support.
 pub struct AsyncTcpListener {
-    inner: StdTcpListener,
     /// v0.113.0 E-1: 原生事件注册项，析构即注销。
+    ///
+    /// 字段顺序有讲究：Rust 按**声明顺序** drop，注册项必须排在句柄前面，
+    /// 这样注销（从 poller 摘除）发生在 socket 关闭之前；反过来会出现
+    /// 「socket 已关、注册还在」的窗口，reactor 可能把一个已失效的 fd
+    /// 放进等待集。
     reg: Arc<IoRegistration>,
+    inner: StdTcpListener,
 }
 
 impl AsyncTcpListener {
@@ -64,9 +69,9 @@ impl AsyncTcpListener {
 
 /// Async buffered-free TCP stream wrapper over non-blocking [`std::net::TcpStream`].
 pub struct AsyncTcpStream {
-    inner: StdTcpStream,
-    /// v0.113.0 E-1: 原生事件注册项，析构即注销。
+    /// v0.113.0 E-1: 原生事件注册项，析构即注销（顺序同上：先注销，后关句柄）。
     reg: Arc<IoRegistration>,
+    inner: StdTcpStream,
 }
 
 impl AsyncTcpStream {
@@ -279,9 +284,12 @@ impl MoraTcpListener {
 /// First-class Mora runtime wrapper over [`AsyncTcpStream`] with buffered line/chunk reads,
 /// async writes, and lock-free `.close()` wakeup + [`TaskContext`] cancellation support.
 pub struct MoraTcpStream {
-    raw: Mutex<Option<StdTcpStream>>,
     /// v0.113.0 E-1: 与底层 fd 同生命周期的原生事件注册项。
+    ///
+    /// 排在 `raw` 前面：Rust 按声明顺序 drop，注册项先注销、socket 后关闭，
+    /// 避免 reactor 把已失效的 fd 放进等待集。
     reg: Arc<IoRegistration>,
+    raw: Mutex<Option<StdTcpStream>>,
     read_buf: Mutex<Vec<u8>>,
     local_addr: String,
     peer_addr: String,
@@ -506,6 +514,10 @@ impl MoraTcpStream {
     /// Close and drop the underlying TCP stream, waking any pending readers/writers immediately.
     pub async fn close(&self) {
         self.closed.store(true, Ordering::Release);
+        // 先把注册项从 poller 摘掉，再关 socket：否则已关闭的 socket 仍留在内核
+        // 等待集里（Linux 的 epoll 只跳过这一项，Windows 的 `WSAPoll` 遇到数组里
+        // 的无效 socket 会整次失败 → reactor 不再派发任何事件）。
+        self.reg.unregister();
         if let Some(s) = self.raw.lock().take() {
             let _ = s.shutdown(Shutdown::Both);
         }

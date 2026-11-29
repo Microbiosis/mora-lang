@@ -137,17 +137,24 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/gpu/vulkan_spirv.rs", 3344),
     // epoll 后端：+9 行来自 `struct epoll_event` 的架构相关布局声明（x86_64 走
     // packed、其它架构走 repr(C)）与编译期 ABI 尺寸断言——该 ABI 修正不能省。
-    ("src/runtime/io_driver/epoll.rs", 167),
-    ("src/runtime/io_driver/kqueue.rs", 144),
-    ("src/runtime/io_driver/mod.rs", 296),
-    ("src/runtime/io_driver/wsapoll.rs", 110),
+    // E-1 原生 IO 驱动的四处增长都来自缺陷修复，不能省：
+    // epoll / kqueue / wsapoll 三个后端补上「轮询失败退避重试」（原先 `n <= 0`
+    // 直接空转，会变成热自旋且一个事件都不再派发）；mod.rs 把每方向单个 waker
+    // 改成等待者队列并给 `ReadyFuture` 补 `Drop`（修同一 fd 上多等待者互相顶掉
+    // waker 导致的丢唤醒）。
+    ("src/runtime/io_driver/epoll.rs", 173),
+    ("src/runtime/io_driver/kqueue.rs", 150),
+    ("src/runtime/io_driver/mod.rs", 370),
+    ("src/runtime/io_driver/wsapoll.rs", 131),
     ("src/runtime/kv_cache.rs", 1368),
     ("src/runtime/memory_pool.rs", 352),
     ("src/runtime/mod.rs", 43),
     ("src/runtime/native_jit.rs", 2442),
     ("src/runtime/profiler.rs", 314),
     ("src/runtime/random.rs", 317),
-    ("src/runtime/reactor.rs", 676),
+    // reactor.rs +12：注册项字段前移（Rust 按声明顺序 drop → 先注销、后关句柄）
+    // 与 `tcp_stream.close()` 主动注销，避免已关闭的 socket 留在内核等待集里。
+    ("src/runtime/reactor.rs", 688),
     ("src/runtime/scheduler.rs", 2305),
     ("src/runtime/simd_kernels.rs", 1186),
     ("src/runtime/tls/mod.rs", 658),

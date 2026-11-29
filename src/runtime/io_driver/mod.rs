@@ -72,14 +72,28 @@ pub(crate) enum Direction {
 }
 
 /// 单个注册项的内部状态：兴趣位 + 就绪位 + 等待者。
+///
+/// 每个方向存**等待者队列**而不是单个 waker：同一个 fd 上可能同时有多个等待者
+/// （例如两个任务同时读同一条连接）。只存一个 waker 时，后来者会覆盖先到者，
+/// 而事件派发只唤醒被保留下来的那一个 —— 先到的等待者永远收不到唤醒，
+/// 直接变成挂起。
 #[derive(Default)]
 struct SlotState {
     want_read: bool,
     want_write: bool,
     ready_read: bool,
     ready_write: bool,
-    read_waker: Option<Waker>,
-    write_waker: Option<Waker>,
+    read_wakers: Vec<Waiter>,
+    write_wakers: Vec<Waiter>,
+}
+
+/// 一个等待者：唯一 id + 它的 waker。
+///
+/// 带 id 是为了精确摘除：同一个任务可能并发等同一个 fd（两个 future 共享同一个
+/// waker），按 waker 比较会让一个 future 的析构误删另一个的条目。
+struct Waiter {
+    id: u64,
+    waker: Waker,
 }
 
 struct Slot {
@@ -148,27 +162,27 @@ impl Poller {
                 None => return,
             }
         };
-        let (read_w, write_w) = {
+        let (read_ws, write_ws) = {
             let mut st = slot.lock();
-            let mut rw = None;
-            let mut ww = None;
+            let mut rw = Vec::new();
+            let mut ww = Vec::new();
             if readable && st.want_read {
                 st.want_read = false;
                 st.ready_read = true;
-                rw = st.read_waker.take();
+                rw = std::mem::take(&mut st.read_wakers);
             }
             if writable && st.want_write {
                 st.want_write = false;
                 st.ready_write = true;
-                ww = st.write_waker.take();
+                ww = std::mem::take(&mut st.write_wakers);
             }
             (rw, ww)
         };
-        if let Some(w) = read_w {
-            w.wake();
+        for w in read_ws {
+            w.waker.wake();
         }
-        if let Some(w) = write_w {
-            w.wake();
+        for w in write_ws {
+            w.waker.wake();
         }
     }
 }
@@ -212,9 +226,27 @@ impl IoRegistration {
         ReadyFuture {
             reg: Arc::clone(self),
             direction,
+            id: NEXT_WAITER_ID.fetch_add(1, Ordering::Relaxed),
         }
         .await;
         Ok(())
+    }
+
+    /// 主动注销：底层 socket 即将关闭时调用，把注册项从 poller 摘掉。
+    ///
+    /// 不注销的话，已关闭的 socket 会继续留在内核等待集里。Linux 的 epoll 只把
+    /// 这一项跳过（`epoll_ctl` 返回 `EBADF`），而 Windows 的 `WSAPoll` 遇到数组里
+    /// 的无效 socket 会整次失败（`WSAENOTSOCK`），reactor 于是不再派发任何事件。
+    pub(crate) fn unregister(&self) {
+        {
+            let mut slots = self
+                .poller
+                .slots
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            slots.remove(&self.token);
+        }
+        self.poller.backend.poke();
     }
 }
 
@@ -245,6 +277,23 @@ impl std::fmt::Debug for IoRegistration {
 struct ReadyFuture {
     reg: Arc<IoRegistration>,
     direction: Direction,
+    /// 本等待者的唯一 id：`Drop` 时据此只摘掉自己那一条。
+    id: u64,
+}
+
+/// 等待者 id 的全局计数器（进程内唯一）。
+static NEXT_WAITER_ID: AtomicU64 = AtomicU64::new(1);
+
+/// 把等待者追加到队列；同一个 id 只保留一条（重新 poll 时更新 waker）。
+fn push_waker(queue: &mut Vec<Waiter>, id: u64, waker: &Waker) {
+    if let Some(slot) = queue.iter_mut().find(|s| s.id == id) {
+        slot.waker = waker.clone();
+        return;
+    }
+    queue.push(Waiter {
+        id,
+        waker: waker.clone(),
+    });
 }
 
 impl Future for ReadyFuture {
@@ -267,16 +316,46 @@ impl Future for ReadyFuture {
         match this.direction {
             Direction::Read => {
                 st.want_read = true;
-                st.read_waker = Some(cx.waker().clone());
+                push_waker(&mut st.read_wakers, this.id, cx.waker());
             }
             Direction::Write => {
                 st.want_write = true;
-                st.write_waker = Some(cx.waker().clone());
+                push_waker(&mut st.write_wakers, this.id, cx.waker());
             }
         }
         drop(st);
         this.reg.poller.backend.poke();
         Poll::Pending
+    }
+}
+
+/// 等待被放弃（取消 / 超时 / close 唤醒 / 任务被丢弃）时收尾：
+/// 摘掉**自己那一个** waker，并在没有别的等待者时复位兴趣位。
+///
+/// 兴趣位不复位的后果：被放弃的 fd 会永久留在内核等待集里。Linux 的 epoll
+/// 只把这一项跳过（`epoll_ctl` 返回 `EBADF`），而 Windows 的 `WSAPoll` 遇到
+/// 数组里的无效 socket 会**整次失败**，导致 reactor 不再派发任何事件。
+impl Drop for ReadyFuture {
+    fn drop(&mut self) {
+        let mut st = self.reg.slot.lock();
+        match self.direction {
+            Direction::Read => {
+                if let Some(pos) = st.read_wakers.iter().position(|s| s.id == self.id) {
+                    st.read_wakers.remove(pos);
+                }
+                if st.read_wakers.is_empty() {
+                    st.want_read = false;
+                }
+            }
+            Direction::Write => {
+                if let Some(pos) = st.write_wakers.iter().position(|s| s.id == self.id) {
+                    st.write_wakers.remove(pos);
+                }
+                if st.write_wakers.is_empty() {
+                    st.want_write = false;
+                }
+            }
+        }
     }
 }
 

@@ -156,34 +156,6 @@ impl Clone for SyntaxNode {
     }
 }
 
-/// 父指针链改为迭代式拆解：逐层递归 drop 会在深嵌套输入上打爆线程栈。
-///
-/// 绿树一侧（[`GreenNode`](super::green::GreenNode)）已经用显式栈做同样的事，
-/// 红树这侧原先漏了：`Option<Arc<SyntaxNode>>` 逐层递归析构，在 3000 层管道
-/// 这种深树上会 `fatal runtime error: stack overflow` 直接 abort，而不是返回
-/// 「nesting too deep」诊断。
-///
-/// 这里改成显式 worklist：栈深恒为 1，链长只影响时间不影响栈。
-impl Drop for SyntaxNode {
-    fn drop(&mut self) {
-        let mut pending = match self.parent.take() {
-            Some(parent) => vec![parent],
-            None => Vec::new(),
-        };
-        while let Some(node) = pending.pop() {
-            // `Arc::into_inner` 失败说明还有别的持有者：只减计数，内层节点不由我们释放。
-            let Some(mut owned) = Arc::into_inner(node) else {
-                continue;
-            };
-            if let Some(parent) = owned.parent.take() {
-                pending.push(parent);
-            }
-            // `owned` 在本轮结束时析构：它的 `parent` 已被 take 走（不会再次递归），
-            // `green` 是 `Arc<GreenNode>`，其自身析构同样是迭代的。
-        }
-    }
-}
-
 impl std::fmt::Debug for SyntaxNode {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         f.debug_struct("SyntaxNode")

@@ -19,12 +19,22 @@ const EPOLL_CLOEXEC: i32 = 0o2000000;
 const EFD_CLOEXEC: i32 = 0o2000000;
 const EFD_NONBLOCK: i32 = 0o4000;
 
-#[repr(C, packed)]
+// `struct epoll_event` 的 ABI 随架构而变：Linux 内核头里的 `EPOLL_PACKED` 只在
+// `__x86_64__` 下定义为 `__attribute__((packed))`，即 x86_64 上 `data` 偏移 4、size 12；
+// 其它架构（含 aarch64）上 `data` 按 8 字节对齐落在偏移 8、size 16。
+// 写死 packed 会让 aarch64 上的事件回读错位（token 被左移 32 位）并越界写 events 缓冲区。
+#[cfg_attr(target_arch = "x86_64", repr(C, packed))]
+#[cfg_attr(not(target_arch = "x86_64"), repr(C))]
 #[derive(Clone, Copy)]
 struct EpollEvent {
     events: u32,
     data: u64,
 }
+
+/// 编译期钉住与内核一致的布局，避免将来换架构时静默回归。
+const _: () = assert!(
+    std::mem::size_of::<EpollEvent>() == if cfg!(target_arch = "x86_64") { 12 } else { 16 }
+);
 
 unsafe extern "C" {
     fn epoll_create1(flags: i32) -> i32;

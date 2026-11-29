@@ -5,11 +5,8 @@ use crate::hir::{NodeIdGen, expression_nodes, parse_hir};
 
 fn infer(source: &str) -> (HirInferOutput, HirProgram) {
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir(source, &mut ids);
-    assert!(
-        lower_errors.is_empty(),
-        "HIR 翻译必须成功: {lower_errors:?}"
-    );
+    let program = parse_hir(source, &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
     let output = infer_program(&program);
     (output, program)
 }
@@ -610,14 +607,11 @@ fn imported_symbols_are_injected_before_inference() {
         "export let base = 41\nexport task inc(x: int): int\n  return x\nend\n".to_string(),
     );
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir(
+    let program = parse_hir(
         "import \"mod_a.mora\"\nlet a = base\nlet b = inc\n",
         &mut ids,
-    );
-    assert!(
-        lower_errors.is_empty(),
-        "HIR 翻译必须成功: {lower_errors:?}"
-    );
+    )
+    .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
     let output = infer_program_with_modules(&program, Some(&modules));
     assert!(
         output.errors.is_empty(),
@@ -828,8 +822,8 @@ fn logic_operators_and_unary_not_are_covered() {
 #[test]
 fn try_unwraps_result_type_per_old_hm() {
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir("r", &mut ids);
-    assert!(lower_errors.is_empty(), "{lower_errors:?}");
+    let program = parse_hir("r", &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
     let HirStmtKind::Expr(inner) = &program.stmts[0].kind else {
         panic!("`r` 必须翻译成表达式语句");
     };
@@ -858,8 +852,8 @@ fn try_unwraps_result_type_per_old_hm() {
 #[test]
 fn try_unwraps_nominal_option_enum() {
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir("m", &mut ids);
-    assert!(lower_errors.is_empty(), "{lower_errors:?}");
+    let program = parse_hir("m", &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
     let HirStmtKind::Expr(inner) = &program.stmts[0].kind else {
         panic!("`m` 必须翻译成表达式语句");
     };

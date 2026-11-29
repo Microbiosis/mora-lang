@@ -1,8 +1,7 @@
 -- 范式 9：模块与可见性。
 -- 覆盖：import 声明、export 包裹的声明、私有声明、跨声明引用。
--- W0 边界：`parse_hir(modules: Option<&VirtualModules>)` 的锁死签名在 W3 落地，
--- 本例当前只经 parse_hir + infer_program 走默认模块解析；跨模块可见性负例
--- 由 tests/hir_hm_differential.rs 与 tests/b3_cross_module_nominal.rs 覆盖。
+-- 边界：HIR import 预扫描（collect_imported_symbols_hir）只投影 export 声明；
+-- 跨模块可见性由 tests/frontend_gaps.rs 与 hir_hm 的 import 测试覆盖。
 
 import "std/io"
 

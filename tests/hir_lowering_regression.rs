@@ -24,21 +24,22 @@ fn parse_cst(source: &str) -> Arc<SyntaxNode> {
     root
 }
 
-/// 翻译必须成功：错误列表为空。
+/// 翻译必须成功。
 fn lower(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}\n{source}");
-    program
+    parse_hir(source, &mut ids)
+        .unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}\n{source}"))
 }
 
-/// 翻译必须失败，且至少一条错误包含指定片段（负面用例）。
+/// 翻译必须失败，且至少一条错误消息包含指定片段（负面用例）。
 fn lower_err(source: &str, needle: &str) {
     let mut ids = NodeIdGen::new();
-    let (_program, errors) = parse_hir(source, &mut ids);
-    assert!(!errors.is_empty(), "该源码必须报翻译错误: {source}");
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("该源码必须报翻译错误");
+    assert!(!errors.is_empty());
     assert!(
-        errors.iter().any(|error| error.contains(needle)),
+        errors.iter().any(|error| error.message.contains(needle)),
         "错误必须点名 {needle}: {errors:?}"
     );
 }

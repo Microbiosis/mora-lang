@@ -25,9 +25,8 @@ fn parse_cst(source: &str) -> Arc<SyntaxNode> {
 
 fn lower(source: &str) -> mora::hir::HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}\n{source}");
-    program
+    parse_hir(source, &mut ids)
+        .unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}\n{source}"))
 }
 
 fn nodes_of_kind(root: &Arc<SyntaxNode>, kind: SyntaxKind) -> Vec<Arc<SyntaxNode>> {
@@ -659,9 +658,13 @@ fn nested_named_declaration_is_rejected() {
         "函数体里的具名 task 必须落 ErrorNode"
     );
     let mut ids = NodeIdGen::new();
-    let (_program, errors) = parse_hir(source, &mut ids);
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("嵌套具名声明必须报翻译错误");
     assert!(
-        errors.iter().any(|error| error.contains("错误节点")),
+        errors
+            .iter()
+            .any(|error| error.message.contains("错误节点")),
         "翻译层必须报出嵌套声明错误: {errors:?}"
     );
 }

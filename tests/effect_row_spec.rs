@@ -49,9 +49,7 @@ fn parse_lossless(source: &str) -> Arc<SyntaxNode> {
 /// 翻译必须成功：错误为空。
 fn lower(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
-    program
+    parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
 /// 取程序里唯一的顶层 FnDef。
@@ -258,17 +256,18 @@ end
 fn empty_annotation_is_a_translation_error_not_a_guessed_row() {
     let source = "task empty_row(): int !\nreturn 1\nend\n";
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("空 effect row 注解必须报翻译错误（失败不返回半成品 HIR）");
     assert_eq!(
         errors.len(),
         1,
         "空 effect row 注解必须报一条翻译错误: {errors:?}"
     );
     assert!(
-        errors[0].contains("effect row"),
+        errors[0].message.contains("effect row"),
         "错误必须点名 effect row: {errors:?}"
     );
-    assert!(program.stmts.is_empty(), "无法还原注解时不能产出半个 FnDef");
 }
 
 #[test]
@@ -280,15 +279,13 @@ fn malformed_effect_row_separators_are_translation_errors() {
     ];
     for (source, needle) in cases {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
+        let errors = parse_hir(source, &mut ids)
+            .err()
+            .expect("非法注解必须报翻译错误（失败不返回半成品 HIR）");
         assert_eq!(errors.len(), 1, "{source:?} 必须报一条翻译错误: {errors:?}");
         assert!(
-            errors[0].contains(needle),
+            errors[0].message.contains(needle),
             "{source:?} 的错误必须点名 {needle}: {errors:?}"
-        );
-        assert!(
-            program.stmts.is_empty(),
-            "{source:?} 非法注解不得产出 FnDef"
         );
     }
 }
@@ -297,8 +294,12 @@ fn malformed_effect_row_separators_are_translation_errors() {
 fn pure_combined_with_labels_is_a_translation_error() {
     let source = "task mixed(): int ! pure, io\nreturn 1\nend\n";
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("pure 与其他标签混用必须报翻译错误（失败不返回半成品 HIR）");
     assert_eq!(errors.len(), 1, "pure 与其他标签混用必须报错: {errors:?}");
-    assert!(errors[0].contains("pure"), "错误必须点名 pure: {errors:?}");
-    assert!(program.stmts.is_empty(), "非法注解不得产出 FnDef");
+    assert!(
+        errors[0].message.contains("pure"),
+        "错误必须点名 pure: {errors:?}"
+    );
 }

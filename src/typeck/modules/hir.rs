@@ -75,13 +75,16 @@ impl ModuleProducer for HirProducer {
 
     fn parse(&self, source: &str) -> crate::error::MoraResult<HirProgram> {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
-        if errors.is_empty() {
-            Ok(program)
-        } else {
-            // 翻译缺口意味着符号表不可信：按解析失败上报，交由核心统一报错。
-            Err(crate::error::MoraError::Parse(errors.join("; ")))
-        }
+        // 翻译缺口意味着符号表不可信：按解析失败上报，交由核心统一报错。
+        parse_hir(source, &mut ids).map_err(|errors| {
+            crate::error::MoraError::Parse(
+                errors
+                    .into_iter()
+                    .map(|error| error.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        })
     }
 
     fn import_paths(&self, program: &HirProgram) -> Vec<String> {
@@ -592,9 +595,8 @@ mod tests {
 
     fn parse_hir_root(source: &str) -> HirProgram {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
-        assert!(errors.is_empty(), "测试源码的 HIR 翻译必须成功: {errors:?}");
-        program
+        parse_hir(source, &mut ids)
+            .unwrap_or_else(|errors| panic!("测试源码的 HIR 翻译必须成功: {errors:?}"))
     }
 
     fn virtual_modules(entries: &[(&str, &str)]) -> HashMap<String, String> {

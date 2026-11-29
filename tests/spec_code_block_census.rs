@@ -49,12 +49,13 @@ fn parses_with_new_frontend(src: &str) -> Result<(), String> {
         return Err("CST 无损性失败（to_text 与源码不一致）".to_string());
     }
     let mut ids = NodeIdGen::new();
-    let (_hir, errors) = parse_hir(src, &mut ids);
-    if errors.is_empty() {
-        Ok(())
-    } else {
-        Err(errors.join("; "))
-    }
+    parse_hir(src, &mut ids).map(|_hir| ()).map_err(|errors| {
+        errors
+            .iter()
+            .map(|error| error.to_string())
+            .collect::<Vec<_>>()
+            .join("; ")
+    })
 }
 
 #[test]

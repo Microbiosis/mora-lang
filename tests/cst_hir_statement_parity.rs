@@ -66,15 +66,20 @@ fn cst_and_hir_top_level_statement_counts_match_for_all_corpus_files() {
         let cst_root = SyntaxNode::new_root(green);
         let cst_statements = cst_top_level_statements(&cst_root);
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(&source, &mut ids);
-        if !errors.is_empty() {
-            failures.push(format!(
-                "{rel}: HIR 翻译错误 {} 条（首个：{}）",
-                errors.len(),
-                errors.first().cloned().unwrap_or_default()
-            ));
-            continue;
-        }
+        let program = match parse_hir(&source, &mut ids) {
+            Ok(program) => program,
+            Err(errors) => {
+                failures.push(format!(
+                    "{rel}: HIR 翻译错误 {} 条（首个：{}）",
+                    errors.len(),
+                    errors
+                        .first()
+                        .map(|error| error.to_string())
+                        .unwrap_or_default()
+                ));
+                continue;
+            }
+        };
         let hir_statements = program.stmts.len();
         if cst_statements != hir_statements {
             failures.push(format!(
@@ -97,8 +102,8 @@ fn std_net_http_keeps_every_top_level_task() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("std/net/http.mora");
     let source = std::fs::read_to_string(&path).expect("读取 std/net/http.mora");
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(&source, &mut ids);
-    assert!(errors.is_empty(), "std/net/http 翻译必须无缺口: {errors:?}");
+    let program = parse_hir(&source, &mut ids)
+        .unwrap_or_else(|errors| panic!("std/net/http 翻译必须无缺口: {errors:?}"));
     use mora::hir::HirStmtKind;
     let mut task_names = Vec::new();
     for stmt in program.stmts.iter() {

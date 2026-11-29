@@ -29,7 +29,7 @@ CURRENT_PHASE = cutover
 |---|---|---|---|---|
 | 1 | 无损词法 | Source -> Lexeme 流 | src/syntax/lexer.rs | 已落地（C1） |
 | 2 | 容错解析 | Lexeme -> Red-Green CST | src/syntax/parser.rs / green.rs / red.rs | 已落地（全仓零 ErrorNode、无损往返） |
-| 3 | HIR 构造与宏展开 | CST -> HirProgram（NodeId + HirSpan + MacroScope） | src/hir/lower/（mod / stmt / expr / type_ref）+ clone.rs / span.rs / scope.rs | 过渡：parse_hir(source, &mut NodeIdGen) 已落地；expand_hir_macros 未落地 |
+| 3 | HIR 构造 | CST -> HirProgram（NodeId + HirSpan + MacroScope） | src/hir/lower/（mod / stmt / expr / type_ref）+ error.rs / clone.rs / span.rs / scope.rs | 已定稿：parse_hir 返回 Result<HirProgram, Vec<HirLowerError>>；宏展开阶段见 ADR docs/decisions/macro-expansion-phase.md |
 | 4 | elaborate（类型精化） | HirProgram + VirtualModules -> TypedHirProgram / AnalysisSnapshot | src/typeck/elaborate.rs（实现：hir_hm 目录） | 已落地（C2a） |
 | 5 | lower（单向降级） | TypedHirProgram -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地（C1）：纯单向降出 |
 | 6 | SSA 验证与优化 | ControlProgram -> ControlProgram | src/mir/control/ir/（verify_program）/ opt.rs（optimize_program） | 已落地 |
@@ -49,8 +49,8 @@ elaborate（段 4）、lower（段 5）、VM（段 6-7）、LSP（消费者通�
 
 ~~~rust
 pub type VirtualModules = HashMap<String, String>;
-pub fn parse_hir(source: &str, ids: &mut NodeIdGen, modules: Option<&VirtualModules>) -> MoraResult<HirProgram>;
-pub fn expand_hir_macros(hir: HirProgram, ids: &mut NodeIdGen) -> MoraResult<HirProgram>;
+pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>>;
+pub struct HirLowerError { pub span: Option<Span>, pub message: String }
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
 pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;
@@ -58,20 +58,23 @@ pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: Contro
 pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;
 ~~~
 
+宏展开（`expand_hir_macros`）**不在**本阶段锁死签名内：当前宏语义是运行期宏调用
+（无编译期展开，见 [ADR-macro-expansion-phase](decisions/macro-expansion-phase.md)），
+编译期卫生宏展开整体列入 P6-5 计划项。`src/` 不得出现该符号的实现或占位（守卫严格 0，
+防止假实现冒充实装）。
+
 | API | 目标文件 | 当前状态 |
 |---|---|---|
 | VirtualModules | src/typeck/modules/mod.rs | 已定稿：VirtualModules（HashMap<String, String> 的别名） |
-| parse_hir | src/hir/lower/mod.rs | 过渡实现：parse_hir（签名为 parse_hir(source, &mut NodeIdGen) -> (HirProgram, Vec<String>)） |
-| expand_hir_macros | src/hir/macros.rs | 未实现 |
+| parse_hir | src/hir/lower/mod.rs | 已定稿：parse_hir（签名与第 3 节逐字一致；失败返回 Vec<HirLowerError>，不返回半成品程序） |
+| HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（span: Option<Span> + message: String；实现 Display / Error） |
 | elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（hir_hm::infer_program_with_modules -> TypedHirProgram） |
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
 | lower_typed | src/mir/control/lower/typed/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
 | compile_source | src/pipeline.rs | 已定稿：compile_source（三类错误通道：语法/类型/其它） |
 
-未实现项登记（守卫断言逐字存在；落地后删除并改为 PresentFinal）：
-
-FIXME(cutover): expand_hir_macros -> src/hir/macros.rs
+本阶段无未落地项：上表全部条目为已定稿，第 11 节不再保留任何缺口条目。
 
 ## 4. 依赖方向 DAG
 
@@ -115,7 +118,7 @@ runtime -> typeck 边消失（kernel_compiler 只依赖 common::kernel_bounds）
 | 11 | Tensor 形状代数规则（类型层） | src/typeck/tensor_rules/ | 其它模块复制形状代数 | shape-algebra-home |
 | 12 | import 符号收集核心（HIR producer + 共享核心） | src/typeck/modules/ | 复制 import 规则 | -- |
 | 13 | KernelProgram / SharedSiteId 值语义 | src/common/kernel_ir.rs | 指针地址键、克隆静默降级 | -- |
-| 14 | 值层形状计算（执行期 broadcast / contract） | src/runtime/compute_dag.rs | 让 runtime 依赖 typeck | shape-algebra scope 排除（见 §5.3） |
+| 14 | 值层形状计算（执行期 broadcast / contract） | src/runtime/compute_dag.rs（broadcast_shapes_dag / matmul_shape_dag / sum_axis_shape_dag） | 让 runtime 依赖 typeck；在其它文件重复值层形状函数 | shape-algebra scope 排除（见 §5.3）；值层函数唯一 home 断言 |
 
 ### 5.3 形状代数归属证据（值层 vs 类型层，非同源）
 
@@ -133,6 +136,18 @@ neutral 层只能得到对 usize 或 DimExpr 之一参数化的新抽象，而�
 强行共享会引入 runtime -> typeck 反向依赖或把符号代数降级成具体维度。因此值层形状计算属
 runtime 独立职责，shape-algebra 守卫规则只覆盖类型层（syntax/hir/typeck/mir/common），
 runtime/value 文件不在其 scope 内（守卫代码内有同样的证据注释）。
+
+**已决策（ADR docs/decisions/runtime-value-shape.md）**：两套表示、两个入口，不共享实现。
+守卫的精确范围与唯一性断言：
+
+1. 类型层形状代数入口（broadcast_shapes / contract_dim / matmul_ranked 等）只允许定义在
+   src/typeck/tensor_rules/；
+2. 值层形状函数（`fn broadcast_shapes_dag(` / `fn matmul_shape_dag(` / `fn sum_axis_shape_dag(`）
+   恰 1 处定义且只在 src/runtime/compute_dag.rs；
+3. runtime/ 与 value/ 的代码行不得出现 `use crate::typeck`（反向依赖显式断言，与第 4 节依赖
+   矩阵互为双保险）；
+4. 不抽取共享 neutral 层；若未来需要，只能在 src/common/ 定义中立算法并由两端投影，
+   不得让 runtime 依赖 typeck。
 
 ## 6. 10 范式矩阵
 
@@ -235,12 +250,15 @@ tests/compile_differential.rs。
 
 ## 10. 性能与门禁基线
 
-基线时点：2026-11-29（C2d 结构收口完成，严格口径）：
+基线时点：2026-11-29（D1 定稿：parse_hir 结构化错误 + 宏展开阶段/值层形状两篇 ADR，严格口径）：
 
 | 指标 | 数值 |
 |---|---|
 | 全量套件 | cargo test --all-targets -j 1 --no-fail-fast：259 套件 / 2060 passed / 0 failed / 1 ignored（实测退出码 0） |
-| guard 自身 | 6/6 全绿；CUTOVER_COMPLETE = true；ALLOW = 0 条 |
+| guard 自身 | 6/6 全绿；CUTOVER_COMPLETE = true；ALLOW = 0 条；契约缺口条目 0 |
+| parse_hir 签名 | 已定稿：Result<HirProgram, Vec<HirLowerError>>；src/tests 44 处调用点无 tuple 兼容 helper |
+| 宏展开阶段 | 已决策：运行期宏调用（ADR docs/decisions/macro-expansion-phase.md）；src/ 的 expand_hir_macros 出现 0 处 |
+| 值层形状代数 | 已决策：runtime 独立职责（ADR docs/decisions/runtime-value-shape.md）；值层函数唯一 home 断言通过 |
 | 核心四组超大文件 | 0 个（预算 2000 有效行/文件） |
 | runtime/value 有效行 | 当前等于 RUNTIME_BASELINE 实测基线（只降不增，57 文件） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
@@ -256,11 +274,18 @@ C2d 后的当前实测（2026-11-29，全部已达成）：
 - [x] 2. 第 8 节归档清单的 23 个文件全部不存在；src/typeck/hir_check.rs 保持不存在；
       旧栈路径台账清空；四个旧栈符号出现数均为 0。
 - [x] 3. 第 8 节的 9 个迁移期对照门禁测试文件不存在。
-- [x] 4. 第 3 节锁死签名：lower_typed / elaborate / elaborate_for_lsp / VirtualModules /
-      CompiledProgram / compile_source 已定稿；parse_hir 维持过渡实现；expand_hir_macros 未实现
-      （FIXME(cutover) 已登记）。
+- [x] 4. 第 3 节锁死签名全部已定稿：VirtualModules / parse_hir（含 HirLowerError）/ elaborate /
+      elaborate_for_lsp / lower_typed / CompiledProgram / compile_source；契约内不再保留任何
+      未落地项登记，parse_hir 不保留 tuple 兼容 helper。
 - [x] 5. 数据模型唯一 home：src/common/types/（定义）/ src/typeck/model/（算法）；
       hir / mir / runtime 只依赖 common::types。
 - [x] 6. 核心四组无超过 2000 有效行的文件；四个拆分目标文件已按职责拆分且为纯移动。
 - [x] 7. runtime/value 总量与逐文件行数不超过 RUNTIME_BASELINE（只降不增）。
 - [x] 8. 第 9 节全部验证命令退出码为 0。
+- [x] 9. 宏展开阶段已决策（ADR docs/decisions/macro-expansion-phase.md）：宏调用在运行期执行
+      （与 `macroexpand` 同一实现，无编译期展开）；编译期卫生宏（`expand_hir_macros`）整体
+      列入 P6-5 计划项。守卫断言 `src/` 中该符号出现 0 处（禁假实现），运行期宏路径由
+      e2e fixture 与 builtin 测试覆盖。
+- [x] 10. 值层形状代数已决策（ADR docs/decisions/runtime-value-shape.md）：类型层符号代数与
+      值层具体维度两套表示、两个入口，不共享实现；守卫断言值层函数唯一 home 为
+      src/runtime/compute_dag.rs、类型层入口只在 src/typeck/tensor_rules/、runtime 不 import typeck。

@@ -24,11 +24,8 @@ fn old_pipeline_is_legal(source: &str) -> bool {
 /// 新管线（parse_hir + hir_hm）的诊断文本。
 fn new_pipeline_errors(source: &str) -> Vec<String> {
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir(source, &mut ids);
-    assert!(
-        lower_errors.is_empty(),
-        "CST→HIR 翻译必须成功: {lower_errors:?}"
-    );
+    let program = parse_hir(source, &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("CST→HIR 翻译必须成功: {lower_errors:?}"));
     infer_program(&program)
         .errors
         .iter()
@@ -148,11 +145,8 @@ fn family3_inferred_types_are_visible_through_public_results() {
                   let a = identity(1)\nlet b = identity(\"s\")\n\
                   task answer()\nreturn 42\nend\nlet c = answer()\n";
     let mut ids = NodeIdGen::new();
-    let (program, lower_errors) = parse_hir(source, &mut ids);
-    assert!(
-        lower_errors.is_empty(),
-        "CST→HIR 翻译必须成功: {lower_errors:?}"
-    );
+    let program = parse_hir(source, &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("CST→HIR 翻译必须成功: {lower_errors:?}"));
     let output = infer_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let mut findings: Vec<(String, Type)> = Vec::new();

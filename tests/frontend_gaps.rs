@@ -69,12 +69,10 @@ fn parse_lossless(source: &str) -> Arc<SyntaxNode> {
     root
 }
 
-/// 翻译必须成功：错误为空。
+/// 翻译必须成功。
 fn lower(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
-    program
+    parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
 fn stmt_of_kind(program: &HirProgram, index: usize) -> &HirStmt {
@@ -201,8 +199,8 @@ fn effect_signature_module_fixture_translates_and_projects_through_imports() {
 
     // 导入方：effect 契约不受 export 限制，随 import 全量传播。
     let mut ids = NodeIdGen::new();
-    let (root, errors) = parse_hir("import \"mod_a.mora\"\n", &mut ids);
-    assert!(errors.is_empty(), "导入方翻译必须成功: {errors:?}");
+    let root = parse_hir("import \"mod_a.mora\"\n", &mut ids)
+        .unwrap_or_else(|errors| panic!("导入方翻译必须成功: {errors:?}"));
     let mut modules: HashMap<String, String> = HashMap::new();
     modules.insert("mod_a.mora".to_string(), source);
     let (symbols, errors) =
@@ -293,19 +291,17 @@ fn kernel_param_types_cover_scalar_buffer_and_tensor_forms() {
 fn unsupported_kernel_param_type_fails_translation_instead_of_guessing() {
     let source = "kernel bad(x: list<int>)\nend\n";
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("不支持的形参类型必须报翻译错误（失败不返回半成品 HIR）");
     assert_eq!(
         errors.len(),
         1,
         "不支持的形参类型必须报一条翻译错误: {errors:?}"
     );
     assert!(
-        errors[0].contains("kernel 形参类型"),
+        errors[0].message.contains("kernel 形参类型"),
         "错误必须点名 kernel 形参类型: {errors:?}"
-    );
-    assert!(
-        program.stmts.is_empty(),
-        "无法归类时不能产出半成品 KernelDef"
     );
 }
 
@@ -546,15 +542,13 @@ fn unsupported_or_duplicate_shared_declarations_fail_translation() {
     ];
     for (source, needle) in cases {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
+        let errors = parse_hir(source, &mut ids)
+            .err()
+            .expect("非法 shared 声明必须报翻译错误（失败不返回半成品 HIR）");
         assert_eq!(errors.len(), 1, "{source:?} 必须报一条翻译错误: {errors:?}");
         assert!(
-            errors[0].contains(needle),
+            errors[0].message.contains(needle),
             "{source:?} 的错误必须点名 {needle}: {errors:?}"
-        );
-        assert!(
-            program.stmts.is_empty(),
-            "{source:?} 无法归类时不能产出半成品 KernelDef"
         );
     }
 }

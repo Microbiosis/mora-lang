@@ -19,6 +19,7 @@ use crate::common::kernel_ir::{KernelParam, KernelParamType, KernelScalarType, K
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::{BinaryOp, Literal, Span};
+use crate::hir::error::HirLowerError;
 use crate::hir::id::NodeIdGen;
 use crate::hir::node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
@@ -47,7 +48,8 @@ pub const MAX_EXPR_NESTING: usize = 1200;
 pub struct Lower<'a> {
     pub ids: &'a mut NodeIdGen,
     pub source: &'a str,
-    pub errors: Vec<String>,
+    /// 翻译错误；位置为 HIR 的 0 基行列（[HirLowerError::span]）。
+    pub errors: Vec<HirLowerError>,
     /// 当前表达式递归深度（见 [`MAX_EXPR_NESTING`]）。
     expr_depth: usize,
     /// 当前作用域内可用的泛型参数名（声明头声明的 + 外层 impl/trait 继承的）。
@@ -81,23 +83,13 @@ impl<'a> Lower<'a> {
 
     fn fail(&mut self, node: &SyntaxNode, message: &str) {
         let span = self.span(node.text_range().0);
-        self.errors.push(format!(
-            "{} at {}:{}",
-            message,
-            span.line + 1,
-            span.column + 1
-        ));
+        self.errors.push(HirLowerError::new(Some(span), message));
     }
 
     /// 按字节偏移上报翻译错误（模式 / 切片这类只有 token、没有子节点可定位的位置）。
     fn fail_at(&mut self, offset: u32, message: &str) {
         let span = self.span(offset);
-        self.errors.push(format!(
-            "{} at {}:{}",
-            message,
-            span.line + 1,
-            span.column + 1
-        ));
+        self.errors.push(HirLowerError::new(Some(span), message));
     }
 
     fn expr_node(&mut self, offset: u32, kind: HirExprKind) -> HirExpr {
@@ -277,20 +269,33 @@ pub fn binary_op(kind: SyntaxKind, _text: &str) -> Option<BinaryOp> {
     })
 }
 
-/// 入口：解析源码并翻译为 HIR。错误以字符串列表返回（空 = 全部翻译成功）。
+/// 入口：解析源码并翻译为 HIR（已定稿签名）。
+///
+/// 成功时给出完整的 [`HirProgram`]；失败时给出全部 [`HirLowerError`]，**不返回
+/// 半成品程序**——「有错误仍可继续使用部分 HIR」会让调用方在不可信的树上做
+/// 类型检查/降低。调用方按需把错误排版成诊断（[Display](std::fmt::Display)
+/// 已含 1 基行列，与 CLI 既有文本一致）。
 ///
 /// 词法诊断与规模超限（深嵌套 / 超长单行）在构造 CST 之前由
 /// [crate::syntax::precheck_errors] 给出：这些输入不应进入递归下降，
-/// 也不应把「为什么错」降级成无信息量的通用信息。
-pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> (HirProgram, Vec<String>) {
+/// 也不应把「为什么错」降级成无信息量的通用信息；它们包装为 `span: None`
+/// 的错误（消息本身已带 1 基行列）。
+pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>> {
     let precheck = crate::syntax::precheck_errors(source);
     if !precheck.is_empty() {
-        return (HirProgram::new(Vec::new()), precheck);
+        return Err(precheck
+            .into_iter()
+            .map(|message| HirLowerError::new(None, message))
+            .collect());
     }
     let root = parse(source);
     let mut lower = Lower::new(ids, source);
     let stmts = lower.lower_stmt_list(&root);
-    (HirProgram::new(stmts), lower.errors)
+    if lower.errors.is_empty() {
+        Ok(HirProgram::new(stmts))
+    } else {
+        Err(lower.errors)
+    }
 }
 
 #[cfg(test)]
@@ -301,9 +306,9 @@ mod tests {
 
     fn lower(source: &str) -> Vec<HirStmt> {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
-        assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
-        program.stmts
+        parse_hir(source, &mut ids)
+            .unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
+            .stmts
     }
 
     fn find(stmts: &[HirStmt], pred: impl Fn(&HirStmtKind) -> bool) -> &HirStmt {

@@ -330,8 +330,11 @@ pub struct CompiledProgram {
 }
 
 // 锁死的单向因果公开管线签名（彻底废除返回 ControlProgram 的 ParserV3::compile）
-pub fn parse_hir(source: &str, ids: &mut NodeIdGen, modules: Option<&VirtualModules>) -> MoraResult<HirProgram>;
-pub fn expand_hir_macros(hir: HirProgram, ids: &mut NodeIdGen) -> MoraResult<HirProgram>;
+pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>>;
+pub struct HirLowerError { pub span: Option<Span>, pub message: String }
+// 宏展开阶段（D1 已决策，见 docs/decisions/macro-expansion-phase.md）：
+// 当前宏为运行期宏调用，parse_hir 不做展开；编译期卫生宏是整个 P6-5 计划项，
+// 不在本阶段锁死签名内（src/ 不出现其实现）。
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
 pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>; // 纯单向，零解析器/std 重入！与过渡期吃 &[MirWitness] 的 lower_program 区分
@@ -347,8 +350,8 @@ pub fn compile_source(
 - **Stage B 强制迁移优先级规则**：
   1. **优先级 1（首选）— 改为借用 `&HirExpr` / `&[HirParam]`、所有权 move 或抽离轻量元数据**：例如参数签名检查只需轻量 `ParamSigMeta { name, type_hint, has_default }`，绝不克隆默认参数表达式体；
   2. **优先级 2 — 改结构消除重复消费**：通过 `TypeckResults` 侧表（如 `compiled_kernels[node_id]`、`struct_defs`）替代跨阶段重复构造或拷贝子树；
-  3. **优先级 3（严格受限）— 自由函数 `clone_reidentified`**：**仅允许在 `expand_hir_macros`（宏模板实例化、多处复用 `unquote_splice`）中使用**；`src/typeck/` 与 `src/mir/control/lower.rs` 中禁止调用（严格 **0 处**）。
-- **防线双保险**：编译期 `!Clone` + 私有 `NodeIdGen` 之外，`elaborate` / `elaborate_for_lsp` 入口继续保留 O(N) 显式堆栈 `verify_unique_node_ids(&HirProgram)` 纵深防线，且 `expand_hir_macros` 必测“同 `Span` 多 `NodeId` 零碰撞”与“多次展开全局 `NodeId` 严格无重复（含重复 ID 负测试必拒收）”。
+  3. **优先级 3（严格受限）— 自由函数 `clone_reidentified`**：**仅允许在 `expand_hir_macros`（宏模板实例化，P6-5 计划项，见 ADR-macro-expansion-phase）中使用**；`src/typeck/` 与 `src/mir/control/lower.rs` 中禁止调用（严格 **0 处**）。
+- **防线双保险**：编译期 `!Clone` + 私有 `NodeIdGen` 之外，`elaborate` / `elaborate_for_lsp` 入口继续保留 O(N) 显式堆栈 `verify_unique_node_ids(&HirProgram)` 纵深防线；P6-5 的 `expand_hir_macros` 必测“同 `Span` 多 `NodeId` 零碰撞”与“多次展开全局 `NodeId` 严格无重复（含重复 ID 负测试必拒收）”（验收清单见 ADR-macro-expansion-phase）。
 
 ---
 

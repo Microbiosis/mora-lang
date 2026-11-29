@@ -21,7 +21,14 @@
 //! 3. 依赖矩阵、旧栈符号/路径、迁移期对照门禁全部严格清零，ALLOW 为空。
 //!
 //! 值层形状计算（runtime/compute_dag.rs）属 runtime 独立职责，不在 shape-algebra
-//! 规则的 scope 内；归属证据见 docs/core-kernel-contract.md §5.3。
+//! 规则的 scope 内；归属证据见 docs/core-kernel-contract.md §5.3 与
+//! docs/decisions/runtime-value-shape.md（已决策：两套表示、两个入口、不共享）。
+//!
+//! D1 定稿：
+//! - `parse_hir` 为已定稿签名（Result<HirProgram, Vec<HirLowerError>>），契约逐字一致；
+//! - 宏展开阶段已决策（运行期宏调用；编译期卫生宏是 P6-5 计划项），`src/` 不得出现
+//!   `expand_hir_macros`（严格 0，防假实现），运行期宏路径由测试覆盖；
+//! - 契约不再登记任何未落地项（无 FIXME 行、完成判据无未勾选项）。
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
@@ -180,6 +187,42 @@ const SHAPE_ALGEBRA_HOME: &str = "src/typeck/tensor_rules/";
 /// 形状代数标记：出现位置只能落在 SHAPE_ALGEBRA_HOME 或 ALLOW 中。
 const SHAPE_ALGEBRA_MARKERS: &[&str] = &["broadcast_tensor_shapes", "contract_dim", "matmul_shape"];
 
+/// 值层形状函数（执行期具体维度）：定义唯一 home。
+///
+/// 与类型层的 DimExpr 符号代数不同源（见 docs/decisions/runtime-value-shape.md）：
+/// 这些函数只把 `&[usize]` 合成新的 `Vec<usize>`，不产出类型约束。
+const VALUE_SHAPE_FUNCTIONS: &[&str] = &[
+    "fn broadcast_shapes_dag(",
+    "fn matmul_shape_dag(",
+    "fn sum_axis_shape_dag(",
+];
+const VALUE_SHAPE_HOME: &str = "src/runtime/compute_dag.rs";
+
+/// 类型层形状代数入口：定义只能落在 SHAPE_ALGEBRA_HOME。
+const TYPE_SHAPE_FUNCTIONS: &[&str] = &[
+    "fn broadcast_shapes(",
+    "fn contract_dim(",
+    "fn matmul_ranked(",
+];
+
+/// 宏运行期路径的测试覆盖证据（macroexpand / 宏定义 + 展开 e2e）。
+///
+/// 编译期卫生宏（P6-5）未实现，因此必须由运行期测试钉住当前语义；守卫不允许
+/// 出现「删掉测试再宣称覆盖」的情况。
+const MACRO_RUNTIME_EVIDENCE: &[(&str, &str)] = &[
+    ("tests/e2e.rs", "fn e2e_macro_define_and_expand_runs"),
+    ("tests/e2e.rs", "fn e2e_macro_advanced_runs"),
+    (
+        "tests/builtin_census_gapfill.rs",
+        "fn macroexpand_is_variadic",
+    ),
+    ("tests/e2e_builtins_v087.rs", "fn v087_macroexpand_basic"),
+];
+const MACRO_RUNTIME_FIXTURES: &[&str] = &[
+    "tests/fixtures/e2e/macro_def.mora",
+    "tests/fixtures/e2e/macro_advanced.mora",
+];
+
 // ======================================================================
 // 锁死签名与 API 计划表（文档-代码一致性）
 // ======================================================================
@@ -187,8 +230,8 @@ const SHAPE_ALGEBRA_MARKERS: &[&str] = &["broadcast_tensor_shapes", "contract_di
 /// 锁死签名：文档必须逐字包含这些行（单行规范化形式，便于文本断言）。
 const LOCKED_SIGNATURES: &[&str] = &[
     "pub type VirtualModules = HashMap<String, String>;",
-    "pub fn parse_hir(source: &str, ids: &mut NodeIdGen, modules: Option<&VirtualModules>) -> MoraResult<HirProgram>;",
-    "pub fn expand_hir_macros(hir: HirProgram, ids: &mut NodeIdGen) -> MoraResult<HirProgram>;",
+    "pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>>;",
+    "pub struct HirLowerError { pub span: Option<Span>, pub message: String }",
     "pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;",
     "pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;",
     "pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;",
@@ -196,8 +239,11 @@ const LOCKED_SIGNATURES: &[&str] = &[
     "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;",
 ];
 
-/// API 当前实现状态。PresentFinal 在锁死签名真正落地后才会被构造（当前无此项），
-/// 保留该分支是为了让状态表能表达「已定稿」，因此对本守卫允许暂未构造。
+/// API 当前实现状态。
+///
+/// 本阶段（D1 定稿后）全部条目都是 PresentFinal：不存在过渡实现，也不存在未实现项。
+/// PresentTransitional 保留为状态表词汇（本阶段无条目使用，故对本守卫允许暂未构造），
+/// 以表达「过渡签名」这一历史状态；Absent 分支已随契约缺口清单清零而删除。
 #[allow(dead_code)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum ApiStatus {
@@ -205,8 +251,6 @@ enum ApiStatus {
     PresentTransitional,
     /// 锁死签名已落地。
     PresentFinal,
-    /// 尚未实现（文档 FIXME 清单必须列出）。
-    Absent,
 }
 
 struct PlannedApi {
@@ -226,15 +270,15 @@ const PLANNED_APIS: &[PlannedApi] = &[
     },
     PlannedApi {
         name: "parse_hir",
-        target_file: "src/hir/lower.rs",
-        status: ApiStatus::PresentTransitional,
+        target_file: "src/hir/lower/mod.rs",
+        status: ApiStatus::PresentFinal,
         code_probe: "pub fn parse_hir(",
     },
     PlannedApi {
-        name: "expand_hir_macros",
-        target_file: "src/hir/macros.rs",
-        status: ApiStatus::Absent,
-        code_probe: "pub fn expand_hir_macros(",
+        name: "HirLowerError",
+        target_file: "src/hir/error.rs",
+        status: ApiStatus::PresentFinal,
+        code_probe: "pub struct HirLowerError",
     },
     PlannedApi {
         name: "elaborate",
@@ -868,6 +912,65 @@ fn single_source_of_truth_locations() {
         }
     }
 
+    // 值层形状代数（ADR-runtime-value-shape）：执行期形状函数只在 compute_dag.rs；
+    // 类型层入口只在 tensor_rules/；runtime/value 不得反向依赖 typeck。
+    //
+    // 这三条与上面的 shape-algebra 标记规则互补：标记规则保护「类型层标记不外溢」，
+    // 这里保护「值层函数不被复制/搬走」以及「反向依赖不存在」。
+    for needle in VALUE_SHAPE_FUNCTIONS {
+        let definitions = definition_lines_containing(&files, needle);
+        match definitions.as_slice() {
+            [(path, line)] if path == VALUE_SHAPE_HOME => {
+                println!("值层形状函数 {needle}: {path}:{line}");
+            }
+            [(path, line)] => problems.push(format!(
+                "值层形状函数 {needle} 的唯一 home 必须是 {VALUE_SHAPE_HOME}，当前在 {path}:{line}"
+            )),
+            other => problems.push(format!(
+                "值层形状函数 {needle} 必须恰 1 处定义（{VALUE_SHAPE_HOME}），当前 {} 处: {other:?}",
+                other.len()
+            )),
+        }
+    }
+    for needle in TYPE_SHAPE_FUNCTIONS {
+        let definitions = definition_lines_containing(&files, needle);
+        if definitions.is_empty() {
+            problems.push(format!(
+                "类型层形状代数入口 {needle} 缺失（应定义在 {SHAPE_ALGEBRA_HOME}）"
+            ));
+            continue;
+        }
+        for (path, line) in definitions {
+            if !path.starts_with(SHAPE_ALGEBRA_HOME) {
+                problems.push(format!(
+                    "类型层形状代数入口 {needle} 只能定义在 {SHAPE_ALGEBRA_HOME}，当前 {path}:{line}"
+                ));
+            }
+        }
+    }
+    let mut runtime_typeck_edges = 0usize;
+    for file in &files {
+        if !(file.rel.starts_with("src/runtime/") || file.rel.starts_with("src/value/")) {
+            continue;
+        }
+        for (offset, line) in file.text.lines().enumerate() {
+            if code_before_comment(line).contains("use crate::typeck") {
+                runtime_typeck_edges += 1;
+                problems.push(format!(
+                    "runtime/value 不得依赖 typeck（值层形状与类型层符号代数不同源）: {}:{}: {}",
+                    file.rel,
+                    offset + 1,
+                    line.trim()
+                ));
+            }
+        }
+    }
+    println!(
+        "值层形状代数: 值层函数 {} 个（home {VALUE_SHAPE_HOME}）；类型层入口 {} 个（home {SHAPE_ALGEBRA_HOME}）；runtime->typeck 边 {runtime_typeck_edges} 条",
+        VALUE_SHAPE_FUNCTIONS.len(),
+        TYPE_SHAPE_FUNCTIONS.len()
+    );
+
     assert!(
         problems.is_empty(),
         "单一事实源检查失败 {} 项：\n{}",
@@ -1114,7 +1217,7 @@ fn locked_signatures_and_planned_apis_match_doc() {
     }
     println!("锁死签名: 文档已收录 {} 条", LOCKED_SIGNATURES.len());
 
-    // API 计划表：状态与代码存在性必须一致；未实现项必须在文档 FIXME 清单里。
+    // API 计划表：状态与代码存在性必须一致；本阶段全部条目必须是已定稿。
     for api in PLANNED_APIS {
         let present = code_contains(api.code_probe);
         match api.status {
@@ -1125,12 +1228,10 @@ fn locked_signatures_and_planned_apis_match_doc() {
                         api.name, api.code_probe
                     ));
                 }
-                if !doc.contains(&format!("过渡实现：{}", api.name)) {
-                    problems.push(format!(
-                        "API {} 已实现，但文档缺少「过渡实现：{}」标注（状态表必须同步）",
-                        api.name, api.name
-                    ));
-                }
+                problems.push(format!(
+                    "API {} 仍标记为过渡实现；D1 定稿后不可能残留过渡条目（缺口清单必须清零）",
+                    api.name
+                ));
             }
             ApiStatus::PresentFinal => {
                 if !present {
@@ -1145,33 +1246,70 @@ fn locked_signatures_and_planned_apis_match_doc() {
                         api.name, api.name
                     ));
                 }
-            }
-            ApiStatus::Absent => {
-                if present {
+                if !doc.contains(api.target_file) {
                     problems.push(format!(
-                        "API {} 标记为未实现，但源码已存在（探针命中 {}）；\
-                         落地后必须把状态改为 PresentFinal 并更新文档",
-                        api.name, api.code_probe
+                        "API {} 的 target_file 未写进契约状态表: {}",
+                        api.name, api.target_file
                     ));
-                }
-                let fixme = format!(
-                    "FIXME({CURRENT_PHASE}): {} -> {}",
-                    api.name, api.target_file
-                );
-                if !doc.contains(&fixme) {
-                    problems.push(format!("契约文档缺少未实现 API 的 FIXME 行: {fixme}"));
                 }
             }
         }
     }
-    let absent = PLANNED_APIS
-        .iter()
-        .filter(|api| api.status == ApiStatus::Absent)
-        .count();
     println!(
-        "API 计划表: 已实现 {} 条，未实现 {} 条（FIXME 清单已登记）",
-        PLANNED_APIS.len() - absent,
-        absent
+        "API 计划表: {} 条全部为已定稿（过渡/未实现条目 0）",
+        PLANNED_APIS.len()
+    );
+
+    // 缺口清零：契约不得再出现 FIXME 行、未落地项登记或未勾选的完成判据，
+    // 也不得再出现「过渡实现」状态（parse_hir 已定稿）。
+    for forbidden in ["FIXME(", "未实现项登记", "过渡实现："] {
+        if doc.contains(forbidden) {
+            problems.push(format!(
+                "契约文档仍含未落地标记 {forbidden:?}（D1 要求缺口清单清零）"
+            ));
+        }
+    }
+    let unchecked = doc.matches("- [ ]").count();
+    if unchecked != 0 {
+        problems.push(format!(
+            "契约第 11 节仍有 {unchecked} 条未勾选的完成判据（缺口未清零）"
+        ));
+    }
+    println!("缺口清单: FIXME/未实现项登记 0 条，未勾选判据 0 条");
+
+    // 宏展开阶段（ADR-macro-expansion-phase）：禁止假实现，运行期路径必须有测试。
+    if code_contains("expand_hir_macros") {
+        problems.push(
+            "src/ 出现 expand_hir_macros：本阶段宏展开定格在运行期，\
+             编译期卫生宏是 P6-5 计划项，禁止占位/假实现"
+                .to_string(),
+        );
+    }
+    for api in PLANNED_APIS {
+        if api.name == "expand_hir_macros" {
+            problems.push("PLANNED_APIS 不得再登记 expand_hir_macros（P6-5 计划项）".to_string());
+        }
+    }
+    let mut macro_evidence_missing = 0usize;
+    for (rel, needle) in MACRO_RUNTIME_EVIDENCE {
+        let path = repo_path(rel);
+        if !path.is_file() || !read_text(rel).contains(needle) {
+            macro_evidence_missing += 1;
+            problems.push(format!(
+                "宏运行期路径缺少测试证据: {rel} 必须包含 {needle:?}"
+            ));
+        }
+    }
+    for rel in MACRO_RUNTIME_FIXTURES {
+        if !repo_path(rel).is_file() {
+            macro_evidence_missing += 1;
+            problems.push(format!("宏运行期 e2e fixture 缺失: {rel}"));
+        }
+    }
+    println!(
+        "宏展开阶段: src/ 假实现 0 处；运行期测试证据 {}/{} 项齐备",
+        MACRO_RUNTIME_EVIDENCE.len() + MACRO_RUNTIME_FIXTURES.len() - macro_evidence_missing,
+        MACRO_RUNTIME_EVIDENCE.len() + MACRO_RUNTIME_FIXTURES.len()
     );
 
     assert!(

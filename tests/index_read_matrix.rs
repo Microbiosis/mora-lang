@@ -284,8 +284,8 @@ fn d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body() {
         "kernel 体内的 `out[idx] = 1.0` 必须落成 IndexAssign 节点"
     );
     let mut ids = mora::hir::NodeIdGen::new();
-    let (kernel_hir, errors) = mora::hir::parse_hir(kernel_src, &mut ids);
-    assert!(errors.is_empty(), "kernel 体翻译必须成功: {errors:?}");
+    let kernel_hir = mora::hir::parse_hir(kernel_src, &mut ids)
+        .unwrap_or_else(|errors| panic!("kernel 体翻译必须成功: {errors:?}"));
     let mut kernel_index_assign = 0usize;
     for stmt in &kernel_hir.stmts {
         if let mora::hir::HirStmtKind::KernelDef { body, .. } = &stmt.kind {

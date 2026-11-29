@@ -19,9 +19,7 @@ use mora::typeck::modules::hir::collect_imported_symbols_hir;
 /// 解析并翻译到 HIR；翻译必须无缺口。
 fn lower(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
-    program
+    parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
 fn infer(source: &str) -> (HirInferOutput, HirProgram) {

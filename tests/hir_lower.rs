@@ -5,9 +5,9 @@ use mora::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, parse_hir
 
 fn lower(source: &str) -> Vec<HirStmt> {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "翻译失败 {errors:?}\n{source}");
-    program.stmts
+    parse_hir(source, &mut ids)
+        .unwrap_or_else(|errors| panic!("翻译失败 {errors:?}\n{source}"))
+        .stmts
 }
 
 fn let_value(source: &str) -> HirExpr {
@@ -139,14 +139,14 @@ fn every_repo_file_translates() {
     for path in files {
         let source = std::fs::read_to_string(&path).expect("read");
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(&source, &mut ids);
-        assert!(
-            errors.is_empty(),
-            "{}: {} 处翻译错误，首 5 条: {:?}",
-            path.display(),
-            errors.len(),
-            errors.iter().take(5).collect::<Vec<_>>()
-        );
+        let program = parse_hir(&source, &mut ids).unwrap_or_else(|errors| {
+            panic!(
+                "{}: {} 处翻译错误，首 5 条: {:?}",
+                path.display(),
+                errors.len(),
+                errors.iter().take(5).collect::<Vec<_>>()
+            )
+        });
         total += program.len();
     }
     assert!(total >= 200, "语句数量异常偏少: {total}");
@@ -157,8 +157,8 @@ fn assign_keyword_is_not_a_target_name() {
     // `assign name = value`：关键字 assign 本身是 Ident token，不得被当作目标名。
     let source = "let x = 1\nassign x = 2\nx = 3\nx\n";
     let mut ids = mora::hir::NodeIdGen::new();
-    let (program, errors) = mora::hir::parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "翻译必须无损: {errors:?}");
+    let program = mora::hir::parse_hir(source, &mut ids)
+        .unwrap_or_else(|errors| panic!("翻译必须无损: {errors:?}"));
     let mut targets = Vec::new();
     collect_assign_targets(&program.stmts, &mut targets);
     assert_eq!(

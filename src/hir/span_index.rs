@@ -94,9 +94,7 @@ mod tests {
 
     fn program(source: &str) -> HirProgram {
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(source, &mut ids);
-        assert!(errors.is_empty(), "翻译必须成功: {errors:?}");
-        program
+        parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("翻译必须成功: {errors:?}"))
     }
 
     #[test]

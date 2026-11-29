@@ -4,7 +4,7 @@
 //!   CST -> HIR -> elaborate -> lower -> VM -> LSP
 //! 当前矩阵可断言的层：
 //! - CST：parse_green(source).to_text() == source（无损）；
-//! - HIR：parse_hir 返回空错误（过渡签名，锁死签名落地后同层升级）；
+//! - HIR：parse_hir 为已定稿签名，Ok 即零翻译错误；
 //! - elaborate：过渡推断器 hir_hm::infer_program 之后每个 HIR 表达式节点都有
 //!   类型结论（锁死的 elaborate/elaborate_for_lsp 入口尚未实现，故本层标记为过渡断言）；
 //! - lower / VM / LSP：当前矩阵不依赖过渡入口 旧前端 的编译执行能力，跳过并在
@@ -61,7 +61,7 @@ enum StageState {
 fn stage_state(stage: Stage) -> StageState {
     match stage {
         Stage::Cst => StageState::Asserted,
-        Stage::Hir => StageState::AssertedTransitional,
+        Stage::Hir => StageState::Asserted,
         Stage::Elaborate => StageState::AssertedTransitional,
         Stage::Lower => {
             StageState::Skipped("lower_typed(&TypedHirProgram) 尚未实现；当前 lower 入口吃 见证树")
@@ -341,14 +341,16 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
             "HIR 层必须可断言"
         );
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(&source, &mut ids);
-        if !errors.is_empty() {
-            failures.push(format!(
-                "{fixture}: HIR 翻译缺口 {} 条: {errors:?}",
-                errors.len()
-            ));
-            continue;
-        }
+        let program = match parse_hir(&source, &mut ids) {
+            Ok(program) => program,
+            Err(errors) => {
+                failures.push(format!(
+                    "{fixture}: HIR 翻译缺口 {} 条: {errors:?}",
+                    errors.len()
+                ));
+                continue;
+            }
+        };
         asserted_stages += 1;
 
         // ---- elaborate 层：过渡推断器给出全量类型结论 ----

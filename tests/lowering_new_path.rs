@@ -19,10 +19,8 @@ use mora::typeck::hir_hm::infer_program;
 /// 只走新路径把源码降低为 ControlProgram 并静态校验。
 fn lower_new_path(src: &str) -> Result<ControlProgram, String> {
     let mut ids = NodeIdGen::new();
-    let (program, parse_errors) = parse_hir(src, &mut ids);
-    if !parse_errors.is_empty() {
-        return Err(format!("HIR 翻译错误: {parse_errors:?}"));
-    }
+    let program = parse_hir(src, &mut ids)
+        .map_err(|parse_errors| format!("HIR 翻译错误: {parse_errors:?}"))?;
     let output = infer_program(&program);
     let typed = TypedHirProgram::elaborate(program, output.results).map_err(|missing| {
         format!(

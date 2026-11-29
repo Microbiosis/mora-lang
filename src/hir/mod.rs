@@ -6,11 +6,16 @@
 //! - `HirExpr` / `HirStmt` / `HirProgram` 均**不实现 `Clone`**，杜绝隐式复制身份；
 //! - 析构走显式栈，深层嵌套不依赖线程栈。
 //!
-//! 当前单元（B1）交付：身份、溯源、卫生作用域、节点树、程序容器。
-//! 后续单元：CST → HIR 翻译（`parse_hir`）、`TypeckResults` 侧表、`TypedHirProgram` 与
-//! `lower_typed` 接入、删除 `见证树`。
+//! 交付范围：身份、溯源、卫生作用域、节点树、程序容器、CST → HIR 翻译
+//! （[`parse_hir`]，错误为结构化 [`HirLowerError`]）、`TypeckResults` 侧表与
+//! `TypedHirProgram`（elaborate 产物）。
+//!
+//! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，调用点按运行期
+//! 宏调用降低（见 docs/decisions/macro-expansion-phase.md）；编译期卫生宏展开
+//! 是 P6-5 计划项，本阶段不实现，`src/hir/` 不得出现其占位实现。
 
 pub mod clone;
+pub mod error;
 pub mod id;
 pub mod kernel;
 pub mod literal_syntax;
@@ -26,6 +31,7 @@ pub mod typed;
 pub mod walk;
 
 pub use clone::{CloneCtx, clone_expr, clone_stmt};
+pub use error::HirLowerError;
 pub use id::{NodeId, NodeIdGen};
 pub use literal_syntax::{is_literal_token, parse_literal};
 pub use lower::{Lower, MAX_EXPR_NESTING, parse_hir};

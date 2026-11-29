@@ -18,9 +18,7 @@ use mora::typeck::modules::hir::collect_imported_symbols_hir;
 /// 解析并翻译到 HIR；翻译必须无缺口。
 fn lower(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
-    program
+    parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
 fn infer(source: &str) -> (HirInferOutput, HirProgram) {
@@ -347,11 +345,10 @@ fn nested_definition_body_does_not_leak_into_enclosing_row() {
     // 嵌套具名定义本身现在必须在翻译层被拒（ErrorNode → HIR 缺口）。
     let nested = "task outer(): int\n  task inner(): int\n    return 1\n  end\n  return 1\nend\n";
     let mut ids = NodeIdGen::new();
-    let (_program, errors) = parse_hir(nested, &mut ids);
-    assert!(
-        !errors.is_empty(),
-        "嵌套具名定义必须被拒（spec：具名定义只能顶层）"
-    );
+    let errors = parse_hir(nested, &mut ids)
+        .err()
+        .expect("嵌套具名定义必须被拒（spec：具名定义只能顶层）");
+    assert!(!errors.is_empty());
 }
 
 // ----------------------------------------------------------------------

@@ -72,8 +72,8 @@ fn context_keywords_never_appear_as_variables() {
     for path in files {
         let source = std::fs::read_to_string(&path).expect("read");
         let mut ids = NodeIdGen::new();
-        let (hir, errors) = parse_hir(&source, &mut ids);
-        assert!(errors.is_empty(), "{}: {errors:?}", path.display());
+        let hir = parse_hir(&source, &mut ids)
+            .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
         let mut stack: Vec<HirChildRef> = hir.stmts.iter().rev().map(HirChildRef::Stmt).collect();
         let mut buffer = Vec::new();
         while let Some(node) = stack.pop() {

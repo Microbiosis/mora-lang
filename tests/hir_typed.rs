@@ -7,8 +7,8 @@ use mora::hir::{NodeIdGen, TypedHirProgram, expression_nodes, parse_hir};
 
 fn build(source: &str, fill_all: bool, skip_second: bool) -> Result<TypedHirProgram, usize> {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "翻译必须成功: {errors:?}");
+    let program =
+        parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("翻译必须成功: {errors:?}"));
     let nodes = expression_nodes(&program);
     let mut results = TypeckResults::new();
     for (index, (id, _)) in nodes.iter().enumerate() {

@@ -370,10 +370,15 @@ pub mod pipeline {
     /// 只用于测试：生产管线不允许「带诊断继续降低」。
     fn lenient_lower(src: &str, opt: OptLevel) -> MoraResult<ControlProgram> {
         let mut ids = crate::hir::NodeIdGen::new();
-        let (hir, syntax_errors) = crate::hir::parse_hir(src, &mut ids);
-        if !syntax_errors.is_empty() {
-            return Err(MoraError::Parse(syntax_errors.join("; ")));
-        }
+        let hir = crate::hir::parse_hir(src, &mut ids).map_err(|lower_errors| {
+            MoraError::Parse(
+                lower_errors
+                    .into_iter()
+                    .map(|error| error.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        })?;
         let output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
         let mut results = output.results;
         for (id, _span) in crate::hir::typed::expression_nodes(&hir) {
@@ -442,12 +447,15 @@ pub mod pipeline {
     /// 把源码解析成 HIR（测试侧只需语法/翻译成功，不做类型检查）。
     fn parse(src: &str) -> MoraResult<crate::hir::HirProgram> {
         let mut ids = crate::hir::NodeIdGen::new();
-        let (hir, errors) = crate::hir::parse_hir(src, &mut ids);
-        if errors.is_empty() {
-            Ok(hir)
-        } else {
-            Err(MoraError::Parse(errors.join("; ")))
-        }
+        crate::hir::parse_hir(src, &mut ids).map_err(|errors| {
+            MoraError::Parse(
+                errors
+                    .into_iter()
+                    .map(|error| error.to_string())
+                    .collect::<Vec<_>>()
+                    .join("; "),
+            )
+        })
     }
 
     /// 顶层 let / fn 绑定名 → 推断类型（旧 infer_program_types 的投影）。

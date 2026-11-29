@@ -220,8 +220,9 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
     let root = crate::syntax::parse(source);
     errors.extend(collect_syntax_errors(source, &root));
     let mut ids = NodeIdGen::new();
-    let (_hir, hir_errors) = parse_hir(source, &mut ids);
-    errors.extend(hir_errors);
+    if let Err(hir_errors) = parse_hir(source, &mut ids) {
+        errors.extend(hir_errors.into_iter().map(|error| error.to_string()));
+    }
     errors
 }
 
@@ -238,11 +239,15 @@ fn parse_source_to_hir(source: &str) -> Result<HirProgram, PipelineError> {
         return Err(PipelineError::Syntax(syntax_errors.join("; ")));
     }
     let mut ids = NodeIdGen::new();
-    let (hir, hir_errors) = parse_hir(source, &mut ids);
-    if !hir_errors.is_empty() {
-        return Err(PipelineError::Syntax(hir_errors.join("; ")));
-    }
-    Ok(hir)
+    parse_hir(source, &mut ids).map_err(|hir_errors| {
+        PipelineError::Syntax(
+            hir_errors
+                .into_iter()
+                .map(|error| error.to_string())
+                .collect::<Vec<_>>()
+                .join("; "),
+        )
+    })
 }
 
 /// 解析源码并返回顶层 import 路径（`mora build` 收集 import 闭包用；不做类型检查）。

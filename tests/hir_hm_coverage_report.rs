@@ -108,8 +108,8 @@ fn coverage_by_construct_kind() {
     for path in files {
         let source = std::fs::read_to_string(&path).expect("read");
         let mut ids = NodeIdGen::new();
-        let (program, errors) = parse_hir(&source, &mut ids);
-        assert!(errors.is_empty(), "{}: {errors:?}", path.display());
+        let program = parse_hir(&source, &mut ids)
+            .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
         let output = infer_program(&program);
         let file_label = path
             .strip_prefix(root)

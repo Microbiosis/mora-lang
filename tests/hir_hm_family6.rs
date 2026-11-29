@@ -27,8 +27,8 @@ use mora::typeck::hir_hm::{HirInferOutput, infer_program};
 
 fn lower(source: &str) -> (HirProgram, NodeIdGen) {
     let mut ids = NodeIdGen::new();
-    let (program, errors) = parse_hir(source, &mut ids);
-    assert!(errors.is_empty(), "HIR 翻译必须成功: {errors:?}");
+    let program =
+        parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"));
     (program, ids)
 }
 

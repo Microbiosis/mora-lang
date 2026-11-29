@@ -1,0 +1,42 @@
+// Insert this method BEFORE "// Expression Parsing Hierarchy" comment in src/parser_v3.rs
+
+    /// Parse if/else expressions (inserted into precedence chain)
+    fn parse_if_expression(&mut self) -> Option<MirExpr> {
+        if !self.match_token_exact(TokenType::If) {
+            return None;
+        }
+        
+        let expr_span = self.span_of_current();
+        
+        // Parse condition
+        let cond = self.parse_term()?;
+        
+        // Check for 'then' keyword or opening brace
+        let has_then = self.match_token_exact(TokenType::Then) 
+                       || self.match_token_exact(TokenType::LBrace);
+        
+        if !has_then {
+            eprintln!("Warning: Expected 'then' or '{{' after if condition");
+            return None;
+        }
+        
+        // Parse then-branch
+        let then_branch = if self.match_token_exact(TokenType::LBrace) {
+            // Block syntax: if cond { ... }
+            let then_expr = self.parse_expression()?;
+            self.consume_exact(TokenType::RBrace)?;
+            then_expr
+        } else {
+            // Expression syntax: if cond then expr
+            self.parse_assignment()?
+        };
+        
+        // Optional else branch
+        let else_branch = if self.match_token_exact(TokenType::Else) {
+            Some(Box::new(self.parse_assignment()?))
+        } else {
+            None
+        };
+        
+        Some(MirExpr::if_else(cond, then_branch, else_branch, expr_span))
+    }

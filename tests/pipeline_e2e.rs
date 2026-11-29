@@ -306,8 +306,20 @@ fn eval_assert_and_aggregate_statements_end_to_end() {
 /// 正常深链（200 层一元负号）仍能编译；超限深链给出清晰诊断且不崩溃。
 #[test]
 fn expression_depth_limit_is_a_clean_diagnostic() {
+    // 前端（HIR lowering / HM 推断）是递归实现，深链要按每源码层十几 KiB 的
+    // debug 栈开销折算：200 层一元负号需要约 2.5 MiB、450 层约 7 MiB。
+    // libtest 给每个用例开的线程用的是 `std::thread` 默认栈（2 MiB，主线程才是
+    // 8 MiB），所以两段深链编译都必须放进显式 16 MiB 的线程——与 CLI 工作线程
+    // （`src/main.rs` 的 CLI_STACK_BYTES）和 LSP 工作线程同口径。
+    const FRONTEND_STACK_BYTES: usize = 16 * 1024 * 1024;
+
     let normal = format!("let u = {}1i\nprint(u)\n", "- ".repeat(200));
-    let compiled = pipeline::compile_source(&normal, None, OptLevel::default())
+    let compiled = std::thread::Builder::new()
+        .stack_size(FRONTEND_STACK_BYTES)
+        .spawn(move || pipeline::compile_source(&normal, None, OptLevel::default()))
+        .expect("启动正常深链编译线程")
+        .join()
+        .expect("正常深链编译线程不得 panic")
         .expect("200 层一元表达式应能编译");
     verify_program(&compiled.control).expect("200 层深链产物应通过校验");
 
@@ -319,7 +331,7 @@ fn expression_depth_limit_is_a_clean_diagnostic() {
     }
     deep.push_str("\nprint(p)\n");
     let result = std::thread::Builder::new()
-        .stack_size(16 * 1024 * 1024)
+        .stack_size(FRONTEND_STACK_BYTES)
         .spawn(move || pipeline::compile_source_with_diagnostics(&deep, None, OptLevel::default()))
         .expect("启动深链编译线程")
         .join()

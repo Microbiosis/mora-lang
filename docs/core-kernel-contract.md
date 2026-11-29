@@ -254,7 +254,7 @@ tests/compile_differential.rs。
 
 | 指标 | 数值 |
 |---|---|
-| 全量套件 | cargo test --all-targets -j 1 --no-fail-fast：259 套件 / 2060 passed / 0 failed / 1 ignored（实测退出码 0） |
+| 全量套件 | cargo test --all-targets -j 1 --no-fail-fast：260 套件 / 2083 passed / 0 failed / 1 ignored（D1+D2 合并树实测退出码 0） |
 | guard 自身 | 6/6 全绿；CUTOVER_COMPLETE = true；ALLOW = 0 条；契约缺口条目 0 |
 | parse_hir 签名 | 已定稿：Result<HirProgram, Vec<HirLowerError>>；src/tests 44 处调用点无 tuple 兼容 helper |
 | 宏展开阶段 | 已决策：运行期宏调用（ADR docs/decisions/macro-expansion-phase.md）；src/ 的 expand_hir_macros 出现 0 处 |
@@ -289,3 +289,10 @@ C2d 后的当前实测（2026-11-29，全部已达成）：
 - [x] 10. 值层形状代数已决策（ADR docs/decisions/runtime-value-shape.md）：类型层符号代数与
       值层具体维度两套表示、两个入口，不共享实现；守卫断言值层函数唯一 home 为
       src/runtime/compute_dag.rs、类型层入口只在 src/typeck/tensor_rules/、runtime 不 import typeck。
+
+- [x] 11. 强类型口径已决策（ADR docs/decisions/strong-typing-policy.md）：项目根本定位为静态类型、
+      隐藏定位为强类型。能静态判定的错误必须在编译期拒绝；「静默/Unknown」只保留给操作数含开放成分
+      （Any/Unknown/TypeVar）的表达式。本轮实测：导入模块体与根程序同严格口径（`imported_module`
+      宽松标志已删除，grep 0）；静态已知接收者的未知方法报 `unknown method`（有闭合方法集谓词，
+      残余豁免逐条记录于 ADR §6）；`is_covered_type` 语义收敛为「类型不含 Unknown/Error 才可施加约束」；
+      `src/` 中 `允许漏报` 注释 0 处。负例语料 tests/strong_typing.rs（17 条）。

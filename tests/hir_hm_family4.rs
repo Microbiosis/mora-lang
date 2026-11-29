@@ -239,14 +239,21 @@ fn method_call_reuses_module_pure_table() {
 }
 
 #[test]
-fn unknown_method_stays_silent() {
-    // 查表全链未命中的方法返回 Unknown 且不报错（允许漏报、禁止误报）。
-    // 旧检查器会报「结构体没有该方法」，迁移期新推断器只做漏报、不误报。
+fn unknown_method_on_static_receiver_is_rejected() {
+    // 强类型收口（ADR strong-typing-policy）：查表链未命中、接收者方法集合封闭
+    // （这里是名义 struct S）时，未知方法名是静态错误。此前迁移期口径是
+    // 「返回 Unknown 且不报错」；本次收口后行为方向反转，旧断言同步改写。
     let source = "struct S\n  x: int\nend\nlet s = S(x = 1)\nlet v = s.definitely_missing()\n";
     let (output, program) = infer(source);
     assert!(
-        output.errors.is_empty(),
-        "未知方法必须沉默: {:?}",
+        !output.errors.is_empty(),
+        "静态已知接收者上的未知方法必须报错"
+    );
+    assert!(
+        error_texts(&output)
+            .iter()
+            .any(|text| text.contains("unknown method")),
+        "诊断应点名未知方法: {:?}",
         error_texts(&output)
     );
     assert_eq!(let_type(&output, &program, "v"), Type::Unknown);

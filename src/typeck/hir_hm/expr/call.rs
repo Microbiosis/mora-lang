@@ -339,13 +339,14 @@ impl Inferencer {
             {
                 return result;
             }
-            // 泛型函数调用的显式类型实参替换不在本推断器范围（允许漏报）。
+            // 泛型函数调用的显式类型实参替换尚未建模：这里没有可施加的类型契约，
+            // 保持 Unknown（不可判定，不是放过已知类型）。
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         }
         let HirCallee::Name(name) = callee else {
             // 被求值的 callee（`f()()`、`(fn(x) x end)(1)` 等）：推断 callee，
-            // 箭头形态按值调用；其余保持未知（允许漏报）。
+            // 箭头形态按值调用；非箭头形态不可判定调用契约，保持 Unknown。
             if let HirCallee::Evaluated(expr) = callee {
                 let callee_ty = self.infer_expr(expr);
                 if let Some(ret) = self.call_arrow_value(&callee_ty, args, named_args, span) {
@@ -1039,7 +1040,7 @@ impl Inferencer {
     ///    提升）决定，不新写合一规则；
     /// 2. 每个元素最终用 `Constraint::Subtype` 钉到合并类型上，交给既有求解器。
     ///
-    /// 任两个元素互不可比较时旧检查器会报元素类型不一致；迁移期按「允许漏报，
+    /// 任两个元素互不可比较时旧检查器会报元素类型不一致；当前实现只在元素类型
     /// 禁止误报」返回 Unknown，且不产生诊断。
     pub(crate) fn infer_homogeneous_elements<'a>(
         &mut self,

@@ -230,7 +230,8 @@ impl Inferencer {
     /// 1) `result<T, E>`：返回 T，并把 E 约束到外层函数返回的 error 位；
     /// 2) 名义 Result/Option 枚举（Ok+Err / Some+None 变体）：返回载荷类型；
     /// 3) `T | nil`：去掉 nil 成员；
-    /// 4) 其余形态返回 Unknown 且不报错（允许漏报，禁止误报）。
+    /// 4) 其余形态返回 Unknown 且不报错：操作数类型无法证明可解包（含
+    ///    Unknown/Any/元变量或未建模形态）时，静默是「不可判定」而非「放过已知类型」。
     pub(crate) fn infer_try(&mut self, inner: &HirExpr, span: Span) -> Type {
         let raw = self.infer_expr(inner);
         let applied = self.hm.subst.apply(&raw);
@@ -267,7 +268,9 @@ impl Inferencer {
                         .with_hint("`?` 要求外层函数返回 result<_, _>");
                         let _ = self.solve(constraint);
                     }
-                    // 其它返回形态：旧 HM 在此报错，迁移期新推断器允许漏报。
+                    // 其它返回形态：旧 HM 在此报错；新推断器只有在外层返回类型
+                    // 含开放成分（Any/Unknown/元变量/非 result 形态）时无法判定，
+                    // 故不报错（操作数含开放成分才静默）。
                     _ => {}
                 }
             }
@@ -405,8 +408,8 @@ impl Inferencer {
 
     /// `dyn Trait { expr }`：值侧照常推断，结果类型是 trait object。
     ///
-    /// 旧 HM 还会校验被包装值实现了该 trait；本推断器没有跨模块 impl 关系表，
-    /// 校验缺席按「允许漏报」处理（类型本身仍按旧 HM 产出）。
+    /// 实现关系校验见 [`Self::validate_dyn_trait_coercion`]：能静态确定实现关系时
+    /// 拒绝不匹配；impl 关系未登记（跨模块、未知 trait）时无法判定，保持静默。
     pub(crate) fn infer_dyn_trait(
         &mut self,
         inner: &HirExpr,
@@ -611,7 +614,8 @@ impl Inferencer {
     }
     /// 闭包表达式：fresh 形参/返回元变量走可调用体核心，产出柯里化箭头。
     ///
-    /// 形参注解只在「构造族可判定」时采用（[is_covered_type]），其余位置用
+    /// 形参注解只在「可施加子类型约束」时采用（[is_covered_type]：不含
+    /// Unknown/Error），其余位置用
     /// fresh 元变量占位，避免把 Tensor/名义类型里的刚性变量带进约束。闭包**不**
     /// 参与「按函数名重新泛化」：显式泛型参数与箭头里出现的刚性变量直接包进
     /// ForAll（与旧 HM infer_closure 同口径）。

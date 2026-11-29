@@ -319,8 +319,10 @@ impl Inferencer {
     /// 方法调用：推断接收者与全部实参 → 查表 → 对实参施加约束 → 返回类型。
     ///
     /// 查表链只有一份实现（见 [`Self::resolve_method`]）：本模块登记的 impl/trait
-    /// 方法优先，其次复用已落地的纯函数方法表。解析失败返回 `Unknown` 且不报错，
-    /// 与迁移期「允许漏报、禁止误报」一致。
+    /// 方法优先，其次复用已落地的纯函数方法表。查表未命中时交给
+    /// [`Self::receiver_has_closed_method_set`] 判定：静态已知接收者上的未知方法名
+    /// 报静态错误；只有接收者含动态/未定成分（Any/Unknown/TypeVar/TraitObject/
+    /// 模块对象/并集含开放成员）时才保持静默。
     pub(crate) fn infer_method_call(
         &mut self,
         receiver: &HirExpr,
@@ -461,15 +463,7 @@ impl Inferencer {
                 }
             }
             None => {
-                // 封闭传输类型（TCP/TLS 监听器与流）的方法集合是封闭的：未知
-                // 方法名是静态错误，而不是留到运行期 `unknown method`。并集接收者
-                // 要求每个成员都命中同一条路径（与 `resolve_method` 的并集口径
-                // 一致），因此「并集里只要有一个成员没有该方法」即拒绝。
-                //
-                // 其余接收者按「允许漏报、禁止误报」保持静默：模块方法留给运行期
-                // `unknown method`（见 tests/exec_parallel_arity_and_validation.rs
-                // 的 d337：`exec.run(...)` 必须是运行期 exit 1，而不是编译错误）；
-                // 模块接收者的**字段访问**未知仍在 `infer_field` 报错（d175）。
+                // 1) 封闭传输类型（TCP/TLS 监听器与流）保留原有专有诊断文案。
                 if closed_transport_rejects_method(&resolved_receiver) {
                     self.push_hm_error(HmTypeError::UnificationFailure {
                         expected: format!("valid method on '{}'", resolved_receiver.name()),
@@ -478,8 +472,59 @@ impl Inferencer {
                     });
                     return Type::Unknown;
                 }
-                // 查表链未命中：仍按 dispatch 签名表核对 arity（例如方法表只
-                // 登记返回类型、没有 arity 信息的旧条目）。
+                // 2) 名义 struct 实例的运行期成员：字段（0 实参读值 / 带实参按可调用
+                //    字段调用）与内建反射/参数状态（运行期 Value::StructInstance 分支
+                //    的顺序：字段 → impl → 内建）。
+                if let Some(field_ty) = self.struct_field_type(&resolved_receiver, method) {
+                    if args.is_empty() && named_args.is_empty() {
+                        return field_ty;
+                    }
+                    if named_args.is_empty()
+                        && let Some((params, ret)) = arrow_signature(&field_ty, args.len())
+                    {
+                        for (index, arg_ty) in arg_types.iter().enumerate() {
+                            let Some(param) = params.get(index).cloned() else {
+                                continue;
+                            };
+                            if is_unknown_like(arg_ty)
+                                || !is_covered_type(arg_ty)
+                                || is_unknown_like(&param)
+                                || !is_covered_type(&param)
+                            {
+                                continue;
+                            }
+                            let Some(arg_span) = arg_spans.get(index).copied() else {
+                                continue;
+                            };
+                            let _ = self.constrain_subtype(
+                                arg_ty.clone(),
+                                param,
+                                arg_span,
+                                Some(format!(
+                                    "struct 字段 '{method}' 的实参 #{index} 与形参类型不一致"
+                                )),
+                            );
+                        }
+                        let applied = self.hm.subst.apply(&ret);
+                        return if is_unknown_like(&applied) {
+                            Type::Unknown
+                        } else {
+                            applied
+                        };
+                    }
+                    // 字段存在但实参形态不可判定（非箭头字段 / 具名实参）：保持 Unknown，
+                    // 不落到「未知方法名」——字段本身是运行期真实存在的成员。
+                    return Type::Unknown;
+                }
+                if let Some(ty) = self.infer_struct_instance_builtin(
+                    &resolved_receiver,
+                    method,
+                    args.len(),
+                    named_args.len(),
+                ) {
+                    return ty;
+                }
+                // 3) 查表链未命中：仍按签名表核对 arity（方法表只登记返回类型的旧条目）。
                 let _ = self.check_dispatch_method_call(
                     &resolved_receiver,
                     method,
@@ -487,30 +532,107 @@ impl Inferencer {
                     &arg_spans,
                     span,
                 );
-                // 名义 struct 实例的内建反射/JSON 投影（旧 HM infer_concrete_receiver_member）。
-                if matches!(&resolved_receiver, Type::Concrete { .. })
-                    && args.is_empty()
-                    && named_args.is_empty()
-                {
-                    let reflected = match method {
-                        "to_dict" | "schema" => {
-                            Some(Type::Dict(Box::new(Type::String), Box::new(Type::Any)))
-                        }
-                        "tags" => Some(Type::Dict(
-                            Box::new(Type::String),
-                            Box::new(Type::Dict(Box::new(Type::String), Box::new(Type::String))),
-                        )),
-                        "json" => Some(Type::String),
-                        "parameters" => Some(Type::List(Box::new(Type::any_tensor()))),
-                        _ => None,
+                // 4) 静态已知接收者的方法集合封闭：未知方法名是静态错误，不再留到
+                //    运行期（unknown method）。保留运行期判定的接收者见
+                //    [receiver_has_closed_method_set] 的文档与 ADR strong-typing-policy：
+                //    - Any / Unknown / TypeVar / TraitObject：显式动态值 / dyn 运行期分派；
+                //    - 模块对象：模块规则覆盖，未知方法由运行期报错（d337）；
+                //    - Bool / Char / Nil：方法集为空且现有护栏钉住运行期错误形态。
+                if receiver_has_closed_method_set(&resolved_receiver) {
+                    let available = self.available_method_names(&resolved_receiver);
+                    let hint = if available.is_empty() {
+                        String::new()
+                    } else {
+                        format!("; available methods: {}", available.join(", "))
                     };
-                    if let Some(ty) = reflected {
-                        return ty;
-                    }
+                    self.push_hm_error(HmTypeError::UnificationFailure {
+                        expected: format!("known method on '{}'", resolved_receiver.name()),
+                        got: format!("unknown method '.{method}()'{hint}"),
+                        span: Some(span),
+                    });
+                    return Type::Unknown;
                 }
                 Type::Unknown
             }
         }
+    }
+
+    /// 名义 struct 实例的字段类型（运行期字段读取先于 impl/内建判定）。
+    ///
+    /// 事实来源：runtime/vm/builtins.rs 的 Value::StructInstance 分支第 1 步 ——
+    /// 0 实参调用读同名字段；带实参时把字段值当可调用值调用。类型代换与
+    /// `infer_field` 同一口径（泛型实参代换后应用当前替换）。
+    pub(crate) fn struct_field_type(&self, receiver_ty: &Type, field: &str) -> Option<Type> {
+        let Type::Concrete { name, generics, .. } = receiver_ty else {
+            return None;
+        };
+        let layout = self.struct_layouts.get(name)?;
+        let field_ty = layout.fields.get(field)?;
+        let mapping =
+            self.generic_argument_mapping(&layout.type_params, &layout.const_params, generics);
+        let substituted = substitute_type_params(field_ty, &mapping);
+        Some(self.hm.subst.apply(&substituted))
+    }
+
+    /// 名义 struct 实例上的运行期内建成员（反射 / JSON 投影 / 参数状态）。
+    ///
+    /// 事实来源：runtime/vm/builtins.rs 的 Value::StructInstance 分支 ——
+    /// to_dict / schema / tags / json / parameters / named_parameters / state_dict /
+    /// load_state_dict / to_device。实参形态与运行期一致时才给结论；返回 None 表示
+    /// 该方法名不属于这组内建（或元数不符），由调用方按未知方法名收口。
+    pub(crate) fn infer_struct_instance_builtin(
+        &self,
+        receiver_ty: &Type,
+        method: &str,
+        arg_count: usize,
+        named_arg_count: usize,
+    ) -> Option<Type> {
+        if !matches!(receiver_ty, Type::Concrete { .. }) {
+            return None;
+        }
+        let arg_total = arg_count + named_arg_count;
+        match method {
+            "to_dict" | "schema" | "tags" | "json" | "parameters" if arg_total == 0 => {
+                Some(match method {
+                    "to_dict" | "schema" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+                    "tags" => Type::Dict(
+                        Box::new(Type::String),
+                        Box::new(Type::Dict(Box::new(Type::String), Box::new(Type::String))),
+                    ),
+                    "json" => Type::String,
+                    _ => Type::List(Box::new(Type::any_tensor())),
+                })
+            }
+            "named_parameters" | "state_dict" if arg_total <= 1 => Some(Type::Dict(
+                Box::new(Type::String),
+                Box::new(Type::any_tensor()),
+            )),
+            "load_state_dict" if arg_total == 1 || arg_total == 2 => Some(receiver_ty.clone()),
+            "to_device" if arg_total == 1 => Some(receiver_ty.clone()),
+            _ => None,
+        }
+    }
+
+    /// 未知方法诊断里的「可用方法」清单：内置方法名表 + 接收者匹配的 impl/trait 方法。
+    ///
+    /// 只用于诊断提示，不参与判断；顺序排序去重，保证输出稳定。
+    pub(crate) fn available_method_names(&self, receiver: &Type) -> Vec<String> {
+        let mut names: Vec<String> = crate::typeck::builtin_methods::builtin_method_names(receiver)
+            .into_iter()
+            .map(str::to_string)
+            .collect();
+        for signature in self
+            .inherent_methods
+            .iter()
+            .chain(self.trait_impl_methods.iter())
+        {
+            if signature.has_self && receiver_matches_target_key(receiver, &signature.target_key) {
+                names.push(signature.name.clone());
+            }
+        }
+        names.sort();
+        names.dedup();
+        names
     }
 
     /// GPU kernel 方法调用：规则来自 [`crate::typeck::kernel`]，本处只施加约束。
@@ -827,7 +949,8 @@ impl Inferencer {
             let fresh = self.hm.fresh_type_var();
             mapping.insert(param.clone(), fresh);
         }
-        // 位置实参：只约束槽位对齐的部分；数量不符保持沉默（允许漏报）。
+        // 位置实参：只约束槽位对齐的部分。元数不符不在此报错——注册方法来自
+        // impl/trait 声明，元数契约由声明与调用点各自的既有检查负责，本处不重复。
         let aligned = arg_types.len().min(signature.params.len());
         for index in 0..aligned {
             self.constrain_method_argument(

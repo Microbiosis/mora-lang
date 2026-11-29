@@ -166,7 +166,9 @@ task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tc
   if err != nil then
     return json_response(400, {"error": "Invalid JSON body: " + str(err)})
   end
-  let body_obj = parsed.get("ok")
+  -- parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）；这是显式动态逃逸的落点，
+  -- 与 std/mcp 的 decode_mcp_http_response 同一口径。
+  let body_obj: any = parsed.get("ok")
   let prompt_text = extract_prompt_text(body_obj)
   let raw_max = body_obj.get("max_tokens")
   let max_tokens = if raw_max != nil then int(raw_max) else 8 end

@@ -265,13 +265,15 @@ fn d154_cli_rejects_wrong_typed_arg_before_runtime() {
             "[{call}] 应在 typeck 层被拒; 实得: {e}"
         );
     }
-    // ⚠ `crush_json` 是**已知例外**，不参与上面的「typeck 拦下」清单：
-    // `typeck/hm/builtin.rs:143` 把它的第 2/3 参声明成 fresh TypeVar，
-    // 约束无信息量 → **typeck 放行任何类型**（D130 同族的假阴性）。
-    // 因此 `xs.crush_json("two")` 在 CLI 上**真的会走到运行期**，
-    // D153 修好的那条类型报错对它是**用户可见**的。
-    typeck("let xs = [1, 2, 3]\nlet r = xs.crush_json(\"two\")\nprint(r)\n")
-        .expect("`crush_json` 的 max 形参是 TypeVar —— typeck 放行（已知假阴性）");
+    // `crush_json` 已在 v0.110.0 随运行期方法一并移除（本文件第 108 行）。
+    // 强类型收口（ADR strong-typing-policy）后，静态已知接收者上的未知方法名
+    // 由 typeck 直接拒绝 —— 这条「已知假阴性」不再存在，改为断言**静态拒绝**。
+    let e = typeck("let xs = [1, 2, 3]\nlet r = xs.crush_json(\"two\")\nprint(r)\n")
+        .expect_err("crush_json 已不是 list 的方法，必须被 typeck 静态拒绝");
+    assert!(
+        e.contains("unknown method"),
+        "应报未知方法（运行期方法已移除）; 实得: {e}"
+    );
     // 反向对照：合法用法（含 `Int` 实参）必须**照常通过** typeck
     for call in [
         "xs.take(len([1, 1]))",
@@ -279,7 +281,6 @@ fn d154_cli_rejects_wrong_typed_arg_before_runtime() {
         "xs.window(len([1, 1]))",
         "xs.batch(len([1, 1]))",
         "xs.get(len([1, 1]))",
-        "xs.crush_json(len([1, 1]))",
     ] {
         typeck(&format!("let xs = [1, 2, 3]\nlet r = {call}\nprint(r)\n"))
             .unwrap_or_else(|e| panic!("[{call}] 合法用法不得被 typeck 拒; 实得: {e}"));

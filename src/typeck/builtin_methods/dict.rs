@@ -7,7 +7,11 @@
 use crate::common::types::Type;
 
 /// 已登记的 `dict` 方法名（诊断用）。
-pub(super) const METHOD_NAMES: &[&str] = &["get", "set", "remove", "keys", "values", "len"];
+pub(super) const METHOD_NAMES: &[&str] = &[
+    "get", "set", "remove", "keys", "values", "len",
+    // 运行期 dict JSON 投影（call_method_dict_pure 的 "json" 分支读 "body" 键）。
+    "json",
+];
 
 /// 求 `dict<key, value>` 接收者上 `method` 的返回类型；未登记返回 `None`。
 pub(super) fn method_type(key: &Type, value: &Type, method: &str) -> Option<Type> {
@@ -18,6 +22,8 @@ pub(super) fn method_type(key: &Type, value: &Type, method: &str) -> Option<Type
         "keys" => Type::List(Box::new(key.clone())),
         "values" => Type::List(Box::new(value.clone())),
         "len" => Type::Int,
+        // 成功给 {ok: 解析值}，失败给 {err: string}；两类值不同质，故值类型为 any。
+        "json" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
         _ => return None,
     })
 }

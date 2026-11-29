@@ -45,10 +45,16 @@ pub(crate) fn is_rule_result_usable(ty: &Type) -> bool {
     !is_unknown_like(ty)
 }
 
-/// 构造族可判定的类型：HM 推断已覆盖这些形态，可对它们施加子类型约束。
+/// 可施加子类型约束的类型：整棵类型里没有 `Unknown` / `Error`。
 ///
-/// Tensor 与 GPU kernel 值不在本判定内（它们的规则在 tensor_rules / kernel 层，
-/// 由专门入口处理）；未覆盖形态按「允许漏报、禁止误报」静默。
+/// 语义边界（强类型收口后的唯一解释）：
+/// - `Any` 与 `TypeVar` 是**可约束**的：`Any` 是显式动态逃逸（参与统一），元变量
+///   会被后续约束收窄，二者都进子类型检查，不是「跳过检查」的理由；
+/// - `Tensor` / `GpuKernel` / 名义类型 / 箭头等都有各自的子类型规则，因此返回 true；
+/// - 只有含 `Unknown` / `Error`（推断的内部恢复值）的类型不可约束 —— 这时静默是
+///   「无法判定」，不是「放过已知类型」。调用点的判断必须区分这两件事：
+///   静态已知类型之间的检查一律执行，静默只允许出现在操作数含 `Unknown`/`Error`
+///   时（见 `hir_hm` 各构造族的守卫写法与 ADR strong-typing-policy）。
 pub(crate) fn is_covered_type(ty: &Type) -> bool {
     match ty {
         Type::Unknown | Type::Error => false,
@@ -201,6 +207,50 @@ pub(crate) fn closed_transport_rejects_method(ty: &Type) -> bool {
     is_closed_transport_type(ty)
         || matches!(ty, Type::Union(members)
             if !members.is_empty() && members.iter().all(is_closed_transport_type))
+}
+
+/// 方法集合在类型层已建模、方法名封闭的接收者：未知方法名必须静态报错。
+///
+/// 白名单按「typeck 有方法规则且方法集封闭的接收者变体」枚举，而不是按
+/// 「非 Any/Unknown」黑名单：
+/// - 并集要求每个成员都封闭（含 `Nil`/`Any`/`Unknown`/`TypeVar` 成员的并集不可判定，
+///   语义留给运行期或后续约束，保持静默）；
+/// - `Bool` / `Char` / `Nil` 的方法集为空且运行期明确报「Can only call methods on …」，
+///   现有护栏把这一形态钉成运行期错误，故不在本判定范围内（ADR 残余豁免）；
+/// - `TraitObject` 走 dyn 运行期分派；`BuiltinModule` / `RandomModule` 的模块方法由
+///   模块规则与运行期负责；`GpuKernel` 的未知方法由 `typeck::kernel` 报错；
+/// - 数值标量（`int`/`float`/`Scalar`）与 `dict` 不在此列：
+///   - 数值塔/DAG 泛型闭包里，`0.25f32` 这类低位宽标量会参与运算并让元变量收窄成
+///     `Scalar`，运行期实参却可能是 Tensor（`tests/g3_g4_g5_g7_*` 的 trace_dag 闭包），
+///     静态拒绝 `.relu()` 之类 Tensor 方法会误伤合法程序；
+///   - dict 是语言的动态记录：`ops.add(2i, 3i)`（`tests/fixtures/e2e/function_call.mora`）
+///     以键名当方法调用，键集合无法从 `Dict<K,V>` 类型恢复。
+pub(crate) fn receiver_has_closed_method_set(ty: &Type) -> bool {
+    match ty {
+        Type::String
+        | Type::List(_)
+        | Type::Tuple(_)
+        | Type::Result_(_, _)
+        | Type::Channel(_)
+        | Type::TaskHandle(_)
+        | Type::Tensor { .. }
+        | Type::Concrete { .. }
+        | Type::Context
+        | Type::CheckedPath
+        | Type::ComputeDag
+        | Type::KVAllocator
+        | Type::MemoryPool
+        | Type::ProcessGroup
+        | Type::TraceProfiler
+        | Type::TcpListener
+        | Type::TcpStream
+        | Type::TlsListener
+        | Type::TlsStream => true,
+        Type::Union(members) => {
+            !members.is_empty() && members.iter().all(receiver_has_closed_method_set)
+        }
+        _ => false,
+    }
 }
 
 // ─── 箭头类型 ──────────────────────────────────────────────────────
@@ -479,7 +529,8 @@ pub(crate) fn join_element_types(left: &Type, right: &Type) -> Option<Type> {
     }
 }
 
-/// 合并一组 select 臂的结果类型（不可合并时保留先出现的类型，允许漏报）。
+/// 合并一组 select 臂的结果类型（不可合并时保留先出现的类型：臂类型组合
+/// 无法静态合并时，结果类型只用于下游展示，不用于施加新的子类型约束）。
 pub(crate) fn merge_arm_types(arm_types: Vec<Type>) -> Type {
     let mut result: Option<Type> = None;
     for arm_ty in arm_types {

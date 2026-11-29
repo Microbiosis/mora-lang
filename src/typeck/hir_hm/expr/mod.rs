@@ -70,7 +70,9 @@ impl Inferencer {
                 self.infer_logic(left, right)
             }
             // 构造族 6：剩余表达式构造。每一支都必须进入子节点，让子表达式仍有
-            // 结论；语义不可判定的构造返回 Unknown（允许漏报，禁止误报）。
+            // 结论；语义不可判定的构造返回 Unknown。静默的条件是操作数/规则本身
+            // 含开放成分（Any/Unknown/元变量或未建模形态），静态已知类型之间的
+            // 检查一律执行。
             HirExprKind::Match { scrutinee, arms } => self.infer_match(scrutinee, arms),
             HirExprKind::Spawn { target } => self.infer_spawn(target, expr.span.span),
             HirExprKind::Perform { effect, args } => self.infer_perform(effect, args),
@@ -191,8 +193,7 @@ impl Inferencer {
     ) -> Type {
         let left_ty = self.infer_expr(left);
         let right_ty = self.infer_expr(right);
-        if !self.imported_module
-            && op == BinaryOp::Add
+        if op == BinaryOp::Add
             && (matches!(left_ty, Type::String) || matches!(right_ty, Type::String))
             && (matches!(left_ty, Type::Unknown) || matches!(right_ty, Type::Unknown))
         {
@@ -211,7 +212,7 @@ impl Inferencer {
         // 旧 HM 口径（根程序）：`string + 具体非字符串类型`（如 `+` 到 cons 值）
         // 是类型错误。这里在「是否 covered」的宽松判断之前先拒绝具体类型；
         // Any / 元变量 / 未知仍保持迁移期静默（旧 HM 允许它们进入数值约束）。
-        if !self.imported_module && op == BinaryOp::Add {
+        if op == BinaryOp::Add {
             let left_str = matches!(left_ty, Type::String);
             let right_str = matches!(right_ty, Type::String);
             if left_str != right_str {
@@ -230,8 +231,9 @@ impl Inferencer {
                 }
             }
         }
-        // 规则入口先于「已覆盖类型」守卫：Tensor 不是 is_covered_type 的成员，但
-        // 逐元素运算与矩阵缩并都有完整规则可查，不应因此退化成 Unknown。
+        // 规则入口先于「可约束类型」守卫：Tensor 也有子类型规则（is_covered_type
+        // 返回 true），但形状/dtype/device 代数必须先经 tensor_rules 才能得到规则
+        // 结论，不能退化成通用数值约束。
         // 顺序与旧 HM 的 apply_binop_types 一致（Tensor → 低位宽标量 → 普通数值）。
         let left_ty = self.hm.subst.apply(&left_ty);
         let right_ty = self.hm.subst.apply(&right_ty);
@@ -708,8 +710,8 @@ impl Inferencer {
             return Some(Type::Unknown);
         }
         let Some(ty) = tensor_rules::tensor_assoc_type(name, &positional, &named) else {
-            // 规则不接单（动态尺寸的 eye/arange、cat 的列表主路径等）：给保守结果，
-            // 不在类型层报错（旧 HM 有完整推断，迁移期允许漏报、禁止误报）。
+            // 规则不接单（动态尺寸的 eye/arange、cat 的列表主路径等）：实参里的
+            // 尺寸/形状不是静态值，规则层无法判定；给保守结果且不在类型层报错。
             return Some(match name {
                 "devices" => Type::List(Box::new(Type::String)),
                 "device_info" => Type::Dict(Box::new(Type::String), Box::new(Type::String)),
@@ -1028,7 +1030,7 @@ impl Inferencer {
         if let Some(names) = crate::typeck::methods::module_method_names_for(&resolved) {
             if names.contains(&field) {
                 // 模块常量（无参方法组，如 math.PI）给出声明的返回类型；
-                // 方法名当值取用时方法束形态未建模，保持 Unknown（允许漏报）。
+                // 方法名当值取用时方法束形态未建模，无法给出结论，保持 Unknown。
                 let module = match &resolved {
                     Type::BuiltinModule(module) => Some(module.as_str()),
                     Type::RandomModule => Some("random"),

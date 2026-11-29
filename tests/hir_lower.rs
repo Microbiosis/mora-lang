@@ -168,6 +168,59 @@ fn assign_keyword_is_not_a_target_name() {
     );
 }
 
+/// D1 定稿回归：翻译错误是结构化的 HirLowerError，带 0 基 span，
+/// Display 排成与 CLI 既有文本一致的 1 基行列。
+#[test]
+fn translation_error_carries_structured_span_and_cli_text() {
+    let mut ids = NodeIdGen::new();
+    let errors = parse_hir("task empty_row(): int !\nreturn 1\nend\n", &mut ids)
+        .err()
+        .expect("空 effect row 注解必须报翻译错误（Result 语义：失败不返回程序）");
+    assert_eq!(errors.len(), 1, "必须恰一条翻译错误: {errors:?}");
+    let error = errors.first().expect("上面已断言恰一条");
+    assert!(
+        error.message.contains("effect row"),
+        "消息正文不含位置后缀: {error:?}"
+    );
+    let (line, column) = error.external_position().expect("翻译错误必须带结构化位置");
+    assert_eq!((line, column), (1, 24), "空 effect row 注解的位置");
+    assert_eq!(
+        error.to_string(),
+        format!("{} at {line}:{column}", error.message),
+        "Display 必须与 CLI 既有「消息 at 行:列」文本一致"
+    );
+    // 供 CLI 诊断排版：实现 std::error::Error 后可直接装箱/打印。
+    let as_error: &dyn std::error::Error = error;
+    assert!(as_error.to_string().contains("effect row"));
+}
+
+/// D1 定稿回归：翻译前置闸（词法 / 规模超限）的错误没有结构化 span，
+/// 但消息文本本身已带 1 基行列，Display 原样保留。
+#[test]
+fn precheck_error_has_no_structured_span_but_keeps_position_text() {
+    let source = format!("let x = {}1{}\n", "(".repeat(600), ")".repeat(600));
+    let mut ids = NodeIdGen::new();
+    let errors = parse_hir(&source, &mut ids)
+        .err()
+        .expect("括号深度超过前置闸上限必须报翻译错误");
+    assert!(!errors.is_empty());
+    let error = errors.first().expect("至少一条错误");
+    assert!(error.span.is_none(), "前置闸错误没有结构化 span: {error:?}");
+    assert!(
+        error.message.contains("nesting too deep"),
+        "前置闸消息必须点名超限原因: {error:?}"
+    );
+    assert!(
+        error.message.contains("at line 1, column"),
+        "前置闸消息必须自带 1 基行列: {error:?}"
+    );
+    assert_eq!(
+        error.to_string(),
+        error.message,
+        "无结构化位置时 Display 原样输出消息"
+    );
+}
+
 fn collect_assign_targets(stmts: &[mora::hir::HirStmt], out: &mut Vec<String>) {
     use mora::hir::node::HirStmtKind;
     for stmt in stmts {

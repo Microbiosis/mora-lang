@@ -18,6 +18,8 @@ pub(super) const METHOD_NAMES: &[&str] = &[
     "ends_with",
     "contains",
     "split",
+    // 运行期字符串 JSON 投影（call_method_string_pure 的 "json" 分支）。
+    "json",
 ];
 
 /// 求 `string` 接收者上 `method` 的返回类型；未登记返回 `None`。
@@ -27,6 +29,8 @@ pub(super) fn method_type(method: &str) -> Option<Type> {
         "upper" | "lower" | "trim" | "replace" => Type::String,
         "starts_with" | "ends_with" | "contains" => Type::Bool,
         "split" => Type::List(Box::new(Type::String)),
+        // 成功给 {ok: 解析值}，失败给 {err: string}；两类值不同质，故值类型为 any。
+        "json" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
         _ => return None,
     })
 }

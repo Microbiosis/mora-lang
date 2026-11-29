@@ -48,7 +48,10 @@
 //!   先查本模块登记的 impl/trait 方法，其次复用已落地的纯函数表
 //!   （`builtin_methods` / `ext_methods`（含 `module_method_type`）/
 //!   `net_methods` / `trait_methods::TraitMethodTable`），规则只有一份实现。
-//!   未登记的方法返回 `Unknown` 且不报错（允许漏报、禁止误报）。
+//!   查表未命中时：接收者方法集合封闭（静态已知类型，见
+//!   `receiver_has_closed_method_set`）则报未知方法名；接收者含动态/未定成分
+//!   （Any / Unknown / TypeVar / TraitObject / 模块对象 / 含开放成员的并集）时
+//!   才保持静默。
 //! - 闭包用 fresh 形参/返回元变量走同一个体推断核心，类型是柯里化箭头；显式
 //!   泛型参数与箭头里的刚性变量包进 `ForAll`，但不参与「按函数名重新泛化」。
 //!   函数值（闭包、函数名绑定、导入的可调用量）的调用走箭头签名实例化。
@@ -74,8 +77,10 @@
 //!   会变成误报）。
 //!
 //! 至此 `HirExprKind` 的全部变体都有分支，且每种变体都进入子节点；不再存在
-//! 「整棵子树没有结论」的构造。迁移期的硬性方向不变：旧检查器判为合法的程序，
-//! 新推断器不得拒绝（允许漏报，禁止误报）。
+//! 「整棵子树没有结论」的构造。强类型口径（ADR `strong-typing-policy`）：
+//! 静态已知类型之间的检查一律执行（含显式类型标注、实参方向、返回方向）；
+//! 只有操作数/规则本身含开放成分（Any / Unknown / TypeVar / 未建模形态）时
+//! 才静默；`Unknown` 只作内部恢复值，不作为对外「接受」的依据。
 
 use std::collections::{HashMap, HashSet};
 
@@ -108,8 +113,9 @@ use crate::typeck::trait_methods::TraitMethodTable;
 /// 一个 FnDef 名字在直接调用点的契约。
 ///
 /// arity / required 按预扫描的形参表得出；checked_params 与 checked_return
-/// 只有形参/返回带「构造族 1/2 可判定的简单注解」时才为真，其余位置保持沉默，
-/// 这是「允许漏报、禁止误报」的落点。
+/// 只有形参/返回带「可静态解析且不含 Unknown/Error 的注解」时才为真。
+/// 未注解位置没有可施加的契约（类型由体推断回填），因此不在直接调用点重复约束；
+/// 含 Unknown/Error 的注解属于不可判定，保持静默。
 #[derive(Debug, Clone)]
 struct Callable {
     arity: usize,
@@ -272,13 +278,6 @@ struct Inferencer {
     effect_signatures: HashMap<String, EffectSignature>,
     /// 顶层 `kernel` / `macro` 声明名（只做名字可见性绑定，不参与顶层绑定投影）。
     callable_decls: HashSet<String>,
-    /// 当前推断的是导入模块体（`infer_module`）而不是根程序。
-    ///
-    /// 旧管线只对导入模块的导出签名做类型投影、不检查模块体；新管线的 elaborate
-    /// 会真正编译并检查模块体。为了不把 std 里历史遗留的 unknown 操作数拼接变成
-    /// 新误报（旧管线从未检查这些体），「字符串 + 未知操作数」这条旧 HM 诊断只对
-    /// 根程序恢复（lisp 负例），模块体保持迁移期静默口径。
-    imported_module: bool,
     /// 当前表达式递归深度（上限 `hir::MAX_EXPR_NESTING`，与 HIR 翻译同一口径）。
     expr_depth: usize,
     /// 深度超限诊断只报一次（避免每层都产生诊断）。
@@ -365,7 +364,4 @@ pub(crate) use diagnostics::externalize_hm_error;
 pub(crate) use effect_row::*;
 pub(crate) use type_util::*;
 
-pub use api::{
-    HirInferOutput, infer_imported_program_with_modules, infer_module, infer_program,
-    infer_program_with_modules,
-};
+pub use api::{HirInferOutput, infer_module, infer_program, infer_program_with_modules};

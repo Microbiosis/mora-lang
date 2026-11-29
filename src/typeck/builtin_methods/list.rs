@@ -25,6 +25,16 @@ pub(super) const METHOD_NAMES: &[&str] = &[
     "get",
     "set",
     "len",
+    // v0.91 运行期列表统计方法（复用 stats.*）与排序：强类型收口后按运行期事实
+    // 补齐（此前缺失会让错标注与未知方法名静默通过）。
+    "sum",
+    "mean",
+    "median",
+    "stddev",
+    "var",
+    "min",
+    "max",
+    "sort",
 ];
 
 /// 求 `list<elem>` 接收者上 `method` 的返回类型；未登记返回 `None`。
@@ -37,6 +47,10 @@ pub(super) fn method_type(elem: &Type, method: &str) -> Option<Type> {
         "flatten" => Type::List(Box::new(Type::Any)),
         "shape" => Type::List(Box::new(Type::Int)),
         "len" => Type::Int,
+        // 运行期列表统计方法复用 stats.*，结果一律 Float。
+        "sum" | "mean" | "median" | "stddev" | "var" | "min" | "max" => Type::Float,
+        // 升序排序（数值列表或字符串列表），元素类型不变。
+        "sort" => of_elem(),
         _ => return None,
     })
 }

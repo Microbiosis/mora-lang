@@ -4,6 +4,47 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### D2：强类型收口（静态已知类型不得隐式放宽）
+
+- **定位对齐**：项目根本定位为静态类型、隐藏定位为强类型；能静态判定的错误必须在编译期拒绝。
+- **导入模块严格化**：删除 `imported_module` 宽松标志（api/env/expr 的 2 处条件），导入模块体与根程序同口径；暴露的 2 处 std 真实错误按「显式 any 动态逃逸」修源码（`std/mcp.mora`、`std/nn/serving.mora`），零豁免。
+- **未知方法静态化**：查表链未命中后，静态已知接收者（string/list/tuple/result/channel/task_handle/Tensor/名义 struct&enum/context/checked_path/compute_dag/kv_allocator/memory_pool/process_group/trace_profiler/tcp*/tls*）报 `unknown method '.m()' on <T>`（含可用方法提示）；闭包方法集谓词 `receiver_has_closed_method_set`；Any/Unknown/TypeVar/TraitObject/模块对象/Bool/Char/Nil/数值标量/dict 保留（残余豁免逐条记录于 ADR §6，附证据与移除条件）。补 6 组运行期已实现、类型层缺规则的方法（list 统计+sort、string/dict json、数值 math 三族、struct 参数状态方法）。
+- **约束判定收口**：`is_covered_type` 语义改为「整棵类型不含 Unknown/Error 才可施加子类型约束」，81 处调用逐点审计（静态已知类型之间无跳过）；`src/` 中 `允许漏报` 注释 0 处；堵住 `let x: unknown = 1` / `list<>` 注解逃逸（elaborate 直接拒绝）。
+- **ADR**：`docs/decisions/strong-typing-policy.md`（不动点、三条口径、保留语义、负例覆盖、std 修复/补规则清单、6 项残余豁免与移除条件）。
+- **数字**：`tests/strong_typing.rs` 17 条负例全绿；合并树串行全量 **260 套件 / 2083 passed / 0 failed / 1 ignored**；guard 6/6；fmt/clippy 0；`允许漏报` 与 `imported_module` grep 0。
+
+
+### D1：清掉契约最后 3 个既有缺口（parse_hir 定稿 / 宏展开阶段 / 值层形状 ADR）
+
+- **parse_hir 定稿**：新增 `src/hir/error.rs` 的 `HirLowerError { span: Option<Span>, message: String }`
+  （实现 `Display` / `std::error::Error`；`span` 为 HIR 0 基行列，Display 排成对外的 1 基行列，
+  与 CLI 既有「消息 at 行:列」文本逐字一致；前置闸错误 `span: None`、消息自带位置）。
+  `parse_hir` 签名改为 `Result<HirProgram, Vec<HirLowerError>>`：成功给完整程序，失败给全部
+  结构化错误，**不返回半成品程序**。src/ 与 tests/ 的 44 个 Rust 调用点（含 2 个 src 内
+  `cfg(test)` 模块）全部迁移；同时同步 2 处守卫签名/探针文本与 1 处 conformance fixture 注释。
+  无 tuple 兼容 helper：生产路径（pipeline / LSP / test_support / typeck modules）改 `map_err`
+  包装，测试改 `unwrap_or_else(|e| panic!)` 或 `.err().expect(..)`。
+- **宏展开阶段 ADR**：新增 `docs/decisions/macro-expansion-phase.md`。当前宏语义是运行期宏调用
+  （HIR `MacroDef` → `ControlInst::RegisterMacro` / `FunctionKind::Macro` → 运行期 `Value::Macro`
+  帧；`macroexpand` 与宏调用同一实现，实参先求值），编译期不展开。`expand_hir_macros` 从锁死
+  签名与缺口清单移入 P6-5 计划项（含实施前置与验收清单）；契约 §3 删除该签名。守卫断言
+  `src/` 中该符号出现 0 处（禁假实现），并逐项断言运行期宏 e2e/builtin 测试与两个 fixture 仍在。
+- **值层形状 ADR**：新增 `docs/decisions/runtime-value-shape.md`。类型层 `DimExpr` 符号代数
+  （`src/typeck/tensor_rules/`，产出类型模板 + 求解约束）与值层 `Vec<usize>` 具体维度
+  （`src/runtime/compute_dag.rs`，产出实际形状或运行期错误）是两套表示、两个入口，不共享实现
+  （共享会引入 runtime → typeck 反向依赖或把符号维降级成具体维度）。守卫新增断言：值层三函数
+  （`broadcast_shapes_dag` / `matmul_shape_dag` / `sum_axis_shape_dag`）恰 1 处定义且只在
+  `src/runtime/compute_dag.rs`；类型层入口只在 `src/typeck/tensor_rules/`；runtime/value 代码行
+  不得出现 `use crate::typeck`。
+- **契约/守卫同步**：`docs/core-kernel-contract.md` §2 / §3 / §5.3 / §10 / §11 更新，锁死签名新增
+  parse_hir 新签名与 HirLowerError 结构；`PLANNED_APIS` 8 条全部 `PresentFinal`，删除 FIXME 探针
+  与 `Absent` 分支；新增缺口清零断言（无 `FIXME(`、无未落地项登记、无未勾选完成判据）。
+  `docs/mora-spec.md` §11.2 标注展开阶段；`docs/tree_architecture_design_plan.md` 锁死签名同步。
+- **测试/验收**：新增 2 条 D1 回归（结构化 span 与 Display 文本、前置闸错误无 span 但保留位置
+  文本），`cargo test --test hir_lower` 7/7 绿。两篇 ADR 已落地、契约缺口清单清零（无 FIXME /
+  未落地项 / 未勾选判据）；合并树串行全量 **260 套件 / 2083 passed / 0 failed / 1 ignored**
+  （`cargo test --all-targets -j 1 --no-fail-fast`，exit 0），`core_architecture_guard` 6/6，
+  fmt / clippy 全绿，`git grep -n 'expand_hir_macros' -- src/` 为 0。
 ### C2d：结构收口（数据模型迁 common + 四个超大文件拆分 + 守卫 CUTOVER_COMPLETE）
 
 - **语言类型数据模型迁 src/common/types/**：Type / ShapeType / DeviceType / TypeVarId / DimExpr /

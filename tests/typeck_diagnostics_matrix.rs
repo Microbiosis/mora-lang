@@ -14,7 +14,7 @@
 //! | if 条件非 bool | 同上 + **`hint: if condition must be bool`** | ✅ `line 1:4` |
 //! | 未绑定变量 | `Unbound variable 'zzz'` | ✅ `line 1:7` |
 //! | 列表不同质 | `List 字面量的元素必须同质…: 下标 1（第 2 个元素）…` | ✅ `line 1:14` |
-//! | 未知方法 | 运行期 `List has no method: nosuch` | ❌ **无编译期诊断** |
+//! | 未知方法 | ~~运行期 `List has no method: nosuch`~~；强类型收口后为编译期 `unknown method '.nosuch()'` | ✅ 编译期诊断（ADR strong-typing-policy） |
 //!
 //! **多处错误各自成条、计数正确**（D188 的去重没有过度去重）：
 //! `let a: Int = 1.5` + `let b: String = 2.5` ⇒ **2 条**，位置与类型对都不同。

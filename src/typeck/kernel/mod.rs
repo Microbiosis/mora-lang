@@ -180,8 +180,8 @@ pub(crate) fn gpu_kernel_method_rule(
         }
         "launch" => {
             let Some(signature) = signature else {
-                // 导入 kernel 的签名未知（只做了名字绑定）：只检查几何槽位，
-                // kernel 实参留给运行期（允许漏报，禁止误报）。
+                // 导入 kernel 的签名未知（只做了名字绑定）：只检查几何槽位；
+                // kernel 实参的类型契约在导入模块内已校验、跨模块不做二次检查。
                 if arg_count < 2 {
                     return Err(arity_error(2));
                 }

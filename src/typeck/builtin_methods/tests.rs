@@ -116,7 +116,6 @@ fn list_unknown_methods_are_none() {
     let ints = list(Type::Int);
     for name in [
         "join",
-        "sort",
         "reverse",
         "concat",
         "insert",
@@ -130,6 +129,20 @@ fn list_unknown_methods_are_none() {
     ] {
         assert_eq!(method(&ints, name), None, "list.{name} 不应被登记");
     }
+}
+
+#[test]
+fn list_statistical_and_sort_methods_match_runtime() {
+    // 事实来源：runtime/builtins/method.rs 的 call_method_list_inner ——
+    // "sum"|"mean"|"median"|"stddev"|"var"|"min"|"max" 复用 stats.*（结果 Float），
+    // "sort" 返回同元素类型的列表。
+    let ints = list(Type::Int);
+    for name in ["sum", "mean", "median", "stddev", "var", "min", "max"] {
+        assert_eq!(method(&ints, name), Some(Type::Float), "list.{name}");
+    }
+    assert_eq!(method(&ints, "sort"), Some(list(Type::Int)));
+    let strings = list(Type::String);
+    assert_eq!(method(&strings, "sort"), Some(list(Type::String)));
 }
 
 #[test]
@@ -475,7 +488,26 @@ fn scalar_to_dtype_and_to_are_argument_dependent() {
 fn scalar_method_names_are_registered_and_unique() {
     for receiver in [Type::Int, Type::Float, scalar(DType::F32)] {
         let names = builtin_method_names(&receiver);
-        assert_eq!(names, vec!["dtype", "to_dtype", "to"]);
+        for required in [
+            "dtype",
+            "to_dtype",
+            "to",
+            "to_float",
+            "to_int",
+            "abs",
+            "sqrt",
+            "sin",
+            "exp",
+            "is_nan",
+            "is_finite",
+            "pow",
+        ] {
+            assert!(
+                names.contains(&required),
+                "{} 的方法名表缺少 {required}",
+                receiver.name()
+            );
+        }
         for (index, name) in names.iter().enumerate() {
             assert!(
                 method(&receiver, name).is_some(),
@@ -492,21 +524,80 @@ fn scalar_method_names_are_registered_and_unique() {
 }
 
 #[test]
-fn scalar_receiver_does_not_absorb_tensor_methods() {
-    // 普查里 Int 接收者的 6 个方法名全部是 Tensor 方法：dispatch 只为 Tensor 登记
-    // （dispatch.rs:1915-1942），HM 也没有标量返回类型事实。HIR 侧出现 Int 接收者
-    // 是上游算术回落造成的（上游 numeric_arithmetic 回落），表不替它兜底。
+fn scalar_receiver_does_not_absorb_tensor_only_methods() {
+    // 数值标量只吸收 math.* 里真实存在的方法（abs/sqrt/sin...，事实来源
+    // runtime/builtins/math.rs）。Tensor 专属的 ln/gelu/softmax/sum/shape/to_bytes
+    // 与 kernel 类方法仍不得登记 —— 换名不换语义的 Tensor 方法会把上游类型缺陷
+    // 掩盖成表结论。
     for receiver in [Type::Int, Type::Float, scalar(DType::F16)] {
         for name in [
-            "abs", "sqrt", "ln", "gelu", "softmax", "sum", "shape", "to_bytes",
+            "ln", "gelu", "softmax", "sum", "shape", "to_bytes", "matmul",
         ] {
             assert_eq!(
                 method(&receiver, name),
                 None,
-                "{} 不应登记 {name}",
+                "{} 不应登记 Tensor 专属方法 {name}",
                 receiver.name()
             );
         }
+    }
+}
+
+#[test]
+fn scalar_numeric_methods_follow_math_result_families() {
+    // unary_preserve 族：保持接收者数值类型（Int 保持 Int、Float 保持 Float、
+    // 低位宽 Scalar 保持自身 dtype）。
+    for name in ["abs", "sign", "floor", "ceil", "round", "trunc"] {
+        assert_eq!(method(&Type::Int, name), Some(Type::Int), "int.{name}");
+        assert_eq!(
+            method(&Type::Float, name),
+            Some(Type::Float),
+            "float.{name}"
+        );
+        assert_eq!(
+            method(&scalar(DType::F16), name),
+            Some(scalar(DType::F16)),
+            "f16.{name}"
+        );
+    }
+    // unary_float 族：Int 升级 Float；Float 保持 Float；浮点 Scalar 保持 dtype。
+    for name in [
+        "fract", "sqrt", "cbrt", "sin", "cos", "tan", "exp", "log", "log2",
+    ] {
+        assert_eq!(method(&Type::Int, name), Some(Type::Float), "int.{name}");
+        assert_eq!(
+            method(&Type::Float, name),
+            Some(Type::Float),
+            "float.{name}"
+        );
+        assert_eq!(
+            method(&scalar(DType::F16), name),
+            Some(scalar(DType::F16)),
+            "f16.{name}"
+        );
+    }
+    // 谓词与转换。
+    for name in ["is_nan", "is_inf", "is_finite"] {
+        assert_eq!(method(&Type::Float, name), Some(Type::Bool), "float.{name}");
+        assert_eq!(method(&Type::Int, name), Some(Type::Bool), "int.{name}");
+    }
+    assert_eq!(method(&Type::Int, "to_float"), Some(Type::Float));
+    assert_eq!(method(&Type::Float, "to_int"), Some(Type::Int));
+    assert_eq!(method(&scalar(DType::F32), "to_float"), Some(Type::Float));
+    // pow/hypot/atan2：Int/Float 结果 Float；浮点 Scalar 的结果 dtype 取决于第二实参，
+    // 表只有接收者信息，回落 any。
+    for name in ["pow", "hypot", "atan2"] {
+        assert_eq!(method(&Type::Int, name), Some(Type::Float), "int.{name}");
+        assert_eq!(
+            method(&Type::Float, name),
+            Some(Type::Float),
+            "float.{name}"
+        );
+        assert_eq!(
+            method(&scalar(DType::F32), name),
+            Some(Type::Any),
+            "f32.{name}"
+        );
     }
 }
 
@@ -714,20 +805,32 @@ fn concrete_receiver_is_not_resolved_by_builtin_table() {
 }
 
 #[test]
-fn runtime_only_methods_are_not_registered() {
-    // 这几个方法运行期已实现（list.sort 见 runtime/builtins/method.rs:324，
-    // string.json 见同文件 :553），但 dispatch 与 hm 都没有签名/返回类型事实：
-    // 直接登记等于发明类型。正确顺序是先在 dispatch 登记签名，再由表投影。
+fn runtime_methods_that_were_unregistered_are_now_registered_from_signatures() {
+    // 强类型收口前，这三个方法运行期已实现（list.sort / list.sum 见
+    // runtime/builtins/method.rs，string.json 见同文件）但签名表与纯函数表都没有
+    // 事实 → 未知方法名与错标注都静默通过。现在先在签名表登记（唯一事实源），
+    // 再由本表投影：两处必须给出同一结论。
     let strings = list(Type::String);
-    assert_eq!(method(&strings, "sort"), None);
+    assert_eq!(method(&strings, "sort"), Some(list(Type::String)));
     assert_eq!(
         crate::typeck::methods::method_return_type(&strings, "sort"),
-        Type::Unknown
+        list(Type::String)
     );
-    assert_eq!(method(&Type::String, "json"), None);
+    let ints = list(Type::Int);
+    assert_eq!(method(&ints, "sum"), Some(Type::Float));
+    assert_eq!(
+        crate::typeck::methods::method_return_type(&ints, "sum"),
+        Type::Float
+    );
+    let json_object = Type::Dict(Box::new(Type::String), Box::new(Type::Any));
+    assert_eq!(method(&Type::String, "json"), Some(json_object.clone()));
     assert_eq!(
         crate::typeck::methods::method_return_type(&Type::String, "json"),
-        Type::Unknown
+        json_object
+    );
+    assert_eq!(
+        method(&dict(Type::String, Type::Int), "json"),
+        Some(json_object)
     );
 }
 

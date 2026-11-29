@@ -12,7 +12,6 @@ impl Inferencer {
             enum_layouts: HashMap::new(),
             effect_signatures: HashMap::new(),
             callable_decls: HashSet::new(),
-            imported_module: false,
             expr_depth: 0,
             depth_error_reported: false,
             recorded_exprs: Vec::new(),
@@ -83,8 +82,8 @@ impl Inferencer {
                 name.clone(),
                 Binding {
                     ty: ty.clone(),
-                    // 导入函数的调用契约不在本构造族内：直接调用返回 Unknown，
-                    // 不报错（与迁移期「允许漏报、禁止误报」一致）。
+                    // 导入函数按箭头签名检查（call_arrow_value：元数、实参类型、
+                    // 返回类型都来自投影签名），不走本地 FnDef 的两阶段契约。
                     callable: None,
                 },
             );

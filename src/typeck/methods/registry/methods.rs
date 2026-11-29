@@ -164,6 +164,16 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![("self".to_string(), receiver.clone())],
             Type::List(Box::new(Type::Int)),
         )),
+        // 列表统计与排序（运行期 call_method_list_inner 的
+        // "sum" | "mean" | "median" | "stddev" | "var" | "min" | "max" 分支复用
+        // stats.*，结果一律 Float；"sort" 返回同元素类型的列表）。
+        (Type::List(_), "sum" | "mean" | "median" | "stddev" | "var" | "min" | "max") => Some(
+            Signature::new(vec![("self".to_string(), receiver.clone())], Type::Float),
+        ),
+        (Type::List(elem), "sort") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::List(elem.clone()),
+        )),
         // v0.104.6 D52：下标收 **Int | Float**，与运行期 `index_value` 的
         // 两个分支（`(Value::List, Value::Int)` / `(Value::List, Value::Float)`，
         // 两者都走 `checked_index`）对齐。
@@ -249,6 +259,12 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![("self".to_string(), receiver.clone())],
             Type::Int,
         )),
+        // dict 的 JSON 投影（运行期 call_method_dict_pure 的 "json" 分支读 "body" 键）：
+        // 成功给 {ok: 解析值}，失败给 {err: string}。
+        (Type::Dict(_, _), "json") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+        )),
         (Type::Result_(_, _), "is_ok" | "is_err") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
             Type::Bool,
@@ -311,6 +327,12 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ("sep".to_string(), Type::String),
             ],
             Type::List(Box::new(Type::String)),
+        )),
+        // 字符串 JSON 投影（运行期 call_method_string_pure 的 "json" 分支）：
+        // 成功给 {ok: 解析值}，失败给 {err: string}。
+        (Type::String, "json") => Some(Signature::new(
+            vec![("self".to_string(), Type::String)],
+            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
         )),
         // ── Go-style Channel<T>, TaskHandle<T>, and Context methods ──
         (Type::Channel(elem), "send") => Some(Signature::new(
@@ -1202,8 +1224,92 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             ],
             receiver.clone(),
         )),
+        // ── 数值标量接收者（Int / Float / Scalar<dtype>）──────
+        //
+        // 事实来源：运行期 runtime/builtins/numeric.rs 的方法分派只有一条路径，
+        // 除类型转换外全部转交 math.*（runtime/builtins/math.rs）。按 math.rs 的
+        // 三族结果形态登记：保留数值类型族 / 浮点结果族 / 双参浮点族。
+        (
+            Type::Int | Type::Float | Type::Scalar(_),
+            "abs" | "sign" | "floor" | "ceil" | "round" | "trunc",
+        ) => Some(numeric_preserve_signature(receiver)),
+        (
+            Type::Int | Type::Float | Type::Scalar(_),
+            "fract" | "sqrt" | "cbrt" | "sin" | "cos" | "tan" | "asin" | "acos" | "atan" | "sinh"
+            | "cosh" | "tanh" | "exp" | "log" | "log2" | "log10" | "log1p",
+        ) => Some(numeric_float_signature(receiver)),
+        (Type::Int | Type::Float | Type::Scalar(_), "pow" | "hypot" | "atan2") => {
+            Some(numeric_binary_signature(receiver))
+        }
+        (Type::Int | Type::Float | Type::Scalar(_), "is_nan" | "is_inf" | "is_finite") => Some(
+            Signature::new(vec![("self".to_string(), receiver.clone())], Type::Bool),
+        ),
+        (Type::Int | Type::Float | Type::Scalar(_), "dtype") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::String,
+        )),
+        (Type::Int | Type::Float | Type::Scalar(_), "to_float") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::Float,
+        )),
+        (Type::Int | Type::Float | Type::Scalar(_), "to_int") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::Int,
+        )),
+        // 目标 dtype 由实参决定：按本目录 Tensor.to_dtype/to 的既有口径回落 any。
+        (Type::Int | Type::Float | Type::Scalar(_), "to_dtype" | "to") => Some(Signature::new(
+            vec![
+                ("self".to_string(), receiver.clone()),
+                ("target".to_string(), Type::String),
+            ],
+            Type::Any,
+        )),
         _ => None,
     }
+}
+
+/// 数值接收者上保留数值类型族（abs/sign/floor/ceil/round/trunc）的签名。
+///
+/// 事实来源 math.rs 的 unary_preserve：Int 在 i64 域上算并保持 Int，Float 保持
+/// Float，低位宽 Scalar 保持自身 dtype。
+fn numeric_preserve_signature(receiver: &Type) -> Signature {
+    Signature::new(
+        vec![("self".to_string(), receiver.clone())],
+        receiver.clone(),
+    )
+}
+
+/// 数值接收者上浮点结果族（fract/sqrt/cbrt/三角函数/指数对数）的签名。
+///
+/// 事实来源 math.rs 的 unary_float：Int/Float 输入结果都是 Float；浮点 dtype 的
+/// 低位宽 Scalar 保持自身 dtype，整数 dtype 的 Scalar 升级为 Float。
+fn numeric_float_signature(receiver: &Type) -> Signature {
+    let ret = match receiver {
+        Type::Scalar(dtype) if dtype.is_float() => receiver.clone(),
+        _ => Type::Float,
+    };
+    Signature::new(vec![("self".to_string(), receiver.clone())], ret)
+}
+
+/// 数值接收者上双参浮点族（pow/hypot/atan2）的签名。
+///
+/// 事实来源 math.rs 的 binary_float：Int/Float 结果 Float；只有「两个同 dtype 浮点
+/// Scalar」才保持 Scalar，本表只有接收者信息，因此浮点 Scalar 接收者回落 any。
+fn numeric_binary_signature(receiver: &Type) -> Signature {
+    let ret = match receiver {
+        Type::Scalar(dtype) if dtype.is_float() => Type::Any,
+        _ => Type::Float,
+    };
+    Signature::new(
+        vec![
+            ("self".to_string(), receiver.clone()),
+            (
+                "other".to_string(),
+                Type::Union(vec![Type::Int, Type::Float]),
+            ),
+        ],
+        ret,
+    )
 }
 
 fn method_signature_via_type(receiver: &Type, method: &str) -> Option<Signature> {

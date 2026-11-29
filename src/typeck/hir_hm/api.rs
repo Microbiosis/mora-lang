@@ -36,29 +36,19 @@ pub fn infer_program_with_modules(
     program: &HirProgram,
     virtual_modules: Option<&crate::typeck::modules::VirtualModules>,
 ) -> HirInferOutput {
-    infer_program_with_modules_mode(program, virtual_modules, false)
-}
-
-/// 编译导入模块体时的推断入口：与根程序同一套收集/覆盖逻辑，但对「未知操作数
-/// 拼接」保持迁移期静默（旧管线只投影模块导出签名、不检查模块体）。
-pub fn infer_imported_program_with_modules(
-    program: &HirProgram,
-    virtual_modules: Option<&crate::typeck::modules::VirtualModules>,
-) -> HirInferOutput {
-    infer_program_with_modules_mode(program, virtual_modules, true)
+    infer_program_with_modules_mode(program, virtual_modules)
 }
 
 fn infer_program_with_modules_mode(
     program: &HirProgram,
     virtual_modules: Option<&crate::typeck::modules::VirtualModules>,
-    imported_module: bool,
 ) -> HirInferOutput {
     let (imported, infos, import_errors) =
         crate::typeck::modules::hir::collect_imported_symbols_hir_with_infos(
             program,
             virtual_modules,
         );
-    let mut output = run_inference(program, &imported, imported_module);
+    let mut output = run_inference(program, &imported);
     output.imported_infos = infos;
     output.known_named_types =
         crate::typeck::modules::collect_known_named_types(program, &imported);
@@ -77,18 +67,15 @@ fn infer_program_with_modules_mode(
 /// 这是 import 预扫描递归使用的入口：本函数不再自行收集 import，递归与防环
 /// 由共享核心负责。
 pub fn infer_module(program: &HirProgram, imported: &ImportedModuleSymbols) -> HirInferOutput {
-    run_inference(program, imported, true)
+    run_inference(program, imported)
 }
 
-/// 统一推断入口：`imported_module` 区分「导入模块体」（旧管线只投影导出签名、
-/// 不检查体，因此对未知操作数拼接保持迁移期静默）与根程序（按旧 HM 严格口径）。
-fn run_inference(
-    program: &HirProgram,
-    imported: &ImportedModuleSymbols,
-    imported_module: bool,
-) -> HirInferOutput {
+/// 统一推断入口：根程序、导入模块体、REPL/eval 片段走同一条严格口径。
+///
+/// 历史上这里按「是否导入模块体」分叉（旧管线只投影模块导出签名、不检查模块体），
+/// 现在模块体与根程序使用完全相同的检查规则；不再有宽松模式开关。
+fn run_inference(program: &HirProgram, imported: &ImportedModuleSymbols) -> HirInferOutput {
     let mut inferencer = Inferencer::with_imports(imported);
-    inferencer.imported_module = imported_module;
     inferencer.run(program);
     inferencer.finish()
 }

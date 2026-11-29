@@ -14,6 +14,7 @@ docs/*
 !docs/tree_architecture_design_plan.md
 !docs/p6_v0113_master_plan.md
 !docs/archive/
+!docs/team-plans/
 !docs/decisions/
 docs/decisions/llm-config-cascade.md
 docs/decisions/circuit-numeric-contract.md

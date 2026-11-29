@@ -44,7 +44,7 @@ pub fn builtin_method_type(receiver: &Type, method: &str) -> Option<Type> {
             shape,
             device,
         } => tensor::method_type(dtype, shape, device, method),
-        Type::Int | Type::Float | Type::Scalar(_) => scalar::method_type(method),
+        Type::Int | Type::Float | Type::Scalar(_) => scalar::method_type(receiver, method),
         _ => None,
     }
 }

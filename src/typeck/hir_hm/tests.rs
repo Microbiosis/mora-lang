@@ -559,8 +559,8 @@ fn export_wrapped_fn_body_is_inferred() {
 #[test]
 fn incompatible_list_elements_report_mismatch() {
     // **行为变化（C2a）**：不同质 list 字面量恢复旧检查器口径 —— 旧 HM
-    // (`hm/infer.rs` list 字面量分支) 报 ListElementTypeMismatch；迁移期曾是
-    // 允许漏报的 Known gap，切换生产入口后必须补齐（否则非法程序静默通过）。
+    // (`hm/infer.rs` list 字面量分支) 报 ListElementTypeMismatch。迁移期这里曾是
+    // 未检查的已知缺口，C2a 切换生产入口时已补齐（否则非法程序会静默通过）。
     let (output, program) = infer("let a = [1, \"s\"]\n");
     assert!(
         output
@@ -886,4 +886,110 @@ fn try_unwraps_nominal_option_enum() {
     );
     let ty = inferencer.infer_try(inner, inner.span.span);
     assert_eq!(ty, Type::Int, "Option 枚举的 `?` 必须解出 Some 载荷类型");
+}
+// ─────────────────────────────────────────────────────────────────────
+// 强类型收口（ADR strong-typing-policy）：判定谓词的语义护栏
+// ─────────────────────────────────────────────────────────────────────
+
+/// `is_covered_type` 的唯一语义是「不含 Unknown/Error，可施加子类型约束」。
+///
+/// `any` / 元变量 / 箭头 / Tensor 都是**可约束**的（不是跳过检查的理由）；
+/// 只有含 Unknown/Error 的嵌套类型不可约束。本测试钉住这一语义，防止谓词
+/// 被改回「按类型种类跳过」的宽松口径。
+#[test]
+fn is_covered_type_means_unknown_free() {
+    // 可约束：true
+    for ty in [
+        Type::Any,
+        Type::Union(Vec::new()), // 显式 any 注解（空并集 = top）
+        Type::Int,
+        Type::String,
+        Type::List(Box::new(Type::Int)),
+        Type::Arrow(Box::new(Type::Int), Box::new(Type::Float), EffectRow::Empty),
+        Type::TypeVar(TypeVarId::Meta(0)),
+        Type::ForAll(vec![TypeVarId::Meta(1)], Box::new(Type::Int)),
+        Type::any_tensor(),
+        Type::Concrete {
+            name: "Point".to_string(),
+            generics: Vec::new(),
+            traits: Vec::new(),
+        },
+    ] {
+        assert!(is_covered_type(&ty), "{} 应可施加子类型约束", ty.name());
+    }
+    // 不可约束：false（Unknown/Error 出现在任意嵌套层）
+    for ty in [
+        Type::Unknown,
+        Type::Error,
+        Type::List(Box::new(Type::Unknown)),
+        Type::Dict(Box::new(Type::String), Box::new(Type::Unknown)),
+        Type::Union(vec![Type::Int, Type::Unknown]),
+        Type::Tuple(vec![Box::new(Type::Error)]),
+    ] {
+        assert!(!is_covered_type(&ty), "{} 不应可施加子类型约束", ty.name());
+    }
+}
+
+/// `receiver_has_closed_method_set` 的白名单 / 豁免边界。
+///
+/// 白名单是「方法集合在类型层已建模且封闭」的接收者；豁免参见 ADR
+/// strong-typing-policy §6：显式动态值、dyn Trait、模块对象、GpuKernel、
+/// Bool/Char/Nil（空方法集且运行期报错）、数值标量（数值塔收窄）与 dict（动态记录）。
+#[test]
+fn closed_method_set_boundary_is_explicit() {
+    let closed = [
+        Type::String,
+        Type::List(Box::new(Type::Int)),
+        Type::Tuple(vec![Box::new(Type::Int)]),
+        Type::Result_(Box::new(Type::Int), Box::new(Type::String)),
+        Type::Channel(Box::new(Type::Int)),
+        Type::TaskHandle(Box::new(Type::Int)),
+        Type::any_tensor(),
+        Type::Concrete {
+            name: "Point".to_string(),
+            generics: Vec::new(),
+            traits: Vec::new(),
+        },
+        Type::Context,
+        Type::TcpStream,
+        Type::TlsStream,
+        // 并集里每个成员都封闭时才封闭。
+        Type::Union(vec![Type::TcpStream, Type::TlsStream]),
+    ];
+    for ty in closed {
+        assert!(
+            receiver_has_closed_method_set(&ty),
+            "{} 的方法集合应封闭",
+            ty.name()
+        );
+    }
+    let open = [
+        Type::Any,
+        Type::Unknown,
+        Type::Error,
+        Type::TypeVar(TypeVarId::Meta(0)),
+        Type::TraitObject {
+            trait_name: "Foo".to_string(),
+            generics: Vec::new(),
+        },
+        Type::BuiltinModule("json".to_string()),
+        Type::RandomModule,
+        Type::GpuKernel(None),
+        Type::Bool,
+        Type::Char,
+        Type::Nil,
+        Type::Int,
+        Type::Float,
+        Type::Scalar(crate::common::DType::F32),
+        Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+        // 并集含开放成员 → 不封闭。
+        Type::Union(vec![Type::String, Type::Unknown]),
+    ];
+    for ty in open {
+        assert!(
+            !receiver_has_closed_method_set(&ty),
+            "{} 的方法集合不应封闭",
+            ty.name()
+        );
+    }
 }

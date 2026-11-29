@@ -13,6 +13,7 @@
 | [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | 当前阶段计划 |
 | [`influences.md`](influences.md) | 语言设计影响源与底层原语对照 | 参考文档 |
 | [`decisions/`](decisions/) | 架构决策记录（ADR） | 按条目生效 |
+| [`team-plans/`](team-plans/README.md) | 多智能体协作期间各 agent 的方案、决策与交付摘要（按阶段） | 汇总/索引，规则以 `core-kernel-contract.md` 为准 |
 
 ## 2. 门禁与测试（与文档断言一一对应）
 

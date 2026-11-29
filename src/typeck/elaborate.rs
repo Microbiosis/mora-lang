@@ -39,15 +39,14 @@ pub fn elaborate(
 
 /// 编译**导入模块体**的检查/装配入口。
 ///
-/// 与 [`elaborate`] 同一套覆盖门禁与注解校验，唯一差别是推断器按「模块体」
-/// 模式运行：旧管线只对导入模块的导出签名做投影、不检查模块体，因此
-/// 「字符串 + 未知操作数」这类旧 HM 诊断只对根程序恢复（见
-/// `hir_hm::infer_imported_program_with_modules`），模块体保持迁移期静默。
+/// 与 [`elaborate`] 的行为完全相同：导入模块体与根程序使用同一套推断规则与
+/// 覆盖门禁。保留独立入口是因为 pipeline 的递归 import 编译在错误上要加
+/// 「in imported module」前缀，与「模块体宽松」没有任何关系。
 pub fn elaborate_imported(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let output = hir_hm::infer_imported_program_with_modules(&hir, modules);
+    let output = hir_hm::infer_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
 
@@ -189,6 +188,17 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
             }
             Type::Tensor { dtype, .. } => stack.push(dtype),
             Type::ForAll(_, inner) => stack.push(inner),
+            // 注解里的 Unknown 只来自 `unknown` 关键字或残缺类型语法（如 `list<>`）：
+            // 它不是可写类型名，也不能当「跳过初始化值检查」的逃逸口。强类型收口后
+            // 在注解校验阶段直接拒绝（ADR strong-typing-policy §2.3）。
+            Type::Unknown | Type::Error => {
+                let mut error = TypeError::new(
+                    span.line + 1,
+                    format!("unsupported type annotation: '{}'", ty.name()),
+                );
+                error.column = span.column + 1;
+                out.push(error);
+            }
             _ => {}
         }
     }

@@ -4,6 +4,107 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### IO 驱动修复：aarch64 `epoll_event` ABI 修正 + 两处丢唤醒 / reactor 毒化
+
+- **aarch64 上原生事件驱动整体失效（最严重）**：`src/runtime/io_driver/epoll.rs` 的 `EpollEvent` 用
+  `#[repr(C, packed)]` 写死了 x86_64 布局（`data` 偏移 4 / size 12）。Linux 的 `struct epoll_event`
+  **只在 x86_64 是 packed**（内核头 `EPOLL_PACKED` 仅 `__x86_64__` 定义），aarch64 上是
+  `data` 偏移 8 / size 16 → 事件回读时 token 被左移 32 位（实测 `0x1234` 读成 `0x123400000000`），
+  `epoll_ctl` 登记的 token 同样错位，且 `Vec<EpollEvent>` 存在越界写。
+  后果：`Poller::dispatch` 查表必 miss → **waker 永不触发** → 所有 TCP / HTTP / MCP / 分布式 fiber
+  永久挂起（gdb 现场：io-reactor 紧循环在 `epoll_ctl`、4 个 worker 全空闲、主线程 parked 在 `block_on`）。
+  修正为按架构声明布局（x86_64 packed / 其它架构 `repr(C)`），并加编译期 ABI 尺寸断言钉住。
+- **同一 fd 上多个等待者互相顶掉 waker（跨平台丢唤醒）**：`SlotState` 每个方向只存**一个** `Option<Waker>`，
+  `ReadyFuture::poll` 直接覆盖它、`dispatch` 只 `take()` 一个 → 同一 fd 上并发等待时**只有最后注册的
+  那个被唤醒**，先到的永远收不到通知。改为每方向一个等待者队列（每项带唯一 id，避免两个 future 共享
+  同一 waker 时误删对方条目），`dispatch` 唤醒该方向全部等待者。
+- **reactor 被一个已失效 socket 整体毒化（Windows 专属）**：`WSAPoll` 与 `poll(2)` 不同，数组里有**一个**
+  无效 socket 就整次失败（`WSAENOTSOCK`），而代码 `if n <= 0 { continue; }` → 热自旋且一个事件都不再
+  派发 → 进程内后续所有 IO 永久挂起。epoll 侧免疫（`epoll_ctl` 返回 `EBADF` 只跳过那一个）。
+  三条触发链一并堵住：`MoraTcpStream::close()` 关闭前先从 poller 摘除注册项（新增
+  `IoRegistration::unregister()`）、`ReadyFuture` 补 `Drop`（放弃等待时复位兴趣位）、
+  注册项字段前移（Rust 按声明顺序 drop → 先注销、后关句柄）。三个后端（epoll / kqueue / wsapoll）
+  的轮询失败路径统一改为退避重试；wsapoll 补 `POLLNVAL` 分支（**取 winsock2.h 的 0x0004，不是 POSIX 的
+  0x0020——后者在 Winsock 里是 `POLLWRBAND`**）。
+- **数字**：修复后 6 个挂死 target + 4 个失败 target 全部转绿（`p4_distributed_and_profiler` /
+  `p4_unboxed_vm_and_fibers` / `p5_distributed_v2` / `w2_tcp_networking` / `w4_std_http_and_mcp` /
+  `signature_parity` / `p3_tls_and_https` / `w2_4_scheduler_and_reactor` / `p3_cli_fmt_test_and_examples` /
+  `p5_std_nn_llm_and_perf_cli`）；新增 2 条回归（`concurrent_readers_on_one_stream_are_all_woken`、
+  `io_still_works_after_a_stream_is_closed`）。
+
+### 标准库体系：三层分类 + 官方编写规范 + 符合性门禁 + 库写法规范化
+
+- **三层分类**：基础库（随编译器发版、跨平台一致）/ 特化库（独立发版、默认实验）/ 适配库（跟规范走、
+  只承诺「能编译、能过测试、跟得上上游」）。定类按**固定顺序的三个问题**，第一问命中即停：
+  ① 不跟任何外部版本且「删掉它连程序都写不出来」→ 基础库；② 跟随外部规范或二进制格式
+  （TLS→RFC 8446、X.509→RFC 5280、GGUF→容器格式、CUDA→驱动 ABI）→ 适配库；③ 都不是 → 特化库。
+  顺序不能换：**JSON 按第二问落适配库**。`kind` 决定承诺上限与版本节奏、`stability` 记录当前状态，
+  两者正交；自举期间一律 `experimental`（含基础库）。
+- **官方标准规范** `docs/std-library-spec.md`（`mora-stdlib-spec/1`）：39 条编号条款（必须/应当/可以），
+  按三类作用域划（库级 / 纯 Mora 模块级 / 内建库级 = Rust 侧模块对象），每条标注「自动可检」或「需评审」；
+  需评审条款由清单里的签署记录担保，**缺签署记录的库视为未符合规范**。偏离「必须」条款的唯一途径是
+  登记例外（条款号 + 理由 + 到期时间）。
+- **清单 `std/manifest.json`**（唯一事实源，22 个官方库）：登记 `kind` / `stability` / `interface` /
+  `namespace` / `deps` / `bridge` / `platform` / `license` / `publish` / `conformance`；适配库另带版本矩阵
+  （跟随什么 / 支持什么 / 拒绝什么 / 怎么降级）。依赖按「import 闭包 ∪ 内建库调用」登记。
+- **符合性检查器** `tests/std_library_conformance.rs`：逐库逐条判定并打印符合性表，任一库任一「必须」条款
+  不通过即门禁失败（22 库 × 39 条款 → 自动违规 0、需评审未签署 0）。配套门禁：
+  `tests/std_library_tiers.rs`（清单完整性 / 字段校验政策 / 依赖方向 / 官方库只依赖官方库）、
+  `tests/std_library_module_rules.rs`（库模块顶层只允许声明与导出常量）、`tests/std_library_format.rs`
+  （写法符合 `mora fmt`）。共用件在 `tests/common/stdlib.rs`。
+- **字段校验政策**：界线只有一条——**管理器要靠它做决定的字段，拒；只用来显示的，警告**。拒绝项：
+  命名空间冲突、接口版本无法解析、依赖范围语法错、桥接描述为空、适配库缺版本矩阵、基础库/特化库收窄平台、
+  索引发布时字段缺失或处于降级；警告项：kind 提示值越界、目标平台写错、许可证不是 SPDX——警告后继续，
+  **并在构建日志与 lockfile 里记 degraded**。发布到索引全字段严格、缺一不可；**降级只对本地安装开放**。
+  `kind` 只是提示，代价要认：社区库可自称 adapter 却被 base 依赖，管理器不报错；**官方库之间仍严格校验**，
+  放松只发生在官方这一侧之外。官方侧默认全平台，**只有适配库**可收窄平台。
+- **库的写法规范化**：`std/` 15 个 `.mora` 里原有 **14 个**不符合 `mora fmt` 规范，已统一格式化
+  （**13 个文件 499 增 / 499 删，纯空白改动**，`git diff -w` 为空；Mora 的块结构由缩进决定，格式化器
+  只改缩进量不改结构），并由格式门禁逐文件比对、指出第一处差异的行号。
+- **数字**：符合性 22 库 × 39 条款全绿；四道库门禁全绿；全量回归 **263 个 test target / 1530 passed /
+  0 挂死 / 6 failed**（6 条全是本沙箱的环境限制：5 条为无 GPU 导致 vulkan:0 编译 SPIR-V 管线失败，
+  1 条是 lib 目标内 2 个 aarch64 专有用例——`native_wx_jit_step_pos_and_sign_avx2_sse2_f64_f32_exact`
+  断言「must be JIT-eligible on x86-64」但用例本身无 arch cfg、`row_norm_...` 的 Vulkan 管线编译）。
+
+### 库的层级违规修复：基础库不再依赖特化库 / 适配库
+
+- 符合性检查器查出两处**基础库依赖上层库**（写库时未做依赖处理），已**改代码**修掉，不靠例外登记：
+  - `std/os`（基础库）用 `exec.parallel` → 依赖特化库 `exec`：**拆出新库 `std/proc`**（进程执行领域，
+    特化库，依赖内建 `exec`），`run_cmds` 整体搬过去——「进程执行」不属于「路径 / 环境 / 平台元信息」
+    的能力面；`std/os` 回到只依赖 `file` 的干净状态。新库在 `src/lib.rs::resolve_std_module` 登记
+    （Mora 的 import 语义是把导出名引入作用域：`import "std/proc"` 后直接调 `run_cmds(...)`）。
+  - `std/math/bigint`（基础库）用 `json.stringify` 转字符串（4 处）→ 依赖适配库 `json`：改用自由内建
+    `str()`（实测 `str(int)` 与 `json.stringify(int)` 输出逐字节相同，含负数）→ bigint **零依赖**。
+- 连带：`tests/hir_hm_effects.rs` 里硬编码的「`std/os.mora` 的 `run_cmds` 效果行」样例随库迁移到
+  `std/proc.mora`；两个库的 S8.2 例外已撤销（**例外不该用来掩盖实现错误**）。
+- 复核：`std/nn/layers` → safetensors/gguf 的耦合**是正当的**——它传/收的是**张量字典**，格式解析仍留在
+  适配库，领域层没有吃外部格式的解析结果。
+
+### 形状求解器拆分与可靠性回归：按职责拆分 + 穷举精确真值差分 + 缺口登记
+
+- **按职责拆分** `src/common/omega.rs`（原 1848 行单文件，混装仿射规范形 / 单项式积 / Presburger 求解器 /
+  公开 API / 内联测试五件事）：`omega/{affine,monomial,dims,solver}.rs` + `omega.rs` 门面，
+  **所有既有路径 `crate::common::omega::X` 不变**（零调用点改动）；守卫同步把 `src/common` 纳入单文件
+  有效行 ≤ 2000 预算（此前只覆盖 syntax/hir/typeck/mir 四组 → 该文件可无约束膨胀）。
+- **可靠性回归**：新增 4 条**穷举精确真值**差分用例（单变量线性系统的解集可解析为区间/单点，不依赖搜索盒，
+  避免「解落在盒外」的假警报）——`check_sat` 与 `entails_le` 各 20000 个随机系统零偏差，
+  `dims_equiv` / `check_reshape_volume` 各 20000 例无「判真而假」；另加 `documented_claims_hold`
+  把文件头宣称的能力（GCD 不可满足性判定等）钉成用例。**求解器判定不得误判**：前者进类型检查
+  （形状相等判错 = 放行错误形状），后者决定 reshape 是否放行（判错 = 静默改变元素数）。
+- **缺口登记**（文档与实现对齐）：
+  - **整除型维度契约没有静态检查**——官方库存在整除型前提（`std/nn/layers` 的 `n_heads / n_kv_heads`
+    （GQA 要求整除）与 `d_model / n_heads`），目前只靠运行期整数除法静默截断；本模块备有整除下降能力，
+    但入口 `assume_divides` / `entails_divides` 是 `#[cfg(test)]`、生产路径尚未接线，且求解器未接入形状
+    合一路径（`unify_dim_linear` 走纯代数）→ 文件头原先把「精确整除下降」列为三大能力之一，与实现不符，
+    已按实际可达性改写并登记为已知缺口。
+  - 求解器的**唯一生产消费者**是 `src/common/kernel_bounds.rs` 的 GPU 共享内存边界证明。
+- **CI 门禁**：`cargo clippy --workspace --all-targets --all-features -- -D warnings`（告警即错误）——
+  本轮新增文件原有 10 处未满足（`collapsible_if` 7 / `needless_borrow` 1 / `question_mark` 1 / 未用导入 2），
+  已修（只动新增文件）。
+- **数字**：omega 9 个用例全绿（含 4 条差分回归，单条各覆盖 20000 组输入）；守卫 6/6；
+  `cargo fmt --check` 通过；上游 CI 的 Check / Clippy / Rustfmt / ubuntu / windows 全绿，
+  只剩 **macOS 的 `cargo test --lib`** —— 那是基线就有的既有红灯。
+
 ### D2：强类型收口（静态已知类型不得隐式放宽）
 
 - **定位对齐**：项目根本定位为静态类型、隐藏定位为强类型；能静态判定的错误必须在编译期拒绝。

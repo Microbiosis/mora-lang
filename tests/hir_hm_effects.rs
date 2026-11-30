@@ -475,10 +475,9 @@ fn std_library_effect_annotations_are_checked_on_hir() {
                 ("read_lines", vec!["io"]),
             ],
         ),
-        (
-            "std/os.mora",
-            vec![("cwd", vec!["io"]), ("run_cmds", vec!["io"])],
-        ),
+        ("std/os.mora", vec![("cwd", vec!["io"])]),
+        // 进程执行已从 `std/os` 拆到 `std/proc`（基础库不许依赖特化库 exec）。
+        ("std/proc.mora", vec![("run_cmds", vec!["io"])]),
     ];
     for (relative, expected) in cases {
         let source = std::fs::read_to_string(root.join(relative)).expect("读取标准库源文件");

@@ -541,7 +541,7 @@ end
 
 export task bigint_from_str_radix(input: string, radix: int): BigIntResult<BigInt>
   if radix < 2 or radix > 36 then
-    return BigIntResult ::Err("invalid radix " + json.stringify(radix) + ": expected 2..=36")
+    return BigIntResult ::Err("invalid radix " + str(radix) + ": expected 2..=36")
   end
   let trimmed = input.trim().replace("_", "")
   let n = len(trimmed)
@@ -589,7 +589,7 @@ export task bigint_parse(input: string): BigIntResult<BigInt>
 end
 
 export task bigint_pad9(limb: int): string
-  let s = json.stringify(limb)
+  let s = str(limb)
   while len(s) < 9
     assign s = "0" + s
   end
@@ -602,7 +602,7 @@ export task bigint_to_string(a: BigInt): string
   end
   let prefix = if a.sign < 0 then "-" else "" end
   let k = len(a.limbs) - 1
-  let out = prefix + json.stringify(a.limbs.get(k))
+  let out = prefix + str(a.limbs.get(k))
   assign k = k - 1
   while k >= 0
     assign out = out + bigint_pad9(a.limbs.get(k))
@@ -613,7 +613,7 @@ end
 
 export task bigint_to_radix_string(a: BigInt, radix: int): BigIntResult<string>
   if radix < 2 or radix > 36 then
-    return BigIntResult ::Err("invalid radix " + json.stringify(radix) + ": expected 2..=36")
+    return BigIntResult ::Err("invalid radix " + str(radix) + ": expected 2..=36")
   end
   if radix == 10 then
     return BigIntResult ::Ok(bigint_to_string(a))

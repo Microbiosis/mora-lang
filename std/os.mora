@@ -3,7 +3,9 @@
 -- Exposes first-class sandbox-verified `checked_path` capabilities backed by the
 -- runtime's `FsContext` / `FsPolicy` (`Unrestricted` or `Confined`), isolated
 -- per-runtime `virtual_cwd` (zero global `chdir` races), environment lookups,
--- host platform metadata, and parallel command execution.
+-- host platform metadata.
+--
+-- 进程执行不在本库：那是领域能力，见 `std/proc`（基础库不许依赖上层库）。
 
 export task check_path(raw: string): checked_path ! io
   return file.check_path(raw)
@@ -103,8 +105,4 @@ end
 
 export task copy_file(src: any, dst: any): nil ! io
   return file.copy(src, dst)
-end
-
-export task run_cmds(cmds: list<string>): list<dict<string, any>> ! io
-  return exec.parallel(cmds)
 end

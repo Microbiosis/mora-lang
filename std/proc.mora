@@ -1,0 +1,10 @@
+-- Pure-Mora standard library: Process Execution (`std/proc`)
+--
+-- 进程执行领域：并行执行命令、拿到每条命令的退出码与输出。
+--
+-- 与 `std/os`（路径 / 环境 / 平台元信息的能力面）分开：**本库是领域库**，
+-- 建立在语言内建的 `exec.*` 能力之上，不属于基础能力面——基础库不许依赖上层库。
+
+export task run_cmds(cmds: list<string>): list<dict<string, any>> ! io
+  return exec.parallel(cmds)
+end

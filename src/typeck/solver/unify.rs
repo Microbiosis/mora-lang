@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::error::TypeError;
 use crate::common::Span;
+use crate::common::omega::constraints::DimConstraints;
 use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
 
 /// Substitution mapping inference meta-variables, effect row variables, and tensor shape/device variables.
@@ -17,6 +18,8 @@ pub struct Substitution {
     dim_mapping: HashMap<u32, DimExpr>,
     shape_mapping: HashMap<TypeVarId, ShapeType>,
     device_mapping: HashMap<TypeVarId, DeviceType>,
+    /// 累积的维度约束集：维度合一在整组约束上判定（避免只看单个方程而误拒合法泛型程序）。
+    dim_constraints: DimConstraints,
 }
 
 impl Substitution {
@@ -27,6 +30,7 @@ impl Substitution {
             dim_mapping: HashMap::new(),
             shape_mapping: HashMap::new(),
             device_mapping: HashMap::new(),
+            dim_constraints: DimConstraints::new(),
         }
     }
 
@@ -247,6 +251,7 @@ impl Substitution {
             dim_mapping: new_dims,
             shape_mapping: self.shape_mapping.clone(),
             device_mapping: self.device_mapping.clone(),
+            dim_constraints: self.dim_constraints.clone(),
         })
     }
 
@@ -272,12 +277,16 @@ impl Substitution {
         for (k, v) in &other.device_mapping {
             new_devices.insert(k.clone(), self.apply_device(v));
         }
+        // 维度约束集取并集：两边知道的关系合起来才是完整的约束。
+        let mut new_constraints = self.dim_constraints.clone();
+        new_constraints.merge(&other.dim_constraints);
         Self {
             mapping: new_mapping,
             row_mapping: new_rows,
             dim_mapping: new_dims,
             shape_mapping: new_shapes,
             device_mapping: new_devices,
+            dim_constraints: new_constraints,
         }
     }
 }
@@ -610,6 +619,19 @@ fn unify_dim_at(
                     span,
                 });
             }
+            // 记录等式 `Meta(id) == other` 并判定该绑定是否得到**合法维度**（>= 1）。
+            // 判定在累积约束集上做：泛型参数的范围被别处钉住时也能证明出来，不会误拒。
+            match subst.dim_constraints.bind_dim(*id, other) {
+                crate::common::omega::DimVerdict::Legal => {}
+                crate::common::omega::DimVerdict::NoLegalSolution
+                | crate::common::omega::DimVerdict::Undecided => {
+                    return Err(TypeError::UnificationFailure {
+                        expected: format_type(&subst.apply(full_t1)),
+                        got: format_type(&subst.apply(full_t2)),
+                        span,
+                    });
+                }
+            }
             subst.dim_mapping.insert(*id, other.clone());
             if let DimExpr::Known(n) = other {
                 subst
@@ -621,7 +643,7 @@ fn unify_dim_at(
         }
         _ => {
             // P6-3: Presburger linear & commutative monomial dimension solver (`omega`-lite).
-            match crate::common::omega::unify_dim_linear(&a, &b) {
+            match crate::common::omega::unify_dim_linear(&a, &b, &mut subst.dim_constraints) {
                 crate::common::omega::DimUnifyOutcome::Equal => return Ok(()),
                 crate::common::omega::DimUnifyOutcome::Bind(id, solved) => {
                     if solved.contains_var(id) {

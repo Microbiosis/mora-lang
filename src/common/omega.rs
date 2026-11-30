@@ -23,6 +23,7 @@
 //! **按职责拆分**（原单文件 1848 行）：
 //!
 //! - [`affine`]：仿射规范形 `AffineExpr` 与整数辅助；
+//! - [`constraints`]：累积的维度约束集（维度合一在整组约束上判定，避免误拒合法泛型程序）；
 //! - [`monomial`]：交换单项式积 `MonomialProduct` 与 `reshape` 体积守恒；
 //! - [`dims`]：维度等价 `dims_equiv` 与线性/单项式维度合一；
 //! - [`solver`]：可判定整数线性求解器 `OmegaContext`（Pugh Omega Test lite，零外部依赖）。
@@ -45,11 +46,13 @@
 //! `check_reshape_volume` 都不得「判真而假」。
 
 pub mod affine;
+pub mod constraints;
 pub mod dims;
 pub mod monomial;
 pub mod solver;
 
 pub(crate) use affine::{AffineExpr, DimAtom};
+pub(crate) use constraints::{DimConstraints, DimVerdict};
 pub(crate) use dims::{DimUnifyOutcome, canonicalize_dim, dims_equiv, unify_dim_linear};
 pub use monomial::{VolumeCheck, check_reshape_volume};
 pub use solver::positive_dim_context;
@@ -165,6 +168,7 @@ mod tests {
         let res = unify_dim_linear(
             &add(mul(DimExpr::Known(2), DimExpr::Var(0)), DimExpr::Known(4)),
             &add(mul(DimExpr::Known(2), sym("S")), DimExpr::Known(8)),
+            &mut DimConstraints::new(),
         );
         assert_eq!(
             res,
@@ -172,17 +176,26 @@ mod tests {
         );
 
         // _d0 + S1 == S1 + S2  ==>  _d0 = S2
-        let res2 = unify_dim_linear(&add(DimExpr::Var(7), sym("S1")), &add(sym("S1"), sym("S2")));
+        let res2 = unify_dim_linear(
+            &add(DimExpr::Var(7), sym("S1")),
+            &add(sym("S1"), sym("S2")),
+            &mut DimConstraints::new(),
+        );
         assert_eq!(res2, DimUnifyOutcome::Bind(7, sym("S2")));
 
         // 2 * _d0 == 3  ==>  Contradiction over Z
-        let bad = unify_dim_linear(&mul(DimExpr::Known(2), DimExpr::Var(0)), &DimExpr::Known(3));
+        let bad = unify_dim_linear(
+            &mul(DimExpr::Known(2), DimExpr::Var(0)),
+            &DimExpr::Known(3),
+            &mut DimConstraints::new(),
+        );
         assert!(matches!(bad, DimUnifyOutcome::Contradiction(_)));
 
         // _d0 + 10 == 4  ==>  Contradiction (-6 < 0)
         let neg = unify_dim_linear(
             &add(DimExpr::Var(0), DimExpr::Known(10)),
             &DimExpr::Known(4),
+            &mut DimConstraints::new(),
         );
         assert!(matches!(neg, DimUnifyOutcome::Contradiction(_)));
 
@@ -190,6 +203,7 @@ mod tests {
         let mono = unify_dim_linear(
             &mul(DimExpr::Var(3), sym("H")),
             &mul(DimExpr::Known(4), sym("H")),
+            &mut DimConstraints::new(),
         );
         assert_eq!(mono, DimUnifyOutcome::Bind(3, DimExpr::Known(4)));
     }

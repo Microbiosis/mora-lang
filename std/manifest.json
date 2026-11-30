@@ -1,0 +1,687 @@
+{
+  "schema": "mora-stdlib-tiers/2",
+  "note": "标准库分层的唯一事实源。kind 决定承诺上限与版本节奏；stability 记录当前实际状态，与 kind 正交。官方库默认全平台（platform=all），platform 只在某个库确实做不到跨平台时才收窄；非法平台串按提示字段处理（警告后继续、按全平台回落）。每个官方库都必须符合 docs/std-library-spec.md，符合性由 tests/std_library_conformance.rs 逐库逐条判定。判据与执行点见 docs/standard-library-tiers.md。",
+  "libraries": [
+    {
+      "id": "math",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "math"
+      ],
+      "why": "不跟随任何外部版本；删掉它连算术表达式都写不出来。",
+      "namespace": "builtin/math",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "语言内建算术原语（i64 精确整数 / f64 浮点）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "stats",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "stats"
+      ],
+      "why": "不跟随任何外部版本；没有它连统计聚合都写不出来。",
+      "namespace": "builtin/stats",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "语言内建聚合原语",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "linalg",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "linalg"
+      ],
+      "why": "不跟随任何外部版本；没有它连向量/矩阵运算都写不出来。",
+      "namespace": "builtin/linalg",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "语言内建线性代数原语（Tensor 一维/二维运算）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "random",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "random"
+      ],
+      "why": "不跟随任何外部版本；随机是语言的基础能力之一。",
+      "namespace": "builtin/random",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "语言内建确定性 PRNG（SplitMix64）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "file",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "file"
+      ],
+      "why": "不跟随任何外部版本；没有它连读写数据都做不了。",
+      "namespace": "builtin/file",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "OS 文件系统调用（checked_path / FsContext 沙箱）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "os",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/os"
+      ],
+      "why": "不跟随任何外部版本；路径与环境是语言内实现的基础能力面。",
+      "namespace": "std/os",
+      "interface": "0.1",
+      "deps": {
+        "file": ">=0.1 <0.2"
+      },
+      "bridge": "file.* 内建 + 宿主平台元信息（无全局 chdir 竞争）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "io",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/io"
+      ],
+      "why": "不跟随任何外部版本；流式读写是基础能力面。",
+      "namespace": "std/io",
+      "interface": "0.1",
+      "deps": {
+        "file": ">=0.1 <0.2"
+      },
+      "bridge": "file.* 内建 + AsyncIoReactor 阻塞池",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "bigint",
+      "kind": "base",
+      "stability": "experimental",
+      "since": "0.110.0",
+      "modules": [
+        "std/math/bigint"
+      ],
+      "why": "不跟随任何外部版本；精确整数运算不依赖外部库。",
+      "namespace": "std/math/bigint",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "语言内建 i64 算术（base-10^9 limbs，纯 Mora 实现）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "exec",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "exec"
+      ],
+      "why": "不跟随外部版本、也不跟随外部二进制格式；但服务「进程与命令行」这一特定领域，带领域前提，故不入基础库。",
+      "namespace": "builtin/exec",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "OS 进程创建、信号与进程组",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": [
+          {
+            "clause": "E4.1",
+            "reason": "exec 是 Rust 侧内建模块对象，随编译器发版，暂不能满足「特化库独立发版」；自举后重写为纯 Mora 即可独立发版。",
+            "expires": "2026-12-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "proc",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.113.0",
+      "modules": [
+        "std/proc"
+      ],
+      "why": "进程执行是领域能力，不属于基础能力面：从 std/os 拆出独立成库，使基础库不再依赖特化库 exec。",
+      "namespace": "std/proc",
+      "interface": "0.1",
+      "deps": {
+        "exec": ">=0.1 <0.2"
+      },
+      "bridge": "语言内建 exec.* 能力之上的进程执行领域封装",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "testing",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.110.0",
+      "modules": [
+        "std/testing"
+      ],
+      "why": "服务「测试」领域；不是写出程序的前提。",
+      "namespace": "std/testing",
+      "interface": "0.1",
+      "deps": {
+        "random": ">=0.1 <0.2"
+      },
+      "bridge": "random.* 内建的确定性 PRNG",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "trace",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/trace"
+      ],
+      "why": "服务「可观测性」领域；不是写出程序的前提。",
+      "namespace": "std/trace",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "profiler() 内建 + ComputeDag/GPU/KV/ProcessGroup 钩子",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "layers",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/layers"
+      ],
+      "why": "神经网络层定义，纯语言内实现，带「张量/算子」领域前提。",
+      "namespace": "std/nn/layers",
+      "interface": "0.1",
+      "deps": {
+        "gguf": ">=0.1 <0.2",
+        "math": ">=0.1 <0.2",
+        "safetensors": ">=0.1 <0.2"
+      },
+      "bridge": "Tensor / autograd 内建算子",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "optim",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/optim"
+      ],
+      "why": "优化器（AdamW 等），带「训练」领域前提。",
+      "namespace": "std/nn/optim",
+      "interface": "0.1",
+      "deps": {
+        "layers": ">=0.1 <0.2",
+        "math": ">=0.1 <0.2"
+      },
+      "bridge": "Tensor + 反向模式 AD（AdamW 等）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "serving",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/serving"
+      ],
+      "why": "推理服务编排，带「服务化」领域前提。",
+      "namespace": "std/nn/serving",
+      "interface": "0.1",
+      "deps": {
+        "http": ">=0.1 <0.2",
+        "json": ">=0.1 <0.2",
+        "layers": ">=0.1 <0.2",
+        "mcp": ">=0.1 <0.2",
+        "tokenizer": ">=0.1 <0.2",
+        "trace": ">=0.1 <0.2"
+      },
+      "bridge": "Tensor + HTTP/MCP 传输",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "json",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.104.0",
+      "modules": [
+        "json",
+        "std/json"
+      ],
+      "follows": "RFC 8259 (JSON)",
+      "supports": [
+        "RFC 8259"
+      ],
+      "rejects": [],
+      "degrade": "JSON 无版本号概念：按 RFC 8259 严格解析——拒绝注释、尾逗号、NaN/Infinity 字面量、前导零与单引号；带 BOM 的输入按 RFC 8259 §8.1 允许（首字节可跳过），但拒绝 UTF-16/32 BOM。",
+      "why": "跟随 RFC 8259 走，属适配库；直觉上人人要用，但按第二问它跟规范走，不能放基础库。",
+      "conflict": "同一库两份实现：Rust 内建 json.* 与纯 Mora std/json（当前 std/json 只是 5 个导出的薄封装）。自举完成后应只剩纯 Mora 一份。",
+      "namespace": "std/json",
+      "interface": "0.1",
+      "deps": {
+        "json": ">=0.1 <0.2"
+      },
+      "bridge": "RFC 8259 文法（自举后自持，不依赖 Rust 侧 json.*）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": [
+          {
+            "clause": "E5.1",
+            "reason": "json 库当前同时存在 Rust 内建 json.* 与纯 Mora std/json（后者只是 5 个导出的薄封装）；自举完成、纯 Mora 实现接管后撤销本例外。",
+            "expires": "2026-12-31"
+          }
+        ]
+      }
+    },
+    {
+      "id": "http",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.110.0",
+      "modules": [
+        "std/net/http"
+      ],
+      "follows": "RFC 9110/9111/9112 (HTTP/1.1)",
+      "supports": [
+        "HTTP/1.1 (RFC 9112)"
+      ],
+      "rejects": [
+        "HTTP/0.9（无版本行的裸响应）",
+        "HTTP/2 与 HTTP/3 的线协议"
+      ],
+      "degrade": "只实现 HTTP/1.1：收到 HTTP/2 之前的客户端先验（PRI * HTTP/2.0）或 h2c 升级请求时直接回 505 并说明只支持 HTTP/1.1，不做静默降级。",
+      "why": "跟随 HTTP 规范与线格式。",
+      "namespace": "std/net/http",
+      "interface": "0.1",
+      "deps": {
+        "json": ">=0.1 <0.2"
+      },
+      "bridge": "RFC 9112 线格式 + Mora async TCP 原语",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "tls",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.110.0",
+      "modules": [
+        "std/net/tls"
+      ],
+      "follows": "RFC 8446 (TLS 1.3) / RFC 5246 (TLS 1.2)",
+      "supports": [
+        "TLS 1.2 (RFC 5246)",
+        "TLS 1.3 (RFC 8446)"
+      ],
+      "rejects": [
+        "SSL 2.0",
+        "SSL 3.0 (RFC 6101)",
+        "TLS 1.0 (RFC 2246)",
+        "TLS 1.1 (RFC 4346)"
+      ],
+      "degrade": "TLS 1.3 优先，1.3 不可用时回落到 1.2；SSLv3 与 TLS 1.0/1.1 一律握手失败并给出明确诊断，不静默回落到明文。",
+      "why": "跟随 TLS 规范（RFC 8446）走。",
+      "namespace": "std/net/tls",
+      "interface": "0.1",
+      "deps": {
+        "file": ">=0.1 <0.2"
+      },
+      "bridge": "OS TLS 原语（Windows Schannel / Unix OpenSSL-LibreSSL）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "mcp",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.110.0",
+      "modules": [
+        "std/mcp"
+      ],
+      "follows": "MCP 规范（JSON-RPC 2.0 over HTTP+SSE / Stdio NDJSON）",
+      "supports": [
+        "protocolVersion 2024-11-05"
+      ],
+      "rejects": [],
+      "degrade": "协议版本高于 2024-11-05 时按已知方法子集应答并在 initialize 回带本实现支持的版本，不因单个未知方法而中断整个会话。",
+      "why": "跟随 MCP 规范与 JSON-RPC 2.0 线格式。",
+      "namespace": "std/mcp",
+      "interface": "0.1",
+      "deps": {
+        "http": ">=0.1 <0.2",
+        "json": ">=0.1 <0.2"
+      },
+      "bridge": "MCP 规范 + JSON-RPC 2.0（HTTP+SSE / Stdio NDJSON）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "gguf",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/gguf"
+      ],
+      "follows": "GGUF 容器格式（ggml-org）",
+      "supports": [
+        "GGUF v2",
+        "GGUF v3"
+      ],
+      "rejects": [
+        "GGUF v1",
+        "未知版本号"
+      ],
+      "degrade": "版本号既非 2 也非 3 时直接报错「unsupported GGUF version」；对齐参数 general.alignment 缺省 32B。",
+      "why": "跟随 GGUF 二进制容器格式。",
+      "namespace": "std/nn/gguf",
+      "interface": "0.1",
+      "deps": {
+        "file": ">=0.1 <0.2"
+      },
+      "bridge": "GGUF v2/v3 容器格式（ggml-org）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "safetensors",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/safetensors"
+      ],
+      "follows": "safetensors 序列化格式（Hugging Face）",
+      "supports": [
+        "safetensors v1 布局（8B 头 + JSON 元数据 + 张量数据）"
+      ],
+      "rejects": [
+        "带扩展头（8B 头起始不是小端 u64 长度）的变体"
+      ],
+      "degrade": "头部长度或 JSON 元数据不合法时按格式错误拒绝，不做「尽力解析」。",
+      "why": "跟随 safetensors 二进制格式。",
+      "namespace": "std/nn/safetensors",
+      "interface": "0.1",
+      "deps": {
+        "file": ">=0.1 <0.2",
+        "json": ">=0.1 <0.2"
+      },
+      "bridge": "safetensors 二进制布局（Hugging Face）",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
+      "id": "tokenizer",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/nn/tokenizer"
+      ],
+      "follows": "Hugging Face tokenizers JSON 规范",
+      "supports": [
+        "tokenizers JSON（BPE / WordPiece / Unigram 模型）"
+      ],
+      "rejects": [],
+      "degrade": "未知的 model 类型按「不支持的模型」报错，不用近似模型顶替。",
+      "why": "跟随 tokenizers 的模型文件规范。",
+      "namespace": "std/nn/tokenizer",
+      "interface": "0.1",
+      "deps": {
+        "gguf": ">=0.1 <0.2"
+      },
+      "bridge": "tokenizers JSON 模型文件规范",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-11-30",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    }
+  ]
+}

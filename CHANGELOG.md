@@ -91,6 +91,16 @@ All notable changes to Mora will be documented in this file.
   `dims_equiv` / `check_reshape_volume` 各 20000 例无「判真而假」；另加 `documented_claims_hold`
   把文件头宣称的能力（GCD 不可满足性判定等）钉成用例。**求解器判定不得误判**：前者进类型检查
   （形状相等判错 = 放行错误形状），后者决定 reshape 是否放行（判错 = 静默改变元素数）。
+- **维度合一的判定修正**（`unify_dim_linear` 的 `Bind` / `Contradiction` 两个出口直接决定类型检查结论）：
+  - **Bind 可能给出非法维度（0）**：维度活在 **ℤ≥1**（运行期由 `checked_numel` 强制
+    「Tensor shape dimensions must be positive (> 0)」），但求解器按 ℤ 解且只挡负数、漏了 0 ——
+    `_d0 == 0`、`_d0 + 1 == 1`、`3 * _d1 == _d1 + _d1` 都会得到 `Bind(..., Known(0))`。
+    这些等式**没有合法维度解**，正确结论是 `Contradiction`（编译期拒绝），而不是把 0 当正解绑出去
+    ——那会让类型检查放行一个运行期必然 panic 的程序。随机差分里约 **4%** 的 Bind 会绑到 0。
+  - **把「符号量取值未知」当成「不可整除」→ 假 Contradiction**：`2 * _d0 == H`（H 符号量）被以
+    「2 does not divide H」判为无解，但该理由是假的（H 为偶数时就有解），正确结论是「未定」。
+  - 回归：新增 3 条用例（20000 个随机单 meta 数值等式对**精确 ℤ 解集**逐条对照：Bind 必须满足等式、
+    必须是合法维度、必须是精确解；Contradiction 必须真的没有合法维度解）。
 - **缺口登记**（文档与实现对齐）：
   - **整除型维度契约没有静态检查**——官方库存在整除型前提（`std/nn/layers` 的 `n_heads / n_kv_heads`
     （GQA 要求整除）与 `d_model / n_heads`），目前只靠运行期整数除法静默截断；本模块备有整除下降能力，

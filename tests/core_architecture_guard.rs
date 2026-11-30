@@ -1004,7 +1004,9 @@ fn file_budget_and_runtime_non_growth() {
         let Some(group) = group_of(&file.rel) else {
             continue;
         };
-        if !matches!(group, "syntax" | "hir" | "typeck" | "mir") {
+        // 中立层（src/common）同样纳入单文件预算：omega / kernel_bounds 之类的
+        // 文件体量大，拆过之后要防止重新膨胀。
+        if !matches!(group, "syntax" | "hir" | "typeck" | "mir" | "common") {
             continue;
         }
         let lines = file.effective_lines();

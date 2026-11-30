@@ -8,7 +8,7 @@ CURRENT_PHASE = cutover
 
 本阶段（cutover）只有一种阶段，不存在任何后续阶段编号。ALLOW 的 phase 字段只能写 cutover；
 当前 ALLOW = 0 条、CUTOVER_COMPLETE = true，守卫处于严格口径：依赖禁止边目标 0、旧栈符号
-严格 0、旧栈路径必须不存在、数据模型唯一 home、核心四组单文件有效行 <= 2000、runtime/value
+严格 0、旧栈路径必须不存在、数据模型唯一 home、核心四组 + 中立层（src/common）单文件有效行 <= 2000、runtime/value
 只降不增。行数口径为「有效行」（非纯空白行）。
 
 ---
@@ -173,7 +173,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 
 | 规则 | 口径 | 目标 | 当前基线 |
 |---|---|---|---|
-| 核心文件预算 | src/syntax、src/hir、src/typeck、src/mir 每文件有效行 | <= 2000 | 0 个超限 |
+| 核心文件预算 | src/syntax、src/hir、src/typeck、src/mir、src/common 每文件有效行 | <= 2000 | 0 个超限 |
 | runtime 只降不增 | src/runtime/** 与 src/value/** 每文件有效行 | current <= baseline | 57 文件实测基线（含 runtime/effect_data.rs） |
 
 拆分结果（拆分前物理行 -> 拆分后物理行 / 有效行，全为纯移动、行为不变）：

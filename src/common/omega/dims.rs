@@ -4,6 +4,7 @@ use crate::common::types::{DimExpr, DimOp};
 
 use super::affine::{AffineExpr, DimAtom, gcd_i128};
 use super::monomial::{MonoFactor, MonomialProduct};
+use super::solver::{OmegaContext, SolveResult};
 
 /// Canonicalize a [`DimExpr`] using exact affine normal form (for linear expressions) or
 /// commutative monomial normal form (for multiplicative expressions), preserving structural
@@ -84,6 +85,62 @@ pub(crate) enum DimUnifyOutcome {
     Defer,
 }
 
+/// 判定一个维度解是否**可证**是合法维度（>= 1）。
+///
+/// 上下文：其它原子维度 >= 1（维度域不变式，见 [`super::solver::positive_dim_context`]）
+/// 加上原等式本身（`residual == 0`）。`bound` 是正在求解的 meta —— **不能**假设它 >= 1，
+/// 否则「解 >= 1」会被这个假设自己证明，判定变成恒真。
+///
+/// 返回 `Some(true)` = 可证 >= 1；`Some(false)` = 可证 < 1（永不合法）；
+/// `None` = 判不出来（此时**不能**当正解交出去，但也**不能**据此拒绝——否则会误拒合法程序）。
+fn provable_dim_ge_one(
+    sol: &AffineExpr,
+    bound: Option<u32>,
+    residual: Option<&AffineExpr>,
+) -> Option<bool> {
+    let mut atoms: Vec<DimAtom> = sol.terms.keys().cloned().collect();
+    if let Some(r) = residual {
+        atoms.extend(r.terms.keys().cloned());
+    }
+    let mut ctx = OmegaContext::new();
+    for atom in atoms {
+        if let DimAtom::Meta(id) = &atom
+            && Some(*id) == bound
+        {
+            continue;
+        }
+        ctx.assume_positive(atom);
+    }
+    if let Some(r) = residual {
+        ctx.assume_eq(r, &AffineExpr::constant(0));
+    }
+    if ctx.entails_le(&AffineExpr::constant(1), sol) == SolveResult::True {
+        return Some(true);
+    }
+    if ctx.entails_le(sol, &AffineExpr::constant(0)) == SolveResult::True {
+        return Some(false);
+    }
+    None
+}
+
+/// 单项式解的正性判定：系数 >= 1 且**每个因子**都可证 >= 1 → 乘积 >= 1。
+fn monomial_provable_dim_ge_one(m: &MonomialProduct) -> Option<bool> {
+    if m.coeff < 1 {
+        return Some(false);
+    }
+    for factor in m.factors.keys() {
+        let MonoFactor::Affine(aff) = factor else {
+            return None;
+        };
+        match provable_dim_ge_one(aff, None, None) {
+            Some(true) => {}
+            Some(false) => return Some(false),
+            None => return None,
+        }
+    }
+    Some(true)
+}
+
 /// Attempt exact linear / monomial dimension unification for `d1 == d2`.
 pub(crate) fn unify_dim_linear(d1: &DimExpr, d2: &DimExpr) -> DimUnifyOutcome {
     if dims_equiv(d1, d2) {
@@ -145,6 +202,11 @@ pub(crate) fn unify_dim_linear(d1: &DimExpr, d2: &DimExpr) -> DimUnifyOutcome {
                 ));
             }
             if let Some(dim_sol) = sol.to_dim_expr() {
+                if let Some(false) = provable_dim_ge_one(&sol, Some(id), Some(&diff)) {
+                    return DimUnifyOutcome::Contradiction(format!(
+                        "dimension equality `{d1} == {d2}` solves to a dimension below 1 (`{sol}`), but Mora dimensions must be >= 1"
+                    ));
+                }
                 return DimUnifyOutcome::Bind(id, dim_sol);
             }
             return DimUnifyOutcome::Contradiction(format!(
@@ -172,6 +234,11 @@ pub(crate) fn unify_dim_linear(d1: &DimExpr, d2: &DimExpr) -> DimUnifyOutcome {
             if let Some(sol) = rest.scale(-coeff)
                 && let Some(dim_sol) = sol.to_dim_expr()
             {
+                if let Some(false) = provable_dim_ge_one(&sol, Some(id), Some(&diff)) {
+                    return DimUnifyOutcome::Contradiction(format!(
+                        "dimension equality `{d1} == {d2}` solves to a dimension below 1 (`{sol}`), but Mora dimensions must be >= 1"
+                    ));
+                }
                 return DimUnifyOutcome::Bind(id, dim_sol);
             }
         }
@@ -205,6 +272,11 @@ pub(crate) fn unify_dim_linear(d1: &DimExpr, d2: &DimExpr) -> DimUnifyOutcome {
             && !rb.contains_meta_var()
             && let Some(dim_sol) = rb.to_dim_expr()
         {
+            if let Some(false) = monomial_provable_dim_ge_one(&rb) {
+                return DimUnifyOutcome::Contradiction(format!(
+                    "dimension equality `{d1} == {d2}` solves to a dimension below 1 (`{dim_sol}`), but Mora dimensions must be >= 1"
+                ));
+            }
             if let DimExpr::Known(c) = dim_sol
                 && c < 1
             {
@@ -218,6 +290,11 @@ pub(crate) fn unify_dim_linear(d1: &DimExpr, d2: &DimExpr) -> DimUnifyOutcome {
             && !la.contains_meta_var()
             && let Some(dim_sol) = la.to_dim_expr()
         {
+            if let Some(false) = monomial_provable_dim_ge_one(&la) {
+                return DimUnifyOutcome::Contradiction(format!(
+                    "dimension equality `{d1} == {d2}` solves to a dimension below 1 (`{dim_sol}`), but Mora dimensions must be >= 1"
+                ));
+            }
             if let DimExpr::Known(c) = dim_sol
                 && c < 1
             {
@@ -594,6 +671,134 @@ mod unification {
         assert!(
             matches!(res, DimUnifyOutcome::Defer),
             "符号量的整除性取决于未知取值，应为 Defer，实际 {res:?}"
+        );
+    }
+
+    /// 独立判定「可证 < 1」：各系数都 <= 0 时，表达式在「所有原子取最小值 1」处取到上界，
+    /// 上界 < 1 即为必小于 1。
+    /// 刻意**不复用**被测的 `provable_dim_ge_one`，避免自证。
+    fn provably_below_one(sol: &AffineExpr) -> bool {
+        let coeffs: Vec<i128> = sol.terms.values().copied().collect();
+        if !coeffs.iter().all(|&c| c <= 0) {
+            return false;
+        }
+        // 各原子取其最小值 1 时取到上界。
+        sol.constant + coeffs.iter().sum::<i128>() < 1
+    }
+
+    /// 带符号量与 meta 的维度生成器（覆盖表达式解那条路径）。
+    fn gen_sym_dim(rng: &mut Rng, depth: u32, metas: &[u32]) -> DimExpr {
+        let pick = if depth == 0 { rng.next(3) } else { rng.next(7) };
+        match pick {
+            0 => DimExpr::Known(rng.next(5) as usize + 1),
+            1 => DimExpr::Symbolic(["H", "W", "D"][rng.next(3) as usize].to_string()),
+            2 => DimExpr::Var(metas[rng.next(metas.len() as u64) as usize]),
+            3 => DimExpr::BinOp(
+                DimOp::Add,
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+            ),
+            4 => DimExpr::BinOp(
+                DimOp::Sub,
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+            ),
+            5 => DimExpr::BinOp(
+                DimOp::Mul,
+                Box::new(DimExpr::Known(rng.next(3) as usize + 1)),
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+            ),
+            _ => DimExpr::BinOp(
+                DimOp::Div,
+                Box::new(gen_sym_dim(rng, depth - 1, metas)),
+                Box::new(DimExpr::Known(rng.next(3) as usize + 1)),
+            ),
+        }
+    }
+
+    #[test]
+    fn expression_bind_must_satisfy_equation_and_not_be_provably_invalid() {
+        let mut rng = Rng::new(0xB12D_0000_0001);
+        let metas = [0u32, 1u32];
+        let mut wrong: Vec<String> = Vec::new();
+        let mut binds = 0usize;
+        for _ in 0..30_000 {
+            let a = gen_sym_dim(&mut rng, 3, &metas);
+            let b = gen_sym_dim(&mut rng, 3, &metas);
+            let DimUnifyOutcome::Bind(id, solved) = unify_dim_linear(&a, &b) else {
+                continue;
+            };
+            binds += 1;
+            // 绑定值必须满足等式。
+            let left = subst(&a, id, &solved);
+            let right = subst(&b, id, &solved);
+            if !dims_equiv(&left, &right) {
+                wrong.push(format!("Bind({id}, {solved:?}) 不满足等式：{a:?} == {b:?}"));
+                continue;
+            }
+            // 解不得「可证 < 1」。
+            if let Some(aff) = AffineExpr::from_dim(&solved) {
+                if provably_below_one(&aff) {
+                    wrong.push(format!(
+                        "Bind({id}, {solved:?}) 可证 < 1（非法维度）：{a:?} == {b:?}"
+                    ));
+                }
+            } else if let DimExpr::Known(c) = solved
+                && c < 1
+            {
+                wrong.push(format!(
+                    "Bind({id}, {solved:?}) 是非法维度（dim 必须 >= 1）：{a:?} == {b:?}"
+                ));
+            }
+        }
+        assert!(
+            wrong.is_empty(),
+            "表达式解的 Bind 不合法 {} 例（bind={binds}）：\n{}",
+            wrong.len(),
+            wrong.join("\n")
+        );
+    }
+
+    #[test]
+    fn expression_solution_must_be_provably_valid() {
+        // `2 * _d0 == 0 - 2 * S` → 解是 `-S`（S >= 1 ⇒ 必 < 1）→ 无合法维度解。
+        let res = unify_dim_linear(
+            &DimExpr::BinOp(
+                DimOp::Mul,
+                Box::new(DimExpr::Known(2)),
+                Box::new(DimExpr::Var(0)),
+            ),
+            &DimExpr::BinOp(
+                DimOp::Sub,
+                Box::new(DimExpr::Known(0)),
+                Box::new(DimExpr::BinOp(
+                    DimOp::Mul,
+                    Box::new(DimExpr::Known(2)),
+                    Box::new(DimExpr::Symbolic("S".into())),
+                )),
+            ),
+        );
+        assert!(
+            matches!(res, DimUnifyOutcome::Contradiction(_)),
+            "解可证 < 1，不该当成正解，实际 {res:?}"
+        );
+        // `2 * _d0 == 2 * S` → 解是 `S`（S >= 1 ⇒ 必 >= 1）→ 合法绑定。
+        let res = unify_dim_linear(
+            &DimExpr::BinOp(
+                DimOp::Mul,
+                Box::new(DimExpr::Known(2)),
+                Box::new(DimExpr::Var(0)),
+            ),
+            &DimExpr::BinOp(
+                DimOp::Mul,
+                Box::new(DimExpr::Known(2)),
+                Box::new(DimExpr::Symbolic("S".into())),
+            ),
+        );
+        assert_eq!(
+            res,
+            DimUnifyOutcome::Bind(0, DimExpr::Symbolic("S".into())),
+            "解可证 >= 1，应照常绑定"
         );
     }
 

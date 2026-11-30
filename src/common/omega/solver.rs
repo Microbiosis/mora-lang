@@ -934,7 +934,7 @@ mod differential {
 
     /// 区间上 `a * v + c <= 0` 是否恒成立。
     fn holds_over(lhs: &AffineExpr, rhs: &AffineExpr, lo: i128, hi: i128) -> bool {
-        let Some(diff) = lhs.sub(&rhs) else {
+        let Some(diff) = lhs.sub(rhs) else {
             return true;
         };
         let a = *diff.terms.get(&DimAtom::Symbolic("X".into())).unwrap_or(&0);

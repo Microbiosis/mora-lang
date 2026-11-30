@@ -139,6 +139,23 @@ pub fn parse_interface(text: &str) -> Option<(u32, u32)> {
     Some((major, minor))
 }
 
+/// 拆出比较符与其余部分（`>=` `<=` `>` `<` `=`）。
+fn split_comparator(token: &str) -> Option<(&'static str, &str)> {
+    if let Some(rest) = token.strip_prefix(">=") {
+        Some((">=", rest))
+    } else if let Some(rest) = token.strip_prefix("<=") {
+        Some(("<=", rest))
+    } else if let Some(rest) = token.strip_prefix('>') {
+        Some((">", rest))
+    } else if let Some(rest) = token.strip_prefix('<') {
+        Some(("<", rest))
+    } else if let Some(rest) = token.strip_prefix('=') {
+        Some(("=", rest))
+    } else {
+        None
+    }
+}
+
 /// 依赖范围：`*` 或若干以空格分隔的比较符（`>=` `>` `<=` `<` `=`）+ 版本。
 pub fn parse_range(text: &str) -> Option<Vec<(&'static str, (u32, u32))>> {
     let text = text.trim();
@@ -147,19 +164,7 @@ pub fn parse_range(text: &str) -> Option<Vec<(&'static str, (u32, u32))>> {
     }
     let mut out = Vec::new();
     for token in text.split_whitespace() {
-        let (op, rest) = if let Some(rest) = token.strip_prefix(">=") {
-            (">=", rest)
-        } else if let Some(rest) = token.strip_prefix("<=") {
-            ("<=", rest)
-        } else if let Some(rest) = token.strip_prefix('>') {
-            (">", rest)
-        } else if let Some(rest) = token.strip_prefix('<') {
-            ("<", rest)
-        } else if let Some(rest) = token.strip_prefix('=') {
-            ("=", rest)
-        } else {
-            return None;
-        };
+        let (op, rest) = split_comparator(token)?;
         out.push((op, parse_interface(rest)?));
     }
     if out.is_empty() {
@@ -427,13 +432,11 @@ pub fn imports_of(spec: &str) -> Vec<String> {
     let mut out = Vec::new();
     for line in text.lines() {
         let line = line.trim();
-        if let Some(rest) = line.strip_prefix("import ") {
-            let rest = rest.trim();
-            if let Some(inner) = rest.strip_prefix('"') {
-                if let Some(end) = inner.find('"') {
-                    out.push(inner[..end].to_string());
-                }
-            }
+        if let Some(rest) = line.strip_prefix("import ")
+            && let Some(inner) = rest.trim().strip_prefix('"')
+            && let Some(end) = inner.find('"')
+        {
+            out.push(inner[..end].to_string());
         }
     }
     out

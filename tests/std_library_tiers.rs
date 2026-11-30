@@ -3,7 +3,7 @@
 //! 规范见 `docs/standard-library-tiers.md` 与 `docs/std-library-spec.md`。
 //! 共用件（清单加载、仓库侧事实、声明判定）在 `tests/common/stdlib.rs`。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 mod common;
 use common::stdlib::*;
@@ -175,12 +175,12 @@ fn tier_coupling_report() {
             continue;
         }
         for imported in imports_of(spec) {
-            if let Some((dep_kind, dep_lib)) = by_spec.get(&imported) {
-                if dep_kind == "adapted" {
-                    notes.push(format!(
-                        "[分层报告] 特化库 {spec}（{lib}）直接依赖适配库 {imported}（{dep_lib}）——领域层被外部格式/协议绑死"
-                    ));
-                }
+            if let Some((dep_kind, dep_lib)) = by_spec.get(&imported)
+                && dep_kind == "adapted"
+            {
+                notes.push(format!(
+                    "[分层报告] 特化库 {spec}（{lib}）直接依赖适配库 {imported}（{dep_lib}）——领域层被外部格式/协议绑死"
+                ));
             }
         }
     }

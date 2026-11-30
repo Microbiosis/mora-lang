@@ -13,7 +13,7 @@
 //! 允许的顶层项：函数、结构体、枚举、trait、impl、类型别名、kernel 块、宏定义、
 //! 效果签名、`import`，以及包住声明的 `export`。
 
-use mora::hir::node::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use mora::hir::node::{HirStmt, HirStmtKind};
 use mora::hir::{NodeIdGen, parse_hir};
 
 mod common;

@@ -118,12 +118,11 @@ fn builtin_usage(src: &str) -> BTreeSet<String> {
     let mut used = BTreeSet::new();
     for stmt in &program.stmts {
         walk_stmt(stmt, &mut |expr| {
-            if let HirExprKind::MethodCall { receiver, .. } = &expr.kind {
-                if let HirExprKind::Variable(name) = &receiver.kind {
-                    if builtins.contains(name) {
-                        used.insert(name.clone());
-                    }
-                }
+            if let HirExprKind::MethodCall { receiver, .. } = &expr.kind
+                && let HirExprKind::Variable(name) = &receiver.kind
+                && builtins.contains(name)
+            {
+                used.insert(name.clone());
             }
         });
     }
@@ -276,10 +275,11 @@ fn every_official_library_conforms_to_the_spec() {
                             }
                         }
                         for dep in used {
-                            if let Some((dep_kind, dep_lib)) = by_spec.get(dep.as_str()) {
-                                if lib.kind == "base" && dep_kind != "base" {
-                                    bad.push(format!("{m} → {dep}（{dep_lib}）"));
-                                }
+                            if let Some((dep_kind, dep_lib)) = by_spec.get(dep.as_str())
+                                && lib.kind == "base"
+                                && dep_kind != "base"
+                            {
+                                bad.push(format!("{m} → {dep}（{dep_lib}）"));
                             }
                         }
                     }
@@ -409,10 +409,10 @@ fn every_official_library_conforms_to_the_spec() {
                 "S6.1" => {
                     let mut bad = Vec::new();
                     for m in &mora_modules {
-                        if let Some(src) = sources.get(*m) {
-                            if *src != mora::syntax::format::format_document(src) {
-                                bad.push(m.to_string());
-                            }
+                        if let Some(src) = sources.get(*m)
+                            && *src != mora::syntax::format::format_document(src)
+                        {
+                            bad.push(m.to_string());
                         }
                     }
                     (bad.is_empty(), bad.join(", "))

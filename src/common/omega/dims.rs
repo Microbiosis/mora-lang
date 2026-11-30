@@ -350,11 +350,11 @@ mod differential {
                 for s in SYMS {
                     m.insert(s.to_string(), (rng.next(7) as i128) - 3);
                 }
-                if let (Some(x), Some(y)) = (eval(&a, &m), eval(&b, &m)) {
-                    if x != y {
-                        counterexample = true;
-                        break;
-                    }
+                if let (Some(x), Some(y)) = (eval(&a, &m), eval(&b, &m))
+                    && x != y
+                {
+                    counterexample = true;
+                    break;
                 }
             }
             if counterexample {

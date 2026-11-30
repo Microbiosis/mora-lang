@@ -130,6 +130,11 @@ All notable changes to Mora will be documented in this file.
     - `examples/ml_weights_safetensors_gguf.mora` / `examples/llm_train_and_serve_e2e.mora` 的
       错误兜底哨兵由 0 维改为 1 元素（断言相应改为 `numel() > 1`）——原哨兵在运行期会炸，
       根本到不了断言。
+    - `src/typeck/solver/unify.rs` 的常量→维度路径：绑定 `Type::ConstInt(n)` 到推断元变量时，
+      原判据只挡 `n < 0`，**0 会被原样写进 `dim_mapping`**（注解写成 `[0]` 的 0 维因此能进
+      替换表）→ 改为只接受 `n >= 1`。这条路径无法区分「维度元变量」与「const 泛型整数元变量」
+      （`TypeVarId::Meta` 是两层共享的 id 空间），所以不合法常量只**不记维度**（维度保持未定），
+      而不是直接判类型错误。
   - 回归：新增 6 条用例（20000 个随机单 meta 数值等式对**精确 ℤ 解集**逐条对照：Bind 必须满足等式、
     必须是合法维度、必须是精确解；Contradiction 必须真的没有合法维度解；30000 组「符号量 + meta」
     系统验证表达式解不得可证 < 1——该判定用**独立**的边界分析实现，不复用被测代码；

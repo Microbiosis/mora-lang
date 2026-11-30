@@ -239,8 +239,13 @@ impl Substitution {
 
         let mut new_mapping = self.mapping.clone();
         let mut new_dims = self.dim_mapping.clone();
+        // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维：`Tensor shape dimensions must be
+        // positive (> 0)`）→ 常量 0 不能作为维度记进 dim_mapping（否则「注解写成 [0]」的
+        // 0 维会原样落进替换表）。负数同理。注意 `TypeVarId::Meta` 是类型层与维度层**共享**
+        // 的推断元变量 id 空间，这里无法区分「维度元变量」与「const 泛型整数元变量」，
+        // 因此不合法的常量只**不记维度**（维度保持未定），而不是直接判类型错误。
         if let (TypeVarId::Meta(dim_id), Type::ConstInt(n)) = (&var, &ty)
-            && *n >= 0
+            && *n >= 1
         {
             new_dims.insert(*dim_id, DimExpr::Known(*n as usize));
         }
@@ -1271,7 +1276,7 @@ fn contains_typevar_resolved(s: &Substitution, var: &TypeVarId, ty: &Type) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::common::types::Type;
+    use crate::common::types::{DimExpr, Type};
 
     fn tv(id: u32) -> Type {
         Type::TypeVar(TypeVarId::Meta(id))
@@ -1296,6 +1301,23 @@ mod tests {
         let subst = Substitution::new();
         let result = unify(&tv(0), &Type::Int, &subst).unwrap();
         assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::Int));
+    }
+
+    #[test]
+    fn const_int_zero_is_not_recorded_as_a_dimension() {
+        // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维）：常量 0 不能作为维度记进
+        // `dim_mapping` —— 否则「注解写成 [0]」的 0 维会原样落进替换表，形状与运行期不符。
+        let subst = Substitution::new();
+        let result = unify(&tv(0), &Type::ConstInt(0), &subst).unwrap();
+        assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::ConstInt(0)));
+        assert_eq!(
+            result.apply_dim(&DimExpr::Var(0)),
+            DimExpr::Var(0),
+            "0 不是合法维度，不该被记成维度"
+        );
+        // 合法常量照常记成维度。
+        let result = unify(&tv(1), &Type::ConstInt(4), &subst).unwrap();
+        assert_eq!(result.apply_dim(&DimExpr::Var(1)), DimExpr::Known(4));
     }
 
     #[test]

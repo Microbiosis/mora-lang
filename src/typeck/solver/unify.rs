@@ -7,7 +7,7 @@ use std::collections::{HashMap, HashSet};
 
 use super::error::TypeError;
 use crate::common::Span;
-use crate::common::omega::constraints::DimConstraints;
+use crate::common::omega::DimConstraints;
 use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
 
 /// Substitution mapping inference meta-variables, effect row variables, and tensor shape/device variables.

@@ -714,7 +714,10 @@ export task gguf_decode(buf: any, device: string = "cpu"): GgufResult<GgufFile>
     if abs_end > total then
       return GgufResult ::Err("gguf: tensor '" + name + "' data range exceeds buffer length")
     end
-    let slice = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else buf[abs_start .. abs_end] end
+    if info.nbytes == 0 then
+      return GgufResult ::Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+    end
+    let slice = buf[abs_start .. abs_end]
     let dec = decode_tensor_payload(slice, info.name, info.dims, info.ggml_type, device)
     if ! gg_is_ok(dec) then
       return GgufResult ::Err(gg_err(dec))
@@ -773,7 +776,10 @@ export task gguf_load_tensor(path: string, name: string, device: string = "cpu")
   if info == nil then
     return GgufResult ::Err("gguf: tensor '" + name + "' not found in '" + path + "'")
   end
-  let raw = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else file.read_binary_range(path, hdr.data_offset + info.offset, info.nbytes) end
+  if info.nbytes == 0 then
+    return GgufResult ::Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+  end
+  let raw = file.read_binary_range(path, hdr.data_offset + info.offset, info.nbytes)
   return decode_tensor_payload(raw, info.name, info.dims, info.ggml_type, device)
 end
 

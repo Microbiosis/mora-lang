@@ -1,13 +1,12 @@
 //! 维度约束集：把维度合一从「解一个方程」升级成「在一组累积约束下判定」。
 //!
-//! 维度域不变式是 **ℤ≥0**：0 维张量是**合法的空张量**（`std/nn/safetensors` 的
-//! `Tensor<u8, [0], cpu>` 就是「零字节载荷」的类型），负数维度则没有意义。
-//! （运行期的 `checked_numel` 对部分构造路径还额外要求 > 0，那是运行期的一致性检查，
-//! 不是类型层的域。）因此「把某个 meta 绑到某个表达式」只有在**能证明该表达式是合法维度**
-//! 时才成立。
+//! 维度域不变式是 **ℤ≥1**：Mora 的张量维度必须为正（运行期 `checked_numel`：
+//! 「Tensor shape dimensions must be positive (> 0)」；切片到空维度同样被拒）。
+//! 因此「把某个 meta 绑到某个表达式」只有在**能证明该表达式是合法维度**时才成立 ——
+//! 否则就是「类型层放行、运行期必错」。
 //!
 //! 早期实现把这条判据做在单个方程上：解依赖**符号量**（泛型参数）时要求它对所有实例化都
-//! 可证 >= 0；解只依赖 **meta** 时靠「运行期各维度必然 >= 0 且满足等式」判定安全。
+//! 可证 >= 1；解只依赖 **meta** 时靠「运行期各维度必然 >= 1 且满足等式」判定安全。
 //! 前者会**误拒合法程序** —— 泛型参数的范围常常是被别的约束钉住的（例如 `S == M + 1` 蕴含
 //! `S >= 2`），只看当前方程就证不出来。
 //!
@@ -25,9 +24,9 @@ use super::solver::{OmegaContext, SolveResult};
 /// 维度解的合法性三态判定。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum DimVerdict {
-    /// 解可证是合法维度（>= 0）→ 可以绑定。
+    /// 解可证是合法维度（>= 1）→ 可以绑定。
     Legal,
-    /// 等式在「所有维度 >= 0」下无解 → 没有合法维度解 → 应判 `Contradiction`。
+    /// 等式在「所有维度 >= 1」下无解 → 没有合法维度解 → 应判 `Contradiction`。
     NoLegalSolution,
     /// 求解器判不出来 → 不能证明解合法 → 不能当正解交出去。
     Undecided,
@@ -38,7 +37,7 @@ pub(crate) enum DimVerdict {
 pub(crate) struct DimConstraints {
     /// 累积的线性等式（`lhs == rhs`）。
     equations: Vec<(AffineExpr, AffineExpr)>,
-    /// 出现过的原子维度（用于「所有维度 >= 0」的不变式假设）。
+    /// 出现过的原子维度（用于「所有维度 >= 1」的不变式假设）。
     atoms: BTreeSet<DimAtom>,
 }
 
@@ -65,7 +64,7 @@ impl DimConstraints {
         self.equations.push((lhs.clone(), rhs.clone()));
     }
 
-    /// 构造一个求解上下文：`skip` 指定的 meta 不假设非负（它正是待判定的那个量）。
+    /// 构造一个求解上下文：`skip` 指定的 meta 不假设正性（它正是待判定的那个量）。
     fn context(&self, equations: &[(AffineExpr, AffineExpr)], skip: Option<u32>) -> OmegaContext {
         let mut ctx = OmegaContext::new();
         for atom in &self.atoms {
@@ -74,7 +73,7 @@ impl DimConstraints {
             {
                 continue;
             }
-            ctx.assume_non_negative(atom.clone());
+            ctx.assume_positive(atom.clone());
         }
         for (lhs, rhs) in equations {
             ctx.assume_eq(lhs, rhs);
@@ -106,11 +105,11 @@ impl DimConstraints {
     /// 判定「把 `sol` 绑定给 `bound`」是否得到一个**合法维度**。
     ///
     /// * `residual` 是本条等式的残差（`lhs - rhs`），它已经在约束集里。
-    /// * 解**依赖符号量**（泛型参数）时：程序要对**所有实例化**都成立 → 解必须**可证 >= 0**。
+    /// * 解**依赖符号量**（泛型参数）时：程序要对**所有实例化**都成立 → 解必须**可证 >= 1**。
     ///   约束集里别的等式（例如 `S == M + 1`）能补上「符号量的范围」，所以这里用**累积约束集**
     ///   而不是单个方程。
-    /// * 解**只依赖 meta**时：meta 由实际类型实例化，运行期各维度必然 >= 0 且满足等式 →
-    ///   绑定安全；只需「本条等式在所有维度 >= 0 下有解」。
+    /// * 解**只依赖 meta**时：meta 由实际类型实例化，运行期各维度必然 >= 1 且满足等式 →
+    ///   绑定安全；只需「本条等式在所有维度 >= 1 下有解」。
     pub(crate) fn legal_dim_binding(
         &self,
         residual: &AffineExpr,
@@ -123,7 +122,7 @@ impl DimConstraints {
             .any(|atom| matches!(atom, DimAtom::Symbolic(_)));
 
         if symbolic_dependent {
-            // 泛型参数：解必须对所有合法实例化都可证 >= 0。被绑定的 meta **不**假设非负 ——
+            // 泛型参数：解必须对所有合法实例化都可证 >= 1。被绑定的 meta **不**假设正性 ——
             // 它的取值正是待判定的 `sol`，假设它会让判定恒真。
             let ctx = self.context(&self.equations, bound);
             match ctx.check_sat() {
@@ -131,13 +130,13 @@ impl DimConstraints {
                 SolveResult::Unknown => return DimVerdict::Undecided,
                 SolveResult::True => {}
             }
-            if ctx.entails_le(&AffineExpr::constant(0), sol) == SolveResult::True {
+            if ctx.entails_le(&AffineExpr::constant(1), sol) == SolveResult::True {
                 DimVerdict::Legal
             } else {
                 DimVerdict::Undecided
             }
         } else {
-            // 只依赖 meta：运行期安全 —— 本条等式在「所有维度 >= 0」下必须有解。
+            // 只依赖 meta：运行期安全 —— 本条等式在「所有维度 >= 1」下必须有解。
             let local = [(residual.clone(), AffineExpr::constant(0))];
             let ctx = self.context(&local, None);
             match ctx.check_sat() {
@@ -148,9 +147,9 @@ impl DimConstraints {
         }
     }
 
-    /// 单项式解的正性：系数 >= 0 且**每个因子**都合法 → 乘积合法。
+    /// 单项式解的正性：系数 >= 1 且**每个因子**都合法 → 乘积合法。
     pub(crate) fn monomial_verdict(&self, m: &MonomialProduct) -> DimVerdict {
-        if m.coeff < 0 {
+        if m.coeff < 1 {
             return DimVerdict::NoLegalSolution;
         }
         for factor in m.factors.keys() {
@@ -174,16 +173,16 @@ impl DimConstraints {
             .any(|atom| matches!(atom, DimAtom::Symbolic(_)));
         let ctx = self.context(&self.equations, None);
         if symbolic_dependent {
-            if ctx.entails_le(&AffineExpr::constant(0), aff) == SolveResult::True {
+            if ctx.entails_le(&AffineExpr::constant(1), aff) == SolveResult::True {
                 DimVerdict::Legal
-            } else if ctx.entails_le(aff, &AffineExpr::constant(0)) == SolveResult::True {
+            } else if ctx.entails_le(aff, &AffineExpr::constant(1)) == SolveResult::True {
                 DimVerdict::NoLegalSolution
             } else {
                 DimVerdict::Undecided
             }
         } else {
-            // 只依赖 meta：运行期各维度必然 >= 0 → 因子可证 >= 0（其原子的非负性已在上下文里）。
-            if ctx.entails_le(&AffineExpr::constant(0), aff) == SolveResult::True {
+            // 只依赖 meta：运行期各维度必然 >= 1 → 因子可证 >= 1（其原子的正性已在上下文里）。
+            if ctx.entails_le(&AffineExpr::constant(1), aff) == SolveResult::True {
                 DimVerdict::Legal
             } else {
                 DimVerdict::Undecided

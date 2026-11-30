@@ -78,16 +78,16 @@ let orig_logits = model.forward(inp_ids)
 let st_meta: dict<string, string> = { "framework": "mora", "version": "0.112.0"}
 let st_buf = match safetensors_encode(model.state_dict(), st_meta) with
   SafetensorsResult ::Ok(b) -> b
-  SafetensorsResult ::Err(_) -> Tensor ::zeros([0], "u8")
+  SafetensorsResult ::Err(_) -> Tensor ::zeros([1], "u8")
 end
-assert(st_buf.numel() > 0)
+assert(st_buf.numel() > 1)
 
 let gguf_meta = tok.to_gguf_metadata()
 let gguf_buf = match gguf_encode(model.state_dict(), gguf_meta, 32) with
   GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([0], "u8")
+  GgufResult ::Err(_) -> Tensor ::zeros([1], "u8")
 end
-assert(gguf_buf.numel() > 0)
+assert(gguf_buf.numel() > 1)
 
 let empty_t: dict<string, any> = {}
 let dec_res = gguf_decode(gguf_buf, "cpu")

@@ -156,9 +156,9 @@ impl OmegaContext {
         self.assume_le(&AffineExpr::constant(0), &AffineExpr::atom(atom));
     }
 
-    /// Assume `atom >= 1` (run-time domain invariant for *materialised* tensor extents;
-    /// the *type-level* dimension domain is `>= 0`, because a 0-extent tensor is a legal
-    /// empty tensor — `std/nn/safetensors` uses `Tensor<u8, [0], cpu>` for zero-byte payloads).
+    /// Assume `atom >= 1` (tensor dimension domain invariant: `checked_numel` rejects
+    /// `d == 0` with "Tensor shape dimensions must be positive (> 0)", and slicing to an
+    /// empty dimension is rejected too — so a 0-extent tensor is not representable).
     pub(crate) fn assume_positive(&mut self, atom: DimAtom) {
         self.assume_le(&AffineExpr::constant(1), &AffineExpr::atom(atom));
     }

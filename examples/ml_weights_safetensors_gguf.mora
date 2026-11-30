@@ -20,9 +20,9 @@ let st_meta: dict<string, string> = { "framework": "mora", "version": "0.110.1"}
 
 let st_buf = match safetensors_encode(st_tensors, st_meta) with
   SafetensorsResult ::Ok(b) -> b
-  SafetensorsResult ::Err(_) -> Tensor ::zeros([0], dtype = "u8")
+  SafetensorsResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
 end
-assert(st_buf.numel() > 0, "safetensors encode failed")
+assert(st_buf.numel() > 1, "safetensors encode failed")
 
 let st_hdr_ok = match safetensors_inspect_bytes(st_buf) with
   SafetensorsResult ::Ok(h) -> h.tensors.len() == 3 and h.metadata.get("framework") == "mora"
@@ -41,7 +41,7 @@ print("=== 2. GGUF v3 Metadata, Tensor Round-Trip & Q8_0 Quantization ===")
 let gw = Tensor ::arange(-16.0, 16.0, 1.0, dtype = "f32") * 0.125f32
 let q_raw = match quantize_q8_0(gw) with
   GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([0], dtype = "u8")
+  GgufResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
 end
 assert_eq(q_raw.numel(), 34, "expected 34-byte Q8_0 block for 32 weights")
 
@@ -60,9 +60,9 @@ assign g_meta = g_meta.set("general.architecture", meta_string("llama")).set("ll
 
 let g_buf = match gguf_encode(g_tensors, g_meta, 32) with
   GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([0], dtype = "u8")
+  GgufResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
 end
-assert(g_buf.numel() > 0, "gguf encode failed")
+assert(g_buf.numel() > 1, "gguf encode failed")
 
 let g_ok = match gguf_decode(g_buf, "cpu") with
   GgufResult ::Ok(f) -> f.tensors.get("blk.0.ffn_norm.weight").to_bytes() == gw.to_bytes() and f.metadata.get("general.architecture") == "llama"

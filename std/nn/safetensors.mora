@@ -358,7 +358,10 @@ export task safetensors_decode(buf: any, device: string = "cpu"): SafetensorsRes
   for raw_name in hdr.tensors.keys()
     let name = str(raw_name)
     let info = hdr.tensors.get(name)
-    let slice = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end] end
+    if info.nbytes == 0 then
+      return SafetensorsResult ::Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+    end
+    let slice = buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end]
     let t = Tensor ::from_bytes(slice, info.shape, info.mora_dtype, device)
     assign out_tensors = out_tensors.set(name, t)
   end
@@ -409,7 +412,10 @@ export task safetensors_load_tensor(path: string, name: string, device: string =
   if info == nil then
     return SafetensorsResult ::Err("safetensors: tensor '" + name + "' not found in '" + path + "'")
   end
-  let raw = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else file.read_binary_range(path, hdr.data_offset + info.data_start, info.nbytes) end
+  if info.nbytes == 0 then
+    return SafetensorsResult ::Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+  end
+  let raw = file.read_binary_range(path, hdr.data_offset + info.data_start, info.nbytes)
   let t = Tensor ::from_bytes(raw, info.shape, info.mora_dtype, device)
   return SafetensorsResult ::Ok(t)
 end

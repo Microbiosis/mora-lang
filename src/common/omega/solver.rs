@@ -187,23 +187,6 @@ impl OmegaContext {
         }
     }
 
-    /// Assume `expr % divisor == 0` (`divisor | expr`).
-    #[cfg(test)]
-    pub(crate) fn assume_divides(&mut self, divisor: i128, expr: &AffineExpr) {
-        let d = divisor.saturating_abs();
-        if d == 0 {
-            self.equalities.push(LinForm::from_affine(expr));
-            return;
-        }
-        if d == 1 {
-            return;
-        }
-        let q = self.fresh_aux();
-        let mut eq = LinForm::from_affine(expr);
-        eq.terms.insert(q, -d);
-        self.equalities.push(eq);
-    }
-
     /// Check satisfiability of the current constraint conjunction over $\mathbb{Z}$.
     pub(crate) fn check_sat(&self) -> SolveResult {
         let mut fuel: usize = 512;
@@ -273,80 +256,6 @@ impl OmegaContext {
             (SolveResult::False, _) | (_, SolveResult::False) => SolveResult::False,
             _ => SolveResult::Unknown,
         }
-    }
-
-    /// Decide whether this context proves `expr % divisor == 0` (`divisor | expr`).
-    #[cfg(test)]
-    pub(crate) fn entails_divides(&self, divisor: i128, expr: &AffineExpr) -> SolveResult {
-        let d = divisor.saturating_abs();
-        if d == 0 {
-            return self.entails_eq(expr, &AffineExpr::constant(0));
-        }
-        if d == 1 {
-            return SolveResult::True;
-        }
-        if expr.div_exact(d).is_some() {
-            return SolveResult::True;
-        }
-        if let Some(reduced) = self.reduce_expr_by_equalities(expr) {
-            if reduced.div_exact(d).is_some() {
-                return SolveResult::True;
-            }
-            if let Some(c) = reduced.as_constant() {
-                return if c.rem_euclid(d) == 0 {
-                    SolveResult::True
-                } else {
-                    SolveResult::False
-                };
-            }
-        }
-        if d <= 64 {
-            let mut any_unknown = false;
-            for r in 1..d {
-                let Some(shifted) = expr.sub(&AffineExpr::constant(r)) else {
-                    return SolveResult::Unknown;
-                };
-                let mut probe = self.clone();
-                probe.assume_divides(d, &shifted);
-                match probe.check_sat() {
-                    SolveResult::True => return SolveResult::False,
-                    SolveResult::Unknown => any_unknown = true,
-                    SolveResult::False => {}
-                }
-            }
-            return if any_unknown {
-                SolveResult::Unknown
-            } else {
-                SolveResult::True
-            };
-        }
-        SolveResult::Unknown
-    }
-
-    /// Decide `lhs % rhs == 0` (e.g. GQA `H % KV == 0`) where `rhs` may be constant or symbolic.
-    #[cfg(test)]
-    pub(crate) fn entails_divides_expr(&self, lhs: &AffineExpr, rhs: &AffineExpr) -> SolveResult {
-        let l = self
-            .reduce_expr_by_equalities(lhs)
-            .unwrap_or_else(|| lhs.clone());
-        let r = self
-            .reduce_expr_by_equalities(rhs)
-            .unwrap_or_else(|| rhs.clone());
-        if let Some(d) = r.as_constant() {
-            if d == 0 {
-                return SolveResult::False;
-            }
-            return self.entails_divides(d, &l);
-        }
-        if exact_affine_ratio(&l, &r).is_some() {
-            return SolveResult::True;
-        }
-        if self.entails_lt(&AffineExpr::constant(0), &l) == SolveResult::True
-            && self.entails_lt(&l, &r) == SolveResult::True
-        {
-            return SolveResult::False;
-        }
-        SolveResult::Unknown
     }
 
     /// Reduce `expr` modulo eliminated unit equalities in `self.equalities`.
@@ -827,6 +736,102 @@ pub fn positive_dim_context(dims: &[&DimExpr]) -> OmegaContext {
 // 这些用例把「求解器不得错判」变成 CI 门禁：随机生成小线性系统，与**精确真值**
 // （单变量可解析为区间/单点）逐条对照。单变量用真值而不是搜索盒，避免「解落在盒外」
 // 造成的假警报。
+
+/// 维度整除推理（`d | expr`）：**只在测试内可达**。
+///
+/// 语言层目前没有「维度整除契约」的表达方式 —— 库无法声明「这个维度必须是那个维度的整数倍」，
+/// 类型层也就无从把整除约束喂进来，因此这套能力暂时没有生产消费者。它收拢在这里（而不是以
+/// 「生产可用」的名义零散挂在主 impl 上），等语言层有了维度整除契约的表达方式再接进生产路径。
+#[cfg(test)]
+impl OmegaContext {
+    /// Assume `expr % divisor == 0` (`divisor | expr`).
+    pub(crate) fn assume_divides(&mut self, divisor: i128, expr: &AffineExpr) {
+        let d = divisor.saturating_abs();
+        if d == 0 {
+            self.equalities.push(LinForm::from_affine(expr));
+            return;
+        }
+        if d == 1 {
+            return;
+        }
+        let q = self.fresh_aux();
+        let mut eq = LinForm::from_affine(expr);
+        eq.terms.insert(q, -d);
+        self.equalities.push(eq);
+    }
+
+    /// Decide whether this context proves `expr % divisor == 0` (`divisor | expr`).
+    pub(crate) fn entails_divides(&self, divisor: i128, expr: &AffineExpr) -> SolveResult {
+        let d = divisor.saturating_abs();
+        if d == 0 {
+            return self.entails_eq(expr, &AffineExpr::constant(0));
+        }
+        if d == 1 {
+            return SolveResult::True;
+        }
+        if expr.div_exact(d).is_some() {
+            return SolveResult::True;
+        }
+        if let Some(reduced) = self.reduce_expr_by_equalities(expr) {
+            if reduced.div_exact(d).is_some() {
+                return SolveResult::True;
+            }
+            if let Some(c) = reduced.as_constant() {
+                return if c.rem_euclid(d) == 0 {
+                    SolveResult::True
+                } else {
+                    SolveResult::False
+                };
+            }
+        }
+        if d <= 64 {
+            let mut any_unknown = false;
+            for r in 1..d {
+                let Some(shifted) = expr.sub(&AffineExpr::constant(r)) else {
+                    return SolveResult::Unknown;
+                };
+                let mut probe = self.clone();
+                probe.assume_divides(d, &shifted);
+                match probe.check_sat() {
+                    SolveResult::True => return SolveResult::False,
+                    SolveResult::Unknown => any_unknown = true,
+                    SolveResult::False => {}
+                }
+            }
+            return if any_unknown {
+                SolveResult::Unknown
+            } else {
+                SolveResult::True
+            };
+        }
+        SolveResult::Unknown
+    }
+
+    /// Decide `lhs % rhs == 0` (e.g. GQA `H % KV == 0`) where `rhs` may be constant or symbolic.
+    pub(crate) fn entails_divides_expr(&self, lhs: &AffineExpr, rhs: &AffineExpr) -> SolveResult {
+        let l = self
+            .reduce_expr_by_equalities(lhs)
+            .unwrap_or_else(|| lhs.clone());
+        let r = self
+            .reduce_expr_by_equalities(rhs)
+            .unwrap_or_else(|| rhs.clone());
+        if let Some(d) = r.as_constant() {
+            if d == 0 {
+                return SolveResult::False;
+            }
+            return self.entails_divides(d, &l);
+        }
+        if exact_affine_ratio(&l, &r).is_some() {
+            return SolveResult::True;
+        }
+        if self.entails_lt(&AffineExpr::constant(0), &l) == SolveResult::True
+            && self.entails_lt(&l, &r) == SolveResult::True
+        {
+            return SolveResult::False;
+        }
+        SolveResult::Unknown
+    }
+}
 
 #[cfg(test)]
 mod differential {

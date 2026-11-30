@@ -142,6 +142,19 @@ All notable changes to Mora will be documented in this file.
     只依赖 meta 的解不误拒；`accumulated_constraints_prove_the_generic_range`：同一绑定在只看当前
     方程时判「未定」、累积「S == M + 1」后可证合法；`zero_and_negative_dimensions_have_no_legal_solution`：
     0 维与负数维度都无合法维度解）。
+- **整除契约与 0 维的两处收口**：
+  - **库的整除契约改为运行期前置检查**：`std/nn/layers` 的 GQA 契约（`expand_kv_heads` 要求
+    `n_heads` 是 `n_kv_heads` 的整数倍、`gqa_init` 要求 `d_model` 是 `n_heads` 的整数倍）此前
+    只靠整数除法**静默取整**。这两个值是**运行期整数**、编译期不可判定 → 在库侧显式拒绝
+    （`assert(...)`），把静默的错误结果换成明确的报错。
+  - **类型注解里的 0 维直接拒绝**：维度域是 **ℤ≥1** → 注解里写死 `[0]` 的张量类型在运行期
+    不可能有值，属于 uninhabited 类型，编译期就拒绝（`src/typeck/elaborate.rs` 的注解校验层），
+    而不是放行一个运行期必错的签名。回归：`tests/builtin_gaps.rs` 的
+    `zero_extent_tensor_annotations_are_rejected`。
+  - **整除能力收进 `#[cfg(test)] impl`**：`assume_divides` / `entails_divides` /
+    `entails_divides_expr` 移出主 impl，收在 `solver.rs` 的显式测试块里 —— 语言层还没有
+    「维度整除契约」的表达方式，类型层无从把整除约束喂进来，这套能力因此**没有生产消费者**
+    （不以「生产可用」的名义挂着一条实际走不到的路径）；待有了表达方式再接进生产路径。
 - **缺口登记**（文档与实现对齐）：
   - **整除型维度契约没有静态检查**——官方库存在整除型前提（`std/nn/layers` 的 `n_heads / n_kv_heads`
     （GQA 要求整除）与 `d_model / n_heads`），目前只靠运行期整数除法静默截断；本模块备有整除下降能力，

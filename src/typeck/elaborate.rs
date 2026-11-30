@@ -14,8 +14,8 @@
 use std::collections::HashSet;
 
 use crate::common::Span;
-use crate::common::types::Type;
 use crate::common::types::TypeHint;
+use crate::common::types::{DimExpr, ShapeType, Type};
 use crate::hir::program::HirProgram;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
@@ -186,7 +186,23 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
                     stack.push(generic);
                 }
             }
-            Type::Tensor { dtype, .. } => stack.push(dtype),
+            Type::Tensor { dtype, shape, .. } => {
+                // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维：'Tensor shape dimensions must
+                // be positive (> 0)'；切片到空维度同样被拒）→ 注解里写死 0 维的类型在运行期
+                // 不可能有值，属于 uninhabited 类型，编译期直接拒绝。
+                if let ShapeType::Ranked(dims) = shape
+                    && dims.iter().any(|dim| matches!(dim, DimExpr::Known(0)))
+                {
+                    let mut error = TypeError::new(
+                        span.line + 1,
+                        "invalid tensor shape: dimension 0 is not a legal dimension (Mora dimensions must be >= 1)"
+                            .to_string(),
+                    );
+                    error.column = span.column + 1;
+                    out.push(error);
+                }
+                stack.push(dtype);
+            }
             Type::ForAll(_, inner) => stack.push(inner),
             // 注解里的 Unknown 只来自 `unknown` 关键字或残缺类型语法（如 `list<>`）：
             // 它不是可写类型名，也不能当「跳过初始化值检查」的逃逸口。强类型收口后

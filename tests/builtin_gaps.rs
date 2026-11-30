@@ -877,6 +877,22 @@ fn imported_module_handle_index_works() {
 /// 本测试钉住「其余幽灵类型写不成标注」这个不变式 —— 它是它们无害的原因。
 /// 哪天有人往白名单里加一个幽灵类型，这里会失败，并提示同时要给 `Value`
 /// 加对应变体。
+/// 维度域是 **ℤ≥1**（运行期 `checked_numel` 拒收 0 维：「Tensor shape dimensions must be
+/// positive (> 0)」；切片到空维度同样被拒）→ 类型注解里写死的 0 维在运行期不可能有值，
+/// 属于 uninhabited 类型，编译期直接拒绝（而不是放行一个运行期必错的签名）。
+#[test]
+fn zero_extent_tensor_annotations_are_rejected() {
+    let (code, out) = cli_run_src(
+        "zero_extent_annotation",
+        "task f(x: Tensor<f32, [0], cpu>): int\n  return 0\nend\nprint(\"declared\")\n",
+    );
+    assert_ne!(code, 0, "0 维张量标注竟能通过类型检查：\n{out}");
+    assert!(
+        out.contains("dimension 0 is not a legal dimension"),
+        "被拒，但不是维度域所拒：\n{out}"
+    );
+}
+
 #[test]
 fn phantom_types_are_not_writable_as_annotations() {
     let phantom = [

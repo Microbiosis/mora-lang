@@ -10,7 +10,7 @@
 import "std/nn/layers"
 
 task scalar_t(val: float, dt: string, dev: string): any
-  return Tensor::full([1], val, dt, dev)
+  return Tensor ::full([1], val, dt, dev)
 end
 
 -- Differentiable cross-entropy loss between `[seq_len, vocab_size]` logits and `target_ids`.
@@ -25,7 +25,7 @@ export task cross_entropy_loss(logits: any, target_ids: list<int>): any
   let log_probs = (probs + eps).ln()
   let targets = one_hot_matrix(target_ids, vocab_size, dt, dev)
   let neg_inv_n = scalar_t(-1.0 / (seq_len * 1.0), dt, dev)
-  return (targets * log_probs * neg_inv_n).sum()
+  return(targets * log_probs * neg_inv_n).sum()
 end
 
 -- Linear warmup (`0..warmup_steps`) followed by cosine decay (`warmup_steps..total_steps`) to `min_lr`.
@@ -105,7 +105,7 @@ end
 export task sgd_new(params: list<any>, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0): SGD
   let vels: list<any> = []
   for p in params
-    assign vels = vels.push(Tensor::zeros(p.shape(), p.dtype(), p.device()))
+    assign vels = vels.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
   end
   return SGD(lr = lr, momentum = momentum, weight_decay = weight_decay, velocities = vels)
 end
@@ -160,8 +160,8 @@ export task adamw_new(params: list<any>, lr: float = 0.001, beta1: float = 0.9, 
   let ms: list<any> = []
   let vs: list<any> = []
   for p in params
-    assign ms = ms.push(Tensor::zeros(p.shape(), p.dtype(), p.device()))
-    assign vs = vs.push(Tensor::zeros(p.shape(), p.dtype(), p.device()))
+    assign ms = ms.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
+    assign vs = vs.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
   end
   return AdamW(lr = lr, beta1 = beta1, beta2 = beta2, eps = eps, weight_decay = weight_decay, step_count = 0, m = ms, v = vs)
 end

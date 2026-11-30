@@ -80,12 +80,12 @@ task dtype_elem_bytes(mora_dt: string): int
 end
 
 task encode_u64_le(n: int): any
-  return Tensor::full([1], n, dtype="i64").to_bytes()
+  return Tensor ::full([1], n, dtype = "i64").to_bytes()
 end
 
 task decode_u64_le(buf: any, offset: int): int
-  let sl = buf[offset..offset + 8]
-  let t = Tensor::from_bytes(sl, [1], "i64")
+  let sl = buf[offset .. offset + 8]
+  let t = Tensor ::from_bytes(sl, [1], "i64")
   return int(t.item())
 end
 
@@ -111,14 +111,14 @@ task sort_ranges_by_start(entries: list<TensorInfo>): list<TensorInfo>
     let k = 0
     while k < i
       let ek = arr.get(k)
-      if !inserted and cur.data_start < ek.data_start then
+      if ! inserted and cur.data_start < ek.data_start then
         assign next_arr = next_arr.push(cur)
         assign inserted = true
       end
       assign next_arr = next_arr.push(ek)
       assign k = k + 1
     end
-    if !inserted then
+    if ! inserted then
       assign next_arr = next_arr.push(cur)
     end
     let tail_k = i + 1
@@ -134,20 +134,20 @@ end
 
 task parse_and_validate_header(header_bytes: any, header_len: int, trailing_data_len: int): SafetensorsResult<SafetensorsHeader>
   if header_len < 2 then
-    return SafetensorsResult::Err("safetensors: invalid header length (< 2 bytes)")
+    return SafetensorsResult ::Err("safetensors: invalid header length (< 2 bytes)")
   end
   if header_len > MAX_HEADER_SIZE then
-    return SafetensorsResult::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
+    return SafetensorsResult ::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
   end
   let first_byte = int(header_bytes[0])
   if first_byte != 123 then
-    return SafetensorsResult::Err("safetensors: JSON header must start with '{' (0x7B)")
+    return SafetensorsResult ::Err("safetensors: JSON header must start with '{' (0x7B)")
   end
 
   let hdr_text = header_bytes.to_utf8()
   let parsed = json.parse(hdr_text)
   if type_of(parsed) != "dict" then
-    return SafetensorsResult::Err("safetensors: header JSON root must be an object")
+    return SafetensorsResult ::Err("safetensors: header JSON root must be an object")
   end
 
   let meta: dict<string, string> = {}
@@ -159,68 +159,68 @@ task parse_and_validate_header(header_bytes: any, header_len: int, trailing_data
     let entry = parsed.get(k)
     if k == "__metadata__" then
       if type_of(entry) != "dict" then
-        return SafetensorsResult::Err("safetensors: __metadata__ must be an object")
+        return SafetensorsResult ::Err("safetensors: __metadata__ must be an object")
       end
       for mk in entry.keys()
         let mkey = str(mk)
         let mval = entry.get(mkey)
         if type_of(mval) != "string" then
-          return SafetensorsResult::Err("safetensors: __metadata__ values must be strings")
+          return SafetensorsResult ::Err("safetensors: __metadata__ values must be strings")
         end
         assign meta = meta.set(mkey, str(mval))
       end
       let _branch_done = 0
     else
       if type_of(entry) != "dict" then
-        return SafetensorsResult::Err("safetensors: tensor entry '" + k + "' must be an object")
+        return SafetensorsResult ::Err("safetensors: tensor entry '" + k + "' must be an object")
       end
       let st_dt_val = entry.get("dtype")
       let shape_val = entry.get("shape")
       let offsets_val = entry.get("data_offsets")
       if type_of(st_dt_val) != "string" then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' missing string 'dtype'")
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' missing string 'dtype'")
       end
       let st_dt = str(st_dt_val)
       let mora_dt = safetensors_to_mora_dtype(st_dt)
       if mora_dt == "" then
-        return SafetensorsResult::Err("safetensors: unsupported dtype '" + st_dt + "' for tensor '" + k + "'")
+        return SafetensorsResult ::Err("safetensors: unsupported dtype '" + st_dt + "' for tensor '" + k + "'")
       end
       if type_of(shape_val) != "list" then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' missing list 'shape'")
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' missing list 'shape'")
       end
       let shape: list<int> = []
       let numel = 1
       for dim_v in shape_val
         if type_of(dim_v) != "int" then
-          return SafetensorsResult::Err("safetensors: tensor '" + k + "' has non-integer dimension")
+          return SafetensorsResult ::Err("safetensors: tensor '" + k + "' has non-integer dimension")
         end
         let d = int(dim_v)
         if d < 0 then
-          return SafetensorsResult::Err("safetensors: tensor '" + k + "' has negative dimension")
+          return SafetensorsResult ::Err("safetensors: tensor '" + k + "' has negative dimension")
         end
         assign shape = shape.push(d)
         assign numel = numel * d
       end
       if type_of(offsets_val) != "list" or len(offsets_val) != 2 then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' must have data_offsets [begin, end]")
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' must have data_offsets [begin, end]")
       end
       let ob = offsets_val.get(0)
       let oe = offsets_val.get(1)
       if type_of(ob) != "int" or type_of(oe) != "int" then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' data_offsets must be integers")
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' data_offsets must be integers")
       end
       let begin = int(ob)
       let end_pos = int(oe)
       if begin < 0 or end_pos < begin then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' has invalid data_offsets range")
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' has invalid data_offsets range")
       end
       let eb = dtype_elem_bytes(mora_dt)
       let expected_bytes = numel * eb
       let actual_bytes = end_pos - begin
       if actual_bytes != expected_bytes then
-        return SafetensorsResult::Err("safetensors: tensor '" + k + "' byte length mismatch: expected " + str(expected_bytes) + ", got " + str(actual_bytes))
+        return SafetensorsResult ::Err("safetensors: tensor '" + k + "' byte length mismatch: expected " + str(expected_bytes) + ", got " + str(actual_bytes))
       end
-      let tinfo = TensorInfo(name=k, dtype=st_dt, mora_dtype=mora_dt, shape=shape, data_start=begin, data_end=end_pos, nbytes=actual_bytes)
+      let tinfo = TensorInfo(name = k, dtype = st_dt, mora_dtype = mora_dt, shape = shape, data_start = begin, data_end = end_pos, nbytes = actual_bytes)
       assign infos = infos.set(k, tinfo)
       assign info_list = info_list.push(tinfo)
       let _branch_done = 0
@@ -232,18 +232,18 @@ task parse_and_validate_header(header_bytes: any, header_len: int, trailing_data
   let cursor = 0
   for ti in sorted
     if ti.data_start < cursor then
-      return SafetensorsResult::Err("safetensors: overlapping data_offsets at tensor '" + ti.name + "'")
+      return SafetensorsResult ::Err("safetensors: overlapping data_offsets at tensor '" + ti.name + "'")
     end
     if ti.data_start > cursor then
-      return SafetensorsResult::Err("safetensors: unmapped gap/hole before tensor '" + ti.name + "'")
+      return SafetensorsResult ::Err("safetensors: unmapped gap/hole before tensor '" + ti.name + "'")
     end
     assign cursor = ti.data_end
   end
   if trailing_data_len >= 0 and cursor != trailing_data_len then
-    return SafetensorsResult::Err("safetensors: data buffer size mismatch: header covers " + str(cursor) + " bytes, file has " + str(trailing_data_len) + " bytes")
+    return SafetensorsResult ::Err("safetensors: data buffer size mismatch: header covers " + str(cursor) + " bytes, file has " + str(trailing_data_len) + " bytes")
   end
 
-  return SafetensorsResult::Ok(SafetensorsHeader(header_len=header_len, data_offset=8 + header_len, metadata=meta, tensors=infos))
+  return SafetensorsResult ::Ok(SafetensorsHeader(header_len = header_len, data_offset = 8 + header_len, metadata = meta, tensors = infos))
 end
 
 -- Serialize a dict<string, Tensor> (+ optional string metadata) into a compliant Safetensors Tensor<u8> buffer.
@@ -259,16 +259,16 @@ export task safetensors_encode(tensors: dict<string, any>, metadata: dict<string
   for raw_name in names
     let name = str(raw_name)
     if name == "__metadata__" then
-      return SafetensorsResult::Err("safetensors: tensor cannot be named '__metadata__'")
+      return SafetensorsResult ::Err("safetensors: tensor cannot be named '__metadata__'")
     end
     let t = tensors.get(name)
     if type_of(t) != "tensor" then
-      return SafetensorsResult::Err("safetensors: entry '" + name + "' is not a Tensor")
+      return SafetensorsResult ::Err("safetensors: entry '" + name + "' is not a Tensor")
     end
     let mora_dt = t.dtype()
     let st_dt = mora_to_safetensors_dtype(mora_dt)
     if st_dt == "" then
-      return SafetensorsResult::Err("safetensors: dtype '" + mora_dt + "' is not representable in safetensors")
+      return SafetensorsResult ::Err("safetensors: dtype '" + mora_dt + "' is not representable in safetensors")
     end
     let raw_bytes = t.to_bytes()
     let nbytes = raw_bytes.numel()
@@ -284,15 +284,15 @@ export task safetensors_encode(tensors: dict<string, any>, metadata: dict<string
   end
 
   let hdr_json = json.stringify(hdr_obj)
-  let hdr_raw = Tensor::from_utf8(hdr_json)
+  let hdr_raw = Tensor ::from_utf8(hdr_json)
   let raw_len = hdr_raw.numel()
   -- Pad JSON header with ASCII spaces (0x20) so 8 + header_len is 8-byte aligned
   let rem = raw_len % 8
   let pad = if rem == 0 then 0 else 8 - rem end
-  let padded_hdr = if pad > 0 then Tensor::from_utf8(hdr_json + spaces_str(pad)) else hdr_raw end
+  let padded_hdr = if pad > 0 then Tensor ::from_utf8(hdr_json + spaces_str(pad)) else hdr_raw end
   let final_hdr_len = padded_hdr.numel()
   if final_hdr_len > MAX_HEADER_SIZE then
-    return SafetensorsResult::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
+    return SafetensorsResult ::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
   end
 
   let prefix = encode_u64_le(final_hdr_len)
@@ -302,96 +302,96 @@ export task safetensors_encode(tensors: dict<string, any>, metadata: dict<string
   for part in payload_parts
     assign all_parts = all_parts.push(part)
   end
-  return SafetensorsResult::Ok(Tensor::cat(all_parts, 0))
+  return SafetensorsResult ::Ok(Tensor ::cat(all_parts, 0))
 end
 
 -- Inspect ONLY the header metadata from an in-memory Tensor<u8> buffer (no tensor deserialization).
 export task safetensors_inspect_bytes(buf: any): SafetensorsResult<SafetensorsHeader>
   if type_of(buf) != "tensor" or buf.dtype() != "u8" then
-    return SafetensorsResult::Err("safetensors: expected Tensor<u8> buffer")
+    return SafetensorsResult ::Err("safetensors: expected Tensor<u8> buffer")
   end
   let total = buf.numel()
   if total < 8 then
-    return SafetensorsResult::Err("safetensors: buffer shorter than 8-byte header length prefix")
+    return SafetensorsResult ::Err("safetensors: buffer shorter than 8-byte header length prefix")
   end
   let header_len = decode_u64_le(buf, 0)
   if header_len < 0 or header_len > MAX_HEADER_SIZE then
-    return SafetensorsResult::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
+    return SafetensorsResult ::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
   end
   if 8 + header_len > total then
-    return SafetensorsResult::Err("safetensors: truncated header (buffer smaller than 8 + header_len)")
+    return SafetensorsResult ::Err("safetensors: truncated header (buffer smaller than 8 + header_len)")
   end
-  let hdr_bytes = buf[8..8 + header_len]
+  let hdr_bytes = buf[8 .. 8 + header_len]
   let trailing = total - (8 + header_len)
   return parse_and_validate_header(hdr_bytes, header_len, trailing)
 end
 
 task st_is_ok(r: any): bool
   return match r with
-    SafetensorsResult::Ok(_) -> true
-    SafetensorsResult::Err(_) -> false
+    SafetensorsResult ::Ok(_) -> true
+    SafetensorsResult ::Err(_) -> false
   end
 end
 
 task st_err(r: any): string
   return match r with
-    SafetensorsResult::Ok(_) -> ""
-    SafetensorsResult::Err(msg) -> msg
+    SafetensorsResult ::Ok(_) -> ""
+    SafetensorsResult ::Err(msg) -> msg
   end
 end
 
 task st_val(r: any): any
   return match r with
-    SafetensorsResult::Ok(v) -> v
-    SafetensorsResult::Err(_) -> nil
+    SafetensorsResult ::Ok(v) -> v
+    SafetensorsResult ::Err(_) -> nil
   end
 end
 
 -- Decode an in-memory Tensor<u8> Safetensors buffer into tensors on `device` (default `"cpu"`).
 export task safetensors_decode(buf: any, device: string = "cpu"): SafetensorsResult<SafetensorsFile>
   let hdr_res = safetensors_inspect_bytes(buf)
-  if !st_is_ok(hdr_res) then
-    return SafetensorsResult::Err(st_err(hdr_res))
+  if ! st_is_ok(hdr_res) then
+    return SafetensorsResult ::Err(st_err(hdr_res))
   end
   let hdr: SafetensorsHeader = st_val(hdr_res)
   let out_tensors: dict<string, any> = {}
   for raw_name in hdr.tensors.keys()
     let name = str(raw_name)
     let info = hdr.tensors.get(name)
-    let slice = if info.nbytes == 0 then Tensor::zeros([0], dtype="u8") else buf[hdr.data_offset + info.data_start..hdr.data_offset + info.data_end] end
-    let t = Tensor::from_bytes(slice, info.shape, info.mora_dtype, device)
+    let slice = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end] end
+    let t = Tensor ::from_bytes(slice, info.shape, info.mora_dtype, device)
     assign out_tensors = out_tensors.set(name, t)
   end
-  return SafetensorsResult::Ok(SafetensorsFile(metadata=hdr.metadata, headers=hdr.tensors, tensors=out_tensors))
+  return SafetensorsResult ::Ok(SafetensorsFile(metadata = hdr.metadata, headers = hdr.tensors, tensors = out_tensors))
 end
 
 -- Save tensors directly to disk using CheckedPath-confined binary I/O; returns total bytes written.
 export task safetensors_save(path: string, tensors: dict<string, any>, metadata: dict<string, string> = {}): SafetensorsResult<int>
   let enc = safetensors_encode(tensors, metadata)
-  if !st_is_ok(enc) then
-    return SafetensorsResult::Err(st_err(enc))
+  if ! st_is_ok(enc) then
+    return SafetensorsResult ::Err(st_err(enc))
   end
   let buf = st_val(enc)
   file.write_binary(path, buf)
-  return SafetensorsResult::Ok(buf.numel())
+  return SafetensorsResult ::Ok(buf.numel())
 end
 
 -- Lazily inspect a `.safetensors` file header from disk (reads ONLY 8 + header_len bytes).
 export task safetensors_inspect(path: string): SafetensorsResult<SafetensorsHeader>
-  if !file.exists(path) then
-    return SafetensorsResult::Err("safetensors: file not found: " + path)
+  if ! file.exists(path) then
+    return SafetensorsResult ::Err("safetensors: file not found: " + path)
   end
   let total = int(file.size(path))
   if total < 8 then
-    return SafetensorsResult::Err("safetensors: file shorter than 8 bytes")
+    return SafetensorsResult ::Err("safetensors: file shorter than 8 bytes")
   end
   let prefix = file.read_binary_range(path, 0, 8)
   let header_len = decode_u64_le(prefix, 0)
   if header_len < 0 or header_len > MAX_HEADER_SIZE then
-    return SafetensorsResult::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
+    return SafetensorsResult ::Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
   end
   if 8 + header_len > total then
-    return SafetensorsResult::Err("safetensors: truncated header in file '" + path + "'")
+    return SafetensorsResult ::Err("safetensors: truncated header in file '" + path + "'")
   end
   let hdr_bytes = file.read_binary_range(path, 8, header_len)
   let trailing = total - (8 + header_len)
@@ -401,23 +401,23 @@ end
 -- Lazily load a SINGLE named tensor from disk (reads ONLY header + that tensor's byte slice!).
 export task safetensors_load_tensor(path: string, name: string, device: string = "cpu"): SafetensorsResult<any>
   let hdr_res = safetensors_inspect(path)
-  if !st_is_ok(hdr_res) then
-    return SafetensorsResult::Err(st_err(hdr_res))
+  if ! st_is_ok(hdr_res) then
+    return SafetensorsResult ::Err(st_err(hdr_res))
   end
   let hdr: SafetensorsHeader = st_val(hdr_res)
   let info = hdr.tensors.get(name)
   if info == nil then
-    return SafetensorsResult::Err("safetensors: tensor '" + name + "' not found in '" + path + "'")
+    return SafetensorsResult ::Err("safetensors: tensor '" + name + "' not found in '" + path + "'")
   end
-  let raw = if info.nbytes == 0 then Tensor::zeros([0], dtype="u8") else file.read_binary_range(path, hdr.data_offset + info.data_start, info.nbytes) end
-  let t = Tensor::from_bytes(raw, info.shape, info.mora_dtype, device)
-  return SafetensorsResult::Ok(t)
+  let raw = if info.nbytes == 0 then Tensor ::zeros([0], dtype = "u8") else file.read_binary_range(path, hdr.data_offset + info.data_start, info.nbytes) end
+  let t = Tensor ::from_bytes(raw, info.shape, info.mora_dtype, device)
+  return SafetensorsResult ::Ok(t)
 end
 
 -- Load an entire `.safetensors` checkpoint from disk onto `device` (default `"cpu"`).
 export task safetensors_load(path: string, device: string = "cpu"): SafetensorsResult<SafetensorsFile>
-  if !file.exists(path) then
-    return SafetensorsResult::Err("safetensors: file not found: " + path)
+  if ! file.exists(path) then
+    return SafetensorsResult ::Err("safetensors: file not found: " + path)
   end
   let buf = file.read_binary(path)
   return safetensors_decode(buf, device)

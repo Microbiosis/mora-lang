@@ -67,7 +67,7 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
   let id_ch = channel(1)
   id_ch.send(1)
   let stats_ch = channel(1)
-  let init_stats: dict<string, int> = {"requests_served": 0, "tokens_generated": 0, "prefix_hit_tokens": 0}
+  let init_stats: dict<string, int> = { "requests_served": 0, "tokens_generated": 0, "prefix_hit_tokens": 0}
   stats_ch.send(init_stats)
 
   -- Spawn cooperative continuous-batching worker fiber processing queued requests with RadixAttention!
@@ -77,34 +77,34 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
   let tokens = 0
   let prefix = 0
   let worker_handle = spawn fn()
-    while true
-      let item = req_ch.recv()
-      if item == nil then
-        break
-      end
-      let r: GenerationRequest = item
-      let prompt_ids = tok.encode(r.prompt_text, false, false)
-      let hit_tokens = kv.match_prefix(prompt_ids)
-      let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
-
-      -- Stream token deltas one by one over the per-request channel!
-      let idx = 0
-      while idx < gen_ids.len()
-        let tid = gen_ids[idx]
-        let piece = tok.decode([tid], true)
-        r.reply_ch.send(TokenDelta(token_id = tid, text = piece, done = false, prefix_hit_tokens = hit_tokens))
-        assign idx = idx + 1
-      end
-      -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
-      -- so immediate post-completion `/metrics` queries observe exact counts without races.
-      assign served = served + 1
-      assign tokens = tokens + gen_ids.len()
-      assign prefix = prefix + hit_tokens
-      let st = stats_ch.recv()
-      let next_st = st.set("requests_served", served).set("tokens_generated", tokens).set("prefix_hit_tokens", prefix)
-      stats_ch.send(next_st)
-      r.reply_ch.send(TokenDelta(token_id = -1, text = "", done = true, prefix_hit_tokens = hit_tokens))
+  while true
+    let item = req_ch.recv()
+    if item == nil then
+      break
     end
+    let r: GenerationRequest = item
+    let prompt_ids = tok.encode(r.prompt_text, false, false)
+    let hit_tokens = kv.match_prefix(prompt_ids)
+    let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
+
+    -- Stream token deltas one by one over the per-request channel!
+    let idx = 0
+    while idx < gen_ids.len()
+      let tid = gen_ids[idx]
+      let piece = tok.decode([tid], true)
+      r.reply_ch.send(TokenDelta(token_id = tid, text = piece, done = false, prefix_hit_tokens = hit_tokens))
+      assign idx = idx + 1
+    end
+    -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
+    -- so immediate post-completion `/metrics` queries observe exact counts without races.
+    assign served = served + 1
+    assign tokens = tokens + gen_ids.len()
+    assign prefix = prefix + hit_tokens
+    let st = stats_ch.recv()
+    let next_st = st.set("requests_served", served).set("tokens_generated", tokens).set("prefix_hit_tokens", prefix)
+    stats_ch.send(next_st)
+    r.reply_ch.send(TokenDelta(token_id = -1, text = "", done = true, prefix_hit_tokens = hit_tokens))
+  end
   end
 
   return ServingEngine(model = model, tok = tok, kv = kv, model_name = model_name, req_ch = req_ch, next_req_id_ch = id_ch, stats_ch = stats_ch, worker_handle = worker_handle)
@@ -164,7 +164,7 @@ task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tc
   let parsed = req.body.json()
   let err = parsed.get("err")
   if err != nil then
-    return json_response(400, {"error": "Invalid JSON body: " + str(err)})
+    return json_response(400, { "error": "Invalid JSON body: " + str(err)})
   end
   -- parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）；这是显式动态逃逸的落点，
   -- 与 std/mcp 的 decode_mcp_http_response 同一口径。
@@ -224,23 +224,23 @@ export task build_http_router(engine: ServingEngine): Router
   assign r = r.use_middleware(trace_http_middleware())
 
   assign r = r.get("/health", fn(req: HttpRequest, stream: tcp_stream | tls_stream)
-    return json_response(200, {"status": "ok", "model": engine.model_name})
+  return json_response(200, { "status": "ok", "model": engine.model_name})
   end)
 
   assign r = r.get("/v1/models", fn(req: HttpRequest, stream: tcp_stream | tls_stream)
-    let item: dict<string, any> = {}
-    assign item = item.set("id", engine.model_name).set("object", "model").set("owned_by", "mora")
-    let resp_obj: dict<string, any> = {}
-    assign resp_obj = resp_obj.set("object", "list").set("data", [item])
-    return json_response(200, resp_obj)
+  let item: dict<string, any> = {}
+  assign item = item.set("id", engine.model_name).set("object", "model").set("owned_by", "mora")
+  let resp_obj: dict<string, any> = {}
+  assign resp_obj = resp_obj.set("object", "list").set("data", [item])
+  return json_response(200, resp_obj)
   end)
 
   assign r = r.get("/metrics", fn(req: HttpRequest, stream: tcp_stream | tls_stream)
-    return json_response(200, engine.engine_stats())
+  return json_response(200, engine.engine_stats())
   end)
 
   assign r = r.post("/v1/chat/completions", fn(req: HttpRequest, stream: tcp_stream | tls_stream)
-    return handle_chat_completions(engine, req, stream)
+  return handle_chat_completions(engine, req, stream)
   end)
 
   return r
@@ -250,20 +250,20 @@ end
 export task build_mcp_server(engine: ServingEngine): McpServer
   let srv = server("mora-llm-serving", "0.112.0")
   let gen_props: dict<string, any> = {}
-  assign gen_props = gen_props.set("prompt", {"type": "string"}).set("max_tokens", {"type": "integer"})
+  assign gen_props = gen_props.set("prompt", { "type": "string"}).set("max_tokens", { "type": "integer"})
   let gen_schema: dict<string, any> = {}
   assign gen_schema = gen_schema.set("type", "object").set("properties", gen_props).set("required", ["prompt"])
   assign srv = srv.tool("generate_completion", "Generate text with Mora CausalLM + RadixAttention KV cache", gen_schema, fn(args: dict<string, any>)
-    let p = str(args.get("prompt"))
-    let mt_raw: any = args.get("max_tokens")
-    let mt = if mt_raw != nil then int(mt_raw) else 8 end
-    return engine.generate_text(p, mt)
+  let p = str(args.get("prompt"))
+  let mt_raw: any = args.get("max_tokens")
+  let mt = if mt_raw != nil then int(mt_raw) else 8 end
+  return engine.generate_text(p, mt)
   end)
   let empty_props: dict<string, any> = {}
   let stats_schema: dict<string, any> = {}
   assign stats_schema = stats_schema.set("type", "object").set("properties", empty_props)
   assign srv = srv.tool("serving_stats", "Return live LLM serving & RadixAttention KV cache metrics", stats_schema, fn(args: dict<string, any>)
-    return engine.engine_stats()
+  return engine.engine_stats()
   end)
   return srv
 end

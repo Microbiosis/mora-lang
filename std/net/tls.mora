@@ -24,22 +24,22 @@ export struct TlsConnInfo
 end
 
 export task server_config(cert_pem: string, key_pem: string, alpn: list<string> = ["http/1.1"]): TlsServerConfig
-  return TlsServerConfig(cert_pem=cert_pem, key_pem=key_pem, alpn=alpn)
+  return TlsServerConfig(cert_pem = cert_pem, key_pem = key_pem, alpn = alpn)
 end
 
 export task server_config_files(cert_path: string, key_path: string, alpn: list<string> = ["http/1.1"]): TlsServerConfig
   let cert_pem = file.read_text(cert_path)
   let key_pem = file.read_text(key_path)
-  return TlsServerConfig(cert_pem=cert_pem, key_pem=key_pem, alpn=alpn)
+  return TlsServerConfig(cert_pem = cert_pem, key_pem = key_pem, alpn = alpn)
 end
 
 export task client_config(server_name: string = "", ca_pem: string = "", alpn: list<string> = ["http/1.1"], insecure_skip_verify: bool = false): TlsClientConfig
-  return TlsClientConfig(server_name=server_name, ca_pem=ca_pem, alpn=alpn, insecure_skip_verify=insecure_skip_verify)
+  return TlsClientConfig(server_name = server_name, ca_pem = ca_pem, alpn = alpn, insecure_skip_verify = insecure_skip_verify)
 end
 
 export task client_config_ca_file(server_name: string, ca_path: string, alpn: list<string> = ["http/1.1"]): TlsClientConfig
   let ca_pem = file.read_text(ca_path)
-  return TlsClientConfig(server_name=server_name, ca_pem=ca_pem, alpn=alpn, insecure_skip_verify=false)
+  return TlsClientConfig(server_name = server_name, ca_pem = ca_pem, alpn = alpn, insecure_skip_verify = false)
 end
 
 export task server_config_to_dict(cfg: TlsServerConfig): dict<string, any>
@@ -87,5 +87,5 @@ export task connect(addr: string, server_name: string = "", ca_pem: string = "",
 end
 
 export task conn_info(stream: tls_stream): TlsConnInfo
-  return TlsConnInfo(tls_version=stream.tls_version(), cipher_suite=stream.cipher_suite(), alpn_protocol=stream.alpn_protocol(), local_addr=stream.local_addr(), peer_addr=stream.peer_addr())
+  return TlsConnInfo(tls_version = stream.tls_version(), cipher_suite = stream.cipher_suite(), alpn_protocol = stream.alpn_protocol(), local_addr = stream.local_addr(), peer_addr = stream.peer_addr())
 end

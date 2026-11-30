@@ -111,13 +111,13 @@ export task status_reason(code: int): string
 end
 
 export task response(status: int, body: string, content_type: string = "text/plain; charset=utf-8"): HttpResponse
-  let hdrs: dict<string, string> = {"Content-Type": content_type}
+  let hdrs: dict<string, string> = { "Content-Type": content_type}
   return HttpResponse(status = status, headers = hdrs, body = body)
 end
 
 export task json_response(status: int, data: any): HttpResponse
   let payload = json.stringify(data)
-  let hdrs: dict<string, string> = {"Content-Type": "application/json; charset=utf-8"}
+  let hdrs: dict<string, string> = { "Content-Type": "application/json; charset=utf-8"}
   return HttpResponse(status = status, headers = hdrs, body = payload)
 end
 
@@ -183,7 +183,7 @@ export task encode_chunked_body(chunks: list<string>): string
 end
 
 export task chunked_response(status: int, chunks: list<string>, content_type: string = "text/plain; charset=utf-8"): HttpResponse
-  let hdrs: dict<string, string> = {"Content-Type": content_type, "Transfer-Encoding": "chunked"}
+  let hdrs: dict<string, string> = { "Content-Type": content_type, "Transfer-Encoding": "chunked"}
   return HttpResponse(status = status, headers = hdrs, body = encode_chunked_body(chunks))
 end
 
@@ -289,35 +289,35 @@ export impl Router
     return Router(routes = self.routes, middlewares = self.middlewares.push(mw))
   end
 
-  task handle (self, req: HttpRequest, stream: tcp_stream | tls_stream): any
+  task handle(self, req: HttpRequest, stream: tcp_stream | tls_stream): any
     let routes = self.routes
     let mws = self.middlewares
     let dispatch = fn(r: HttpRequest, s: tcp_stream | tls_stream)
-      let allowed: list<string> = []
-      let req_method = r.method.upper()
-      for entry in routes
-        let m = match_route_pattern(entry.pattern, r.path)
-        if m.matched then
-          if entry.method == req_method or entry.method == "*" then
-            let bound_req = HttpRequest(method = r.method, path = r.path, query = r.query, headers = r.headers, params = m.params, body = r.body, raw_target = r.raw_target, http_version = r.http_version, too_large = r.too_large)
-            let hfn = entry.handler
-            return hfn(bound_req, s)
-          end
-          assign allowed = allowed.push(entry.method)
+    let allowed: list<string> = []
+    let req_method = r.method.upper()
+    for entry in routes
+      let m = match_route_pattern(entry.pattern, r.path)
+      if m.matched then
+        if entry.method == req_method or entry.method == "*" then
+          let bound_req = HttpRequest(method = r.method, path = r.path, query = r.query, headers = r.headers, params = m.params, body = r.body, raw_target = r.raw_target, http_version = r.http_version, too_large = r.too_large)
+          let hfn = entry.handler
+          return hfn(bound_req, s)
         end
+        assign allowed = allowed.push(entry.method)
       end
-      if allowed.len() > 0 then
-        let allow_hdr = join_tail(allowed, ", ")
-        let hdrs: dict<string, string> = {"Content-Type": "text/plain; charset=utf-8", "Allow": allow_hdr}
-        return HttpResponse(status = 405, headers = hdrs, body = "Method Not Allowed")
-      end
-      return response(404, "Not Found")
+    end
+    if allowed.len() > 0 then
+      let allow_hdr = join_tail(allowed, ", ")
+      let hdrs: dict<string, string> = { "Content-Type": "text/plain; charset=utf-8", "Allow": allow_hdr}
+      return HttpResponse(status = 405, headers = hdrs, body = "Method Not Allowed")
+    end
+    return response(404, "Not Found")
     end
     return run_middleware_chain(mws, 0, req, stream, dispatch)
   end
 
   task serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int
-    let h = fn(req: HttpRequest, stream: tcp_stream | tls_stream) self.handle (req, stream) end
+    let h = fn(req: HttpRequest, stream: tcp_stream | tls_stream) self.handle(req, stream) end
     return serve_listener(listener, h, max_requests, ctx, max_body_bytes, max_keepalive_requests)
   end
 
@@ -435,11 +435,11 @@ export task read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_bo
     if cr.too_large then
       assign too_large = true
     end
-    if !cr.too_large then
+    if ! cr.too_large then
       assign body = cr.body
     end
   end
-  if !is_chunked and cl_str != nil then
+  if ! is_chunked and cl_str != nil then
     let clen = int(cl_str.trim())
     if max_body_bytes > 0 and clen > max_body_bytes then
       assign too_large = true
@@ -452,7 +452,7 @@ export task read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_bo
 end
 
 task should_keep_alive(req: HttpRequest, allow_keep_alive: bool): bool
-  if !allow_keep_alive or req.too_large then
+  if ! allow_keep_alive or req.too_large then
     return false
   end
   let conn_hdr = req.headers.get("connection")
@@ -491,11 +491,11 @@ export task write_response(stream: tcp_stream | tls_stream, resp: HttpResponse, 
       assign out = out + k + ": " + str(v) + "\r\n"
     end
   end
-  if !has_cl and !is_chunked then
+  if ! has_cl and ! is_chunked then
     assign out = out + "Content-Length: " + str(resp.body.len()) + "\r\n"
   end
-  let effective_keep = keep_alive and !explicit_close
-  if !has_conn then
+  let effective_keep = keep_alive and ! explicit_close
+  if ! has_conn then
     if effective_keep then
       assign out = out + "Connection: keep-alive\r\n"
     else
@@ -504,7 +504,7 @@ export task write_response(stream: tcp_stream | tls_stream, resp: HttpResponse, 
   end
   assign out = out + "\r\n" + resp.body
   stream.write(out, ctx)
-  if !effective_keep then
+  if ! effective_keep then
     stream.shutdown()
   end
   return nil
@@ -584,35 +584,35 @@ export task serve_listener(listener: tcp_listener | tls_listener, handler: any, 
     let stream = listener.accept(ctx)
     assign accepted = accepted + 1
     let h = spawn fn()
-      let conn_reqs = 0
-      let limit = if max_keepalive_requests > 0 then max_keepalive_requests else 1 end
-      while conn_reqs < limit
-        if ctx != nil and ctx.is_cancelled() then
-          break
-        end
-        let req = read_request(stream, ctx, max_body_bytes)
-        if req.method == "" then
-          break
-        end
-        assign conn_reqs = conn_reqs + 1
-        if req.too_large then
-          write_response(stream, response(413, "Payload Too Large"), ctx, false)
-          break
-        end
-        let keep = should_keep_alive(req, conn_reqs < limit)
-        let res = handler(req, stream)
-        if is_instance(res, "HttpResponse") then
-          write_response(stream, res, ctx, keep)
-          if !keep then
-            break
-          end
-        else
-          -- Handler took raw stream ownership (e.g. SSE streaming)
-          break
-        end
+    let conn_reqs = 0
+    let limit = if max_keepalive_requests > 0 then max_keepalive_requests else 1 end
+    while conn_reqs < limit
+      if ctx != nil and ctx.is_cancelled() then
+        break
       end
-      stream.close()
-      return conn_reqs
+      let req = read_request(stream, ctx, max_body_bytes)
+      if req.method == "" then
+        break
+      end
+      assign conn_reqs = conn_reqs + 1
+      if req.too_large then
+        write_response(stream, response(413, "Payload Too Large"), ctx, false)
+        break
+      end
+      let keep = should_keep_alive(req, conn_reqs < limit)
+      let res = handler(req, stream)
+      if is_instance(res, "HttpResponse") then
+        write_response(stream, res, ctx, keep)
+        if ! keep then
+          break
+        end
+      else
+        -- Handler took raw stream ownership (e.g. SSE streaming)
+        break
+      end
+    end
+    stream.close()
+    return conn_reqs
     end
     assign workers = workers.push(h)
   end
@@ -662,13 +662,13 @@ export task read_http_response(stream: tcp_stream | tls_stream, ctx: context | n
     let cr = read_chunked_body(stream, max_body_bytes, ctx)
     assign body = cr.body
   end
-  if !is_chunked and cl_str != nil then
+  if ! is_chunked and cl_str != nil then
     let clen = int(cl_str.trim())
     assign body = read_exact_body(stream, clen, ctx)
   end
-  if !is_chunked and cl_str == nil and code != 204 and code != 304 then
+  if ! is_chunked and cl_str == nil and code != 204 and code != 304 then
     let conn_h = hdrs.get("connection")
-    if conn_h == nil or !conn_h.lower().contains("keep-alive") then
+    if conn_h == nil or ! conn_h.lower().contains("keep-alive") then
       while true
         let chunk = stream.read(65536, ctx)
         if chunk == "" then

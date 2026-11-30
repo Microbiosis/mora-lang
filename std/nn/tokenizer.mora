@@ -27,7 +27,7 @@ end
 
 task hex_digit(n: int): string
   let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
-  return digits[n &15]
+  return digits[n & 15]
 end
 
 task parse_hex_nibble(ch: string): int
@@ -52,8 +52,8 @@ end
 
 -- Canonical hex token representation for a single byte `0..255`, e.g. 65 -> "b41".
 export task byte_token_name(b: int): string
-  let hi = (b >> 4) &15
-  let lo = b &15
+  let hi = (b >> 4) & 15
+  let lo = b & 15
   return "b" + hex_digit(hi) + hex_digit(lo)
 end
 
@@ -70,7 +70,7 @@ task token_to_bytes(tok: string): list<int>
   let parts = tok.split("+")
   for part in parts
     if part.len() == 3 and part.starts_with("b") then
-      let raw_b = Tensor::from_utf8(part).to_list()
+      let raw_b = Tensor ::from_utf8(part).to_list()
       let b1 = int(raw_b[1])
       let b2 = int(raw_b[2])
       let hi = if b1 >= 48 and b1 <= 57 then b1 - 48 else b1 - 87 end
@@ -79,7 +79,7 @@ task token_to_bytes(tok: string): list<int>
       nil
     else
       -- Plain UTF-8 token (e.g. from external GGUF vocabularies)
-      let raw_b = Tensor::from_utf8(part).to_list()
+      let raw_b = Tensor ::from_utf8(part).to_list()
       for rb in raw_b
         assign out = out.push(int(rb))
       end
@@ -154,7 +154,7 @@ export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
   -- Convert every corpus document into initial byte-token sequences
   let seqs: list<list<string>> = []
   for doc in corpus
-    let raw = Tensor::from_utf8(doc).to_list()
+    let raw = Tensor ::from_utf8(doc).to_list()
     let syms: list<string> = []
     for rb in raw
       assign syms = syms.push(byte_token_name(int(rb)))
@@ -321,7 +321,7 @@ export impl Tokenizer
       assign ids = ids.push(self.bos_id)
     end
     if text != "" then
-      let raw = Tensor::from_utf8(text).to_list()
+      let raw = Tensor ::from_utf8(text).to_list()
       let syms: list<string> = []
       for rb in raw
         let b = int(rb)
@@ -330,7 +330,7 @@ export impl Tokenizer
           assign syms = syms.push(bname)
         else
           -- External plain-UTF8 GGUF vocabulary fallback
-          let single = Tensor::from_list([b], "u8").to_utf8()
+          let single = Tensor ::from_list([b], "u8").to_utf8()
           assign syms = syms.push(single)
         end
       end
@@ -383,7 +383,7 @@ export impl Tokenizer
   task decode(self, ids: list<int>, skip_special: bool = true): string
     let bytes: list<int> = []
     for tid in ids
-      if skip_special and (tid == self.bos_id or tid == self.eos_id or tid == self.unk_id) then
+      if skip_special and(tid == self.bos_id or tid == self.eos_id or tid == self.unk_id) then
         continue
       end
       if tid >= 0 and tid < self.vocab.len() then
@@ -398,6 +398,6 @@ export impl Tokenizer
       return ""
     end
     let safe_bytes = sanitize_utf8_bytes(bytes)
-    return Tensor::from_list(safe_bytes, "u8").to_utf8()
+    return Tensor ::from_list(safe_bytes, "u8").to_utf8()
   end
 end

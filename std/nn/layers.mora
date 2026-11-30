@@ -12,14 +12,14 @@ import "std/nn/safetensors"
 import "std/nn/gguf"
 
 -- Compile-time shape-checked Linear projection using Mora Const Generics.
-export struct Linear < const IN: int, const OUT: int >
+export struct Linear<const IN: int, const OUT: int>
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
   has_bias: bool = true
 end
 
-export impl < const IN: int, const OUT: int > Linear < IN, OUT >
-  task forward < B > (self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu>
+export impl<const IN: int, const OUT: int> Linear<IN, OUT>
+  task forward<B> (self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu>
     let y = x @ self.weight
     if self.has_bias then
       return y + self.bias
@@ -28,13 +28,13 @@ export impl < const IN: int, const OUT: int > Linear < IN, OUT >
   end
 
   task dims(self): list<int>
-    return [IN, OUT]
+    return[IN, OUT]
   end
 end
 
 -- Cast a float scalar into a 1-element scalar literal matching tensor dtype (`f32` or `f64`).
 task dtype_scale(val: float, dt: string, dev: string): any
-  return Tensor::full([1], val, dt, dev)
+  return Tensor ::full([1], val, dt, dev)
 end
 
 -- Build a differentiable `[seq_len, vocab_size]` one-hot indicator matrix for `token_ids`.
@@ -60,7 +60,7 @@ export task one_hot_matrix(token_ids: list<int>, vocab_size: int, dtype: string 
     end
     assign rows = rows.push(row)
   end
-  return Tensor::from_list(rows, dtype, device)
+  return Tensor ::from_list(rows, dtype, device)
 end
 
 -- Build an additive causal attention mask `[seq_q, seq_k]` (0 on allowed positions, -1e9 above diagonal).
@@ -82,7 +82,7 @@ export task causal_mask(seq_q: int, seq_k: int, pos_offset: int = 0, dtype: stri
     assign rows = rows.push(row)
     assign i = i + 1
   end
-  return Tensor::from_list(rows, dtype, device)
+  return Tensor ::from_list(rows, dtype, device)
 end
 
 -- Differentiable token embedding lookup (`[seq_len] -> [seq_len, d_model]`).
@@ -95,7 +95,7 @@ export struct Embedding
 end
 
 export task embedding_init(vocab_size: int, d_model: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): Embedding
-  let w = Tensor::randn([vocab_size, d_model], dtype, device) * dtype_scale(scale, dtype, device)
+  let w = Tensor ::randn([vocab_size, d_model], dtype, device) * dtype_scale(scale, dtype, device)
   return Embedding(weight = w, vocab_size = vocab_size, d_model = d_model, dtype = dtype, device = device)
 end
 
@@ -113,7 +113,7 @@ export struct RMSNorm
 end
 
 export task rms_norm_init(dim: int, eps: float = 0.00001, dtype: string = "f32", device: string = "cpu"): RMSNorm
-  let w = Tensor::ones([dim], dtype, device)
+  let w = Tensor ::ones([dim], dtype, device)
   return RMSNorm(weight = w, eps = eps)
 end
 
@@ -145,7 +145,7 @@ task build_rope_swap_matrix(head_dim: int, dtype: string, device: string): any
     assign rows = rows.push(row)
     assign i = i + 1
   end
-  return Tensor::from_list(rows, dtype, device)
+  return Tensor ::from_list(rows, dtype, device)
 end
 
 -- Differentiable Rotary Position Embeddings (RoPE) for `[n_heads, seq_len, head_dim]` tensors.
@@ -176,11 +176,11 @@ export task apply_rope(x: any, pos_offset: int = 0, theta: float = 10000.0): any
     assign sin_rows = sin_rows.push(srow)
     assign p = p + 1
   end
-  let cos_t = Tensor::from_list(cos_rows, dt, dev).reshape([1, seq_len, head_dim])
-  let sin_t = Tensor::from_list(sin_rows, dt, dev).reshape([1, seq_len, head_dim])
+  let cos_t = Tensor ::from_list(cos_rows, dt, dev).reshape([1, seq_len, head_dim])
+  let sin_t = Tensor ::from_list(sin_rows, dt, dev).reshape([1, seq_len, head_dim])
   let swap_m = build_rope_swap_matrix(head_dim, dt, dev)
   let x_rot = x @ swap_m
-  return (x * cos_t) + (x_rot * sin_t)
+  return(x * cos_t) + (x_rot * sin_t)
 end
 
 -- SwiGLU Feed-Forward Network: `(silu(x @ w_gate) * (x @ w_up)) @ w_down`.
@@ -192,9 +192,9 @@ end
 
 export task swiglu_init(d_model: int, d_ff: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): SwiGLU
   let sc = dtype_scale(scale, dtype, device)
-  let wg = Tensor::randn([d_model, d_ff], dtype, device) * sc
-  let wu = Tensor::randn([d_model, d_ff], dtype, device) * sc
-  let wd = Tensor::randn([d_ff, d_model], dtype, device) * sc
+  let wg = Tensor ::randn([d_model, d_ff], dtype, device) * sc
+  let wu = Tensor ::randn([d_model, d_ff], dtype, device) * sc
+  let wd = Tensor ::randn([d_ff, d_model], dtype, device) * sc
   return SwiGLU(w_gate = wg, w_up = wu, w_down = wd)
 end
 
@@ -202,7 +202,7 @@ export impl SwiGLU
   task forward(self, x: any): any
     let gate = (x @ self.w_gate).silu()
     let up = x @ self.w_up
-    return (gate * up) @ self.w_down
+    return(gate * up) @ self.w_down
   end
 end
 
@@ -215,7 +215,7 @@ task expand_kv_heads(kv: any, n_heads: int, n_kv_heads: int, kv_len: int, head_d
   let dt = kv.dtype()
   let dev = kv.device()
   let kv_4d = kv.reshape([n_kv_heads, 1, kv_len, head_dim])
-  let broadcast_zero = Tensor::zeros([1, group, 1, 1], dt, dev)
+  let broadcast_zero = Tensor ::zeros([1, group, 1, 1], dt, dev)
   let rep = kv_4d + broadcast_zero
   return rep.reshape([n_heads, kv_len, head_dim])
 end
@@ -236,10 +236,10 @@ export task gqa_init(d_model: int, n_heads: int, n_kv_heads: int, rope_theta: fl
   let head_dim = d_model / n_heads
   let kv_dim = n_kv_heads * head_dim
   let sc = dtype_scale(scale, dtype, device)
-  let wq = Tensor::randn([d_model, d_model], dtype, device) * sc
-  let wk = Tensor::randn([d_model, kv_dim], dtype, device) * sc
-  let wv = Tensor::randn([d_model, kv_dim], dtype, device) * sc
-  let wo = Tensor::randn([d_model, d_model], dtype, device) * sc
+  let wq = Tensor ::randn([d_model, d_model], dtype, device) * sc
+  let wk = Tensor ::randn([d_model, kv_dim], dtype, device) * sc
+  let wv = Tensor ::randn([d_model, kv_dim], dtype, device) * sc
+  let wo = Tensor ::randn([d_model, d_model], dtype, device) * sc
   return GroupedQueryAttention(w_q = wq, w_k = wk, w_v = wv, w_o = wo, n_heads = n_heads, n_kv_heads = n_kv_heads, head_dim = head_dim, rope_theta = rope_theta)
 end
 
@@ -374,7 +374,7 @@ export task causal_lm_init(cfg: ModelConfig, scale: float = 0.08): CausalLM
     assign i = i + 1
   end
   let fnorm = rms_norm_init(cfg.d_model, cfg.rms_eps, cfg.dtype, cfg.device)
-  let head = Tensor::randn([cfg.d_model, cfg.vocab_size], cfg.dtype, cfg.device) * dtype_scale(scale, cfg.dtype, cfg.device)
+  let head = Tensor ::randn([cfg.d_model, cfg.vocab_size], cfg.dtype, cfg.device) * dtype_scale(scale, cfg.dtype, cfg.device)
   return CausalLM(config = cfg, embed = emb, blocks = blks, final_norm = fnorm, lm_head = head)
 end
 
@@ -598,30 +598,30 @@ end
 export task causal_lm_from_safetensors(path: string, cfg: ModelConfig): CausalLM
   let res = safetensors_load(path, cfg.device)
   let err_msg = match res with
-      SafetensorsResult::Ok(_) -> ""
-      SafetensorsResult::Err(msg) -> msg
-    end
-    assert(err_msg == "", "causal_lm_from_safetensors failed: " + err_msg)
-    let empty_t: dict<string, any> = {}
-    let tensors = match res with
-        SafetensorsResult::Ok(v) -> v.tensors
-        SafetensorsResult::Err(_) -> empty_t
-      end
-      return causal_lm_from_state_dict(cfg, tensors)
-    end
+    SafetensorsResult ::Ok(_) -> ""
+    SafetensorsResult ::Err(msg) -> msg
+  end
+  assert(err_msg == "", "causal_lm_from_safetensors failed: " + err_msg)
+  let empty_t: dict<string, any> = {}
+  let tensors = match res with
+    SafetensorsResult ::Ok(v) -> v.tensors
+    SafetensorsResult ::Err(_) -> empty_t
+  end
+  return causal_lm_from_state_dict(cfg, tensors)
+end
 
-    -- Load a `CausalLM` directly from a `.gguf` checkpoint file.
-    export task causal_lm_from_gguf(path: string, cfg: ModelConfig): CausalLM
-      let res = gguf_load(path, cfg.device)
-      let err_msg = match res with
-          GgufResult::Ok(_) -> ""
-          GgufResult::Err(msg) -> msg
-        end
-        assert(err_msg == "", "causal_lm_from_gguf failed: " + err_msg)
-        let empty_t: dict<string, any> = {}
-        let tensors = match res with
-            GgufResult::Ok(v) -> v.tensors
-            GgufResult::Err(_) -> empty_t
-          end
-          return causal_lm_from_state_dict(cfg, tensors)
-        end
+-- Load a `CausalLM` directly from a `.gguf` checkpoint file.
+export task causal_lm_from_gguf(path: string, cfg: ModelConfig): CausalLM
+  let res = gguf_load(path, cfg.device)
+  let err_msg = match res with
+    GgufResult ::Ok(_) -> ""
+    GgufResult ::Err(msg) -> msg
+  end
+  assert(err_msg == "", "causal_lm_from_gguf failed: " + err_msg)
+  let empty_t: dict<string, any> = {}
+  let tensors = match res with
+    GgufResult ::Ok(v) -> v.tensors
+    GgufResult ::Err(_) -> empty_t
+  end
+  return causal_lm_from_state_dict(cfg, tensors)
+end

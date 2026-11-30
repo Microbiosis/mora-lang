@@ -24,7 +24,7 @@ end
 export task read_lines(path: any): list<string> ! io
   let raw = file.read_text(path)
   if raw.len() == 0 then
-    return []
+    return[]
   end
   return raw.split("\n")
 end

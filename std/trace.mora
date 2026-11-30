@@ -65,21 +65,21 @@ end
 
 export task trace_http_middleware(): any
   return fn(req: any, stream: any, next_fn: any)
-    let p = profiler()
-    let t0 = p.now_ns()
-    let resp = next_fn(req, stream)
-    let t1 = p.now_ns()
-    let dur = t1 - t0
-    if dur < 0 then
-      assign dur = 0
-    end
-    if p.is_active() then
-      let args: dict<string, any> = {}
-      assign args = args.set("method", req.method)
-      assign args = args.set("path", req.path)
-      p.record("service", req.method + " " + req.path, t0, dur, args)
-    end
-    return resp
+  let p = profiler()
+  let t0 = p.now_ns()
+  let resp = next_fn(req, stream)
+  let t1 = p.now_ns()
+  let dur = t1 - t0
+  if dur < 0 then
+    assign dur = 0
+  end
+  if p.is_active() then
+    let args: dict<string, any> = {}
+    assign args = args.set("method", req.method)
+    assign args = args.set("path", req.path)
+    p.record("service", req.method + " " + req.path, t0, dur, args)
+  end
+  return resp
   end
 end
 

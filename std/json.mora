@@ -49,8 +49,8 @@ export task json_encode_tagged(fields: dict<string, any>, tags: dict<string, dic
         end
       end
     end
-    if !skip then
-      let is_empty = (fval == nil) or (fval == "")
+    if ! skip then
+      let is_empty = (fval == nil) or(fval == "")
       if !(omitempty and is_empty) then
         assign wire = wire.set(out_name, fval)
       end

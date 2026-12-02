@@ -94,10 +94,19 @@ fn type_errors_contain_span_information() {
 // ─── v0.75.16 M1: 列表/字典方法签名保留元素类型 ─────────────────────
 
 #[test]
-fn dict_get_union_unifies_with_member() {
+fn dict_get_union_equality_with_member_is_allowed() {
     assert!(
         typecheck("let d = {\"k\": 1}\nlet v = d.get(\"k\")\nv == 1").is_empty(),
-        "Union<V, Nil> 与 Int 合一应通过（成员合一）"
+        "nullable dict lookup may be compared with a member value"
+    );
+}
+
+#[test]
+fn dict_get_union_cannot_escape_into_non_nullable_annotation() {
+    let errors = typecheck("let d = {\"k\": 1}\nlet v: int = d.get(\"k\")\nv");
+    assert!(
+        !errors.is_empty(),
+        "Union<V, Nil> must not be treated as V merely because one member matches"
     );
 }
 

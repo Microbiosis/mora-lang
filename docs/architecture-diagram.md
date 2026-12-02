@@ -1,6 +1,14 @@
-# Mora 架构图（单一执行管线与正交前端树标准）
+# Mora 当前架构图（描述性）
 
-> 本文档对应 `d:\Github\mora-lang` 代码库实际实现与 P6 架构标准：**严守单一执行管线**（`ControlProgram` SSA IR + 堆帧状态机 VM，绝无第二条解释器），并在执行管线之前按职责正交演进编译期类型安全的树体系（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`），同时保持零外部 Cargo 依赖（`Cargo.lock == 1`）。
+> **Status**: Descriptive
+>
+> **Last verified commit**: `1200398b072d1725f1521771ca6de8a37d722fb2`
+>
+> **Verified by**: `cargo check --all-targets`、`cargo test --lib`、核心管线源码走查、生产代码模块依赖扫描
+>
+> **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
+
+本文档描述提交 `1200398b` 的实际架构：**单一执行管线**（`ControlProgram` SSA IR + 堆帧状态机 VM，绝无第二条解释器）、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`），以及零外部 Cargo 依赖。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -87,17 +95,123 @@ flowchart TD
     RUNTIME --> BUILTINS_VALUE
 ```
 
+### 1.1 Module Dependency Graph（生产代码静态扫描）
+
+> 扫描口径：扫描 `src/**/*.rs` 中的 `crate::<top-level>` 引用，排除注释、字符串、`#[cfg(test)]`、`tests.rs` 与 `test_support`。实线表示生产代码静态依赖；虚线表示当前双向耦合或动态重入。本图描述现状，不替代 [core-kernel-contract.md](core-kernel-contract.md) 的规范依赖矩阵。
+
+```mermaid
+flowchart BT
+    subgraph LEAF["叶子 / 中立层"]
+        COMMON["common"]
+        LEX["lexer"]
+        ERR["error"]
+    end
+    subgraph FRONT["前端 / 类型"]
+        SYN["syntax"]
+        HIR["hir"]
+        TCK["typeck"]
+    end
+    subgraph EXEC["IR / 值 / 运行时"]
+        MIR["mir::control"]
+        VAL["value"]
+        FLOW["flow"]
+        RT["runtime"]
+    end
+    subgraph APP["编排 / 消费者"]
+        PIPE["pipeline"]
+        CLI["cli / main"]
+        LSP["lsp / mora-lsp"]
+    end
+
+    LEX --> COMMON
+    COMMON -. "cycle" .-> ERR
+    ERR -. "cycle" .-> COMMON
+    ERR -. "cycle" .-> TCK
+    TCK -. "cycle" .-> ERR
+
+    HIR --> SYN
+    HIR --> LEX
+    HIR --> COMMON
+    HIR --> ERR
+    TCK --> HIR
+    TCK --> COMMON
+    TCK -. "cycle" .-> VAL
+    VAL -. "cycle" .-> TCK
+
+    MIR --> HIR
+    MIR --> COMMON
+    MIR --> VAL
+    MIR --> FLOW
+    MIR --> ERR
+    PIPE --> SYN
+    PIPE --> HIR
+    PIPE --> TCK
+    PIPE --> MIR
+    PIPE --> COMMON
+    PIPE --> ERR
+
+    RT --> MIR
+    RT --> COMMON
+    RT -. "cycle" .-> VAL
+    VAL -. "cycle" .-> RT
+    RT -. "cycle" .-> FLOW
+    FLOW -. "cycle" .-> RT
+    RT --> ERR
+    RT -. "Import 动态重入" .-> PIPE
+    VAL --> MIR
+    VAL --> FLOW
+    VAL --> COMMON
+    VAL --> ERR
+    FLOW --> VAL
+    FLOW --> COMMON
+    FLOW --> ERR
+
+    CLI --> PIPE
+    CLI --> MIR
+    CLI --> RT
+    CLI --> SYN
+    CLI --> TCK
+    CLI --> VAL
+    CLI --> ERR
+    LSP --> SYN
+    LSP --> HIR
+    LSP --> TCK
+    LSP --> COMMON
+    LSP --> FLOW
+    LSP --> RT
+    LSP --> VAL
+    LSP --> ERR
+```
+
+| 模块 | 生产代码依赖 |
+| :--- | :--- |
+| `common` | `error` |
+| `error` | `common`、`typeck` |
+| `lexer` | `common` |
+| `syntax` | 无顶层跨模块依赖 |
+| `hir` | `syntax`、`lexer`、`common`、`error` |
+| `typeck` | `hir`、`common`、`value`、`error` |
+| `mir` | `hir`、`common`、`value`、`flow`、`error` |
+| `pipeline` | `syntax`、`hir`、`typeck`、`mir`、`common`、`error` |
+| `runtime` | `mir`、`common`、`value`、`flow`、`error`；`ControlInst::Import` 动态重入 `pipeline` |
+| `value` | `mir`、`flow`、`runtime`、`typeck`、`common`、`error` |
+| `flow` | `value`、`runtime`、`common`、`error` |
+| `cli` | `pipeline`、`mir`、`runtime`、`syntax`、`typeck`、`value`、`error` |
+| `lsp` | `syntax`、`hir`、`typeck`、`common`、`flow`、`runtime`、`value`、`error` |
+
+**规范冲突（如实记录）**：`core-kernel-contract.md` §4 将允许依赖描述为 DAG，但当前生产代码存在 `common ↔ error`、`error ↔ typeck`、`typeck ↔ value`、`value ↔ runtime`、`flow ↔ runtime` 双向引用，以及 `runtime → pipeline` 的动态重入。本图不把现状洗成规范；是否以及如何收敛这些耦合，需要后续架构决策。
+
 ---
 
-## 二、单一执行管线与正交前端树（目标标准 vs 当前过渡态）
+## 二、单一执行管线与正交前端树（当前实现）
 
-> **核心约束**：**单一执行管线 √（绝无树遍历解释器），非“单一 SSA 管线”教条**。执行后端唯一收口至 `ControlProgram → runtime::vm`（及 GPU `TensorComputeDag` / `KernelProgram`）；前端按职责正交建树，均采用 Rust 编译期所有权 / 不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量。
+> **核心约束**：**单一执行管线（绝无树遍历解释器）**。执行后端唯一收口至 `ControlProgram → runtime::vm`（及 GPU `TensorComputeDag` / `KernelProgram`）；前端按职责正交建树，均采用 Rust 编译期所有权 / 不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量。
 
 ```mermaid
 flowchart LR
     SRC[".mora 源码"] --> CST["Tree 1: Red-Green CST\n(无损 Trivia + Error 恢复\n服务 mora fmt 与容错 LSP)"]
-    CST --> HIR["Tree 2: Owned HIR\n(NodeId + DualSpan + MacroScopeSet\n卫生宏展开)"]
-    HIR --> TYPECK["HM + Omega + Trait out + einsum\n→ Typed HIR (含单次降级 KernelProgram)"]
+    CST --> HIR["Tree 2: Owned HIR\n(NodeId + HirSpan + MacroScopeSet\n卫生宏作用域)"]
+    HIR --> TYPECK["HM + Omega + Trait resolution\n→ Typed HIR (KernelProgram 单次降级)"]
     TYPECK --> CTRL_LOW["Single Lowering\nTyped HIR → ControlProgram\n→ verify_program"]
     CTRL_LOW --> CTRL_OPT["mir::control::optimize_program\n(OptLevel 0/1/2 + Perceus FBIP)"]
     CTRL_OPT --> VM_EXEC["runtime::vm::execute_program\n+ run_main_task (唯一执行管线)"]
@@ -107,34 +221,32 @@ flowchart LR
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
 
-- **当前状态（v0.113.0 C2d 完成）**：上图标准管线已落地——syntax（Red-Green CST）→ hir（Owned HIR，lower 拆为 mod/stmt/expr/type_ref）→ typeck::elaborate（hir_hm 按职责拆为 16 个文件）→ mir::control::lower（lower_typed 纯单向降出）→ runtime::vm。语言类型数据模型唯一位于 src/common/types/（算法在 typeck/model/），omega/kernel_bounds/nominal 在 common/ 中立层；旧栈（parser_v3 / mir::witness / check_mir / typeck::hm / dispatch / parsed_doc_v3）已从源码树删除；唯一生产入口是 pipeline::compile_source。
+- **当前实现**：`syntax`（Red-Green CST）→ `hir`（Owned HIR，lower 拆为 mod/stmt/expr/type_ref）→ `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。语言类型数据模型位于 `src/common/types/`（算法在 `typeck/model/`），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈（`parser_v3` / `mir::witness` / `check_mir` / `typeck::hm` / `dispatch` / `parsed_doc_v3`）已从源码树删除；唯一生产入口是 `pipeline::compile_source`。
+- **尚未进入当前管线**：trait `out` 参数与编译期 `einsum` 仍属路线图，不得当作已实现能力。
+- **已知边界**：`TypedHirProgram` 当前主要作为“每个表达式都有类型结论”的覆盖门禁；`lower_typed_inner` 尚未消费全部 `TypeckResults`。运行期 `Import` 在缺少预编译模块时仍会重入 `pipeline::compile_source`。这些是已知缺陷，不是架构契约。
 ---
 
 ## 三、LSP 架构（`mora-lsp`）
 
-- **入口**：[src/bin/lsp.rs](file:///d:/Github/mora-lang/src/bin/lsp.rs) 运行于 OS 默认栈，启动 `lsp::server::Server::new().run()`。
-- **有界 stdio 分帧**：[src/lsp/transport.rs](file:///d:/Github/mora-lang/src/lsp/transport.rs) 强制执行 `MAX_CONTENT_LENGTH`（16 MiB）、`MAX_HEADER_LINES`（64）、`MAX_HEADER_LINE_BYTES`（8 KiB）与冲突 `Content-Length` 拒绝。
+- **入口**：[lsp.rs](../src/bin/lsp.rs) 运行于 OS 默认栈，启动 `lsp::server::Server::new().run()`。
+- **有界 stdio 分帧**：[transport.rs](../src/lsp/transport.rs) 强制执行 `MAX_CONTENT_LENGTH`（16 MiB）、`MAX_HEADER_LINES`（64）、`MAX_HEADER_LINE_BYTES`（8 KiB）与冲突 `Content-Length` 拒绝。
 - **统一 JSON 内核**：LSP 直接复用 `flow::json` 的唯一显式栈迭代 RFC 8259 解析器（`MAX_JSON_DEPTH = 256`），不保留第二份 JSON 实现。
 - **缓存前端树**：`lsp::document::CachedDocumentTree { cst, hir, snapshot }` 在 didOpen / didChange 一次构建（CST 增量重解析），请求期只读，不重新解析 / 推断。
-- **Provider 层**：[src/lsp/providers/](file:///d:/Github/mora-lang/src/lsp/providers/mod.rs) 提供诊断、hover、补全、跳转、引用、重命名、文档符号、格式化与语义高亮。
+- **Provider 层**：[providers/mod.rs](../src/lsp/providers/mod.rs) 提供诊断、hover、补全、跳转、引用、重命名、文档符号、格式化与语义高亮。
 
 ---
 
-## 四、演进路标（Wave 3 & Wave 4 状态）
+## 四、当前管线证据索引
 
-1. **Wave 3 — Stage 3A（已完成）**
-   - 词法严格分离无后缀整/浮点字面量并支持科学计数法、下划线、位宽后缀校验与 `**`/`@`/`!`；
-   - 废除双检查器，收口为单一 `Span` 追踪 HM 约束求解器（`check_program_witnesses`、`TypeVarId::{Rigid, Meta}`、`Type::Error` 隔离、fail-closed `Unknown`、`BuiltinModule`、协变 `Result_`、值限制与 `range`/`rand_int`/`shape` 返回 `Int`）。
-2. **Wave 2 架构遗留收口（已完成，覆盖 `tests/w2_closure_concurrency_and_lsp.rs` 与 `tests/w2_tcp_networking.rs`）**
-   - 废除 HAMT `value/persistent.rs` 与 `VectorClock`/`Conflict` 耦合，`Environment` 收敛为扁平 `HashMap<String, Value>` + `Arc<Environment>` 父链，并从 `CoreRuntime` 拆出进程级共享 `EngineShared { scheduler, reactor }`；
-   - 彻底解散 `src/interpreter/` 与 `Interpreter` 门面，下沉至 `src/runtime/builtins/` 与 `src/cli/repl.rs`；
-   - 将 Go 式并发原语（`spawn` / 不变 `channel<T>` / 协变 `task_handle<T>` / `select` / `context` / `sleep`）与非阻塞异步 TCP 原语（`tcp_listen` / `tcp_connect` / `tcp_listener` / `tcp_stream`）端到端打通至前端、`ControlProgram` IR、HM 类型系统与堆帧 VM；
-   - 将 LSP hover / completion 统一接入 `typeck::check_mir::infer_program_types` 与真实内建/模块清单。
-3. **Wave 3 — Stage 3B & Stage 3C（已完成，覆盖 `tests/stage3b_tensor_and_static_checks.rs` 与 `tests/stage3c_traits_structs_slices_autograd.rs`）**
-   - Stage 3B：引入一等 `Tensor<DType, Shape, Device>` 与未擦除的 `f16`/`bf16`/`fp8`/`i8`/`i4` 硬件精度、64 字节对齐紧凑存储与 5 项静态检查（DType/Shape/Device/Resource/Effect）；
-   - Stage 3C：落地名义 `struct`/`enum`/`@tag`、源码级 `trait`/`impl`/`dyn`、默认与命名参数、多维零拷贝 `TensorSlice` 与反向自动微分 `grad`/`value_and_grad`/`no_grad`。
-4. **Wave 4（已完成，覆盖 `tests/w4_*.rs` 与 `tests/p2_hardware_gpu_backends.rs`）**
-   - 原生 `TensorComputeDag`（`trace_dag`）、4 遍深度算子融合（`FusedFlashAttention` + `FusedRmsNormLinear` + `FusedLinearAct` + `FusedElementwise`）、`DagMemoryPlan`/`DagPlanCache`、`DeviceBackend` 硬件 GPU 后端（CUDA Driver+PTX 7.0 / Vulkan 1.0+SPIR-V / Metal MSL + SIMD `AVX2+FMA`/`NEON` 多线程 CPU），以及任意阶 AD（`grad`/`jvp`/HVP、`src/runtime/compute_dag.rs`、`src/runtime/simd_kernels.rs`、`src/runtime/gpu/`、`src/runtime/{autograd,autograd_higher_order}.rs`）；
-   - PagedAttention 式显存页表管理器 `KVPageAllocator`（配额/优先级抢占/水位线回调）与 64B 对齐 `MemoryPool`（`src/runtime/kv_cache.rs`、`src/runtime/memory_pool.rs`）；
-   - 跨模块 `export`（含 `struct`/`enum`/`trait`/`impl`/参数规范）与菱形 `import` 符号传播，纯 Mora 编写的 `std/net/http`（含 Router/Chunked/Keep-Alive/SSE）与 `std/mcp`（含 Prompts/Struct Schema/Stdio）标准库；
-   - Go 式 `mora build <file.mora> [--emit-bc] [-o <out>]` 零源码 `MORABC02` AOT 字节码单二进制与 `.morac` 打包执行（`src/mir/control/codec.rs`、`src/cli/bundle.rs`）。
+| 阶段 | 生产入口 / 实现 | 主要验证 |
+|---|---|---|
+| CST 解析 | [pipeline.rs](../src/pipeline.rs) 的 `parse_source_to_hir`、[syntax/parser.rs](../src/syntax/parser.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs` |
+| HIR  lowering | [hir/lower/mod.rs](../src/hir/lower/mod.rs) | `tests/hir_lower.rs`、`tests/cst_hir_statement_parity.rs` |
+| 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs` |
+| Control SSA lowering | [mir/control/lower/mod.rs](../src/mir/control/lower/mod.rs) | `tests/lowering_new_path.rs`、`tests/pipeline_e2e.rs` |
+| 优化与校验 | [mir/control/opt.rs](../src/mir/control/opt.rs)、[mir/control/ir](../src/mir/control/ir) | `tests/opt_*`、`tests/ssa_*` |
+| VM 执行 | [runtime/vm/mod.rs](../src/runtime/vm/mod.rs) | `tests/w2_*`、`tests/w4_*`、`tests/p6_*` |
+| 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs` |
+| LSP | [lsp/server.rs](../src/lsp/server.rs)、[lsp/document.rs](../src/lsp/document.rs) | `tests/lsp_*`、`tests/cst_lsp_incremental.rs` |
+
+版本化历史与未来路线图分别由 `CHANGELOG.md`（历史细节见 [`archive/changelog/README.md`](archive/changelog/README.md)）与 [p6_v0113_master_plan.md](p6_v0113_master_plan.md) 承载；它们不是当前架构的 Normative 来源。

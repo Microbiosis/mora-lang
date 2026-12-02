@@ -1,0 +1,7 @@
+-- 探针 12：exec.parallel 在 spawn 任务内调用是否会阻塞 worker
+let t = spawn fn()
+  let r = exec.parallel(["echo alpha", "echo beta"])
+  return r
+end
+print("joined:")
+print(t.join())

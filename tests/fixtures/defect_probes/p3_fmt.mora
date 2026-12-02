@@ -1,0 +1,7 @@
+enum Color
+  Red
+  Green
+end
+
+let c = Color::Red
+print(c)

@@ -1,0 +1,5 @@
+-- 探针 5：if/else 分支类型不同时是否产生合并类型，再当 Int 用
+let u = if true then 1 else "s" end
+let f = fn(x: Int) x end
+print("u =", u)
+print("把 u 当 Int 传给 f：", f(u))

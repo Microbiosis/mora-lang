@@ -243,27 +243,30 @@ fn d366_lexer_only_tokenizes_double_comma() {
     );
 }
 
-/// **`match` 无 arm 匹配 → Nil，且后续语句继续执行**。
+/// **静态已知 scrutinee 的非穷尽 `match` 必须编译期拒绝**。
 ///
-/// `control.rs:57` 用 `arms.first()` 的 `output_reg` 写 Nil。
-/// 关键是**不吞并后续语句**（D35 修过同一族：match 后语句被饿死）。
+/// 运行期落到 Nil 曾让 `int` 类型的 match 表达式产生 `nil`；现在由穷尽性
+/// 检查在降低前拦截，避免把解析恢复契约泄漏成运行期语义。
 #[test]
-fn d366_match_without_matching_arm_yields_nil_and_continues() {
+fn d366_non_exhaustive_match_is_rejected() {
     let (code, got) =
         ev("let v = 99\nlet r = match v {\n  1 => \"one\"\n}\nprint(r)\nprint(\"after\")\n");
-    assert_eq!(code, 0, "无匹配不应报错; 实得 exit={code} out={got}");
     assert_eq!(
-        got.trim(),
-        "nil | after",
-        "应为 nil 且后续继续执行; 实得: {got}"
+        code, 2,
+        "非穷尽 match 应报类型错误; 实得 exit={code} out={got}"
+    );
+    assert!(
+        got.contains("non-exhaustive match"),
+        "诊断应明确说明非穷尽; 实得: {got}"
     );
 }
 
-/// **反向对照**：有匹配时**不能**返回 nil。
+/// **反向对照**：穷尽 match 命中时仍返回对应臂的值。
 #[test]
-fn d366_match_with_matching_arm_is_untouched() {
-    let (code, got) =
-        ev("let v = 1\nlet r = match v {\n  1 => \"one\"\n  2 => \"two\"\n}\nprint(r)\n");
+fn d366_exhaustive_match_with_matching_arm_is_untouched() {
+    let (code, got) = ev(
+        "let v = 1\nlet r = match v {\n  1 => \"one\"\n  2 => \"two\"\n  _ => \"other\"\n}\nprint(r)\n",
+    );
     assert_eq!(code, 0, "应正常; 实得 exit={code} out={got}");
     assert_eq!(got.trim(), "one", "应命中第一个 arm; 实得: {got}");
 }

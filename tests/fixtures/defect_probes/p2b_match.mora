@@ -1,0 +1,11 @@
+-- 探针 2b：非穷尽 match（去掉不存在的 type_name）
+enum Color
+  Red
+  Green
+end
+
+let c = Color::Green
+let r = match c with
+  Color::Red => 1
+end
+print("非穷尽 match 结果 =", r)

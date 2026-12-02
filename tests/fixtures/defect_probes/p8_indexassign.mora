@@ -1,0 +1,4 @@
+-- 探针 8：list<int> 的元素赋值是否做类型约束
+let a = [1, 2, 3]
+a[0] = "not an int"
+print("a =", a)

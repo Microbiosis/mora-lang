@@ -512,10 +512,21 @@ fn unknown_receiver_is_unknown_without_errors() {
 }
 
 #[test]
-fn field_on_non_struct_is_silent() {
-    let (output, program) = infer("let a = 1\nlet b = a.x\n");
-    assert!(output.errors.is_empty(), "{:?}", output.errors);
-    assert_eq!(let_value_type(&output, &program, 1), Type::Unknown);
+fn field_on_non_struct_is_rejected() {
+    let (output, _) = infer("let a = 1\nlet b = a.x\n");
+    assert!(
+        !output.errors.is_empty(),
+        "field access on a statically known non-struct receiver must be rejected"
+    );
+}
+
+#[test]
+fn unknown_field_on_struct_is_rejected() {
+    let (output, _) = infer("struct S\n  x: int\nend\nlet s = S(x = 1)\nlet y = s.missing\n");
+    assert!(
+        !output.errors.is_empty(),
+        "unknown field on a statically known struct must be rejected"
+    );
 }
 
 #[test]

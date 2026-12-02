@@ -495,7 +495,10 @@ fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
         ),
         ("if/else", "let c = 1\nif c == 1\n  1.0\nelse\n  2.0\nend\n"),
         ("task", "task t()\n  1\nend\n"),
-        ("match", "let v = 1\nmatch v with\n  1 -> \"one\"\nend\n"),
+        (
+            "match",
+            "let v = 1\nmatch v with\n  1 -> \"one\"\n  _ -> \"other\"\nend\n",
+        ),
         (
             "handle",
             "let x = 0.0\nhandle random_random {\n  x = random.random()\n} {\n  0.5\n}\nx\n",

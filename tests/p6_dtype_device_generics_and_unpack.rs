@@ -656,7 +656,7 @@ let owned = Tensor::from_list([-1.0, 2.0, -3.0, 4.0], "f32", "cpu")
 let orig_sid = owned.storage_id()
 fbip_reset_stats()
 let out_dyn = reuse_through_unpack(owned.into_dyn())
-let host_reuses = fbip_stats().get("tensor_host_reuses")
+let host_reuses = fbip_stats()["tensor_host_reuses"]
 assert_eq(out_dyn.storage_id(), orig_sid, "into_dyn + unpack must preserve unique ownership for FBIP")
 assert(host_reuses >= 1, "expected at least 1 host tensor FBIP reuse through unpack")
 true

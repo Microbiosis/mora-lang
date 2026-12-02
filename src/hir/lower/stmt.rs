@@ -151,6 +151,12 @@ impl<'a> Lower<'a> {
                 ))
             }
             SyntaxKind::AssignStmt => {
+                if node.children().iter().any(|child| {
+                    matches!(child, SyntaxElement::Node(inner) if inner.kind() == SyntaxKind::ErrorNode)
+                }) {
+                    self.fail(node, "assign 左值必须是裸标识符，不支持下标或字段目标");
+                    return None;
+                }
                 let target = self
                     .first_ident_except_keyword(node, "assign")
                     .unwrap_or_default();

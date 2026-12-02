@@ -990,7 +990,17 @@ impl Inferencer {
             ));
             return Type::Bool;
         }
-        if !left.compatible_with(&right) {
+        let equality_compatible = left.compatible_with(&right)
+            || match (&left, &right) {
+                (Type::Union(members), other) => {
+                    members.iter().any(|member| member.compatible_with(other))
+                }
+                (other, Type::Union(members)) => {
+                    members.iter().any(|member| other.compatible_with(member))
+                }
+                _ => false,
+            };
+        if !equality_compatible {
             self.push_hm_error(HmTypeError::UnificationFailure {
                 expected: left.name(),
                 got: right.name(),
@@ -999,6 +1009,11 @@ impl Inferencer {
             return Type::Unknown;
         }
         if is_numeric(&left) && is_numeric(&right) {
+            return Type::Bool;
+        }
+        // Equality against a union member is a valid dynamic predicate. It does
+        // not require every union member to unify with the other operand.
+        if matches!(&left, Type::Union(_)) || matches!(&right, Type::Union(_)) {
             return Type::Bool;
         }
         let left_meta = is_meta(&left);
@@ -1144,10 +1159,27 @@ impl Inferencer {
                 Some(previous) => self.merge_match_arm(previous, arm_ty, span),
             });
         }
+        let exhaustive = self.match_is_exhaustive(&scrutinee_ty, arms);
+        if !exhaustive && Self::match_scrutinee_is_static(&scrutinee_ty) {
+            self.push_hm_error(HmTypeError::NonExhaustiveMatch {
+                span: Some(scrutinee.span.span),
+            });
+            return Type::Unknown;
+        }
         if has_unknown_arm {
             return Type::Unknown;
         }
-        merged.unwrap_or(Type::Nil)
+        match merged {
+            Some(ty) if exhaustive => ty,
+            Some(ty) => {
+                if matches!(&ty, Type::Union(members) if members.contains(&Type::Nil)) {
+                    ty
+                } else {
+                    Type::Union(vec![ty, Type::Nil])
+                }
+            }
+            None => Type::Nil,
+        }
     }
 
     /// 合并一个 match 臂的结果类型（与旧 HM 的 merge_arm_result_type 同向）。
@@ -1259,11 +1291,24 @@ impl Inferencer {
         }
     }
 
+    fn field_receiver_is_dynamic(ty: &Type) -> bool {
+        matches!(
+            ty,
+            Type::Any
+                | Type::Unknown
+                | Type::Error
+                | Type::TypeVar(_)
+                | Type::ForAll(_, _)
+                | Type::TraitObject { .. }
+                | Type::Trait { .. }
+                | Type::GpuKernel(_)
+        )
+    }
+
     /// 字段访问 `object.field`。
     ///
-    /// 只有接收者被推断成程序内声明（且不带类型参数）的 struct 时才查字段表；
-    /// 其余接收者一律 Unknown 且不报错（内建模块、导入模块、tensor、未知值
-    /// 都走这条路径）。
+    /// 静态已知的 struct 查字段表；静态已知的非 struct 与未知字段直接报错。
+    /// `any` / `Unknown` / 类型变量 / trait object 等动态接收者保持运行期解析。
     pub(crate) fn infer_field(&mut self, object: &HirExpr, field: &str) -> Type {
         let object_ty = self.infer_expr(object);
         let resolved = self.hm.subst.apply(&object_ty);
@@ -1309,12 +1354,29 @@ impl Inferencer {
             return (**value).clone();
         }
         let Type::Concrete { name, .. } = &resolved else {
+            if !Self::field_receiver_is_dynamic(&resolved) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "struct or dynamic receiver".to_string(),
+                    got: format!("field '.{field}' on {}", resolved.name()),
+                    span: Some(object.span.span),
+                });
+            }
             return Type::Unknown;
         };
         let Some(layout) = self.struct_layouts.get(name).cloned() else {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: format!("struct type with field '.{field}'"),
+                got: format!("non-struct type '{name}'"),
+                span: Some(object.span.span),
+            });
             return Type::Unknown;
         };
         let Some(field_ty) = layout.fields.get(field) else {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: format!("known field on struct '{name}'"),
+                got: format!("unknown field '.{field}'"),
+                span: Some(object.span.span),
+            });
             return Type::Unknown;
         };
         let Type::Concrete { generics, .. } = &resolved else {

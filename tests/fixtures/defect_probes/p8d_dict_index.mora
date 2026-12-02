@@ -1,0 +1,4 @@
+-- 探针 8d：dict 键赋值
+let d = { a: 1 }
+assign d["a"] = 2
+print("d =", d)

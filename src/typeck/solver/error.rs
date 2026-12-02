@@ -60,6 +60,11 @@ pub enum TypeError {
         span: Option<Span>,
     },
 
+    /// A match over a statically known scrutinee does not cover every possible value.
+    NonExhaustiveMatch {
+        span: Option<Span>,
+    },
+
     /// occurs check failure
     OccursCheck {
         var: crate::common::types::TypeVarId,
@@ -165,6 +170,17 @@ impl std::fmt::Display for TypeError {
                 span,
             } => {
                 write!(f, "Type mismatch: expected {}, got {}", expected, got)?;
+                if let Some(s) = span {
+                    write!(f, " at line {}, column {}", s.line, s.column)
+                } else {
+                    Ok(())
+                }
+            }
+            TypeError::NonExhaustiveMatch { span } => {
+                write!(
+                    f,
+                    "non-exhaustive match: every possible value must be covered"
+                )?;
                 if let Some(s) = span {
                     write!(f, " at line {}, column {}", s.line, s.column)
                 } else {
@@ -329,6 +345,10 @@ pub fn to_external(err: TypeError) -> crate::typeck::TypeError {
             Some(s) => (s.line, s.column, Some(exp.clone()), Some(got.clone())),
             None => (0, 0, Some(exp.clone()), Some(got.clone())),
         },
+        TypeError::NonExhaustiveMatch { span } => {
+            let (l, c) = span.map(|s| (s.line, s.column)).unwrap_or((0, 0));
+            (l, c, Some("exhaustive match".to_string()), None)
+        }
         TypeError::DictValueTypeMismatch {
             key,
             expected: exp,

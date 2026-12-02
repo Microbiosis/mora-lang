@@ -368,19 +368,19 @@ export impl McpServer
         return rpc_err(id, -32602, "Invalid params: 'arguments' must be an object")
       end
       let tool = self.tools.get(str(tname))
-      if tool == nil then
-        return rpc_err(id, -32602, "Unknown tool: " + str(tname))
+      if tool != nil then
+        let val_err = validate_tool_args(tool.schema, targs)
+        if val_err != "" then
+          return rpc_err(id, -32602, "Invalid params: " + val_err)
+        end
+        let fn_handler = tool.handler
+        let exec_res = try_call(fn() fn_handler(targs) end)
+        if exec_res.is_err() then
+          return rpc_ok(id, tool_result_payload(exec_res.unwrap_err(), true))
+        end
+        return rpc_ok(id, format_tool_value(exec_res.unwrap()))
       end
-      let val_err = validate_tool_args(tool.schema, targs)
-      if val_err != "" then
-        return rpc_err(id, -32602, "Invalid params: " + val_err)
-      end
-      let fn_handler = tool.handler
-      let exec_res = try_call(fn() fn_handler(targs) end)
-      if exec_res.is_err() then
-        return rpc_ok(id, tool_result_payload(exec_res.unwrap_err(), true))
-      end
-      return rpc_ok(id, format_tool_value(exec_res.unwrap()))
+      return rpc_err(id, -32602, "Unknown tool: " + str(tname))
     end
     if method == "resources/list" then
       let rlist: list<any> = []
@@ -399,25 +399,25 @@ export impl McpServer
       end
       let ruri = params.get("uri")
       let r = self.resources.get(str(ruri))
-      if r == nil then
-        return rpc_err(id, -32602, "Unknown resource: " + str(ruri))
-      end
-      let rfn = r.reader
-      let r_exec = try_call(fn() rfn(r.uri) end)
-      if r_exec.is_err() then
-        return rpc_err(id, -32603, "Resource reader error: " + r_exec.unwrap_err())
-      end
-      let r_raw = r_exec.unwrap()
-      if type_of(r_raw) == "result" then
-        let r_res: result<any, any> = r_raw
-        if r_res.is_err() then
-          return rpc_err(id, -32603, "Resource reader error: " + str(r_res.unwrap_err()))
+      if r != nil then
+        let rfn = r.reader
+        let r_exec = try_call(fn() rfn(r.uri) end)
+        if r_exec.is_err() then
+          return rpc_err(id, -32603, "Resource reader error: " + r_exec.unwrap_err())
         end
-        assign r_raw = r_res.unwrap()
+        let r_raw = r_exec.unwrap()
+        if type_of(r_raw) == "result" then
+          let r_res: result<any, any> = r_raw
+          if r_res.is_err() then
+            return rpc_err(id, -32603, "Resource reader error: " + str(r_res.unwrap_err()))
+          end
+          assign r_raw = r_res.unwrap()
+        end
+        let text_val = str(r_raw)
+        let item: dict<string, any> = { "uri": r.uri, "mimeType": r.mime_type, "text": text_val}
+        return rpc_ok(id, { "contents": [item]})
       end
-      let text_val = str(r_raw)
-      let item: dict<string, any> = { "uri": r.uri, "mimeType": r.mime_type, "text": text_val}
-      return rpc_ok(id, { "contents": [item]})
+      return rpc_err(id, -32602, "Unknown resource: " + str(ruri))
     end
     if method == "prompts/list" then
       let plist: list<any> = []
@@ -437,51 +437,51 @@ export impl McpServer
       end
       let pname = params.get("name")
       let p = self.prompts.get(str(pname))
-      if p == nil then
-        return rpc_err(id, -32602, "Unknown prompt: " + str(pname))
-      end
-      let pargs = params.get("arguments")
-      if pargs == nil then
-        let empty_pargs: dict<string, any> = {}
-        assign pargs = empty_pargs
-      end
-      if type_of(pargs) != "dict" then
-        return rpc_err(id, -32602, "Invalid params: 'arguments' must be an object")
-      end
-      for arg_spec in p.arguments
-        let is_req = arg_spec.get("required") == true
-        let aname = str(arg_spec.get("name"))
-        if is_req and pargs.get(aname) == nil then
-          return rpc_err(id, -32602, "Invalid params: missing required prompt argument '" + aname + "'")
+      if p != nil then
+        let pargs = params.get("arguments")
+        if pargs == nil then
+          let empty_pargs: dict<string, any> = {}
+          assign pargs = empty_pargs
         end
-      end
-      let pfn = p.handler
-      let p_exec = try_call(fn() pfn(pargs) end)
-      if p_exec.is_err() then
-        return rpc_err(id, -32603, "Prompt handler error: " + p_exec.unwrap_err())
-      end
-      let pval = p_exec.unwrap()
-      if type_of(pval) == "result" then
-        let p_res: result<any, any> = pval
-        if p_res.is_err() then
-          return rpc_err(id, -32603, "Prompt handler error: " + str(p_res.unwrap_err()))
+        if type_of(pargs) != "dict" then
+          return rpc_err(id, -32602, "Invalid params: 'arguments' must be an object")
         end
-        assign pval = p_res.unwrap()
+        for arg_spec in p.arguments
+          let is_req = arg_spec.get("required") == true
+          let aname = str(arg_spec.get("name"))
+          if is_req and pargs.get(aname) == nil then
+            return rpc_err(id, -32602, "Invalid params: missing required prompt argument '" + aname + "'")
+          end
+        end
+        let pfn = p.handler
+        let p_exec = try_call(fn() pfn(pargs) end)
+        if p_exec.is_err() then
+          return rpc_err(id, -32603, "Prompt handler error: " + p_exec.unwrap_err())
+        end
+        let pval = p_exec.unwrap()
+        if type_of(pval) == "result" then
+          let p_res: result<any, any> = pval
+          if p_res.is_err() then
+            return rpc_err(id, -32603, "Prompt handler error: " + str(p_res.unwrap_err()))
+          end
+          assign pval = p_res.unwrap()
+        end
+        if type_of(pval) == "string" then
+          let content_obj: dict<string, any> = { "type": "text", "text": str(pval)}
+          let msg: dict<string, any> = {}
+          assign msg = msg.set("role", "user").set("content", content_obj)
+          let res_p: dict<string, any> = {}
+          assign res_p = res_p.set("description", p.description).set("messages", [msg])
+          return rpc_ok(id, res_p)
+        end
+        if type_of(pval) == "list" then
+          let res_p2: dict<string, any> = {}
+          assign res_p2 = res_p2.set("description", p.description).set("messages", pval)
+          return rpc_ok(id, res_p2)
+        end
+        return rpc_ok(id, pval)
       end
-      if type_of(pval) == "string" then
-        let content_obj: dict<string, any> = { "type": "text", "text": str(pval)}
-        let msg: dict<string, any> = {}
-        assign msg = msg.set("role", "user").set("content", content_obj)
-        let res_p: dict<string, any> = {}
-        assign res_p = res_p.set("description", p.description).set("messages", [msg])
-        return rpc_ok(id, res_p)
-      end
-      if type_of(pval) == "list" then
-        let res_p2: dict<string, any> = {}
-        assign res_p2 = res_p2.set("description", p.description).set("messages", pval)
-        return rpc_ok(id, res_p2)
-      end
-      return rpc_ok(id, pval)
+      return rpc_err(id, -32602, "Unknown prompt: " + str(pname))
     end
     return rpc_err(id, -32601, "Method not found: " + str(method))
   end

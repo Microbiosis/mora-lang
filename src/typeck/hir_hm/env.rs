@@ -129,6 +129,7 @@ impl Inferencer {
                 name: method,
                 trait_name: None,
                 target_key: target,
+                receiver_ty: Type::Any,
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
                 params: signature
@@ -157,6 +158,7 @@ impl Inferencer {
                 name: method,
                 trait_name: Some(trait_name),
                 target_key: target,
+                receiver_ty: Type::Any,
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
                 params: signature
@@ -207,6 +209,7 @@ impl Inferencer {
                     name: method.name.clone(),
                     trait_name: Some(trait_name.clone()),
                     target_key: trait_name.clone(),
+                    receiver_ty: Type::Any,
                     target_type_params: def.type_params.clone(),
                     method_type_params: method.type_params.clone(),
                     params: method.params.iter().map(|(_, ty, _)| ty.clone()).collect(),

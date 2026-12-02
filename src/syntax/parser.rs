@@ -1363,12 +1363,28 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    /// %B%assign name = expr%B%：与 %B%let%B% 同形，但作用于已绑定变量。
+    /// `assign name = expr`：与 `let` 同形，但作用于已绑定变量。
+    ///
+    /// 左值只接受裸标识符。下标/字段目标必须落 ErrorNode，禁止把
+    /// `assign a[0] = v` 静默降成 `assign a = v`。
     fn assign_stmt(&mut self) {
         self.start(SyntaxKind::AssignStmt);
         self.bump(); // assign
-        while !self.at_stmt_end() && !self.at(SyntaxKind::Assign) {
+        if self.at(SyntaxKind::Ident) {
             self.bump();
+            if !self.at(SyntaxKind::Assign) {
+                self.start(SyntaxKind::ErrorNode);
+                while !self.at_stmt_end() && !self.at(SyntaxKind::Assign) {
+                    self.bump();
+                }
+                self.finish();
+            }
+        } else {
+            self.start(SyntaxKind::ErrorNode);
+            while !self.at_stmt_end() && !self.at(SyntaxKind::Assign) {
+                self.bump();
+            }
+            self.finish();
         }
         if self.eat(SyntaxKind::Assign) {
             self.expr(0);

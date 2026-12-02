@@ -22,6 +22,21 @@
 | `PROJECT_HEALTH_REPORT.md` | 历史健康度报告 |
 | `openinfer_source_analysis.md` | 外部项目源码阅读记录 |
 | `overview.md` | 不完整草稿（正文损坏） |
+| `MIR_COMPILER_AUDIT_2026-07-25.md` | 原 `docs/audit/`；针对已删除的旧 MIR 编译器的审计（被 `decisions/circuit-numeric-contract.md` 引用为证据） |
+| `ARCHITECTURE_BUG_DETECTION_REPORT_2026-08-01.md` | 原 `docs/reports/`；与其余同名历史报告同类 |
+| `mora_inherent_defects_v1_unverified.md` | 原 `docs/mora_inherent_defects.md`；五路子代理只读源码审计的未复核稿，其中「`IndexAssign` 零约束」经实测方向相反，已被 `../mora_inherent_defects.md`（复核版）取代 |
+
+## changelog/（根 `CHANGELOG.md` 的详细历史区段）
+
+| 文件 | 原位置 | 归档原因 | 现行事实源 |
+| :--- | :--- | :--- | :--- |
+| `changelog/README.md` 及其 12 个分卷 | 根 `CHANGELOG.md` | 根文件已增长至 3.7 万行；当前与近期版本保留在根文件，详细历史按 D 编号阶段与版本区间拆分 | [`../../CHANGELOG.md`](../../CHANGELOG.md) |
+
+归档正文保持原文，只增加 Historical 状态头与索引；源码路径、行号和测试数量均为当时快照。
+
+## implementation-artifacts/（原 `docs/_archive/`，已并入本目录）
+
+v0.50–v0.55 期间的完成报告、阶段计划、迁移方案、if/else 实现说明、补丁文件与旧架构文档。描述的是「当时怎么做完」，不是当前事实，不可作为实现依据。原目录的说明保留在 `ORIGINAL_README.md`（其中对 `nine-layer-ir.md` 等的引用已过期）。
 
 ## unrelated/（与 Mora 编译器无关的参考材料）
 

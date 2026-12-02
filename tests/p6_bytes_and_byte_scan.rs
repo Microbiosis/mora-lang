@@ -222,7 +222,7 @@ assign buf = buf.set(1, 88)
 assign buf = buf.concat(b"XY")
 assign buf = buf + b"Z"
 assign buf = buf.push_u32_le(305419896)
-let reuses_linear = fbip_stats().get("bytes_inplace_reuses")
+let reuses_linear = fbip_stats()["bytes_inplace_reuses"]
 
 -- 2. Aliasing safety: keeping `snap` live forces Copy-on-Write so `snap` is never mutated
 let snap = buf
@@ -240,7 +240,7 @@ let multishot_code = handle Eff {
 } {
   resume(1) * 1000000 + resume(2)
 }
-let copy_fallbacks = fbip_stats().get("continuation_copy_fallbacks")
+let copy_fallbacks = fbip_stats()["continuation_copy_fallbacks"]
 
 [
   str(reuses_linear >= 34),

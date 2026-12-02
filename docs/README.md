@@ -12,6 +12,8 @@
 | [`tree_architecture_design_plan.md`](tree_architecture_design_plan.md) | 树架构设计方案与阶段状态（CST / Typed HIR / Kernel IR / 单一执行管线） | 当前事实源（阶段状态随实现更新） |
 | [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | 当前阶段计划 |
 | [`influences.md`](influences.md) | 语言设计影响源与底层原语对照 | 参考文档 |
+| [`std-library-spec.md`](std-library-spec.md) / [`standard-library-tiers.md`](standard-library-tiers.md) | 官方标准库编写规范与分层（由 `tests/std_library_conformance.rs`、`tests/std_library_tiers.rs` 强制） | 当前事实源 |
+| [`mora_inherent_defects.md`](mora_inherent_defects.md) | 2026-12 固有缺陷审计报告（子代理审计，未逐条复核，修复前需复核） | 审计快照，非规则 |
 | [`decisions/`](decisions/) | 架构决策记录（ADR） | 按条目生效 |
 | [`team-plans/`](team-plans/README.md) | 多智能体协作期间各 agent 的方案、决策与交付摘要（按阶段） | 汇总/索引，规则以 `core-kernel-contract.md` 为准 |
 
@@ -27,5 +29,5 @@
 
 - [`../README.md`](../README.md)：项目总览与使用说明（代码块由 `tests/readme_code_block_census.rs` 校验）。
 - [`../AGENTS.md`](../AGENTS.md)：AI 编码助手最高约束（§0 架构优先 / §1.2 单一执行管线与正交前端树 / §6 禁止兼容桥）。
-- [`../CHANGELOG.md`](../CHANGELOG.md)：版本与架构变更记录。
+- [`../CHANGELOG.md`](../CHANGELOG.md)：当前与近期版本变更；[`archive/changelog/README.md`](archive/changelog/README.md)：更早版本的详细历史归档。
 - [`../examples/hm_inference_examples.md`](../examples/hm_inference_examples.md)：类型推断与静态检查示例集。

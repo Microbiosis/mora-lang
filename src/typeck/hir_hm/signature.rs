@@ -144,6 +144,7 @@ impl Inferencer {
                 name: method.name.clone(),
                 trait_name: Some(name.clone()),
                 target_key: name.clone(),
+                receiver_ty: self_ty.clone(),
                 target_type_params: type_params.clone(),
                 method_type_params: method.type_params.clone(),
                 params,
@@ -205,6 +206,124 @@ impl Inferencer {
         self.trait_table.register_trait(name, table_entries);
     }
 
+    pub(super) fn usable_contract_type(ty: &Type) -> bool {
+        !matches!(
+            ty,
+            Type::Any | Type::Unknown | Type::TypeVar(TypeVarId::Meta(_))
+        )
+    }
+
+    /// 把 trait 签名里的 `Self`（预扫描后表现为 TraitObject）替换成具体实现类型。
+    fn substitute_trait_self(ty: &Type, trait_name: &str, self_ty: &Type) -> Type {
+        match ty {
+            Type::TraitObject {
+                trait_name: candidate,
+                ..
+            } if candidate == trait_name => self_ty.clone(),
+            Type::List(element) => Type::List(Box::new(Self::substitute_trait_self(
+                element, trait_name, self_ty,
+            ))),
+            Type::Channel(element) => Type::Channel(Box::new(Self::substitute_trait_self(
+                element, trait_name, self_ty,
+            ))),
+            Type::TaskHandle(element) => Type::TaskHandle(Box::new(Self::substitute_trait_self(
+                element, trait_name, self_ty,
+            ))),
+            Type::Dict(key, value) => Type::Dict(
+                Box::new(Self::substitute_trait_self(key, trait_name, self_ty)),
+                Box::new(Self::substitute_trait_self(value, trait_name, self_ty)),
+            ),
+            Type::Result_(ok, err) => Type::Result_(
+                Box::new(Self::substitute_trait_self(ok, trait_name, self_ty)),
+                Box::new(Self::substitute_trait_self(err, trait_name, self_ty)),
+            ),
+            Type::Tuple(elements) => Type::Tuple(
+                elements
+                    .iter()
+                    .map(|element| {
+                        Box::new(Self::substitute_trait_self(element, trait_name, self_ty))
+                    })
+                    .collect(),
+            ),
+            Type::Union(members) => Type::Union(
+                members
+                    .iter()
+                    .map(|member| Self::substitute_trait_self(member, trait_name, self_ty))
+                    .collect(),
+            ),
+            Type::Trait { name, generics } => Type::Trait {
+                name: name.clone(),
+                generics: generics
+                    .iter()
+                    .map(|generic| Self::substitute_trait_self(generic, trait_name, self_ty))
+                    .collect(),
+            },
+            Type::Concrete {
+                name,
+                generics,
+                traits,
+            } => Type::Concrete {
+                name: name.clone(),
+                generics: generics
+                    .iter()
+                    .map(|generic| Self::substitute_trait_self(generic, trait_name, self_ty))
+                    .collect(),
+                traits: traits
+                    .iter()
+                    .map(|trait_ty| Self::substitute_trait_self(trait_ty, trait_name, self_ty))
+                    .collect(),
+            },
+            Type::TraitObject {
+                trait_name: other,
+                generics,
+            } => Type::TraitObject {
+                trait_name: other.clone(),
+                generics: generics
+                    .iter()
+                    .map(|generic| Self::substitute_trait_self(generic, trait_name, self_ty))
+                    .collect(),
+            },
+            Type::Arrow(input, output, row) => Type::Arrow(
+                Box::new(Self::substitute_trait_self(input, trait_name, self_ty)),
+                Box::new(Self::substitute_trait_self(output, trait_name, self_ty)),
+                row.clone(),
+            ),
+            Type::ForAll(vars, inner) => Type::ForAll(
+                vars.clone(),
+                Box::new(Self::substitute_trait_self(inner, trait_name, self_ty)),
+            ),
+            Type::Tensor {
+                dtype,
+                shape,
+                device,
+            } => Type::Tensor {
+                dtype: Box::new(Self::substitute_trait_self(dtype, trait_name, self_ty)),
+                shape: shape.clone(),
+                device: device.clone(),
+            },
+            other => other.clone(),
+        }
+    }
+
+    pub(super) fn instantiate_trait_contract_type(
+        ty: &Type,
+        trait_name: &str,
+        trait_sig: &MethodSignature,
+        self_ty: &Type,
+    ) -> Type {
+        let replaced = Self::substitute_trait_self(ty, trait_name, self_ty);
+        let mapping: HashMap<String, Type> = match self_ty {
+            Type::Concrete { generics, .. } => trait_sig
+                .target_type_params
+                .iter()
+                .cloned()
+                .zip(generics.iter().cloned())
+                .collect(),
+            _ => HashMap::new(),
+        };
+        substitute_type_params(&replaced, &mapping)
+    }
+
     /// 登记一个 impl 声明的方法签名。
     pub(crate) fn register_impl_signatures(&mut self, stmt: &HirStmt) {
         let HirStmtKind::ImplDef {
@@ -258,10 +377,52 @@ impl Inferencer {
             })
             .unwrap_or_else(|| type_params.clone());
         if let Some(trait_name) = trait_name {
+            if self.impl_trait_pairs.iter().any(|(implemented, target)| {
+                implemented.eq_ignore_ascii_case(trait_name)
+                    && target.eq_ignore_ascii_case(target_type)
+            }) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("unique impl for trait `{trait_name}` on `{target_type}`"),
+                    got: "duplicate or conflicting impl".to_string(),
+                    span: Some(stmt.span.span),
+                });
+                return;
+            }
             self.impl_trait_pairs
                 .push((trait_name.clone(), target_type.clone()));
         }
         for method in methods {
+            let duplicate = match trait_name {
+                Some(trait_name) => self.trait_impl_methods.iter().any(|existing| {
+                    existing.trait_name.as_deref() == Some(trait_name.as_str())
+                        && existing.target_key.eq_ignore_ascii_case(&target_key)
+                        && existing.name == method.name
+                }),
+                None => self.inherent_methods.iter().any(|existing| {
+                    existing.target_key.eq_ignore_ascii_case(&target_key)
+                        && existing.name == method.name
+                }),
+            };
+            if duplicate {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("unique method `{}` on `{target_type}`", method.name),
+                    got: "duplicate method declaration".to_string(),
+                    span: Some(method.body.span.span),
+                });
+                continue;
+            }
+            let trait_sig = trait_name.as_ref().and_then(|trait_name| {
+                self.trait_method_sigs
+                    .iter()
+                    .find(|signature| {
+                        signature.trait_name.as_deref() == Some(trait_name.as_str())
+                            && signature.name == method.name
+                    })
+                    .cloned()
+            });
+            let same_self_shape = trait_sig
+                .as_ref()
+                .is_none_or(|signature| signature.has_self == method.has_self);
             let skip = usize::from(method.has_self);
             let mut params = Vec::with_capacity(method.params.len().saturating_sub(skip));
             let mut param_names = Vec::with_capacity(params.capacity());
@@ -275,22 +436,58 @@ impl Inferencer {
                     .type_hint
                     .as_ref()
                     .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty));
+                let inherited = if declared.is_none() && same_self_shape {
+                    trait_sig.as_ref().and_then(|signature| {
+                        let dispatch_index = index.checked_sub(usize::from(method.has_self))?;
+                        let dispatch_ty = signature.params.get(dispatch_index)?;
+                        if !Self::usable_contract_type(dispatch_ty) {
+                            return None;
+                        }
+                        signature.work_params.get(index).map(|work_ty| {
+                            Self::instantiate_trait_contract_type(
+                                work_ty,
+                                trait_name
+                                    .as_deref()
+                                    .expect("trait signature implies a trait name"),
+                                signature,
+                                &self_ty,
+                            )
+                        })
+                    })
+                } else {
+                    None
+                };
+                let declared = declared.or(inherited);
                 let dispatch_ty = declared.clone().unwrap_or(Type::Any);
                 let work_ty = declared.unwrap_or_else(|| self.hm.fresh_type_var());
                 params.push(dispatch_ty);
                 param_names.push(param.name.clone());
                 work_params.push(work_ty);
             }
-            let dispatch_ret = method
+            let explicit_ret = method
                 .return_type
                 .as_ref()
-                .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
-                .unwrap_or(Type::Any);
-            let work_ret = method
-                .return_type
-                .as_ref()
-                .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
-                .unwrap_or_else(|| self.hm.fresh_type_var());
+                .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty));
+            let inherited_ret = if explicit_ret.is_none() {
+                trait_sig.as_ref().and_then(|signature| {
+                    if !Self::usable_contract_type(&signature.ret) {
+                        return None;
+                    }
+                    Some(Self::instantiate_trait_contract_type(
+                        &signature.work_ret,
+                        trait_name
+                            .as_deref()
+                            .expect("trait signature implies a trait name"),
+                        signature,
+                        &self_ty,
+                    ))
+                })
+            } else {
+                None
+            };
+            let declared_ret = explicit_ret.or(inherited_ret);
+            let dispatch_ret = declared_ret.clone().unwrap_or(Type::Any);
+            let work_ret = declared_ret.unwrap_or_else(|| self.hm.fresh_type_var());
             let mut all_type_params = type_params.clone();
             for param in &method.type_params {
                 if !all_type_params.contains(param) {
@@ -301,6 +498,7 @@ impl Inferencer {
                 name: method.name.clone(),
                 trait_name: trait_name.clone(),
                 target_key: target_key.clone(),
+                receiver_ty: self_ty.clone(),
                 target_type_params: target_type_params.clone(),
                 method_type_params: all_type_params,
                 params,

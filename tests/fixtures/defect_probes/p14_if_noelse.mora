@@ -1,0 +1,5 @@
+-- 探针 14：无 else 的 if 是否产生 T | Nil，并能否当 Int 用
+let f = fn(n: Int) n end
+let u = if false then 1 end
+print("u 的值 =", u)
+print("把 u 当 Int 传给 f：", f(u))

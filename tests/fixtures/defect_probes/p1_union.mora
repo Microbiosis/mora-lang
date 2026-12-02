@@ -1,0 +1,10 @@
+-- 探针 1：合并子类型是否按 OR 判定（预期暴露 Int|String <: Int）
+fn need_int(x: Int) -> Int
+  return x
+end
+
+let s: String = "not an int"
+let u: Int | String = s
+print("u 已通过 let 绑定，值 =", u)
+print("现在把 Int|String 当 Int 传进去：")
+print(need_int(u))

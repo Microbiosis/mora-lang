@@ -10,6 +10,8 @@
 //!   `Type::TypeVar(TypeVarId)` 彼此独立）。
 //! - `apply_row(row, subst)`: 把 substitution 应用到 row —— Var 替换为 bound row。
 
+use std::collections::BTreeSet;
+
 use crate::common::types::EffectRow;
 use crate::typeck::solver::error::TypeError;
 
@@ -51,7 +53,8 @@ pub fn occurs_in_row(name: &str, row: &EffectRow) -> bool {
 /// - 非-Var vs Var(v) → 同上（v 不在非-Var 方中）
 /// - Empty vs Cons(h, _) → Error: 0 ≠ n
 /// - Cons(h, _) vs Empty → 同上
-/// - Cons(h1, t1) vs Cons(h2, t2) → h1 == h2；递归 t1, t2
+/// - Cons 链按具名标签集合比较；顺序不同但集合相同则成功
+/// - 开放行变量绑定为另一侧去除已覆盖标签后的差集
 pub fn unify_row(
     a: &EffectRow,
     b: &EffectRow,
@@ -67,64 +70,150 @@ pub fn unify_row_at(
     subst: &mut super::unify::Substitution,
     span: Option<crate::common::Span>,
 ) -> Result<(), TypeError> {
-    use EffectRow::*;
-    match (a, b) {
-        (Empty, Empty) => Ok(()),
-        // v0.84: 两个 row var —— 区分同名 / 不同名 + occur check
-        (Var(v), Var(w)) => {
-            if v == w {
+    let a = apply_row(a, subst);
+    let b = apply_row(b, subst);
+    let (left_labels, left_tail) = row_parts(&a);
+    let (right_labels, right_tail) = row_parts(&b);
+
+    match (left_tail, right_tail) {
+        (None, None) => {
+            if left_labels == right_labels {
                 Ok(())
-            } else if let Some(prev) = subst.lookup_row(v) {
-                // v 已绑定：用 bound 值递归
-                let prev = prev.clone();
-                unify_row_at(&prev, b, subst, span)
-            } else if let Some(prev) = subst.lookup_row(w) {
-                // w 已绑定：用 bound 值递归
-                let prev = prev.clone();
-                unify_row_at(a, &prev, subst, span)
             } else {
-                // 都未绑定：单向绑定 v → Var(w)（禁止双向写入导致循环）
-                subst.bind_row(v.clone(), EffectRow::Var(w.clone()));
-                Ok(())
+                Err(TypeError::EffectRowMismatch {
+                    expected: format_row_labels(&right_labels),
+                    got: format_row_labels(&left_labels),
+                    span,
+                })
             }
         }
-        // v0.84: Var(v) vs 非-Var 或 非-Var vs Var(v) —— occur check 后单向绑定
-        (Var(v), _) | (_, Var(v)) => {
-            let other = if matches!(a, Var(_)) { b } else { a };
-            // Occur check：v 不能出现在 other row 中（否则循环）
-            if occurs_in_row(v, other) {
+        (Some(variable), None) => {
+            if !left_labels.is_subset(&right_labels) {
                 return Err(TypeError::EffectRowMismatch {
-                    expected: format!("row var `{}`", v),
+                    expected: format_row_labels(&right_labels),
+                    got: format_row_labels(&left_labels),
+                    span,
+                });
+            }
+            if occurs_in_row(&variable, &b) {
+                return Err(TypeError::EffectRowMismatch {
+                    expected: format!("row var `{variable}`"),
                     got: "self-referential row (occurs check)".to_string(),
                     span,
                 });
             }
-            if let Some(prev) = subst.lookup_row(v) {
-                let prev = prev.clone();
-                unify_row_at(&prev, other, subst, span)
-            } else {
-                subst.bind_row(v.clone(), other.clone());
-                Ok(())
-            }
+            let residual: BTreeSet<String> =
+                right_labels.difference(&left_labels).cloned().collect();
+            subst.bind_row(variable, row_from_labels(residual));
+            Ok(())
         }
-        (Empty, Cons(h, _)) | (Cons(h, _), Empty) => Err(TypeError::EffectRowMismatch {
-            expected: "pure".to_string(),
-            got: format!("{{ {} }}", h),
-            span,
-        }),
-        (Cons(h1, t1), Cons(h2, t2)) => {
-            if h1 != h2 {
+        (None, Some(variable)) => {
+            if !right_labels.is_subset(&left_labels) {
+                return Err(TypeError::EffectRowMismatch {
+                    expected: format_row_labels(&right_labels),
+                    got: format_row_labels(&left_labels),
+                    span,
+                });
+            }
+            if occurs_in_row(&variable, &a) {
+                return Err(TypeError::EffectRowMismatch {
+                    expected: format!("row var `{variable}`"),
+                    got: "self-referential row (occurs check)".to_string(),
+                    span,
+                });
+            }
+            let residual: BTreeSet<String> =
+                left_labels.difference(&right_labels).cloned().collect();
+            subst.bind_row(variable, row_from_labels(residual));
+            Ok(())
+        }
+        (Some(left_var), Some(right_var)) if left_var == right_var => {
+            if left_labels == right_labels {
+                Ok(())
+            } else {
                 Err(TypeError::EffectRowMismatch {
-                    expected: h1.clone(),
-                    got: h2.clone(),
+                    expected: format_row_labels(&right_labels),
+                    got: format_row_labels(&left_labels),
                     span,
                 })
-            } else {
-                let t1_owned = t1.as_ref().clone();
-                let t2_owned = t2.as_ref().clone();
-                unify_row_at(&t1_owned, &t2_owned, subst, span)
             }
         }
+        (Some(left_var), Some(right_var)) => {
+            if left_labels == right_labels {
+                subst.bind_row(left_var, EffectRow::Var(right_var));
+                return Ok(());
+            }
+            if left_labels.is_subset(&right_labels) {
+                if occurs_in_row(&left_var, &b) {
+                    return Err(TypeError::EffectRowMismatch {
+                        expected: format!("row var `{left_var}`"),
+                        got: "self-referential row (occurs check)".to_string(),
+                        span,
+                    });
+                }
+                let residual: BTreeSet<String> =
+                    right_labels.difference(&left_labels).cloned().collect();
+                subst.bind_row(
+                    left_var,
+                    row_from_labels_and_tail(residual, EffectRow::Var(right_var)),
+                );
+                return Ok(());
+            }
+            if right_labels.is_subset(&left_labels) {
+                if occurs_in_row(&right_var, &a) {
+                    return Err(TypeError::EffectRowMismatch {
+                        expected: format!("row var `{right_var}`"),
+                        got: "self-referential row (occurs check)".to_string(),
+                        span,
+                    });
+                }
+                let residual: BTreeSet<String> =
+                    left_labels.difference(&right_labels).cloned().collect();
+                subst.bind_row(
+                    right_var,
+                    row_from_labels_and_tail(residual, EffectRow::Var(left_var)),
+                );
+                return Ok(());
+            }
+            Err(TypeError::EffectRowMismatch {
+                expected: format_row_labels(&right_labels),
+                got: format_row_labels(&left_labels),
+                span,
+            })
+        }
+    }
+}
+
+fn row_parts(row: &EffectRow) -> (BTreeSet<String>, Option<String>) {
+    match row {
+        EffectRow::Empty => (BTreeSet::new(), None),
+        EffectRow::Var(variable) => (BTreeSet::new(), Some(variable.clone())),
+        EffectRow::Cons(label, tail) => {
+            let (mut labels, tail_var) = row_parts(tail);
+            labels.insert(label.clone());
+            (labels, tail_var)
+        }
+    }
+}
+
+fn row_from_labels(labels: BTreeSet<String>) -> EffectRow {
+    row_from_labels_and_tail(labels, EffectRow::Empty)
+}
+
+fn row_from_labels_and_tail(labels: BTreeSet<String>, tail: EffectRow) -> EffectRow {
+    labels
+        .into_iter()
+        .fold(tail, |rest, label| EffectRow::Cons(label, Box::new(rest)))
+}
+
+fn format_row_labels(labels: &BTreeSet<String>) -> String {
+    if labels.is_empty() {
+        "pure".to_string()
+    } else {
+        format!(
+            "{{ {} }}",
+            labels.iter().cloned().collect::<Vec<_>>().join(", ")
+        )
     }
 }
 
@@ -163,7 +252,7 @@ pub fn apply_row(row: &EffectRow, subst: &super::unify::Substitution) -> EffectR
         Empty => EffectRow::Empty,
         Var(v) => {
             if let Some(bound) = subst.lookup_row(v) {
-                bound.clone()
+                apply_row(bound, subst)
             } else {
                 EffectRow::Var(v.clone())
             }
@@ -222,6 +311,76 @@ mod tests {
         let a = EffectRow::Cons("Ai".into(), Box::new(EffectRow::Empty));
         let b = EffectRow::Cons("Fs".into(), Box::new(EffectRow::Empty));
         assert!(unify_row(&a, &b, &mut s).is_err());
+    }
+
+    #[test]
+    fn unify_cons_is_order_insensitive() {
+        let mut s = subst();
+        let a = EffectRow::Cons(
+            "io".into(),
+            Box::new(EffectRow::Cons("async".into(), Box::new(EffectRow::Empty))),
+        );
+        let b = EffectRow::Cons(
+            "async".into(),
+            Box::new(EffectRow::Cons("io".into(), Box::new(EffectRow::Empty))),
+        );
+        assert!(unify_row(&a, &b, &mut s).is_ok());
+    }
+
+    #[test]
+    fn unify_open_row_binds_only_the_missing_labels() {
+        let mut s = subst();
+        let a = EffectRow::Cons("io".into(), Box::new(EffectRow::Var("r".into())));
+        let b = EffectRow::Cons(
+            "io".into(),
+            Box::new(EffectRow::Cons("async".into(), Box::new(EffectRow::Empty))),
+        );
+        assert!(unify_row(&a, &b, &mut s).is_ok());
+        let expected = EffectRow::Cons("async".into(), Box::new(EffectRow::Empty));
+        assert_eq!(s.lookup_row("r"), Some(&expected));
+    }
+
+    #[test]
+    fn unify_open_rows_with_incompatible_fixed_labels_fails() {
+        let mut s = subst();
+        let a = EffectRow::Cons("io".into(), Box::new(EffectRow::Var("r".into())));
+        let b = EffectRow::Cons("async".into(), Box::new(EffectRow::Var("s".into())));
+        assert!(
+            unify_row(&a, &b, &mut s).is_err(),
+            "open tails cannot erase incompatible fixed labels"
+        );
+    }
+
+    #[test]
+    fn unify_open_rows_binds_the_side_with_fewer_fixed_labels() {
+        let mut s = subst();
+        let a = EffectRow::Cons(
+            "io".into(),
+            Box::new(EffectRow::Cons(
+                "async".into(),
+                Box::new(EffectRow::Var("r".into())),
+            )),
+        );
+        let b = EffectRow::Cons("io".into(), Box::new(EffectRow::Var("s".into())));
+        assert!(unify_row(&a, &b, &mut s).is_ok());
+        let expected = EffectRow::Cons("async".into(), Box::new(EffectRow::Var("r".into())));
+        assert_eq!(s.lookup_row("s"), Some(&expected));
+    }
+
+    #[test]
+    fn unify_open_rows_binds_left_tail_to_residual_and_right_tail() {
+        let mut s = subst();
+        let a = EffectRow::Cons("io".into(), Box::new(EffectRow::Var("r".into())));
+        let b = EffectRow::Cons(
+            "io".into(),
+            Box::new(EffectRow::Cons(
+                "async".into(),
+                Box::new(EffectRow::Var("s".into())),
+            )),
+        );
+        assert!(unify_row(&a, &b, &mut s).is_ok());
+        let expected = EffectRow::Cons("async".into(), Box::new(EffectRow::Var("s".into())));
+        assert_eq!(s.lookup_row("r"), Some(&expected));
     }
 
     #[test]

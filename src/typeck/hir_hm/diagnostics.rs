@@ -107,6 +107,7 @@ impl Inferencer {
     /// trait 未登记（导入投影未包含定义）时跳过，避免误报。
     pub(crate) fn check_impl_trait_completeness(&mut self, program: &HirProgram) {
         let mut impl_stmts: Vec<&HirStmt> = Vec::new();
+        let mut impl_spans: HashMap<(String, String, String), Span> = HashMap::new();
         walk_stmts(program, &mut |stmt| {
             if matches!(
                 &stmt.kind,
@@ -116,6 +117,20 @@ impl Inferencer {
                 }
             ) {
                 impl_stmts.push(stmt);
+                if let HirStmtKind::ImplDef {
+                    trait_name: Some(trait_name),
+                    target_type,
+                    methods,
+                    ..
+                } = &stmt.kind
+                {
+                    for method in methods {
+                        impl_spans.insert(
+                            (trait_name.clone(), target_type.clone(), method.name.clone()),
+                            stmt.span.span,
+                        );
+                    }
+                }
             }
         });
         for stmt in impl_stmts {
@@ -150,6 +165,90 @@ impl Inferencer {
                     ),
                     got: format!("missing method '{method_name}'"),
                     span: Some(stmt.span.span),
+                });
+            }
+        }
+
+        let impl_signatures = self.trait_impl_methods.clone();
+        for impl_sig in impl_signatures {
+            let Some(trait_name) = impl_sig.trait_name.as_deref() else {
+                continue;
+            };
+            let Some(trait_sig) = self
+                .trait_method_sigs
+                .iter()
+                .find(|signature| {
+                    signature.trait_name.as_deref() == Some(trait_name)
+                        && signature.name == impl_sig.name
+                })
+                .cloned()
+            else {
+                continue;
+            };
+            let span = impl_spans
+                .get(&(
+                    trait_name.to_string(),
+                    impl_sig.target_key.clone(),
+                    impl_sig.name.clone(),
+                ))
+                .copied();
+            if impl_sig.has_self != trait_sig.has_self {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("trait method '{trait_name}::{}' self shape", impl_sig.name),
+                    got: "impl method self shape does not match the trait".to_string(),
+                    span,
+                });
+                continue;
+            }
+            if impl_sig.params.len() != trait_sig.params.len() {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!(
+                        "trait method '{trait_name}::{}' parameter count {}",
+                        impl_sig.name,
+                        trait_sig.params.len()
+                    ),
+                    got: format!("impl parameter count {}", impl_sig.params.len()),
+                    span,
+                });
+                continue;
+            }
+            for (index, (trait_param, impl_param)) in
+                trait_sig.params.iter().zip(&impl_sig.params).enumerate()
+            {
+                let trait_param = Self::instantiate_trait_contract_type(
+                    trait_param,
+                    trait_name,
+                    &trait_sig,
+                    &impl_sig.receiver_ty,
+                );
+                if Self::usable_contract_type(&trait_param) && !trait_param.subtype_of(impl_param) {
+                    self.push_hm_error(HmTypeError::UnificationFailure {
+                        expected: format!(
+                            "trait method '{trait_name}::{}' parameter {} to accept {}",
+                            impl_sig.name,
+                            index + 1,
+                            trait_param.name()
+                        ),
+                        got: format!("impl parameter is {}", impl_param.name()),
+                        span,
+                    });
+                }
+            }
+            let trait_ret = Self::instantiate_trait_contract_type(
+                &trait_sig.ret,
+                trait_name,
+                &trait_sig,
+                &impl_sig.receiver_ty,
+            );
+            if Self::usable_contract_type(&trait_ret) && !impl_sig.ret.subtype_of(&trait_ret) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!(
+                        "trait method '{trait_name}::{}' return type {}",
+                        impl_sig.name,
+                        trait_ret.name()
+                    ),
+                    got: format!("impl return type is {}", impl_sig.ret.name()),
+                    span,
                 });
             }
         }
@@ -296,6 +395,9 @@ pub(crate) fn externalize_hm_error(error: HmTypeError) -> HmTypeError {
         } => EffectRowMismatch {
             expected,
             got,
+            span: span.map(external_span),
+        },
+        NonExhaustiveMatch { span } => NonExhaustiveMatch {
             span: span.map(external_span),
         },
         DictValueTypeMismatch {

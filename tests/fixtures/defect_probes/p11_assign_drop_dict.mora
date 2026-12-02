@@ -1,0 +1,4 @@
+-- 探针 11：dict 同样检验
+let d = { a: 1, b: 2 }
+assign d["a"] = { a: 5, b: 6 }
+print("d =", d)

@@ -1,4 +1,4 @@
-# Decision Log: 电路后端 Layer 0 —— 数值契约（Numeric Contract）
+﻿# Decision Log: 电路后端 Layer 0 —— 数值契约（Numeric Contract）
 
 **Date**: 2026-10-20
 **Version**: 提案（未实施，v0.104.5 基线）
@@ -308,7 +308,7 @@ print(f > b)    -- false
 |---|---|
 | `tests/int_overflow_build_divergence.rs:44-45` | 独立佐证 Add 与 Sub/Mul 算术分叉 |
 | `tests/int_overflow_build_divergence.rs:1-16` | `Int+Int` 溢出随构建配置漂移（debug panic / release 回绕） |
-| `docs/audit/MIR_COMPILER_AUDIT_2026-07-25.md:1308` | 「i64 加法 debug panic」列为 P0，自 2026-07-25 未进入 D 序列 |
+| `docs/archive/root-reports/MIR_COMPILER_AUDIT_2026-07-25.md:1308` | 「i64 加法 debug panic」列为 P0，自 2026-07-25 未进入 D 序列 |
 | `src/mir/jit.rs:16,571` | JIT Int×Int 按 f64 round-trip 发射（F2 的同源问题） |
 | `src/flow.rs:682-702` | BigInt 比较不走 f64（D199）——已修的成例，可作修复范式 |
 | `AGENTS.md` §0 | 架构优先 + 完整实现；禁止最小实现 |

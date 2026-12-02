@@ -1,0 +1,3 @@
+-- 探针 6：合并类型注解本身是否被接受
+let u: Int | String = 1
+print("u =", u)

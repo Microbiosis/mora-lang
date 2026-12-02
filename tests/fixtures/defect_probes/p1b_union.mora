@@ -1,0 +1,7 @@
+-- 探针 1b：用闭包 + 类型注解绕过命名函数语法
+let f = fn(x: Int) x + 1 end
+let s: String = "abc"
+let u: Int | String = s
+print("u =", u)
+print("把 Int|String 当 Int 传给 f：")
+print(f(u))

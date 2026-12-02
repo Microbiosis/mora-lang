@@ -243,14 +243,15 @@ fn synthetic_match_guard_is_constrained_to_bool_and_arms_merge() {
 }
 
 #[test]
-fn match_with_uncovered_arm_stays_unknown() {
-    // 第二臂对 int 取字段没有结论（非程序内 struct）；整体必须收口成 Unknown，
-    // 不能拿第一臂的 int 猜一个结果。
-    let (program, _ids) = lower("let v = 3\nlet m = match v with\n  _ -> 1\n  _ -> v.field\nend\n");
+fn match_with_dynamic_field_arm_stays_dynamic() {
+    // 第二臂对动态接收者取字段必须保持动态；整体不能拿第一臂的 int 猜结果。
+    let (program, _ids) = lower(
+        "let v = 3\nlet dynamic_value: any = v\nlet m = match v with\n  _ -> 1\n  _ -> dynamic_value.field\nend\n",
+    );
     let output = infer_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
-    assert_eq!(top_let_type(&output, &program, 1), Type::Unknown);
+    assert_eq!(top_let_type(&output, &program, 1), Type::Any);
 }
 
 // ----------------------------------------------------------------------

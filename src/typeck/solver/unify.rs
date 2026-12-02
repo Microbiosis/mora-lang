@@ -864,9 +864,16 @@ fn unify_at(
                 span,
             })
         }
-        (Type::ForAll(_, inner), other) | (other, Type::ForAll(_, inner)) => {
-            unify_at(inner, other, subst, span)
+        (Type::ForAll(left_vars, left_inner), Type::ForAll(right_vars, right_inner))
+            if left_vars == right_vars =>
+        {
+            unify_at(left_inner, right_inner, subst, span)
         }
+        (Type::ForAll(..), _) | (_, Type::ForAll(..)) => Err(TypeError::UnificationFailure {
+            expected: format_type(&t1),
+            got: format_type(&t2),
+            span,
+        }),
         (
             Type::Tensor {
                 dtype: d1,
@@ -963,7 +970,7 @@ fn unify_at(
             crate::typeck::solver::row::unify_row_at(r1, r2, &mut s3, span)?;
             Ok(s3)
         }
-        (Type::Union(members), other) | (other, Type::Union(members)) => {
+        (Type::Union(members), other) => {
             if members.is_empty()
                 || members.iter().any(|m| matches!(m, Type::Any))
                 || (matches!(other, Type::Scalar(_))
@@ -972,10 +979,21 @@ fn unify_at(
             {
                 Ok(subst.clone())
             } else {
+                let mut next = subst.clone();
+                for member in members {
+                    next = unify_at(member, other, &next, span)?;
+                }
+                Ok(next)
+            }
+        }
+        (other, Type::Union(members)) => {
+            if members.is_empty() || members.iter().any(|m| matches!(m, Type::Any)) {
+                Ok(subst.clone())
+            } else {
                 let mut special_err: Option<TypeError> = None;
-                for m in members {
-                    match unify_at(m, other, subst, span) {
-                        Ok(s) => return Ok(s),
+                for member in members {
+                    match unify_at(other, member, subst, span) {
+                        Ok(next) => return Ok(next),
                         Err(
                             e @ (TypeError::OccursCheck { .. }
                             | TypeError::EffectRowMismatch { .. }),
@@ -1096,8 +1114,18 @@ fn unify_subtype_at(
                 span,
             })
         }
-        (Type::ForAll(_, inner), other) => unify_subtype_at(inner, other, subst, span),
-        (other, Type::ForAll(_, inner)) => unify_subtype_at(other, inner, subst, span),
+        (Type::ForAll(left_vars, left_inner), Type::ForAll(right_vars, right_inner))
+            if left_vars == right_vars =>
+        {
+            unify_subtype_at(left_inner, right_inner, subst, span)
+        }
+        (Type::ForAll(..), _) | (_, Type::ForAll(..)) => {
+            Err(TypeError::UnificationFailure {
+                expected: format_type(&t_sup),
+                got: format_type(&t_sub),
+                span,
+            })
+        }
         (
             Type::Tensor {
                 dtype: d1,

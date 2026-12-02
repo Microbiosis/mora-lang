@@ -1,0 +1,16 @@
+-- 探针 13：饱和实验 —— 并发 64 个 spawn 任务，每个都在内部调用 exec.parallel
+let hs = []
+let i = 0
+while i < 64
+  let h = spawn fn()
+    return exec.parallel(["echo x", "echo y"])
+  end
+  assign hs = hs.push(h)
+  assign i = i + 1
+end
+let done = 0
+for h in hs
+  h.join()
+  assign done = done + 1
+end
+print("全部完成，任务数 =", done)

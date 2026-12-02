@@ -532,7 +532,8 @@ fn sanitize(ty: &Type) -> Type {
 
 fn sanitize_row(row: &EffectRow) -> EffectRow {
     match row {
-        EffectRow::Empty | EffectRow::Var(_) => EffectRow::Empty,
+        EffectRow::Empty => EffectRow::Empty,
+        EffectRow::Var(_) => row.clone(),
         EffectRow::Cons(label, tail) => {
             EffectRow::Cons(label.clone(), Box::new(sanitize_row(tail)))
         }
@@ -541,7 +542,11 @@ fn sanitize_row(row: &EffectRow) -> EffectRow {
 
 fn sanitize_param(ty: &Type) -> Type {
     match ty {
-        Type::Arrow(_, _, _) => Type::Any,
+        Type::Arrow(input, output, row) => Type::Arrow(
+            Box::new(sanitize_param(input)),
+            Box::new(sanitize_param(output)),
+            sanitize_row(row),
+        ),
         Type::Tuple(elems) => {
             Type::Tuple(elems.iter().map(|e| Box::new(sanitize_param(e))).collect())
         }
@@ -551,7 +556,11 @@ fn sanitize_param(ty: &Type) -> Type {
 
 fn sanitize_param_keeping(ty: &Type, kept: &[TypeVarId]) -> Type {
     match ty {
-        Type::Arrow(_, _, _) => Type::Any,
+        Type::Arrow(input, output, row) => Type::Arrow(
+            Box::new(sanitize_param_keeping(input, kept)),
+            Box::new(sanitize_param_keeping(output, kept)),
+            sanitize_row(row),
+        ),
         Type::Tuple(elems) => Type::Tuple(
             elems
                 .iter()
@@ -644,4 +653,21 @@ pub(crate) fn collect_known_named_types(
     names.extend(imported.trait_defs.keys().cloned());
     names.extend(imported.type_alias_names.iter().cloned());
     names
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sanitize_preserves_arrow_parameters_and_row_variables() {
+        let row = EffectRow::Var("r".to_string());
+        let callback = Type::Arrow(Box::new(Type::Int), Box::new(Type::Int), row.clone());
+        let exported = Type::Arrow(
+            Box::new(callback.clone()),
+            Box::new(Type::Int),
+            EffectRow::Empty,
+        );
+        assert_eq!(sanitize(&exported), exported);
+    }
 }

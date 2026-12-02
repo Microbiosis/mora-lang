@@ -537,7 +537,7 @@ end
 fbip_reset_stats()
 let xs = build(300)
 let st = fbip_stats()
-print(str(xs.len()) + ":" + str(st.get("list_inplace_reuses") >= 290))
+print(str(xs.len()) + ":" + str(st["list_inplace_reuses"] >= 290))
 "#;
     let tmp = TempDir::new("p6_1_fbip_morac");
     let src_path = tmp.path().join("fbip.mora");

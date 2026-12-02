@@ -1,0 +1,1348 @@
+{
+  "schema_version": 1,
+  "files": {
+    "src/cli/install.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for cli/install.rs."
+    },
+    "src/cli/vendor.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for cli/vendor.rs."
+    },
+    "src/common/kernel_bounds.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/kernel_bounds.rs."
+    },
+    "src/common/lock.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/lock.rs."
+    },
+    "src/common/nominal_registry.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/nominal_registry.rs."
+    },
+    "src/common/omega.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/omega.rs."
+    },
+    "src/common/omega/dims.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/omega/dims.rs."
+    },
+    "src/common/omega/solver.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for common/omega/solver.rs."
+    },
+    "src/error.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for error.rs."
+    },
+    "src/flow.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow.rs."
+    },
+    "src/flow/json.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow/json.rs."
+    },
+    "src/flow/numeric/float.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow/numeric/float.rs."
+    },
+    "src/flow/numeric/guard.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow/numeric/guard.rs."
+    },
+    "src/flow/numeric/int.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow/numeric/int.rs."
+    },
+    "src/flow/numeric/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for flow/numeric/mod.rs."
+    },
+    "src/hir/lower/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for hir/lower/mod.rs."
+    },
+    "src/hir/results.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for hir/results.rs."
+    },
+    "src/hir/span_index.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for hir/span_index.rs."
+    },
+    "src/lsp/document.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for lsp/document.rs."
+    },
+    "src/lsp/server.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for lsp/server.rs."
+    },
+    "src/lsp/transport.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for lsp/transport.rs."
+    },
+    "src/mir/control/codec/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for mir/control/codec/mod.rs."
+    },
+    "src/mir/control/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for mir/control/mod.rs."
+    },
+    "src/runtime/builtins/exec.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/builtins/exec.rs."
+    },
+    "src/runtime/builtins/linalg.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/builtins/linalg.rs."
+    },
+    "src/runtime/builtins/math.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/builtins/math.rs."
+    },
+    "src/runtime/builtins/registry.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/builtins/registry.rs."
+    },
+    "src/runtime/builtins/stats.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/builtins/stats.rs."
+    },
+    "src/runtime/compute_dag/autodiff.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/compute_dag/autodiff.rs."
+    },
+    "src/runtime/core.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/core.rs."
+    },
+    "src/runtime/effect_data.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/effect_data.rs."
+    },
+    "src/runtime/gpu/cuda.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/gpu/cuda.rs."
+    },
+    "src/runtime/gpu/metal.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/gpu/metal.rs."
+    },
+    "src/runtime/gpu/vulkan.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/gpu/vulkan.rs."
+    },
+    "src/runtime/native_jit.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/native_jit.rs."
+    },
+    "src/runtime/random.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/random.rs."
+    },
+    "src/runtime/reactor.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/reactor.rs."
+    },
+    "src/runtime/scheduler.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/scheduler.rs."
+    },
+    "src/runtime/simd_kernels.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/simd_kernels.rs."
+    },
+    "src/runtime/tls/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/tls/mod.rs."
+    },
+    "src/runtime/tls/pem.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for runtime/tls/pem.rs."
+    },
+    "src/test_support.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for test_support.rs."
+    },
+    "src/typeck/builtin_methods/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/builtin_methods/tests.rs."
+    },
+    "src/typeck/ext_methods/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/ext_methods/tests.rs."
+    },
+    "src/typeck/hir_hm/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/hir_hm/tests.rs."
+    },
+    "src/typeck/methods/registry/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/methods/registry/mod.rs."
+    },
+    "src/typeck/model/effect_row.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/model/effect_row.rs."
+    },
+    "src/typeck/model/hint.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/model/hint.rs."
+    },
+    "src/typeck/modules/hir.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/modules/hir.rs."
+    },
+    "src/typeck/modules/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for cross-module type sanitization."
+    },
+    "src/typeck/net_methods/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/net_methods/tests.rs."
+    },
+    "src/typeck/solver/env.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/solver/env.rs."
+    },
+    "src/typeck/solver/generalize.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/solver/generalize.rs."
+    },
+    "src/typeck/solver/row.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/solver/row.rs."
+    },
+    "src/typeck/solver/unify.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/solver/unify.rs."
+    },
+    "src/typeck/solver/util.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/solver/util.rs."
+    },
+    "src/typeck/tensor_rules/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/tensor_rules/tests.rs."
+    },
+    "src/typeck/trait_methods/mod.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for typeck/trait_methods/mod.rs."
+    },
+    "src/value.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for value.rs."
+    },
+    "src/value/list.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for value/list.rs."
+    },
+    "src/value/tensor/normalization.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for value/tensor/normalization.rs."
+    },
+    "tests/agent_context_authority.rs": {
+      "class": "Contract",
+      "note": "Guards stable agent policy, authority levels, and documentation drift."
+    },
+    "tests/algebraic_effect_runtime.rs": {
+      "class": "Contract",
+      "note": "Contract tests for algebraic_effect_runtime."
+    },
+    "tests/algebraic_effects.rs": {
+      "class": "Contract",
+      "note": "Contract tests for algebraic_effects."
+    },
+    "tests/ambient_random.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ambient_random."
+    },
+    "tests/b3_cross_module_nominal.rs": {
+      "class": "Contract",
+      "note": "Contract tests for b3_cross_module_nominal."
+    },
+    "tests/binding_visibility_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for binding_visibility_census."
+    },
+    "tests/block_variant_dst_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for block_variant_dst_census."
+    },
+    "tests/bom_tolerance.rs": {
+      "class": "Contract",
+      "note": "Contract tests for bom_tolerance."
+    },
+    "tests/builtin_census_gapfill.rs": {
+      "class": "Regression",
+      "note": "Regression tests for builtin_census_gapfill."
+    },
+    "tests/builtin_gaps.rs": {
+      "class": "Regression",
+      "note": "Regression tests for builtin_gaps."
+    },
+    "tests/builtin_registry_consistency.rs": {
+      "class": "Contract",
+      "note": "Contract tests for builtin_registry_consistency."
+    },
+    "tests/builtin_return_types.rs": {
+      "class": "Contract",
+      "note": "Contract tests for builtin_return_types."
+    },
+    "tests/builtin_signature_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for builtin_signature_census."
+    },
+    "tests/builtin_silent_defaults.rs": {
+      "class": "Regression",
+      "note": "Regression tests for builtin_silent_defaults."
+    },
+    "tests/builtin_zero_arg_arity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for builtin_zero_arg_arity."
+    },
+    "tests/call_arity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for call_arity."
+    },
+    "tests/char_literal.rs": {
+      "class": "Contract",
+      "note": "Contract tests for char_literal."
+    },
+    "tests/cli_help_completeness.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cli_help_completeness."
+    },
+    "tests/cli_option_in_file_slot.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cli_option_in_file_slot."
+    },
+    "tests/closure_arity_check.rs": {
+      "class": "Contract",
+      "note": "Contract tests for closure_arity_check."
+    },
+    "tests/collection_listing_determinism.rs": {
+      "class": "Regression",
+      "note": "Regression tests for collection_listing_determinism."
+    },
+    "tests/comparison_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for comparison_matrix."
+    },
+    "tests/conformance_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for conformance_matrix."
+    },
+    "tests/container_broadcast_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for container_broadcast_matrix."
+    },
+    "tests/continue_semantics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for continue_semantics."
+    },
+    "tests/control_quasiquote_and_match.rs": {
+      "class": "Contract",
+      "note": "Contract tests for control_quasiquote_and_match."
+    },
+    "tests/controlflow_property.rs": {
+      "class": "Contract",
+      "note": "Contract tests for controlflow_property."
+    },
+    "tests/core_architecture_guard.rs": {
+      "class": "Contract",
+      "note": "Contract tests for core_architecture_guard."
+    },
+    "tests/cst_format.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_format."
+    },
+    "tests/cst_hir_frontend_gaps.rs": {
+      "class": "Regression",
+      "note": "Regression tests for cst_hir_frontend_gaps."
+    },
+    "tests/cst_hir_statement_parity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_hir_statement_parity."
+    },
+    "tests/cst_incremental.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_incremental."
+    },
+    "tests/cst_lossless.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_lossless."
+    },
+    "tests/cst_lsp_incremental.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_lsp_incremental."
+    },
+    "tests/cst_parse.rs": {
+      "class": "Contract",
+      "note": "Contract tests for cst_parse."
+    },
+    "tests/dag_integration.rs": {
+      "class": "Contract",
+      "note": "Contract tests for dag_integration."
+    },
+    "tests/depth_and_diagnostics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for depth_and_diagnostics."
+    },
+    "tests/determinism_regression_guard.rs": {
+      "class": "Regression",
+      "note": "Regression tests for determinism_regression_guard."
+    },
+    "tests/diag_compile_closure.rs": {
+      "class": "Contract",
+      "note": "Contract tests for diag_compile_closure."
+    },
+    "tests/diag_eval.rs": {
+      "class": "Contract",
+      "note": "Contract tests for diag_eval."
+    },
+    "tests/diagnostic_position_fallback.rs": {
+      "class": "Contract",
+      "note": "Contract tests for diagnostic_position_fallback."
+    },
+    "tests/dict_determinism.rs": {
+      "class": "Regression",
+      "note": "Regression tests for dict_determinism."
+    },
+    "tests/dict_homogeneity_diagnostics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for dict_homogeneity_diagnostics."
+    },
+    "tests/dict_method_vs_field.rs": {
+      "class": "Contract",
+      "note": "Contract tests for dict_method_vs_field."
+    },
+    "tests/dict_set_signature.rs": {
+      "class": "Contract",
+      "note": "Contract tests for dict_set_signature."
+    },
+    "tests/display_atom_and_depth.rs": {
+      "class": "Contract",
+      "note": "Contract tests for display_atom_and_depth."
+    },
+    "tests/dyn_coercion_typeck.rs": {
+      "class": "Contract",
+      "note": "Contract tests for dyn_coercion_typeck."
+    },
+    "tests/e1_blast_radius.rs": {
+      "class": "Regression",
+      "note": "Regression tests for e1_blast_radius."
+    },
+    "tests/e1_join_starvation.rs": {
+      "class": "Regression",
+      "note": "Regression tests for e1_join_starvation."
+    },
+    "tests/e1_native_io_driver.rs": {
+      "class": "Contract",
+      "note": "Contract tests for e1_native_io_driver."
+    },
+    "tests/e2e_builtins_v087.rs": {
+      "class": "Contract",
+      "note": "Contract tests for e2e_builtins_v087."
+    },
+    "tests/e2e.rs": {
+      "class": "Contract",
+      "note": "Contract tests for e2e."
+    },
+    "tests/effect_row_spec.rs": {
+      "class": "Contract",
+      "note": "Contract tests for effect_row_spec."
+    },
+    "tests/effects_cst_hir.rs": {
+      "class": "Contract",
+      "note": "Contract tests for effects_cst_hir."
+    },
+    "tests/equality_container_numeric_tower.rs": {
+      "class": "Contract",
+      "note": "Contract tests for equality_container_numeric_tower."
+    },
+    "tests/equivalent_spellings.rs": {
+      "class": "Contract",
+      "note": "Contract tests for equivalent_spellings."
+    },
+    "tests/exec_parallel_arity_and_validation.rs": {
+      "class": "Contract",
+      "note": "Contract tests for exec_parallel_arity_and_validation."
+    },
+    "tests/exec_parallel_numeric_args.rs": {
+      "class": "Contract",
+      "note": "Contract tests for exec_parallel_numeric_args."
+    },
+    "tests/execute_naming_hygiene.rs": {
+      "class": "Contract",
+      "note": "Contract tests for execute_naming_hygiene."
+    },
+    "tests/execute_tail_value.rs": {
+      "class": "Contract",
+      "note": "Contract tests for execute_tail_value."
+    },
+    "tests/executor_switch.rs": {
+      "class": "Contract",
+      "note": "Contract tests for executor_switch."
+    },
+    "tests/f64_comparator_nan_total_order.rs": {
+      "class": "Contract",
+      "note": "Contract tests for f64_comparator_nan_total_order."
+    },
+    "tests/frontend_gaps.rs": {
+      "class": "Regression",
+      "note": "Regression tests for frontend_gaps."
+    },
+    "tests/functional_builtins_signatures.rs": {
+      "class": "Contract",
+      "note": "Contract tests for functional_builtins_signatures."
+    },
+    "tests/g2_g7_try_defer_effects_dims_layers.rs": {
+      "class": "Contract",
+      "note": "Contract tests for g2_g7_try_defer_effects_dims_layers."
+    },
+    "tests/g3_g4_g5_g7_kv_swap_gpu_half_dag_vram_ad_jit_f32.rs": {
+      "class": "Contract",
+      "note": "Contract tests for g3_g4_g5_g7_kv_swap_gpu_half_dag_vram_ad_jit_f32."
+    },
+    "tests/g6_std_os_io_and_checked_path.rs": {
+      "class": "Contract",
+      "note": "Contract tests for g6_std_os_io_and_checked_path."
+    },
+    "tests/generic_functions.rs": {
+      "class": "Contract",
+      "note": "Contract tests for generic_functions."
+    },
+    "tests/higher_order_arity_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for higher_order_arity_matrix."
+    },
+    "tests/hir_clone.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_clone."
+    },
+    "tests/hir_hm_coverage_report.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_hm_coverage_report."
+    },
+    "tests/hir_hm_effects.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_hm_effects."
+    },
+    "tests/hir_hm_family3.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_hm_family3."
+    },
+    "tests/hir_hm_family4.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_hm_family4."
+    },
+    "tests/hir_hm_family6.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_hm_family6."
+    },
+    "tests/hir_identity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_identity."
+    },
+    "tests/hir_keyword_invariant.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_keyword_invariant."
+    },
+    "tests/hir_literal_syntax.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_literal_syntax."
+    },
+    "tests/hir_lower.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_lower."
+    },
+    "tests/hir_lowering_regression.rs": {
+      "class": "Regression",
+      "note": "Regression tests for hir_lowering_regression."
+    },
+    "tests/hir_type_syntax.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_type_syntax."
+    },
+    "tests/hir_typed.rs": {
+      "class": "Contract",
+      "note": "Contract tests for hir_typed."
+    },
+    "tests/identity_op_silently_drops_statements.rs": {
+      "class": "Regression",
+      "note": "Regression tests for identity_op_silently_drops_statements."
+    },
+    "tests/index_matrix.rs": {
+      "class": "Regression",
+      "note": "Regression tests for index_matrix."
+    },
+    "tests/index_read_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for index_read_matrix."
+    },
+    "tests/install_http_status.rs": {
+      "class": "Contract",
+      "note": "Contract tests for install_http_status."
+    },
+    "tests/int_cast_saturation_census.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in int_cast_saturation_census; not a contract."
+    },
+    "tests/int_overflow_semantics.rs": {
+      "class": "Regression",
+      "note": "Regression tests for int_overflow_semantics."
+    },
+    "tests/inventory_100_percent_closure.rs": {
+      "class": "Contract",
+      "note": "Contract tests for inventory_100_percent_closure."
+    },
+    "tests/json_non_finite.rs": {
+      "class": "Regression",
+      "note": "Regression tests for json_non_finite."
+    },
+    "tests/json_number_roundtrip.rs": {
+      "class": "Contract",
+      "note": "Contract tests for json_number_roundtrip."
+    },
+    "tests/json_parse_arg_type.rs": {
+      "class": "Contract",
+      "note": "Contract tests for json_parse_arg_type."
+    },
+    "tests/json_roundtrip_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for json_roundtrip_census."
+    },
+    "tests/json_serializers_disagree.rs": {
+      "class": "Known-defect",
+      "note": "Known defect recorded by json_serializers_disagree; remove after the documented fix.",
+      "removal_condition": "Unify Float serialization so integral floats keep a decimal point and remove the disagreement assertions."
+    },
+    "tests/json_utf8_strings.rs": {
+      "class": "Contract",
+      "note": "Contract tests for json_utf8_strings."
+    },
+    "tests/json_writer_conformance.rs": {
+      "class": "Contract",
+      "note": "Contract tests for json_writer_conformance."
+    },
+    "tests/keyword_declaration_sites.rs": {
+      "class": "Contract",
+      "note": "Contract tests for keyword_declaration_sites."
+    },
+    "tests/lexer_char_comment_blocks.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lexer_char_comment_blocks."
+    },
+    "tests/linalg_dimension_checks.rs": {
+      "class": "Contract",
+      "note": "Contract tests for linalg_dimension_checks."
+    },
+    "tests/linalg_ragged_matrix_guard.rs": {
+      "class": "Regression",
+      "note": "Regression tests for linalg_ragged_matrix_guard."
+    },
+    "tests/list_homogeneity_diagnostics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for list_homogeneity_diagnostics."
+    },
+    "tests/list_method_defaults.rs": {
+      "class": "Contract",
+      "note": "Contract tests for list_method_defaults."
+    },
+    "tests/list_method_signatures.rs": {
+      "class": "Contract",
+      "note": "Contract tests for list_method_signatures."
+    },
+    "tests/list_methods.rs": {
+      "class": "Contract",
+      "note": "Contract tests for list_methods."
+    },
+    "tests/list_semantics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for list_semantics."
+    },
+    "tests/lowering_new_path.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lowering_new_path."
+    },
+    "tests/lsp_completion_trigger_honesty.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_completion_trigger_honesty."
+    },
+    "tests/lsp_declared_capabilities.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_declared_capabilities."
+    },
+    "tests/lsp_diagnostic_positions_e2e.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_diagnostic_positions_e2e."
+    },
+    "tests/lsp_folding_block_coverage.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_folding_block_coverage."
+    },
+    "tests/lsp_folding_coverage.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_folding_coverage."
+    },
+    "tests/lsp_folding_positions.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_folding_positions."
+    },
+    "tests/lsp_formatting_fidelity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_formatting_fidelity."
+    },
+    "tests/lsp_formatting_indent.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_formatting_indent."
+    },
+    "tests/lsp_formatting_references.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_formatting_references."
+    },
+    "tests/lsp_hover_annotations.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_hover_annotations."
+    },
+    "tests/lsp_incremental_sync.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_incremental_sync."
+    },
+    "tests/lsp_negative_position.rs": {
+      "class": "Regression",
+      "note": "Regression tests for lsp_negative_position."
+    },
+    "tests/lsp_position_single_entry.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_position_single_entry."
+    },
+    "tests/lsp_positions_and_rename.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_positions_and_rename."
+    },
+    "tests/lsp_semantic_token_legend.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_semantic_token_legend."
+    },
+    "tests/lsp_syntax_diagnostics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_syntax_diagnostics."
+    },
+    "tests/lsp_transport_and_json.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_transport_and_json."
+    },
+    "tests/lsp_utf16_positions.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lsp_utf16_positions."
+    },
+    "tests/macro_body_typeck.rs": {
+      "class": "Contract",
+      "note": "Contract tests for macro_body_typeck."
+    },
+    "tests/match_numeric_patterns.rs": {
+      "class": "Contract",
+      "note": "Contract tests for match_numeric_patterns."
+    },
+    "tests/match_pattern_bindings.rs": {
+      "class": "Contract",
+      "note": "Contract tests for match_pattern_bindings."
+    },
+    "tests/memo_dict_fingerprint.rs": {
+      "class": "Contract",
+      "note": "Contract tests for memo_dict_fingerprint."
+    },
+    "tests/method_filter_truthiness.rs": {
+      "class": "Contract",
+      "note": "Contract tests for method_filter_truthiness."
+    },
+    "tests/method_group_min_arity_audit.rs": {
+      "class": "Contract",
+      "note": "Contract tests for method_group_min_arity_audit."
+    },
+    "tests/mir_closure.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mir_closure."
+    },
+    "tests/mir_dyntrait.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mir_dyntrait."
+    },
+    "tests/mir_memo_purity_consistency.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mir_memo_purity_consistency."
+    },
+    "tests/mir_ssa_roundtrip.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mir_ssa_roundtrip."
+    },
+    "tests/mir_trait.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mir_trait."
+    },
+    "tests/module_method_groups_single_table.rs": {
+      "class": "Contract",
+      "note": "Contract tests for module_method_groups_single_table."
+    },
+    "tests/module_method_signatures.rs": {
+      "class": "Contract",
+      "note": "Contract tests for module_method_signatures."
+    },
+    "tests/module_methods_d175.rs": {
+      "class": "Contract",
+      "note": "Contract tests for module_methods_d175."
+    },
+    "tests/module_methods_introspection.rs": {
+      "class": "Contract",
+      "note": "Contract tests for module_methods_introspection."
+    },
+    "tests/module_return_types_match_runtime.rs": {
+      "class": "Contract",
+      "note": "Contract tests for module_return_types_match_runtime."
+    },
+    "tests/mora_syntax_forms.rs": {
+      "class": "Contract",
+      "note": "Contract tests for mora_syntax_forms."
+    },
+    "tests/nested_loop_jumps.rs": {
+      "class": "Contract",
+      "note": "Contract tests for nested_loop_jumps."
+    },
+    "tests/nine_layer_block_equivalence.rs": {
+      "class": "Contract",
+      "note": "Contract tests for nine_layer_block_equivalence."
+    },
+    "tests/nine_layer_conformance.rs": {
+      "class": "Contract",
+      "note": "Contract tests for nine_layer_conformance."
+    },
+    "tests/nine_layer_unblocked.rs": {
+      "class": "Contract",
+      "note": "Contract tests for nine_layer_unblocked."
+    },
+    "tests/node_result_reg_gap.rs": {
+      "class": "Contract",
+      "note": "Contract tests for node_result_reg_gap."
+    },
+    "tests/number_tower.rs": {
+      "class": "Contract",
+      "note": "Contract tests for number_tower."
+    },
+    "tests/numeric_cast_guard_census.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in numeric_cast_guard_census; not a contract."
+    },
+    "tests/numeric_positional_args.rs": {
+      "class": "Contract",
+      "note": "Contract tests for numeric_positional_args."
+    },
+    "tests/numeric_tower_div_mod.rs": {
+      "class": "Contract",
+      "note": "Contract tests for numeric_tower_div_mod."
+    },
+    "tests/numeric_tower.rs": {
+      "class": "Contract",
+      "note": "Contract tests for numeric_tower."
+    },
+    "tests/numeric_width_suffix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for numeric_width_suffix."
+    },
+    "tests/opt_level_tail_duplication.rs": {
+      "class": "Contract",
+      "note": "Contract tests for opt_level_tail_duplication."
+    },
+    "tests/opt_out_of_range_jump_guard.rs": {
+      "class": "Regression",
+      "note": "Regression tests for opt_out_of_range_jump_guard."
+    },
+    "tests/opt_phi_guard.rs": {
+      "class": "Contract",
+      "note": "Contract tests for opt_phi_guard."
+    },
+    "tests/opt_repair_acceptance.rs": {
+      "class": "Regression",
+      "note": "Regression tests for opt_repair_acceptance."
+    },
+    "tests/opt_soundness.rs": {
+      "class": "Regression",
+      "note": "Regression tests for opt_soundness."
+    },
+    "tests/opt_ssa_equivalence.rs": {
+      "class": "Contract",
+      "note": "Contract tests for opt_ssa_equivalence."
+    },
+    "tests/optimize_semantics.rs": {
+      "class": "Contract",
+      "note": "Contract tests for optimize_semantics."
+    },
+    "tests/optimizer_semantic_invariance.rs": {
+      "class": "Regression",
+      "note": "Regression tests for optimizer_semantic_invariance."
+    },
+    "tests/p2_hardware_gpu_backends.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p2_hardware_gpu_backends."
+    },
+    "tests/p3_cli_fmt_test_and_examples.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p3_cli_fmt_test_and_examples."
+    },
+    "tests/p3_gpu_vram_and_kernels.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p3_gpu_vram_and_kernels."
+    },
+    "tests/p3_std_nn_weights.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p3_std_nn_weights."
+    },
+    "tests/p3_tls_and_https.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p3_tls_and_https."
+    },
+    "tests/p4_const_generics_ops_and_gpu_kernels.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p4_const_generics_ops_and_gpu_kernels."
+    },
+    "tests/p4_cost_model_and_native_jit.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p4_cost_model_and_native_jit."
+    },
+    "tests/p4_distributed_and_profiler.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p4_distributed_and_profiler."
+    },
+    "tests/p4_unboxed_vm_and_fibers.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p4_unboxed_vm_and_fibers."
+    },
+    "tests/p5_distributed_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p5_distributed_v2."
+    },
+    "tests/p5_loop_scoping_and_gpu_kernel_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p5_loop_scoping_and_gpu_kernel_v2."
+    },
+    "tests/p5_radix_kv_swap_and_jit_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p5_radix_kv_swap_and_jit_v2."
+    },
+    "tests/p5_std_nn_llm_and_perf_cli.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p5_std_nn_llm_and_perf_cli."
+    },
+    "tests/p6_bytes_and_byte_scan.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_bytes_and_byte_scan."
+    },
+    "tests/p6_dtype_device_generics_and_unpack.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_dtype_device_generics_and_unpack."
+    },
+    "tests/p6_duplicate_nominal_types.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_duplicate_nominal_types."
+    },
+    "tests/p6_kernel_bounds.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_kernel_bounds."
+    },
+    "tests/p6_omega_solver_and_shapes.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_omega_solver_and_shapes."
+    },
+    "tests/p6_perceus_fbip_reuse.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_perceus_fbip_reuse."
+    },
+    "tests/p6_shared_payloads.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_shared_payloads."
+    },
+    "tests/p6_struct_layout_and_result.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_struct_layout_and_result."
+    },
+    "tests/p6_symbolic_dag_autodiff.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_symbolic_dag_autodiff."
+    },
+    "tests/p6_tensor_indexing_and_rope.rs": {
+      "class": "Contract",
+      "note": "Contract tests for p6_tensor_indexing_and_rope."
+    },
+    "tests/param_annotations.rs": {
+      "class": "Contract",
+      "note": "Contract tests for param_annotations."
+    },
+    "tests/parser_recovery.rs": {
+      "class": "Contract",
+      "note": "Contract tests for parser_recovery."
+    },
+    "tests/parser_v3_minimal.rs": {
+      "class": "Contract",
+      "note": "Contract tests for parser_v3_minimal."
+    },
+    "tests/pipe_multiline.rs": {
+      "class": "Contract",
+      "note": "Contract tests for pipe_multiline."
+    },
+    "tests/pipeline_conformance.rs": {
+      "class": "Contract",
+      "note": "Contract tests for pipeline_conformance."
+    },
+    "tests/pipeline_e2e.rs": {
+      "class": "Contract",
+      "note": "Contract tests for pipeline_e2e."
+    },
+    "tests/pipeline_equivalence.rs": {
+      "class": "Contract",
+      "note": "Contract tests for pipeline_equivalence."
+    },
+    "tests/postfix_value_call.rs": {
+      "class": "Contract",
+      "note": "Contract tests for postfix_value_call."
+    },
+    "tests/primitive_annotations.rs": {
+      "class": "Contract",
+      "note": "Contract tests for primitive_annotations."
+    },
+    "tests/proptest_compile_lower.rs": {
+      "class": "Contract",
+      "note": "Contract tests for proptest_compile_lower."
+    },
+    "tests/proptest_lexer.rs": {
+      "class": "Contract",
+      "note": "Contract tests for proptest_lexer."
+    },
+    "tests/pub_fn_zero_ref_census.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in pub_fn_zero_ref_census; not a contract."
+    },
+    "tests/random_ai_spec_reconciliation.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in random_ai_spec_reconciliation; not a contract."
+    },
+    "tests/random_range_checks.rs": {
+      "class": "Contract",
+      "note": "Contract tests for random_range_checks."
+    },
+    "tests/range_single_arg.rs": {
+      "class": "Contract",
+      "note": "Contract tests for range_single_arg."
+    },
+    "tests/readme_code_block_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for readme_code_block_census."
+    },
+    "tests/repl_eof_exit.rs": {
+      "class": "Contract",
+      "note": "Contract tests for repl_eof_exit."
+    },
+    "tests/repl_multiline.rs": {
+      "class": "Contract",
+      "note": "Contract tests for repl_multiline."
+    },
+    "tests/reshape_no_silent_drop.rs": {
+      "class": "Regression",
+      "note": "Regression tests for reshape_no_silent_drop."
+    },
+    "tests/return_scope.rs": {
+      "class": "Contract",
+      "note": "Contract tests for return_scope."
+    },
+    "tests/runtime_boundaries.rs": {
+      "class": "Contract",
+      "note": "Contract tests for runtime_boundaries."
+    },
+    "tests/saturating_cast_sweep.rs": {
+      "class": "Contract",
+      "note": "Contract tests for saturating_cast_sweep."
+    },
+    "tests/short_circuit_evaluation.rs": {
+      "class": "Contract",
+      "note": "Contract tests for short_circuit_evaluation."
+    },
+    "tests/signature_no_over_tightening.rs": {
+      "class": "Regression",
+      "note": "Regression tests for signature_no_over_tightening."
+    },
+    "tests/signature_parity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for signature_parity."
+    },
+    "tests/silent_arm_repo_census.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in silent_arm_repo_census; not a contract."
+    },
+    "tests/silent_fallback_census.rs": {
+      "class": "Characterization",
+      "note": "Characterization of current behavior in silent_fallback_census; not a contract."
+    },
+    "tests/slice_count_checks.rs": {
+      "class": "Contract",
+      "note": "Contract tests for slice_count_checks."
+    },
+    "tests/source_read_errors.rs": {
+      "class": "Contract",
+      "note": "Contract tests for source_read_errors."
+    },
+    "tests/spec_builtin_surface.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_builtin_surface."
+    },
+    "tests/spec_code_block_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_code_block_census."
+    },
+    "tests/spec_ebnf_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_ebnf_census."
+    },
+    "tests/spec_ebnf_parity.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_ebnf_parity."
+    },
+    "tests/spec_ebnf_surface.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_ebnf_surface."
+    },
+    "tests/spec_ebnf_wellformedness.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_ebnf_wellformedness."
+    },
+    "tests/spec_method_surface.rs": {
+      "class": "Contract",
+      "note": "Contract tests for spec_method_surface."
+    },
+    "tests/ssa_copy_lowering.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ssa_copy_lowering."
+    },
+    "tests/ssa_passthrough_register_bound.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ssa_passthrough_register_bound."
+    },
+    "tests/ssa_passthrough_remap.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ssa_passthrough_remap."
+    },
+    "tests/ssa_phi_incoming.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ssa_phi_incoming."
+    },
+    "tests/ssa_phi_roundtrip.rs": {
+      "class": "Contract",
+      "note": "Contract tests for ssa_phi_roundtrip."
+    },
+    "tests/stage3a_precision_and_hm.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stage3a_precision_and_hm."
+    },
+    "tests/stage3b_tensor_and_static_checks.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stage3b_tensor_and_static_checks."
+    },
+    "tests/stage3c_traits_structs_slices_autograd.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stage3c_traits_structs_slices_autograd."
+    },
+    "tests/stats_empty_input_consistency.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stats_empty_input_consistency."
+    },
+    "tests/stats_histogram_bins_guard.rs": {
+      "class": "Regression",
+      "note": "Regression tests for stats_histogram_bins_guard."
+    },
+    "tests/stats_histogram_integer_bins.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stats_histogram_integer_bins."
+    },
+    "tests/stats_method_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stats_method_matrix."
+    },
+    "tests/std_library_conformance.rs": {
+      "class": "Contract",
+      "note": "Contract tests for std_library_conformance."
+    },
+    "tests/std_library_format.rs": {
+      "class": "Contract",
+      "note": "Contract tests for std_library_format."
+    },
+    "tests/std_library_module_rules.rs": {
+      "class": "Contract",
+      "note": "Contract tests for std_library_module_rules."
+    },
+    "tests/std_library_tiers.rs": {
+      "class": "Contract",
+      "note": "Contract tests for std_library_tiers."
+    },
+    "tests/std_math_bigint_and_testing.rs": {
+      "class": "Contract",
+      "note": "Contract tests for std_math_bigint_and_testing."
+    },
+    "tests/stdio_jsonrpc_e2e.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stdio_jsonrpc_e2e."
+    },
+    "tests/stress_runtime_and_ai.rs": {
+      "class": "Contract",
+      "note": "Contract tests for stress_runtime_and_ai."
+    },
+    "tests/string_dict_method_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for string_dict_method_matrix."
+    },
+    "tests/strong_typing.rs": {
+      "class": "Contract",
+      "note": "Contract tests for strong_typing."
+    },
+    "tests/switch_threaded.rs": {
+      "class": "Contract",
+      "note": "Contract tests for switch_threaded."
+    },
+    "tests/test_classification.rs": {
+      "class": "Contract",
+      "note": "Guards the test-classification manifest itself."
+    },
+    "tests/test_tempdir_hygiene.rs": {
+      "class": "Contract",
+      "note": "Contract tests for test_tempdir_hygiene."
+    },
+    "tests/tier0_replacement.rs": {
+      "class": "Contract",
+      "note": "Contract tests for tier0_replacement."
+    },
+    "tests/tier1_typeck_mir.rs": {
+      "class": "Contract",
+      "note": "Contract tests for tier1_typeck_mir."
+    },
+    "tests/tier2_mir_expr_pipeline.rs": {
+      "class": "Contract",
+      "note": "Contract tests for tier2_mir_expr_pipeline."
+    },
+    "tests/type_error_positions.rs": {
+      "class": "Contract",
+      "note": "Contract tests for type_error_positions."
+    },
+    "tests/type_soundness.rs": {
+      "class": "Contract",
+      "note": "Soundness contracts for union subtyping, nullable branches, and match exhaustiveness."
+    },
+    "tests/typecheck_dedup_across_layers.rs": {
+      "class": "Regression",
+      "note": "Regression tests for typecheck_dedup_across_layers."
+    },
+    "tests/typecheck_duplicate_diagnostics.rs": {
+      "class": "Regression",
+      "note": "Regression tests for typecheck_duplicate_diagnostics."
+    },
+    "tests/typeck_diagnostics_matrix.rs": {
+      "class": "Contract",
+      "note": "Contract tests for typeck_diagnostics_matrix."
+    },
+    "tests/unit_stmt_regfile.rs": {
+      "class": "Contract",
+      "note": "Contract tests for unit_stmt_regfile."
+    },
+    "tests/unsafe_safety_docs.rs": {
+      "class": "Contract",
+      "note": "Contract tests for unsafe_safety_docs."
+    },
+    "tests/value_extraction_saturation.rs": {
+      "class": "Regression",
+      "note": "Regression tests for value_extraction_saturation."
+    },
+    "tests/value_method_args.rs": {
+      "class": "Contract",
+      "note": "Contract tests for value_method_args."
+    },
+    "tests/value_methods_census.rs": {
+      "class": "Contract",
+      "note": "Contract tests for value_methods_census."
+    },
+    "tests/vendor_prune.rs": {
+      "class": "Contract",
+      "note": "Contract tests for vendor_prune."
+    },
+    "tests/w2_3_continuations_and_tco.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w2_3_continuations_and_tco."
+    },
+    "tests/w2_4_scheduler_and_reactor.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w2_4_scheduler_and_reactor."
+    },
+    "tests/w2_5_closure_and_safety.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w2_5_closure_and_safety."
+    },
+    "tests/w2_closure_concurrency_and_lsp.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w2_closure_concurrency_and_lsp."
+    },
+    "tests/w2_tcp_networking.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w2_tcp_networking."
+    },
+    "tests/w4_compute_dag_jvp_fusion.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w4_compute_dag_jvp_fusion."
+    },
+    "tests/w4_kv_cache_allocator.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w4_kv_cache_allocator."
+    },
+    "tests/w4_mora_build_single_binary.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w4_mora_build_single_binary."
+    },
+    "tests/w4_std_http_and_mcp.rs": {
+      "class": "Contract",
+      "note": "Contract tests for w4_std_http_and_mcp."
+    }
+  },
+  "overrides": {
+    "tests/index_read_matrix.rs::d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body": {
+      "class": "Characterization",
+      "note": "Records current HIR/IR reachability constraints for index assignment."
+    },
+    "tests/index_read_matrix.rs::d361_index_assignment_has_no_reachable_syntax": {
+      "class": "Characterization",
+      "note": "Records current source-level unreachability of index assignment outside GPU kernels."
+    },
+    "tests/int_cast_saturation_census.rs::d407_exec_parallel_guards_remain": {
+      "class": "Regression",
+      "note": "Guards added after saturated integer conversion defects must remain."
+    },
+    "tests/int_cast_saturation_census.rs::d407_exec_parallel_negative_timeout_errors": {
+      "class": "Regression",
+      "note": "Negative exec.parallel timeout must remain an explicit error."
+    },
+    "tests/lsp_transport_and_json.rs::d371_big_integers_lose_precision_because_number_is_f64": {
+      "class": "Characterization",
+      "note": "Records the current f64 JSON number precision limit; not a language contract."
+    },
+    "tests/silent_arm_repo_census.rs::d381_call_dispatch_final_fallback_errors": {
+      "class": "Contract",
+      "note": "Final call dispatch fallback must return an explicit error."
+    },
+    "tests/silent_fallback_census.rs::d344_required_arg_collators_are_still_the_type_check_boundary": {
+      "class": "Contract",
+      "note": "Required argument collators must reject wrong types instead of silently defaulting."
+    },
+    "tests/tier1_typeck_mir.rs::dict_get_union_cannot_escape_into_non_nullable_annotation": {
+      "class": "Regression",
+      "note": "Union<V, Nil> must not escape into a non-nullable annotation."
+    }
+  }
+}

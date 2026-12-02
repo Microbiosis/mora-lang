@@ -1,0 +1,12 @@
+-- 探针 2：非穷尽 match 是否静默得到 Nil
+enum Color
+  Red
+  Green
+end
+
+let c = Color::Green
+let r = match c with
+  Color::Red => 1
+end
+print("非穷尽 match 的结果 =", r)
+print("结果的类型 =", type_name(r))

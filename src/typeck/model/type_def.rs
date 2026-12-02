@@ -417,13 +417,19 @@ impl Type {
             {
                 return true;
             }
-            return members.iter().any(|m| m.compatible_with(expected));
+            return members.iter().all(|m| m.compatible_with(expected));
         }
-        if let Type::ForAll(_, inner) = self {
-            return inner.compatible_with(expected);
+        if let (Type::ForAll(left_vars, left_inner), Type::ForAll(right_vars, right_inner)) =
+            (self, expected)
+        {
+            return left_vars == right_vars && left_inner.compatible_with(right_inner);
         }
-        if let Type::ForAll(_, inner) = expected {
-            return self.compatible_with(inner);
+        if let Type::ForAll(_, _) = self {
+            return false;
+        }
+        if let Type::ForAll(vars, inner) = expected {
+            let skolemized = skolemize_forall(vars, inner, self);
+            return self.compatible_with(&skolemized);
         }
         if let (Type::TypeVar(TypeVarId::Rigid(a)), Type::TypeVar(TypeVarId::Rigid(b))) =
             (self, expected)
@@ -570,17 +576,23 @@ impl Type {
         {
             return true;
         }
-        if let Type::ForAll(_, inner) = self {
-            return inner.subtype_of(super_ty);
+        if let (Type::ForAll(left_vars, left_inner), Type::ForAll(right_vars, right_inner)) =
+            (self, super_ty)
+        {
+            return left_vars == right_vars && left_inner.subtype_of(right_inner);
         }
-        if let Type::ForAll(_, inner) = super_ty {
-            return self.subtype_of(inner);
+        if let Type::ForAll(_, _) = self {
+            return false;
+        }
+        if let Type::ForAll(vars, inner) = super_ty {
+            let skolemized = skolemize_forall(vars, inner, self);
+            return self.subtype_of(&skolemized);
         }
         if let Type::Union(members) = self {
             if members.is_empty() {
                 return true;
             }
-            return members.iter().any(|m| m.subtype_of(super_ty));
+            return members.iter().all(|m| m.subtype_of(super_ty));
         }
         if let Type::Union(members) = super_ty {
             if members.is_empty() {
@@ -736,6 +748,26 @@ impl Type {
         }
         self == super_ty
     }
+}
+
+fn skolemize_forall(vars: &[TypeVarId], inner: &Type, self_ty: &Type) -> Type {
+    use std::collections::{HashMap, HashSet};
+
+    let mut used: HashSet<TypeVarId> = crate::typeck::solver::env::collect_type_vars(self_ty)
+        .into_iter()
+        .collect();
+    used.extend(crate::typeck::solver::env::collect_type_vars(inner));
+    let mut mapping = HashMap::new();
+    for (index, var) in vars.iter().enumerate() {
+        let mut name = format!("$forall{index}");
+        while used.contains(&TypeVarId::Rigid(name.clone())) {
+            name.push('$');
+        }
+        let skolem = TypeVarId::Rigid(name);
+        used.insert(skolem.clone());
+        mapping.insert(var.clone(), skolem);
+    }
+    crate::typeck::solver::generalize::remap_type_vars(inner, &mapping)
 }
 
 /// v0.x: 在顶层（不进入嵌套 `<...>`）按 ',' 分割字符串。

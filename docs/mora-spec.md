@@ -1,5 +1,7 @@
-# Mora 语言规范 (v0.110.0)
+# Mora 语言规范 (Unreleased)
 
+> 对应 `Cargo.toml` 版本：v0.112.0。本文包含 `CHANGELOG.md` 的 `[Unreleased]` 变更，正式发布时同步冻结规范版本。
+>
 > **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（`std/net/http`、`std/mcp` 等仅为纯 Mora 标准库范例，编译器与运行时核心零协议耦合）。
 > 融合多范式语言设计：Prolog、StreamIt、APL、Clojure、Lisp、Smalltalk、Common Lisp、Ballerina、Logo。
 
@@ -341,6 +343,19 @@ Int(i) ⊑ Float(f) ⟺ i =_exact f        （i 装不下 f64 时恒为 false）
 5. **动态显存调控**（`src/runtime/kv_cache.rs`、`src/runtime/memory_pool.rs`）：
    - `kv_allocator(total_pages, page_tokens, num_heads, head_dim, dtype?, device?, max_bytes?)`：PagedAttention 页表、CoW `fork_seq`、硬字节配额、序列优先级抢占驱逐与无死锁水位线回调。
    - `memory_pool(max_bytes, device?)`：64 字节对齐 2 次幂分桶 Slab 张量缓存池。
+
+### 3.8 类型健全性约束
+
+Mora 的类型系统必须满足以下可执行契约；任何实现不得通过静默降级破坏它们：
+
+1. **Union 子类型**：`T₁ | T₂ <: T` 当且仅当 `T₁ <: T` **且** `T₂ <: T`。`T | nil` 不能赋给非空类型 `T`；`nil` 只能在与 `nil` 比较或显式空值收窄后使用。
+2. **可空分支**：无 `else` 的 `if` 表达式类型为 `then_type | nil`。分支合并不得丢弃 `nil`。
+3. **Match 穷尽性**：静态已知 scrutinee 的 `match` 必须覆盖所有可能值；带守卫的臂不能作为穷尽证明。动态 scrutinee 的非穷尽 `match` 结果类型必须显式包含 `nil`，不得伪装成臂类型。
+4. **ForAll**：多态类型在使用点实例化为 fresh 元变量，在期望位置按 Skolem 语义检查；Skolem 化不得捕获自由刚性变量，低层统一器拒绝未实例化的 `ForAll`，禁止直接剥壳。
+5. **Trait 契约与 coherence**：`impl` 方法的接收者形态、形参数量、参数类型与返回类型必须满足 trait 声明；同一 trait 对同一目标类型只能有一个实现，同一目标类型的固有方法不得重复声明。未注解的 impl 位置继承 trait 契约。
+6. **EffectRow 集合语义**：具名效果标签无序且去重；`{io, async}` 与 `{async, io}` 等价。开放行变量按差集绑定，不能因标签顺序不同而拒绝；两侧固定标签集合互不包含时不得靠开放尾变量抹平差异。
+7. **字段访问**：静态已知 struct 的未知字段、静态已知非 struct 的字段访问必须编译期报错；`any` / `Unknown` / trait object 等动态接收者保留运行期解析。
+8. **Assign 左值**：`assign` 只接受裸标识符目标。下标或字段目标必须明确报语法错误，禁止静默丢弃目标结构。
 
 ---
 
@@ -1633,7 +1648,9 @@ v1.0.0  -- 首个长期稳定版本
 
 ### 20.2 当前版本
 
-**v0.110.0** — 全波次（Wave 1–Wave 4 + P1/P2）架构重铸定版：
+**v0.112.0（Cargo 包版本）**；规范状态为 **Unreleased**，包含 `CHANGELOG.md` 的未发布健全性变更。正式发布时以 changelog 版本号同步冻结本规范标题。
+
+**v0.110.0（历史架构基线）** — 全波次（Wave 1–Wave 4 + P1/P2）架构重铸定版：
 - **Wave 1**：移除越位应用层 DSL 与重依赖，`BigInt` 独立至 `std/math/bigint`（**纯 Mora** 标准库模块 `std/math/bigint.mora`），核心收敛为 12 个顶层模块（**v0.110.0 起零第三方生产依赖** —— 原 `libc`/`parking_lot`/`tokio` 已全部清零）。
 - **Wave 2**：统一至单一执行管线 `ControlProgram` SSA IR + 堆帧状态机 VM（`O(1)` TCO + 多发定界续延 `Value::Continuation`）、**自研** `TaskScheduler`/`AsyncIoReactor`（**历史**：原为 Tokio 实现）、Go 式 `spawn`/`channel<T>`/`select`/`context`/`sleep`、非阻塞异步 TCP（`tcp_listen`/`tcp_connect`）与 `FsPolicy`/`CheckedPath` 文件系统隔离。
 - **Wave 3（Stage 3A / 3B / 3C）**：确立严格 `Int`/`Float` 字面量精度与硬件低位宽后缀（`f16`/`bf16`/`fp8`/`i4`..`i64`）、`**`/`@`/`!`、单一 `Span` 追踪 HM 约束求解器、一等 64B 对齐 `Tensor<DType, Shape, Device>` 与 5 项静态检查（DType/Shape/Device/Resource/Effect）、名义泛型 `struct`/`enum`/`@tag`、源码级 `trait`/`impl`/`dyn Trait`、具名/默认参数、多维零拷贝切片与反向自动微分 `grad`/`value_and_grad`/`no_grad`。

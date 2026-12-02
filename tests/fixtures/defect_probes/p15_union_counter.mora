@@ -1,0 +1,3 @@
+-- 探针 15：核验方给的反例 —— 静态推 Float、运行期给 Nil
+let y = if true then (if false then 1 end) else 2.5 end
+print("y 的值 =", y)

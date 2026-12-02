@@ -246,4 +246,289 @@ impl Inferencer {
             span,
         });
     }
+
+    /// 判断一组臂是否覆盖 scrutinee 的所有可能值。守卫臂不计入覆盖：
+    /// 守卫可能为 false，因此不能用它证明穷尽。
+    pub(crate) fn match_is_exhaustive(&self, scrutinee_ty: &Type, arms: &[HirMatchArm]) -> bool {
+        let patterns: Vec<&HirPattern> = arms
+            .iter()
+            .filter(|arm| arm.guard.is_none())
+            .map(|arm| &arm.pattern)
+            .collect();
+        if patterns
+            .iter()
+            .any(|pattern| matches!(pattern, HirPattern::Wildcard | HirPattern::Variable(_)))
+        {
+            return true;
+        }
+        match scrutinee_ty {
+            Type::Bool => {
+                let mut saw_true = false;
+                let mut saw_false = false;
+                for pattern in patterns {
+                    match Self::bool_literal(pattern) {
+                        Some(true) => saw_true = true,
+                        Some(false) => saw_false = true,
+                        None => {}
+                    }
+                }
+                saw_true && saw_false
+            }
+            Type::Nil => patterns.iter().any(|pattern| Self::nil_literal(pattern)),
+            Type::Result_(ok, err) => self.result_match_is_exhaustive(&patterns, ok, err),
+            Type::Concrete { name, .. } => {
+                if let Some(layout) = self.enum_layouts.get(name) {
+                    self.enum_match_is_exhaustive(&patterns, name, layout)
+                } else {
+                    patterns
+                        .iter()
+                        .any(|pattern| self.pattern_is_exhaustive(pattern, scrutinee_ty))
+                }
+            }
+            Type::Union(members) => members.iter().all(|member| {
+                patterns
+                    .iter()
+                    .any(|pattern| self.pattern_is_exhaustive(pattern, member))
+            }),
+            _ => patterns
+                .iter()
+                .any(|pattern| self.pattern_is_exhaustive(pattern, scrutinee_ty)),
+        }
+    }
+
+    /// scrutinee 类型是否足以静态判定穷尽性。动态类型仍允许非穷尽 match，
+    /// 但结果类型必须显式包含 Nil。
+    pub(crate) fn match_scrutinee_is_static(ty: &Type) -> bool {
+        matches!(
+            ty,
+            Type::Bool
+                | Type::Nil
+                | Type::Int
+                | Type::Float
+                | Type::String
+                | Type::Bytes
+                | Type::Char
+                | Type::Scalar(_)
+                | Type::Tuple(_)
+                | Type::List(_)
+                | Type::Dict(_, _)
+                | Type::Result_(_, _)
+                | Type::Concrete { .. }
+                | Type::Union(_)
+        )
+    }
+
+    fn bool_literal(pattern: &HirPattern) -> Option<bool> {
+        match pattern {
+            HirPattern::Literal(Literal::Bool(value, _)) => Some(*value),
+            HirPattern::TypeAscription { pattern, .. } => Self::bool_literal(pattern),
+            _ => None,
+        }
+    }
+
+    fn nil_literal(pattern: &HirPattern) -> bool {
+        match pattern {
+            HirPattern::Literal(Literal::Nil(_)) => true,
+            HirPattern::TypeAscription { pattern, .. } => Self::nil_literal(pattern),
+            _ => false,
+        }
+    }
+
+    fn variant_parts(pattern: &HirPattern) -> Option<(Option<&str>, &str, &[HirPattern])> {
+        match pattern {
+            HirPattern::Variant {
+                enum_name,
+                variant,
+                fields,
+            } => Some((enum_name.as_deref(), variant.as_str(), fields.as_slice())),
+            HirPattern::TypeAscription { pattern, .. } => Self::variant_parts(pattern),
+            _ => None,
+        }
+    }
+
+    fn result_match_is_exhaustive(
+        &self,
+        patterns: &[&HirPattern],
+        ok_ty: &Type,
+        err_ty: &Type,
+    ) -> bool {
+        let mut saw_ok = false;
+        let mut saw_err = false;
+        for pattern in patterns {
+            let Some((enum_name, variant, fields)) = Self::variant_parts(pattern) else {
+                continue;
+            };
+            if enum_name.is_some_and(|name| name != "result") {
+                continue;
+            }
+            match variant {
+                "Ok" if fields.len() == 1 && self.pattern_is_exhaustive(&fields[0], ok_ty) => {
+                    saw_ok = true;
+                }
+                "Err" if fields.len() == 1 && self.pattern_is_exhaustive(&fields[0], err_ty) => {
+                    saw_err = true;
+                }
+                _ => {}
+            }
+        }
+        saw_ok && saw_err
+    }
+
+    fn enum_match_is_exhaustive(
+        &self,
+        patterns: &[&HirPattern],
+        enum_name: &str,
+        layout: &EnumLayout,
+    ) -> bool {
+        let mut covered = HashSet::new();
+        for pattern in patterns {
+            let Some((explicit_name, variant, fields)) = Self::variant_parts(pattern) else {
+                continue;
+            };
+            if explicit_name.is_some_and(|name| name != enum_name) {
+                continue;
+            }
+            let Some((_, payloads)) = layout
+                .variants
+                .iter()
+                .find(|(candidate, _)| candidate == variant)
+            else {
+                continue;
+            };
+            if fields.len() == payloads.len()
+                && fields
+                    .iter()
+                    .zip(payloads)
+                    .all(|(field, payload)| self.pattern_is_exhaustive(field, payload))
+            {
+                covered.insert(variant.to_string());
+            }
+        }
+        layout
+            .variants
+            .iter()
+            .all(|(variant, _)| covered.contains(variant))
+    }
+
+    /// 单个模式是否覆盖 `ty` 的全部值。字面量除 Nil 外都视为不穷尽；
+    /// bool 的 true/false 组合由 `match_is_exhaustive` 专门处理。
+    pub(crate) fn pattern_is_exhaustive(&self, pattern: &HirPattern, ty: &Type) -> bool {
+        match (pattern, ty) {
+            (HirPattern::Wildcard | HirPattern::Variable(_), _) => true,
+            (HirPattern::TypeAscription { pattern, .. }, _) => {
+                self.pattern_is_exhaustive(pattern, ty)
+            }
+            (HirPattern::Literal(Literal::Nil(_)), Type::Nil) => true,
+            (HirPattern::Tuple(patterns), Type::Tuple(types)) => {
+                patterns.len() == types.len()
+                    && patterns
+                        .iter()
+                        .zip(types)
+                        .all(|(pattern, ty)| self.pattern_is_exhaustive(pattern, ty))
+            }
+            (HirPattern::List { head, tail }, Type::List(elem)) => {
+                self.pattern_is_exhaustive(head, elem)
+                    && self.pattern_is_exhaustive(tail, &Type::List(elem.clone()))
+            }
+            (HirPattern::ListVec { elements, rest }, Type::List(elem)) => {
+                let elements_cover = elements
+                    .iter()
+                    .all(|pattern| self.pattern_is_exhaustive(pattern, elem));
+                let tail_covers = rest.as_ref().is_some_and(|pattern| {
+                    self.pattern_is_exhaustive(pattern, &Type::List(elem.clone()))
+                });
+                elements_cover && tail_covers
+            }
+            (HirPattern::Dict { required, rest }, Type::Dict(_, value)) => {
+                *rest
+                    && required
+                        .iter()
+                        .all(|(_, pattern)| self.pattern_is_exhaustive(pattern, value))
+            }
+            (HirPattern::Variant { .. }, _) => match ty {
+                Type::Result_(ok, err) => {
+                    let Some((enum_name, variant, fields)) = Self::variant_parts(pattern) else {
+                        return false;
+                    };
+                    if enum_name.is_some_and(|name| name != "result") {
+                        return false;
+                    }
+                    match variant {
+                        "Ok" => fields.len() == 1 && self.pattern_is_exhaustive(&fields[0], ok),
+                        "Err" => fields.len() == 1 && self.pattern_is_exhaustive(&fields[0], err),
+                        _ => false,
+                    }
+                }
+                Type::Concrete { name, generics, .. } => {
+                    let Some((explicit_name, variant, fields)) = Self::variant_parts(pattern)
+                    else {
+                        return false;
+                    };
+                    if explicit_name.is_some_and(|candidate| candidate != name) {
+                        return false;
+                    }
+                    let Some(layout) = self.enum_layouts.get(name) else {
+                        return false;
+                    };
+                    let Some((_, payloads)) = layout
+                        .variants
+                        .iter()
+                        .find(|(candidate, _)| candidate == variant)
+                    else {
+                        return false;
+                    };
+                    let mapping: HashMap<String, Type> = layout
+                        .type_params
+                        .iter()
+                        .cloned()
+                        .zip(generics.iter().cloned())
+                        .collect();
+                    fields.len() == payloads.len()
+                        && fields.iter().zip(payloads).all(|(field, payload)| {
+                            self.pattern_is_exhaustive(
+                                field,
+                                &substitute_type_params(payload, &mapping),
+                            )
+                        })
+                }
+                _ => false,
+            },
+            (
+                HirPattern::Struct { name, fields, rest },
+                Type::Concrete {
+                    name: ty_name,
+                    generics,
+                    ..
+                },
+            ) => {
+                if name != ty_name {
+                    return false;
+                }
+                let Some(layout) = self.struct_layouts.get(name) else {
+                    return false;
+                };
+                let mapping: HashMap<String, Type> = layout
+                    .type_params
+                    .iter()
+                    .cloned()
+                    .zip(generics.iter().cloned())
+                    .collect();
+                let declared_fields_cover = *rest
+                    || fields.len() == layout.fields.len()
+                        && fields
+                            .iter()
+                            .all(|(field, _)| layout.fields.contains_key(field));
+                declared_fields_cover
+                    && fields.iter().all(|(field, pattern)| {
+                        layout.fields.get(field).is_none_or(|field_ty| {
+                            self.pattern_is_exhaustive(
+                                pattern,
+                                &substitute_type_params(field_ty, &mapping),
+                            )
+                        })
+                    })
+            }
+            _ => false,
+        }
+    }
 }

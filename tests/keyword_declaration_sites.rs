@@ -303,9 +303,10 @@ fn d354_all_real_fixtures_still_parse() {
     let mut failed: Vec<String> = Vec::new();
     for f in &files {
         let out = Command::new(env!("CARGO_BIN_EXE_mora"))
+            .arg("--check")
             .arg(f)
             .output()
-            .expect("跑 mora");
+            .expect("跑 mora --check");
         // 只看**解析/类型**阶段的失败（exit 2）；运行期错误（exit 1）
         // 与本判据无关 —— 有些 fixture 本来就需要外部输入。
         if out.status.code() == Some(2) {
@@ -334,6 +335,10 @@ fn collect(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
     for e in rd.flatten() {
         let p = e.path();
         if p.is_dir() {
+            // 缺陷探针是刻意不可通过解析/类型检查的审计输入，不属于真实 fixture 基线。
+            if e.file_name() == "defect_probes" {
+                continue;
+            }
             collect(&p, out);
         } else if p.extension().and_then(|s| s.to_str()) == Some("mora") {
             out.push(p);

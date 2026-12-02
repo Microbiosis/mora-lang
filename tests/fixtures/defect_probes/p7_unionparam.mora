@@ -1,0 +1,4 @@
+-- 探针 7：形参声明为 Int|String 后，函数体是否允许 int 运算
+let f = fn(x: Int | String) x + 1 end
+print("f(41) =", f(41))
+print("f(\"abc\") =", f("abc"))

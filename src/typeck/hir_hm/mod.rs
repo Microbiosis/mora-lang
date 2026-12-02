@@ -238,6 +238,8 @@ struct MethodSignature {
     /// 目标类型的规范键（接收者匹配用：`Concrete` 取名字、`list` 取 `list`、
     /// 标量取规范类型名）。与 `receiver_target_key` 的输出同构。
     target_key: String,
+    /// 方法接收者的完整类型，用于 trait 契约检查时实例化 `Self`。
+    receiver_ty: Type,
     /// 目标类型的类型参数名（`impl Box<T>` 的 T）；分派时按接收者实参代换。
     target_type_params: Vec<String>,
     /// 声明头与方法的泛型参数名（不含目标类型参数时作为方法自有参数实例化）。

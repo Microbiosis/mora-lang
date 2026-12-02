@@ -1,5 +1,5 @@
 -- Mora Pure Standard Library: `std/nn/optim`
--- Training primitives written 100% in pure Mora:
+-- Training primitives written 100% in pure Mora over `DynTensor` + `unpack`:
 -- - `cross_entropy_loss`: differentiable sequence language-modeling loss
 -- - `cosine_lr_schedule`: linear warmup + cosine learning-rate decay
 -- - `clip_grad_norm`: global L2 gradient norm clipping across parameter lists
@@ -7,25 +7,21 @@
 -- - `AdamW`: decoupled weight-decay adaptive moment optimizer with bias correction
 -- - `sync_grads_async`: overlapped gradient reduction via `ProcessGroup.all_reduce_async`
 
-import "std/nn/layers"
-
-task scalar_t(val: float, dt: string, dev: string): any
-  return Tensor ::full([1], val, dt, dev)
-end
-
 -- Differentiable cross-entropy loss between `[seq_len, vocab_size]` logits and `target_ids`.
-export task cross_entropy_loss(logits: any, target_ids: list<int>): any
-  let sh = logits.shape()
-  let seq_len = sh[0]
-  let vocab_size = sh[1]
-  let dt = logits.dtype()
-  let dev = logits.device()
-  let probs = logits.softmax()
-  let eps = scalar_t(0.0000001, dt, dev)
-  let log_probs = (probs + eps).ln()
-  let targets = one_hot_matrix(target_ids, vocab_size, dt, dev)
-  let neg_inv_n = scalar_t(-1.0 / (seq_len * 1.0), dt, dev)
-  return(targets * log_probs * neg_inv_n).sum()
+export task cross_entropy_loss(logits: DynTensor, target_ids: list<int>): float
+  unpack logits as l: Tensor<D, [S, V], Dev> in
+    let log_probs = l.log_softmax()
+    let flat_ids: list<int> = []
+    let i = 0
+    while i < S
+      let tid = target_ids[i]
+      assert(tid >= 0 and tid < V, "std/nn/optim: cross_entropy_loss target id out of bounds")
+      assign flat_ids = flat_ids.push(i * V + tid)
+      assign i = i + 1
+    end
+    let picked = log_probs.reshape([S * V]).index_select(0, flat_ids)
+    -picked.mean()
+  end
 end
 
 -- Linear warmup (`0..warmup_steps`) followed by cosine decay (`warmup_steps..total_steps`) to `min_lr`.
@@ -52,37 +48,41 @@ export task cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, m
 end
 
 -- Global L2 norm clipping across a list of gradient tensors.
-export task clip_grad_norm(grads: list<any>, max_norm: float): list<any>
+export task clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTensor>
   if max_norm <= 0.0 or grads.len() == 0 then
     return grads
   end
   let total_sq = 0.0
   for g in grads
-    let sq = (g * g).sum()
-    assign total_sq = total_sq + float(sq)
+    let sq = unpack g as gt: Tensor<D, S, Dev> in
+      float((gt * gt).sum())
+    end
+    assign total_sq = total_sq + sq
   end
   let norm = math.sqrt(total_sq)
   if norm <= max_norm or norm <= 0.0 then
     return grads
   end
   let coef = max_norm / (norm + 0.000001)
-  let out: list<any> = []
+  let out: list<DynTensor> = []
   for g in grads
-    let sc = scalar_t(coef, g.dtype(), g.device())
-    assign out = out.push(g * sc)
+    let scaled: DynTensor = unpack g as gt: Tensor<D, S, Dev> in
+      (gt * Tensor ::full([1], coef, D, Dev)).into_dyn()
+    end
+    assign out = out.push(scaled)
   end
   return out
 end
 
 -- Launch non-blocking overlapped gradient AllReduce across all parameter gradients using
--- `ProcessGroup.all_reduce_async(g, op)` and join all `TaskHandle<Tensor>`s.
-export task sync_grads_async(pg: process_group, grads: list<any>, op: string = "mean"): list<any>
-  let handles: list<any> = []
+-- `ProcessGroup.all_reduce_async(g, op)` and join all `task_handle<DynTensor>`s.
+export task sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean"): list<DynTensor>
+  let handles: list<task_handle<DynTensor>> = []
   for g in grads
     let h = pg.all_reduce_async(g, op)
     assign handles = handles.push(h)
   end
-  let synced: list<any> = []
+  let synced: list<DynTensor> = []
   for h in handles
     assign synced = synced.push(h.join())
   end
@@ -94,44 +94,44 @@ export struct SGD
   lr: float = 0.01
   momentum: float = 0.0
   weight_decay: float = 0.0
-  velocities: list<any>
+  velocities: list<DynTensor>
 end
 
 export struct SgdStepResult
-  params: list<any>
+  params: list<DynTensor>
   state: SGD
 end
 
-export task sgd_new(params: list<any>, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0): SGD
-  let vels: list<any> = []
+export task sgd_new(params: list<DynTensor>, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0): SGD
+  let vels: list<DynTensor> = []
   for p in params
-    assign vels = vels.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
+    assign vels = vels.push(Tensor ::zeros_like(p))
   end
   return SGD(lr = lr, momentum = momentum, weight_decay = weight_decay, velocities = vels)
 end
 
 export impl SGD
-  task step(self, params: list<any>, grads: list<any>, lr_override: float = -1.0): SgdStepResult
+  task step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0): SgdStepResult
     let lr = if lr_override >= 0.0 then lr_override else self.lr end
-    let next_params: list<any> = []
-    let next_vels: list<any> = []
+    let next_params: list<DynTensor> = []
+    let next_vels: list<DynTensor> = []
     let i = 0
     while i < params.len()
-      let p = params[i]
-      let g = grads[i]
-      let dt = p.dtype()
-      let dev = p.device()
-      let eff_g = g
-      if self.weight_decay > 0.0 then
-        assign eff_g = eff_g + (p * scalar_t(self.weight_decay, dt, dev))
+      unpack params[i] as p: Tensor<D, S, Dev>, grads[i] as g: Tensor<D, S, Dev>, self.velocities[i] as vel: Tensor<D, S, Dev> in
+        let eff_g = if self.weight_decay > 0.0 then
+          g + (p * Tensor ::full([1], self.weight_decay, D, Dev))
+        else
+          g
+        end
+        let v = if self.momentum > 0.0 then
+          (vel * Tensor ::full([1], self.momentum, D, Dev)) + eff_g
+        else
+          eff_g
+        end
+        let next_p = p - (v * Tensor ::full([1], lr, D, Dev))
+        assign next_params = next_params.push(next_p.into_dyn())
+        assign next_vels = next_vels.push(v.into_dyn())
       end
-      let v = eff_g
-      if self.momentum > 0.0 then
-        assign v = (self.velocities[i] * scalar_t(self.momentum, dt, dev)) + eff_g
-      end
-      let next_p = p - (v * scalar_t(lr, dt, dev))
-      assign next_params = next_params.push(next_p)
-      assign next_vels = next_vels.push(v)
       assign i = i + 1
     end
     let next_opt = SGD(lr = self.lr, momentum = self.momentum, weight_decay = self.weight_decay, velocities = next_vels)
@@ -147,61 +147,60 @@ export struct AdamW
   eps: float = 0.00000001
   weight_decay: float = 0.01
   step_count: int = 0
-  m: list<any>
-  v: list<any>
+  m: list<DynTensor>
+  v: list<DynTensor>
 end
 
 export struct AdamWStepResult
-  params: list<any>
+  params: list<DynTensor>
   state: AdamW
 end
 
-export task adamw_new(params: list<any>, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 0.00000001, weight_decay: float = 0.01): AdamW
-  let ms: list<any> = []
-  let vs: list<any> = []
+export task adamw_new(params: list<DynTensor>, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 0.00000001, weight_decay: float = 0.01): AdamW
+  let ms: list<DynTensor> = []
+  let vs: list<DynTensor> = []
   for p in params
-    assign ms = ms.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
-    assign vs = vs.push(Tensor ::zeros(p.shape(), p.dtype(), p.device()))
+    assign ms = ms.push(Tensor ::zeros_like(p))
+    assign vs = vs.push(Tensor ::zeros_like(p))
   end
   return AdamW(lr = lr, beta1 = beta1, beta2 = beta2, eps = eps, weight_decay = weight_decay, step_count = 0, m = ms, v = vs)
 end
 
 export impl AdamW
-  task step(self, params: list<any>, grads: list<any>, lr_override: float = -1.0): AdamWStepResult
+  task step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0): AdamWStepResult
     let lr = if lr_override >= 0.0 then lr_override else self.lr end
     let t = self.step_count + 1
     let bc1 = 1.0 - math.pow(self.beta1, t * 1.0)
     let bc2 = 1.0 - math.pow(self.beta2, t * 1.0)
-    let next_params: list<any> = []
-    let next_m: list<any> = []
-    let next_v: list<any> = []
+    let next_params: list<DynTensor> = []
+    let next_m: list<DynTensor> = []
+    let next_v: list<DynTensor> = []
     let i = 0
     while i < params.len()
-      let p = params[i]
-      let g = grads[i]
-      let dt = p.dtype()
-      let dev = p.device()
-      let b1_t = scalar_t(self.beta1, dt, dev)
-      let omb1_t = scalar_t(1.0 - self.beta1, dt, dev)
-      let b2_t = scalar_t(self.beta2, dt, dev)
-      let omb2_t = scalar_t(1.0 - self.beta2, dt, dev)
+      unpack params[i] as p: Tensor<D, S, Dev>, grads[i] as g: Tensor<D, S, Dev>, self.m[i] as m_prev: Tensor<D, S, Dev>, self.v[i] as v_prev: Tensor<D, S, Dev> in
+        let b1_t = Tensor ::full([1], self.beta1, D, Dev)
+        let omb1_t = Tensor ::full([1], 1.0 - self.beta1, D, Dev)
+        let b2_t = Tensor ::full([1], self.beta2, D, Dev)
+        let omb2_t = Tensor ::full([1], 1.0 - self.beta2, D, Dev)
 
-      let m_i = (self.m[i] * b1_t) + (g * omb1_t)
-      let v_i = (self.v[i] * b2_t) + ((g * g) * omb2_t)
+        let m_i = (m_prev * b1_t) + (g * omb1_t)
+        let v_i = (v_prev * b2_t) + ((g * g) * omb2_t)
 
-      let m_hat = m_i * scalar_t(1.0 / bc1, dt, dev)
-      let v_hat = v_i * scalar_t(1.0 / bc2, dt, dev)
-      let denom = v_hat.sqrt() + scalar_t(self.eps, dt, dev)
-      let update = (m_hat / denom) * scalar_t(lr, dt, dev)
+        let m_hat = m_i * Tensor ::full([1], 1.0 / bc1, D, Dev)
+        let v_hat = v_i * Tensor ::full([1], 1.0 / bc2, D, Dev)
+        let denom = v_hat.sqrt() + Tensor ::full([1], self.eps, D, Dev)
+        let update = (m_hat / denom) * Tensor ::full([1], lr, D, Dev)
 
-      let decayed_p = p
-      if self.weight_decay > 0.0 then
-        assign decayed_p = p * scalar_t(1.0 - lr * self.weight_decay, dt, dev)
+        let decayed_p = if self.weight_decay > 0.0 then
+          p * Tensor ::full([1], 1.0 - lr * self.weight_decay, D, Dev)
+        else
+          p
+        end
+        let next_p = decayed_p - update
+        assign next_params = next_params.push(next_p.into_dyn())
+        assign next_m = next_m.push(m_i.into_dyn())
+        assign next_v = next_v.push(v_i.into_dyn())
       end
-      let next_p = decayed_p - update
-      assign next_params = next_params.push(next_p)
-      assign next_m = next_m.push(m_i)
-      assign next_v = next_v.push(v_i)
       assign i = i + 1
     end
     let next_state = AdamW(lr = self.lr, beta1 = self.beta1, beta2 = self.beta2, eps = self.eps, weight_decay = self.weight_decay, step_count = t, m = next_m, v = next_v)
@@ -214,14 +213,14 @@ end
 -- optionally applying cost-guided activation checkpointing (`vram_budget_bytes > 0`), and composes
 -- cleanly with `AdamW`, `clip_grad_norm`, and `ProcessGroup.all_reduce_async`.
 export struct CompiledStepGrads
-  loss: any
-  grads: list<any>
+  loss: DynTensor
+  grads: list<DynTensor>
 end
 
 export struct CompiledAdamWResult
-  loss: any
-  params: list<any>
-  grads: list<any>
+  loss: DynTensor
+  params: list<DynTensor>
+  grads: list<DynTensor>
   state: AdamW
 end
 
@@ -231,7 +230,7 @@ export struct CompiledTrainStep
   vram_budget_bytes: int = 0
 end
 
-export task compiled_train_step_new(loss_fn: any, params: list<any>, extra_inputs: list<any> = [], vram_budget_bytes: int = 0): CompiledTrainStep
+export task compiled_train_step_new(loss_fn: any, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], vram_budget_bytes: int = 0): CompiledTrainStep
   let trace_args: list<any> = [loss_fn, params]
   for extra in extra_inputs
     assign trace_args = trace_args.push(extra)
@@ -242,8 +241,8 @@ export task compiled_train_step_new(loss_fn: any, params: list<any>, extra_input
 end
 
 export impl CompiledTrainStep
-  task forward_backward(self, params: list<any>, extra_inputs: list<any> = []): CompiledStepGrads
-    let flat_inputs: list<any> = []
+  task forward_backward(self, params: list<DynTensor>, extra_inputs: list<DynTensor> = []): CompiledStepGrads
+    let flat_inputs: list<DynTensor> = []
     for p in params
       assign flat_inputs = flat_inputs.push(p)
     end
@@ -251,25 +250,25 @@ export impl CompiledTrainStep
       assign flat_inputs = flat_inputs.push(extra)
     end
     let outs = self.dag.run_multi(flat_inputs)
-    let loss = outs[0]
-    let grads: list<any> = []
+    let loss = outs[0].into_dyn()
+    let grads: list<DynTensor> = []
     let i = 1
     while i < outs.len()
-      assign grads = grads.push(outs[i])
+      assign grads = grads.push(outs[i].into_dyn())
       assign i = i + 1
     end
     return CompiledStepGrads(loss = loss, grads = grads)
   end
 
-  task step_adamw(self, opt: AdamW, params: list<any>, extra_inputs: list<any> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: any = nil): CompiledAdamWResult
+  task step_adamw(self, opt: AdamW, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: process_group | nil = nil): CompiledAdamWResult
     let fb = self.forward_backward(params, extra_inputs)
     let grads = fb.grads
     if pg != nil then
-      let handles: list<any> = []
+      let handles: list<task_handle<DynTensor>> = []
       for g in grads
         assign handles = handles.push(pg.all_reduce_async(g, "mean"))
       end
-      let synced: list<any> = []
+      let synced: list<DynTensor> = []
       for h in handles
         assign synced = synced.push(h.join())
       end

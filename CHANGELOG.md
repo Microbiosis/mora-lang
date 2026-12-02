@@ -4,6 +4,74 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### 语言地基 #4：一等 `dtype` / `device` 泛型与存在类型 `DynTensor` + `unpack`
+
+- **支柱 A — 一等 `dtype` / `device` / `const` 种属泛型参数**：
+  - `src/common/types/type_def.rs` 与 `src/common/types/nominal.rs` 新增 `GenericParamKind::{Type, DType, Device, ConstInt}`、`Type::Device(Device)` 与按声明顺序保留的 `param_kinds`，支持 `struct Linear<dtype D, device Dev, const IN: int, const OUT: int>`、`impl<dtype D, device Dev, const IN: int, const OUT: int> Linear<D, Dev, IN, OUT>` 与 `task f<dtype D, device Dev, ...>(...)`；
+  - `src/typeck/solver/unify.rs` 与 `src/typeck/hir_hm/expr/unpack.rs` 实现双向 `Device` 替换/合一、编译期泛型实参种属与元数校验（`dtype` / `device` / `const` / `type`）、显式泛型函数调用 `f<bf16, cuda:0, 2, 4>(x)`、`dtype`-kinded 刚性变量的 `float()`/`int()` 安全转换，以及 `ImportedStructMeta` 跨模块 `ordered_params`/`const_params` 传递；
+  - 新增 `Tensor::zeros_like` / `Tensor::ones_like` / `Tensor::full_like`（完整继承 `dtype`/`shape`/`device` 含 GPU VRAM），并支持 `D` / `Dev` / `x.dtype()` / `x.device()` 在 `Tensor::{zeros,ones,full,randn,rand,from_list}` 与 `.to_dtype()` / `.to_device()` / `.to()` 上的静态见证溯源。
+- **支柱 B — 零开销存在类型 `DynTensor` 与受控消除 `unpack`**：
+  - `Type::DynTensor`（$\exists D:\text{DType},\, S:\text{Shape},\, \text{Dev}:\text{Device}.\,\text{Tensor}\langle D, S, \text{Dev}\rangle$）运行期复用裸 `Value::Tensor(Arc<Tensor>)` 零额外分配，通过 `t.into_dyn()`、`DynTensor::pack(t)` 与非对称协变子类型 `Tensor<D, S, Dev> <: DynTensor` 打包；无 `unpack` 时编译期严格禁止降型回 `Tensor`、禁止算术/`@`/取负及全部形状/数学算子（仅开放元数据、序列化与精度/设备迁移方法）；
+  - 新增 `unpack e1 as x1: Tensor<D, [S, H], Dev>, ... in body [else fallback] end` 完整语法、无损 CST（`src/syntax/parser/unpack.rs`）、格式化支持（`mora fmt`）、HIR（`HirExprKind::Unpack`）、HM 唯一局部 Skolem 检查（支持多绑定共享、复合算术维度 `[S, H * HD]`、未定秩 `S` 上的 `[1]` 标量广播、外层 `const` 泛型保真与全部 4 条 Skolem 逃逸通道静态拒绝）及 Control SSA IR 单向降级（`src/mir/control/lower/unpack.rs`，零新 VM opcode、零字节码版本变更、完整保留 Autograd / JVP / 符号 `ComputeDag` 与 Perceus/FBIP 原地复用）；
+  - `src/typeck/hir_hm/expr/mod.rs` 补齐 `if x != nil` / `if x == nil ... else` 静态空值收窄，服务可选资源句柄与可空通道。
+- **标准库零兼容层强类型迁移与端到端回归**：
+  - `std/nn/layers.mora` 升级为 `Linear<dtype D, device Dev, const IN: int, const OUT: int>` 与 `apply_rope<dtype D, S, device Dev>`，删除 `dtype_scale`，将 `Embedding` / `RMSNorm` / `SwiGLU` / `GroupedQueryAttention` / `TransformerBlock` / `CausalLM` 全面迁至 `DynTensor` + `unpack` + `kv_allocator` + `result<int, string>`（张量/分配器 `: any` 清零）；
+  - `std/nn/optim.mora` 删除 `scalar_t`，将 `cross_entropy_loss` / `clip_grad_norm` / `sync_grads_async` / `SGD` / `AdamW` / `CompiledTrainStep` 全面迁至 `DynTensor` + `list<DynTensor>` + `Tensor::zeros_like` + `unpack` + `process_group | nil` + `list<task_handle<DynTensor>>`；
+  - `std/nn/safetensors.mora`、`std/nn/gguf.mora` 迁至 `DynTensor` / `dict<string, DynTensor>` / `result<DynTensor, string>` / `bytes`，`std/nn/serving.mora` 的 `channel<...>` / `task_handle<nil>` / `HttpResponse | nil` 全部强类型化；同步迁移两枚旗舰示例并新增 `tests/p6_dtype_device_generics_and_unpack.rs`（6 项综合端到端测试）。
+
+### 语言地基 #3：一等可微张量索引原语 `index_select` / `Tensor::embedding` 与原生旋转位置编码 `rope`
+
+- **张量值层与零拷贝/FBIP 内核 (`src/value/tensor/ops.rs` + `src/value/tensor.rs`)**：
+  - 新增 `t.index_select(axis, indices)`（任意维数 `>= 1`、负轴归一化、连续与跨步视图、保留全部 `dtype`/`device` 含 GPU VRAM 上传，按元素字节宽度直拷零 one-hot 矩阵，仅在 AD/DAG 跟踪开启时构造扁平源索引映射）；
+  - 新增 `Tensor::embedding(weight, indices)`（支持 1D/N-D 嵌套 `list<int>` 与整数 `Tensor` 索引，直接逐行字节拷贝 `[V, E] -> [...idx_shape, E]`，支持具名参数 `weight`/`indices`）；
+  - 新增 `x.rope(pos_offset?, theta?)` 与 `Tensor::rope(x, pos_offset?, theta?)`（任意 `rank >= 2` 的 `[..., seq_len, head_dim]` 成对交错 2D 旋转，单次预计算 `(seq_len, head_dim / 2)` cos/sin 表以 `O(numel)` 原生执行，未跟踪单所有者路径经 Perceus/FBIP 原地复用缓冲并计入 `tensor_host_reuses`，支持 `inverse` 精确正交转置 `R(theta)^T = R(-theta)`）。
+- **四套微分与计算图引擎全链路打通**：
+  - `index_select` 与 `Tensor::embedding` 直连现有 `TapeOp::Gather` / `DagOp::Gather <-> ScatterAdd`，覆盖反向 `grad`/`value_and_grad`、前向 `jvp`、任意阶 `grad^n`/HVP 与符号编译 `ComputeDag`；
+  - `src/runtime/autograd.rs`、`src/runtime/autograd_higher_order.rs`、`src/runtime/compute_dag.rs` 及 `src/runtime/compute_dag/autodiff.rs` 新增 `TapeOp::Rope` / `DagOp::Rope`（`Rope` / `RopeInv`），实现一阶 VJP/JVP、任意阶 `grad^n`/HVP 与多输出符号图 AD（含 CSE 与成本模型）零回退精确微分。
+- **HM 静态类型校验、方法注册表与 LSP 同步**：
+  - `src/typeck/tensor_rules/{assoc,method,mod,tests}.rs`、`src/typeck/builtin_methods/tensor.rs`、`src/typeck/methods/registry/methods.rs`、`src/typeck/hir_hm/{expr/mod,method_dispatch}.rs` 及 `src/lsp/providers/completion.rs` 完整接入 `index_select` / `Tensor::embedding` / `rope` / `Tensor::rope`，编译期静态检查维度秩、轴越界、整数索引类型、非空索引列表、浮点 `dtype`、偶数 `head_dim`、正值 `theta` 及输出符号形状推导（并传播 `grad` 跟踪标记）。
+- **标准库零兼容层迁移与端到端回归**：
+  - 删除 `std/nn/layers.mora` 中基于稠密矩阵乘法的 `one_hot_matrix` 与 `build_rope_swap_matrix`（净删 82 行），将 `Embedding::forward` 改为 `Tensor::embedding`、`apply_rope` 改为 `x.rope(pos_offset, theta)`；
+  - 将 `std/nn/optim.mora` 的 `cross_entropy_loss` 改为 `logits.log_softmax()` + `.reshape([seq_len * vocab_size]).index_select(0, flat_ids)` + `-picked.mean()`，彻底移除 `std/nn/optim -> std/nn/layers` 依赖边并同步更新 `std/manifest.json`；
+  - 新增 `tests/p6_tensor_indexing_and_rope.rs`（5 项综合测试，覆盖全维/视图/低精度/四套 AD 与符号 DAG/FBIP 原地复用/16 项 HM 静态拒绝/实机 CUDA+Vulkan 设备驻留对等）。
+
+### 语言地基 #2：定长槽位索引 `StructInstance` 与一等 `result<T, E>` 类型完备化
+
+- **定长槽位 `StructFields` 彻底取代每实例 `HashMap<String, Value>`**：
+  - 新增 `src/value/struct_fields.rs`（`StructFields(Arc<Vec<Value>>)`），按字段声明顺序连续存储槽位，消除每实例 `HashMap` 分配与字段名 `String` 克隆；`StructDefRuntime` 预构建共享 `field_index` 查找表（`<= 8` 字段线性扫描、`> 8` 字段哈希表）；
+  - 单所有者 Perceus/FBIP `ProjectField` 通过 `Value::MissingArg` 墓碑占位在 `O(1)` 原地迁出字段并保持兄弟字段槽位不变（计入 `fbip_stats().get("struct_inplace_projections")`），共享/多发续延路径自动退化为写时复制；
+  - 同步迁移 `StructInitState`、`Value::PartialEq`、`Display`、`flow::json`、`pattern` 解构及 `Layer` 参数收集/重载至定长槽位，并移除 `Dict::remove_if_unique` 与 `ScriptFrame::take_struct_field`。
+- **编译期槽位解析与 `MORABC02` 字节码 v6**：
+  - `ControlInst::ProjectField` 新增编译期静态槽位 `slot: Option<u32>`，对本模块与导入 `struct` 直接解析声明槽位号，VM 热路径直接数组索引、零 `String` 分配与零 `HashMap` 查找；
+  - `MORABC02` 字节码升至 `v6`，完整序列化 `ProjectField.slot`（`coalesce_project_fields` 保留静态槽位）。
+- **一等 `result<T, E>` HM 类型系统补齐与标准库零兼容层统一迁移**：
+  - 补全 `src/typeck/hir_hm/pattern.rs` 的自顶向下模式类型传播（`result<T, E>` `Ok(v)`/`Err(e)` 载荷定型、变体名与元数静态校验，同步覆盖名义枚举/结构体/元组/列表/字典模式）；
+  - 收紧 `infer_try` 对 `Type::Result_` 的外层返回类型静态校验（非 `result` 具体返回类型或错误位不兼容一律在编译期拒绝）；
+  - 删除 `std/math/bigint.mora`、`std/nn/safetensors.mora`、`std/nn/gguf.mora` 中的 3 套自定义 `BigIntResult<T>`/`SafetensorsResult<T>`/`GgufResult<T>` 枚举及 6 个手写拆包辅助函数，全面迁移至内建 `result<T, string>` + `?` 传播（同步更新 `std/nn/layers.mora`、示例与测试集，新增 `tests/p6_struct_layout_and_result.rs` 6 项回归测试）。
+
+### 语言地基 #1：一等零拷贝 `bytes` 原语、Perceus/FBIP 原地复用与 `O(1)` 字符串字节扫描
+
+- **词法/语法/HIR/HM 类型系统一等 `bytes`**：
+  - 支持 `b"..."` 字节字面量（含 `\0`/`\r`/`\n`/`\t`/`\\`/`\"`/`\xHH` 编译期解码）与 `match` 字节模式匹配；
+  - `Type::Bytes` 与 `Type::String` 严格隔离、零隐式互转；`MORABC02` 字节码升至 `v5`，完整序列化 `ControlConst::Bytes`、`CompiledPattern::Bytes` 与 `BuiltinFnId::{Bytes,BytesConcat,BytesFromHex,TryBytesFromHex}`。
+- **零拷贝值表示与 Perceus/FBIP 原地复用**：
+  - 新增 `src/value/bytes.rs`（`Bytes { buf: Arc<Vec<u8>>, offset: usize, len: usize }`）与 `src/runtime/builtins/bytes.rs`（32 个方法 + 7 对小端数值编解码 `read/push_{u16,i16,u32,i32,i64,f32,f64}_le`）；
+  - `b[start..end]` / `b.slice` / `b.split` 共享底层 `Arc<Vec<u8>>` 零分配切片；单所有者末次使用路径上 `push`/`set`/`concat`/`+`/`push_*_le` 原地复用缓冲（计入 `fbip_stats().get("bytes_inplace_reuses")`），多发续延与共享切片路径自动退化为写时复制。
+- **`string` 零分配 `O(1)` UTF-8 字节级扫描**：
+  - 新增 `byte_len`、`byte_at`、`byte_slice`（校验 UTF-8 码点边界）、`find_byte`、`to_bytes`，消除标准库文本协议解析中基于 `split("")` 的逐字符字符串分配。
+- **二进制 I/O 与标准库无兼容层统一迁移（`AGENTS.md` §0 / §6）**：
+  - 移除 `file.{read_binary,read_binary_range,write_binary}` 及旧十六进制 `file.{read_bytes,write_bytes}`，将 `file`/`checked_path`（`read_bytes`/`read_bytes_range`/`write_bytes`，支持 0 字节空文件）、`tcp_stream`/`tls_stream`（`read_bytes`/`write_bytes`）与 `Tensor.{to_bytes,from_bytes}` 全部收口至 `bytes`；
+  - 同步重写 `std/{io,nn/tokenizer,nn/safetensors,nn/gguf,math/bigint,net/http}.mora` 与旗舰示例，修复 `std/net/http.mora` 中多字节 UTF-8 `Content-Length` 按码点数误算及二进制响应体支持缺口；新增 `tests/p6_bytes_and_byte_scan.rs`（7 项端到端回归）。
+
+### 架构治理：冻结「为去 Rust 化而重写底层库」的伪自举动作（ADR-freeze-pseudo-bootstrapping）
+
+- **顶层规则与 ADR 定稿**：新增 `docs/decisions/freeze-pseudo-bootstrapping.md` 并在 `AGENTS.md` §0.8 写入硬性禁令——在全语言原生机器码 AOT 后端与核心语言原语（一等零拷贝 `bytes`、定长无装箱 `struct`/`enum` 值布局、编译期卫生宏 P6-5、受控运行期形状存在类型解包）全部落地并冻结之前，全面冻结将宿主原语改写为解释态 `.mora` 的伪自举动作，废止 `docs/standard-library-tiers.md` 原 §4「删除 Rust 侧只留 stage0」及 L0–L5 底层库去 Rust 化重写路线。
+- **宿主原语与纯 Mora 库职责分界 + 清单例外清零**：
+  - 按实际职责（`AGENTS.md` §7）将字节级有界 RFC 8259 宿主原语登记为 `json`（`builtin/json`，`modules: ["json"]`，`deps: {}`），将编译期 `@tag(json=...)` 结构化映射模块登记为 `std_json`（`std/json`，`modules: ["std/json"]`，`deps: { "json": ">=0.1 <0.2" }`），消除 `json -> json` 自依赖与 `E5.1` 限期重写例外；
+  - 对齐 `tests/std_library_conformance.rs` 的 `E4.1` 检查与 `docs/std-library-spec.md` 原文（「内建库随编译器发版；基础库承诺跨平台行为一致」），承认领域型跨平台宿主原语 `exec` 作为 `specialized` 内建库的正当性并撤销其 `E4.1` 限期重写例外；全仓 23 个官方库的符合性例外总数降至 **0**；
+  - 将 `S5.5` 口径由「自举期间一律 `experimental`」更正为真实的工程判据：「v0.x 核心原语收敛期（1.0 前）全部库一律 `stability: experimental`」。
+- **防回潮门禁**：`tests/std_library_tiers.rs` 新增 `pseudo_bootstrapping_rewrites_and_exceptions_are_frozen`，严格断言官方库清单零自依赖、零符合性例外、零「重写为纯 Mora / 纯 Mora 实现接管 / 自举后 / 只留 stage0」伪自举指令。
+
 ### IO 驱动修复：aarch64 `epoll_event` ABI 修正 + 两处丢唤醒 / reactor 毒化
 
 - **aarch64 上原生事件驱动整体失效（最严重）**：`src/runtime/io_driver/epoll.rs` 的 `EpollEvent` 用

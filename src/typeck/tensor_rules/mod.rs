@@ -38,7 +38,8 @@ pub use assoc::{CallArg, StaticValue, tensor_assoc_violation};
 pub(crate) use container::list_binary_broadcast;
 pub use container::{promote_list_elem, promote_numeric};
 pub use method::{
-    MethodArg, MethodOutcome, SliceAxisRule, tensor_cat_rule, tensor_method_rule, tensor_slice_rule,
+    MethodArg, MethodOutcome, SliceAxisRule, tensor_cat_rule, tensor_embedding_rule,
+    tensor_method_rule, tensor_rope_rule, tensor_slice_rule,
 };
 pub use rule::{ArithmeticContext, RuleConstraint, RuleOutcome, RuleViolation, TensorRule};
 pub use rule::{

@@ -120,6 +120,13 @@ impl Substitution {
                             DimExpr::Var(_) | DimExpr::BinOp(..) => {}
                         }
                     }
+                    if let Some(resolved_dev) = self.device_mapping.get(id) {
+                        match self.apply_device(resolved_dev) {
+                            DeviceType::Concrete(dev) => return Type::Device(dev),
+                            DeviceType::Var(v) => return Type::TypeVar(v),
+                            DeviceType::Any => return Type::Any,
+                        }
+                    }
                 }
                 ty.clone()
             }
@@ -239,6 +246,7 @@ impl Substitution {
 
         let mut new_mapping = self.mapping.clone();
         let mut new_dims = self.dim_mapping.clone();
+        let mut new_devices = self.device_mapping.clone();
         // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维：`Tensor shape dimensions must be
         // positive (> 0)`）→ 常量 0 不能作为维度记进 dim_mapping（否则「注解写成 [0]」的
         // 0 维会原样落进替换表）。负数同理。注意 `TypeVarId::Meta` 是类型层与维度层**共享**
@@ -249,13 +257,16 @@ impl Substitution {
         {
             new_dims.insert(*dim_id, DimExpr::Known(*n as usize));
         }
+        if let Type::Device(dev) = &ty {
+            new_devices.insert(var.clone(), DeviceType::Concrete(dev.clone()));
+        }
         new_mapping.insert(var, ty);
         Ok(Self {
             mapping: new_mapping,
             row_mapping: self.row_mapping.clone(),
             dim_mapping: new_dims,
             shape_mapping: self.shape_mapping.clone(),
-            device_mapping: self.device_mapping.clone(),
+            device_mapping: new_devices,
             dim_constraints: self.dim_constraints.clone(),
         })
     }
@@ -505,11 +516,13 @@ fn solve_numeric(
             Type::Union(vec![Type::Int, Type::Float])
         }
         (Type::String, Type::String) if bc.allow_string => Type::String,
+        (Type::Bytes, Type::Bytes) if bc.allow_string => Type::Bytes,
         (Type::Any, Type::Int) | (Type::Int, Type::Any) => Type::Int,
         (Type::Any, Type::Float) | (Type::Float, Type::Any) => Type::Float,
         (Type::Any, Type::Scalar(dt)) | (Type::Scalar(dt), Type::Any) => Type::Scalar(*dt),
         (Type::Any, u) | (u, Type::Any) if is_number_union(u) => u.clone(),
         (Type::Any, Type::String) | (Type::String, Type::Any) if bc.allow_string => Type::String,
+        (Type::Any, Type::Bytes) | (Type::Bytes, Type::Any) if bc.allow_string => Type::Bytes,
         (Type::Any, Type::Any) => Type::Any,
         // Unresolved inference variables when paired with a concrete type:
         (Type::TypeVar(v @ TypeVarId::Meta(_)), Type::Int)
@@ -561,6 +574,16 @@ fn solve_numeric(
             let s = subst.extend_at(v.clone(), Type::String, span)?;
             if let Some(ref result) = bc.result {
                 return unify_subtype_at(&Type::String, result, &s, span);
+            }
+            return Ok(s);
+        }
+        (Type::TypeVar(v @ TypeVarId::Meta(_)), Type::Bytes)
+        | (Type::Bytes, Type::TypeVar(v @ TypeVarId::Meta(_)))
+            if bc.allow_string =>
+        {
+            let s = subst.extend_at(v.clone(), Type::Bytes, span)?;
+            if let Some(ref result) = bc.result {
+                return unify_subtype_at(&Type::Bytes, result, &s, span);
             }
             return Ok(s);
         }
@@ -774,6 +797,12 @@ fn unify_device_at(
         (DeviceType::Var(v @ TypeVarId::Meta(_)), other)
         | (other, DeviceType::Var(v @ TypeVarId::Meta(_))) => {
             subst.device_mapping.insert(v.clone(), other.clone());
+            if let DeviceType::Concrete(dev) = other {
+                subst
+                    .mapping
+                    .entry(v.clone())
+                    .or_insert(Type::Device(dev.clone()));
+            }
             Ok(())
         }
         _ => Err(TypeError::UnificationFailure {
@@ -1087,6 +1116,16 @@ fn unify_subtype_at(
             unify_device_at(dev1, dev2, &mut next, &t_sup, &t_sub, span)?;
             Ok(next)
         }
+        // Existential packing upcast: `Tensor<D, S, Dev> <: DynTensor`.
+        (Type::Tensor { .. }, Type::DynTensor) | (Type::DynTensor, Type::DynTensor) => {
+            Ok(subst.clone())
+        }
+        // Existential downcast is strictly forbidden without explicit `unpack`.
+        (Type::DynTensor, Type::Tensor { .. }) => Err(TypeError::UnificationFailure {
+            expected: format_type(&t_sup),
+            got: "DynTensor (use `unpack ... as x: Tensor<D, S, Dev> in ... end` to open an existential DynTensor)".to_string(),
+            span,
+        }),
         (Type::List(a), Type::List(b)) => unify_subtype_at(a, b, subst, span),
         // Channel<T> is INVARIANT in T because channels both receive and send.
         (Type::Channel(a), Type::Channel(b)) => unify_at(a, b, subst, span),

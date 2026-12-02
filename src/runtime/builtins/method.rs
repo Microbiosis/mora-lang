@@ -519,6 +519,9 @@ fn text_argument(value: Option<&Value>) -> std::borrow::Cow<'_, str> {
 }
 
 pub(crate) fn call_method_string_pure(s: &str, method: &str, args: &[Value]) -> MoraResult<Value> {
+    if let Some(res) = super::bytes::call_method_string_byte_op(s, method, args) {
+        return res;
+    }
     match method {
         // v0.104.6：数**字符**而非 UTF-8 字节
         "len" => Ok(Value::Int(s.chars().count() as i64)),
@@ -611,6 +614,15 @@ pub(crate) fn eval_borrowing_method_slots(
     if named_count != 0 {
         return None;
     }
+    match recv {
+        Value::Bytes(b) => return super::bytes::eval_bytes_borrowing_slots(b, method, args),
+        Value::String(s) => {
+            if let Some(res) = super::bytes::eval_string_byte_borrowing_slots(s, method, args) {
+                return Some(res);
+            }
+        }
+        _ => {}
+    }
     // 标量按值读取，堆上的参数直接借用。
     let immediate;
     let values = match args {
@@ -691,6 +703,12 @@ pub(crate) fn eval_pure_method(
         Value::Dict(map) => call_method_dict_pure(map, method, args),
         Value::Builtin(kind) => Some(call_method_builtin_pure(*kind, method, args)),
         Value::String(s) => Some(call_method_string_pure(s, method, args)),
+        Value::Bytes(b) => Some(super::bytes::call_method_bytes_fbip(
+            b.clone(),
+            method,
+            args,
+            None,
+        )),
         Value::Int(n) => Some(super::numeric::call_method_numeric(
             &Value::Int(*n),
             method,

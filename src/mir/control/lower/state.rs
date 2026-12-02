@@ -48,8 +48,8 @@ pub(super) struct ProgramLowerer {
     pub(super) task_param_specs: HashMap<FnId, Vec<(String, bool)>>,
     /// 名义 struct 泛型元信息 (type_params, const_params)。
     pub(super) struct_const_meta: HashMap<String, (Vec<String>, Vec<String>)>,
-    /// 名义 struct 字段表 struct_name -> { field_name -> Option<nested_base_type> }。
-    pub(super) struct_fields: HashMap<String, HashMap<String, Option<String>>>,
+    /// 名义 struct 字段表 struct_name -> { field_name -> (declaration_slot, Option<nested_base_type>) }。
+    pub(super) struct_fields: HashMap<String, HashMap<String, (u32, Option<String>)>>,
     /// 顶层 task 声明的返回名义类型名 task_name -> base_type。
     pub(super) task_return_type: HashMap<String, String>,
     /// main 全局槽的静态名义 struct 类型。
@@ -85,10 +85,16 @@ impl ProgramLowerer {
         for module in imported {
             for meta in &module.struct_metas {
                 let mut fmap = HashMap::with_capacity(meta.fields.len());
-                for (name, base) in &meta.fields {
-                    fmap.insert(name.clone(), base.clone());
+                for (idx, (name, base)) in meta.fields.iter().enumerate() {
+                    fmap.insert(name.clone(), (idx as u32, base.clone()));
                 }
                 self.struct_fields.insert(meta.name.clone(), fmap);
+                if !meta.ordered_params.is_empty() || !meta.const_params.is_empty() {
+                    self.struct_const_meta.insert(
+                        meta.name.clone(),
+                        (meta.ordered_params.clone(), meta.const_params.clone()),
+                    );
+                }
             }
             for (name, base) in &module.task_return_types {
                 self.task_return_type.insert(name.clone(), base.clone());
@@ -194,24 +200,44 @@ impl ProgramLowerer {
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 ..
             } => {
+                let ordered: Vec<String> = if !param_kinds.is_empty() {
+                    param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                } else {
+                    type_params
+                        .iter()
+                        .chain(const_params.iter())
+                        .cloned()
+                        .collect()
+                };
                 self.struct_const_meta
-                    .insert(name.clone(), (type_params.clone(), const_params.clone()));
+                    .insert(name.clone(), (ordered, const_params.clone()));
                 self.alloc_global(name, GlobalKind::Enum);
             }
             HirStmtKind::StructDef {
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 fields,
             } => {
+                let ordered: Vec<String> = if !param_kinds.is_empty() {
+                    param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                } else {
+                    type_params
+                        .iter()
+                        .chain(const_params.iter())
+                        .cloned()
+                        .collect()
+                };
                 self.struct_const_meta
-                    .insert(name.clone(), (type_params.clone(), const_params.clone()));
+                    .insert(name.clone(), (ordered, const_params.clone()));
                 let mut fmap = HashMap::with_capacity(fields.len());
-                for f in fields {
+                for (idx, f) in fields.iter().enumerate() {
                     let bt = hint_base_type_name(&f.type_hint);
-                    fmap.insert(f.name.clone(), (!bt.is_empty()).then_some(bt));
+                    fmap.insert(f.name.clone(), (idx as u32, (!bt.is_empty()).then_some(bt)));
                 }
                 self.struct_fields.insert(name.clone(), fmap);
                 self.alloc_global(name, GlobalKind::Struct);
@@ -371,6 +397,8 @@ pub(super) struct FuncScope {
     /// 本函数内局部槽与 SSA 寄存器已知的静态名义 struct 类型。
     pub(super) local_struct_ty: HashMap<LocalSlot, String>,
     pub(super) reg_struct_ty: HashMap<VReg, String>,
+    /// 本函数内经 `GetConstGeneric` 绑定到局部槽的外层 `const` 泛型参数名集合（供 `unpack` 对齐运行期校验）。
+    pub(super) const_param_names: HashSet<String>,
 }
 
 impl FuncScope {
@@ -412,6 +440,7 @@ impl FuncScope {
             handler_arg_slots: Vec::new(),
             local_struct_ty: HashMap::new(),
             reg_struct_ty: HashMap::new(),
+            const_param_names: HashSet::new(),
         };
         for p in params {
             let sym = prog.intern(p);
@@ -760,6 +789,7 @@ impl ScopeStack {
                         .current_mut()
                         .emit(ControlInst::LoadLocal(r_self, LocalSlot(0)));
                     for cname in const_params {
+                        stack.current_mut().const_param_names.insert(cname.clone());
                         let cslot = stack.current_mut().bind_let_local(cname, prog);
                         let r_val = stack.current_mut().alloc_reg();
                         let csym = prog.intern(cname);
@@ -1103,6 +1133,7 @@ pub(super) fn module_object_by_name(name: &str) -> Option<crate::value::BuiltinK
 pub(super) fn literal_to_const(lit: &Literal) -> ControlConst {
     match lit {
         Literal::String(s, _) => ControlConst::String(s.clone()),
+        Literal::Bytes(b, _) => ControlConst::Bytes(b.clone()),
         Literal::Char(c, _) => ControlConst::Char(*c),
         Literal::Int(i, _) => ControlConst::Int(*i),
         Literal::TypedInt(i, dt, _) => {

@@ -74,13 +74,6 @@ impl Dict {
         Arc::make_mut(&mut self.0)
     }
 
-    /// Destructively extract `key` in $O(1)$ **only** when this [`Dict`] handle uniquely owns its
-    /// underlying `HashMap` (`Arc::strong_count == 1`), returning `None` if shared or absent.
-    #[inline]
-    pub(crate) fn remove_if_unique(&mut self, key: &str) -> Option<Value> {
-        Arc::get_mut(&mut self.0).and_then(|inner| inner.remove(key))
-    }
-
     pub(crate) fn get_mut_if_unique(&mut self, key: &str) -> Option<&mut Value> {
         Arc::get_mut(&mut self.0)?.get_mut(key)
     }

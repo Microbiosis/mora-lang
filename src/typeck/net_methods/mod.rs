@@ -48,10 +48,5 @@ pub fn known_receivers() -> Vec<&'static str> {
 
 const KNOWN_RECEIVERS: [&str; 4] = ["tcp_listener", "tcp_stream", "tls_listener", "tls_stream"];
 
-/// `list<int>`：`read_bytes` 的返回类型，也是 `write_bytes` 的实参类型。
-fn byte_list() -> Type {
-    Type::List(Box::new(Type::Int))
-}
-
 #[cfg(test)]
 mod tests;

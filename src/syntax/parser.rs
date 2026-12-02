@@ -12,6 +12,7 @@ use super::kind::SyntaxKind;
 use super::lexer::{Lexeme, tokenize};
 
 mod lookahead;
+mod unpack;
 
 pub fn parse_into_green(src: &str) -> GreenNode {
     let toks = tokenize(src);
@@ -29,6 +30,7 @@ pub fn parse_into_green(src: &str) -> GreenNode {
         in_kernel_body: false,
         node_stack: Vec::new(),
         in_struct_field_default: false,
+        in_unpack_head: false,
         builder: GreenNodeBuilder::new(),
     };
     parser.source_file();
@@ -48,6 +50,9 @@ struct Parser<'a> {
     /// 正在解析结构体字段的默认值表达式：此时 `@tag(...)` 是字段元数据，
     /// 不是矩阵乘运算符（旧前端 in_struct_field_default 的同一判据）。
     in_struct_field_default: bool,
+    /// 正在解析 `unpack <expr> as <ident>: <type>` 的 scrutinee 表达式：
+    /// 此时 `as` 属于 unpack 绑定语法，不由后缀类型转换消费。
+    in_unpack_head: bool,
     builder: GreenNodeBuilder,
 }
 
@@ -308,6 +313,7 @@ impl<'a> Parser<'a> {
                 // 三个上下文关键字与表达式位置共用同一实现（见 primary）。
                 // spawn 需要前瞻守卫：它也可能就是一个普通标识符。
                 "spawn" if self.is_spawn_form() => return self.spawn_expr(),
+                "unpack" if self.is_unpack_form() => return self.unpack_expr(),
                 "select" => return self.select_stmt(),
                 "parallel" | "worker" | "defer" | "no_grad" => return self.block_stmt(),
                 // transaction 需要把体与 compensation 段分开，走独立实现。
@@ -1403,7 +1409,11 @@ impl<'a> Parser<'a> {
         while let Some(kind) = self.cur() {
             match kind {
                 SyntaxKind::Newline | SyntaxKind::EndKw => break,
-                SyntaxKind::Comma | SyntaxKind::Assign | SyntaxKind::Bang if depth == 0 => break,
+                SyntaxKind::Comma | SyntaxKind::Assign | SyntaxKind::Bang | SyntaxKind::InKw
+                    if depth == 0 =>
+                {
+                    break;
+                }
                 SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace if depth == 0 => {
                     break;
                 }
@@ -1658,7 +1668,7 @@ impl<'a> Parser<'a> {
                 Some(SyntaxKind::Question) => {
                     self.bump();
                 }
-                Some(SyntaxKind::AsKw) => {
+                Some(SyntaxKind::AsKw) if !self.in_unpack_head => {
                     self.bump();
                     self.type_ref();
                 }
@@ -1676,6 +1686,9 @@ impl<'a> Parser<'a> {
             SyntaxKind::Ident if self.text_at(self.pos) == "spawn" && self.is_spawn_form() => {
                 self.spawn_expr()
             }
+            SyntaxKind::Ident if self.text_at(self.pos) == "unpack" && self.is_unpack_form() => {
+                self.unpack_expr()
+            }
             SyntaxKind::Ident if self.text_at(self.pos) == "select" && self.is_select_form() => {
                 self.select_stmt()
             }
@@ -1692,6 +1705,7 @@ impl<'a> Parser<'a> {
             | SyntaxKind::TypedIntLit
             | SyntaxKind::TypedFloatLit
             | SyntaxKind::StringLit
+            | SyntaxKind::BytesLit
             | SyntaxKind::CharLit
             | SyntaxKind::Lifetime
             | SyntaxKind::TrueKw
@@ -1945,6 +1959,7 @@ impl<'a> Parser<'a> {
             }
             Some(
                 SyntaxKind::StringLit
+                | SyntaxKind::BytesLit
                 | SyntaxKind::CharLit
                 | SyntaxKind::IntLit
                 | SyntaxKind::TypedIntLit

@@ -211,20 +211,30 @@ fn module_methods_still_usable_without_annotation() {
 #[test]
 fn file_method_return_types_are_checked() {
     // String —— 路径派生与读取
-    for m in [
-        "read_text",
-        "read_bytes",
-        "abs",
-        "basename",
-        "dirname",
-        "extname",
-    ] {
+    for m in ["read_text", "abs", "basename", "dirname", "extname"] {
         let bad = format!("let v: Int = file.{m}(\"a.txt\")\nprint(1)\n");
         assert!(
             typeck(&bad).is_err(),
             "[file.{m}] 返回 String，必须拒绝 Int"
         );
     }
+    // Bytes —— 二进制读取（read_bytes / read_bytes_range）
+    assert!(
+        typeck("let v: String = file.read_bytes(\"a.bin\")\nprint(1)\n").is_err(),
+        "[file.read_bytes] 返回 bytes，必须拒绝 String"
+    );
+    assert!(
+        typeck("let v: bytes = file.read_bytes(\"a.bin\")\nprint(1)\n").is_ok(),
+        "[file.read_bytes] 必须接受 bytes"
+    );
+    assert!(
+        typeck("let v: String = file.read_bytes_range(\"a.bin\", 0, 4)\nprint(1)\n").is_err(),
+        "[file.read_bytes_range] 返回 bytes，必须拒绝 String"
+    );
+    assert!(
+        typeck("let v: bytes = file.read_bytes_range(\"a.bin\", 0, 4)\nprint(1)\n").is_ok(),
+        "[file.read_bytes_range] 必须接受 bytes"
+    );
     // 零参 String
     for m in ["cwd", "home_dir"] {
         let bad = format!("let v: Int = file.{m}()\nprint(1)\n");
@@ -267,13 +277,17 @@ fn file_method_return_types_are_checked() {
             "[file.{m}] 返回 Nil，必须拒绝 String"
         );
     }
-    for m in ["write_text", "append_text", "write_bytes", "rename", "copy"] {
+    for m in ["write_text", "append_text", "rename", "copy"] {
         let bad = format!("let v: String = file.{m}(\"a\", \"b\")\nprint(1)\n");
         assert!(
             typeck(&bad).is_err(),
             "[file.{m}] 返回 Nil，必须拒绝 String"
         );
     }
+    assert!(
+        typeck("let v: String = file.write_bytes(\"a\", b\"b\")\nprint(1)\n").is_err(),
+        "[file.write_bytes] 返回 Nil，必须拒绝 String"
+    );
 }
 
 /// `file` 的**元数**只校验下限 —— `file.cwd("x")` 这类运行期通过的写法
@@ -285,12 +299,32 @@ fn file_arity_matches_runtime() {
         typeck("let v: String = file.cwd(\"x\")\nprint(1)\n").is_ok(),
         "`file.cwd` 运行期忽略多余实参，不得被拒"
     );
-    for m in ["write_text", "append_text", "write_bytes", "rename", "copy"] {
+    for m in ["write_text", "append_text", "rename", "copy"] {
         let short = format!("let v: nil = file.{m}(\"a\")\nprint(1)\n");
         assert!(typeck(&short).is_err(), "[file.{m}] 少传必填实参应被拒");
         let full = format!("let v: nil = file.{m}(\"a\", \"b\")\nprint(1)\n");
         assert!(typeck(&full).is_ok(), "[file.{m}] 双参必须放行");
     }
+    assert!(
+        typeck("let v: nil = file.write_bytes(\"a\")\nprint(1)\n").is_err(),
+        "[file.write_bytes] 少传必填实参应被拒"
+    );
+    assert!(
+        typeck("let v: nil = file.write_bytes(\"a\", \"not_bytes\")\nprint(1)\n").is_err(),
+        "[file.write_bytes] 必须拒绝非 bytes 实参"
+    );
+    assert!(
+        typeck("let v: nil = file.write_bytes(\"a\", b\"b\")\nprint(1)\n").is_ok(),
+        "[file.write_bytes] 双参 (path, bytes) 必须放行"
+    );
+    assert!(
+        typeck("let v: bytes = file.read_bytes_range(\"a\", 0)\nprint(1)\n").is_err(),
+        "[file.read_bytes_range] 少传必填实参应被拒"
+    );
+    assert!(
+        typeck("let v: bytes = file.read_bytes_range(\"a\", 0, 4)\nprint(1)\n").is_ok(),
+        "[file.read_bytes_range] 三参必须放行"
+    );
     // 下限之外一律放行（运行期只读 args[0]）
     assert!(
         typeck("let v: String = file.read_text(\"a\", \"b\")\nprint(1)\n").is_ok(),
@@ -370,23 +404,24 @@ fn file_signatures_cover_all_groups() {
     // 每一组至少被一条用例点到；组数变化时本断言失守，提醒同步更新上面的
     // `file_method_return_types_are_checked`。
     let groups = [
-        "String 路径派生/读取", // read_text read_bytes abs basename dirname extname
+        "String 路径派生/读取", // read_text abs basename dirname extname
+        "Bytes 二进制读取",     // read_bytes read_bytes_range
         "String 零参",          // cwd home_dir
         "Bool 谓词",            // exists is_file is_dir
         "Float / List",         // size list
-        "Nil 写操作",           // mkdir … write_text …
+        "Nil 写操作",           // mkdir … write_text … write_bytes …
         "变参 join",            // join
     ];
     assert_eq!(
         groups.len(),
-        6,
+        7,
         "file 签名分组被改动 —— 增删分组请同步更新 `file_method_return_types_are_checked`"
     );
-    // 声明的 file 方法总数 = 6 + 2 + 3 + 2 + 11 + 1 = 25
-    let declared = 6 + 2 + 3 + 2 + 11 + 1;
+    // 声明的 file 方法总数 = 5 + 2 + 2 + 3 + 2 + 11 + 1 = 26
+    let declared = 5 + 2 + 2 + 3 + 2 + 11 + 1;
     assert_eq!(
-        declared, 25,
-        "file 已登记方法数应为 25（与 call_file_method 对齐）"
+        declared, 26,
+        "file 已登记方法数应为 26（与 call_file_method 对齐）"
     );
 }
 

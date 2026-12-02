@@ -267,6 +267,25 @@ fn rebuild_expr(src: &HirExpr, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirExp
                 arms: rebuilt,
             }
         }
+        HirExprKind::Unpack {
+            bindings,
+            else_branch,
+            ..
+        } => {
+            let rebuilt: Vec<crate::hir::HirUnpackBinding> = bindings
+                .iter()
+                .map(|b| crate::hir::HirUnpackBinding {
+                    scrutinee: kids.expr(),
+                    var: b.var.clone(),
+                    target_type: b.target_type.clone(),
+                })
+                .collect();
+            HirExprKind::Unpack {
+                bindings: rebuilt,
+                body: kids.stmt_box(),
+                else_branch: kids.opt_stmt_box(else_branch.is_some()),
+            }
+        }
         HirExprKind::If { else_branch, .. } => HirExprKind::If {
             cond: kids.expr_box(),
             then_branch: kids.stmt_box(),
@@ -407,6 +426,7 @@ fn rebuild_trait_methods(src: &[HirTraitMethod], kids: &mut Kids) -> Vec<HirTrai
         .map(|method| HirTraitMethod {
             name: method.name.clone(),
             type_params: method.type_params.clone(),
+            param_kinds: method.param_kinds.clone(),
             params: rebuild_params(&method.params, kids),
             return_type: method.return_type.clone(),
             effect_annotation: method.effect_annotation.clone(),
@@ -421,6 +441,7 @@ fn rebuild_impl_methods(src: &[HirImplMethod], kids: &mut Kids) -> Vec<HirImplMe
         .map(|method| HirImplMethod {
             name: method.name.clone(),
             type_params: method.type_params.clone(),
+            param_kinds: method.param_kinds.clone(),
             params: rebuild_params(&method.params, kids),
             return_type: method.return_type.clone(),
             effect_annotation: method.effect_annotation.clone(),
@@ -482,6 +503,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
         HirStmtKind::FnDef {
             name,
             type_params,
+            param_kinds,
             params,
             return_type,
             effect_annotation,
@@ -491,6 +513,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             HirStmtKind::FnDef {
                 name: name.clone(),
                 type_params: type_params.clone(),
+                param_kinds: param_kinds.clone(),
                 params,
                 return_type: return_type.clone(),
                 effect_annotation: effect_annotation.clone(),
@@ -517,17 +540,20 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             name,
             type_params,
             const_params,
+            param_kinds,
             variants,
         } => HirStmtKind::EnumDef {
             name: name.clone(),
             type_params: type_params.clone(),
             const_params: const_params.clone(),
+            param_kinds: param_kinds.clone(),
             variants: variants.clone(),
         },
         HirStmtKind::StructDef {
             name,
             type_params,
             const_params,
+            param_kinds,
             fields,
         } => {
             let fields = rebuild_struct_fields(fields, &mut kids);
@@ -535,6 +561,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
                 name: name.clone(),
                 type_params: type_params.clone(),
                 const_params: const_params.clone(),
+                param_kinds: param_kinds.clone(),
                 fields,
             }
         }
@@ -555,6 +582,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
         HirStmtKind::ImplDef {
             type_params,
             const_params,
+            param_kinds,
             trait_name,
             trait_generics,
             target_type,
@@ -565,6 +593,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             HirStmtKind::ImplDef {
                 type_params: type_params.clone(),
                 const_params: const_params.clone(),
+                param_kinds: param_kinds.clone(),
                 trait_name: trait_name.clone(),
                 trait_generics: trait_generics.clone(),
                 target_type: target_type.clone(),

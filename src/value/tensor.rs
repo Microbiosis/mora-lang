@@ -17,7 +17,9 @@
 //!    (`Arc::strong_count(&storage) > 1 || is_view`).
 
 mod normalization;
+mod ops;
 pub(crate) use normalization::RowNorm;
+pub(crate) use ops::{rope_allocated, rope_flat};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -1136,29 +1138,22 @@ impl Tensor {
         Ok(guard.copy_bytes_out())
     }
 
-    /// Return this tensor's raw little-endian hardware bytes as a 1D `Tensor<u8, [nbytes], cpu>`.
-    pub(crate) fn to_bytes(self: &Arc<Self>) -> MoraResult<Arc<Self>> {
+    /// Return this tensor's raw little-endian hardware bytes as a first-class [`Bytes`] value.
+    pub(crate) fn to_bytes(self: &Arc<Self>) -> MoraResult<crate::value::bytes::Bytes> {
         let raw = self.to_raw_byte_vec()?;
-        Self::from_u8_vec(&raw)
+        Ok(crate::value::bytes::Bytes::from_vec(raw))
     }
 
-    /// Reconstruct a `Tensor<dtype, shape, device>` losslessly from a `Tensor<u8>` byte buffer.
+    /// Reconstruct a `Tensor<dtype, shape, device>` losslessly from a [`Bytes`] byte slice.
     pub(crate) fn from_bytes(
-        buf: &Arc<Self>,
+        buf: &crate::value::bytes::Bytes,
         shape: Vec<usize>,
         dtype: DType,
         device: Device,
         requires_grad: bool,
     ) -> MoraResult<Arc<Self>> {
-        if buf.dtype != DType::U8 {
-            return Err(MoraError::Runtime(format!(
-                "Tensor::from_bytes: buffer must have dtype 'u8', got '{}'",
-                buf.dtype.short_name()
-            )));
-        }
         let numel = checked_numel(&shape)?;
-        let raw = buf.to_raw_byte_vec()?;
-        let aligned = AlignedByteBuffer::from_raw_bytes(&raw, numel, dtype)?;
+        let aligned = AlignedByteBuffer::from_raw_bytes(buf.as_slice(), numel, dtype)?;
         Self::from_aligned_buffer(aligned, shape, device, requires_grad)
     }
 
@@ -2432,6 +2427,8 @@ pub fn call_tensor_associated_named(
     }
     let params: &[&str] = match assoc {
         "zeros" | "ones" | "randn" | "rand" => &["shape", "dtype", "device", "requires_grad"],
+        "zeros_like" | "ones_like" => &["like", "requires_grad"],
+        "full_like" => &["like", "value", "requires_grad"],
         "full" => &["shape", "value", "dtype", "device", "requires_grad"],
         "eye" => &["n", "m", "dtype", "device", "requires_grad"],
         "arange" => &["start", "end", "step", "dtype", "device", "requires_grad"],
@@ -2439,6 +2436,8 @@ pub fn call_tensor_associated_named(
         "from_bytes" => &["bytes", "shape", "dtype", "device", "requires_grad"],
         "from_utf8" => &["text"],
         "cat" => &["tensors", "axis"],
+        "embedding" => &["weight", "indices"],
+        "rope" => &["x", "pos_offset", "theta"],
         "devices" => &[],
         "device_info" => &["device"],
         _ => {
@@ -2584,6 +2583,59 @@ pub fn call_tensor_associated(
                     .map(|(k, v)| (k, Value::String(v)))
                     .collect();
             Ok(Value::Dict(map.into()))
+        }
+        "zeros_like" => {
+            let Some(Value::Tensor(like)) = args.first() else {
+                return Err(MoraError::Runtime(
+                    "Tensor::zeros_like(like, requires_grad?) expects a Tensor as first argument"
+                        .to_string(),
+                ));
+            };
+            let requires_grad = parse_optional_bool(args.get(1), "Tensor::zeros_like")?;
+            Ok(Value::Tensor(Tensor::zeros(
+                like.shape.clone(),
+                like.dtype,
+                like.device.clone(),
+                requires_grad,
+            )?))
+        }
+        "ones_like" => {
+            let Some(Value::Tensor(like)) = args.first() else {
+                return Err(MoraError::Runtime(
+                    "Tensor::ones_like(like, requires_grad?) expects a Tensor as first argument"
+                        .to_string(),
+                ));
+            };
+            let requires_grad = parse_optional_bool(args.get(1), "Tensor::ones_like")?;
+            Ok(Value::Tensor(Tensor::ones(
+                like.shape.clone(),
+                like.dtype,
+                like.device.clone(),
+                requires_grad,
+            )?))
+        }
+        "full_like" => {
+            if args.len() < 2 {
+                return Err(MoraError::Runtime(
+                    "Tensor::full_like(like, value, requires_grad?) requires at least 2 arguments"
+                        .to_string(),
+                ));
+            }
+            let Value::Tensor(like) = &args[0] else {
+                return Err(MoraError::Runtime(
+                    "Tensor::full_like(like, value, requires_grad?) expects a Tensor as first argument"
+                        .to_string(),
+                ));
+            };
+            let fill = parse_num_arg(&args[1], "Tensor::full_like")?;
+            let requires_grad = parse_optional_bool(args.get(2), "Tensor::full_like")?;
+            Ok(Value::Tensor(Tensor::full(
+                like.shape.clone(),
+                fill,
+                like.dtype,
+                like.device.clone(),
+                requires_grad,
+            )?))
         }
         "zeros" => {
             let shape_val = args.first().ok_or_else(|| {
@@ -2762,9 +2814,9 @@ pub fn call_tensor_associated(
                     "Tensor::from_bytes(bytes, shape, dtype, device?, requires_grad?) requires at least 3 arguments".to_string(),
                 ));
             }
-            let Value::Tensor(buf) = &args[0] else {
+            let Value::Bytes(buf) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
-                    "Tensor::from_bytes: first argument must be a u8 Tensor, got {}",
+                    "Tensor::from_bytes: first argument must be bytes, got {}",
                     crate::flow::type_name(&args[0])
                 )));
             };
@@ -2864,6 +2916,74 @@ pub fn call_tensor_associated(
             }
             Ok(Value::Tensor(out))
         }
+        "embedding" => {
+            if args.len() != 2 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor::embedding(weight, indices) expects 2 arguments, got {}",
+                    args.len()
+                )));
+            }
+            let Value::Tensor(weight) = &args[0] else {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor::embedding: first argument 'weight' must be a Tensor, got {}",
+                    crate::flow::type_name(&args[0])
+                )));
+            };
+            let (idx_shape, flat_indices) =
+                ops::parse_indices_arg(&args[1], true, "Tensor::embedding")?;
+            let is_tracked = core.session.autograd.is_tracked(weight);
+            let (out, src_flat_indices) =
+                ops::embedding_with_flat_indices(weight, &idx_shape, &flat_indices, is_tracked)?;
+            if is_tracked {
+                let src_numel = weight.numel();
+                let tracked =
+                    core.session
+                        .autograd
+                        .record_unary(weight, out, |src| TapeOp::Gather {
+                            a: src,
+                            src_numel,
+                            src_flat_indices: src_flat_indices.clone(),
+                        });
+                return Ok(Value::Tensor(tracked));
+            }
+            Ok(Value::Tensor(out))
+        }
+        "rope" => {
+            if args.is_empty() || args.len() > 3 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor::rope(x, pos_offset?, theta?) expects 1..=3 arguments, got {}",
+                    args.len()
+                )));
+            }
+            let Value::Tensor(x) = &args[0] else {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor::rope: first argument 'x' must be a Tensor, got {}",
+                    crate::flow::type_name(&args[0])
+                )));
+            };
+            let pos_offset = match args.get(1) {
+                None | Some(Value::Nil) => 0i64,
+                Some(v) => ops::parse_int_arg(v, "Tensor::rope", "pos_offset")?,
+            };
+            let theta = match args.get(2) {
+                None | Some(Value::Nil) => 10000.0,
+                Some(v) => parse_num_arg(v, "Tensor::rope")?,
+            };
+            let out = ops::rope_allocated(x, pos_offset, theta, false)?;
+            if core.session.autograd.is_tracked(x) {
+                let tracked = core
+                    .session
+                    .autograd
+                    .record_unary(x, out, |src| TapeOp::Rope {
+                        a: src,
+                        pos_offset,
+                        theta,
+                        inverse: false,
+                    });
+                return Ok(Value::Tensor(tracked));
+            }
+            Ok(Value::Tensor(out))
+        }
         _ => Err(MoraError::Runtime(format!(
             "Tensor has no associated function 'Tensor::{assoc}'"
         ))),
@@ -2941,7 +3061,7 @@ pub(crate) fn eval_tensor_readonly(
         "is_contiguous" => Some(Ok(Value::Bool(t.is_contiguous()))),
         "is_vram_resident" => Some(Ok(Value::Bool(t.is_vram_resident()))),
         "requires_grad" => Some(Ok(Value::Bool(t.requires_grad))),
-        "to_bytes" => Some(t.to_bytes().map(Value::Tensor)),
+        "to_bytes" => Some(t.to_bytes().map(Value::Bytes)),
         "to_utf8" => Some(t.to_utf8().map(Value::String)),
         "to_list" => Some(Ok(t.to_nested_list())),
         "item" => {
@@ -3044,6 +3164,7 @@ pub(crate) fn call_tensor_method_fbip(
         method,
         "contiguous"
             | "with_grad"
+            | "into_dyn"
             | "reshape"
             | "transpose"
             | "to_dtype"
@@ -3070,6 +3191,8 @@ pub(crate) fn call_tensor_method_fbip(
             | "log_softmax"
             | "rms_norm"
             | "layer_norm"
+            | "index_select"
+            | "rope"
     ) {
         return TensorMethodDispatch::UnknownMethod(
             t,
@@ -3100,6 +3223,15 @@ pub(crate) fn call_tensor_method_fbip(
                 }
             };
             Ok(Value::Tensor(t.with_grad(enabled)))
+        }
+        "into_dyn" => {
+            if !args.is_empty() {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.into_dyn() expects 0 arguments, got {}",
+                    args.len()
+                )));
+            }
+            Ok(Value::Tensor(t))
         }
         "reshape" => {
             if args.is_empty() {
@@ -3434,6 +3566,65 @@ pub(crate) fn call_tensor_method_fbip(
                         last_dim,
                         eps,
                     },
+                })));
+            }
+            Ok(Value::Tensor(out))
+        }
+        "index_select" => {
+            if args.len() != 2 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.index_select(axis, indices) expects 2 arguments, got {}",
+                    args.len()
+                )));
+            }
+            let axis = ops::parse_int_arg(&args[0], "Tensor.index_select", "axis")? as isize;
+            let (_, flat_indices) = ops::parse_indices_arg(&args[1], false, "Tensor.index_select")?;
+            let (out, src_flat_indices) =
+                ops::index_select_with_flat_indices(&t, axis, &flat_indices, is_tracked)?;
+            if let Some(ag) = autograd
+                && is_tracked
+            {
+                let src_numel = t.numel();
+                return Ok(Value::Tensor(ag.record_unary(&t, out, |src| {
+                    TapeOp::Gather {
+                        a: src,
+                        src_numel,
+                        src_flat_indices: src_flat_indices.clone(),
+                    }
+                })));
+            }
+            Ok(Value::Tensor(out))
+        }
+        "rope" => {
+            if args.len() > 2 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.rope(pos_offset?, theta?) expects 0..=2 arguments, got {}",
+                    args.len()
+                )));
+            }
+            let pos_offset = match args.first() {
+                None | Some(Value::Nil) => 0i64,
+                Some(v) => ops::parse_int_arg(v, "Tensor.rope", "pos_offset")?,
+            };
+            let theta = match args.get(1) {
+                None | Some(Value::Nil) => 10000.0,
+                Some(v) => parse_num_arg(v, "Tensor.rope")?,
+            };
+            if can_reuse_tensor_in_place(&t, autograd.as_deref(), t.dtype, &t.shape, &t.device) {
+                ops::rope_reuse(&t, pos_offset, theta, fbip_stats)?;
+                let keep_grad = t.requires_grad;
+                prepare_reused_tensor_meta(&mut t, keep_grad);
+                return Ok(Value::Tensor(t));
+            }
+            let out = ops::rope_allocated(&t, pos_offset, theta, false)?;
+            if let Some(ag) = autograd
+                && is_tracked
+            {
+                return Ok(Value::Tensor(ag.record_unary(&t, out, |a| TapeOp::Rope {
+                    a,
+                    pos_offset,
+                    theta,
+                    inverse: false,
                 })));
             }
             Ok(Value::Tensor(out))

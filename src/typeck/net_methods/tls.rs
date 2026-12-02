@@ -22,8 +22,8 @@ pub(super) fn stream_method_type(method: &str) -> Option<Type> {
     Some(match method {
         // 读取解密后的文本；read_line 只读到换行为止。
         "read" | "read_line" => Type::String,
-        // 读取解密后的原始字节。
-        "read_bytes" => super::byte_list(),
+        // 读取解密后的原始字节，返回零拷贝 bytes。
+        "read_bytes" => Type::Bytes,
         // 写入明文并返回实际写入的字节数。
         "write" | "write_bytes" => Type::Int,
         "shutdown" | "close" => Type::Nil,

@@ -222,17 +222,22 @@ let r2 = c2.next
 let c3 = r2.read_chunk(64)
 let r3 = c3.next
 let c4 = r3.read_chunk(16)
-let total_chunk_bytes = c1.data.numel() + c2.data.numel() + c3.data.numel() + c4.bytes_read
+let total_chunk_bytes = c1.data.len() + c2.data.len() + c3.data.len() + c4.bytes_read
 
--- 3. Hex & async `spawn`-backed file I/O
-write_bytes_hex("bin.dat", "deadbeef")
-let hex_back = read_bytes_hex("bin.dat")
+-- 3. First-class `bytes` & async `spawn`-backed file I/O
+let bw0 = byte_buf_writer("bin.dat")
+let bw1 = bw0.write_bytes(b"\xde\xad").write_bytes(bytes_from_hex("beef")).flush()
+let hex_back = read_bytes("bin.dat").to_hex()
+let wb_handle = write_bytes_async("async.bin", b"bin_ok")
+wb_handle.join()
+let rb_handle = read_bytes_async("async.bin")
+let async_bin_ok = rb_handle.join() == b"bin_ok"
 let w_handle = write_text_async("async.txt", "async_ok")
 w_handle.join()
 let r_handle = read_text_async("async.txt")
 let async_back = r_handle.join()
 
-[str(queued), str(after_flush), str(lines), str(copied_bytes == sz), str(rem0 == sz), str(total_chunk_bytes == sz), str(r3.eof() and c4.eof and c4.bytes_read == 0 and c4.data == nil), hex_back, async_back]
+[str(queued), str(after_flush), str(lines), str(copied_bytes == sz), str(rem0 == sz), str(total_chunk_bytes == sz), str(r3.eof() and c4.eof and c4.bytes_read == 0 and c4.data.is_empty() and bw1.buffered_chunks() == 0 and async_bin_ok), hex_back, async_back]
 "#;
     let out =
         as_str_list(compile_check_and_run_with(src, &mut core).expect("std/io suite must succeed"));

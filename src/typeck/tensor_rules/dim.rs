@@ -123,6 +123,17 @@ pub(super) fn broadcast_shapes(
                 constraints: Vec::new(),
             })
         }
+        // 标量 `[]` 或全单位维 `[1, ..., 1]` 张量与任意刚性秩变量 `S` 广播：
+        // 在标准广播语义下对任意形状 `S` 均恒成立，结果保持 `S`。
+        (s @ ShapeType::Unranked(Some(TypeVarId::Rigid(_))), ShapeType::Ranked(unit_dims))
+        | (ShapeType::Ranked(unit_dims), s @ ShapeType::Unranked(Some(TypeVarId::Rigid(_))))
+            if unit_dims.iter().all(|d| matches!(d, DimExpr::Known(1))) =>
+        {
+            Ok(ShapeBroadcast {
+                result: s.clone(),
+                constraints: Vec::new(),
+            })
+        }
         // 一侧是推断形状变量：交求解器把两者合一，结果模板取左侧。
         (ShapeType::Unranked(Some(TypeVarId::Meta(_))), _)
         | (_, ShapeType::Unranked(Some(TypeVarId::Meta(_)))) => {

@@ -9,7 +9,6 @@
 
 use std::sync::Arc;
 
-use super::*;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::CoreRuntime;
 use crate::runtime::fs::CheckedPath;
@@ -129,30 +128,9 @@ pub(crate) fn call_file_method_on_checked(
                     std::fs::read(checked.as_path())
                         .map_err(|e| MoraError::Io(format!("{op}: cannot read '{raw}': {e}")))
                 })?;
-            Ok(Value::String(hex_encode(&bytes)))
+            Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
         }
-        "write_bytes" => {
-            let hex = expect_str_arg(rest_args, 0, &op, "hex")?;
-            let bytes = hex_decode(&hex).map_err(|e| e.with_prefix("file.write_bytes: "))?;
-            core.reactor()
-                .run_fs(core.session.task_context.as_ref(), move || {
-                    std::fs::write(checked.as_path(), &bytes)
-                        .map_err(|e| MoraError::Io(format!("{op}: cannot write '{raw}': {e}")))
-                })?;
-            Ok(Value::Nil)
-        }
-        "read_binary" => {
-            let bytes = core
-                .reactor()
-                .run_fs(core.session.task_context.as_ref(), move || {
-                    std::fs::read(checked.as_path())
-                        .map_err(|e| MoraError::Io(format!("{op}: cannot read '{raw}': {e}")))
-                })?;
-            Ok(Value::Tensor(crate::value::tensor::Tensor::from_u8_vec(
-                &bytes,
-            )?))
-        }
-        "read_binary_range" => {
+        "read_bytes_range" => {
             let offset = expect_nonneg_u64_arg(rest_args, 0, &op, "offset")?;
             let length = expect_nonneg_u64_arg(rest_args, 1, &op, "len")? as usize;
             let bytes = core.reactor().run_fs(core.session.task_context.as_ref(), move || {
@@ -171,6 +149,9 @@ pub(crate) fn call_file_method_on_checked(
                         "{op}: requested range [{offset}..{end}) exceeds file size {file_len} for '{raw}'"
                     )));
                 }
+                if length == 0 {
+                    return Ok(Vec::new());
+                }
                 f.seek(SeekFrom::Start(offset))
                     .map_err(|e| MoraError::Io(format!("{op}: seek failed on '{raw}': {e}")))?;
                 let mut buf = vec![0u8; length];
@@ -178,24 +159,13 @@ pub(crate) fn call_file_method_on_checked(
                     .map_err(|e| MoraError::Io(format!("{op}: read failed on '{raw}': {e}")))?;
                 Ok(buf)
             })?;
-            Ok(Value::Tensor(crate::value::tensor::Tensor::from_u8_vec(
-                &bytes,
-            )?))
+            Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
         }
-        "write_binary" => {
-            let Some(Value::Tensor(buf_tensor)) = rest_args.first() else {
-                return Err(MoraError::Runtime(
-                    "file.write_binary(path, bytes): second argument must be a u8 Tensor"
-                        .to_string(),
-                ));
+        "write_bytes" => {
+            let Some(Value::Bytes(data)) = rest_args.first() else {
+                return Err(MoraError::Runtime(format!("{op}: data must be bytes")));
             };
-            if buf_tensor.dtype != crate::common::DType::U8 {
-                return Err(MoraError::Runtime(format!(
-                    "file.write_binary: tensor must have dtype 'u8', got '{}'",
-                    buf_tensor.dtype.short_name()
-                )));
-            }
-            let bytes = buf_tensor.to_raw_byte_vec()?;
+            let bytes = data.as_slice().to_vec();
             core.reactor()
                 .run_fs(core.session.task_context.as_ref(), move || {
                     let target = checked.as_path();
@@ -350,10 +320,9 @@ pub fn call_file_method(core: &mut CoreRuntime, method: &str, args: &[Value]) ->
         }
         "os_name" => Ok(Value::String(std::env::consts::OS.to_string())),
         "arch" => Ok(Value::String(std::env::consts::ARCH.to_string())),
-        "read_text" | "write_text" | "append_text" | "read_bytes" | "write_bytes"
-        | "read_binary" | "read_binary_range" | "write_binary" | "exists" | "is_file"
-        | "is_dir" | "size" | "list" | "mkdir" | "mkdir_all" | "remove" | "remove_all"
-        | "touch" => {
+        "read_text" | "write_text" | "append_text" | "read_bytes" | "read_bytes_range"
+        | "write_bytes" | "exists" | "is_file" | "is_dir" | "size" | "list" | "mkdir"
+        | "mkdir_all" | "remove" | "remove_all" | "touch" => {
             let (_, checked) = resolve_path_arg(core, args, 0, &op, "path")?;
             call_file_method_on_checked(core, &checked, method, &args[1..])
         }

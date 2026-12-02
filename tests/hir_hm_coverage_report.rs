@@ -40,6 +40,7 @@ fn kinds_of(kind: &HirExprKind) -> &'static str {
         HirExprKind::DynTrait { .. } => "DynTrait",
         HirExprKind::Pipe { .. } => "Pipe",
         HirExprKind::Quasiquote { .. } => "Quasiquote",
+        HirExprKind::Unpack { .. } => "Unpack",
     }
 }
 

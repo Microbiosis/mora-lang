@@ -76,6 +76,15 @@
 > 这个定位的工程现实是**类型系统与 SSA 编译器/运行时内核强制**承诺的实现完整度——任何妥协
 > 都是对项目定位的背叛。
 >
+> ### 0.8 硬性禁令：冻结一切「为去 Rust 化而重写底层库」的伪自举动作
+>
+> 依据 [ADR-freeze-pseudo-bootstrapping](docs/decisions/freeze-pseudo-bootstrapping.md)，在全语言原生机器码 AOT 后端与核心语言原语（一等零拷贝 `bytes`、定长无装箱 `struct`/`enum` 布局、编译期卫生宏、受控运行期形状存在类型解包）全部落地并冻结之前，**严禁任何形式的「伪自举」**：
+>
+> - **禁止**将「把 Rust 宿主原语改写为解释态 `.mora` 脚本」包装成「自举（Bootstrapping）」，废止「删除 Rust 侧只留 stage0」的目标；
+> - **禁止**为追求「纯 Mora 占比」而将 OS/网络/进程原语（`file`、`exec`、reactor、TLS）、数值/张量/算子内核（`math`、`stats`、`linalg`、`random`、`Tensor`、`ComputeDag`）或字节密集型基础编解码（`flow::json`）重写为 `.mora` 解释循环；
+> - **禁止**在 `std/manifest.json` 或规范门禁中登记「待自举后重写为纯 Mora」之类的限期例外；
+> - `std/**.mora` 只承载利用 Mora 类型系统、`@tag` 编译期反射、代数效应、并发编排或张量组合真正提供高层语义价值的库，不得制造无意义的套壳双份实现。
+>
 > ---
 >
 > 后续 §1~§7 是这一原则在不同时期的具体规则化展开。**当 §1~§7 与 §0 冲突时，以 §0 为准。**
@@ -242,7 +251,7 @@
 
 - `src/` — core compiler, unified HM type checker (Const Generics + 9 operator traits + 5 static checks + PyTree AD), Control SSA IR (`MORABC02` codec + `FreshLocalCell`), 16B unboxed `RegSlot` M:N stackful VM (`CapturedFrames` + lexical `ModuleGlobalsInner` imports), `TensorComputeDag` (`DagCostModel` + algebraic opt + strict W^X x86-64 AVX2+FMA `native_jit` for elementwise & `FusedLinearAct` GEMM), VRAM-resident CUDA/Vulkan/Metal/SIMD backends (`f64`/`f32`/`f16`/`bf16`) + source-level GPU `kernel` v2 compiler (`kernel_compiler`), physical-VRAM RadixAttention `KVPageAllocator` (prefix trie + swap) & `MemoryPool`, distributed `ProcessGroup` v2 (2-phase Ring AllReduce + P2P + 2D `split` + `all_reduce_async`, `distributed.rs`), nanosecond `TraceProfiler` (`profiler.rs`), zero-dependency native scheduler/reactor/TLS (`runtime/tls`), CLI toolchain (`mora fmt`, `mora test`, `mora profile`, `mora bench`, `mora build`), and binaries (`mora`, `mora-lsp`)
 - `std/` — pure-Mora standard libraries (`std/nn/{layers,optim,tokenizer,serving,safetensors,gguf}.mora`, `std/json.mora`, `std/math/bigint.mora`, `std/testing.mora`, `std/net/tls.mora`, `std/net/http.mora` with HTTPS/Router/Chunked/Keep-Alive/SSE + `open_sse_post`, `std/mcp.mora` with Tools/Resources/Prompts/`Struct::schema()`/HTTPS/Stdio, and `std/trace.mora` with `trace_http_middleware()` & Chrome Trace JSON), embedded in the binary via `mora::resolve_std_module`
-- `tests/` — integration tests + property-based tests (self-hosted `std/testing.mora` generator)
+- `tests/` — integration tests + property-based tests (`std/testing.mora` generator over `random.*`)
 - `examples/` — runnable Mora demo scripts (`hm_basic_demo.mora`, `ai_compute_dag_and_autograd.mora`, `ml_weights_safetensors_gguf.mora`, `cloud_http_https_mcp.mora`, `llm_train_and_serve_e2e.mora`; verified by `tests/p3_cli_fmt_test_and_examples.rs`)
 - `docs/` — language spec, influences, learning plan, architecture diagram
 - `scripts/` — repo utility scripts (PowerShell helpers)
@@ -271,7 +280,7 @@
 - Unit + integration tests: `cargo test --all-targets` (CI matrix: Ubuntu / Windows / macOS, stable only)
 - Library tests only: `cargo test --lib`
 - Pure-Mora std library: exercised through the embedded modules (`cargo test --test std_math_bigint_and_testing`)
-- Property-based tests: self-hosted generator in `std/testing.mora` driven by the deterministic SplitMix64 PRNG (see `tests/proptest_*.rs`)
+- Property-based tests: `std/testing.mora` generator driven by the deterministic SplitMix64 PRNG (see `tests/proptest_*.rs`)
 - LSP smoke: `cargo run --release --example lsp_smoke -- ./target/release/mora-lsp`
 - Add tests for every new behavior — see existing `tests/*.rs` files for the pattern
 - All tests must pass before opening a PR

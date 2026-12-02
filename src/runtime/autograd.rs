@@ -225,6 +225,13 @@ pub enum TapeOp {
         last_dim: usize,
         eps: f64,
     },
+    /// Interleaved pairwise Rotary Position Embeddings (`inverse == true` applies $R(-\theta) = R(\theta)^T$).
+    Rope {
+        a: usize,
+        pos_offset: i64,
+        theta: f64,
+        inverse: bool,
+    },
 }
 
 #[derive(Debug, Clone)]
@@ -826,6 +833,22 @@ impl AutogradTape {
                     let ga = RowNorm::Layer.differential(a_vals, &g_out, *last_dim, *eps);
                     accum_grad(&mut grads, *a, &ga);
                 }
+                TapeOp::Rope {
+                    a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => {
+                    let ga = crate::value::tensor::rope_flat(
+                        &g_out,
+                        &node.shape,
+                        *pos_offset,
+                        *theta,
+                        !*inverse,
+                        DType::F64,
+                    )?;
+                    accum_grad(&mut grads, *a, &ga);
+                }
             }
         }
 
@@ -1354,6 +1377,22 @@ impl AutogradTape {
                 } => tangents[*a]
                     .as_ref()
                     .map(|da| RowNorm::Layer.differential(a_vals, da, *last_dim, *eps)),
+                TapeOp::Rope {
+                    a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => match tangents[*a].as_ref() {
+                    Some(da) => Some(crate::value::tensor::rope_flat(
+                        da,
+                        &node.shape,
+                        *pos_offset,
+                        *theta,
+                        *inverse,
+                        DType::F64,
+                    )?),
+                    None => None,
+                },
             };
             tangents[idx] = out_tan;
         }

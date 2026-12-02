@@ -227,3 +227,44 @@ fn field_policy_is_enforced_as_specified() {
     assert!(range_satisfies(&r, (0, 1)));
     assert!(!range_satisfies(&r, (0, 2)));
 }
+
+/// ADR-freeze-pseudo-bootstrapping（AGENTS.md §0.8）：
+/// 冻结一切「为去 Rust 化而重写底层库」的伪自举动作——禁止自依赖混装、禁止登记伪自举限期例外、
+/// 禁止在清单与规范中重新写入「重写为纯 Mora / 纯 Mora 实现接管 / 只留 stage0」指令。
+#[test]
+fn pseudo_bootstrapping_rewrites_and_exceptions_are_frozen() {
+    let (_, libs) = load_manifest();
+    let mut violations = Vec::new();
+
+    for lib in &libs {
+        if lib.deps.contains_key(&lib.id) {
+            violations.push(format!(
+                "库 {} 存在自依赖（{} -> {}）：宿主内建与纯 Mora 高层封装必须按实际职责分库登记",
+                lib.id, lib.id, lib.id
+            ));
+        }
+        for (clause, reason, expires) in &lib.conformance_exceptions {
+            violations.push(format!(
+                "官方库 {} 存在未清零的符合性例外 {}: {}（到期 {}）",
+                lib.id, clause, reason, expires
+            ));
+        }
+    }
+
+    let manifest_text = std::fs::read_to_string(manifest_dir().join("std").join("manifest.json"))
+        .expect("读取 std/manifest.json");
+    for forbidden in ["重写为纯 Mora", "纯 Mora 实现接管", "自举后", "只留 stage0"] {
+        if manifest_text.contains(forbidden) {
+            violations.push(format!(
+                "std/manifest.json 包含已冻结的伪自举指令: {forbidden}"
+            ));
+        }
+    }
+
+    assert!(
+        violations.is_empty(),
+        "伪自举冻结门禁失败 {} 项：\n{}",
+        violations.len(),
+        violations.join("\n")
+    );
+}

@@ -45,6 +45,8 @@ pub enum TokenType {
     // —— 保持 Identifier
     Identifier(String),
     String(String),
+    /// 一等字节串字面量（`b"..."`，支持 ASCII 与 `\xHH` / `\n` / `\r` / `\t` / `\0` / `\\` / `\"` / `\'`）。
+    Bytes(Vec<u8>),
     /// v0.x: 单字符字面量（`'a'`）
     Char(char),
     // v0.38: numeric tower — Int and Float tokens.
@@ -491,6 +493,9 @@ impl Lexer {
             _ => {
                 if c.is_ascii_digit() {
                     Some(self.number_from(start_line, start_col))
+                } else if c == 'b' && self.peek() == '"' {
+                    self.advance(); // consume opening '"'
+                    Some(self.bytes_from(start_line, start_col))
                 } else if c.is_ascii_alphabetic() || c == '_' {
                     Some(self.identifier_from(start_line, start_col))
                 } else if c == '@' {
@@ -569,6 +574,89 @@ impl Lexer {
         self.advance(); // closing "
         Token {
             token_type: TokenType::String(value),
+            line: start_line,
+            column: start_col,
+        }
+    }
+
+    /// 解析一等字节串字面量 `b"..."`（已消费前缀 `b"`）。
+    /// 支持 ASCII 可打印字符及转义：`\"`、`\'`、`\\`、`\n`、`\r`、`\t`、`\0`、`\xHH`。
+    fn bytes_from(&mut self, start_line: usize, start_col: usize) -> Token {
+        let mut out = Vec::new();
+        while self.peek() != '"' && !self.is_at_end() {
+            if self.peek() == '\n' || self.peek() == '\r' {
+                return self.error_token(start_line, start_col, "Unterminated byte string");
+            }
+            if self.peek() == '\\' {
+                self.advance();
+                if self.is_at_end() {
+                    return self.error_token(start_line, start_col, "Unterminated byte string");
+                }
+                match self.advance() {
+                    '"' => out.push(b'"'),
+                    '\'' => out.push(b'\''),
+                    '\\' => out.push(b'\\'),
+                    'n' => out.push(b'\n'),
+                    'r' => out.push(b'\r'),
+                    't' => out.push(b'\t'),
+                    '0' => out.push(0),
+                    'x' => {
+                        let Some(h1) = (!self.is_at_end())
+                            .then(|| self.advance())
+                            .and_then(|c| c.to_digit(16))
+                        else {
+                            return self.error_token(
+                                start_line,
+                                start_col,
+                                "Invalid \\xHH escape in byte literal",
+                            );
+                        };
+                        let Some(h2) = (!self.is_at_end())
+                            .then(|| self.advance())
+                            .and_then(|c| c.to_digit(16))
+                        else {
+                            return self.error_token(
+                                start_line,
+                                start_col,
+                                "Invalid \\xHH escape in byte literal",
+                            );
+                        };
+                        out.push(((h1 << 4) | h2) as u8);
+                    }
+                    other => {
+                        return self.error_token(
+                            start_line,
+                            start_col,
+                            &format!("Unsupported byte escape '\\{other}'"),
+                        );
+                    }
+                }
+            } else {
+                let c = self.advance();
+                if !c.is_ascii() {
+                    return self.error_token(
+                        start_line,
+                        start_col,
+                        "Byte literal may only contain ASCII characters or \\xHH escapes",
+                    );
+                }
+                let code = c as u8;
+                if code != b'\t' && (!(0x20..0x7f).contains(&code)) {
+                    return self.error_token(
+                        start_line,
+                        start_col,
+                        "control character in byte literal",
+                    );
+                }
+                out.push(code);
+            }
+        }
+        if self.is_at_end() {
+            return self.error_token(start_line, start_col, "Unterminated byte string");
+        }
+        self.advance(); // closing "
+        Token {
+            token_type: TokenType::Bytes(out),
             line: start_line,
             column: start_col,
         }

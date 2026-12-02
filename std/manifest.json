@@ -237,13 +237,7 @@
           "at": "2026-11-30",
           "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
         },
-        "exceptions": [
-          {
-            "clause": "E4.1",
-            "reason": "exec 是 Rust 侧内建模块对象，随编译器发版，暂不能满足「特化库独立发版」；自举后重写为纯 Mora 即可独立发版。",
-            "expires": "2026-12-31"
-          }
-        ]
+        "exceptions": []
       }
     },
     {
@@ -370,7 +364,6 @@
       "namespace": "std/nn/optim",
       "interface": "0.1",
       "deps": {
-        "layers": ">=0.1 <0.2",
         "math": ">=0.1 <0.2"
       },
       "bridge": "Tensor + 反向模式 AD（AdamW 等）",
@@ -426,8 +419,7 @@
       "stability": "experimental",
       "since": "0.104.0",
       "modules": [
-        "json",
-        "std/json"
+        "json"
       ],
       "follows": "RFC 8259 (JSON)",
       "supports": [
@@ -435,14 +427,11 @@
       ],
       "rejects": [],
       "degrade": "JSON 无版本号概念：按 RFC 8259 严格解析——拒绝注释、尾逗号、NaN/Infinity 字面量、前导零与单引号；带 BOM 的输入按 RFC 8259 §8.1 允许（首字节可跳过），但拒绝 UTF-16/32 BOM。",
-      "why": "跟随 RFC 8259 走，属适配库；直觉上人人要用，但按第二问它跟规范走，不能放基础库。",
-      "conflict": "同一库两份实现：Rust 内建 json.* 与纯 Mora std/json（当前 std/json 只是 5 个导出的薄封装）。自举完成后应只剩纯 Mora 一份。",
-      "namespace": "std/json",
+      "why": "跟随 RFC 8259 走，属适配库；承担宿主字节级 JSON 词法/语法解析与序列化原语。",
+      "namespace": "builtin/json",
       "interface": "0.1",
-      "deps": {
-        "json": ">=0.1 <0.2"
-      },
-      "bridge": "RFC 8259 文法（自举后自持，不依赖 Rust 侧 json.*）",
+      "deps": {},
+      "bridge": "宿主有界 RFC 8259 字节级解析与序列化原语（src/flow/json.rs）",
       "platform": "all",
       "license": "BSD-3-Clause",
       "publish": true,
@@ -453,13 +442,41 @@
           "at": "2026-11-30",
           "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
         },
-        "exceptions": [
-          {
-            "clause": "E5.1",
-            "reason": "json 库当前同时存在 Rust 内建 json.* 与纯 Mora std/json（后者只是 5 个导出的薄封装）；自举完成、纯 Mora 实现接管后撤销本例外。",
-            "expires": "2026-12-31"
-          }
-        ]
+        "exceptions": []
+      }
+    },
+    {
+      "id": "std_json",
+      "kind": "adapted",
+      "stability": "experimental",
+      "since": "0.112.0",
+      "modules": [
+        "std/json"
+      ],
+      "follows": "RFC 8259 (JSON)",
+      "supports": [
+        "RFC 8259"
+      ],
+      "rejects": [],
+      "degrade": "底层字节编解码委托内建 json.*（严格遵循 RFC 8259）；编译期 @tag(json=...) 仅处理字段重命名、- 跳过与 omitempty 映射。",
+      "why": "跟随 RFC 8259 字段投影语义，在宿主 json.* 原语之上提供编译期 @tag(json=...) 结构化映射。",
+      "namespace": "std/json",
+      "interface": "0.1",
+      "deps": {
+        "json": ">=0.1 <0.2"
+      },
+      "bridge": "基于内建 json.* 与 Struct::tags() 的编译期 @tag(json=...) 模式映射",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-12-01",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
       }
     },
     {

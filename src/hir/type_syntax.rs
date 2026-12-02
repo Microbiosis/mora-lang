@@ -199,7 +199,9 @@ impl<'a, 'c> Cursor<'a, 'c> {
             if self.eat_greater() {
                 break;
             }
-            if self.peek() == Some(SyntaxKind::Ident) && self.text() == "const" {
+            if self.peek() == Some(SyntaxKind::Ident)
+                && matches!(self.text(), "const" | "dtype" | "device")
+            {
                 self.bump();
             }
             if self.peek() == Some(SyntaxKind::Ident) {
@@ -277,6 +279,13 @@ impl<'a, 'c> Cursor<'a, 'c> {
         if let Some(dtype) = DType::from_name(&lower) {
             return Type::from_dtype(dtype);
         }
+        match lower.as_str() {
+            "cpu" => return Type::Device(Device::Cpu),
+            "cuda" => return Type::Device(Device::Cuda(self.device_index())),
+            "metal" => return Type::Device(Device::Metal(self.device_index())),
+            "vulkan" => return Type::Device(Device::Vulkan(self.device_index())),
+            _ => {}
+        }
         self.primitive(&name, &lower)
     }
 
@@ -306,6 +315,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "number" => Type::Union(vec![Type::Int, Type::Float]),
             "float" => Type::Float,
             "string" => Type::String,
+            "bytes" => Type::Bytes,
             "char" => Type::Char,
             "bool" => Type::Bool,
             "nil" => Type::Nil,
@@ -324,6 +334,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "channel" => Type::Channel(Box::new(Type::Any)),
             "task_handle" | "taskhandle" => Type::TaskHandle(Box::new(Type::Any)),
             "tensor" => Type::any_tensor(),
+            "dyntensor" | "dyn_tensor" => Type::DynTensor,
             "any" => Type::Any,
             "unknown" => Type::Unknown,
             _ => self.concrete_or_trait(name.to_string(), Vec::new()),

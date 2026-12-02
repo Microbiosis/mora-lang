@@ -115,6 +115,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
                     "x".to_string(),
                     Type::Union(vec![
                         Type::String,
+                        Type::Bytes,
                         Type::List(Box::new(Type::Union(vec![]))),
                         Type::Dict(Box::new(Type::Union(vec![])), Box::new(Type::Union(vec![]))),
                         Type::Channel(Box::new(Type::Union(vec![]))),
@@ -155,6 +156,42 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
         (
             "bool".to_string(),
             Signature::new(vec![("x".to_string(), Type::Any)], Type::Bool),
+        ),
+        // bytes(x?) -> bytes (accepts string, bytes, list<int>, int)
+        (
+            "bytes".to_string(),
+            Signature::with_min_arity(
+                vec![(
+                    "x".to_string(),
+                    Type::Union(vec![
+                        Type::String,
+                        Type::Bytes,
+                        Type::List(Box::new(Type::Int)),
+                        Type::Int,
+                        Type::Nil,
+                    ]),
+                )],
+                0,
+                Type::Bytes,
+            ),
+        ),
+        (
+            "bytes_concat".to_string(),
+            Signature::new(
+                vec![("chunks".to_string(), Type::List(Box::new(Type::Bytes)))],
+                Type::Bytes,
+            ),
+        ),
+        (
+            "bytes_from_hex".to_string(),
+            Signature::new(vec![("hex".to_string(), Type::String)], Type::Bytes),
+        ),
+        (
+            "try_bytes_from_hex".to_string(),
+            Signature::new(
+                vec![("hex".to_string(), Type::String)],
+                Type::Result_(Box::new(Type::Bytes), Box::new(Type::String)),
+            ),
         ),
         (
             "channel".to_string(),
@@ -436,9 +473,8 @@ pub(crate) enum Ret {
     Float,
     Bool,
     String,
+    Bytes,
     Nil,
-    /// `Tensor<u8, [_], cpu>` —— 紧凑 64B 对齐字节缓冲区（`file.read_binary` 等）。
-    ByteTensor,
     /// `checked_path` —— 不可绕过的沙箱校验路径凭证（`file.check_path` / `std/os` / `std/io`）。
     CheckedPath,
     /// `Type::List` —— 元素类型唯一，故是 1 元数组而非切片。
@@ -457,14 +493,8 @@ impl Ret {
             Ret::Float => Type::Float,
             Ret::Bool => Type::Bool,
             Ret::String => Type::String,
+            Ret::Bytes => Type::Bytes,
             Ret::Nil => Type::Nil,
-            Ret::ByteTensor => Type::Tensor {
-                dtype: Box::new(Type::Scalar(crate::common::DType::U8)),
-                shape: crate::common::types::ShapeType::Ranked(vec![
-                    crate::common::types::DimExpr::Symbolic("_".to_string()),
-                ]),
-                device: crate::common::types::DeviceType::Concrete(crate::common::Device::Cpu),
-            },
             Ret::CheckedPath => Type::CheckedPath,
             Ret::List([elem]) => Type::List(Box::new(elem.materialize())),
             Ret::Dict([k, v]) => Type::Dict(Box::new(k.materialize()), Box::new(v.materialize())),
@@ -552,16 +582,9 @@ const JSON_METHODS: &[MethodGroup] = &[
 // ── file ── 返回类型与元数逐条核对自 `builtins/file.rs::call_file_method`
 // 元数由各 arm 里 `expect_str(N, …)` / `args.get(N)` 的最大下标 +1 得出。 ──
 const FILE_METHODS: &[MethodGroup] = &[
-    // String —— 路径派生与读取
+    // String —— 路径派生与文本读取
     MethodGroup::new(
-        &[
-            "read_text",
-            "read_bytes",
-            "abs",
-            "basename",
-            "dirname",
-            "extname",
-        ],
+        &["read_text", "abs", "basename", "dirname", "extname"],
         1,
         Ret::String,
     ),
@@ -594,20 +617,13 @@ const FILE_METHODS: &[MethodGroup] = &[
     ),
     // Nil —— 写操作一族（2 元）
     MethodGroup::new(
-        &[
-            "write_text",
-            "append_text",
-            "write_bytes",
-            "write_binary",
-            "rename",
-            "copy",
-        ],
+        &["write_text", "append_text", "write_bytes", "rename", "copy"],
         2,
         Ret::Nil,
     ),
-    // ByteTensor —— 零装箱二进制字节流读写（供 std/nn/safetensors、std/nn/gguf 等复用）
-    MethodGroup::new(&["read_binary"], 1, Ret::ByteTensor),
-    MethodGroup::new(&["read_binary_range"], 3, Ret::ByteTensor),
+    // Bytes —— 一等零拷贝二进制字节流读写
+    MethodGroup::new(&["read_bytes"], 1, Ret::Bytes),
+    MethodGroup::new(&["read_bytes_range"], 3, Ret::Bytes),
 ];
 
 // ── exec ── `exec_parallel` 的成功路径返回 `Ok(Value::List[Dict])` ────────

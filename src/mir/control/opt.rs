@@ -114,6 +114,7 @@ enum ConstKey {
     FloatBits(u64),
     ScalarBits(crate::common::DType, u64),
     String(String),
+    Bytes(Vec<u8>),
     Char(char),
     BuiltinFn(BuiltinFnId),
 }
@@ -129,6 +130,7 @@ fn const_key(c: &ControlConst) -> Option<ConstKey> {
             Some(ConstKey::ScalarBits(dt, bits))
         }
         ControlConst::String(s) => Some(ConstKey::String(s.clone())),
+        ControlConst::Bytes(b) => Some(ConstKey::Bytes(b.clone())),
         ControlConst::Char(ch) => Some(ConstKey::Char(*ch)),
         ControlConst::BuiltinFn(id) => Some(ConstKey::BuiltinFn(*id)),
         ControlConst::BuiltinModule(_) | ControlConst::MissingArg => None,
@@ -143,6 +145,7 @@ fn const_is_truthy(c: &ControlConst) -> bool {
         ControlConst::Float(f) => *f != 0.0 && !f.is_nan(),
         ControlConst::Scalar(s) => s.is_truthy(),
         ControlConst::String(s) => !s.is_empty(),
+        ControlConst::Bytes(b) => !b.is_empty(),
         ControlConst::Char(c) => *c != '\0',
         ControlConst::BuiltinFn(_) | ControlConst::BuiltinModule(_) => true,
     }
@@ -156,6 +159,7 @@ fn value_to_control_const(v: &Value) -> Option<ControlConst> {
         Value::Float(f) => Some(ControlConst::Float(*f)),
         Value::Scalar(s) => Some(ControlConst::Scalar(*s)),
         Value::String(s) => Some(ControlConst::String(s.clone())),
+        Value::Bytes(b) => Some(ControlConst::Bytes(b.as_slice().to_vec())),
         Value::Char(c) => Some(ControlConst::Char(*c)),
         _ => None,
     }
@@ -1446,11 +1450,12 @@ fn coalesce_struct_projection_loads(
                 drop_pcs.push(*load_pc);
             }
             for &(p_pc, f_sym) in &ordered_projs {
-                if let ControlInst::ProjectField { dst, .. } = &block.insts[p_pc] {
+                if let ControlInst::ProjectField { dst, slot, .. } = &block.insts[p_pc] {
                     block.insts[p_pc] = ControlInst::ProjectField {
                         dst: *dst,
                         receiver: keep_dst,
                         field: f_sym,
+                        slot: *slot,
                     };
                 }
             }

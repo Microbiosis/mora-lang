@@ -75,6 +75,7 @@ pub(crate) fn duration_from_ms(val: &Value, callee: &str) -> MoraResult<std::tim
     }
 }
 
+pub mod bytes;
 pub mod exec;
 pub mod file;
 pub(crate) mod impls;

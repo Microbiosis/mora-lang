@@ -29,14 +29,6 @@ fn cpu_ranked_tensor(dtype: Type) -> Type {
     tensor(dtype, ranked_shape(), DeviceType::Concrete(Device::Cpu))
 }
 
-fn byte_tensor() -> Type {
-    tensor(
-        Type::Scalar(DType::U8),
-        ShapeType::Ranked(vec![DimExpr::Symbolic("_".to_string())]),
-        DeviceType::Concrete(Device::Cpu),
-    )
-}
-
 fn method(receiver: &Type, name: &str) -> Option<Type> {
     builtin_method_type(receiver, name)
 }
@@ -44,6 +36,11 @@ fn method(receiver: &Type, name: &str) -> Option<Type> {
 #[test]
 fn string_methods_resolve() {
     assert_eq!(method(&Type::String, "len"), Some(Type::Int));
+    assert_eq!(method(&Type::String, "byte_len"), Some(Type::Int));
+    assert_eq!(method(&Type::String, "byte_at"), Some(Type::Int));
+    assert_eq!(method(&Type::String, "byte_slice"), Some(Type::String));
+    assert_eq!(method(&Type::String, "find_byte"), Some(Type::Int));
+    assert_eq!(method(&Type::String, "to_bytes"), Some(Type::Bytes));
     assert_eq!(method(&Type::String, "split"), Some(list(Type::String)));
     assert_eq!(method(&Type::String, "upper"), Some(Type::String));
     assert_eq!(method(&Type::String, "lower"), Some(Type::String));
@@ -52,6 +49,75 @@ fn string_methods_resolve() {
     assert_eq!(method(&Type::String, "starts_with"), Some(Type::Bool));
     assert_eq!(method(&Type::String, "ends_with"), Some(Type::Bool));
     assert_eq!(method(&Type::String, "contains"), Some(Type::Bool));
+}
+
+#[test]
+fn bytes_methods_resolve_and_match_runtime_table() {
+    for name in [
+        "len",
+        "at",
+        "find",
+        "read_u16_le",
+        "read_i16_le",
+        "read_u32_le",
+        "read_i32_le",
+        "read_i64_le",
+    ] {
+        assert_eq!(method(&Type::Bytes, name), Some(Type::Int), "bytes.{name}");
+    }
+    for name in ["read_f32_le", "read_f64_le"] {
+        assert_eq!(
+            method(&Type::Bytes, name),
+            Some(Type::Float),
+            "bytes.{name}"
+        );
+    }
+    for name in ["is_empty", "starts_with", "ends_with", "contains"] {
+        assert_eq!(method(&Type::Bytes, name), Some(Type::Bool), "bytes.{name}");
+    }
+    assert_eq!(
+        method(&Type::Bytes, "get"),
+        Some(Type::Union(vec![Type::Int, Type::Nil]))
+    );
+    for name in [
+        "slice",
+        "push",
+        "set",
+        "concat",
+        "push_u16_le",
+        "push_i16_le",
+        "push_u32_le",
+        "push_i32_le",
+        "push_i64_le",
+        "push_f32_le",
+        "push_f64_le",
+    ] {
+        assert_eq!(
+            method(&Type::Bytes, name),
+            Some(Type::Bytes),
+            "bytes.{name}"
+        );
+    }
+    assert_eq!(method(&Type::Bytes, "split"), Some(list(Type::Bytes)));
+    for name in ["to_utf8", "to_utf8_lossy", "to_hex"] {
+        assert_eq!(
+            method(&Type::Bytes, name),
+            Some(Type::String),
+            "bytes.{name}"
+        );
+    }
+    assert_eq!(
+        method(&Type::Bytes, "try_to_utf8"),
+        Some(Type::Result_(
+            Box::new(Type::String),
+            Box::new(Type::String)
+        ))
+    );
+    assert_eq!(method(&Type::Bytes, "to_list"), Some(list(Type::Int)));
+    assert_eq!(
+        builtin_method_names(&Type::Bytes),
+        crate::runtime::builtins::bytes::BYTES_METHOD_NAMES
+    );
 }
 
 #[test]
@@ -266,7 +332,7 @@ fn tensor_reductions_follow_dtype() {
 fn tensor_conversion_methods() {
     let x = cpu_ranked_tensor(Type::Float);
     assert_eq!(method(&x, "to_list"), Some(list(Type::Any)));
-    assert_eq!(method(&x, "to_bytes"), Some(byte_tensor()));
+    assert_eq!(method(&x, "to_bytes"), Some(Type::Bytes));
     assert_eq!(method(&x, "to_utf8"), Some(Type::String));
 }
 
@@ -379,6 +445,7 @@ fn unknown_receiver_variants_are_none() {
 fn method_names_are_non_empty_and_resolvable() {
     let receivers = [
         Type::String,
+        Type::Bytes,
         list(Type::Int),
         dict(Type::String, Type::Int),
         cpu_ranked_tensor(Type::Float),
@@ -424,9 +491,17 @@ fn method_type_is_pure_and_stable() {
 fn registered_types_match_hm_dispatch_table() {
     // 除依赖实参的 5 个 Tensor 方法外，本表必须与 HM 实际查询的规范化方法签名表
     // （`dispatch::method_return_type`）逐条一致；任何不一致都说明两处规则不再同步。
-    let arg_dependent = ["reshape", "transpose", "to", "to_dtype", "to_device"];
+    let arg_dependent = [
+        "reshape",
+        "transpose",
+        "index_select",
+        "to",
+        "to_dtype",
+        "to_device",
+    ];
     let receivers = [
         Type::String,
+        Type::Bytes,
         list(Type::Int),
         dict(Type::String, Type::Int),
         cpu_ranked_tensor(Type::Float),
@@ -649,9 +724,21 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
     // 候选表比本表宽：dispatch 对某方法给出具体返回类型时，本表必须登记同一类型，
     // 用于发现漏登记的 dispatch 签名（与 net_methods/tests.rs 同判据）。
     // Tensor 上依赖实参的 5 个方法在表里是精化投影（dispatch 一律 any_tensor），豁免。
-    const ARG_DEPENDENT_TENSOR: &[&str] = &["reshape", "transpose", "to", "to_dtype", "to_device"];
+    const ARG_DEPENDENT_TENSOR: &[&str] = &[
+        "reshape",
+        "transpose",
+        "index_select",
+        "to",
+        "to_dtype",
+        "to_device",
+    ];
     const STRING_CANDIDATES: &[&str] = &[
         "len",
+        "byte_len",
+        "byte_at",
+        "byte_slice",
+        "find_byte",
+        "to_bytes",
         "upper",
         "lower",
         "trim",
@@ -663,6 +750,41 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
         "to_string",
         "json",
         "join",
+    ];
+    const BYTES_CANDIDATES: &[&str] = &[
+        "len",
+        "is_empty",
+        "get",
+        "at",
+        "slice",
+        "push",
+        "set",
+        "concat",
+        "find",
+        "starts_with",
+        "ends_with",
+        "contains",
+        "split",
+        "to_utf8",
+        "try_to_utf8",
+        "to_utf8_lossy",
+        "to_hex",
+        "to_list",
+        "read_u16_le",
+        "read_i16_le",
+        "read_u32_le",
+        "read_i32_le",
+        "read_i64_le",
+        "read_f32_le",
+        "read_f64_le",
+        "push_u16_le",
+        "push_i16_le",
+        "push_u32_le",
+        "push_i32_le",
+        "push_i64_le",
+        "push_f32_le",
+        "push_f64_le",
+        "no_such_method",
     ];
     const LIST_CANDIDATES: &[&str] = &[
         "map",
@@ -721,6 +843,7 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
         "with_grad",
         "rms_norm",
         "layer_norm",
+        "rope",
         "sum",
         "max",
         "min",
@@ -731,6 +854,7 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
         "to_utf8",
         "reshape",
         "transpose",
+        "index_select",
         "to",
         "to_dtype",
         "to_device",
@@ -741,6 +865,7 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
     ];
     let probes: &[(Type, &[&str])] = &[
         (Type::String, STRING_CANDIDATES),
+        (Type::Bytes, BYTES_CANDIDATES),
         (list(Type::Int), LIST_CANDIDATES),
         (dict(Type::String, Type::Int), DICT_CANDIDATES),
         (cpu_ranked_tensor(Type::Float), TENSOR_CANDIDATES),
@@ -867,9 +992,13 @@ fn list_string_matches_dispatch_signatures() {
 
 #[test]
 fn string_receiver_matches_dispatch_signatures() {
-    // 普查里 String 的缺口只有 json；其余 9 个方法必须与 dispatch 逐条一致。
     for name in [
         "len",
+        "byte_len",
+        "byte_at",
+        "byte_slice",
+        "find_byte",
+        "to_bytes",
         "upper",
         "lower",
         "trim",
@@ -900,4 +1029,40 @@ fn scalar_table_is_pure_and_stable() {
         builtin_method_names(&receiver)
     );
     assert_eq!(method(&receiver, "no_such_method"), None);
+}
+
+#[test]
+fn dyn_tensor_exposes_only_safe_metadata_and_lifecycle_methods() {
+    assert_eq!(method(&Type::DynTensor, "dtype"), Some(Type::String));
+    assert_eq!(method(&Type::DynTensor, "device"), Some(Type::String));
+    assert_eq!(method(&Type::DynTensor, "shape"), Some(list(Type::Int)));
+    assert_eq!(method(&Type::DynTensor, "ndim"), Some(Type::Int));
+    assert_eq!(method(&Type::DynTensor, "numel"), Some(Type::Int));
+    assert_eq!(method(&Type::DynTensor, "with_grad"), Some(Type::DynTensor));
+    assert_eq!(method(&Type::DynTensor, "to_dtype"), Some(Type::DynTensor));
+    assert_eq!(method(&Type::DynTensor, "to_device"), Some(Type::DynTensor));
+    assert_eq!(method(&Type::DynTensor, "into_dyn"), Some(Type::DynTensor));
+    assert_eq!(
+        method(&cpu_ranked_tensor(Type::Float), "into_dyn"),
+        Some(Type::DynTensor)
+    );
+    // 形状/数学算子必须在 unpack 后对静态 Tensor 调用，DynTensor 上不可直接调用。
+    for disallowed in [
+        "reshape",
+        "transpose",
+        "softmax",
+        "relu",
+        "rope",
+        "index_select",
+    ] {
+        assert_eq!(
+            method(&Type::DynTensor, disallowed),
+            None,
+            "DynTensor.{disallowed} 不应直接可用"
+        );
+        assert!(
+            super::is_tensor_only_method(disallowed),
+            "{disallowed} 应标记为 tensor-only 方法"
+        );
+    }
 }

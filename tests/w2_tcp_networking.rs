@@ -77,7 +77,7 @@ let resp1 = c1.read(128)
 c1.close()
 
 let c2: tcp_stream = tcp_connect(addr, 2000)
-c2.write_bytes([65, 66, 67, 68])
+c2.write_bytes(b"ABCD")
 let raw_back = c2.read_bytes(16)
 c2.close()
 
@@ -85,7 +85,7 @@ let accepted_n = accept_task.join()
 let srv_status = server_worker.join()
 listener.close()
 
-[str(accepted_n), srv_status, resp1, str(raw_back), str(listener.is_closed()), str(c1.is_closed()), str(peer == addr), str(type_of(listener)), str(type_of(c1))]
+[str(accepted_n), srv_status, resp1, raw_back.to_utf8(), str(listener.is_closed()), str(c1.is_closed()), str(peer == addr), str(type_of(listener)), str(type_of(c1))]
 "#;
     let out = compile_check_and_run(src);
     let Value::List(items) = out else {
@@ -98,7 +98,7 @@ listener.close()
         v[2],
         Value::String("HTTP/1.1 200 OK\r\n\r\nPING\nhello".to_string())
     );
-    assert_eq!(v[3], Value::String("[65, 66, 67, 68]".to_string()));
+    assert_eq!(v[3], Value::String("ABCD".to_string()));
     assert_eq!(v[4], Value::String("true".to_string()));
     assert_eq!(v[5], Value::String("true".to_string()));
     assert_eq!(v[6], Value::String("true".to_string()));

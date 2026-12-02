@@ -24,8 +24,9 @@
 | **纯 Mora 库** | 模块是 `std/**.mora` 源文件 | 全部条款（模块级 + 库级） |
 | **内建库** | 模块是 Rust 侧的内建模块对象（`mora::value::MODULE_OBJECTS`：json / file / exec / math / stats / linalg / random） | 库级条款 + §2b 内建库专有条款 |
 
-一个库可以同时有两种形态的模块（如 `json` 库既有内建 `json.*` 又有 `std/json.mora`）——
-此时**模块级条款只作用于 Mora 模块，内建库专有条款只作用于内建模块**。
+宿主内建原语（如字节级 RFC 8259 编解码 `json`、进程原语 `exec`、文件原语 `file`）与构建在其上的纯 Mora 高层库
+（如编译期 `@tag` 投影库 `std/json`、领域封装 `std/proc`、`std/os`）按实际职责分别独立登记成库（见
+[`docs/decisions/freeze-pseudo-bootstrapping.md`](decisions/freeze-pseudo-bootstrapping.md)）；严禁将两层强塞进同一库制造伪冲突或以「去 Rust 化」为由重写宿主原语。若某库确因特殊原因按 S8.2 登记例外而并存两种模块，模块级条款只作用于 Mora 模块，内建库专有条款只作用于内建模块。
 
 ## 1. 模块与命名
 
@@ -84,7 +85,7 @@
 | S5.2 | 适配库必须声明版本矩阵 `follows` / `supports` / `rejects` / `degrade` | 自动 |
 | S5.3 | 官方库**默认全平台**；**只有适配库**可以收窄 `platform`，且必须写明理由 | 自动 |
 | S5.4 | 平台串非法属提示字段问题：警告后继续并按全平台回落，记 degraded | 自动 |
-| S5.5 | 自举期间全部库一律 `stability: experimental`（含基础库） | 自动 |
+| S5.5 | v0.x 核心原语收敛期（1.0 前）全部库一律 `stability: experimental`（含基础库） | 自动 |
 | S5.6 | 适配库的 stable 只意味着「能编译、能过测试、跟得上上游」，**不意味着 API 不变** | 评审 |
 
 ## 6. 写法格式

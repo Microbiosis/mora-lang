@@ -168,5 +168,8 @@ fn plain_scalar(op: BinaryOp, lhs: &Type, rhs: &Type) -> Option<Type> {
     if matches!(op, BinaryOp::Add) && matches!((lhs, rhs), (Type::String, Type::String)) {
         return Some(Type::String);
     }
+    if matches!(op, BinaryOp::Add) && matches!((lhs, rhs), (Type::Bytes, Type::Bytes)) {
+        return Some(Type::Bytes);
+    }
     None
 }

@@ -94,6 +94,22 @@ impl Inferencer {
                     return matches!(value.kind, HirExprKind::Literal(Literal::Bool(true, _)));
                 }
                 let short = name.strip_prefix("Tensor::").unwrap_or(name.as_str());
+                if name == "DynTensor::pack" || name == "dyn_tensor::pack" {
+                    return args
+                        .first()
+                        .or_else(|| named_args.first().map(|(_, v)| v))
+                        .is_some_and(|v| self.expr_produces_grad_tensor(v));
+                }
+                if matches!(short, "embedding" | "rope") {
+                    if let Some(first) = args.first() {
+                        return self.expr_produces_grad_tensor(first);
+                    }
+                    let target_key = if short == "embedding" { "weight" } else { "x" };
+                    if let Some((_, val)) = named_args.iter().find(|(k, _)| k == target_key) {
+                        return self.expr_produces_grad_tensor(val);
+                    }
+                    return false;
+                }
                 let index = match short {
                     "tensor" | "from_list" | "zeros" | "ones" | "randn" | "rand" => 3,
                     "full" => 4,
@@ -123,9 +139,8 @@ impl Inferencer {
                 },
                 "reshape" | "transpose" | "contiguous" | "to" | "to_dtype" | "to_device"
                 | "abs" | "sqrt" | "exp" | "ln" | "log" | "relu" | "gelu" | "silu" | "tanh"
-                | "sigmoid" | "softmax" | "log_softmax" | "rms_norm" | "layer_norm" => {
-                    self.expr_produces_grad_tensor(receiver)
-                }
+                | "sigmoid" | "softmax" | "log_softmax" | "rms_norm" | "layer_norm"
+                | "index_select" | "rope" | "into_dyn" => self.expr_produces_grad_tensor(receiver),
                 _ => false,
             },
             HirExprKind::Binary { left, right, .. } => {
@@ -279,6 +294,12 @@ impl Inferencer {
             }
             arg = arg.with_dims(dims);
         }
+        if let Some(dtype) = self.expr_static_dtype_provenance(expr) {
+            arg = arg.with_dtype_override(dtype);
+        }
+        if let Some(device) = self.expr_static_device_provenance(expr) {
+            arg = arg.with_device_override(device);
+        }
         arg
     }
 
@@ -298,7 +319,12 @@ impl Inferencer {
             HirExprKind::Variable(name)
                 if self.active_const_params.contains(name) || shape_symbols.contains(name) =>
             {
-                Some(DimExpr::Symbolic(name.clone()))
+                let canonical = self
+                    .active_dim_aliases
+                    .get(name)
+                    .cloned()
+                    .unwrap_or_else(|| name.clone());
+                Some(DimExpr::Symbolic(canonical))
             }
             HirExprKind::Binary { left, op, right } => {
                 let dim_op = match op {
@@ -539,6 +565,18 @@ impl Inferencer {
                 //    - 模块对象：模块规则覆盖，未知方法由运行期报错（d337）；
                 //    - Bool / Char / Nil：方法集为空且现有护栏钉住运行期错误形态。
                 if receiver_has_closed_method_set(&resolved_receiver) {
+                    if matches!(resolved_receiver, Type::DynTensor)
+                        && crate::typeck::builtin_methods::is_tensor_only_method(method)
+                    {
+                        self.push_hm_error(HmTypeError::UnificationFailure {
+                            expected: format!(
+                                "statically unpacked Tensor<D, S, Dev> for '.{method}()' (use `unpack ... as x: Tensor<D, S, Dev> in ... end` first)"
+                            ),
+                            got: format!("DynTensor.{method}()"),
+                            span: Some(span),
+                        });
+                        return Type::Unknown;
+                    }
                     let available = self.available_method_names(&resolved_receiver);
                     let hint = if available.is_empty() {
                         String::new()
@@ -568,8 +606,12 @@ impl Inferencer {
         };
         let layout = self.struct_layouts.get(name)?;
         let field_ty = layout.fields.get(field)?;
-        let mapping =
-            self.generic_argument_mapping(&layout.type_params, &layout.const_params, generics);
+        let mapping = self.ordered_generic_mapping(
+            &layout.param_kinds,
+            &layout.type_params,
+            &layout.const_params,
+            generics,
+        );
         let substituted = substitute_type_params(field_ty, &mapping);
         Some(self.hm.subst.apply(&substituted))
     }

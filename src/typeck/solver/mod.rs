@@ -543,6 +543,7 @@ impl HMInference {
             "float" => Type::Float,
             "number" => Type::Union(vec![Type::Int, Type::Float]),
             "string" => Type::String,
+            "bytes" => Type::Bytes,
             "char" => Type::Char,
             "bool" => Type::Bool,
             "nil" => Type::Nil,
@@ -570,6 +571,7 @@ impl HMInference {
                 Type::TaskHandle(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any)))
             }
             "tensor" => Type::any_tensor(),
+            "dyntensor" | "dyn_tensor" => Type::DynTensor,
             _ => {
                 if let Some(aliased) = self.type_aliases.get(target_type) {
                     return self.resolve_type_aliases(aliased);

@@ -1450,32 +1450,31 @@ pub(crate) fn construct_struct_instance_with_consts(
             args.len()
         )));
     }
-    let mut fields: std::collections::HashMap<String, Value> =
-        std::collections::HashMap::with_capacity(def.fields.len());
+    let mut slots: Vec<Value> = vec![Value::MissingArg; def.fields.len()];
     for (idx, val) in args.into_iter().enumerate() {
-        fields.insert(def.fields[idx].name.clone(), val);
+        slots[idx] = val;
     }
     for (kw, val) in named_args {
-        if !def.fields.iter().any(|f| f.name == kw) {
+        let Some(slot) = def.field_index(&kw) else {
             return Err(MoraError::Runtime(format!(
                 "struct '{}' has no field '{}'",
                 def.name, kw
             )));
-        }
-        if fields.contains_key(&kw) {
+        };
+        if !matches!(slots[slot], Value::MissingArg) {
             return Err(MoraError::Runtime(format!(
                 "struct '{}': duplicate value for field '{}'",
                 def.name, kw
             )));
         }
-        fields.insert(kw, val);
+        slots[slot] = val;
     }
 
-    let mut pending_defaults: Vec<(String, crate::mir::control::FnId)> = Vec::new();
-    for f in &def.fields {
-        if !fields.contains_key(&f.name) {
+    let mut pending_defaults: Vec<(usize, String, crate::mir::control::FnId)> = Vec::new();
+    for (idx, f) in def.fields.iter().enumerate() {
+        if matches!(slots[idx], Value::MissingArg) {
             if let Some(df_id) = f.default_fn {
-                pending_defaults.push((f.name.clone(), df_id));
+                pending_defaults.push((idx, f.name.clone(), df_id));
             } else {
                 return Err(MoraError::Runtime(format!(
                     "struct '{}' missing required field '{}'",
@@ -1486,15 +1485,15 @@ pub(crate) fn construct_struct_instance_with_consts(
     }
 
     if pending_defaults.is_empty() {
-        let const_args = finalize_struct_const_args(&def, &explicit_const_args, &fields)?;
+        let const_args = finalize_struct_const_args(&def, &explicit_const_args, &slots)?;
         return Ok(CallAction::Done(Value::StructInstance {
-            fields: fields.into(),
+            fields: crate::value::struct_fields::StructFields::from_slots(slots),
             const_args: Arc::from(const_args),
             def,
         }));
     }
 
-    let (first_field, first_fn) = pending_defaults.remove(0);
+    let (first_slot, first_field, first_fn) = pending_defaults.remove(0);
     let thunk = Value::Task {
         name: format!("{}::default_{}", def.name, first_field),
         params: Vec::new(),
@@ -1506,10 +1505,10 @@ pub(crate) fn construct_struct_instance_with_consts(
         combinator: Box::new(CombinatorFrame::StructInit(Box::new(
             super::continuation::StructInitState {
                 def,
-                fields,
+                slots,
                 const_args: explicit_const_args,
                 pending_defaults,
-                current_field: first_field,
+                current_slot: first_slot,
             },
         ))),
         callee: thunk,
@@ -1580,12 +1579,12 @@ pub(crate) fn construct_enum_variant_with_consts(
 pub(crate) fn finalize_struct_const_args(
     def: &StructDefRuntime,
     explicit: &[(String, i64)],
-    fields: &std::collections::HashMap<String, Value>,
+    slots: &[Value],
 ) -> MoraResult<Vec<(String, i64)>> {
     let mut out: Vec<(String, i64)> = explicit.to_vec();
     for (cname, fidx, aidx) in &def.const_shape_bindings {
         if let Some(fdef) = def.fields.get(*fidx)
-            && let Some(Value::Tensor(t)) = fields.get(&fdef.name)
+            && let Some(Value::Tensor(t)) = slots.get(*fidx)
             && let Some(&actual_dim) = t.shape.get(*aidx)
         {
             let actual_i64 = actual_dim as i64;
@@ -1698,7 +1697,7 @@ pub(crate) fn dispatch_method<'a>(
         let recv_ref = receiver.value();
         let is_direct_struct_field = args.is_empty()
             && named_args.is_empty()
-            && matches!(recv_ref, Value::StructInstance { fields, .. } if fields.contains_key(method));
+            && matches!(recv_ref, Value::StructInstance { fields, def, .. } if fields.get_by_name(def, method).is_some());
         if !is_direct_struct_field {
             if matches!(
                 recv_ref,
@@ -1844,17 +1843,34 @@ fn dispatch_owned_method(
             }
             unreachable!("List.push / set / take / drop always handled synchronously")
         }
+        Value::Bytes(b)
+            if named_args.is_empty()
+                && crate::runtime::builtins::bytes::BYTES_METHOD_NAMES.contains(&method) =>
+        {
+            return crate::runtime::builtins::bytes::call_method_bytes_fbip(
+                b,
+                method,
+                &args,
+                Some(&core.session.fbip_stats),
+            )
+            .map(CallAction::Done);
+        }
         other => other,
     };
 
-    // P6-1 Perceus/FBIP: Direct zero-arg struct field projection moves the field out in $O(1)$
-    // when `StructInstance.fields` is uniquely owned (`Arc::strong_count == 1`) and drops the
-    // enclosing `StructInstance` immediately, preserving `Arc::strong_count == 1` on the field.
+    // P6-1 / Foundation #2 Perceus/FBIP: Direct zero-arg struct field projection moves the field
+    // out of its fixed slot in $O(1)$ when `StructFields` is uniquely owned (`Arc::strong_count == 1`)
+    // and drops the enclosing `StructInstance` immediately, preserving `Arc::strong_count == 1`.
     if args.is_empty()
         && named_args.is_empty()
-        && let Value::StructInstance { ref mut fields, .. } = receiver
-        && let Some(val) = fields.remove_if_unique(method)
+        && let Value::StructInstance {
+            ref mut fields,
+            ref def,
+            ..
+        } = receiver
+        && let Some(val) = fields.take_by_name_if_unique(def, method)
     {
+        core.session.fbip_stats.on_struct_projection();
         drop(receiver);
         return Ok(CallAction::Done(val));
     }
@@ -1905,7 +1921,7 @@ fn dispatch_owned_method(
             // 1. Direct field read when invoked with 0 args (`obj.field`)
             if args.is_empty()
                 && named_args.is_empty()
-                && let Some(val) = fields.get(method)
+                && let Some(val) = fields.get_by_name(def, method)
             {
                 return Ok(CallAction::Done(val.clone()));
             }
@@ -1917,7 +1933,7 @@ fn dispatch_owned_method(
             }
             // 3. Built-in struct instance reflection / projection & Layer parameter-state methods
             match method {
-                "to_dict" => return Ok(CallAction::Done(Value::Dict(fields.clone()))),
+                "to_dict" => return Ok(CallAction::Done(Value::Dict(fields.to_dict(def)))),
                 "schema" => return Ok(CallAction::Done(def.to_schema_value())),
                 "tags" => return Ok(CallAction::Done(def.to_tags_value())),
                 "json" => {
@@ -1974,7 +1990,7 @@ fn dispatch_owned_method(
                 _ => {}
             }
             // 4. Callable field invocation (`obj.callback(x)`)
-            if let Some(callable) = fields.get(method).cloned() {
+            if let Some(callable) = fields.get_by_name(def, method).cloned() {
                 return resolve_value_call_named(callable, args, named_args, core);
             }
             return Err(MoraError::Runtime(format!(
@@ -2566,8 +2582,7 @@ fn resolve_tcp_stream_method(
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
                 let bytes = stream.read_bytes(max_bytes, eff_ctx.as_ref()).await?;
-                let vals: Vec<Value> = bytes.into_iter().map(|b| Value::Int(b as i64)).collect();
-                Ok(Value::List(vals.into()))
+                Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
             })))
         }
         "read_line" => {
@@ -2618,34 +2633,18 @@ fn resolve_tcp_stream_method(
                     args.len()
                 )));
             }
-            let Value::List(items) = &args[0] else {
+            let Value::Bytes(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
-                    "tcp_stream.write_bytes(bytes, ctx?): expected list<int>, got {}",
+                    "tcp_stream.write_bytes(bytes, ctx?): expected bytes, got {}",
                     crate::flow::type_name(&args[0])
                 )));
             };
-            let mut raw = Vec::with_capacity(items.len());
-            for item in items.iter() {
-                match item {
-                    Value::Int(n) if (0..=255).contains(n) => raw.push(*n as u8),
-                    Value::Int(n) => {
-                        return Err(MoraError::Runtime(format!(
-                            "tcp_stream.write_bytes: byte value {n} out of range 0..=255"
-                        )));
-                    }
-                    other => {
-                        return Err(MoraError::Runtime(format!(
-                            "tcp_stream.write_bytes: expected int byte 0..=255, got {}",
-                            crate::flow::type_name(other)
-                        )));
-                    }
-                }
-            }
+            let raw = data.clone();
             let explicit_ctx = parse_optional_tcp_ctx(args.get(1), "tcp_stream.write_bytes")?;
             let eff_ctx = explicit_ctx.or_else(|| core.session.task_context.clone());
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
-                let n = stream.write_bytes(&raw, eff_ctx.as_ref()).await?;
+                let n = stream.write_bytes(raw.as_slice(), eff_ctx.as_ref()).await?;
                 Ok(Value::Int(n as i64))
             })))
         }
@@ -2846,8 +2845,7 @@ fn resolve_tls_stream_method(
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
                 let bytes = stream.read_bytes(max_bytes, eff_ctx.as_ref()).await?;
-                let vals: Vec<Value> = bytes.into_iter().map(|b| Value::Int(b as i64)).collect();
-                Ok(Value::List(vals.into()))
+                Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
             })))
         }
         "read_line" => {
@@ -2898,34 +2896,18 @@ fn resolve_tls_stream_method(
                     args.len()
                 )));
             }
-            let Value::List(items) = &args[0] else {
+            let Value::Bytes(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
-                    "tls_stream.write_bytes(bytes, ctx?): expected list<int>, got {}",
+                    "tls_stream.write_bytes(bytes, ctx?): expected bytes, got {}",
                     crate::flow::type_name(&args[0])
                 )));
             };
-            let mut raw = Vec::with_capacity(items.len());
-            for item in items.iter() {
-                match item {
-                    Value::Int(n) if (0..=255).contains(n) => raw.push(*n as u8),
-                    Value::Int(n) => {
-                        return Err(MoraError::Runtime(format!(
-                            "tls_stream.write_bytes: byte value {n} out of range 0..=255"
-                        )));
-                    }
-                    other => {
-                        return Err(MoraError::Runtime(format!(
-                            "tls_stream.write_bytes: expected int byte 0..=255, got {}",
-                            crate::flow::type_name(other)
-                        )));
-                    }
-                }
-            }
+            let raw = data.clone();
             let explicit_ctx = parse_optional_tcp_ctx(args.get(1), "tls_stream.write_bytes")?;
             let eff_ctx = explicit_ctx.or_else(|| core.session.task_context.clone());
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
-                let n = stream.write_bytes(&raw, eff_ctx.as_ref()).await?;
+                let n = stream.write_bytes(raw.as_slice(), eff_ctx.as_ref()).await?;
                 Ok(Value::Int(n as i64))
             })))
         }
@@ -4926,6 +4908,44 @@ pub fn resolve_dyn_call_named(
             .map(CallAction::Done);
     }
 
+    if let Some(assoc) = name
+        .strip_prefix("DynTensor::")
+        .or_else(|| name.strip_prefix("dyn_tensor::"))
+    {
+        if assoc == "pack" {
+            let val = if !named_args.is_empty() {
+                if args.is_empty() && named_args.len() == 1 && named_args[0].0 == "tensor" {
+                    named_args
+                        .into_iter()
+                        .next()
+                        .expect("validated 1 named arg")
+                        .1
+                } else {
+                    return Err(MoraError::Runtime(
+                        "DynTensor::pack(tensor) expects 1 tensor argument".to_string(),
+                    ));
+                }
+            } else if args.len() == 1 {
+                args.into_iter().next().expect("validated 1 positional arg")
+            } else {
+                return Err(MoraError::Runtime(format!(
+                    "DynTensor::pack(tensor) expects 1 argument, got {}",
+                    args.len()
+                )));
+            };
+            return match val {
+                Value::Tensor(t) => Ok(CallAction::Done(Value::Tensor(t))),
+                other => Err(MoraError::Runtime(format!(
+                    "DynTensor::pack(tensor) expects a Tensor, got {}",
+                    crate::flow::type_name(&other)
+                ))),
+            };
+        }
+        return Err(MoraError::Runtime(format!(
+            "DynTensor has no associated function 'DynTensor::{assoc}'"
+        )));
+    }
+
     // Associated calls `Type::member(...)` for nominal structs, enums, and inherent impls.
     if let Some((type_name, member)) = name.split_once("::") {
         if let Some(sdef) = core.registry.struct_registry.get(type_name).cloned() {
@@ -5128,9 +5148,9 @@ fn collect_struct_tensors(
             visit(prefix.to_string(), Arc::clone(t));
         }
         Value::StructInstance { fields, def, .. } => {
-            for fdef in &def.fields {
+            for (idx, fdef) in def.fields.iter().enumerate() {
                 let fname = &fdef.name;
-                let Some(fval) = fields.get(fname) else {
+                let Some(fval) = fields.get_slot(idx) else {
                     continue;
                 };
                 let role = classify_layer_field(def, fname);
@@ -5319,9 +5339,9 @@ fn rebuild_with_state_dict(
             def,
         } => {
             let mut new_fields = fields.clone();
-            for fdef in &def.fields {
+            for (idx, fdef) in def.fields.iter().enumerate() {
                 let fname = &fdef.name;
-                let Some(fval) = fields.get(fname) else {
+                let Some(fval) = fields.get_slot(idx) else {
                     continue;
                 };
                 if classify_layer_field(def, fname) == LayerFieldRole::Transient {
@@ -5330,7 +5350,7 @@ fn rebuild_with_state_dict(
                 let child_key = join_state_key(prefix, fname);
                 let updated =
                     rebuild_with_state_dict(fval, &child_key, state, matched_keys, missing_keys)?;
-                new_fields.insert_mut(fname.clone(), updated);
+                new_fields.set_slot_cow(idx, updated);
             }
             Ok(Value::StructInstance {
                 fields: new_fields,
@@ -5379,12 +5399,16 @@ fn move_struct_to_device(val: &Value, dev: &crate::common::Device) -> MoraResult
             const_args,
             def,
         } => {
-            let mut new_fields = HashMap::with_capacity(fields.len());
-            for (k, v) in fields {
-                new_fields.insert(k.clone(), move_struct_to_device(v, dev)?);
+            let mut new_slots = Vec::with_capacity(fields.len());
+            for slot in fields.as_slots() {
+                if matches!(slot, Value::MissingArg) {
+                    new_slots.push(Value::MissingArg);
+                } else {
+                    new_slots.push(move_struct_to_device(slot, dev)?);
+                }
             }
             Ok(Value::StructInstance {
-                fields: new_fields.into(),
+                fields: crate::value::struct_fields::StructFields::from_slots(new_slots),
                 const_args: Arc::clone(const_args),
                 def: Arc::clone(def),
             })

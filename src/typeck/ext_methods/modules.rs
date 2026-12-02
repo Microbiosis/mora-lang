@@ -16,7 +16,7 @@
 //!
 //! 模块名与方法名都区分大小写；未知模块或未知方法返回 `None`。
 
-use super::{byte_tensor, dict_of, list_of};
+use super::{dict_of, list_of};
 use crate::common::types::Type;
 
 /// 已覆盖的模块名，顺序即 [`super::known_modules`] 的返回顺序。
@@ -52,8 +52,9 @@ fn json_method_type(method: &str) -> Option<Type> {
 /// `read_binary` / `read_binary_range` 返回 `u8` 张量。
 fn file_method_type(method: &str) -> Option<Type> {
     Some(match method {
-        "read_text" | "read_bytes" | "abs" | "basename" | "dirname" | "extname" => Type::String,
+        "read_text" | "abs" | "basename" | "dirname" | "extname" => Type::String,
         "cwd" | "home_dir" | "os_name" | "arch" | "join" => Type::String,
+        "read_bytes" | "read_bytes_range" => Type::Bytes,
         "is_confined" => Type::Bool,
         "check_path" => Type::CheckedPath,
         "env" => Type::Union(vec![Type::String, Type::Nil]),
@@ -61,10 +62,7 @@ fn file_method_type(method: &str) -> Option<Type> {
         "list" => list_of(Type::String),
         "exists" | "is_file" | "is_dir" => Type::Bool,
         "mkdir" | "mkdir_all" | "remove" | "remove_all" | "touch" | "chdir" => Type::Nil,
-        "write_text" | "append_text" | "write_bytes" | "write_binary" | "rename" | "copy" => {
-            Type::Nil
-        }
-        "read_binary" | "read_binary_range" => byte_tensor(),
+        "write_text" | "append_text" | "write_bytes" | "rename" | "copy" => Type::Nil,
         _ => return None,
     })
 }

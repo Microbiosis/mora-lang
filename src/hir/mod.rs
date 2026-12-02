@@ -38,7 +38,7 @@ pub use lower::{Lower, MAX_EXPR_NESTING, parse_hir};
 pub use node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
     HirParam, HirPattern, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind,
-    HirStructField, HirTraitMethod,
+    HirStructField, HirTraitMethod, HirUnpackBinding,
 };
 pub use program::HirProgram;
 pub use results::TypeckResults;

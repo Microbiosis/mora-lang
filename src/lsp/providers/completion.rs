@@ -61,6 +61,7 @@ const CANONICAL_KEYWORDS: &[&str] = &[
     "timeout",
     "when",
     "assign",
+    "unpack",
     "transaction",
     "worker",
     "aggregate",
@@ -88,6 +89,14 @@ const STAGE3B_TYPES_AND_CTORS: &[(&str, &str)] = &[
     (
         "Tensor",
         "Tensor<DType, Shape, Device> first-class strided tensor",
+    ),
+    (
+        "DynTensor",
+        "Existentially packed tensor (unpack ... as x: Tensor<D, S, Dev> in ... end)",
+    ),
+    (
+        "DynTensor::pack",
+        "DynTensor::pack(tensor) -> DynTensor zero-copy existential pack",
     ),
     (
         "tcp_listener",
@@ -130,12 +139,24 @@ const STAGE3B_TYPES_AND_CTORS: &[(&str, &str)] = &[
         "Tensor::zeros(shape, dtype?, device?, requires_grad?)",
     ),
     (
+        "Tensor::zeros_like",
+        "Tensor::zeros_like(like, requires_grad?) -> zeros tensor matching shape/dtype/device",
+    ),
+    (
         "Tensor::ones",
         "Tensor::ones(shape, dtype?, device?, requires_grad?)",
     ),
     (
+        "Tensor::ones_like",
+        "Tensor::ones_like(like, requires_grad?) -> ones tensor matching shape/dtype/device",
+    ),
+    (
         "Tensor::full",
         "Tensor::full(shape, value, dtype?, device?, requires_grad?)",
+    ),
+    (
+        "Tensor::full_like",
+        "Tensor::full_like(like, value, requires_grad?) -> filled tensor matching shape/dtype/device",
     ),
     (
         "Tensor::eye",
@@ -159,7 +180,7 @@ const STAGE3B_TYPES_AND_CTORS: &[(&str, &str)] = &[
     ),
     (
         "Tensor::from_bytes",
-        "Tensor::from_bytes(bytes, shape, dtype, device?, requires_grad?) -> Tensor from raw little-endian u8 bytes",
+        "Tensor::from_bytes(data: bytes, shape, dtype, device?, requires_grad?) -> Tensor from raw little-endian bytes",
     ),
     (
         "Tensor::from_utf8",
@@ -168,6 +189,14 @@ const STAGE3B_TYPES_AND_CTORS: &[(&str, &str)] = &[
     (
         "Tensor::cat",
         "Tensor::cat(tensors, axis?) -> concatenate tensors along axis",
+    ),
+    (
+        "Tensor::embedding",
+        "Tensor::embedding(weight, indices) -> differentiable embedding lookup ([...idx_shape, embed_dim])",
+    ),
+    (
+        "Tensor::rope",
+        "Tensor::rope(x, pos_offset?, theta?) -> differentiable Rotary Position Embeddings",
     ),
     (
         "Tensor::devices",

@@ -47,6 +47,7 @@ pub(super) fn compile_pattern(
             }
             Literal::Char(c, _) => CompiledPattern::Char(*c),
             Literal::String(s, _) => CompiledPattern::String(s.clone()),
+            Literal::Bytes(b, _) => CompiledPattern::Bytes(b.clone()),
         },
         HirPattern::Tuple(items) => CompiledPattern::Tuple(
             items

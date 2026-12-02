@@ -768,20 +768,20 @@ impl<'a> VmEngine<'a> {
                 Ok(Some(Value::ComputeDag(Arc::new(final_dag))))
             }
             CombinatorFrame::StructInit(mut st) => {
-                st.fields.insert(st.current_field, reply);
+                st.slots[st.current_slot] = reply;
                 if st.pending_defaults.is_empty() {
                     let final_consts = super::builtins::finalize_struct_const_args(
                         &st.def,
                         &st.const_args,
-                        &st.fields,
+                        &st.slots,
                     )?;
                     return Ok(Some(Value::StructInstance {
-                        fields: st.fields.into(),
+                        fields: crate::value::struct_fields::StructFields::from_slots(st.slots),
                         const_args: Arc::from(final_consts),
                         def: st.def,
                     }));
                 }
-                let (next_field, next_fn_id) = st.pending_defaults.remove(0);
+                let (next_slot, _next_field, next_fn_id) = st.pending_defaults.remove(0);
                 let thunk = Value::Task {
                     name: format!("{}::<default>", st.def.name),
                     params: Vec::new(),
@@ -789,7 +789,7 @@ impl<'a> VmEngine<'a> {
                     fn_id: next_fn_id,
                     globals: Arc::clone(&st.def.globals),
                 };
-                st.current_field = next_field;
+                st.current_slot = next_slot;
                 self.frames
                     .push(CallFrame::Combinator(CombinatorFrame::StructInit(st)));
                 let action = resolve_value_call(thunk, Vec::new(), self.core)?;
@@ -2877,19 +2877,51 @@ impl<'a> VmEngine<'a> {
                 dst,
                 receiver,
                 field,
+                slot,
             } => {
-                let mname = frame.program.symbols.resolve(field).to_string();
-                if can_move && let Some(val) = frame.take_struct_field(receiver, &mname) {
-                    if kill(0) {
-                        frame.clear_reg(receiver);
+                let slot_idx = slot.map(|s| s as usize);
+                let projected = {
+                    let mname = frame.program.symbols.resolve(field);
+                    if can_move {
+                        let taken = if let RegSlot::Heap(arc_v) =
+                            &mut frame.regs[receiver.0 as usize]
+                            && let Some(Value::StructInstance { fields, def, .. }) =
+                                Arc::get_mut(arc_v)
+                        {
+                            if let Some(idx) = slot_idx
+                                && def.fields.get(idx).is_some_and(|f| f.name == mname)
+                            {
+                                fields.take_slot_if_unique(idx)
+                            } else {
+                                fields.take_by_name_if_unique(def, mname)
+                            }
+                        } else {
+                            None
+                        };
+                        if let Some(val) = taken {
+                            self.core.session.fbip_stats.on_struct_projection();
+                            if kill(0) {
+                                frame.clear_reg(receiver);
+                            }
+                            frame.set_val(dst, val);
+                            return StepOutcome::NextInst;
+                        }
                     }
-                    frame.set_val(dst, val);
-                    return StepOutcome::NextInst;
-                }
-                if let Some(Value::StructInstance { fields, .. }) =
-                    frame.regs[receiver.0 as usize].as_heap()
-                    && let Some(val) = fields.get(&mname).cloned()
-                {
+                    if let Some(Value::StructInstance { fields, def, .. }) =
+                        frame.regs[receiver.0 as usize].as_heap()
+                    {
+                        if let Some(idx) = slot_idx
+                            && def.fields.get(idx).is_some_and(|f| f.name == mname)
+                        {
+                            fields.get_slot(idx).cloned()
+                        } else {
+                            fields.get_by_name(def, mname).cloned()
+                        }
+                    } else {
+                        None
+                    }
+                };
+                if let Some(val) = projected {
                     if kill(0) {
                         let _ = frame.read_or_take_slot(
                             receiver,
@@ -2901,6 +2933,7 @@ impl<'a> VmEngine<'a> {
                     frame.set_val(dst, val);
                     return StepOutcome::NextInst;
                 }
+                let mname = frame.program.symbols.resolve(field).to_string();
                 let recv = frame.read_or_take_val(
                     receiver,
                     kill(0),
@@ -3324,12 +3357,14 @@ impl<'a> VmEngine<'a> {
                         tags: f.tags,
                     })
                     .collect();
+                let field_indices = StructDefRuntime::build_field_indices(&rt_fields);
                 let def = Arc::new(StructDefRuntime {
                     name: n.clone(),
                     type_params: tp_names,
                     const_params: cp_names,
                     const_shape_bindings: csb,
                     fields: rt_fields,
+                    field_indices,
                     program: Arc::clone(&frame.program),
                     globals: Arc::clone(&frame.globals),
                 });
@@ -3947,6 +3982,9 @@ fn slice_sequence_value(target: &Value, axes: &[RuntimeSliceAxis]) -> MoraResult
             let idxs = normalize_seq_slice(chars.len(), *start, *stop, *step)?;
             let out: String = idxs.into_iter().map(|i| chars[i]).collect();
             Ok(Value::String(out))
+        }
+        (Value::Bytes(b), RuntimeSliceAxis::Range { start, stop, step }) => {
+            crate::runtime::builtins::bytes::slice_bytes_range(b, *start, *stop, *step)
         }
         _ => Err(MoraError::Runtime(format!(
             "cannot slice value of type {}",

@@ -64,25 +64,21 @@ task unwrap_int(v: any, fallback: int): int
   return int(v)
 end
 
--- Decode a single hex-byte token (`"b41"`) or merged token (`"b41+b42"`) into raw byte integers.
-task token_to_bytes(tok: string): list<int>
-  let out: list<int> = []
+-- Decode a single hex-byte token (`"b41"`) or merged token (`"b41+b42"`) into raw `bytes`.
+task token_to_bytes(tok: string): bytes
+  let out: bytes = b""
   let parts = tok.split("+")
   for part in parts
-    if part.len() == 3 and part.starts_with("b") then
-      let raw_b = Tensor ::from_utf8(part).to_list()
-      let b1 = int(raw_b[1])
-      let b2 = int(raw_b[2])
+    if part.byte_len() == 3 and part.byte_at(0) == 98 then
+      let b1 = part.byte_at(1)
+      let b2 = part.byte_at(2)
       let hi = if b1 >= 48 and b1 <= 57 then b1 - 48 else b1 - 87 end
       let lo = if b2 >= 48 and b2 <= 57 then b2 - 48 else b2 - 87 end
       assign out = out.push((hi << 4) | lo)
       nil
     else
       -- Plain UTF-8 token (e.g. from external GGUF vocabularies)
-      let raw_b = Tensor ::from_utf8(part).to_list()
-      for rb in raw_b
-        assign out = out.push(int(rb))
-      end
+      assign out = out.concat(part.to_bytes())
       nil
     end
   end
@@ -154,10 +150,12 @@ export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
   -- Convert every corpus document into initial byte-token sequences
   let seqs: list<list<string>> = []
   for doc in corpus
-    let raw = Tensor ::from_utf8(doc).to_list()
+    let doc_blen = doc.byte_len()
     let syms: list<string> = []
-    for rb in raw
-      assign syms = syms.push(byte_token_name(int(rb)))
+    let bi = 0
+    while bi < doc_blen
+      assign syms = syms.push(byte_token_name(doc.byte_at(bi)))
+      assign bi = bi + 1
     end
     if syms.len() > 0 then
       assign seqs = seqs.push(syms)
@@ -249,46 +247,6 @@ export task from_gguf_metadata(meta: dict<string, any>): Tokenizer
   return from_vocab_and_merges(vocab, merge_lines, bos_id, eos_id, unk_id)
 end
 
--- RFC 3629 UTF-8 byte sanitizer: preserves every valid 1..4-byte UTF-8 sequence losslessly and
--- replaces any malformed or incomplete lone byte (common during incremental single-token byte-BPE
--- streaming) with U+FFFD (`0xEF 0xBF 0xBD`).
-task is_utf8_cont(b: int): bool
-  return b >= 128 and b <= 191
-end
-
-task sanitize_utf8_bytes(raw: list<int>): list<int>
-  let out: list<int> = []
-  let n = raw.len()
-  let i = 0
-  while i < n
-    let b0 = raw[i]
-    if b0 >= 0 and b0 <= 127 then
-      assign out = out.push(b0)
-      assign i = i + 1
-    else
-      if b0 >= 194 and b0 <= 223 and i + 1 < n and is_utf8_cont(raw[i + 1]) then
-        assign out = out.push(b0).push(raw[i + 1])
-        assign i = i + 2
-      else
-        if b0 >= 224 and b0 <= 239 and i + 2 < n and is_utf8_cont(raw[i + 1]) and is_utf8_cont(raw[i + 2]) and !(b0 == 224 and raw[i + 1] < 160) and !(b0 == 237 and raw[i + 1] >= 160) then
-          assign out = out.push(b0).push(raw[i + 1]).push(raw[i + 2])
-          assign i = i + 3
-        else
-          if b0 >= 240 and b0 <= 244 and i + 3 < n and is_utf8_cont(raw[i + 1]) and is_utf8_cont(raw[i + 2]) and is_utf8_cont(raw[i + 3]) and !(b0 == 240 and raw[i + 1] < 144) and !(b0 == 244 and raw[i + 1] >= 144) then
-            assign out = out.push(b0).push(raw[i + 1]).push(raw[i + 2]).push(raw[i + 3])
-            assign i = i + 4
-          else
-            -- Replacement character U+FFFD (EF BF BD)
-            assign out = out.push(239).push(191).push(189)
-            assign i = i + 1
-          end
-        end
-      end
-    end
-  end
-  return out
-end
-
 export impl Tokenizer
   task vocab_size(self): int
     return self.vocab.len()
@@ -321,18 +279,20 @@ export impl Tokenizer
       assign ids = ids.push(self.bos_id)
     end
     if text != "" then
-      let raw = Tensor ::from_utf8(text).to_list()
+      let text_blen = text.byte_len()
       let syms: list<string> = []
-      for rb in raw
-        let b = int(rb)
+      let bi = 0
+      while bi < text_blen
+        let b = text.byte_at(bi)
         let bname = byte_token_name(b)
         if self.token_to_id.get(bname) != nil then
           assign syms = syms.push(bname)
         else
           -- External plain-UTF8 GGUF vocabulary fallback
-          let single = Tensor ::from_list([b], "u8").to_utf8()
+          let single = b"".push(b).to_utf8_lossy()
           assign syms = syms.push(single)
         end
+        assign bi = bi + 1
       end
 
       -- Iteratively merge lowest-rank adjacent BPE pair
@@ -379,25 +339,21 @@ export impl Tokenizer
     return ids
   end
 
-  -- Losslessly decode token IDs back into a UTF-8 string.
+  -- Losslessly decode token IDs back into a UTF-8 string (RFC 3629 replacement on partial streaming bytes).
   task decode(self, ids: list<int>, skip_special: bool = true): string
-    let bytes: list<int> = []
+    let out_bytes: bytes = b""
     for tid in ids
       if skip_special and(tid == self.bos_id or tid == self.eos_id or tid == self.unk_id) then
         continue
       end
       if tid >= 0 and tid < self.vocab.len() then
         let tok = self.vocab[tid]
-        let b_list = token_to_bytes(tok)
-        for b in b_list
-          assign bytes = bytes.push(b)
-        end
+        assign out_bytes = out_bytes.concat(token_to_bytes(tok))
       end
     end
-    if bytes.len() == 0 then
+    if out_bytes.is_empty() then
       return ""
     end
-    let safe_bytes = sanitize_utf8_bytes(bytes)
-    return Tensor ::from_list(safe_bytes, "u8").to_utf8()
+    return out_bytes.to_utf8_lossy()
   end
 end

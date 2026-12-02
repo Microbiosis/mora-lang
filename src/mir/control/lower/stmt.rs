@@ -273,10 +273,20 @@ pub(super) fn lower_stmt(
             name,
             type_params,
             const_params,
+            param_kinds,
             variants,
         } => {
+            let ordered: Vec<String> = if !param_kinds.is_empty() {
+                param_kinds.iter().map(|(n, _)| n.clone()).collect()
+            } else {
+                type_params
+                    .iter()
+                    .chain(const_params.iter())
+                    .cloned()
+                    .collect()
+            };
             prog.struct_const_meta
-                .insert(name.clone(), (type_params.clone(), const_params.clone()));
+                .insert(name.clone(), (ordered, const_params.clone()));
             let sym = prog.intern(name);
             let tp_syms = type_params.iter().map(|t| prog.intern(t)).collect();
             let cp_syms = const_params.iter().map(|c| prog.intern(c)).collect();
@@ -330,10 +340,20 @@ pub(super) fn lower_stmt(
             name,
             type_params,
             const_params,
+            param_kinds,
             fields,
         } => {
+            let ordered: Vec<String> = if !param_kinds.is_empty() {
+                param_kinds.iter().map(|(n, _)| n.clone()).collect()
+            } else {
+                type_params
+                    .iter()
+                    .chain(const_params.iter())
+                    .cloned()
+                    .collect()
+            };
             prog.struct_const_meta
-                .insert(name.clone(), (type_params.clone(), const_params.clone()));
+                .insert(name.clone(), (ordered, const_params.clone()));
             let sym = prog.intern(name);
             let tp_syms = type_params.iter().map(|t| prog.intern(t)).collect();
             let cp_syms = const_params.iter().map(|c| prog.intern(c)).collect();

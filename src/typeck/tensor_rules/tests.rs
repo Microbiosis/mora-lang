@@ -552,7 +552,7 @@ fn assoc_full_derives_default_dtype_from_fill_value() {
 
 #[test]
 fn assoc_from_bytes_falls_back_to_any_dtype() {
-    let buffer = dynamic_arg(Type::any_tensor());
+    let buffer = dynamic_arg(Type::Bytes);
     // dtype 实参是动态变量：HM 的回落是 any（不是 float）。
     let args = vec![buffer.clone(), shape_list(&[1]), dynamic_arg(Type::String)];
     assert_eq!(
@@ -569,12 +569,21 @@ fn assoc_from_bytes_falls_back_to_any_dtype() {
         tensor_assoc_type("from_bytes", &args, &[]),
         Some(tensor(DType::I8, dims(&[2]), dev("metal:0")))
     );
+    // 首参不是 bytes（如旧 Tensor<u8>）：HM 报首参类型不匹配，纯规则不接单。
+    assert_eq!(
+        tensor_assoc_type(
+            "from_bytes",
+            &[
+                dynamic_arg(Type::any_tensor()),
+                shape_list(&[1]),
+                str_arg("f32")
+            ],
+            &[]
+        ),
+        None
+    );
     // 字面量 dtype 非法：HM 报 InvalidLiteral，纯规则不接单。
-    let args = vec![
-        dynamic_arg(Type::any_tensor()),
-        shape_list(&[1]),
-        str_arg("f33"),
-    ];
+    let args = vec![dynamic_arg(Type::Bytes), shape_list(&[1]), str_arg("f33")];
     assert_eq!(tensor_assoc_type("from_bytes", &args, &[]), None);
 }
 
@@ -716,6 +725,8 @@ fn assoc_devices_and_device_info() {
 
     // 登记表：只有真实存在的关联函数名。
     assert!(is_known_tensor_assoc("from_list"));
+    assert!(is_known_tensor_assoc("embedding"));
+    assert!(is_known_tensor_assoc("rope"));
     assert!(is_known_tensor_assoc("device_info"));
     assert!(!is_known_tensor_assoc("from_matrix"));
     assert!(!is_known_tensor_assoc("devices2"));
@@ -918,5 +929,36 @@ fn tensor_slice_rule_rejects_provably_empty_symbolic_ranges() {
             );
         }
         other => panic!("0:S1 不得被拒绝: {other:?}"),
+    }
+}
+
+#[test]
+fn tensor_like_assoc_and_into_dyn_rules_work() {
+    let span = crate::common::Span::default();
+    let src = tensor(DType::BF16, dims(&[2, 4]), dev("cuda:0"));
+    for assoc in ["zeros_like", "ones_like"] {
+        assert!(is_known_tensor_assoc(assoc));
+        assert_eq!(
+            tensor_assoc_type(assoc, &[CallArg::new(src.clone())], &[]),
+            Some(src.clone()),
+            "Tensor::{assoc} 应完整继承 dtype/shape/device"
+        );
+    }
+    assert!(is_known_tensor_assoc("full_like"));
+    assert_eq!(
+        tensor_assoc_type(
+            "full_like",
+            &[CallArg::new(src.clone()), CallArg::new(Type::Float)],
+            &[]
+        ),
+        Some(src.clone())
+    );
+    assert_eq!(
+        tensor_assoc_type("zeros_like", &[CallArg::new(Type::DynTensor)], &[]),
+        Some(Type::DynTensor)
+    );
+    match super::tensor_method_rule(&src, "into_dyn", &[], span) {
+        MethodOutcome::Known(Type::DynTensor) => {}
+        other => panic!("into_dyn 应返回 DynTensor: {other:?}"),
     }
 }

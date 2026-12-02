@@ -19,6 +19,7 @@ pub(super) mod kernel;
 pub(super) mod pattern;
 pub(super) mod state;
 pub(super) mod stmt;
+pub(super) mod unpack;
 
 use crate::error::MoraResult;
 use crate::hir::TypedHirProgram;

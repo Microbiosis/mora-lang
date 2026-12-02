@@ -33,6 +33,7 @@ pub fn parse_literal(
         | SyntaxKind::TypedIntLit
         | SyntaxKind::TypedFloatLit
         | SyntaxKind::StringLit
+        | SyntaxKind::BytesLit
         | SyntaxKind::CharLit => {
             let mut lexer = Lexer::new(text);
             let token = lexer.scan_tokens().into_iter().next().ok_or_else(|| {
@@ -51,6 +52,7 @@ pub fn parse_literal(
                 }
                 TokenType::TypedFloat(value, dtype) => Ok(Literal::TypedFloat(value, dtype, span)),
                 TokenType::String(value) => Ok(Literal::String(value, span)),
+                TokenType::Bytes(value) => Ok(Literal::Bytes(value, span)),
                 TokenType::Char(value) => Ok(Literal::Char(value, span)),
                 // 词法层已经给出带原因的诊断（非法位宽后缀 / 越界 / 转义非法……），
                 // 原样透传，避免 HIR 侧再造一套措辞。
@@ -75,6 +77,7 @@ pub fn is_literal_token(kind: SyntaxKind) -> bool {
             | SyntaxKind::TypedIntLit
             | SyntaxKind::TypedFloatLit
             | SyntaxKind::StringLit
+            | SyntaxKind::BytesLit
             | SyntaxKind::CharLit
             | SyntaxKind::TrueKw
             | SyntaxKind::FalseKw

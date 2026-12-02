@@ -51,6 +51,10 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::Int => Some(call_builtin_int(args)),
         BuiltinFnId::Float => Some(call_builtin_float(args)),
         BuiltinFnId::Bool => Some(call_builtin_bool(args)),
+        BuiltinFnId::Bytes => Some(super::bytes::builtin_bytes_new(args)),
+        BuiltinFnId::BytesConcat => Some(super::bytes::builtin_bytes_concat(args)),
+        BuiltinFnId::BytesFromHex => Some(super::bytes::builtin_bytes_from_hex(args)),
+        BuiltinFnId::TryBytesFromHex => Some(super::bytes::builtin_try_bytes_from_hex(args)),
         BuiltinFnId::Compose => Some(call_builtin_compose(args)),
         BuiltinFnId::Partial => Some(call_builtin_partial(args)),
         BuiltinFnId::Atom => Some(call_builtin_atom(args)),
@@ -153,6 +157,9 @@ pub(crate) fn eval_borrowing_builtin_slots(
                 None => args[0].to_value().to_string(),
             };
             Some(Ok(RegSlot::from_value(Value::String(s))))
+        }
+        BuiltinFnId::BytesFromHex | BuiltinFnId::TryBytesFromHex => {
+            super::bytes::eval_borrowing_bytes_builtin_slots(id, args)
         }
         _ => None,
     }
@@ -285,6 +292,10 @@ pub(crate) fn call_builtin_len_ref(arg: Option<&Value>) -> MoraResult<i64> {
         Some(Value::String(s)) => {
             testcase!(true, "len: string");
             s.chars().count()
+        }
+        Some(Value::Bytes(b)) => {
+            testcase!(true, "len: bytes");
+            b.len()
         }
         Some(Value::Dict(map)) => {
             testcase!(true, "len: dict");

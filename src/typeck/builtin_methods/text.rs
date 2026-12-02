@@ -10,6 +10,11 @@ use crate::common::types::Type;
 /// 已登记的 `string` 方法名（诊断用）。
 pub(super) const METHOD_NAMES: &[&str] = &[
     "len",
+    "byte_len",
+    "byte_at",
+    "byte_slice",
+    "find_byte",
+    "to_bytes",
     "upper",
     "lower",
     "trim",
@@ -25,8 +30,9 @@ pub(super) const METHOD_NAMES: &[&str] = &[
 /// 求 `string` 接收者上 `method` 的返回类型；未登记返回 `None`。
 pub(super) fn method_type(method: &str) -> Option<Type> {
     Some(match method {
-        "len" => Type::Int,
-        "upper" | "lower" | "trim" | "replace" => Type::String,
+        "len" | "byte_len" | "byte_at" | "find_byte" => Type::Int,
+        "byte_slice" | "upper" | "lower" | "trim" | "replace" => Type::String,
+        "to_bytes" => Type::Bytes,
         "starts_with" | "ends_with" | "contains" => Type::Bool,
         "split" => Type::List(Box::new(Type::String)),
         // 成功给 {ok: 解析值}，失败给 {err: string}；两类值不同质，故值类型为 any。

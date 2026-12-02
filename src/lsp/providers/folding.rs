@@ -116,6 +116,22 @@ fn collect_folds(program: &crate::hir::HirProgram, out: &mut Vec<Value>) {
                         stack.push(Node::Stmt(&arm.body));
                     }
                 }
+                HirExprKind::Unpack {
+                    body, else_branch, ..
+                } => {
+                    let start = start_of_expr(expr);
+                    let end = else_branch
+                        .as_ref()
+                        .map(|e| hir_tree::body_end_line(e))
+                        .unwrap_or_else(|| hir_tree::body_end_line(body));
+                    if end > start {
+                        out.push(make_range(start, end));
+                    }
+                    if let Some(e) = else_branch {
+                        stack.push(Node::Stmt(e));
+                    }
+                    stack.push(Node::Stmt(body));
+                }
                 HirExprKind::Closure { body, .. } => {
                     let start = start_of_expr(expr);
                     let end = hir_tree::body_end_line(body);

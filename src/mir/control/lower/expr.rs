@@ -294,7 +294,7 @@ fn lower_expr_chain(
                     && named_args.is_empty()
                     && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
                     && let Some(fmap) = prog.struct_fields.get(&sname)
-                    && let Some(nested_opt) = fmap.get(method).cloned()
+                    && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
                 {
                     if let Some(nested) = nested_opt
                         && prog.struct_fields.contains_key(&nested)
@@ -305,6 +305,7 @@ fn lower_expr_chain(
                         dst,
                         receiver: recv_reg,
                         field: method_sym,
+                        slot: Some(slot_idx),
                     });
                 } else {
                     stack.current_mut().emit(ControlInst::MethodCall {
@@ -699,6 +700,19 @@ fn lower_expr_single(
             Ok(FlowState::Active(val_reg))
         }
 
+        HirExprKind::Unpack {
+            bindings,
+            body,
+            else_branch,
+        } => super::unpack::lower_unpack(
+            stack,
+            prog,
+            bindings,
+            body,
+            else_branch.as_deref(),
+            in_tail,
+        ),
+
         HirExprKind::Block(stmt) => super::stmt::lower_stmt(stack, prog, stmt, in_tail),
 
         HirExprKind::Spawn { target } => lower_spawn(stack, prog, target),
@@ -1048,7 +1062,7 @@ fn lower_call(
             && named_regs.is_empty()
             && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
             && let Some(fmap) = prog.struct_fields.get(&sname)
-            && let Some(nested_opt) = fmap.get(method).cloned()
+            && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
         {
             if let Some(nested) = nested_opt
                 && prog.struct_fields.contains_key(&nested)
@@ -1059,6 +1073,7 @@ fn lower_call(
                 dst,
                 receiver: recv_reg,
                 field: method_sym,
+                slot: Some(slot_idx),
             });
         } else if (method == "new" || method == "from_dict")
             && let HirCallee::Method(obj, _) = callee
@@ -1108,12 +1123,12 @@ fn lower_call(
     if let HirCallee::GenericName { name, type_args } = callee {
         let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
         let mut const_args: Vec<(SymId, i64)> = Vec::new();
-        if let Some((type_params, const_params)) = prog.struct_const_meta.get(base_type).cloned() {
-            // 形参顺序 = 类型参数在前、const 参数在后（HIR 声明头的参数子句按此拆分）。
-            // 实参逐位对齐这条顺序：只有落在 const 参数位上的整数字面量才是 const 实参。
-            let ordered: Vec<&String> = type_params.iter().chain(const_params.iter()).collect();
-            for (param, arg_hint) in ordered.iter().zip(type_args.iter()) {
-                if const_params.contains(*param)
+        if let Some((ordered_params, const_params)) = prog.struct_const_meta.get(base_type).cloned()
+        {
+            // 形参按声明头顺序排列（支持 `dtype` / `device` / `const` 任意交错）：
+            // 只有落在 const 参数位上的整数字面量才是运行期 const 实参。
+            for (param, arg_hint) in ordered_params.iter().zip(type_args.iter()) {
+                if const_params.contains(param)
                     && let crate::common::types::Type::ConstInt(n) = arg_hint.to_type()
                 {
                     const_args.push((prog.intern(param), *n));

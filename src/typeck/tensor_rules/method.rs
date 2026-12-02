@@ -17,7 +17,7 @@ use crate::typeck::solver::error::TypeError;
 use super::assoc::StaticValue;
 use super::rule::{self, RuleConstraint};
 
-/// 一个方法/关联函数实参：已解出的类型 + 可静态读出的字面量 + 可读出的维度。
+/// 一个方法/关联函数实参：已解出的类型 + 可静态读出的字面量 + 可读出的维度 + 静态 dtype/device 见证。
 #[derive(Debug, Clone)]
 pub struct MethodArg {
     pub ty: Type,
@@ -26,6 +26,10 @@ pub struct MethodArg {
     pub dim: Option<DimExpr>,
     /// 列表字面量形态的维度列表（reshape/cat 的目标形状）。
     pub dims: Option<Vec<DimExpr>>,
+    /// 静态 dtype 见证（如 `unpack` 绑定的 `D` 或 `x.dtype()`）。
+    pub dtype_override: Option<Type>,
+    /// 静态 device 见证（如 `unpack` 绑定的 `Dev` 或 `x.device()`）。
+    pub device_override: Option<DeviceType>,
 }
 
 impl MethodArg {
@@ -35,6 +39,8 @@ impl MethodArg {
             value: None,
             dim: None,
             dims: None,
+            dtype_override: None,
+            device_override: None,
         }
     }
 
@@ -44,6 +50,8 @@ impl MethodArg {
             value: Some(value),
             dim: None,
             dims: None,
+            dtype_override: None,
+            device_override: None,
         }
     }
 
@@ -54,6 +62,16 @@ impl MethodArg {
 
     pub fn with_dims(mut self, dims: Vec<DimExpr>) -> Self {
         self.dims = Some(dims);
+        self
+    }
+
+    pub fn with_dtype_override(mut self, dtype: Type) -> Self {
+        self.dtype_override = Some(dtype);
+        self
+    }
+
+    pub fn with_device_override(mut self, device: DeviceType) -> Self {
+        self.device_override = Some(device);
         self
     }
 
@@ -174,11 +192,14 @@ enum LiteralParse<T> {
     Invalid(String),
 }
 
-/// 解析 dtype 字面量；非字符串字面量视为不可静态判定。
+/// 解析 dtype 字面量或静态见证（如 `D` / `x.dtype()`）；非字面量视为不可静态判定。
 fn literal_dtype(arg: Option<&MethodArg>) -> LiteralParse<Type> {
     let Some(arg) = arg else {
         return LiteralParse::Parsed(None);
     };
+    if let Some(override_dt) = &arg.dtype_override {
+        return LiteralParse::Parsed(Some(override_dt.clone()));
+    }
     match &arg.value {
         None => LiteralParse::Parsed(None),
         Some(StaticValue::Nil) => LiteralParse::Parsed(None),
@@ -190,11 +211,14 @@ fn literal_dtype(arg: Option<&MethodArg>) -> LiteralParse<Type> {
     }
 }
 
-/// 解析 device 字面量；非字符串字面量视为不可静态判定。
+/// 解析 device 字面量或静态见证（如 `Dev` / `x.device()`）；非字面量视为不可静态判定。
 fn literal_device(arg: Option<&MethodArg>) -> LiteralParse<DeviceType> {
     let Some(arg) = arg else {
         return LiteralParse::Parsed(None);
     };
+    if let Some(override_dev) = &arg.device_override {
+        return LiteralParse::Parsed(Some(override_dev.clone()));
+    }
     match &arg.value {
         None => LiteralParse::Parsed(None),
         Some(StaticValue::Nil) => LiteralParse::Parsed(None),
@@ -295,6 +319,12 @@ pub fn tensor_method_rule(
             }
             constrained(keep(), constraints)
         }
+        "into_dyn" => {
+            if !args.is_empty() {
+                return arity(0, args.len(), span);
+            }
+            known(Type::DynTensor)
+        }
         "sum" | "max" | "min" | "item" => {
             if !args.is_empty() {
                 return arity(0, args.len(), span);
@@ -340,11 +370,7 @@ pub fn tensor_method_rule(
             if !args.is_empty() {
                 return arity(0, args.len(), span);
             }
-            known(tensor(
-                Type::Scalar(DType::U8),
-                ShapeType::Ranked(vec![dim_placeholder()]),
-                DeviceType::Concrete(Device::Cpu),
-            ))
+            known(Type::Bytes)
         }
         "to_utf8" => {
             if !args.is_empty() {
@@ -363,6 +389,8 @@ pub fn tensor_method_rule(
         }
         "reshape" => reshape_rule(&dtype, &shape, &device, args, span),
         "transpose" => transpose_rule(&dtype, &shape, &device, args, span),
+        "index_select" => index_select_rule(&dtype, &shape, &device, args, span),
+        "rope" => rope_rule(&dtype, &shape, &device, args, span),
         "to_dtype" => {
             if args.len() != 1 {
                 return arity(1, args.len(), span);
@@ -400,7 +428,11 @@ pub fn tensor_method_rule(
             let mut next_dtype = dtype;
             let mut next_device = device;
             for arg in args {
-                if let Some(text) = arg.as_str() {
+                if let Some(override_dt) = &arg.dtype_override {
+                    next_dtype = override_dt.clone();
+                } else if let Some(override_dev) = &arg.device_override {
+                    next_device = override_dev.clone();
+                } else if let Some(text) = arg.as_str() {
                     if let Some(parsed) = DType::from_name(text) {
                         next_dtype = Type::from_dtype(parsed);
                     } else if let Ok(parsed) = Device::parse(text) {
@@ -959,4 +991,421 @@ pub fn tensor_cat_rule(elements: &[Type], axis: Option<&MethodArg>, span: Span) 
         tensor(base_dtype, ShapeType::Ranked(out_dims), base_device),
         constraints,
     )
+}
+
+fn is_int_type(ty: &Type) -> bool {
+    matches!(ty, Type::Int) || ty.as_dtype().is_some_and(|dt| dt.is_int())
+}
+
+fn is_numeric_type(ty: &Type) -> bool {
+    matches!(ty, Type::Int | Type::Float)
+        || ty.as_dtype().is_some_and(|dt| dt.is_float() || dt.is_int())
+}
+
+fn static_float_value(arg: &MethodArg) -> Option<f64> {
+    match arg.value {
+        Some(StaticValue::Float(v)) | Some(StaticValue::ScalarFloat(v, _)) => Some(v),
+        Some(StaticValue::Int(n)) | Some(StaticValue::ScalarInt(n, _)) => Some(n as f64),
+        _ => None,
+    }
+}
+
+/// Infer rectangular dimensions of a nested `StaticValue::List(...)` literal.
+fn static_nested_list_dims(value: &StaticValue, depth: usize) -> Option<Vec<DimExpr>> {
+    if depth == 0 {
+        return Some(Vec::new());
+    }
+    let StaticValue::List(items) = value else {
+        return Some(vec![dim_placeholder(); depth]);
+    };
+    if items.is_empty() {
+        return None;
+    }
+    let mut dims = Vec::with_capacity(depth);
+    dims.push(DimExpr::Known(items.len()));
+    if depth > 1 {
+        let mut inner: Option<Vec<DimExpr>> = None;
+        for item in items {
+            let sub = static_nested_list_dims(item, depth - 1)?;
+            match &inner {
+                None => inner = Some(sub),
+                Some(prev) if *prev == sub => {}
+                Some(_) => {
+                    // Ragged or partially dynamic nested literals fall back to placeholders.
+                    inner = Some(vec![dim_placeholder(); depth - 1]);
+                    break;
+                }
+            }
+        }
+        if let Some(sub) = inner {
+            dims.extend(sub);
+        }
+    }
+    Some(dims)
+}
+
+/// Validate `indices` for `index_select` (`allow_nd = false`) or `Tensor::embedding` (`allow_nd = true`),
+/// returning the inferred index dimensions (`None` when the index shape is unranked/open).
+fn extract_index_dims(
+    arg: &MethodArg,
+    allow_nd: bool,
+    op_name: &str,
+    span: Span,
+) -> Result<Option<Vec<DimExpr>>, MethodOutcome> {
+    match &arg.ty {
+        Type::Tensor {
+            dtype: idx_dt,
+            shape: idx_shape,
+            ..
+        } => {
+            if !is_open_dtype(idx_dt) && !idx_dt.as_dtype().is_some_and(|dt| dt.is_int()) {
+                return Err(invalid(
+                    format!("integer index tensor for {op_name}"),
+                    idx_dt.name(),
+                    span,
+                ));
+            }
+            match idx_shape {
+                ShapeType::Ranked(idims) => {
+                    if allow_nd {
+                        if idims.is_empty() {
+                            return Err(invalid(
+                                format!("index tensor with rank >= 1 for {op_name}"),
+                                "0-D scalar tensor".to_string(),
+                                span,
+                            ));
+                        }
+                        Ok(Some(idims.clone()))
+                    } else if idims.len() != 1 {
+                        Err(invalid(
+                            format!("1D index tensor for {op_name}"),
+                            format!("rank-{} tensor {idx_shape}", idims.len()),
+                            span,
+                        ))
+                    } else {
+                        Ok(Some(idims.clone()))
+                    }
+                }
+                ShapeType::Unranked(_) => Ok(None),
+            }
+        }
+        Type::List(_) => {
+            let mut cur = &arg.ty;
+            let mut depth = 0usize;
+            while let Type::List(inner) = cur {
+                depth += 1;
+                cur = inner.as_ref();
+            }
+            if !allow_nd && depth > 1 {
+                return Err(invalid(
+                    format!("1D list<int> for {op_name}"),
+                    arg.ty.name(),
+                    span,
+                ));
+            }
+            if !is_open_dtype(cur) && !is_int_type(cur) {
+                return Err(invalid(
+                    format!("list of integer indices for {op_name}"),
+                    arg.ty.name(),
+                    span,
+                ));
+            }
+            if let Some(val) = &arg.value {
+                if let StaticValue::List(items) = val
+                    && items.is_empty()
+                {
+                    return Err(invalid(
+                        format!("non-empty indices for {op_name}"),
+                        "empty list []".to_string(),
+                        span,
+                    ));
+                }
+                if let Some(dims) = static_nested_list_dims(val, depth) {
+                    return Ok(Some(dims));
+                }
+                return Err(invalid(
+                    format!("non-empty indices for {op_name}"),
+                    "empty nested list".to_string(),
+                    span,
+                ));
+            }
+            Ok(Some(vec![dim_placeholder(); depth]))
+        }
+        other if is_open_dtype(other) => Ok(None),
+        other => Err(invalid(
+            format!("list<int> or integer Tensor for {op_name}"),
+            other.name(),
+            span,
+        )),
+    }
+}
+
+/// `t.index_select(axis, indices)`：沿给定轴抽取切片，保留 DType/Device 并精确替换该轴维度。
+fn index_select_rule(
+    dtype: &Type,
+    shape: &ShapeType,
+    device: &DeviceType,
+    args: &[MethodArg],
+    span: Span,
+) -> MethodOutcome {
+    if args.len() != 2 {
+        return arity(2, args.len(), span);
+    }
+    let axis_arg = &args[0];
+    if !is_open_dtype(&axis_arg.ty) && !is_int_type(&axis_arg.ty) {
+        return invalid(
+            "integer axis for index_select()".to_string(),
+            axis_arg.ty.name(),
+            span,
+        );
+    }
+    let idx_dims = match extract_index_dims(&args[1], false, "index_select()", span) {
+        Ok(dims) => dims,
+        Err(outcome) => return outcome,
+    };
+    let ShapeType::Ranked(dims) = shape else {
+        return known(tensor(
+            dtype.clone(),
+            ShapeType::Unranked(None),
+            device.clone(),
+        ));
+    };
+    if dims.is_empty() {
+        return invalid(
+            "tensor with rank >= 1 for index_select()".to_string(),
+            "0-D scalar tensor".to_string(),
+            span,
+        );
+    }
+    let Some(raw_axis) = axis_arg.as_int() else {
+        return known(tensor(
+            dtype.clone(),
+            ShapeType::Unranked(None),
+            device.clone(),
+        ));
+    };
+    let rank = dims.len() as i64;
+    let norm_axis = if raw_axis < 0 {
+        raw_axis + rank
+    } else {
+        raw_axis
+    };
+    if norm_axis < 0 || norm_axis >= rank {
+        return MethodOutcome::Invalid(TypeError::UnsatisfiedDimConstraint {
+            constraint: format!("0 <= axis < {rank}"),
+            context: format!("index_select axis {raw_axis} is out of bounds for rank {rank}"),
+            span: Some(span),
+        });
+    }
+    let mut out_dims = dims.clone();
+    out_dims[norm_axis as usize] = idx_dims
+        .and_then(|v| v.into_iter().next())
+        .unwrap_or_else(dim_placeholder);
+    known(tensor(
+        dtype.clone(),
+        ShapeType::Ranked(out_dims),
+        device.clone(),
+    ))
+}
+
+/// `Tensor::embedding(weight, indices)`：`weight: [V, E]` + `indices: [...idx_shape]` -> `[...idx_shape, E]`。
+pub fn tensor_embedding_rule(args: &[MethodArg], span: Span) -> MethodOutcome {
+    if args.len() != 2 {
+        return arity(2, args.len(), span);
+    }
+    let weight = &args[0];
+    let idx_dims = match extract_index_dims(&args[1], true, "Tensor::embedding()", span) {
+        Ok(dims) => dims,
+        Err(outcome) => return outcome,
+    };
+    match &weight.ty {
+        Type::Tensor {
+            dtype,
+            shape,
+            device,
+        } => {
+            let ShapeType::Ranked(wdims) = shape else {
+                return known(tensor(
+                    dtype.as_ref().clone(),
+                    ShapeType::Unranked(None),
+                    device.clone(),
+                ));
+            };
+            if wdims.len() != 2 {
+                return invalid(
+                    "2D weight tensor [vocab_size, embed_dim] for Tensor::embedding()".to_string(),
+                    format!("rank-{} tensor {shape}", wdims.len()),
+                    span,
+                );
+            }
+            let out_shape = match idx_dims {
+                Some(mut idims) => {
+                    idims.push(wdims[1].clone());
+                    ShapeType::Ranked(idims)
+                }
+                None => ShapeType::Unranked(None),
+            };
+            known(tensor(dtype.as_ref().clone(), out_shape, device.clone()))
+        }
+        other if is_open_dtype(other) => known(Type::any_tensor()),
+        other => invalid(
+            "2D weight Tensor<DType, [V, E], Device> for Tensor::embedding()".to_string(),
+            other.name(),
+            span,
+        ),
+    }
+}
+
+/// Validate `rope(pos_offset?, theta?)` receiver & optional arguments (shared by method & assoc).
+fn check_rope_args(
+    dtype: &Type,
+    shape: &ShapeType,
+    device: &DeviceType,
+    pos_arg: Option<&MethodArg>,
+    theta_arg: Option<&MethodArg>,
+    op_name: &str,
+    span: Span,
+) -> MethodOutcome {
+    if !is_float_dtype(dtype) && !is_open_dtype(dtype) {
+        return invalid(
+            format!("floating-point tensor DType for {op_name}"),
+            dtype.name(),
+            span,
+        );
+    }
+    if let ShapeType::Ranked(dims) = shape {
+        if dims.len() < 2 {
+            return invalid(
+                format!("tensor with rank >= 2 ([..., seq_len, head_dim]) for {op_name}"),
+                format!("rank-{} tensor {shape}", dims.len()),
+                span,
+            );
+        }
+        if let Some(DimExpr::Known(d)) = dims.last()
+            && (*d == 0 || !d.is_multiple_of(2))
+        {
+            return invalid(
+                format!("even head_dim (last dimension) for {op_name}"),
+                format!("head_dim={d} in shape {shape}"),
+                span,
+            );
+        }
+    }
+    if let Some(pos) = pos_arg
+        && !matches!(pos.ty, Type::Nil)
+        && !is_open_dtype(&pos.ty)
+        && !is_int_type(&pos.ty)
+    {
+        return invalid(
+            format!("integer pos_offset for {op_name}"),
+            pos.ty.name(),
+            span,
+        );
+    }
+    if let Some(theta) = theta_arg
+        && !matches!(theta.ty, Type::Nil)
+    {
+        if !is_open_dtype(&theta.ty) && !is_numeric_type(&theta.ty) {
+            return invalid(
+                format!("numeric theta for {op_name}"),
+                theta.ty.name(),
+                span,
+            );
+        }
+        if let Some(v) = static_float_value(theta)
+            && (!v.is_finite() || v <= 0.0)
+        {
+            return MethodOutcome::Invalid(TypeError::InvalidLiteral {
+                what: format!("{op_name} theta (must be > 0)"),
+                value: format!("{v}"),
+                span: Some(span),
+            });
+        }
+    }
+    known(keep_receiver(dtype, shape, device))
+}
+
+/// `x.rope(pos_offset?, theta?)`：交错成对旋转位置编码，保持精确 DType/Shape/Device。
+fn rope_rule(
+    dtype: &Type,
+    shape: &ShapeType,
+    device: &DeviceType,
+    args: &[MethodArg],
+    span: Span,
+) -> MethodOutcome {
+    if args.len() > 2 {
+        return arity(2, args.len(), span);
+    }
+    check_rope_args(
+        dtype,
+        shape,
+        device,
+        args.first(),
+        args.get(1),
+        "rope()",
+        span,
+    )
+}
+
+/// `Tensor::rope(x, pos_offset?, theta?)` 关联函数静态规则。
+pub fn tensor_rope_rule(slots: &[Option<MethodArg>], span: Span) -> MethodOutcome {
+    let Some(Some(x)) = slots.first() else {
+        return arity(1, 0, span);
+    };
+    let pos_arg = slots.get(1).and_then(Option::as_ref);
+    let theta_arg = slots.get(2).and_then(Option::as_ref);
+    match &x.ty {
+        Type::Tensor {
+            dtype,
+            shape,
+            device,
+        } => check_rope_args(
+            dtype,
+            shape,
+            device,
+            pos_arg,
+            theta_arg,
+            "Tensor::rope()",
+            span,
+        ),
+        other if is_open_dtype(other) => {
+            if let Some(pos) = pos_arg
+                && !matches!(pos.ty, Type::Nil)
+                && !is_open_dtype(&pos.ty)
+                && !is_int_type(&pos.ty)
+            {
+                return invalid(
+                    "integer pos_offset for Tensor::rope()".to_string(),
+                    pos.ty.name(),
+                    span,
+                );
+            }
+            if let Some(theta) = theta_arg
+                && !matches!(theta.ty, Type::Nil)
+            {
+                if !is_open_dtype(&theta.ty) && !is_numeric_type(&theta.ty) {
+                    return invalid(
+                        "numeric theta for Tensor::rope()".to_string(),
+                        theta.ty.name(),
+                        span,
+                    );
+                }
+                if let Some(v) = static_float_value(theta)
+                    && (!v.is_finite() || v <= 0.0)
+                {
+                    return MethodOutcome::Invalid(TypeError::InvalidLiteral {
+                        what: "Tensor::rope() theta (must be > 0)".to_string(),
+                        value: format!("{v}"),
+                        span: Some(span),
+                    });
+                }
+            }
+            known(Type::any_tensor())
+        }
+        other => invalid(
+            "floating-point Tensor for Tensor::rope()".to_string(),
+            other.name(),
+            span,
+        ),
+    }
 }

@@ -51,7 +51,7 @@ let first_loss = 0.0
 let last_loss = 0.0
 let step = 0
 while step < 10
-  let loss_fn = fn(ps: list<any>)
+  let loss_fn = fn(ps: list<DynTensor>)
   let m = model.with_parameters(ps)
   let logits = m.forward(inp_ids)
   return cross_entropy_loss(logits, tgt_ids)
@@ -77,33 +77,37 @@ print("=== 3. Checkpoint Round-Trip (Safetensors + GGUF v3 w/ BPE Metadata) ==="
 let orig_logits = model.forward(inp_ids)
 let st_meta: dict<string, string> = { "framework": "mora", "version": "0.112.0"}
 let st_buf = match safetensors_encode(model.state_dict(), st_meta) with
-  SafetensorsResult ::Ok(b) -> b
-  SafetensorsResult ::Err(_) -> Tensor ::zeros([1], "u8")
+  Ok(b) -> b
+  Err(_) -> b""
 end
-assert(st_buf.numel() > 1)
+assert(st_buf.len() > 1)
 
 let gguf_meta = tok.to_gguf_metadata()
 let gguf_buf = match gguf_encode(model.state_dict(), gguf_meta, 32) with
-  GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([1], "u8")
+  Ok(b) -> b
+  Err(_) -> b""
 end
-assert(gguf_buf.numel() > 1)
+assert(gguf_buf.len() > 1)
 
-let empty_t: dict<string, any> = {}
+let empty_t: dict<string, DynTensor> = {}
+let empty_m: dict<string, any> = {}
 let dec_res = gguf_decode(gguf_buf, "cpu")
 let reloaded_tensors = match dec_res with
-  GgufResult ::Ok(f) -> f.tensors
-  GgufResult ::Err(_) -> empty_t
+  Ok(f) -> f.tensors
+  Err(_) -> empty_t
 end
 let reloaded_meta = match dec_res with
-  GgufResult ::Ok(f) -> f.header.metadata
-  GgufResult ::Err(_) -> empty_t
+  Ok(f) -> f.header.metadata
+  Err(_) -> empty_m
 end
 let reloaded_model = causal_lm_from_state_dict(cfg, reloaded_tensors)
 let reloaded_tok = from_gguf_metadata(reloaded_meta)
-let reload_diff = float((orig_logits - reloaded_model.forward(inp_ids)).abs().max())
+let reloaded_logits = reloaded_model.forward(inp_ids)
+let reload_diff = unpack orig_logits as a: Tensor<D, S, Dev>, reloaded_logits as b: Tensor<D, S, Dev> in
+  float((a - b).abs().max())
+end
 assert(reload_diff < 0.00001, "GGUF reloaded weights must match exactly")
-print("Safetensors bytes:", st_buf.numel(), "GGUF v3 bytes:", gguf_buf.numel(), "max_diff:", reload_diff)
+print("Safetensors bytes:", st_buf.len(), "GGUF v3 bytes:", gguf_buf.len(), "max_diff:", reload_diff)
 
 print("=== 4. Live OpenAI HTTP + SSE Streaming + RadixAttention + MCP + Trace ===")
 let kv = kv_allocator(64, 4, cfg.n_kv_heads, cfg.d_model / cfg.n_heads, "f32", "cpu")

@@ -309,8 +309,8 @@ pub fn load_manifest() -> (BTreeMap<String, (String, String)>, Vec<Library>) {
         }
         // 决策字段：**只有适配库**的 platform 才可能收窄。
         //
-        // 基础库与特化库都是语言内实现，必须全平台；适配库跟随外部规范/二进制
-        // 格式/驱动 ABI，外部侧本身可能有平台差异（例如 CUDA 跟驱动 ABI），故允许收窄。
+        // 基础库与特化库均承诺全平台行为一致（无论是随编译器发版的跨平台宿主内建还是纯 Mora 模块），
+        // 必须全平台；适配库跟随外部规范/二进制格式/驱动 ABI，外部侧本身可能有平台差异，故允许收窄。
         let effective_platform = if PLATFORMS.contains(&platform) {
             platform
         } else {
@@ -318,7 +318,7 @@ pub fn load_manifest() -> (BTreeMap<String, (String, String)>, Vec<Library>) {
         };
         if kind != "adapted" && effective_platform != "all" {
             rejected.push(format!(
-                "{kind} 库 {id} 是语言内实现，platform 不得收窄（当前 {effective_platform}）；\
+                "{kind} 库 {id} 承诺全平台一致，platform 不得收窄（当前 {effective_platform}）；\
                  只有适配库可以收窄"
             ));
         }

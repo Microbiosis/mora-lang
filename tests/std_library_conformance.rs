@@ -38,7 +38,7 @@ const LIB_CLAUSES: &[(&str, &str)] = &[
     ("S5.2", "适配库声明版本矩阵"),
     ("S5.3", "默认全平台；只有适配库可收窄"),
     ("S5.4", "平台串非法按提示处理（警告 + 全平台回落）"),
-    ("S5.5", "自举期间一律 experimental"),
+    ("S5.5", "v0.x 核心原语收敛期（1.0 前）一律 experimental"),
     ("S8.1", "符合本规范（自动条款全过 + 需评审条款已签署）"),
     ("S8.2", "例外登记格式正确"),
     ("S8.3", "例外到期未续不得发布索引"),
@@ -445,8 +445,12 @@ fn every_official_library_conforms_to_the_spec() {
                                 (true, format!("已登记例外（{reason}，到期 {expires}）"))
                             }
                             None => (
-                                lib.kind == "base" || lib.kind == "adapted",
-                                format!("kind = {}（含 Rust 内建实现）", lib.kind),
+                                KINDS.contains(&lib.kind.as_str())
+                                    && (lib.kind != "base" || lib.platform == "all"),
+                                format!(
+                                    "kind = {}, platform = {}（随编译器发版宿主内建）",
+                                    lib.kind, lib.platform
+                                ),
                             ),
                         }
                     }

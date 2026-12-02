@@ -83,10 +83,16 @@ fn d338_every_min_arity_ge2_method_rejects_one_fewer_arg_at_runtime() {
         ("linalg.matmul", 2, vec![l(vec![l(vec![f(1.0)])])], "2"),
         ("linalg.cross", 2, vec![l(vec![f(1.0)])], "2"),
         ("linalg.dot", 2, vec![l(vec![f(1.0)])], "2"),
-        // ── file：5 个双参入口（D334 刚补过 sandbox 守卫的那族）──
+        // ── file：6 个多参入口（5 个双参 + read_bytes_range 三参）──
         ("file.write_text", 2, vec![s("p")], "content"),
         ("file.append_text", 2, vec![s("p")], "content"),
-        ("file.write_bytes", 2, vec![s("p")], "hex"),
+        ("file.write_bytes", 2, vec![s("p")], "data"),
+        (
+            "file.read_bytes_range",
+            3,
+            vec![s("p"), Value::Int(0)],
+            "len",
+        ),
         ("file.rename", 2, vec![s("from")], "to"),
         ("file.copy", 2, vec![s("from")], "to"),
     ];
@@ -129,9 +135,9 @@ fn d338_every_min_arity_ge2_method_rejects_one_fewer_arg_at_runtime() {
         checked += 1;
     }
     assert_eq!(
-        checked, 13,
+        checked, 14,
         "本条只核对了 {checked} 个方法 —— 与 `dispatch.rs` 里保留模块的 `min_arity >= 2` \
-         （13 个，含 5 个 `file.*`）不符。\n\
+         （14 个，含 6 个 `file.*`）不符。\n\
          ⚠ 「全称判据静默漏掉几个」比红更危险。新增方法时**必须**在此表加一行。"
     );
 }

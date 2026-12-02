@@ -717,6 +717,12 @@ pub enum DagOp {
     },
     RmsNorm(usize, f64),
     LayerNorm(usize, f64),
+    Rope {
+        input: usize,
+        pos_offset: i64,
+        theta: f64,
+        inverse: bool,
+    },
     FusedLinearAct {
         x: usize,
         w: usize,
@@ -815,6 +821,8 @@ impl DagOp {
             Self::Cat { .. } => "Cat",
             Self::RmsNorm(_, _) => "RmsNorm",
             Self::LayerNorm(_, _) => "LayerNorm",
+            Self::Rope { inverse: false, .. } => "Rope",
+            Self::Rope { inverse: true, .. } => "RopeInv",
             Self::FusedLinearAct { .. } => "FusedLinearAct",
             Self::FusedRmsNormLinear { .. } => "FusedRmsNormLinear",
             Self::FusedFlashAttention { .. } => "FusedFlashAttention",
@@ -876,7 +884,8 @@ impl DagOp {
             | Self::Slice { src: a, .. }
             | Self::Pad { src: a, .. }
             | Self::RmsNorm(a, _)
-            | Self::LayerNorm(a, _) => vec![*a],
+            | Self::LayerNorm(a, _)
+            | Self::Rope { input: a, .. } => vec![*a],
             Self::Cat { inputs, .. } => inputs.clone(),
             Self::FusedLinearAct { x, w, bias, .. } => {
                 let mut v = vec![*x, *w];
@@ -974,7 +983,8 @@ impl DagOp {
             | Self::Slice { src: a, .. }
             | Self::Pad { src: a, .. }
             | Self::RmsNorm(a, _)
-            | Self::LayerNorm(a, _) => m(a),
+            | Self::LayerNorm(a, _)
+            | Self::Rope { input: a, .. } => m(a),
             Self::Cat { inputs, .. } => {
                 for i in inputs {
                     m(i);
@@ -1576,6 +1586,7 @@ impl DagCostModel {
                 }
                 DagOp::RmsNorm(a, _) => (out_elems * 6, node_bytes(*a), out_bytes, 0),
                 DagOp::LayerNorm(a, _) => (out_elems * 8, node_bytes(*a), out_bytes, 0),
+                DagOp::Rope { input: a, .. } => (out_elems * 4, node_bytes(*a), out_bytes, 0),
                 DagOp::MatMul(a, b) => {
                     let k = dag.nodes[*a].shape.last().copied().unwrap_or(1) as u64;
                     let flops = out_elems.saturating_mul(2).saturating_mul(k);
@@ -2094,6 +2105,17 @@ impl TensorComputeDag {
                 TapeOp::LayerNorm { a, eps, .. } => {
                     DagOp::LayerNorm(tape_to_dag[*a].expect("mapped"), *eps)
                 }
+                TapeOp::Rope {
+                    a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => DagOp::Rope {
+                    input: tape_to_dag[*a].expect("mapped"),
+                    pos_offset: *pos_offset,
+                    theta: *theta,
+                    inverse: *inverse,
+                },
             };
             let dag_id = nodes.len();
             nodes.push(DagNode {
@@ -2153,6 +2175,16 @@ impl TensorComputeDag {
                 | DagOp::MulScalar(_, c)
                 | DagOp::RmsNorm(_, c)
                 | DagOp::LayerNorm(_, c) => h.write_u64(c.to_bits()),
+                DagOp::Rope {
+                    pos_offset,
+                    theta,
+                    inverse,
+                    ..
+                } => {
+                    h.write_u64(*pos_offset as u64);
+                    h.write_u64(theta.to_bits());
+                    h.write_u8(u8::from(*inverse));
+                }
                 DagOp::SubScalar(_, c, r)
                 | DagOp::DivScalar(_, c, r)
                 | DagOp::PowScalar(_, c, r) => {
@@ -2354,6 +2386,7 @@ impl TensorComputeDag {
                 LogSoftmax(usize),
                 RmsNorm(usize, u64),
                 LayerNorm(usize, u64),
+                Rope(usize, i64, u64, bool),
                 FlashAttentionLse(usize, usize, usize, Option<usize>, u64, bool),
             }
 
@@ -2415,6 +2448,12 @@ impl TensorComputeDag {
                     DagOp::LogSoftmax(a) => CseOpKey::LogSoftmax(*a),
                     DagOp::RmsNorm(a, eps) => CseOpKey::RmsNorm(*a, eps.to_bits()),
                     DagOp::LayerNorm(a, eps) => CseOpKey::LayerNorm(*a, eps.to_bits()),
+                    DagOp::Rope {
+                        input: a,
+                        pos_offset,
+                        theta,
+                        inverse,
+                    } => CseOpKey::Rope(*a, *pos_offset, theta.to_bits(), *inverse),
                     DagOp::FlashAttentionLse {
                         q,
                         k,
@@ -4275,6 +4314,24 @@ fn eval_node_into(
             }
             Ok(())
         }
+        DagOp::Rope {
+            input: a,
+            pos_offset,
+            theta,
+            inverse,
+        } => {
+            let out = crate::value::tensor::rope_flat(
+                get(*a),
+                &node.shape,
+                *pos_offset,
+                *theta,
+                *inverse,
+                node.dtype,
+            )?;
+            dst.clear();
+            dst.extend_from_slice(&out);
+            Ok(())
+        }
     }
 }
 
@@ -5280,6 +5337,23 @@ impl TensorComputeDag {
                     let da = b.mul(inv_std, diff)?;
                     acc(&mut adj, a, da, &mut b)?;
                 }
+                DagOp::Rope {
+                    input: a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => {
+                    let da = b.unary(
+                        DagOp::Rope {
+                            input: g,
+                            pos_offset,
+                            theta,
+                            inverse: !inverse,
+                        },
+                        a,
+                    );
+                    acc(&mut adj, a, da, &mut b)?;
+                }
                 DagOp::LogSoftmax(a) => {
                     let sh = b.shape(a);
                     let rank = sh.len();
@@ -5769,6 +5843,22 @@ impl TensorComputeDag {
                         Some(b.mul(inv_std, diff)?)
                     }
                 },
+                DagOp::Rope {
+                    input: a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => tan[*a].map(|ta| {
+                    b.unary(
+                        DagOp::Rope {
+                            input: ta,
+                            pos_offset: *pos_offset,
+                            theta: *theta,
+                            inverse: *inverse,
+                        },
+                        *a,
+                    )
+                }),
                 DagOp::LogSoftmax(a) => match tan[*a] {
                     None => None,
                     Some(ta) => {

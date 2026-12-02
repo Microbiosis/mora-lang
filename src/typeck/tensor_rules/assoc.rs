@@ -67,17 +67,29 @@ impl StaticValue {
     }
 }
 
-/// 调用点的一个实参：已解出的类型 + 可选的静态字面量。
+/// 调用点的一个实参：已解出的类型 + 可选的静态字面量 / 见证溯源。
 #[derive(Debug, Clone)]
 pub struct CallArg {
     pub ty: Type,
     pub value: Option<StaticValue>,
+    /// 当实参是 `unpack` 绑定的 `D` 见证或 `x.dtype()` 调用时携带静态 `DType`。
+    pub dtype_override: Option<Type>,
+    /// 当实参是 `unpack` 绑定的 `Dev` 见证或 `x.device()` 调用时携带静态 `DeviceType`。
+    pub device_override: Option<DeviceType>,
+    /// 当形状列表实参包含符号维度（如 `[S, V]` / `[IN, OUT]`）时携带静态维度表。
+    pub dims: Option<Vec<DimExpr>>,
 }
 
 impl CallArg {
     /// 只有类型、没有静态字面量的实参（变量、调用结果等）。
     pub fn new(ty: Type) -> Self {
-        Self { ty, value: None }
+        Self {
+            ty,
+            value: None,
+            dtype_override: None,
+            device_override: None,
+            dims: None,
+        }
     }
 
     /// 带静态字面量的实参。
@@ -85,19 +97,42 @@ impl CallArg {
         Self {
             ty,
             value: Some(value),
+            dtype_override: None,
+            device_override: None,
+            dims: None,
         }
+    }
+
+    pub fn with_dtype_override(mut self, dtype: Type) -> Self {
+        self.dtype_override = Some(dtype);
+        self
+    }
+
+    pub fn with_device_override(mut self, device: DeviceType) -> Self {
+        self.device_override = Some(device);
+        self
+    }
+
+    pub fn with_dims(mut self, dims: Vec<DimExpr>) -> Self {
+        self.dims = Some(dims);
+        self
     }
 }
 
 /// 已登记的 `Tensor::*` 关联函数名（不含 `Tensor::` 前缀）。
-pub const ASSOC_NAMES: [&str; 14] = [
+pub const ASSOC_NAMES: [&str; 19] = [
     "tensor",
     "from_list",
     "from_bytes",
     "from_utf8",
     "cat",
+    "embedding",
+    "rope",
     "zeros",
     "ones",
+    "zeros_like",
+    "ones_like",
+    "full_like",
     "randn",
     "rand",
     "full",
@@ -205,10 +240,14 @@ fn tensor(dtype: Type, shape: ShapeType, device: DeviceType) -> Type {
 fn positional_arity_ok(name: &str, len: usize) -> bool {
     match name {
         "tensor" | "from_list" | "zeros" | "ones" | "randn" | "rand" => (1..=4).contains(&len),
+        "zeros_like" | "ones_like" => (1..=2).contains(&len),
+        "full_like" => (2..=3).contains(&len),
         "full" => (2..=5).contains(&len),
         "from_bytes" => (3..=5).contains(&len),
         "from_utf8" => len == 1,
         "cat" => (1..=2).contains(&len),
+        "embedding" => len == 2,
+        "rope" => (1..=3).contains(&len),
         _ => false,
     }
 }
@@ -218,12 +257,16 @@ fn slot_names(name: &str) -> Option<&'static [&'static str]> {
     Some(match name {
         "tensor" | "from_list" => &["data", "dtype", "device", "requires_grad"],
         "zeros" | "ones" | "randn" | "rand" => &["shape", "dtype", "device", "requires_grad"],
+        "zeros_like" | "ones_like" => &["like", "requires_grad"],
+        "full_like" => &["like", "value", "requires_grad"],
         "full" => &["shape", "value", "dtype", "device", "requires_grad"],
         "eye" => &["n", "m", "dtype", "device", "requires_grad"],
         "arange" => &["start", "stop", "step", "dtype", "device", "requires_grad"],
         "from_bytes" => &["bytes", "shape", "dtype", "device", "requires_grad"],
         "from_utf8" => &["text"],
         "cat" => &["tensors", "axis"],
+        "embedding" => &["weight", "indices"],
+        "rope" => &["x", "pos_offset", "theta"],
         _ => return None,
     })
 }
@@ -263,6 +306,9 @@ fn dtype_arg(arg: Option<&CallArg>) -> Result<Option<Type>, ()> {
     let Some(arg) = arg else {
         return Ok(None);
     };
+    if let Some(ref dt) = arg.dtype_override {
+        return Ok(Some(dt.clone()));
+    }
     match &arg.value {
         Some(StaticValue::Nil) => Ok(None),
         Some(StaticValue::String(name)) => match DType::from_name(name) {
@@ -275,12 +321,14 @@ fn dtype_arg(arg: Option<&CallArg>) -> Result<Option<Type>, ()> {
 
 /// device 实参的静态结论：`None` 表示字面量非法（HM 会报错）。
 ///
-/// 未给出或显式 `nil` 时是 `cpu`；给出非字面量实参时 HM 用 `Any` 占位，
-/// 这里同样返回 `Any`。
+/// 未给出或显式 `nil` 时是 `cpu`；给出非字面量实参时优先使用见证溯源，否则 HM 用 `Any` 占位。
 fn device_arg(arg: Option<&CallArg>) -> Option<DeviceType> {
     let Some(arg) = arg else {
         return Some(DeviceType::Concrete(Device::Cpu));
     };
+    if let Some(ref dev) = arg.device_override {
+        return Some(dev.clone());
+    }
     match &arg.value {
         Some(StaticValue::Nil) => Some(DeviceType::Concrete(Device::Cpu)),
         Some(StaticValue::String(name)) => Device::parse(name).ok().map(DeviceType::Concrete),
@@ -288,9 +336,13 @@ fn device_arg(arg: Option<&CallArg>) -> Option<DeviceType> {
     }
 }
 
-/// 形状实参：静态整数列表 → `Some(每维 Known)`；否则 `None`（调用方回落 `Unranked`）。
+/// 形状实参：静态整数列表或符号维度列表 → `Some(dims)`；否则 `None`（调用方回落 `Unranked`）。
 fn static_shape(arg: Option<&CallArg>) -> Option<Vec<DimExpr>> {
-    let value = arg?.value.as_ref()?;
+    let arg = arg?;
+    if let Some(ref dims) = arg.dims {
+        return Some(dims.clone());
+    }
+    let value = arg.value.as_ref()?;
     let StaticValue::List(items) = value else {
         return None;
     };
@@ -419,6 +471,37 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
             let device = device_arg(slot(slots, 2))?;
             Some(tensor(dtype, shape, device))
         }
+        "zeros_like" | "ones_like" => {
+            let like = slot(slots, 0)?;
+            match &like.ty {
+                Type::Tensor { .. } => Some(like.ty.clone()),
+                Type::DynTensor => Some(Type::DynTensor),
+                Type::Any | Type::Error | Type::TypeVar(_) => Some(Type::any_tensor()),
+                _ => None,
+            }
+        }
+        "full_like" => {
+            let like = slot(slots, 0)?;
+            let value = slot(slots, 1)?;
+            if !matches!(
+                value.ty,
+                Type::Int
+                    | Type::Float
+                    | Type::Bool
+                    | Type::Scalar(_)
+                    | Type::Any
+                    | Type::Error
+                    | Type::TypeVar(_)
+            ) {
+                return None;
+            }
+            match &like.ty {
+                Type::Tensor { .. } => Some(like.ty.clone()),
+                Type::DynTensor => Some(Type::DynTensor),
+                Type::Any | Type::Error | Type::TypeVar(_) => Some(Type::any_tensor()),
+                _ => None,
+            }
+        }
         "randn" | "rand" => {
             let shape = shape_arg(slot(slots, 0));
             let dtype = dtype_arg(slot(slots, 1)).ok()?.unwrap_or(Type::Float);
@@ -442,7 +525,13 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
             Some(tensor(dtype, shape, device))
         }
         "from_bytes" => {
-            slot(slots, 0)?;
+            let buf = slot(slots, 0)?;
+            if !matches!(
+                buf.ty,
+                Type::Bytes | Type::Any | Type::Error | Type::TypeVar(_)
+            ) {
+                return None;
+            }
             let shape = shape_arg(slot(slots, 1));
             // HM 对 from_bytes 的 dtype 回落是 Any（字节缓冲的 dtype 由调用方保证），
             // 与其它构造器的 float 默认值不同。

@@ -103,9 +103,11 @@ impl Inferencer {
                         }
                     }
                     // 字段默认值必须与声明类型相容（与参数默认值同一口径）。
+                    let field_decl_ty = self.hm.resolve_type_aliases(field.type_hint.to_type());
+                    self.validate_type_annotation_kinds(&field_decl_ty, stmt.span.span);
                     if let Some(default) = &field.default {
                         let default_ty = self.infer_expr(default);
-                        let expected = self.hm.resolve_type_aliases(field.type_hint.to_type());
+                        let expected = field_decl_ty;
                         if !is_unknown_like(&default_ty)
                             && is_covered_type(&default_ty)
                             && is_covered_type(&expected)
@@ -317,6 +319,10 @@ impl Inferencer {
         let bound = match type_hint {
             Some(hint) => {
                 let hint_ty = self.hm.resolve_type_aliases(hint.to_type());
+                self.validate_type_annotation_kinds(
+                    &hint_ty,
+                    value.map(|expr| expr.span.span).unwrap_or_default(),
+                );
                 if is_covered_type(&hint_ty) {
                     if let Type::TraitObject { trait_name, .. } = &hint_ty {
                         self.validate_dyn_trait_coercion(
@@ -427,6 +433,12 @@ impl Inferencer {
             params.iter().map(|param| param.name.clone()).collect(),
             HashSet::new(),
         ));
+        let saved_dtype_vars = self.active_dtype_vars.clone();
+        for (pname, kind) in &signature.param_kinds {
+            if *kind == crate::common::types::GenericParamKind::DType {
+                self.active_dtype_vars.insert(pname.clone());
+            }
+        }
         let _ = self.infer_callable_body(
             CallableKind::FnDef,
             params,
@@ -435,6 +447,7 @@ impl Inferencer {
             body,
             &dim_params,
         );
+        self.active_dtype_vars = saved_dtype_vars;
         if let Some((_names, mutated)) = self.active_fn_mut_stack.pop()
             && !mutated.is_empty()
         {
@@ -494,6 +507,7 @@ impl Inferencer {
             }
         }
         for (param, param_ty) in params.iter().zip(param_types.iter()) {
+            self.validate_type_annotation_kinds(param_ty, body.span.span);
             if let Some(default) = &param.default {
                 // 默认值类型必须与形参相容（旧 HM 同口径）。
                 let default_ty = self.infer_expr(default);
@@ -521,6 +535,7 @@ impl Inferencer {
                 },
             );
         }
+        self.validate_type_annotation_kinds(&ret, body.span.span);
         self.return_targets.push(ret.clone());
         let body_ty = self.infer_branch(body);
         self.return_targets.pop();
@@ -553,6 +568,7 @@ impl Inferencer {
     pub(crate) fn infer_impl_def(&mut self, stmt: &HirStmt) -> Type {
         let HirStmtKind::ImplDef {
             const_params,
+            param_kinds,
             trait_name,
             target_type,
             target_generics,
@@ -568,6 +584,16 @@ impl Inferencer {
         let target_key = receiver_target_key(&self_ty).unwrap_or_else(|| target_type.clone());
         // 方法体作用域里的 const 泛型参数（值语义是 int）。
         let active_consts = self.collect_active_consts(const_params, target_type, target_generics);
+        let saved_outer_consts = std::mem::replace(
+            &mut self.outer_const_params,
+            active_consts.iter().cloned().collect(),
+        );
+        let saved_dtype_vars = self.active_dtype_vars.clone();
+        for (pname, kind) in param_kinds {
+            if *kind == crate::common::types::GenericParamKind::DType {
+                self.active_dtype_vars.insert(pname.clone());
+            }
+        }
         self.push_scope();
         for constant in &active_consts {
             self.bind_current(
@@ -613,6 +639,8 @@ impl Inferencer {
             }
         }
         self.pop_scope();
+        self.outer_const_params = saved_outer_consts;
+        self.active_dtype_vars = saved_dtype_vars;
         self.flush_numerics();
         Type::Nil
     }
@@ -778,6 +806,7 @@ impl Inferencer {
         match &resolved {
             Type::List(element) => (**element).clone(),
             Type::String => Type::Char,
+            Type::Bytes => Type::Int,
             _ => self.hm.fresh_type_var(),
         }
     }

@@ -536,7 +536,7 @@ let inp_ids = [1, 3, 5, 7, 2]
 let tgt_ids = [3, 5, 7, 2, 4]
 
 let params0 = model.parameters()
-let loss_fn = fn(ps: list<any>)
+let loss_fn = fn(ps: list<DynTensor>)
   let m = model.with_parameters(ps)
   let logits = m.forward(inp_ids)
   return cross_entropy_loss(logits, tgt_ids)
@@ -556,7 +556,9 @@ assert(math.abs(float(comp0.loss.item()) - float(eager0[0])) < 1e-4, "CausalLM l
 assert_eq(comp0.grads.len(), eager0[1].len())
 let gi = 0
 while gi < comp0.grads.len()
-  let d = float((comp0.grads[gi] - eager0[1][gi]).abs().max())
+  let d = unpack comp0.grads[gi] as a: Tensor<D, S, Dev>, eager0[1][gi] as b: Tensor<D, S, Dev> in
+    float((a - b).abs().max())
+  end
   assert(d < 2e-4, "CausalLM grad mismatch #" + str(gi) + ": " + str(d))
   assign gi = gi + 1
 end
@@ -593,7 +595,10 @@ let ckpt_budget = trainer.dag.memory_plan()["planned_peak_bytes"] / 2
 let ckpt_trainer = compiled_train_step_new(loss_fn, params0, [], ckpt_budget)
 let ckpt0 = ckpt_trainer.forward_backward(params0)
 assert(math.abs(float(ckpt0.loss.item()) - float(comp0.loss.item())) < 1e-5)
-assert(float((ckpt0.grads[0] - comp0.grads[0]).abs().max()) < 1e-4)
+let ckpt_diff = unpack ckpt0.grads[0] as a: Tensor<D, S, Dev>, comp0.grads[0] as b: Tensor<D, S, Dev> in
+  float((a - b).abs().max())
+end
+assert(ckpt_diff < 1e-4)
 true
 "#;
     assert_eq!(
@@ -614,19 +619,21 @@ let y_r0 = tensor([[0.8, -0.3], [0.2, 0.6]])
 let x_r1 = tensor([[-0.6, 1.4], [0.9, -0.4]])
 let y_r1 = tensor([[-0.2, 0.9], [0.5, -0.1]])
 
-let loss_fn = fn(ps: list<any>, x, y)
-  let diff = (x @ ps[0] + ps[1]).tanh() - y
-  return (diff * diff).mean()
+let loss_fn = fn(ps: list<DynTensor>, x: Tensor<f64, [2, 2], cpu>, y: Tensor<f64, [2, 2], cpu>)
+  unpack ps[0] as w: Tensor<f64, [2, 2], cpu>, ps[1] as b: Tensor<f64, [2], cpu> in
+    let diff = (x @ w + b).tanh() - y
+    (diff * diff).mean()
+  end
 end
 
 let pg = process_group(2)
 let ranks = pg.ranks()
 
-let run_rank = fn(my_pg, x_b, y_b)
-  let params = [w0, b0]
+let run_rank = fn(my_pg: process_group, x_b: Tensor<f64, [2, 2], cpu>, y_b: Tensor<f64, [2, 2], cpu>)
+  let params: list<DynTensor> = [w0.into_dyn(), b0.into_dyn()]
   let opt = adamw_new(params, 0.05)
-  let trainer = compiled_train_step_new(loss_fn, params, [x_b, y_b])
-  let res = trainer.step_adamw(opt, params, [x_b, y_b], 0.0, -1.0, my_pg)
+  let trainer = compiled_train_step_new(loss_fn, params, [x_b.into_dyn(), y_b.into_dyn()])
+  let res = trainer.step_adamw(opt, params, [x_b.into_dyn(), y_b.into_dyn()], 0.0, -1.0, my_pg)
   return res.params
 end
 
@@ -636,10 +643,13 @@ let p0 = h0.join()
 let p1 = h1.join()
 
 -- Both ranks must converge to identical weights after averaged all_reduce_async!
-assert(float((p0[0] - p1[0]).abs().max()) < 1e-12)
-assert(float((p0[1] - p1[1]).abs().max()) < 1e-12)
+let d0 = unpack p0[0] as a: Tensor<D, S, Dev>, p1[0] as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
+let d1 = unpack p0[1] as a: Tensor<D, S, Dev>, p1[1] as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
+let moved = unpack p0[0] as a: Tensor<f64, [2, 2], cpu> in float((a - w0).abs().max()) end
+assert(d0 < 1e-12)
+assert(d1 < 1e-12)
 -- And weights must have moved from w0
-assert(float((p0[0] - w0).abs().max()) > 1e-4)
+assert(moved > 1e-4)
 true
 "#;
     assert_eq!(

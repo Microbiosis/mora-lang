@@ -339,20 +339,6 @@ impl ScriptFrame {
         self.regs[r.0 as usize].to_value()
     }
 
-    /// P6-1 Perceus/FBIP: Project a nominal struct field **in place** out of register `r`
-    /// when `r` uniquely owns both its outer `Arc<Value>` and `StructInstance.fields`
-    /// (`Arc::strong_count == 1`), keeping remaining fields in `r` for sibling projections.
-    #[inline]
-    pub(crate) fn take_struct_field(&mut self, r: VReg, name: &str) -> Option<Value> {
-        let RegSlot::Heap(arc_v) = &mut self.regs[r.0 as usize] else {
-            return None;
-        };
-        let Value::StructInstance { fields, .. } = Arc::get_mut(arc_v)? else {
-            return None;
-        };
-        fields.remove_if_unique(name)
-    }
-
     /// Drop the value held by virtual register `r`.
     #[inline]
     pub(crate) fn clear_reg(&mut self, r: VReg) {
@@ -459,10 +445,10 @@ pub struct SelectResumeState {
 #[derive(Debug, Clone)]
 pub struct StructInitState {
     pub def: Arc<crate::value::StructDefRuntime>,
-    pub fields: HashMap<String, Value>,
+    pub slots: Vec<Value>,
     pub const_args: Vec<(String, i64)>,
-    pub pending_defaults: Vec<(String, FnId)>,
-    pub current_field: String,
+    pub pending_defaults: Vec<(usize, String, FnId)>,
+    pub current_slot: usize,
 }
 
 /// P5-4: Structural PyTree template recorded when registering differentiated inputs for

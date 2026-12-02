@@ -41,6 +41,10 @@ pub enum SyntaxKind {
     MatchArm,
     /// match 分支的 `when <expr>` 守卫（箭头之前的条件表达式）。
     MatchGuard,
+    /// `unpack e as x: Tensor<D, S, Dev>, ... in body [else fallback] end`：存在类型解包。
+    UnpackExpr,
+    /// `unpack` 的单条绑定 `expr as ident: TypeRef`。
+    UnpackBinding,
     ReturnStmt,
     BreakStmt,
     ContinueStmt,
@@ -142,6 +146,7 @@ pub enum SyntaxKind {
     TypedIntLit,
     TypedFloatLit,
     StringLit,
+    BytesLit,
     CharLit,
     Lifetime,
 

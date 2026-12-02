@@ -421,10 +421,17 @@ KernelTestOut(ptx, spv, msl, out.to_list(), rsum.to_list(), act_out.to_list())
     check_source(src).expect("kernel program should pass static HM check");
     let val = eval_source(src).expect("execute kernel program");
     let Value::StructInstance {
-        fields: res_map, ..
+        def: res_def,
+        fields: res_fields,
+        ..
     } = val
     else {
         panic!("expected struct result");
+    };
+    let field = |name: &str| -> &Value {
+        res_fields
+            .get_by_name(&res_def, name)
+            .unwrap_or_else(|| panic!("missing struct field '{name}'"))
     };
 
     // Also verify MORABC02 `.morac` AOT bytecode round-trip via `mora build --bytecode` + `mora run`!
@@ -478,7 +485,7 @@ print(out.to_list())
     );
 
     // 1. Validate PTX ISA 7.0 pure ASCII output
-    let Value::String(ptx) = &res_map["ptx"] else {
+    let Value::String(ptx) = field("ptx") else {
         panic!("expected ptx string");
     };
     assert!(ptx.is_ascii(), "PTX must be strict pure ASCII for ptxas");
@@ -487,7 +494,7 @@ print(out.to_list())
     assert!(ptx.contains(".visible .entry saxpy("));
 
     // 2. Validate SPIR-V 1.0 binary word stream structure
-    let Value::List(spv_vals) = &res_map["spv"] else {
+    let Value::List(spv_vals) = field("spv") else {
         panic!("expected spirv words list");
     };
     let words: Vec<u32> = spv_vals
@@ -508,7 +515,7 @@ print(out.to_list())
     assert_eq!(pc, words.len(), "valid SPIR-V instruction boundaries");
 
     // 3. Validate Metal MSL output
-    let Value::String(msl) = &res_map["msl"] else {
+    let Value::String(msl) = field("msl") else {
         panic!("expected msl string");
     };
     assert!(msl.contains("#include <metal_stdlib>"));
@@ -527,11 +534,11 @@ print(out.to_list())
             })
             .collect()
     };
-    let saxpy_out = to_f64s(&res_map["saxpy"]);
+    let saxpy_out = to_f64s(field("saxpy"));
     assert_eq!(saxpy_out, vec![12.5, 25.0, 37.5, 50.0]);
-    let rsum_out = to_f64s(&res_map["rsum"]);
+    let rsum_out = to_f64s(field("rsum"));
     assert_eq!(rsum_out, vec![6.0, 15.0]);
-    let act_out = to_f64s(&res_map["act"]);
+    let act_out = to_f64s(field("act"));
     for (&got, &inp) in act_out.iter().zip([-2.0_f64, 0.0, 3.0].iter()) {
         let v = inp.max(0.0);
         let expected = (v + 1.0).sqrt().tanh() + (-v).exp();
@@ -660,10 +667,17 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
         let val = eval_source(&src)
             .unwrap_or_else(|e| panic!("live GPU kernel test failed on {target}: {e}"));
         let Value::StructInstance {
-            fields: res_map, ..
+            def: res_def,
+            fields: res_fields,
+            ..
         } = val
         else {
             panic!("expected struct result on {target}");
+        };
+        let field = |name: &str| -> &Value {
+            res_fields
+                .get_by_name(&res_def, name)
+                .unwrap_or_else(|| panic!("missing struct field '{name}' on {target}"))
         };
         let get_u64 = |dict: &Value, key: &str| -> u64 {
             let Value::Dict(m) = dict else {
@@ -674,13 +688,13 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
                 _ => 0,
             }
         };
-        let h2d_before = get_u64(&res_map["before"], "vram_h2d_copies");
-        let d2h_before = get_u64(&res_map["before"], "vram_d2h_copies");
-        let hits_before = get_u64(&res_map["before"], "vram_hits");
+        let h2d_before = get_u64(field("before"), "vram_h2d_copies");
+        let d2h_before = get_u64(field("before"), "vram_d2h_copies");
+        let hits_before = get_u64(field("before"), "vram_hits");
 
-        let h2d_after = get_u64(&res_map["after_gpu"], "vram_h2d_copies");
-        let d2h_after = get_u64(&res_map["after_gpu"], "vram_d2h_copies");
-        let hits_after = get_u64(&res_map["after_gpu"], "vram_hits");
+        let h2d_after = get_u64(field("after_gpu"), "vram_h2d_copies");
+        let d2h_after = get_u64(field("after_gpu"), "vram_d2h_copies");
+        let hits_after = get_u64(field("after_gpu"), "vram_hits");
 
         assert_eq!(
             h2d_after - h2d_before,
@@ -698,8 +712,8 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
             hits_after - hits_before
         );
         assert_eq!(
-            res_map["still_vram"],
-            Value::Bool(true),
+            field("still_vram"),
+            &Value::Bool(true),
             "{target}: out must stay VRAM-resident"
         );
 
@@ -715,7 +729,7 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
                 })
                 .collect()
         };
-        let got_out = to_f64s(&res_map["host_out"]);
+        let got_out = to_f64s(field("host_out"));
         let xs = [-4.0_f64, -1.0, 2.0, 5.0, 8.0, 11.0, 14.0, 17.0];
         let ys = [1.0_f64, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0];
         for i in 0..8 {
@@ -728,7 +742,7 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
                 got_out[i]
             );
         }
-        let got_rsum = to_f64s(&res_map["host_rsum"]);
+        let got_rsum = to_f64s(field("host_rsum"));
         assert!((got_rsum[0] - 10.0).abs() < 1e-4, "{target}: row 0 sum");
         assert!((got_rsum[1] - 26.0).abs() < 1e-4, "{target}: row 1 sum");
     }

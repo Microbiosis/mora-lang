@@ -216,6 +216,10 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::FbipStats => 51,
         BuiltinFnId::FbipResetStats => 52,
         BuiltinFnId::TraceValueAndGradDag => 53,
+        BuiltinFnId::Bytes => 54,
+        BuiltinFnId::BytesConcat => 55,
+        BuiltinFnId::BytesFromHex => 56,
+        BuiltinFnId::TryBytesFromHex => 57,
     }
 }
 
@@ -361,6 +365,11 @@ pub(super) fn write_const(w: &mut ByteWriter, c: &ControlConst) -> MoraResult<()
             write_builtin_kind(w, *kind)?;
         }
         ControlConst::MissingArg => w.write_u8(9),
+        ControlConst::Bytes(b) => {
+            w.write_u8(10);
+            w.write_len(b.len())?;
+            w.buf.extend_from_slice(b);
+        }
     }
     Ok(())
 }
@@ -501,6 +510,11 @@ pub(super) fn write_pattern(
                 write_pattern(w, fpat, depth + 1)?;
             }
             w.write_bool(*rest);
+        }
+        CompiledPattern::Bytes(b) => {
+            w.write_u8(16);
+            w.write_len(b.len())?;
+            w.buf.extend_from_slice(b);
         }
     }
     Ok(())
@@ -1198,11 +1212,19 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<(
             dst,
             receiver,
             field,
+            slot,
         } => {
             w.write_u8(59);
             w.write_reg(*dst);
             w.write_reg(*receiver);
             w.write_sym(*field);
+            match slot {
+                Some(idx) => {
+                    w.write_u8(1);
+                    w.write_var_u32(*idx);
+                }
+                None => w.write_u8(0),
+            }
         }
         ControlInst::BorrowLocal(dst, slot) => {
             w.write_u8(60);

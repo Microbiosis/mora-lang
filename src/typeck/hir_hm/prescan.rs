@@ -111,6 +111,7 @@ impl Inferencer {
             let HirStmtKind::FnDef {
                 name,
                 type_params,
+                param_kinds,
                 params,
                 return_type,
                 ..
@@ -122,7 +123,13 @@ impl Inferencer {
             if !seen.insert(name.clone()) {
                 continue;
             }
-            self.register_fn_signature(name, type_params, params, return_type.as_ref());
+            self.register_fn_signature(
+                name,
+                type_params,
+                param_kinds,
+                params,
+                return_type.as_ref(),
+            );
             self.fn_param_specs.insert(
                 name.clone(),
                 FnParamSpec {
@@ -198,6 +205,7 @@ impl Inferencer {
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 fields,
                 ..
             } = &stmt.kind
@@ -210,6 +218,7 @@ impl Inferencer {
             let mut layout = StructLayout {
                 type_params: type_params.clone(),
                 const_params: const_params.clone(),
+                param_kinds: param_kinds.clone(),
                 fields: HashMap::with_capacity(fields.len()),
                 field_order: Vec::with_capacity(fields.len()),
                 defaulted_fields: HashSet::new(),
@@ -245,6 +254,7 @@ impl Inferencer {
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 variants,
             } = &stmt.kind
             else {
@@ -256,6 +266,7 @@ impl Inferencer {
             let layout = EnumLayout {
                 type_params: type_params.clone(),
                 const_params: const_params.clone(),
+                param_kinds: param_kinds.clone(),
                 variants: variants
                     .iter()
                     .map(|variant| {

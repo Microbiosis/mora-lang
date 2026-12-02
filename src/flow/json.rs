@@ -569,6 +569,16 @@ pub fn value_to_json(value: &Value) -> String {
                     write_escaped_json_string(&mut out, s);
                     out.push('"');
                 }
+                Value::Bytes(b) => {
+                    out.push('[');
+                    for (idx, &byte) in b.as_slice().iter().enumerate() {
+                        if idx > 0 {
+                            out.push(',');
+                        }
+                        let _ = write!(out, "{}", byte);
+                    }
+                    out.push(']');
+                }
                 Value::Char(c) => {
                     let mut buf = [0u8; 4];
                     let s = c.encode_utf8(&mut buf);
@@ -686,9 +696,9 @@ pub fn value_to_json(value: &Value) -> String {
                     out.push('{');
                     stack.push(SerStep::Raw("}"));
                     let mut projected: Vec<(String, Value)> = Vec::new();
-                    for fdef in &def.fields {
+                    for (idx, fdef) in def.fields.iter().enumerate() {
                         let fname = &fdef.name;
-                        let Some(val) = fields.get(fname) else {
+                        let Some(val) = fields.get_slot(idx) else {
                             continue;
                         };
                         let json_tag = fdef
@@ -789,6 +799,7 @@ fn is_json_empty_value(v: &Value) -> bool {
         Value::Int(0) => true,
         Value::Float(f) if *f == 0.0 => true,
         Value::String(s) => s.is_empty(),
+        Value::Bytes(b) => b.is_empty(),
         Value::List(l) => l.is_empty(),
         Value::Dict(d) => d.is_empty(),
         _ => false,

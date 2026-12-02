@@ -41,6 +41,13 @@ impl Inferencer {
             handler_arg_suppression: 0,
             pool_byte_quotas: HashMap::new(),
             pending_numerics: Vec::new(),
+            unpack_counter: 0,
+            active_dtype_witnesses: HashMap::new(),
+            active_device_witnesses: HashMap::new(),
+            active_dim_aliases: HashMap::new(),
+            outer_const_params: HashSet::new(),
+            active_unpack_skolems: Vec::new(),
+            active_dtype_vars: HashSet::new(),
             errors: Vec::new(),
         }
     }
@@ -62,6 +69,7 @@ impl Inferencer {
                 EnumLayout {
                     type_params: def.type_params.clone(),
                     const_params: def.const_params.clone(),
+                    param_kinds: def.param_kinds.clone(),
                     variants: def.variants.clone(),
                 },
             );
@@ -102,6 +110,7 @@ impl Inferencer {
             let mut layout = StructLayout {
                 type_params: def.type_params.clone(),
                 const_params: def.const_params.clone(),
+                param_kinds: def.param_kinds.clone(),
                 fields: HashMap::with_capacity(def.fields.len()),
                 field_order: Vec::with_capacity(def.fields.len()),
                 defaulted_fields: HashSet::new(),

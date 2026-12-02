@@ -1,9 +1,9 @@
 -- Pure-Mora standard library: Sandboxed Async File & Buffered Stream I/O (`std/io`)
 --
--- Builds on first-class `checked_path` capabilities and the native `AsyncIoReactor`
--- blocking pool. Provides text/lines/hex/binary helpers, streaming chunked file
--- reader/writer handles (`BufReader` / `BufWriter`), and non-blocking async
--- `spawn`-backed I/O tasks (`read_text_async` / `write_text_async`).
+-- Builds on first-class `checked_path` capabilities, first-class zero-copy `bytes`,
+-- and the native `AsyncIoReactor` blocking pool. Provides text/lines/binary helpers,
+-- streaming chunked file reader/writer handles (`BufReader` / `BufWriter` / `ByteBufWriter`),
+-- and non-blocking async `spawn`-backed I/O tasks (`read_text_async` / `write_text_async`).
 
 export task open_path(raw: string): checked_path ! io
   return file.check_path(raw)
@@ -43,24 +43,16 @@ export task write_lines(path: any, lines: list<string>): nil ! io
   return file.write_text(path, out)
 end
 
-export task read_bytes_hex(path: any): string ! io
+export task read_bytes(path: any): bytes ! io
   return file.read_bytes(path)
 end
 
-export task write_bytes_hex(path: any, hex: string): nil ! io
-  return file.write_bytes(path, hex)
+export task read_bytes_range(path: any, offset: int, length: int): bytes ! io
+  return file.read_bytes_range(path, offset, length)
 end
 
-export task read_binary(path: any): Tensor<u8, [_], cpu> ! io
-  return file.read_binary(path)
-end
-
-export task read_binary_range(path: any, offset: int, length: int): Tensor<u8, [_], cpu> ! io
-  return file.read_binary_range(path, offset, length)
-end
-
-export task write_binary(path: any, data: any): nil ! io
-  return file.write_binary(path, data)
+export task write_bytes(path: any, data: bytes): nil ! io
+  return file.write_bytes(path, data)
 end
 
 export task file_size(path: any): int ! io
@@ -84,6 +76,16 @@ export task write_text_async(path: any, content: string): task_handle<nil> ! io,
   return spawn fn() checked.write_text(content) end
 end
 
+export task read_bytes_async(path: any): task_handle<bytes> ! io, async
+  let checked = file.check_path(path)
+  return spawn fn() checked.read_bytes() end
+end
+
+export task write_bytes_async(path: any, data: bytes): task_handle<nil> ! io, async
+  let checked = file.check_path(path)
+  return spawn fn() checked.write_bytes(data) end
+end
+
 export struct BufReader
   path: checked_path
   total_bytes: int
@@ -92,7 +94,7 @@ export struct BufReader
 end
 
 export struct ReadChunk
-  data: any
+  data: bytes = b""
   next: BufReader
   bytes_read: int
   eof: bool
@@ -124,13 +126,13 @@ impl BufReader
     end
     let rem = self.total_bytes - self.cursor
     if rem <= 0 then
-      return ReadChunk(data = nil, next = self, bytes_read = 0, eof = true)
+      return ReadChunk(data = b"", next = self, bytes_read = 0, eof = true)
     end
     let take = want
     if take > rem then
       assign take = rem
     end
-    let chunk = self.path.read_binary_range(self.cursor, take)
+    let chunk = self.path.read_bytes_range(self.cursor, take)
     let next_cursor = self.cursor + take
     let next_reader = BufReader(path = self.path, total_bytes = self.total_bytes, cursor = next_cursor, chunk_size = self.chunk_size)
     return ReadChunk(data = chunk, next = next_reader, bytes_read = take, eof = next_cursor >= self.total_bytes)
@@ -138,6 +140,10 @@ impl BufReader
 
   task read_all_text(self): string ! io
     return self.path.read_text()
+  end
+
+  task read_all_bytes(self): bytes ! io
+    return self.path.read_bytes()
   end
 end
 
@@ -176,5 +182,32 @@ impl BufWriter
     end
     self.path.write_text(combined)
     return BufWriter(path = self.path, chunks = [])
+  end
+end
+
+export struct ByteBufWriter
+  path: checked_path
+  chunks: list<bytes>
+end
+
+export task byte_buf_writer(path: any): ByteBufWriter ! io
+  let checked = file.check_path(path)
+  return ByteBufWriter(path = checked, chunks = [])
+end
+
+impl ByteBufWriter
+  task write_bytes(self, chunk: bytes): ByteBufWriter ! pure
+    let next = self.chunks.push(chunk)
+    return ByteBufWriter(path = self.path, chunks = next)
+  end
+
+  task buffered_chunks(self): int ! pure
+    return self.chunks.len()
+  end
+
+  task flush(self): ByteBufWriter ! io
+    let combined = bytes_concat(self.chunks)
+    self.path.write_bytes(combined)
+    return ByteBufWriter(path = self.path, chunks = [])
   end
 end

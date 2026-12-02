@@ -828,6 +828,25 @@ impl TensorComputeDag {
                         acc(&mut adj, a, da, &mut b)?;
                     }
                 }
+                DagOp::Rope {
+                    input: a,
+                    pos_offset,
+                    theta,
+                    inverse,
+                } => {
+                    if depends_on_wrt[a] {
+                        let da = b.unary(
+                            DagOp::Rope {
+                                input: g,
+                                pos_offset,
+                                theta,
+                                inverse: !inverse,
+                            },
+                            a,
+                        );
+                        acc(&mut adj, a, da, &mut b)?;
+                    }
+                }
                 DagOp::FusedLinearAct { x, w, bias, act } => {
                     let g_pre = emit_fused_act_vjp(
                         &mut b,

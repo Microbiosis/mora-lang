@@ -10,6 +10,7 @@ impl std::fmt::Display for Value {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
             Value::String(s) => write!(f, "{}", s),
+            Value::Bytes(b) => write!(f, "{}", b),
             Value::Char(c) => write!(f, "{}", c),
             Value::Int(i) => write!(f, "{}", i),
             Value::Scalar(s) => write!(f, "{}", s),
@@ -49,16 +50,7 @@ impl std::fmt::Display for Value {
                 write!(f, "]")
             }
             Value::Dict(map) => {
-                // v0.104.6 可复现性修复：按 key 排序（`Value::Dict` 是
-                // `HashMap`，迭代序每进程随机）。与 `flow::json::value_to_json`
-                // 及 http/mcp 服务器的 `BTreeMap` 做法对齐。
-                //
-                // ⚠ v0.104.6 D291：这句话**只对 dict 的键序成立** ——
-                // 键序由本实现自己排序保证；**值**的序列化不在这里做。
-                // 整条 JSON 路径只有一套内核：`flow::json::value_to_json`
-                // 写值（整数写**裸数字**，不加引号），读方向
-                // `flow::json::json_to_value` 区分 Int/Float。
-                // （LSP 侧复用同一套解析状态机，见 `lsp::json`。）
+                // 按 key 排序保证输出可复现；JSON 值的序列化内核统一由 `flow::json::value_to_json` 承载。
                 write!(f, "{{")?;
                 let mut entries: Vec<(&String, &Value)> = map.iter().collect();
                 entries.sort_by(|a, b| a.0.cmp(b.0));
@@ -224,7 +216,7 @@ impl std::fmt::Display for Value {
                         write!(f, ", ")?;
                     }
                     write!(f, "{}: ", fdef.name)?;
-                    if let Some(v) = fields.get(&fdef.name) {
+                    if let Some(v) = fields.get_slot(i) {
                         fmt_inner(f, v, 1)?;
                     } else {
                         write!(f, "nil")?;

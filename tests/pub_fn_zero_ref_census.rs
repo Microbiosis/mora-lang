@@ -159,9 +159,11 @@ fn d386_pub_fn_census_scale_is_stable() {
     // （`pipeline::*`、`typeck::elaborate::*`、`typeck::modules::*`、
     // `typeck::methods` facade、`tensor_rules` 容器广播规则、
     // `runtime::vm` 的编译器注入 API）。实测总数 667。
+    // Foundation #1 基线上调 700 -> 720：一等 `bytes`（`value/bytes.rs` 与
+    // `runtime/builtins/bytes.rs`）新增 41 个已接线 public API，实测总数 708。
     assert!(
-        (250..=700).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 700] —— 源码树结构变了？",
+        (250..=720).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 720] —— 源码树结构变了？",
         c.len()
     );
 }

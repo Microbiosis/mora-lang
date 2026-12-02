@@ -11,7 +11,7 @@
 //!                     （**历史**：`BigInt` 曾由 num-bigint 后端承载；
 //!                      v0.110.0 起 BigInt 为纯 Mora 实现，
 //!                      `std/math/bigint.mora:423` 的除零返回
-//!                      `BigIntResult::Err("division by zero")`）
+//!                      `Err("division by zero")`）
 //! print(7i / 0n)   →  同上 panic                                                 ❌
 //! ```
 //!

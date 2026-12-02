@@ -116,7 +116,22 @@ impl ModuleProducer for HirProducer {
         let mut info = ImportedModuleInfo::default();
         for (_, stmt) in top_level_decls(program) {
             match &stmt.kind {
-                HirStmtKind::StructDef { name, fields, .. } => {
+                HirStmtKind::StructDef {
+                    name,
+                    type_params,
+                    const_params,
+                    param_kinds,
+                    fields,
+                } => {
+                    let ordered_params = if !param_kinds.is_empty() {
+                        param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                    } else {
+                        type_params
+                            .iter()
+                            .chain(const_params.iter())
+                            .cloned()
+                            .collect()
+                    };
                     info.struct_metas.push(ImportedStructMeta {
                         name: name.clone(),
                         fields: fields
@@ -125,6 +140,8 @@ impl ModuleProducer for HirProducer {
                                 (field.name.clone(), hint_base_type_name(&field.type_hint))
                             })
                             .collect(),
+                        ordered_params,
+                        const_params: const_params.clone(),
                     });
                 }
                 HirStmtKind::FnDef {
@@ -275,6 +292,7 @@ fn project_module(
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 fields,
             } => {
                 raw_structs.push((
@@ -283,6 +301,7 @@ fn project_module(
                         name: name.clone(),
                         type_params: type_params.clone(),
                         const_params: const_params.clone(),
+                        param_kinds: param_kinds.clone(),
                         fields: fields
                             .iter()
                             .map(|field| StructFieldTypeDef {
@@ -299,6 +318,7 @@ fn project_module(
                 name,
                 type_params,
                 const_params,
+                param_kinds,
                 variants,
             } => {
                 raw_enums.push((
@@ -307,6 +327,7 @@ fn project_module(
                         name: name.clone(),
                         type_params: type_params.clone(),
                         const_params: const_params.clone(),
+                        param_kinds: param_kinds.clone(),
                         variants: variants
                             .iter()
                             .map(|variant| {
@@ -444,19 +465,32 @@ fn project_module(
             .struct_defs
             .get(target_type)
             .map(|def| {
-                let mut params = def.type_params.clone();
-                for param in &def.const_params {
-                    if !params.contains(param) {
-                        params.push(param.clone());
+                if !def.param_kinds.is_empty() {
+                    def.param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                } else {
+                    let mut params = def.type_params.clone();
+                    for param in &def.const_params {
+                        if !params.contains(param) {
+                            params.push(param.clone());
+                        }
                     }
+                    params
                 }
-                params
             })
             .or_else(|| {
-                resolver
-                    .enum_defs
-                    .get(target_type)
-                    .map(|def| def.type_params.clone())
+                resolver.enum_defs.get(target_type).map(|def| {
+                    if !def.param_kinds.is_empty() {
+                        def.param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                    } else {
+                        let mut params = def.type_params.clone();
+                        for param in &def.const_params {
+                            if !params.contains(param) {
+                                params.push(param.clone());
+                            }
+                        }
+                        params
+                    }
+                })
             })
             .unwrap_or_else(|| type_params.clone());
         let mut signatures = Vec::with_capacity(methods.len());

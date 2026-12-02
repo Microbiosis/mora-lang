@@ -56,6 +56,7 @@ fn runtime_type_of_program(src: &str) -> String {
         "Int" => "int",
         "Float" => "float",
         "String" => "string",
+        "Bytes" => "bytes",
         "Bool" => "bool",
         "List" => "list",
         "Dict" => "dict",
@@ -66,6 +67,7 @@ fn runtime_type_of_program(src: &str) -> String {
         "McpServer" => "mcp_server",
         "Agent" => "agent",
         "Tensor" => "tensor",
+        "ResultVal" => "result",
         other => panic!("无法从 {raw:?} 推出类型名（前缀 {other}）"),
     }
     .to_string()
@@ -142,6 +144,11 @@ fn call_for(name: &str) -> Option<&'static str> {
         // P6-1 Perceus/FBIP 遥测内建
         "fbip_stats" => "fbip_stats()",
         "fbip_reset_stats" => "fbip_reset_stats()",
+        // Foundation #1 一等零拷贝 `bytes` 构造与编码内建
+        "bytes" => "bytes(4)",
+        "bytes_concat" => "bytes_concat([b\"a\", b\"b\"])",
+        "bytes_from_hex" => "bytes_from_hex(\"dead\")",
+        "try_bytes_from_hex" => "try_bytes_from_hex(\"dead\")",
         // v0.113.0 预备：一等 `result<T, E>` 构造器与 `try_call`
         "Ok" => "Ok(1)",
         "Err" => "Err(\"boom\")",
@@ -264,6 +271,7 @@ fn print_param_union_covers_every_displayable_value_type() {
         ("List", "print([1])\n"),
         ("Dict", "print({k: 1})\n"),
         ("String", "print(\"a\")\n"),
+        ("Bytes", "print(b\"ab\")\n"),
         ("Bool", "print(true)\n"),
     ];
     let mut failures = Vec::new();
@@ -384,6 +392,66 @@ const METHOD_CASES: &[(&str, &str, &str, &str, &str, &str)] = &[
         "",
         "\"a,b\".split(\",\")",
     ),
+    ("String", "byte_len", "int", "int", "", "\"ab\".byte_len()"),
+    ("String", "byte_at", "int", "int", "", "\"ab\".byte_at(0)"),
+    (
+        "String",
+        "byte_slice",
+        "string",
+        "string",
+        "",
+        "\"abcd\".byte_slice(1, 3)",
+    ),
+    (
+        "String",
+        "find_byte",
+        "int",
+        "int",
+        "",
+        "\"ab\".find_byte(98, 0)",
+    ),
+    (
+        "String",
+        "to_bytes",
+        "bytes",
+        "bytes",
+        "",
+        "\"ab\".to_bytes()",
+    ),
+    ("Bytes", "len", "int", "int", "", "b\"ab\".len()"),
+    (
+        "Bytes",
+        "slice",
+        "bytes",
+        "bytes",
+        "",
+        "b\"abcd\".slice(1, 3)",
+    ),
+    ("Bytes", "push", "bytes", "bytes", "", "b\"ab\".push(99)"),
+    (
+        "Bytes",
+        "to_utf8",
+        "string",
+        "string",
+        "",
+        "b\"ab\".to_utf8()",
+    ),
+    (
+        "Bytes",
+        "to_hex",
+        "string",
+        "string",
+        "",
+        "b\"\\xde\\xad\".to_hex()",
+    ),
+    (
+        "Bytes",
+        "read_u16_le",
+        "int",
+        "int",
+        "",
+        "b\"\\x01\\x02\".read_u16_le(0)",
+    ),
 ];
 
 /// 拼出可交给运行期的完整程序：先跑 setup，再求值末表达式。
@@ -423,6 +491,7 @@ fn method_declared_return_types_match_expectations() {
             "List" => Type::List(Box::new(Type::Float)),
             "Dict" => Type::Dict(Box::new(Type::String), Box::new(Type::Float)),
             "String" => Type::String,
+            "Bytes" => Type::Bytes,
             other => panic!("未知 receiver {other}"),
         }
     };

@@ -1,7 +1,7 @@
 //! 按接收者类型索引的方法签名表 + 返回类型规则（数据）。
 
 use super::Signature;
-use super::tables::{Ret, module_method_signature};
+use super::tables::module_method_signature;
 use crate::common::types::Type;
 
 pub fn method_arity(receiver: &Type, method: &str) -> Option<usize> {
@@ -292,9 +292,148 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![("self".to_string(), receiver.clone())],
             Type::Union(vec![(**err_ty).clone(), Type::Nil]),
         )),
-        (Type::String, "len") => Some(Signature::new(
+        (Type::String, "len" | "byte_len") => Some(Signature::new(
             vec![("self".to_string(), Type::String)],
             Type::Int,
+        )),
+        (Type::String, "byte_at") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::String),
+                ("index".to_string(), Type::Int),
+            ],
+            Type::Int,
+        )),
+        (Type::String, "byte_slice") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::String),
+                ("start".to_string(), Type::Int),
+                ("end".to_string(), Type::Int),
+            ],
+            Type::String,
+        )),
+        (Type::String, "find_byte") => Some(Signature::with_min_arity(
+            vec![
+                ("self".to_string(), Type::String),
+                ("byte".to_string(), Type::Int),
+                ("start".to_string(), Type::Union(vec![Type::Int, Type::Nil])),
+            ],
+            2,
+            Type::Int,
+        )),
+        (Type::String, "to_bytes") => Some(Signature::new(
+            vec![("self".to_string(), Type::String)],
+            Type::Bytes,
+        )),
+        // ── First-class zero-copy Bytes methods ──
+        (Type::Bytes, "len") => Some(Signature::new(
+            vec![("self".to_string(), Type::Bytes)],
+            Type::Int,
+        )),
+        (Type::Bytes, "is_empty") => Some(Signature::new(
+            vec![("self".to_string(), Type::Bytes)],
+            Type::Bool,
+        )),
+        (Type::Bytes, "get") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("index".to_string(), Type::Int),
+            ],
+            Type::Union(vec![Type::Int, Type::Nil]),
+        )),
+        (
+            Type::Bytes,
+            "at" | "read_u16_le" | "read_i16_le" | "read_u32_le" | "read_i32_le" | "read_i64_le",
+        ) => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("offset".to_string(), Type::Int),
+            ],
+            Type::Int,
+        )),
+        (Type::Bytes, "read_f32_le" | "read_f64_le") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("offset".to_string(), Type::Int),
+            ],
+            Type::Float,
+        )),
+        (Type::Bytes, "slice") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("start".to_string(), Type::Int),
+                ("end".to_string(), Type::Int),
+            ],
+            Type::Bytes,
+        )),
+        (
+            Type::Bytes,
+            "push" | "push_u16_le" | "push_i16_le" | "push_u32_le" | "push_i32_le" | "push_i64_le",
+        ) => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("value".to_string(), Type::Int),
+            ],
+            Type::Bytes,
+        )),
+        (Type::Bytes, "push_f32_le" | "push_f64_le") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                (
+                    "value".to_string(),
+                    Type::Union(vec![Type::Int, Type::Float]),
+                ),
+            ],
+            Type::Bytes,
+        )),
+        (Type::Bytes, "set") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("index".to_string(), Type::Int),
+                ("byte".to_string(), Type::Int),
+            ],
+            Type::Bytes,
+        )),
+        (Type::Bytes, "concat") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("other".to_string(), Type::Bytes),
+            ],
+            Type::Bytes,
+        )),
+        (Type::Bytes, "find") => Some(Signature::with_min_arity(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("needle".to_string(), Type::Bytes),
+                ("start".to_string(), Type::Union(vec![Type::Int, Type::Nil])),
+            ],
+            2,
+            Type::Int,
+        )),
+        (Type::Bytes, "starts_with" | "ends_with" | "contains") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("needle".to_string(), Type::Bytes),
+            ],
+            Type::Bool,
+        )),
+        (Type::Bytes, "split") => Some(Signature::new(
+            vec![
+                ("self".to_string(), Type::Bytes),
+                ("sep".to_string(), Type::Bytes),
+            ],
+            Type::List(Box::new(Type::Bytes)),
+        )),
+        (Type::Bytes, "to_utf8" | "to_utf8_lossy" | "to_hex") => Some(Signature::new(
+            vec![("self".to_string(), Type::Bytes)],
+            Type::String,
+        )),
+        (Type::Bytes, "try_to_utf8") => Some(Signature::new(
+            vec![("self".to_string(), Type::Bytes)],
+            Type::Result_(Box::new(Type::String), Box::new(Type::String)),
+        )),
+        (Type::Bytes, "to_list") => Some(Signature::new(
+            vec![("self".to_string(), Type::Bytes)],
+            Type::List(Box::new(Type::Int)),
         )),
         // v0.104.2: String 方法签名补全**实参**。此前 `upper/lower/trim/replace`
         // 与 `starts_with/ends_with/contains/split` 各自共用一条只声明 `self`
@@ -484,7 +623,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ),
             ],
             1,
-            Type::List(Box::new(Type::Int)),
+            Type::Bytes,
         )),
         (Type::TcpStream, "write") => Some(Signature::with_min_arity(
             vec![
@@ -501,7 +640,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::TcpStream, "write_bytes") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::TcpStream),
-                ("bytes".to_string(), Type::List(Box::new(Type::Int))),
+                ("bytes".to_string(), Type::Bytes),
                 (
                     "ctx".to_string(),
                     Type::Union(vec![Type::Context, Type::Nil]),
@@ -574,7 +713,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ),
             ],
             1,
-            Type::List(Box::new(Type::Int)),
+            Type::Bytes,
         )),
         (Type::TlsStream, "write") => Some(Signature::with_min_arity(
             vec![
@@ -591,7 +730,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::TlsStream, "write_bytes") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::TlsStream),
-                ("bytes".to_string(), Type::List(Box::new(Type::Int))),
+                ("bytes".to_string(), Type::Bytes),
                 (
                     "ctx".to_string(),
                     Type::Union(vec![Type::Context, Type::Nil]),
@@ -764,8 +903,8 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ("self".to_string(), Type::KVAllocator),
                 ("seq_id".to_string(), Type::Int),
                 ("token_pos".to_string(), Type::Int),
-                ("k".to_string(), Type::any_tensor()),
-                ("v".to_string(), Type::any_tensor()),
+                ("k".to_string(), Type::DynTensor),
+                ("v".to_string(), Type::DynTensor),
             ],
             Type::Nil,
         )),
@@ -901,7 +1040,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::MemoryPool, "release") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::MemoryPool),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
             ],
             Type::Int,
         )),
@@ -954,7 +1093,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ProcessGroup, "all_reduce" | "reduce_scatter") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::ProcessGroup),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
                 ("op".to_string(), Type::Union(vec![Type::String, Type::Nil])),
             ],
             2,
@@ -963,7 +1102,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ProcessGroup, "all_reduce_async") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::ProcessGroup),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
                 ("op".to_string(), Type::Union(vec![Type::String, Type::Nil])),
             ],
             2,
@@ -972,7 +1111,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ProcessGroup, "send") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::ProcessGroup),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
                 ("dst_rank".to_string(), Type::Int),
             ],
             Type::Nil,
@@ -996,14 +1135,14 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ProcessGroup, "all_gather") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::ProcessGroup),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
             ],
             Type::any_tensor(),
         )),
         (Type::ProcessGroup, "broadcast") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::ProcessGroup),
-                ("tensor".to_string(), Type::any_tensor()),
+                ("tensor".to_string(), Type::DynTensor),
                 ("root".to_string(), Type::Int),
             ],
             Type::any_tensor(),
@@ -1065,7 +1204,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         // ── v0.112.0 (G6): First-class sandboxed CheckedPath capability methods ──
         (
             Type::CheckedPath,
-            "as_str" | "to_str" | "basename" | "dirname" | "extname" | "read_text" | "read_bytes",
+            "as_str" | "to_str" | "basename" | "dirname" | "extname" | "read_text",
         ) => Some(Signature::new(
             vec![("self".to_string(), Type::CheckedPath)],
             Type::String,
@@ -1092,29 +1231,29 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::CheckedPath, "mkdir" | "mkdir_all" | "remove" | "remove_all" | "touch") => Some(
             Signature::new(vec![("self".to_string(), Type::CheckedPath)], Type::Nil),
         ),
-        (Type::CheckedPath, "write_text" | "append_text" | "write_bytes") => Some(Signature::new(
+        (Type::CheckedPath, "write_text" | "append_text") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::CheckedPath),
                 ("content".to_string(), Type::String),
             ],
             Type::Nil,
         )),
-        (Type::CheckedPath, "read_binary") => Some(Signature::new(
+        (Type::CheckedPath, "read_bytes") => Some(Signature::new(
             vec![("self".to_string(), Type::CheckedPath)],
-            Ret::ByteTensor.materialize(),
+            Type::Bytes,
         )),
-        (Type::CheckedPath, "read_binary_range") => Some(Signature::new(
+        (Type::CheckedPath, "read_bytes_range") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::CheckedPath),
                 ("offset".to_string(), Type::Int),
                 ("len".to_string(), Type::Int),
             ],
-            Ret::ByteTensor.materialize(),
+            Type::Bytes,
         )),
-        (Type::CheckedPath, "write_binary") => Some(Signature::new(
+        (Type::CheckedPath, "write_bytes") => Some(Signature::new(
             vec![
                 ("self".to_string(), Type::CheckedPath),
-                ("data".to_string(), Type::any_tensor()),
+                ("data".to_string(), Type::Bytes),
             ],
             Type::Nil,
         )),
@@ -1160,6 +1299,26 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             1,
             receiver.clone(),
         )),
+        (Type::Tensor { .. }, "rope") => Some(Signature::with_min_arity(
+            vec![
+                ("self".to_string(), receiver.clone()),
+                ("pos_offset".to_string(), Type::Int),
+                (
+                    "theta".to_string(),
+                    Type::Union(vec![Type::Int, Type::Float]),
+                ),
+            ],
+            1,
+            receiver.clone(),
+        )),
+        (Type::Tensor { .. }, "index_select") => Some(Signature::new(
+            vec![
+                ("self".to_string(), receiver.clone()),
+                ("axis".to_string(), Type::Int),
+                ("indices".to_string(), Type::Any),
+            ],
+            Type::any_tensor(),
+        )),
         (Type::Tensor { dtype, .. }, "sum" | "max" | "min" | "item") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
             (**dtype).clone(),
@@ -1180,7 +1339,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         )),
         (Type::Tensor { .. }, "to_bytes") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
-            Ret::ByteTensor.materialize(),
+            Type::Bytes,
         )),
         (Type::Tensor { .. }, "to_utf8") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
@@ -1216,6 +1375,65 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             ],
             2,
             Type::any_tensor(),
+        )),
+        (Type::Tensor { .. }, "into_dyn") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::DynTensor,
+        )),
+        (Type::DynTensor, "shape") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::List(Box::new(Type::Int)),
+        )),
+        (
+            Type::DynTensor,
+            "ndim" | "rank" | "numel" | "nbytes" | "byte_len" | "storage_id" | "len",
+        ) => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::Int,
+        )),
+        (Type::DynTensor, "dtype" | "device") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::String,
+        )),
+        (Type::DynTensor, "is_contiguous" | "requires_grad" | "is_vram_resident") => Some(
+            Signature::new(vec![("self".to_string(), Type::DynTensor)], Type::Bool),
+        ),
+        (Type::DynTensor, "contiguous" | "into_dyn") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::DynTensor,
+        )),
+        (Type::DynTensor, "with_grad") => Some(Signature::with_min_arity(
+            vec![
+                ("self".to_string(), Type::DynTensor),
+                ("enabled".to_string(), Type::Bool),
+            ],
+            1,
+            Type::DynTensor,
+        )),
+        (Type::DynTensor, "item") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::Float,
+        )),
+        (Type::DynTensor, "to_list") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::List(Box::new(Type::Any)),
+        )),
+        (Type::DynTensor, "to_bytes") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::Bytes,
+        )),
+        (Type::DynTensor, "to_utf8") => Some(Signature::new(
+            vec![("self".to_string(), Type::DynTensor)],
+            Type::String,
+        )),
+        (Type::DynTensor, "to" | "to_dtype" | "to_device") => Some(Signature::with_min_arity(
+            vec![
+                ("self".to_string(), Type::DynTensor),
+                ("target".to_string(), Type::String),
+                ("second".to_string(), Type::String),
+            ],
+            2,
+            Type::DynTensor,
         )),
         (Type::Tensor { .. }, "fill_" | "add_" | "mul_") => Some(Signature::new(
             vec![

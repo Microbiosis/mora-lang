@@ -19,4 +19,4 @@ pub use effect::{EffectRow, ambient};
 pub use hint::TypeHint;
 pub use nominal::{EnumTypeDef, StructFieldTypeDef, StructTypeDef};
 pub use shape::ShapeType;
-pub use type_def::{DimExpr, DimOp, Type, TypeVarId};
+pub use type_def::{DimExpr, DimOp, GenericParamKind, Type, TypeVarId};

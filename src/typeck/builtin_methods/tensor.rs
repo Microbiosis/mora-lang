@@ -15,7 +15,7 @@
 //! `reshape` 的体积、`softmax`/`log_softmax` 的浮点要求、`to_utf8` 的 `u8` 要求、
 //! 原位修改的别名与梯度检查）不在这里表达。
 
-use crate::common::types::{DeviceType, DimExpr, ShapeType, Type};
+use crate::common::types::{DeviceType, ShapeType, Type};
 
 /// 已登记的 `Tensor` 方法名（诊断用）。
 pub(super) const METHOD_NAMES: &[&str] = &[
@@ -51,6 +51,7 @@ pub(super) const METHOD_NAMES: &[&str] = &[
     "log_softmax",
     "rms_norm",
     "layer_norm",
+    "rope",
     "with_grad",
     "fill_",
     "add_",
@@ -67,10 +68,64 @@ pub(super) const METHOD_NAMES: &[&str] = &[
     "to_utf8",
     "reshape",
     "transpose",
+    "index_select",
     "to",
     "to_dtype",
     "to_device",
+    "into_dyn",
 ];
+
+/// `DynTensor` 存在类型接收者允许的元数据、序列化、设备/精度迁移与打包方法。
+/// 形状/数学算子（`reshape`/`rope`/`softmax`/`rms_norm` 等）刻意排除在外，
+/// 必须在编译期经 `unpack` 解包为 `Tensor<D, S, Dev>` 后才能调用。
+pub(super) const DYN_TENSOR_METHOD_NAMES: &[&str] = &[
+    "shape",
+    "ndim",
+    "rank",
+    "numel",
+    "nbytes",
+    "byte_len",
+    "storage_id",
+    "len",
+    "dtype",
+    "device",
+    "is_contiguous",
+    "requires_grad",
+    "is_vram_resident",
+    "contiguous",
+    "with_grad",
+    "item",
+    "to_list",
+    "to_bytes",
+    "to_utf8",
+    "to",
+    "to_dtype",
+    "to_device",
+    "into_dyn",
+];
+
+/// 判断方法名是否属于「需要静态解包为 `Tensor<D, S, Dev>` 才能调用的算子」。
+pub fn is_tensor_only_method(method: &str) -> bool {
+    METHOD_NAMES.contains(&method) && !DYN_TENSOR_METHOD_NAMES.contains(&method)
+}
+
+/// 求 `DynTensor` 接收者上 `method` 的返回类型；未登记返回 `None`。
+pub(super) fn dyn_tensor_method_type(method: &str) -> Option<Type> {
+    Some(match method {
+        "shape" => Type::List(Box::new(Type::Int)),
+        "ndim" | "rank" | "numel" | "nbytes" | "byte_len" | "storage_id" | "len" => Type::Int,
+        "dtype" | "device" => Type::String,
+        "is_contiguous" | "requires_grad" | "is_vram_resident" => Type::Bool,
+        "item" => Type::Float,
+        "to_list" => Type::List(Box::new(Type::Any)),
+        "to_bytes" => Type::Bytes,
+        "to_utf8" => Type::String,
+        "contiguous" | "with_grad" | "to" | "to_dtype" | "to_device" | "into_dyn" => {
+            Type::DynTensor
+        }
+        _ => return None,
+    })
+}
 
 /// 求 `Tensor` 接收者上 `method` 的返回类型；未登记返回 `None`。
 pub(super) fn method_type(
@@ -92,14 +147,14 @@ pub(super) fn method_type(
         "is_contiguous" | "requires_grad" | "is_vram_resident" => Type::Bool,
         "contiguous" | "abs" | "sqrt" | "exp" | "ln" | "log" | "sin" | "cos" | "relu" | "gelu"
         | "silu" | "tanh" | "sigmoid" | "softmax" | "log_softmax" | "rms_norm" | "layer_norm"
-        | "with_grad" | "fill_" | "add_" | "mul_" => keep(),
+        | "rope" | "with_grad" | "fill_" | "add_" | "mul_" => keep(),
         "sum" | "max" | "min" | "item" => dtype.clone(),
         "mean" => mean_type(dtype),
         "to_list" => Type::List(Box::new(Type::Any)),
-        "to_bytes" => byte_tensor(),
+        "to_bytes" => Type::Bytes,
         "to_utf8" => Type::String,
         // 结果形状由实参决定：按 HM 无法静态解析目标形状时的 Unranked 回落给出。
-        "reshape" | "transpose" => Type::Tensor {
+        "reshape" | "transpose" | "index_select" => Type::Tensor {
             dtype: Box::new(dtype.clone()),
             shape: ShapeType::Unranked(None),
             device: device.clone(),
@@ -122,6 +177,7 @@ pub(super) fn method_type(
             shape: shape.clone(),
             device: DeviceType::Any,
         },
+        "into_dyn" => Type::DynTensor,
         _ => return None,
     })
 }
@@ -131,15 +187,5 @@ fn mean_type(dtype: &Type) -> Type {
     match dtype.as_dtype() {
         Some(dt) if dt.is_float() => Type::from_dtype(dt),
         _ => Type::Float,
-    }
-}
-
-/// `to_bytes` 的返回类型：64B 对齐 `u8` 字节张量（与 `dispatch::Ret::ByteTensor`
-/// 的表示一致：一维、未知长度、CPU）。
-fn byte_tensor() -> Type {
-    Type::Tensor {
-        dtype: Box::new(Type::Scalar(crate::common::DType::U8)),
-        shape: ShapeType::Ranked(vec![DimExpr::Symbolic("_".to_string())]),
-        device: DeviceType::Concrete(crate::common::Device::Cpu),
     }
 }

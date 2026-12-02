@@ -163,6 +163,7 @@ mod tests {
             name: name.to_string(),
             type_params: Vec::new(),
             const_params: Vec::new(),
+            param_kinds: Vec::new(),
             fields: Vec::new(),
         }
     }

@@ -256,10 +256,13 @@ WrapInspect(wrap_cond_guarded.emit_ptx(), wrap_cond_guarded.emit_msl(), wrap_loo
     )
     .expect("wrapping kernels with runtime guards must compile cleanly");
 
-    let Value::StructInstance { fields, .. } = val else {
+    let Value::StructInstance { def, fields, .. } = val else {
         panic!("expected WrapInspect struct, got {val:?}");
     };
-    let as_str = |k: &str| match &fields[k] {
+    let as_str = |k: &str| match fields
+        .get_by_name(&def, k)
+        .unwrap_or_else(|| panic!("missing field {k}"))
+    {
         Value::String(s) => s.as_str(),
         other => panic!("expected string for {k}, got {other:?}"),
     };
@@ -372,17 +375,23 @@ CodegenInspect(guarded_elided.emit_ptx(), guarded_elided.emit_msl(), unguarded_n
     )
     .expect("codegen inspection program must pass HM and run");
 
-    let Value::StructInstance { fields, .. } = val else {
+    let Value::StructInstance { def, fields, .. } = val else {
         panic!("expected CodegenInspect struct, got {val:?}");
     };
     let as_str = |key: &str| -> &str {
-        match &fields[key] {
+        match fields
+            .get_by_name(&def, key)
+            .unwrap_or_else(|| panic!("missing field {key}"))
+        {
             Value::String(s) => s.as_str(),
             other => panic!("expected string for {key}, got {other:?}"),
         }
     };
     let as_int = |key: &str| -> i64 {
-        match &fields[key] {
+        match fields
+            .get_by_name(&def, key)
+            .unwrap_or_else(|| panic!("missing field {key}"))
+        {
             Value::Int(n) => *n,
             other => panic!("expected int for {key}, got {other:?}"),
         }

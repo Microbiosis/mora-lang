@@ -5,10 +5,14 @@ use crate::common::sync::Mutex;
 use std::collections::HashMap;
 use std::sync::Arc;
 
+// 一等零拷贝字节序列与切片视图 —— `Value::Bytes` 的实际表示。
+pub mod bytes;
 // P6-1: Perceus / FBIP `Arc`-backed copy-on-write dictionary —— `Value::Dict` 的实际表示。
 pub mod dict;
 // 不可变分块列表（块用 `Arc` 共享）—— `Value::List` 的实际表示。
 pub mod list;
+// Foundation #2: 名义结构体实例的定长连续槽位存储 —— `Value::StructInstance` 的实际表示。
+pub mod struct_fields;
 /// Wave 3 — Stage 3B: 一等连续对齐内存 `Tensor<DType, Shape, Device>` 与零拷贝步幅视图。
 pub mod tensor;
 
@@ -149,11 +153,35 @@ pub struct StructDefRuntime {
     pub const_params: Vec<String>,
     pub const_shape_bindings: Vec<(String, usize, usize)>,
     pub fields: Vec<StructFieldRuntime>,
+    /// Precomputed field-name -> slot-index map built once at `DefineStruct` time.
+    pub field_indices: HashMap<String, usize>,
     pub program: std::sync::Arc<crate::mir::control::ControlProgram>,
     pub globals: crate::runtime::vm::ModuleGlobals,
 }
 
 impl StructDefRuntime {
+    /// Build the name -> declaration-slot lookup table once per struct definition.
+    pub(crate) fn build_field_indices(fields: &[StructFieldRuntime]) -> HashMap<String, usize> {
+        fields
+            .iter()
+            .enumerate()
+            .map(|(idx, f)| (f.name.clone(), idx))
+            .collect()
+    }
+
+    /// Resolve a field name to its declaration slot index.
+    ///
+    /// Small structs (<= 8 fields) scan the contiguous descriptor slice directly,
+    /// avoiding hash computation; larger structs use the precomputed `field_indices` map.
+    #[inline]
+    pub fn field_index(&self, name: &str) -> Option<usize> {
+        if self.fields.len() <= 8 {
+            self.fields.iter().position(|f| f.name == name)
+        } else {
+            self.field_indices.get(name).copied()
+        }
+    }
+
     /// Build a structured Mora `Value::Dict` schema describing this struct and its compile-time `@tag` metadata.
     pub fn to_schema_value(&self) -> Value {
         let field_vals: Vec<Value> = self
@@ -221,6 +249,8 @@ pub struct EnumDefRuntime {
 #[derive(Debug, Clone)]
 pub enum Value {
     String(String),
+    /// 一等零拷贝字节序列与切片视图（`b"..."` / `bytes(...)`）。
+    Bytes(bytes::Bytes),
     /// v0.x: 单字符（`string[number]` 索引结果）
     Char(char),
     // v0.38: Numeric tower — default 64-bit Int and Float variants.
@@ -315,12 +345,13 @@ pub enum Value {
     TraceProfiler(Arc<crate::runtime::profiler::TraceProfilerHandle>),
     /// Wave 3 — Stage 3C: First-class nominal struct type constructor & metadata object.
     StructType(Arc<StructDefRuntime>),
-    /// Wave 3 — Stage 3C: First-class nominal struct instance preserving field order, const args & `@tag` schema.
-    /// P6-1: `fields` uses `Arc`-backed [`dict::Dict`], `const_args` uses `Arc<[(String, i64)]>`,
-    /// and type/field metadata lives on `def: Arc<StructDefRuntime>`, so cloning a struct instance
-    /// is pure $O(1)$ `Arc::clone` and uniquely-owned struct projections extract fields in place.
+    /// Wave 3 — Stage 3C + Foundation #2: First-class nominal struct instance with fixed-slot
+    /// contiguous storage (`StructFields`), const generic args (`Arc<[(String, i64)]>`), and
+    /// shared type/field layout metadata (`def: Arc<StructDefRuntime>`).
+    /// Cloning is pure $O(1)$ `Arc::clone`, field access is $O(1)$ slot-indexed without per-instance
+    /// `HashMap` hashing, and uniquely-owned Perceus projections extract slots in place.
     StructInstance {
-        fields: dict::Dict,
+        fields: struct_fields::StructFields,
         const_args: Arc<[(String, i64)]>,
         def: Arc<StructDefRuntime>,
     },
@@ -353,6 +384,7 @@ impl PartialEq for Value {
             (Value::Int(a), Value::Int(b)) => a == b,
             (Value::Scalar(a), Value::Scalar(b)) => a == b,
             (Value::String(a), Value::String(b)) => a == b,
+            (Value::Bytes(a), Value::Bytes(b)) => a == b,
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::List(a), Value::List(b)) => a == b,
@@ -401,7 +433,27 @@ impl PartialEq for Value {
                     const_args: cb,
                     def: db,
                 },
-            ) => (Arc::ptr_eq(da, db) || da.name == db.name) && ca == cb && fa == fb,
+            ) => {
+                if !(Arc::ptr_eq(da, db) || da.name == db.name) || ca != cb {
+                    false
+                } else if Arc::ptr_eq(da, db)
+                    || (da.fields.len() == db.fields.len()
+                        && da
+                            .fields
+                            .iter()
+                            .zip(&db.fields)
+                            .all(|(x, y)| x.name == y.name))
+                {
+                    fa == fb
+                } else {
+                    da.fields.len() == db.fields.len()
+                        && da
+                            .fields
+                            .iter()
+                            .enumerate()
+                            .all(|(idx, fdef)| fa.get_slot(idx) == fb.get_by_name(db, &fdef.name))
+                }
+            }
             (Value::EnumType(a), Value::EnumType(b)) => Arc::ptr_eq(a, b) || a.name == b.name,
             (
                 Value::EnumVariant {
@@ -468,6 +520,11 @@ impl Value {
         let names: &[&str] = match self {
             Value::String(_) => &[
                 "len",
+                "byte_len",
+                "byte_at",
+                "byte_slice",
+                "find_byte",
+                "to_bytes",
                 "upper",
                 "lower",
                 "trim",
@@ -478,6 +535,7 @@ impl Value {
                 "replace",
                 "json",
             ],
+            Value::Bytes(_) => crate::runtime::builtins::bytes::BYTES_METHOD_NAMES,
             Value::List(_) => &[
                 "push",
                 "pop",
@@ -787,6 +845,7 @@ impl Value {
                     Value::List(merged.into())
                 }
                 (Value::String(a), Value::String(b)) => Value::String(a + &b),
+                (Value::Bytes(a), Value::Bytes(b)) => Value::Bytes(a.extend_owned(b.as_slice()).0),
                 (_, child) => child, // fallback: LWW
             },
             MergeStrategy::Add => match (parent, child) {

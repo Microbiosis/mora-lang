@@ -157,21 +157,32 @@ fn let_stmt(ids: &mut NodeIdGen, name: &str, value: HirExpr) -> HirStmt {
 
 #[test]
 fn match_pattern_variable_is_bound_and_arms_merge() {
-    // 第二臂的模式变量 n 必须可见（否则臂体会报未绑定），两臂结果合并为 string。
-    let (program, _ids) = lower("let v = 3\nlet m = match v with\n  1 -> \"one\"\n  n -> n\nend\n");
+    // 第二臂的模式变量 n 从 scrutinee `v: int` 继承类型 `int`（Foundation #2 补齐自顶向下
+    // 模式定型后，不再用无约束元变量吞掉 scrutinee 类型），两臂同为 `int` 合并为 `int`。
+    let (program, _ids) = lower("let v = 3\nlet m = match v with\n  1 -> 10\n  n -> n\nend\n");
     assert_eq!(program.stmts.len(), 2);
     let output = infer_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
-    assert_eq!(top_let_type(&output, &program, 1), Type::String);
+    assert_eq!(top_let_type(&output, &program, 1), Type::Int);
     let body_n = find_expr(
         &program,
         |expr| matches!(&expr.kind, HirExprKind::Variable(name) if name == "n"),
     );
     assert_eq!(
         output.results.expr_type(body_n.id),
-        Some(&Type::String),
-        "模式变量 n 在臂体里必须拿到合并后的类型"
+        Some(&Type::Int),
+        "模式变量 n 必须继承 scrutinee 的 int 类型"
+    );
+
+    // 反向回归：若第一臂返回 string、第二臂返回 scrutinee 绑定的 int 变量 n，
+    // 必须静态拒绝分支类型不一致，而非把 n 误合一成 string。
+    let (bad_program, _ids) =
+        lower("let v = 3\nlet m = match v with\n  1 -> \"one\"\n  n -> n\nend\n");
+    let bad_output = infer_program(&bad_program);
+    assert!(
+        !bad_output.errors.is_empty(),
+        "scrutinee 为 int 时，arm1=string 与 arm2=n(int) 必须静态报错"
     );
 }
 

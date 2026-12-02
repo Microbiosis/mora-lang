@@ -14,6 +14,19 @@ pub enum TypeVarId {
     Rigid(String),
 }
 
+/// Kind of a declared generic parameter (`T`, `dtype D`, `device Dev`, `const N: int`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum GenericParamKind {
+    /// Ordinary type parameter (`T`).
+    Type,
+    /// Tensor element dtype parameter (`dtype D`).
+    DType,
+    /// Tensor placement device parameter (`device Dev`).
+    Device,
+    /// Compile-time integer const-generic parameter (`const N: int`).
+    ConstInt,
+}
+
 /// Linear arithmetic operator inside a static tensor dimension expression (`DimExpr::BinOp`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum DimOp {
@@ -40,6 +53,8 @@ pub enum DimExpr {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Type {
     String,
+    /// 一等零拷贝字节序列类型（`b"..."` 字面量、二进制 I/O 与协议编解码）
+    Bytes,
     /// v0.x: 单字符类型（`string[number]` 索引结果）
     Char,
     // v0.38: numeric tower — Int(i64) and Float(f64) as distinct types.
@@ -150,6 +165,13 @@ pub enum Type {
         shape: ShapeType,
         device: DeviceType,
     },
+    /// Foundation #4: Existentially-packed runtime-shaped/dtype/device tensor
+    /// (`∃ D: DType, S: Shape, Dev: Device. Tensor<D, S, Dev>`).
+    /// Subtyping permits upcasting `Tensor<D, S, Dev> <: DynTensor`, while downcasting
+    /// requires explicit `unpack` elimination with Skolem escape checking.
+    DynTensor,
+    /// Foundation #4: Concrete device type-level argument (e.g., `cpu`, `cuda:0` in `Linear<bf16, cuda:0, 4, 3>`).
+    Device(crate::common::Device),
     /// P4-1A: Compile-time integer const-generic argument (e.g., `4` in `Linear<4, 3>`).
     ConstInt(i64),
     /// P4-1B: First-class compiled GPU `kernel` block value with optional typed parameter signature.

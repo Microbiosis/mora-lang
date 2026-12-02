@@ -61,17 +61,17 @@ fn pure_mora_bigint_div_rem_by_zero_and_i64_checked_boundaries() {
     let src = r#"
 import "std/math/bigint"
 
-task unwrap_err_str(res: BigIntResult<BigInt>): string
+task unwrap_err_str(res: result<BigInt, string>): string
   return match res with
-    BigIntResult::Ok(_) -> "ok"
-    BigIntResult::Err(msg) -> msg
+    Ok(_) -> "ok"
+    Err(msg) -> msg
   end
 end
 
-task unwrap_i64_str(res: BigIntResult<int>): string
+task unwrap_i64_str(res: result<int, string>): string
   return match res with
-    BigIntResult::Ok(n) -> json.stringify(n)
-    BigIntResult::Err(msg) -> msg
+    Ok(n) -> json.stringify(n)
+    Err(msg) -> msg
   end
 end
 
@@ -109,24 +109,24 @@ fn pure_mora_bigint_radix_gcd_lcm_mod_pow_and_f64_lossy() {
     let src = r#"
 import "std/math/bigint"
 
-task unwrap_big(res: BigIntResult<BigInt>): BigInt
+task unwrap_big(res: result<BigInt, string>): BigInt
   return match res with
-    BigIntResult::Ok(v) -> v
-    BigIntResult::Err(_) -> bigint_zero()
+    Ok(v) -> v
+    Err(_) -> bigint_zero()
   end
 end
 
-task unwrap_str(res: BigIntResult<string>): string
+task unwrap_str(res: result<string, string>): string
   return match res with
-    BigIntResult::Ok(s) -> s
-    BigIntResult::Err(e) -> e
+    Ok(s) -> s
+    Err(e) -> e
   end
 end
 
-task is_err_big(res: BigIntResult<BigInt>): bool
+task is_err_big(res: result<BigInt, string>): bool
   return match res with
-    BigIntResult::Ok(_) -> false
-    BigIntResult::Err(_) -> true
+    Ok(_) -> false
+    Err(_) -> true
   end
 end
 
@@ -199,8 +199,8 @@ end
 let p_div_rem = prop_check2("div_rem_identity", gen_big, gen_nonzero_big, fn(a: BigInt, b: BigInt)
   let res = a.div_rem(b)
   return match res with
-    BigIntResult::Ok(qr) -> qr.q.mul(b).add(qr.r).eq(a)
-    BigIntResult::Err(_) -> false
+    Ok(qr) -> qr.q.mul(b).add(qr.r).eq(a)
+    Err(_) -> false
   end
 end, runs=48, seed=1337)
 
@@ -212,12 +212,12 @@ let p_gcd = prop_check2("gcd_divides_both", gen_big, gen_big, fn(a: BigInt, b: B
   let ra = a.checked_rem(g)
   let rb = b.checked_rem(g)
   let ok_a = match ra with
-    BigIntResult::Ok(r) -> r.is_zero()
-    BigIntResult::Err(_) -> false
+    Ok(r) -> r.is_zero()
+    Err(_) -> false
   end
   let ok_b = match rb with
-    BigIntResult::Ok(r) -> r.is_zero()
-    BigIntResult::Err(_) -> false
+    Ok(r) -> r.is_zero()
+    Err(_) -> false
   end
   return ok_a and ok_b
 end, runs=48, seed=7331)

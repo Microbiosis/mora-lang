@@ -8,8 +8,7 @@
 
 use std::mem;
 
-use crate::common::types::EffectRow;
-use crate::common::types::TypeHint;
+use crate::common::types::{EffectRow, GenericParamKind, TypeHint};
 use crate::common::{BinaryOp, Literal};
 
 use super::id::NodeId;
@@ -91,6 +90,14 @@ pub struct HirMatchArm {
     pub body: HirStmt,
 }
 
+/// Foundation #4: `unpack` 的单条存在类型解包绑定（`scrutinee as var: target_type`）。
+#[derive(Debug)]
+pub struct HirUnpackBinding {
+    pub scrutinee: HirExpr,
+    pub var: String,
+    pub target_type: TypeHint,
+}
+
 /// 结构体字段声明。
 #[derive(Debug)]
 pub struct HirStructField {
@@ -112,6 +119,7 @@ pub struct HirEnumVariant {
 pub struct HirTraitMethod {
     pub name: String,
     pub type_params: Vec<String>,
+    pub param_kinds: Vec<(String, GenericParamKind)>,
     pub params: Vec<HirParam>,
     pub return_type: Option<TypeHint>,
     pub effect_annotation: Option<EffectRow>,
@@ -124,6 +132,7 @@ pub struct HirTraitMethod {
 pub struct HirImplMethod {
     pub name: String,
     pub type_params: Vec<String>,
+    pub param_kinds: Vec<(String, GenericParamKind)>,
     pub params: Vec<HirParam>,
     pub return_type: Option<TypeHint>,
     pub effect_annotation: Option<EffectRow>,
@@ -253,6 +262,13 @@ pub enum HirExprKind {
         scrutinee: Box<HirExpr>,
         arms: Vec<HirMatchArm>,
     },
+    /// Foundation #4: 存在类型 `DynTensor` 显式解包：
+    /// `unpack e1 as x1: Tensor<D, [S, H], Dev>, ... in body [else fallback] end`
+    Unpack {
+        bindings: Vec<HirUnpackBinding>,
+        body: Box<HirStmt>,
+        else_branch: Option<Box<HirStmt>>,
+    },
     If {
         cond: Box<HirExpr>,
         then_branch: Box<HirStmt>,
@@ -339,6 +355,7 @@ pub enum HirStmtKind {
     FnDef {
         name: String,
         type_params: Vec<String>,
+        param_kinds: Vec<(String, GenericParamKind)>,
         params: Vec<HirParam>,
         return_type: Option<TypeHint>,
         effect_annotation: Option<EffectRow>,
@@ -364,12 +381,14 @@ pub enum HirStmtKind {
         name: String,
         type_params: Vec<String>,
         const_params: Vec<String>,
+        param_kinds: Vec<(String, GenericParamKind)>,
         variants: Vec<HirEnumVariant>,
     },
     StructDef {
         name: String,
         type_params: Vec<String>,
         const_params: Vec<String>,
+        param_kinds: Vec<(String, GenericParamKind)>,
         fields: Vec<HirStructField>,
     },
     TraitDef {
@@ -381,6 +400,7 @@ pub enum HirStmtKind {
     ImplDef {
         type_params: Vec<String>,
         const_params: Vec<String>,
+        param_kinds: Vec<(String, GenericParamKind)>,
         trait_name: Option<String>,
         trait_generics: Vec<TypeHint>,
         target_type: String,
@@ -618,6 +638,19 @@ impl HirExpr {
                         out.push(Work::Expr(guard));
                     }
                     out.push(Work::Stmt(arm.body));
+                }
+            }
+            HirExprKind::Unpack {
+                bindings,
+                body,
+                else_branch,
+            } => {
+                for binding in bindings {
+                    out.push(Work::Expr(binding.scrutinee));
+                }
+                out.push(Work::Stmt(*body));
+                if let Some(b) = else_branch {
+                    out.push(Work::Stmt(*b));
                 }
             }
             HirExprKind::If {

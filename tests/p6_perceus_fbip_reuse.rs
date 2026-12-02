@@ -1246,7 +1246,7 @@ let model = causal_lm_init(cfg, 0.15)
 let ids = [1,2,3]
 let targets = [2,3,4]
 let params = model.parameters()
-let loss = fn(ps: list<any>)
+let loss = fn(ps: list<DynTensor>)
   return cross_entropy_loss(model.with_parameters(ps).forward(ids), targets)
 end
 let vg = value_and_grad(loss)(params)
@@ -1261,8 +1261,15 @@ let inference = no_grad
   trained.forward(ids)
 end
 let forward_hits = fbip_stats().get("tensor_host_reuses")
-assert(float((reference - inference).abs().max()) < 0.00001)
-assert(float((model.forward(ids) - inference).abs().max()) > 0.00001)
+let ref_diff = unpack reference as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> in
+  float((a - b).abs().max())
+end
+let init_logits = model.forward(ids)
+let train_diff = unpack init_logits as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> in
+  float((a - b).abs().max())
+end
+assert(ref_diff < 0.00001)
+assert(train_diff > 0.00001)
 assert(float(loss(params)) == float(vg[0]))
 [step_hits, forward_hits, update.state.step_count]
 "#;
@@ -1804,17 +1811,20 @@ extract(Pair(a = 1, b = 2))
         .iter()
         .position(|f| f.name.map(|s| base_proj.symbols.resolve(s)) == Some("extract"))
         .expect("extract fn");
-    let (pbb, ppc, recv_reg, field_sym) = base_proj.functions[ext_idx]
+    let (pbb, ppc, recv_reg, field_sym, field_slot) = base_proj.functions[ext_idx]
         .blocks
         .iter()
         .enumerate()
         .find_map(|(bi, b)| {
             b.insts.iter().enumerate().find_map(|(pc, inst)| {
                 if let ControlInst::ProjectField {
-                    receiver, field, ..
+                    receiver,
+                    field,
+                    slot,
+                    ..
                 } = inst
                 {
-                    Some((bi, pc, *receiver, *field))
+                    Some((bi, pc, *receiver, *field, *slot))
                 } else {
                     None
                 }
@@ -1835,6 +1845,7 @@ extract(Pair(a = 1, b = 2))
                 dst: dup_dst,
                 receiver: recv_reg,
                 field: field_sym,
+                slot: field_slot,
             },
         );
         blk.inst_kill_masks.clear();

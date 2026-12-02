@@ -23,11 +23,14 @@
 
 use crate::common::types::Type;
 
+mod bytes;
 mod dict;
 mod list;
 mod scalar;
 mod tensor;
 mod text;
+
+pub use tensor::is_tensor_only_method;
 
 /// 按接收者类型与方法名求返回类型；未登记返回 `None`。
 ///
@@ -37,6 +40,7 @@ mod text;
 pub fn builtin_method_type(receiver: &Type, method: &str) -> Option<Type> {
     match receiver {
         Type::String => text::method_type(method),
+        Type::Bytes => bytes::method_type(method),
         Type::List(elem) => list::method_type(elem, method),
         Type::Dict(key, value) => dict::method_type(key, value, method),
         Type::Tensor {
@@ -44,6 +48,7 @@ pub fn builtin_method_type(receiver: &Type, method: &str) -> Option<Type> {
             shape,
             device,
         } => tensor::method_type(dtype, shape, device, method),
+        Type::DynTensor => tensor::dyn_tensor_method_type(method),
         Type::Int | Type::Float | Type::Scalar(_) => scalar::method_type(receiver, method),
         _ => None,
     }
@@ -55,9 +60,11 @@ pub fn builtin_method_type(receiver: &Type, method: &str) -> Option<Type> {
 pub fn builtin_method_names(receiver: &Type) -> Vec<&'static str> {
     match receiver {
         Type::String => text::METHOD_NAMES.to_vec(),
+        Type::Bytes => bytes::METHOD_NAMES.to_vec(),
         Type::List(_) => list::METHOD_NAMES.to_vec(),
         Type::Dict(_, _) => dict::METHOD_NAMES.to_vec(),
         Type::Tensor { .. } => tensor::METHOD_NAMES.to_vec(),
+        Type::DynTensor => tensor::DYN_TENSOR_METHOD_NAMES.to_vec(),
         Type::Int | Type::Float | Type::Scalar(_) => scalar::METHOD_NAMES.to_vec(),
         _ => Vec::new(),
     }

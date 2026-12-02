@@ -82,6 +82,7 @@ pub fn index_value_tracked(
             let i = checked_index(*n, s.chars().count(), "string index")?;
             char_at(s, i)
         }
+        (Value::Bytes(b), idx) => crate::runtime::builtins::bytes::index_bytes_value(b, idx),
         (Value::Tensor(t), Value::Int(i)) => t.index_axis0_tracked(*i as isize, autograd),
         (Value::Tensor(t), Value::Float(n)) => {
             if n.is_nan() || !n.is_finite() {
@@ -163,6 +164,9 @@ pub fn index_assign_value_fbip(
                 stats.on_dict_reuse();
             }
             Ok(())
+        }
+        (Value::Bytes(b), idx) => {
+            crate::runtime::builtins::bytes::index_assign_bytes_fbip(b, idx, val, fbip_stats)
         }
         _ => Err(MoraError::Runtime(
             "cannot index assign with given object and index".to_string(),

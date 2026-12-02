@@ -150,6 +150,7 @@ fn is_block_kind(kind: SyntaxKind) -> bool {
             | SyntaxKind::ForStmt
             | SyntaxKind::WhileStmt
             | SyntaxKind::MatchExpr
+            | SyntaxKind::UnpackExpr
             | SyntaxKind::SelectStmt
             | SyntaxKind::BlockStmt
             | SyntaxKind::HandleBody
@@ -193,7 +194,10 @@ fn assign_depths(
     for child in node.children() {
         match child {
             GreenChild::Token(t) => {
-                let in_body = block && idx >= body_start && idx < body_end;
+                let in_body = block
+                    && idx >= body_start
+                    && idx < body_end
+                    && !(node.kind() == SyntaxKind::UnpackExpr && t.kind() == SyntaxKind::InKw);
                 let line_depth = if in_body { depth + 1 } else { depth };
                 if t.kind() == SyntaxKind::Newline {
                     out.push(NEWLINE_MARKER);

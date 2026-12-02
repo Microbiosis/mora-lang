@@ -112,7 +112,7 @@ end
 cli.write(big_payload)
 let reply_len = cli.read_line().trim()
 
-cli.write_bytes([1, 2, 254, 255])
+cli.write_bytes(b"\x01\x02\xfe\xff")
 let echo_bytes = cli.read_bytes(4)
 cli.close()
 
@@ -150,7 +150,7 @@ l2.close()
 let proto_ok = cli_info.tls_version == "TLSv1.2" or cli_info.tls_version == "TLSv1.3"
 let cipher_ok = cli_info.cipher_suite != ""
 let alpn_ok = cli_info.alpn_protocol == "http/1.1"
-let bytes_ok = echo_bytes == [1, 2, 254, 255]
+let bytes_ok = echo_bytes == b"\x01\x02\xfe\xff"
 
 [str(proto_ok), str(cipher_ok), str(alpn_ok), reply1, reply_len, str(bytes_ok), str(srv_summary), r_ip, r_insec, str(s2_ok), str(listener.is_closed())]
 "#;

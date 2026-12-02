@@ -286,7 +286,7 @@ impl Inferencer {
         {
             if matches!(
                 param,
-                Type::Int | Type::Bool | Type::String | Type::Char | Type::Nil
+                Type::Int | Type::Bool | Type::String | Type::Bytes | Type::Char | Type::Nil
             ) || matches!(param, Type::Scalar(dtype) if !dtype.is_float())
             {
                 self.push_hm_error(HmTypeError::UnificationFailure {

@@ -262,6 +262,22 @@ fn t_pad(
     }))
 }
 
+fn t_rope(
+    a: &Arc<Tensor>,
+    pos_offset: i64,
+    theta: f64,
+    inverse: bool,
+    ag: &mut AutogradContext,
+) -> MoraResult<Arc<Tensor>> {
+    let out = crate::value::tensor::rope_allocated(a, pos_offset, theta, inverse)?;
+    Ok(ag.record_unary(a, out, |src| TapeOp::Rope {
+        a: src,
+        pos_offset,
+        theta,
+        inverse,
+    }))
+}
+
 fn t_cat(inputs: &[Arc<Tensor>], axis: usize, ag: &mut AutogradContext) -> MoraResult<Arc<Tensor>> {
     let out = Tensor::cat(inputs, axis as isize)?;
     let input_shapes: Vec<Vec<usize>> = inputs.iter().map(|t| t.shape.clone()).collect();
@@ -1077,6 +1093,15 @@ pub(crate) fn backward_tracked(
                 let ga = layer_norm_jvp_or_vjp_tracked(&x, &g_out, *last_dim, *eps, ag)?;
                 accum_tracked(&mut grads, *a, ga, ag)?;
             }
+            TapeOp::Rope {
+                a,
+                pos_offset,
+                theta,
+                inverse,
+            } => {
+                let ga = t_rope(&g_out, *pos_offset, *theta, !*inverse, ag)?;
+                accum_tracked(&mut grads, *a, ga, ag)?;
+            }
         }
     }
 
@@ -1573,6 +1598,15 @@ pub(crate) fn forward_jvp_tracked(
                     let x = resolve_saved_a(node, a_vals, &node.shape)?;
                     Some(layer_norm_jvp_or_vjp_tracked(&x, da, *last_dim, *eps, ag)?)
                 }
+            },
+            TapeOp::Rope {
+                a,
+                pos_offset,
+                theta,
+                inverse,
+            } => match &tangents[*a] {
+                None => None,
+                Some(da) => Some(t_rope(da, *pos_offset, *theta, *inverse, ag)?),
             },
         };
         tangents[idx] = out_tan;

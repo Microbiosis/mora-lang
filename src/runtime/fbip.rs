@@ -54,6 +54,8 @@ pub(crate) fn thread_heap_clone_count() -> u64 {
 pub struct FbipCounters {
     pub dict_inplace_reuses: AtomicU64,
     pub list_inplace_reuses: AtomicU64,
+    pub bytes_inplace_reuses: AtomicU64,
+    pub struct_inplace_projections: AtomicU64,
     pub tensor_host_reuses: AtomicU64,
     pub tensor_vram_reuses: AtomicU64,
     pub borrowed_call_elisions: AtomicU64,
@@ -69,6 +71,17 @@ impl FbipCounters {
     #[inline]
     pub fn on_list_reuse(&self) {
         self.list_inplace_reuses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[inline]
+    pub fn on_bytes_reuse(&self) {
+        self.bytes_inplace_reuses.fetch_add(1, Ordering::Relaxed);
+    }
+
+    #[inline]
+    pub(crate) fn on_struct_projection(&self) {
+        self.struct_inplace_projections
+            .fetch_add(1, Ordering::Relaxed);
     }
 
     #[inline]
@@ -96,6 +109,8 @@ impl FbipCounters {
     pub fn reset(&self) {
         self.dict_inplace_reuses.store(0, Ordering::Relaxed);
         self.list_inplace_reuses.store(0, Ordering::Relaxed);
+        self.bytes_inplace_reuses.store(0, Ordering::Relaxed);
+        self.struct_inplace_projections.store(0, Ordering::Relaxed);
         self.tensor_host_reuses.store(0, Ordering::Relaxed);
         self.tensor_vram_reuses.store(0, Ordering::Relaxed);
         self.borrowed_call_elisions.store(0, Ordering::Relaxed);
@@ -104,20 +119,24 @@ impl FbipCounters {
 
     /// Snapshot all FBIP counters into a Mora `dict<string, int>`.
     pub fn to_dict_value(&self) -> Value {
-        let mut map = HashMap::with_capacity(8);
+        let mut map = HashMap::with_capacity(10);
         let d = self.dict_inplace_reuses.load(Ordering::Relaxed) as i64;
         let l = self.list_inplace_reuses.load(Ordering::Relaxed) as i64;
+        let b = self.bytes_inplace_reuses.load(Ordering::Relaxed) as i64;
+        let sp = self.struct_inplace_projections.load(Ordering::Relaxed) as i64;
         let th = self.tensor_host_reuses.load(Ordering::Relaxed) as i64;
         let tv = self.tensor_vram_reuses.load(Ordering::Relaxed) as i64;
         let bc = self.borrowed_call_elisions.load(Ordering::Relaxed) as i64;
         let cf = self.continuation_copy_fallbacks.load(Ordering::Relaxed) as i64;
         map.insert("dict_inplace_reuses".to_string(), Value::Int(d));
         map.insert("list_inplace_reuses".to_string(), Value::Int(l));
+        map.insert("bytes_inplace_reuses".to_string(), Value::Int(b));
+        map.insert("struct_inplace_projections".to_string(), Value::Int(sp));
         map.insert("tensor_host_reuses".to_string(), Value::Int(th));
         map.insert("tensor_vram_reuses".to_string(), Value::Int(tv));
         map.insert(
             "total_inplace_reuses".to_string(),
-            Value::Int(d + l + th + tv),
+            Value::Int(d + l + b + th + tv),
         );
         map.insert("borrowed_call_elisions".to_string(), Value::Int(bc));
         map.insert("continuation_copy_fallbacks".to_string(), Value::Int(cf));

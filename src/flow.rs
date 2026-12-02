@@ -39,6 +39,7 @@ pub fn is_truthy(value: &Value) -> bool {
         Value::Float(n) => *n != 0.0,
         Value::Scalar(s) => s.is_truthy(),
         Value::String(s) => !s.is_empty(),
+        Value::Bytes(b) => !b.is_empty(),
         Value::List(l) => !l.is_empty(),
         Value::Dict(d) => !d.is_empty(),
         _ => true,
@@ -258,6 +259,13 @@ pub fn eval_binary_fbip(
             (lhs @ (Value::Int(_) | Value::Float(_)), rhs @ (Value::Int(_) | Value::Float(_))) => {
                 numeric::eval(op, &lhs, &rhs)
             }
+            (Value::Bytes(a), Value::Bytes(b)) => {
+                let (merged, reused) = a.extend_owned(b.as_slice());
+                if reused && let Some(stats) = fbip_stats {
+                    stats.on_bytes_reuse();
+                }
+                Ok(Value::Bytes(merged))
+            }
             (Value::String(mut a), Value::String(b)) => {
                 a.push_str(&b);
                 Ok(Value::String(a))
@@ -401,6 +409,7 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
         | (Value::Int(_), Value::Float(_))
         | (Value::Float(_), Value::Int(_)) => numeric::equal(a, b),
         (Value::String(a), Value::String(b)) => a == b,
+        (Value::Bytes(a), Value::Bytes(b)) => a == b,
         // v0.104.6 D16：补 `Char` 分支 —— 此前**漏了**，落到末尾 `_ => false`，
         // 于是 `'a' == 'a'` 得 false（即使两个操作数都是同一个字符）。
         //
@@ -462,12 +471,33 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
                 def: db,
             },
         ) => {
-            (std::sync::Arc::ptr_eq(da, db) || da.name == db.name)
-                && ca == cb
-                && fa.len() == fb.len()
-                && fa
-                    .iter()
-                    .all(|(k, va)| fb.get(k).is_some_and(|vb| container_elem_eq(va, vb)))
+            if !(std::sync::Arc::ptr_eq(da, db) || da.name == db.name) || ca != cb {
+                return false;
+            }
+            if std::sync::Arc::ptr_eq(da, db)
+                || (da.fields.len() == db.fields.len()
+                    && da
+                        .fields
+                        .iter()
+                        .zip(&db.fields)
+                        .all(|(x, y)| x.name == y.name))
+            {
+                fa.as_slots().len() == fb.as_slots().len()
+                    && fa
+                        .as_slots()
+                        .iter()
+                        .zip(fb.as_slots())
+                        .all(|(va, vb)| container_elem_eq(va, vb))
+            } else {
+                da.fields.len() == db.fields.len()
+                    && da.fields.iter().enumerate().all(|(idx, fdef)| {
+                        match (fa.get_slot(idx), fb.get_by_name(db, &fdef.name)) {
+                            (Some(va), Some(vb)) => container_elem_eq(va, vb),
+                            (None, None) => true,
+                            _ => false,
+                        }
+                    })
+            }
         }
         (
             Value::EnumVariant {
@@ -567,6 +597,7 @@ pub fn value_as_usize(v: &Value) -> Option<usize> {
 pub fn literal_to_value_static(lit: &Literal) -> Value {
     match lit {
         Literal::String(s, _) => Value::String(s.clone()),
+        Literal::Bytes(b, _) => Value::Bytes(crate::value::bytes::Bytes::from_slice(b)),
         Literal::Char(c, _) => Value::Char(*c),
         Literal::Int(i, _) => Value::Int(*i),
         Literal::Float(f, _) => Value::Float(*f),
@@ -591,6 +622,7 @@ pub fn literal_to_value_static(lit: &Literal) -> Value {
 pub fn type_name(value: &Value) -> &'static str {
     match value {
         Value::String(_) => "string",
+        Value::Bytes(_) => "bytes",
         Value::Char(_) => "char",
         Value::Int(_) => "int",
         Value::Float(_) => "float",

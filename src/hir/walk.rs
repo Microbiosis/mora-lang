@@ -64,6 +64,19 @@ pub fn children_of_expr<'a>(expr: &'a HirExpr, out: &mut Vec<HirChildRef<'a>>) {
                 out.push(HirChildRef::Stmt(&arm.body));
             }
         }
+        HirExprKind::Unpack {
+            bindings,
+            body,
+            else_branch,
+        } => {
+            for binding in bindings {
+                out.push(HirChildRef::Expr(&binding.scrutinee));
+            }
+            out.push(HirChildRef::Stmt(body));
+            if let Some(b) = else_branch {
+                out.push(HirChildRef::Stmt(b));
+            }
+        }
         HirExprKind::If {
             cond,
             then_branch,

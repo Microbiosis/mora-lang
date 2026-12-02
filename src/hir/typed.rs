@@ -41,6 +41,10 @@ pub struct ImportedStructMeta {
     pub name: String,
     /// (字段名, 字段基础类型名)；无名义基础类型时为 None。
     pub fields: Vec<(String, Option<String>)>,
+    /// 泛型参数按声明头顺序排列的完整名称（用于跨模块 `Linear<f32, cpu, 4, 3>` 定位 const 实参）。
+    pub ordered_params: Vec<String>,
+    /// const 泛型参数名集合。
+    pub const_params: Vec<String>,
 }
 
 /// 已类型检查的 HIR 程序。

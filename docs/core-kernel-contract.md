@@ -174,7 +174,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 | 规则 | 口径 | 目标 | 当前基线 |
 |---|---|---|---|
 | 核心文件预算 | src/syntax、src/hir、src/typeck、src/mir、src/common 每文件有效行 | <= 2000 | 0 个超限 |
-| runtime 只降不增 | src/runtime/** 与 src/value/** 每文件有效行 | current <= baseline | 57 文件实测基线（含 runtime/effect_data.rs） |
+| runtime 只降不增 | src/runtime/** 与 src/value/** 每文件有效行 | current <= baseline | 61 文件实测基线（含 runtime/effect_data.rs、一等零拷贝 value/bytes.rs + runtime/builtins/bytes.rs、定长槽位 value/struct_fields.rs、一等可微索引/RoPE 内核 value/tensor/ops.rs 与 `Tensor::{*_like}` / `into_dyn` / `DynTensor::pack` 原语） |
 
 拆分结果（拆分前物理行 -> 拆分后物理行 / 有效行，全为纯移动、行为不变）：
 

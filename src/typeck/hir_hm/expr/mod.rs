@@ -3,6 +3,7 @@
 mod builtin;
 mod call;
 mod control;
+mod unpack;
 
 use super::*;
 
@@ -74,6 +75,11 @@ impl Inferencer {
             // 含开放成分（Any/Unknown/元变量或未建模形态），静态已知类型之间的
             // 检查一律执行。
             HirExprKind::Match { scrutinee, arms } => self.infer_match(scrutinee, arms),
+            HirExprKind::Unpack {
+                bindings,
+                body,
+                else_branch,
+            } => self.infer_unpack(bindings, body, else_branch.as_deref(), expr.span.span),
             HirExprKind::Spawn { target } => self.infer_spawn(target, expr.span.span),
             HirExprKind::Perform { effect, args } => self.infer_perform(effect, args),
             HirExprKind::Handle {
@@ -144,7 +150,30 @@ impl Inferencer {
                 Some("if 条件必须是 bool".to_string()),
             );
         }
-        let then_ty = self.infer_branch(then_branch);
+        let mut then_narrowed: Vec<(String, Type)> = Vec::new();
+        let mut non_nil_candidates: Vec<String> = Vec::new();
+        collect_non_nil_vars(cond, &mut non_nil_candidates);
+        for var in non_nil_candidates {
+            if !stmt_assigns_var(then_branch, &var)
+                && let Some(binding) = self.lookup(&var)
+            {
+                let resolved = self.hm.subst.apply(&binding.ty);
+                if let Some(narrowed) = strip_nil_from_union(&resolved) {
+                    then_narrowed.push((var, narrowed));
+                }
+            }
+        }
+        let then_ty = if then_narrowed.is_empty() {
+            self.infer_branch(then_branch)
+        } else {
+            self.push_scope();
+            for (var, ty) in then_narrowed {
+                self.bind_current(var, Binding { ty, callable: None });
+            }
+            let ty = self.infer_branch(then_branch);
+            self.pop_scope();
+            ty
+        };
         let Some(else_stmt) = else_branch else {
             return if is_unknown_like(&then_ty) {
                 Type::Unknown
@@ -152,7 +181,30 @@ impl Inferencer {
                 Type::Union(vec![then_ty, Type::Nil])
             };
         };
-        let else_ty = self.infer_branch(else_stmt);
+        let mut else_narrowed: Vec<(String, Type)> = Vec::new();
+        let mut eq_nil_candidates: Vec<String> = Vec::new();
+        collect_eq_nil_vars(cond, &mut eq_nil_candidates);
+        for var in eq_nil_candidates {
+            if !stmt_assigns_var(else_stmt, &var)
+                && let Some(binding) = self.lookup(&var)
+            {
+                let resolved = self.hm.subst.apply(&binding.ty);
+                if let Some(narrowed) = strip_nil_from_union(&resolved) {
+                    else_narrowed.push((var, narrowed));
+                }
+            }
+        }
+        let else_ty = if else_narrowed.is_empty() {
+            self.infer_branch(else_stmt)
+        } else {
+            self.push_scope();
+            for (var, ty) in else_narrowed {
+                self.bind_current(var, Binding { ty, callable: None });
+            }
+            let ty = self.infer_branch(else_stmt);
+            self.pop_scope();
+            ty
+        };
         if is_unknown_like(&then_ty)
             || is_unknown_like(&else_ty)
             || !is_covered_type(&then_ty)
@@ -194,13 +246,14 @@ impl Inferencer {
         let left_ty = self.infer_expr(left);
         let right_ty = self.infer_expr(right);
         if op == BinaryOp::Add
-            && (matches!(left_ty, Type::String) || matches!(right_ty, Type::String))
+            && (matches!(left_ty, Type::String | Type::Bytes)
+                || matches!(right_ty, Type::String | Type::Bytes))
             && (matches!(left_ty, Type::Unknown) || matches!(right_ty, Type::Unknown))
         {
             // 旧 HM 口径：算术/拼接的操作数类型未知是**错误**（`known operand
             // types`）。迁移期这里整体静默，导致负例 fixture（lisp.mora 的
             // `"…" + cons 值`）在类型层漏报、以 exit 0 通过。这里只恢复
-            // 「字符串拼接 + 一侧 Unknown」这一条：其余未知组合仍保持静默，
+            // 「字符串/字节串拼接 + 一侧 Unknown」这一条：其余未知组合仍保持静默，
             // 避免对新管线尚未接入返回类型的内建产生误报。
             self.push_hm_error(HmTypeError::UnificationFailure {
                 expected: "known operand types".to_string(),
@@ -230,6 +283,21 @@ impl Inferencer {
                     return Type::Unknown;
                 }
             }
+            let left_bytes = matches!(left_ty, Type::Bytes);
+            let right_bytes = matches!(right_ty, Type::Bytes);
+            if left_bytes != right_bytes {
+                let other = if left_bytes { &right_ty } else { &left_ty };
+                let concrete_mismatch =
+                    !is_meta(other) && !matches!(other, Type::Any) && !is_unknown_like(other);
+                if concrete_mismatch {
+                    self.push_hm_error(HmTypeError::UnificationFailure {
+                        expected: "bytes".to_string(),
+                        got: format!("{} and {}", left_ty.name(), right_ty.name()),
+                        span: Some(span),
+                    });
+                    return Type::Unknown;
+                }
+            }
         }
         // 规则入口先于「可约束类型」守卫：Tensor 也有子类型规则（is_covered_type
         // 返回 true），但形状/dtype/device 代数必须先经 tensor_rules 才能得到规则
@@ -239,6 +307,16 @@ impl Inferencer {
         let right_ty = self.hm.subst.apply(&right_ty);
         if let Some(result) = self.infer_operator_overload(op, &left_ty, &right_ty, span) {
             return result;
+        }
+        if (is_arithmetic_op(op) || op == BinaryOp::MatMul)
+            && (matches!(left_ty, Type::DynTensor) || matches!(right_ty, Type::DynTensor))
+        {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: "statically unpacked Tensor<D, S, Dev> for arithmetic/'@' (use `unpack ... as x: Tensor<D, S, Dev> in ... end` first)".to_string(),
+                got: format!("{} and {}", left_ty.name(), right_ty.name()),
+                span: Some(span),
+            });
+            return Type::Unknown;
         }
         if is_arithmetic_op(op) {
             if let Some(result) = self.infer_tensor_arithmetic(&left_ty, &right_ty, span) {
@@ -323,6 +401,9 @@ impl Inferencer {
         // 'string + string'：拼接结果是 string（旧 HM 的 add 特例），不需要元变量。
         if op == BinaryOp::Add && matches!(left, Type::String) && matches!(right, Type::String) {
             return Type::String;
+        }
+        if op == BinaryOp::Add && matches!(left, Type::Bytes) && matches!(right, Type::Bytes) {
+            return Type::Bytes;
         }
         let result = self.hm.fresh_type_var();
         let constraint = BinaryConstraint {
@@ -675,28 +756,195 @@ impl Inferencer {
                 return Some(result);
             }
         }
+        if name == "embedding" {
+            let mut slot_exprs: [Option<&HirExpr>; 2] = [None, None];
+            let mut valid_slots = args.len() <= 2;
+            for (idx, arg) in args.iter().enumerate() {
+                if idx < 2 {
+                    slot_exprs[idx] = Some(arg);
+                }
+            }
+            for (key, arg) in named_args {
+                let slot_idx = match key.as_str() {
+                    "weight" => Some(0),
+                    "indices" => Some(1),
+                    _ => None,
+                };
+                match slot_idx {
+                    Some(i) if slot_exprs[i].is_none() => slot_exprs[i] = Some(arg),
+                    _ => valid_slots = false,
+                }
+            }
+            let mut method_args = Vec::new();
+            if valid_slots {
+                for expr in slot_exprs.into_iter().flatten() {
+                    let ty = self.infer_expr(expr);
+                    let resolved = self.hm.subst.apply(&ty);
+                    method_args.push(self.tensor_method_arg(expr, resolved, &HashSet::new()));
+                }
+            } else {
+                for arg in args {
+                    let _ = self.infer_expr(arg);
+                }
+                for (_, arg) in named_args {
+                    let _ = self.infer_expr(arg);
+                }
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "Tensor::embedding(weight, indices)".to_string(),
+                    got: "invalid positional or named arguments".to_string(),
+                    span: Some(_span),
+                });
+                return Some(Type::Unknown);
+            }
+            let outcome = tensor_rules::tensor_embedding_rule(&method_args, _span);
+            if let Some(result) = self.apply_method_outcome(outcome, _span) {
+                return Some(result);
+            }
+            return Some(Type::any_tensor());
+        }
+        if name == "rope" {
+            let mut slot_exprs: [Option<&HirExpr>; 3] = [None, None, None];
+            let mut valid_slots = args.len() <= 3;
+            for (idx, arg) in args.iter().enumerate() {
+                if idx < 3 {
+                    slot_exprs[idx] = Some(arg);
+                }
+            }
+            for (key, arg) in named_args {
+                let slot_idx = match key.as_str() {
+                    "x" => Some(0),
+                    "pos_offset" => Some(1),
+                    "theta" => Some(2),
+                    _ => None,
+                };
+                match slot_idx {
+                    Some(i) if slot_exprs[i].is_none() => slot_exprs[i] = Some(arg),
+                    _ => valid_slots = false,
+                }
+            }
+            let mut method_args: Vec<Option<tensor_rules::MethodArg>> = Vec::with_capacity(3);
+            if valid_slots {
+                for slot_expr in slot_exprs {
+                    if let Some(expr) = slot_expr {
+                        let ty = self.infer_expr(expr);
+                        let resolved = self.hm.subst.apply(&ty);
+                        method_args.push(Some(self.tensor_method_arg(
+                            expr,
+                            resolved,
+                            &HashSet::new(),
+                        )));
+                    } else {
+                        method_args.push(None);
+                    }
+                }
+            } else {
+                for arg in args {
+                    let _ = self.infer_expr(arg);
+                }
+                for (_, arg) in named_args {
+                    let _ = self.infer_expr(arg);
+                }
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "Tensor::rope(x, pos_offset?, theta?)".to_string(),
+                    got: "invalid positional or named arguments".to_string(),
+                    span: Some(_span),
+                });
+                return Some(Type::Unknown);
+            }
+            let outcome = tensor_rules::tensor_rope_rule(&method_args, _span);
+            if let Some(result) = self.apply_method_outcome(outcome, _span) {
+                return Some(result);
+            }
+            return Some(Type::any_tensor());
+        }
         for arg in args {
             let ty = self.infer_expr(arg);
-            positional.push(rule_call_arg(arg, ty));
+            let resolved = self.hm.subst.apply(&ty);
+            let mut call_arg = rule_call_arg(arg, resolved);
+            if let Some(dt) = self.expr_static_dtype_provenance(arg) {
+                call_arg = call_arg.with_dtype_override(dt);
+            }
+            if let Some(dev) = self.expr_static_device_provenance(arg) {
+                call_arg = call_arg.with_device_override(dev);
+            }
+            if let HirExprKind::List(items) = &arg.kind {
+                let mut dims = Vec::with_capacity(items.len());
+                let mut all_dims = !items.is_empty();
+                for item in items {
+                    if let Some(d) = self.dim_of_expr(item, &HashSet::new()) {
+                        dims.push(d);
+                    } else {
+                        all_dims = false;
+                        break;
+                    }
+                }
+                if all_dims {
+                    call_arg = call_arg.with_dims(dims);
+                }
+            }
+            positional.push(call_arg);
         }
         let mut named = Vec::with_capacity(named_args.len());
         for (key, arg) in named_args {
             let ty = self.infer_expr(arg);
-            named.push((key.clone(), rule_call_arg(arg, ty)));
+            let resolved = self.hm.subst.apply(&ty);
+            let mut call_arg = rule_call_arg(arg, resolved);
+            if let Some(dt) = self.expr_static_dtype_provenance(arg) {
+                call_arg = call_arg.with_dtype_override(dt);
+            }
+            if let Some(dev) = self.expr_static_device_provenance(arg) {
+                call_arg = call_arg.with_device_override(dev);
+            }
+            if let HirExprKind::List(items) = &arg.kind {
+                let mut dims = Vec::with_capacity(items.len());
+                let mut all_dims = !items.is_empty();
+                for item in items {
+                    if let Some(d) = self.dim_of_expr(item, &HashSet::new()) {
+                        dims.push(d);
+                    } else {
+                        all_dims = false;
+                        break;
+                    }
+                }
+                if all_dims {
+                    call_arg = call_arg.with_dims(dims);
+                }
+            }
+            named.push((key.clone(), call_arg));
         }
-        // `Tensor::from_bytes(bytes, shape, dtype)` 要求 bytes 是 u8 张量。
-        if name == "from_bytes"
+        // `Tensor::zeros_like(t)` / `ones_like(t)` / `full_like(t, value)` 要求首参是 Tensor / DynTensor。
+        if matches!(name, "zeros_like" | "ones_like" | "full_like")
             && let Some(first) = args.first()
+            && let Some(first_arg) = positional.first()
         {
-            let raw = self.infer_expr(first);
-            let resolved = self.hm.subst.apply(&raw);
-            if let Type::Tensor { dtype, .. } = &resolved
-                && dtype
-                    .as_dtype()
-                    .is_some_and(|dtype| dtype != crate::common::DType::U8)
+            let resolved = self.hm.subst.apply(&first_arg.ty);
+            if !is_open_operand(&resolved)
+                && !matches!(resolved, Type::Tensor { .. } | Type::DynTensor)
             {
                 self.push_hm_error(HmTypeError::UnificationFailure {
-                    expected: "Tensor<u8> byte buffer for Tensor::from_bytes".to_string(),
+                    expected: format!("Tensor or DynTensor for Tensor::{name}"),
+                    got: resolved.name(),
+                    span: Some(first.span.span),
+                });
+                return Some(Type::Unknown);
+            }
+        }
+        // `Tensor::from_bytes(bytes, shape, dtype)` 要求首参是一等 `bytes`。
+        if name == "from_bytes"
+            && let Some(first) = args.first()
+            && let Some(first_arg) = positional.first()
+        {
+            let resolved = self.hm.subst.apply(&first_arg.ty);
+            if is_meta(&resolved) {
+                let _ = self.constrain_subtype(
+                    first_arg.ty.clone(),
+                    Type::Bytes,
+                    first.span.span,
+                    None,
+                );
+            } else if !is_open_operand(&resolved) && !matches!(resolved, Type::Bytes) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "bytes buffer for Tensor::from_bytes".to_string(),
                     got: resolved.name(),
                     span: Some(first.span.span),
                 });
@@ -868,7 +1116,7 @@ impl Inferencer {
             // 枚举变体模式的载荷元数必须与枚举声明一致（与构造侧共用同一份变体布局）。
             self.check_match_pattern_arity(&arm.pattern, &scrutinee_ty, scrutinee.span.span);
             self.push_scope();
-            self.bind_pattern(&arm.pattern);
+            self.bind_pattern(&arm.pattern, Some(&scrutinee_ty));
             if let Some(guard) = &arm.guard {
                 let guard_ty = self.infer_expr(guard);
                 if !is_unknown_like(&guard_ty) && is_covered_type(&guard_ty) {
@@ -997,8 +1245,9 @@ impl Inferencer {
         match &resolved {
             Type::List(element) => (**element).clone(),
             Type::Dict(_, value) => (**value).clone(),
-            // 旧 HM 对 string 下标的结论是 char。
+            // 旧 HM 对 string 下标的结论是 char；bytes 下标返回无装箱字节 int (0..=255)。
             Type::String => Type::Char,
+            Type::Bytes => Type::Int,
             Type::Tuple(elements) => match constant_int(index) {
                 Some(position) if position >= 0 => elements
                     .get(position as usize)
@@ -1071,8 +1320,12 @@ impl Inferencer {
         let Type::Concrete { generics, .. } = &resolved else {
             return Type::Unknown;
         };
-        let mapping =
-            self.generic_argument_mapping(&layout.type_params, &layout.const_params, generics);
+        let mapping = self.ordered_generic_mapping(
+            &layout.param_kinds,
+            &layout.type_params,
+            &layout.const_params,
+            generics,
+        );
         let substituted = substitute_type_params(field_ty, &mapping);
         let applied = self.hm.subst.apply(&substituted);
         if is_unknown_like(&applied) {
@@ -1085,4 +1338,85 @@ impl Inferencer {
     // ------------------------------------------------------------------
     // 构造族 4：方法调用分派 / 闭包
     // ------------------------------------------------------------------
+}
+
+fn collect_non_nil_vars(expr: &HirExpr, out: &mut Vec<String>) {
+    match &expr.kind {
+        HirExprKind::Binary {
+            left,
+            op: BinaryOp::NotEqual,
+            right,
+        } => {
+            if let (HirExprKind::Variable(name), HirExprKind::Literal(Literal::Nil(_)))
+            | (HirExprKind::Literal(Literal::Nil(_)), HirExprKind::Variable(name)) =
+                (&left.kind, &right.kind)
+            {
+                out.push(name.clone());
+            }
+        }
+        HirExprKind::And { left, right } => {
+            collect_non_nil_vars(left, out);
+            collect_non_nil_vars(right, out);
+        }
+        _ => {}
+    }
+}
+
+fn collect_eq_nil_vars(expr: &HirExpr, out: &mut Vec<String>) {
+    if let HirExprKind::Binary {
+        left,
+        op: BinaryOp::Equal,
+        right,
+    } = &expr.kind
+        && let (HirExprKind::Variable(name), HirExprKind::Literal(Literal::Nil(_)))
+        | (HirExprKind::Literal(Literal::Nil(_)), HirExprKind::Variable(name)) =
+            (&left.kind, &right.kind)
+    {
+        out.push(name.clone());
+    }
+}
+
+fn strip_nil_from_union(ty: &Type) -> Option<Type> {
+    let Type::Union(members) = ty else {
+        return None;
+    };
+    let remaining: Vec<Type> = members
+        .iter()
+        .filter(|m| !matches!(m, Type::Nil))
+        .cloned()
+        .collect();
+    if remaining.is_empty() || remaining.len() == members.len() {
+        return None;
+    }
+    if remaining.len() == 1 {
+        Some(remaining.into_iter().next().expect("1 member"))
+    } else {
+        Some(Type::Union(remaining))
+    }
+}
+
+fn stmt_assigns_var(root: &HirStmt, var: &str) -> bool {
+    let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Stmt(root)];
+    let mut expr_children = Vec::new();
+    let mut stmt_children = Vec::new();
+    while let Some(node) = stack.pop() {
+        match node {
+            HirChildRef::Stmt(stmt) => {
+                if let HirStmtKind::Assign { target, .. } = &stmt.kind
+                    && target == var
+                {
+                    return true;
+                }
+                stmt_children.clear();
+                children_of_stmt(stmt, &mut stmt_children);
+                stack.append(&mut stmt_children);
+            }
+            HirChildRef::Expr(expr) => {
+                expr_children.clear();
+                children_of_expr(expr, &mut expr_children);
+                stack.append(&mut expr_children);
+            }
+        }
+    }
+    false
 }

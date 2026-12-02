@@ -9,10 +9,6 @@ fn net(receiver: &Type, method: &str) -> Option<Type> {
     net_method_type(receiver, method)
 }
 
-fn byte_list() -> Type {
-    Type::List(Box::new(Type::Int))
-}
-
 const TCP_LISTENER_METHODS: &[&str] = &["accept", "local_addr", "close", "is_closed"];
 
 const TCP_STREAM_METHODS: &[&str] = &[
@@ -80,7 +76,7 @@ fn tcp_listener_rejects_stream_methods() {
 fn tcp_stream_read_methods() {
     assert_eq!(net(&Type::TcpStream, "read"), Some(Type::String));
     assert_eq!(net(&Type::TcpStream, "read_line"), Some(Type::String));
-    assert_eq!(net(&Type::TcpStream, "read_bytes"), Some(byte_list()));
+    assert_eq!(net(&Type::TcpStream, "read_bytes"), Some(Type::Bytes));
 }
 
 #[test]
@@ -146,7 +142,7 @@ fn tls_listener_rejects_stream_methods() {
 fn tls_stream_read_methods() {
     assert_eq!(net(&Type::TlsStream, "read"), Some(Type::String));
     assert_eq!(net(&Type::TlsStream, "read_line"), Some(Type::String));
-    assert_eq!(net(&Type::TlsStream, "read_bytes"), Some(byte_list()));
+    assert_eq!(net(&Type::TlsStream, "read_bytes"), Some(Type::Bytes));
 }
 
 #[test]
@@ -246,7 +242,7 @@ fn method_names_are_case_sensitive() {
         }
     }
     // 正确大小写仍可命中。
-    assert_eq!(net(&Type::TcpStream, "read_bytes"), Some(byte_list()));
+    assert_eq!(net(&Type::TcpStream, "read_bytes"), Some(Type::Bytes));
     assert_eq!(net(&Type::TlsStream, "tls_version"), Some(Type::String));
 }
 

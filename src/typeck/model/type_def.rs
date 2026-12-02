@@ -56,6 +56,7 @@ impl Type {
     pub fn name(&self) -> String {
         match self {
             Type::String => "string".to_string(),
+            Type::Bytes => "bytes".to_string(),
             Type::Char => "char".to_string(),
             // v0.38: Int and Float distinct.
             Type::Int => "int".to_string(),
@@ -173,6 +174,8 @@ impl Type {
             Type::TraceProfiler => "trace_profiler".to_string(),
             Type::CheckedPath => "checked_path".to_string(),
             Type::ConstInt(n) => n.to_string(),
+            Type::Device(dev) => dev.to_string(),
+            Type::DynTensor => "DynTensor".to_string(),
             Type::GpuKernel(params) => match params {
                 Some(ps) => {
                     let parts: Vec<&str> = ps.iter().map(|p| p.canonical_name()).collect();
@@ -203,8 +206,12 @@ impl Type {
         if let Some(dt) = crate::common::DType::from_name(hint) {
             return Type::from_dtype(dt);
         }
+        if let Ok(dev) = crate::common::Device::parse(hint) {
+            return Type::Device(dev);
+        }
         match hint {
             "string" => Type::String,
+            "bytes" => Type::Bytes,
             "char" => Type::Char,
             "int" => Type::Int,
             "float" => Type::Float,
@@ -231,6 +238,7 @@ impl Type {
             "checked_path" | "checkedpath" => Type::CheckedPath,
             "gpu_kernel" | "gpukernel" | "kernel" => Type::GpuKernel(None),
             "tensor" | "Tensor" => Type::any_tensor(),
+            "DynTensor" | "dyn_tensor" | "dyntensor" => Type::DynTensor,
             "task" => Type::Task,
             "closure" => Type::Closure,
             // v0.x: list<T> 泛型语法
@@ -328,6 +336,7 @@ impl Type {
         matches!(
             name,
             "string"
+                | "bytes"
                 | "char"
                 | "int"
                 | "i4"
@@ -356,6 +365,12 @@ impl Type {
                 | "context"
                 | "tensor"
                 | "Tensor"
+                | "DynTensor"
+                | "dyn_tensor"
+                | "cpu"
+                | "cuda"
+                | "metal"
+                | "vulkan"
                 | "task"
                 | "closure"
                 | "any"
@@ -606,6 +621,14 @@ impl Type {
                 || matches!(**d1, Type::Any | Type::TypeVar(TypeVarId::Meta(_)))
                 || matches!(**d2, Type::Any | Type::TypeVar(TypeVarId::Meta(_)));
             return dtype_ok && s1.compatible_with(s2) && dev1.compatible_with(dev2);
+        }
+        // Existential packing upcast: any `Tensor<D, S, Dev> <: DynTensor`.
+        // Downcasting `DynTensor <: Tensor<...>` is strictly forbidden (requires `unpack`).
+        if matches!(self, Type::Tensor { .. }) && matches!(super_ty, Type::DynTensor) {
+            return true;
+        }
+        if matches!(self, Type::DynTensor) && matches!(super_ty, Type::DynTensor) {
+            return true;
         }
         // Result<T, E> is covariant in both ok (T) and err (E) variants.
         if let (Type::Result_(t1, e1), Type::Result_(t2, e2)) = (self, super_ty) {

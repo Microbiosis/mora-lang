@@ -29,6 +29,7 @@ impl<'a> Lower<'a> {
             SyntaxKind::ParenExpr => self.lower_paren(node),
             SyntaxKind::IfExpr => self.lower_if(node),
             SyntaxKind::MatchExpr => self.lower_match(node),
+            SyntaxKind::UnpackExpr => self.lower_unpack(node),
             SyntaxKind::ClosureExpr => self.lower_closure(node),
             SyntaxKind::SpawnExpr => self.lower_spawn(node),
             SyntaxKind::PerformExpr => self.lower_perform(node),
@@ -500,6 +501,7 @@ impl<'a> Lower<'a> {
             }
             SyntaxKind::IfExpr => self.lower_if(node),
             SyntaxKind::MatchExpr => self.lower_match(node),
+            SyntaxKind::UnpackExpr => self.lower_unpack(node),
             SyntaxKind::ClosureExpr => self.lower_closure(node),
             SyntaxKind::UnaryExpr => self.lower_unary(node),
             SyntaxKind::ParenExpr => self.lower_paren(node),
@@ -822,6 +824,99 @@ impl<'a> Lower<'a> {
             HirExprKind::If {
                 cond: Box::new(cond),
                 then_branch,
+                else_branch,
+            },
+        ))
+    }
+
+    pub(super) fn lower_unpack(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
+        let offset = node.text_range().0;
+        let mut bindings = Vec::new();
+        let mut body_stmts = Vec::new();
+        let mut else_branch = None;
+        let mut saw_in = false;
+        for element in node.children() {
+            match element {
+                SyntaxElement::Token(token) => {
+                    if token.kind() == SyntaxKind::InKw {
+                        saw_in = true;
+                    }
+                }
+                SyntaxElement::Node(child) => match child.kind() {
+                    SyntaxKind::UnpackBinding => {
+                        let mut scrutinee = None;
+                        let mut saw_as = false;
+                        let mut var = String::new();
+                        let mut target_type = None;
+                        for inner in child.children() {
+                            match inner {
+                                SyntaxElement::Token(tok) => {
+                                    if tok.kind() == SyntaxKind::AsKw {
+                                        saw_as = true;
+                                    } else if saw_as
+                                        && var.is_empty()
+                                        && tok.kind() == SyntaxKind::Ident
+                                    {
+                                        var = tok.text().to_string();
+                                    }
+                                }
+                                SyntaxElement::Node(inner_node) => match inner_node.kind() {
+                                    SyntaxKind::Expr if scrutinee.is_none() => {
+                                        scrutinee = self.lower_expr(&inner_node);
+                                    }
+                                    SyntaxKind::TypeRef if target_type.is_none() => {
+                                        target_type = Some(self.lower_type(&inner_node));
+                                    }
+                                    SyntaxKind::ErrorNode => {
+                                        self.fail(&inner_node, "unpack 绑定存在语法错误");
+                                    }
+                                    _ => {}
+                                },
+                            }
+                        }
+                        match (scrutinee, target_type) {
+                            (Some(scrutinee), Some(target_type)) if !var.is_empty() => {
+                                bindings.push(crate::hir::HirUnpackBinding {
+                                    scrutinee,
+                                    var,
+                                    target_type,
+                                });
+                            }
+                            _ => {
+                                self.fail(
+                                    &child,
+                                    "unpack 绑定必须满足 `<expr> as <ident>: Tensor<...>` 形式",
+                                );
+                            }
+                        }
+                    }
+                    SyntaxKind::ElseBranch => {
+                        let stmts = self.lower_stmt_list(&child);
+                        else_branch = Some(Box::new(self.block(child.text_range().0, stmts)));
+                    }
+                    SyntaxKind::Newline | SyntaxKind::Comment => {}
+                    SyntaxKind::ErrorNode => {
+                        self.fail(&child, "unpack 表达式存在语法错误");
+                    }
+                    _ if saw_in => {
+                        if let Some(stmt) = self.lower_stmt(&child) {
+                            body_stmts.push(stmt);
+                        }
+                    }
+                    _ => {}
+                },
+            }
+        }
+        if bindings.is_empty() {
+            self.fail(node, "unpack 缺少解包绑定");
+            return None;
+        }
+        let body = Box::new(self.block(offset, body_stmts));
+        Some(self.expr_node(
+            offset,
+            HirExprKind::Unpack {
+                bindings,
+                body,
                 else_branch,
             },
         ))

@@ -40,6 +40,7 @@ impl Span {
 #[derive(Debug, Clone, PartialEq)]
 pub enum Literal {
     String(String, Span),
+    Bytes(Vec<u8>, Span),
     Char(char, Span),
     // v0.38: numeric tower — default 64-bit Int(i64) and Float(f64).
     Int(i64, Span),

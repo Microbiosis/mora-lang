@@ -507,6 +507,8 @@ pub(crate) fn is_borrowing_builtin(bid: BuiltinFnId) -> bool {
             | BuiltinFnId::Str
             | BuiltinFnId::Assert
             | BuiltinFnId::AssertEq
+            | BuiltinFnId::BytesFromHex
+            | BuiltinFnId::TryBytesFromHex
     )
 }
 
@@ -516,11 +518,19 @@ pub(crate) fn is_borrowing_method_name(m: &str) -> bool {
     matches!(
         m,
         "len"
+            | "is_empty"
+            | "at"
+            | "slice"
+            | "split"
+            | "find"
             | "ndim"
             | "rank"
             | "numel"
             | "nbytes"
             | "byte_len"
+            | "byte_at"
+            | "byte_slice"
+            | "find_byte"
             | "dtype"
             | "device"
             | "shape"
@@ -543,7 +553,17 @@ pub(crate) fn is_borrowing_method_name(m: &str) -> bool {
             | "var"
             | "to_list"
             | "to_utf8"
+            | "try_to_utf8"
+            | "to_utf8_lossy"
+            | "to_hex"
             | "to_bytes"
+            | "read_u16_le"
+            | "read_i16_le"
+            | "read_u32_le"
+            | "read_i32_le"
+            | "read_i64_le"
+            | "read_f32_le"
+            | "read_f64_le"
             | "json"
             | "schema"
             | "tags"
@@ -553,7 +573,10 @@ pub(crate) fn is_borrowing_method_name(m: &str) -> bool {
 /// Built-in methods whose positional arguments are strictly read-only and non-escaping.
 #[inline]
 pub(crate) fn is_borrowing_method_arg(m: &str) -> bool {
-    matches!(m, "starts_with" | "ends_with" | "contains" | "get")
+    matches!(
+        m,
+        "starts_with" | "ends_with" | "contains" | "get" | "concat" | "find" | "split"
+    )
 }
 
 /// Built-in mutating methods: even when a user `impl` of the same name borrows its receiver,
@@ -562,7 +585,21 @@ pub(crate) fn is_borrowing_method_arg(m: &str) -> bool {
 fn is_mutating_builtin_method(m: &str) -> bool {
     matches!(
         m,
-        "set" | "remove" | "push" | "pop" | "fill_" | "add_" | "mul_"
+        "set"
+            | "remove"
+            | "push"
+            | "pop"
+            | "concat"
+            | "push_u16_le"
+            | "push_i16_le"
+            | "push_u32_le"
+            | "push_i32_le"
+            | "push_i64_le"
+            | "push_f32_le"
+            | "push_f64_le"
+            | "fill_"
+            | "add_"
+            | "mul_"
     )
 }
 

@@ -14,59 +14,61 @@ let w_f32 = tensor([[0.5, -1.5, 2.0], [3.0, 4.5, -0.25]], dtype = "f32")
 let w_f16 = tensor([1.0, -0.5, 2.5, 0.0], dtype = "f16")
 let w_bf16 = tensor([1.5, -3.0, 0.25, 8.0], dtype = "bf16")
 
-let st_tensors: dict<string, any> = {}
+let st_tensors: dict<string, DynTensor> = {}
 assign st_tensors = st_tensors.set("attn.q_proj", w_f32).set("attn.k_proj", w_f16).set("mlp.gate", w_bf16)
 let st_meta: dict<string, string> = { "framework": "mora", "version": "0.110.1"}
 
 let st_buf = match safetensors_encode(st_tensors, st_meta) with
-  SafetensorsResult ::Ok(b) -> b
-  SafetensorsResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
+  Ok(b) -> b
+  Err(_) -> b""
 end
-assert(st_buf.numel() > 1, "safetensors encode failed")
+assert(st_buf.len() > 1, "safetensors encode failed")
 
 let st_hdr_ok = match safetensors_inspect_bytes(st_buf) with
-  SafetensorsResult ::Ok(h) -> h.tensors.len() == 3 and h.metadata.get("framework") == "mora"
-  SafetensorsResult ::Err(_) -> false
+  Ok(h) -> h.tensors.len() == 3 and h.metadata.get("framework") == "mora"
+  Err(_) -> false
 end
 assert(st_hdr_ok, "safetensors inspect_bytes failed")
 
 let st_dec_ok = match safetensors_decode(st_buf, "cpu") with
-  SafetensorsResult ::Ok(f) -> f.tensors.get("attn.q_proj").to_bytes() == w_f32.to_bytes() and f.tensors.get("attn.k_proj").to_bytes() == w_f16.to_bytes() and f.tensors.get("mlp.gate").to_bytes() == w_bf16.to_bytes()
-  SafetensorsResult ::Err(_) -> false
+  Ok(f) -> f.tensors["attn.q_proj"].to_bytes() == w_f32.to_bytes() and f.tensors["attn.k_proj"].to_bytes() == w_f16.to_bytes() and f.tensors["mlp.gate"].to_bytes() == w_bf16.to_bytes()
+  Err(_) -> false
 end
 assert(st_dec_ok, "safetensors bit-exact decode failed")
-print("Safetensors bytes:", st_buf.numel(), "verified: f32/f16/bf16 bit-exact PASS")
+print("Safetensors bytes:", st_buf.len(), "verified: f32/f16/bf16 bit-exact PASS")
 
 print("=== 2. GGUF v3 Metadata, Tensor Round-Trip & Q8_0 Quantization ===")
 let gw = Tensor ::arange(-16.0, 16.0, 1.0, dtype = "f32") * 0.125f32
 let q_raw = match quantize_q8_0(gw) with
-  GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
+  Ok(b) -> b
+  Err(_) -> b""
 end
-assert_eq(q_raw.numel(), 34, "expected 34-byte Q8_0 block for 32 weights")
+assert_eq(q_raw.len(), 34, "expected 34-byte Q8_0 block for 32 weights")
 
-let deq = match dequantize_q8_0(q_raw, [32], "cpu") with
-  GgufResult ::Ok(t) -> t
-  GgufResult ::Err(_) -> Tensor ::zeros([32], dtype = "f32")
+let deq: DynTensor = match dequantize_q8_0(q_raw, [32], "cpu") with
+  Ok(t) -> t
+  Err(_) -> Tensor ::zeros([32], dtype = "f32").into_dyn()
 end
-let max_q_err = (gw - deq).abs().max()
+let max_q_err = unpack deq as dt: Tensor<f32, [32], cpu> in
+  (gw - dt).abs().max()
+end
 assert(max_q_err < 0.05000000074505806f32, "Q8_0 dequant error too high")
-print("Q8_0 compression: 128B f32 ->", q_raw.numel(), "bytes, max error:", max_q_err)
+print("Q8_0 compression: 128B f32 ->", q_raw.len(), "bytes, max error:", max_q_err)
 
-let g_tensors: dict<string, any> = {}
+let g_tensors: dict<string, DynTensor> = {}
 assign g_tensors = g_tensors.set("blk.0.ffn_norm.weight", gw)
 let g_meta: dict<string, any> = {}
 assign g_meta = g_meta.set("general.architecture", meta_string("llama")).set("llama.block_count", meta_u32(2))
 
 let g_buf = match gguf_encode(g_tensors, g_meta, 32) with
-  GgufResult ::Ok(b) -> b
-  GgufResult ::Err(_) -> Tensor ::zeros([1], dtype = "u8")
+  Ok(b) -> b
+  Err(_) -> b""
 end
-assert(g_buf.numel() > 1, "gguf encode failed")
+assert(g_buf.len() > 1, "gguf encode failed")
 
 let g_ok = match gguf_decode(g_buf, "cpu") with
-  GgufResult ::Ok(f) -> f.tensors.get("blk.0.ffn_norm.weight").to_bytes() == gw.to_bytes() and f.metadata.get("general.architecture") == "llama"
-  GgufResult ::Err(_) -> false
+  Ok(f) -> f.tensors["blk.0.ffn_norm.weight"].to_bytes() == gw.to_bytes() and f.metadata.get("general.architecture") == "llama"
+  Err(_) -> false
 end
 assert(g_ok, "gguf decode failed")
-print("GGUF v3 bytes:", g_buf.numel(), "verified: metadata + f32 tensor PASS")
+print("GGUF v3 bytes:", g_buf.len(), "verified: metadata + f32 tensor PASS")

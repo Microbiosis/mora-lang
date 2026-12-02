@@ -16,7 +16,7 @@ export struct GenerationRequest
   req_id: int
   prompt_text: string
   max_tokens: int
-  reply_ch: any
+  reply_ch: channel<TokenDelta>
 end
 
 export struct TokenDelta
@@ -31,10 +31,10 @@ export struct ServingEngine
   tok: Tokenizer
   kv: kv_allocator
   model_name: string = "mora-llm"
-  req_ch: any
-  next_req_id_ch: any
-  stats_ch: any
-  worker_handle: any
+  req_ch: channel<GenerationRequest | nil>
+  next_req_id_ch: channel<int>
+  stats_ch: channel<dict<string, int>>
+  worker_handle: task_handle<nil>
 end
 
 -- Extract concatenated chat prompt text from OpenAI `messages: [{"role":..., "content":...}]` or `prompt`.
@@ -63,10 +63,10 @@ end
 
 -- Start a background continuous-batching scheduler fiber backed by `channel` + `KVPageAllocator`.
 export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm"): ServingEngine
-  let req_ch = channel(64)
-  let id_ch = channel(1)
+  let req_ch: channel<GenerationRequest | nil> = channel(64)
+  let id_ch: channel<int> = channel(1)
   id_ch.send(1)
-  let stats_ch = channel(1)
+  let stats_ch: channel<dict<string, int>> = channel(1)
   let init_stats: dict<string, int> = { "requests_served": 0, "tokens_generated": 0, "prefix_hit_tokens": 0}
   stats_ch.send(init_stats)
 
@@ -76,35 +76,37 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
   let served = 0
   let tokens = 0
   let prefix = 0
-  let worker_handle = spawn fn()
+  let worker_handle: task_handle<nil> = spawn fn()
   while true
     let item = req_ch.recv()
     if item == nil then
       break
-    end
-    let r: GenerationRequest = item
-    let prompt_ids = tok.encode(r.prompt_text, false, false)
-    let hit_tokens = kv.match_prefix(prompt_ids)
-    let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
+    else
+      let r: GenerationRequest = item
+      let prompt_ids = tok.encode(r.prompt_text, false, false)
+      let hit_tokens = kv.match_prefix(prompt_ids)
+      let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
 
-    -- Stream token deltas one by one over the per-request channel!
-    let idx = 0
-    while idx < gen_ids.len()
-      let tid = gen_ids[idx]
-      let piece = tok.decode([tid], true)
-      r.reply_ch.send(TokenDelta(token_id = tid, text = piece, done = false, prefix_hit_tokens = hit_tokens))
-      assign idx = idx + 1
+      -- Stream token deltas one by one over the per-request channel!
+      let idx = 0
+      while idx < gen_ids.len()
+        let tid = gen_ids[idx]
+        let piece = tok.decode([tid], true)
+        r.reply_ch.send(TokenDelta(token_id = tid, text = piece, done = false, prefix_hit_tokens = hit_tokens))
+        assign idx = idx + 1
+      end
+      -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
+      -- so immediate post-completion `/metrics` queries observe exact counts without races.
+      assign served = served + 1
+      assign tokens = tokens + gen_ids.len()
+      assign prefix = prefix + hit_tokens
+      let st = stats_ch.recv()
+      let next_st = st.set("requests_served", served).set("tokens_generated", tokens).set("prefix_hit_tokens", prefix)
+      stats_ch.send(next_st)
+      r.reply_ch.send(TokenDelta(token_id = -1, text = "", done = true, prefix_hit_tokens = hit_tokens))
     end
-    -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
-    -- so immediate post-completion `/metrics` queries observe exact counts without races.
-    assign served = served + 1
-    assign tokens = tokens + gen_ids.len()
-    assign prefix = prefix + hit_tokens
-    let st = stats_ch.recv()
-    let next_st = st.set("requests_served", served).set("tokens_generated", tokens).set("prefix_hit_tokens", prefix)
-    stats_ch.send(next_st)
-    r.reply_ch.send(TokenDelta(token_id = -1, text = "", done = true, prefix_hit_tokens = hit_tokens))
   end
+  return nil
   end
 
   return ServingEngine(model = model, tok = tok, kv = kv, model_name = model_name, req_ch = req_ch, next_req_id_ch = id_ch, stats_ch = stats_ch, worker_handle = worker_handle)
@@ -125,9 +127,9 @@ export impl ServingEngine
   end
 
   -- Enqueue a generation request and return a streaming `channel` of `TokenDelta`s.
-  task submit_stream(self, prompt_text: string, max_tokens: int = 8): any
+  task submit_stream(self, prompt_text: string, max_tokens: int = 8): channel<TokenDelta>
     let rid = self.alloc_req_id()
-    let reply_ch = channel(max_tokens + 4)
+    let reply_ch: channel<TokenDelta> = channel(max_tokens + 4)
     let req = GenerationRequest(req_id = rid, prompt_text = prompt_text, max_tokens = max_tokens, reply_ch = reply_ch)
     self.req_ch.send(req)
     return reply_ch
@@ -160,7 +162,7 @@ export impl ServingEngine
   end
 end
 
-task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream): any
+task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream): HttpResponse | nil
   let parsed = req.body.json()
   let err = parsed.get("err")
   if err != nil then

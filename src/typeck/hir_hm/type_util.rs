@@ -78,7 +78,7 @@ pub(crate) fn is_covered_type(ty: &Type) -> bool {
 /// 浮点标量或浮点 Tensor（自动微分的可微值域）。
 pub(crate) fn is_float_scalar_or_tensor(ty: &Type) -> bool {
     match ty {
-        Type::Float | Type::Any | Type::Error | Type::TypeVar(_) => true,
+        Type::Float | Type::Any | Type::Error | Type::TypeVar(_) | Type::DynTensor => true,
         Type::Scalar(dtype) => dtype.is_float(),
         Type::Tensor { dtype, shape, .. } => {
             let dtype_ok = match dtype.as_ref() {
@@ -98,6 +98,7 @@ pub(crate) fn is_float_scalar_or_tensor(ty: &Type) -> bool {
             }
         }
         Type::List(element) => is_float_scalar_or_tensor(element),
+        Type::Dict(_, value) => is_float_scalar_or_tensor(value),
         Type::Union(members) if !members.is_empty() => {
             members.iter().all(is_float_scalar_or_tensor)
         }
@@ -138,12 +139,14 @@ pub(crate) fn receiver_target_key(ty: &Type) -> Option<String> {
         Type::Float => Some("float".to_string()),
         Type::Scalar(dtype) => Some(dtype.canonical_type_name().to_string()),
         Type::String => Some("string".to_string()),
+        Type::Bytes => Some("bytes".to_string()),
         Type::Char => Some("char".to_string()),
         Type::Bool => Some("bool".to_string()),
         Type::Nil => Some("nil".to_string()),
         Type::List(_) => Some("list".to_string()),
         Type::Dict(_, _) => Some("dict".to_string()),
         Type::Tensor { .. } => Some("Tensor".to_string()),
+        Type::DynTensor => Some("DynTensor".to_string()),
         Type::Channel(_) => Some("channel".to_string()),
         Type::TaskHandle(_) => Some("task_handle".to_string()),
         Type::Context => Some("context".to_string()),
@@ -228,12 +231,14 @@ pub(crate) fn closed_transport_rejects_method(ty: &Type) -> bool {
 pub(crate) fn receiver_has_closed_method_set(ty: &Type) -> bool {
     match ty {
         Type::String
+        | Type::Bytes
         | Type::List(_)
         | Type::Tuple(_)
         | Type::Result_(_, _)
         | Type::Channel(_)
         | Type::TaskHandle(_)
         | Type::Tensor { .. }
+        | Type::DynTensor
         | Type::Concrete { .. }
         | Type::Context
         | Type::CheckedPath
@@ -469,7 +474,9 @@ pub(crate) fn substitute_dim_params(dim: &DimExpr, mapping: &HashMap<String, Typ
 fn substitute_device_params(device: &DeviceType, mapping: &HashMap<String, Type>) -> DeviceType {
     match device {
         DeviceType::Var(TypeVarId::Rigid(name)) => match mapping.get(name.as_str()) {
+            Some(Type::Device(dev)) => DeviceType::Concrete(dev.clone()),
             Some(Type::TypeVar(var)) => DeviceType::Var(var.clone()),
+            Some(Type::Any) => DeviceType::Any,
             _ => device.clone(),
         },
         other => other.clone(),
@@ -525,6 +532,9 @@ pub(crate) fn join_element_types(left: &Type, right: &Type) -> Option<Type> {
         (Type::Tensor { .. }, Type::Tensor { .. }) => {
             Some(crate::typeck::tensor_rules::promote_list_elem(left, right))
         }
+        (Type::DynTensor, Type::DynTensor)
+        | (Type::DynTensor, Type::Tensor { .. })
+        | (Type::Tensor { .. }, Type::DynTensor) => Some(Type::DynTensor),
         _ => None,
     }
 }
@@ -574,6 +584,7 @@ pub(crate) fn literal_type(literal: &Literal) -> Type {
         Literal::Float(_, _) => Type::Float,
         Literal::TypedFloat(_, dtype, _) => Type::from_dtype(*dtype),
         Literal::String(_, _) => Type::String,
+        Literal::Bytes(_, _) => Type::Bytes,
         Literal::Char(_, _) => Type::Char,
         Literal::Bool(_, _) => Type::Bool,
         Literal::Nil(_) => Type::Nil,

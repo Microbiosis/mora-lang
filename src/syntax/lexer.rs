@@ -147,6 +147,31 @@ impl<'a> Scanner<'a> {
             return;
         }
 
+        // 字节串字面量 b"..."
+        if ch == 'b' && self.peek(1) == Some('"') {
+            self.bump_char(); // b
+            self.bump_char(); // "
+            let mut terminated = false;
+            while let Some(c) = self.peek(0) {
+                if c == '\n' || c == '\r' {
+                    break;
+                }
+                self.bump_char();
+                if c == '\\' && self.peek(0).is_some_and(|n| n != '\n' && n != '\r') {
+                    self.bump_char();
+                } else if c == '"' {
+                    terminated = true;
+                    break;
+                }
+            }
+            if terminated {
+                self.emit(SyntaxKind::BytesLit, start);
+            } else {
+                self.emit_error(start, "Unterminated byte string");
+            }
+            return;
+        }
+
         // 字符串
         if ch == '"' {
             self.bump_char();

@@ -42,8 +42,8 @@ RFC 8259 走，落适配库。
 - 基础库 / 特化库 / 适配库的 `kind` 决定**承诺上限与版本节奏**；
   `stability` 记录**当前实际状态**。
 
-**自举期间一律 `experimental`，包括基础库。** 理由很实际：签名会反复改，
-一旦对外承诺稳定，每次改接口都要连带改用例。
+**v0.x 核心收敛期（1.0 前）一律 `experimental`，包括基础库。** 理由很实际：在核心原语与类型边界冻结前签名仍会演进，
+一旦过早承诺稳定，每次架构收口都会产生兼容包袱。
 
 ### 1.4 库的写法必须规范化
 
@@ -155,10 +155,8 @@ RFC 8259 走，落适配库。
 
 - 官方库的 `platform` 缺省是 `all`——官方库默认在全部受支持平台上可用；
 - **只有适配库的 `platform` 才可能收窄**：
-  - **基础库**与**特化库**都是**语言内实现**，必须全平台。基础库的承诺本来就是
-    「随编译器发版，跨平台一致」，收窄即自相矛盾；特化库同理——它是本语言内实现，
-    没有平台性的理由。→ 决策字段 → **拒绝**
-    （`X 库是语言内实现，platform 不得收窄；只有适配库可以收窄`）；
+  - **基础库**与**特化库**都承诺跨平台行为一致（无论底层是随编译器发版的跨平台宿主内建如 `math` / `file` / `exec`，还是纯 Mora 模块如 `std/os` / `std/proc` / `std/nn/*`），必须全平台。收窄即与其定位矛盾 → 决策字段 → **拒绝**
+    （`X 库承诺全平台一致，platform 不得收窄；只有适配库可以收窄`）；
   - **适配库**跟随外部规范 / 二进制格式 / **驱动 ABI**，外部侧本身可能带平台差异
     （如 CUDA 跟驱动 ABI），因此**允许收窄**，但必须在清单里显式写出并说明理由；
 - 平台串写错（如 `windws`）是提示字段问题 → 警告后继续，**按全平台回落**。
@@ -207,18 +205,18 @@ RFC 8259 走，落适配库。
 **特化库（7）**：`exec` `std/proc` `std/testing` `std/trace` `std/nn/layers` `std/nn/optim`
 `std/nn/serving`。
 
-**适配库（7）**：`json`（RFC 8259）`std/net/http`（RFC 9112）`std/net/tls`
+**适配库（8）**：`json`（宿主字节级 RFC 8259 编解码）`std/json`（编译期 `@tag(json=...)` 映射）`std/net/http`（RFC 9112）`std/net/tls`
 （RFC 8446 / 5246）`std/mcp`（MCP + JSON-RPC 2.0）`std/nn/gguf` `std/nn/safetensors`
 `std/nn/tokenizer`。
 
-当前**全部 22 个库的 `stability` 都是 `experimental`**——符合「自举期间一律实验」。
+当前**全部 23 个官方库的 `stability` 都是 `experimental`**（v0.x 核心原语收敛期统一口径），**符合性例外总数 = 0**。
 
-### 3.2 八个已暴露的冲突（其中两条已修）
+### 3.2 历史暴露的结构性问题与收口结论
 
-**冲突 1：JSON 有两份实现。** Rust 内建 `json.*` 与纯 Mora `std/json`（97 行 / 5 个导出 /
-5 次内建调用 = 薄封装）。按分类 JSON 属适配库，最终只应留一份，且应是纯 Mora 实现。
+**问题 1（已收口）：宿主 `json.*` 与高层 `std/json` 曾被混装为同一库。**
+按 AGENTS.md §7「按做什么分类」核定：Rust 内建 `json.*`（`src/flow/json.rs`）承担字节级有界 RFC 8259 词法/语法解析与序列化；`std/json`（`std/json.mora`）承担基于 `Struct::tags()` 的编译期 `@tag(json=...)` 字段重命名、`omitempty` 与跳过映射。两者职责正交、上下分层（与 `file` ↔ `std/os`、`exec` ↔ `std/proc` 同构），已分别登记为 `json`（`builtin/json`）与 `std_json`（`std/json`），消除了 `json -> json` 自依赖与 E5.1 例外。
 
-**冲突 2：特化库直接依赖适配库。** `std/nn/layers` → `std/nn/safetensors` +
+**问题 2（复核正当）：特化库直接依赖适配库。** `std/nn/layers` → `std/nn/safetensors` +
 `std/nn/gguf`；`std/nn/serving` → `std/net/http` + `std/mcp` + `std/nn/tokenizer`。
 规范不禁止（只禁基础库向上依赖）。**复核结论：这些耦合是正当的**——`layers` 传给
 `safetensors_save` 的是**张量字典**、从 `safetensors_load` 拿回的也是张量字典，
@@ -226,82 +224,55 @@ RFC 8259 走，落适配库。
 （S4.5「领域算法不得直接吃外部格式的解析结果」是满足的）。
 所以这一条不是缺陷，只需在评审时确认新代码不越过这条线。
 
-**冲突 3：多数「纯 Mora 标准库」其实是 Rust 内建的薄封装。** 按内建调用密度实测：
+**问题 3（已冻结伪自举重写）：宿主内建原语与纯 Mora 封装层的边界已锁定。** 按内建调用密度实测：
 
-| 模块 | 行数 | 导出数 | 内建调用 | 性质 |
+| 模块 | 行数 | 导出数 | 内建调用 | 职责定位 |
 |---|---|---|---|---|
-| `std/os` | 110 | 25 | 25 | 全是薄封装 |
-| `std/io` | 180 | 20 | 19 | 薄封装 |
-| `std/testing` | 84 | 8 | 8 | 薄封装 |
-| `std/json` | 97 | 5 | 5 | 薄封装 |
-| `std/net/http` | 782 | 37 | 1 | 已是真实现 |
-| `std/nn/tokenizer` | 403 | 8 | 0 | 已是真实现 |
-| `std/trace` | 99 | 12 | 0 | 已是真实现 |
-| `std/math/bigint` | 782 | 51 | 4 | 已是真实现 |
-| `std/nn/gguf` | 816 | 62 | 9 | 已是真实现 |
+| `std/os` | 110 | 25 | 25 | `file.*` 宿主原语之上的路径/环境声明式封装 |
+| `std/io` | 180 | 20 | 19 | `file.*` 宿主原语之上的流式读写封装 |
+| `std/testing` | 84 | 8 | 8 | `random.*` 宿主原语之上的确定性属性测试生成器 |
+| `std/json` | 97 | 5 | 5 | `json.*` 宿主原语之上的编译期 `@tag(json=...)` 编解码映射 |
+| `std/net/http` | 782 | 37 | 1 | 基于异步 TCP 原语的 HTTP/1.1 协议栈与路由 |
+| `std/nn/tokenizer` | 403 | 8 | 0 | 分词算法与词表映射 |
+| `std/trace` | 99 | 12 | 0 | 基于 `profiler()` 的追踪中间件与导出 |
+| `std/math/bigint` | 782 | 51 | 4 | 基于 `i64` limb 的任意精度整数 |
+| `std/nn/gguf` | 816 | 62 | 9 | 基于 `file.*` 与 `Tensor<u8>` 的 GGUF 容器编解码 |
 
-自举的工作量分布由此确定：`os` / `io` / `testing` / `json` 要重写，
-`nn/*` 与 `net/http` 已经基本自举。
+依据 [`docs/decisions/freeze-pseudo-bootstrapping.md`](decisions/freeze-pseudo-bootstrapping.md)，**已冻结一切「为去 Rust 化而将 `os` / `io` / `testing` / `json` / `exec` 宿主原语重写为解释态 `.mora`」的伪自举动作**。
 
-**冲突 4（符合性检查器查出）：几乎所有库的依赖声明都是残缺的。**
-清单原先只登记了 `import` 出来的依赖，但库还会**调用内建库能力**（`file.*` / `json.*` /
-`math.*`）。实测依赖图（检查器按 HIR 判定）：`os → exec,file`、`bigint → json`、
-`http → json`、`tls → file`、`mcp → http,json`、`gguf → file`、`safetensors → file,json`、
-`layers → gguf,math,safetensors`、`optim → layers,math`、`serving → http,json,layers,mcp,tokenizer,trace`、
-`testing → random`、`tokenizer → gguf`。清单已按实测图重写。
+**问题 4（已收口）：清单依赖声明补齐为 `import` 闭包 ∪ 内建库调用。**
+清单原先只登记了 `import` 出来的依赖，遗漏了内建库调用（`file.*` / `json.*` /
+`math.*`）。检查器按 HIR 实测校正后，全部官方库声明与实际依赖严格一致。
 
-**冲突 5（符合性检查器查出 → 已修）：两处层级违规——基础库依赖了上层库。**
-- `std/os`（基础库）用 `exec.parallel` → 依赖特化库 `exec`；
-- `std/math/bigint`（基础库）用 `json.stringify` 把整数转字符串（4 处）→ 依赖适配库 `json`。
+**问题 5（已收口）：修复两处基础库依赖上层库的层级违规。**
+- `std/os`（基础库）曾调 `exec.parallel` → 拆出特化库 `std/proc`（依赖内建 `exec`），`std/os` 回到只依赖 `file`；
+- `std/math/bigint`（基础库）曾调 `json.stringify` 转字符串 → 改用自由内建 `str()`，回到零依赖。
 
-按规范「基础库不许调这两类」，两处都违规。**已改代码修掉，不是登记例外**：
-- **拆出新库 `std/proc`**（进程执行领域，特化库，依赖内建 `exec`）：`run_cmds` 从
-  `std/os` 整体搬过来——「进程执行」不是「路径 / 环境 / 平台元信息」的能力面；
-  `std/os` 回到「只依赖 `file`」的干净状态。
-- **`std/math/bigint` 改用自由内建 `str()`**（`str(int)` 与 `json.stringify(int)` 输出
-  逐字节相同，已实测）替代 `json.stringify`，于是 bigint **零依赖**。
+**问题 6（已收口）：承认领域型宿主原语 `exec` 作为 `specialized` 内建库的正当性。**
+OS 进程创建、信号与进程组管理天然属于宿主系统原语（不可能脱离宿主系统调用在解释态纯 Mora 中凭空实现），同时因其服务特定领域而归类为 `specialized`。符合性检查器 `E4.1` 已对齐规范原文（「内建库随编译器发版；基础库承诺跨平台行为一致」），撤销了此前要求「重写为纯 Mora」的限期例外。
 
-改完后两个库的层级违规消失，S8.2 例外已撤销——**例外不该用来掩盖实现错误**。
-
-**冲突 6（符合性检查器查出）：`exec` 是 Rust 侧内建模块对象，却属特化库。**
-特化库的承诺是「独立发版」，而 Rust 侧实现随编译器发版、无法独立发版 → 已登记 E4.1 例外
-（待自举后重写为纯 Mora）。
-
-**冲突 7：管理器没有承诺字段。** `mora install` + `vendor/` + `mora.lock` 已经是
+**问题 7：管理器尚待接入承诺字段。** `mora install` + `vendor/` + `mora.lock` 已经是
 包管理器雏形，但锁文件每行只有 `name = "url"`（`src/cli/vendor.rs`）——**没有 kind、
 没有 stability、没有版本矩阵**。适配库要的「声明支持哪些版本、拒绝哪些、怎么降级」
-正好缺在这里。
+需在包管理器演进时接入。
 
-**冲突 8：没有任何稳定性标注。** 仓库里 `mora --version` 只报版本号，标准库模块
-没有任何承诺声明，用户无从判断能不能依赖某个接口。
+**问题 8：CLI 尚未直接展示库级稳定性元数据。** 仓库里 `mora --version` 只报版本号，标准库稳定性承诺当前登记在 `std/manifest.json` 并由 CI 门禁强校验。
 
 ---
 
-## 4. 自举：三类都用 Mora 写，只留 stage0
+## 4. 宿主原语与纯 Mora 库的永久边界（冻结伪自举）
 
-目标是三类库全部用 Mora 实现，Rust 侧只保留引导用的第一版编译器，之后删掉。
-判据是**编译器能编译自己并产出可用的下一版**，不是「每一行都是 Mora」。
-适配库也自己重写，不长期留在 Rust 侧。
+> 决策依据：[`docs/decisions/freeze-pseudo-bootstrapping.md`](decisions/freeze-pseudo-bootstrapping.md) 与 `AGENTS.md §0.8`。
 
-**自举顺序不跟分层走，跟依赖走。** 按当前 import 闭包，自底向上：
+Mora 当前采用单一执行管线（`ControlProgram` SSA IR → Rust 堆帧状态机 `VmEngine` + 原生调度器/反应器/硬件算子后端），不存在脱离宿主运行时的全语言原生机器码 AOT 后端。因此：
 
-```
-L0  std/math/bigint  std/os  std/io  std/testing  std/trace        （无 import）
-L1  std/json  std/net/http  std/net/tls  std/nn/gguf  std/nn/safetensors
-L2  std/nn/tokenizer        → std/nn/gguf
-L3  std/nn/layers           → std/nn/safetensors, std/nn/gguf
-L4  std/nn/optim            → std/nn/layers
-L5  std/mcp                 → std/net/http
-    std/nn/serving          → std/nn/layers, std/nn/tokenizer, std/net/http, std/mcp, std/trace
-```
-
-`std/os` / `std/io` / `std/testing` / `std/json` 的重写排在 L0——它们是其他层的地基。
-
-**前提**：不跟随任何语言或库的发版节奏，只跟规范版本。好处是不为别人的弃用节奏
-付代价；代价是自己维护一份规范版本矩阵（清单里的 `supports` / `rejects` / `degrade`）。
-
-**引导 ABI 要薄，接口要能被第三方实现替换。** 等有了生态，官方实现退化成参考实现，
-而不是必须依赖。
+1. **废止「删除 Rust 侧只留 stage0」与「三类库全部去 Rust 化重写」的目标**：将底层宿主能力改写为解释态 `.mora` 不是语言自举，而是把原生机器码退化为字节码解释循环。
+2. **宿主原语层（Rust `MODULE_OBJECTS` 与运行时原语）长期保留并随编译器发版**：
+   - 系统与 I/O 原语：`file`、`exec`、异步 TCP/TLS 反应器；
+   - 数值与算子原语：`math`、`stats`、`linalg`、`random`、`Tensor`、`ComputeDag` 及 CPU/GPU/分布式后端；
+   - 字节密集型基础编解码：`json`（`src/flow/json.rs`）。
+3. **纯 Mora 库层（`std/**.mora`）专注高层语义组合**：只在利用 Mora 静态类型、编译期 `@tag` 反射、代数效应、并发原语或张量组合真正产生高层抽象价值的边界上编写，严禁为凑「纯 Mora 率」复制或替换宿主原语。
+4. **未来评估编译器前端自举的硬门槛**：在一等零拷贝 `bytes`、定长无装箱 `struct`/`enum` 值布局、编译期卫生宏（P6-5）、受控运行期形状存在解包以及原生机器码 AOT 后端全部落地冻结之前，不启动任何自举工程。
 
 ---
 
@@ -320,7 +291,7 @@ CI 门禁当前能判定的部分（全部可机器判定）：
 3. `kind` / `stability` 取值合法；
 4. 适配库必须声明 `follows` / `supports` / `rejects` / `degrade`；
 5. **基础库不得 import 特化库/适配库**；
-6. **只有适配库可以收窄 `platform`**：基础库与特化库是语言内实现，必须全平台；
+6. **只有适配库可以收窄 `platform`**：基础库与特化库均承诺全平台一致，必须 `platform = all`；
    平台串写错按全平台回落并记 degraded。
 
 不可机器判定的部分（三问的第一问「删掉它程序就写不出来吗」）由清单里的 `why`
@@ -349,13 +320,10 @@ CI 门禁当前能判定的部分（全部可机器判定）：
 
 ---
 
-## 7. 本文未做的事
+## 7. 本文后续演进项（非伪自举）
 
-- **未改编译器**：模块解析仍是 `src/lib.rs::resolve_std_module` 的硬编码 `match`；
-  清单目前只被 CI 门禁读取。清单驱动解析是下一步。
-- **未改管理器**：`mora.lock` 仍是 `name = "url"`；kind / stability / 版本矩阵
-  尚未进锁文件。
-- **未重写任何标准库**：`std/os` / `std/io` / `std/testing` / `std/json` 仍是
-  Rust 内建的薄封装（§3.2 冲突 3）。
-- **未合并 JSON 的两份实现**（§3.2 冲突 1）。
-- 全部 22 个库的 `stability` 仍为 `experimental`（自举期间按规范就该如此）。
+- **模块解析清单驱动化**：模块解析仍是 `src/lib.rs::resolve_std_module` 的硬编码 `match`；
+  清单目前只被 CI 门禁读取，后续可收敛为清单驱动校验。
+- **包管理器接入承诺元数据**：`mora.lock` 仍是 `name = "url"`；`kind` / `stability` / 版本矩阵
+  待接入锁文件。
+- **稳定性状态**：全部 23 个官方库在 v0.x 核心原语收敛期统一保持 `stability: experimental`（不再设置任何以「去 Rust 化重写」为目标的限期例外）。

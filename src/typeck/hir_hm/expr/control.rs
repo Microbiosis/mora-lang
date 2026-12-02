@@ -268,9 +268,18 @@ impl Inferencer {
                         .with_hint("`?` 要求外层函数返回 result<_, _>");
                         let _ = self.solve(constraint);
                     }
-                    // 其它返回形态：旧 HM 在此报错；新推断器只有在外层返回类型
-                    // 含开放成分（Any/Unknown/元变量/非 result 形态）时无法判定，
-                    // 故不报错（操作数含开放成分才静默）。
+                    other
+                        if is_covered_type(other)
+                            && !is_unknown_like(other)
+                            && !matches!(other, Type::Any) =>
+                    {
+                        self.push_hm_error(HmTypeError::UnificationFailure {
+                            expected: "`?` requires the enclosing function to return result<_, _>"
+                                .to_string(),
+                            got: other.name(),
+                            span: Some(span),
+                        });
+                    }
                     _ => {}
                 }
             }
@@ -450,7 +459,7 @@ impl Inferencer {
         }
         let resolved = self.hm.subst.apply(&target_ty);
         match &resolved {
-            Type::List(_) | Type::String => {
+            Type::List(_) | Type::String | Type::Bytes => {
                 if axes.len() == 1 && matches!(axes.first(), Some(HirSliceAxis::Range { .. })) {
                     resolved
                 } else {
@@ -647,13 +656,22 @@ impl Inferencer {
             &dim_params,
         );
         let row = effect_row_of_body(body, &mut HashSet::new(), &self.row_tables(), &[]);
-        let arrow = Type::curried_arrow(&param_types, body_ty, &row);
+        let arrow = self
+            .hm
+            .subst
+            .apply(&Type::curried_arrow(&param_types, body_ty, &row));
         let mut rigids: Vec<TypeVarId> = type_params
             .iter()
             .map(|param| TypeVarId::Rigid(param.clone()))
             .collect();
         for var in hm_env::collect_type_vars(&arrow) {
-            if matches!(var, TypeVarId::Rigid(_)) && !rigids.contains(&var) {
+            if let TypeVarId::Rigid(ref name) = var
+                && !self
+                    .active_unpack_skolems
+                    .iter()
+                    .any(|skolems| skolems.contains(name))
+                && !rigids.contains(&var)
+            {
                 rigids.push(var);
             }
         }

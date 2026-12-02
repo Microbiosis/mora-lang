@@ -863,6 +863,10 @@ fn try_unwraps_nominal_option_enum() {
         EnumLayout {
             type_params: vec!["T".to_string()],
             const_params: Vec::new(),
+            param_kinds: vec![(
+                "T".to_string(),
+                crate::common::types::GenericParamKind::Type,
+            )],
             variants: vec![
                 (
                     "Some".to_string(),

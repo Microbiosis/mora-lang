@@ -18,10 +18,10 @@ use crate::value::BuiltinKind;
 pub(crate) const BYTECODE_MAGIC: &[u8; 8] = b"MORABC02";
 /// Binary wire format version.
 ///
-/// `3` (v0.113.0 / P6-1): adds per-function borrowed-parameter summaries and per-instruction
-/// last-use kill masks. `2` artifacts are rejected by the version gate below and must be
-/// rebuilt from source; the loader never attempts to guess an older layout.
-pub(crate) const BYTECODE_VERSION: u16 = 4;
+/// `6` (v0.113.0 / Foundation #2): adds compile-time `slot: Option<u32>` to `ControlInst::ProjectField`
+/// for fixed-slot indexed `StructInstance` access. Older artifacts are rejected by the version gate
+/// and must be rebuilt from source.
+pub(crate) const BYTECODE_VERSION: u16 = 6;
 
 const MAX_COLLECTION_LEN: usize = 1_000_000;
 const MAX_STR_LEN: usize = 64 * 1024 * 1024;
@@ -617,5 +617,55 @@ let out = dag.run_multi(x)
         assert_eq!(items.get(2), Some(&Value::Float(3.0)));
         assert_eq!(items.get(3), Some(&Value::Float(-4.0)));
         assert_eq!(items.get(4), Some(&Value::Float(7.0)));
+    }
+
+    #[test]
+    fn morabc02_v6_roundtrips_project_field_slots() {
+        let src = r#"
+struct Pair
+  left: int
+  right: string
+end
+
+task score(p: Pair): int
+  return p.left + p.right.byte_len()
+end
+
+score(Pair(left = 30, right = "twelve"))
+"#;
+        let prog = compile_control(src);
+        let pkg = CompiledPackage {
+            opt_level: 2,
+            entry: prog,
+            modules: BTreeMap::new(),
+        };
+        let encoded = encode_package(&pkg).expect("encode MORABC02 v6");
+        let decoded = decode_package(&encoded).expect("decode MORABC02 v6");
+        let score_fn = decoded
+            .entry
+            .functions
+            .iter()
+            .find(|f| f.name.map(|s| decoded.entry.symbols.resolve(s)) == Some("score"))
+            .expect("decoded score fn");
+        let slots: Vec<(String, Option<u32>)> = score_fn
+            .blocks
+            .iter()
+            .flat_map(|b| b.insts.iter())
+            .filter_map(|inst| match inst {
+                crate::mir::control::ir::ControlInst::ProjectField { field, slot, .. } => {
+                    Some((decoded.entry.symbols.resolve(*field).to_string(), *slot))
+                }
+                _ => None,
+            })
+            .collect();
+        assert!(
+            slots.contains(&("left".to_string(), Some(0)))
+                && slots.contains(&("right".to_string(), Some(1))),
+            "expected preserved static slots in decoded v6 IR: {slots:?}"
+        );
+        let mut core = crate::test_support::pipeline::runtime();
+        let (val, _) =
+            execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v6");
+        assert_eq!(val, Value::Int(36));
     }
 }

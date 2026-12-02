@@ -415,7 +415,7 @@ pub(crate) fn let_receiver_key(
             // `file.check_path(...)` 等返回能力/句柄类型的方法：按方法名投影键。
             let key = match method.as_str() {
                 "check_path" => Some("checked_path"),
-                "read_binary" | "read_binary_range" => None,
+                "read_bytes" | "read_bytes_range" => None,
                 _ => None,
             };
             let _ = receiver;

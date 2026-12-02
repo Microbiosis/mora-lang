@@ -213,6 +213,7 @@ impl<'a> Lower<'a> {
                         name,
                         type_params: generics.type_params,
                         const_params: generics.const_params,
+                        param_kinds: generics.param_kinds,
                         fields,
                     },
                 ))
@@ -253,6 +254,7 @@ impl<'a> Lower<'a> {
                         name,
                         type_params: generics.type_params,
                         const_params: generics.const_params,
+                        param_kinds: generics.param_kinds,
                         variants,
                     },
                 ))
@@ -311,6 +313,7 @@ impl<'a> Lower<'a> {
                     methods.push(HirTraitMethod {
                         name: self.first_ident(&child).unwrap_or_default(),
                         type_params: method_generics.all_names(),
+                        param_kinds: method_generics.param_kinds,
                         params,
                         return_type,
                         effect_annotation,
@@ -439,6 +442,7 @@ impl<'a> Lower<'a> {
             HirStmtKind::FnDef {
                 name,
                 type_params: generics.all_names(),
+                param_kinds: generics.param_kinds,
                 params,
                 return_type,
                 effect_annotation,
@@ -561,6 +565,7 @@ impl<'a> Lower<'a> {
             methods.push(HirImplMethod {
                 name: self.first_ident(&child).unwrap_or_default(),
                 type_params: method_generics.all_names(),
+                param_kinds: method_generics.param_kinds,
                 params,
                 return_type,
                 effect_annotation,
@@ -574,6 +579,7 @@ impl<'a> Lower<'a> {
             HirStmtKind::ImplDef {
                 type_params: generics.type_params,
                 const_params: generics.const_params,
+                param_kinds: generics.param_kinds,
                 trait_name,
                 trait_generics,
                 target_type,
@@ -1450,6 +1456,7 @@ pub(super) fn is_expr_kind(kind: SyntaxKind) -> bool {
             | SyntaxKind::DictExpr
             | SyntaxKind::IfExpr
             | SyntaxKind::MatchExpr
+            | SyntaxKind::UnpackExpr
             | SyntaxKind::ClosureExpr
             | SyntaxKind::SpawnExpr
             | SyntaxKind::PerformExpr

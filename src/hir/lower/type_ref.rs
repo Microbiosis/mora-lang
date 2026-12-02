@@ -41,23 +41,51 @@ impl<'a> Lower<'a> {
     /// `const NAME: int` 记常量参数，其余记类型参数。无法解析的条目按翻译失败上报，
     /// 不猜名字（猜测会造出第二套语义）。
     pub(super) fn lower_generic_clause(&mut self, clause: &SyntaxNode) -> GenericClause {
+        use crate::common::types::GenericParamKind;
         let mut parsed = GenericClause::default();
         for item in split_generic_items(clause) {
-            let is_const = item
+            let first_word = item
                 .first()
-                .is_some_and(|token| token.kind() == SyntaxKind::Ident && token.text() == "const");
-            if is_const {
+                .filter(|token| token.kind() == SyntaxKind::Ident)
+                .map(|token| token.text());
+            if first_word == Some("const") {
                 match item
                     .iter()
                     .skip(1)
                     .find(|token| token.kind() == SyntaxKind::Ident)
                 {
-                    Some(token) => parsed.const_params.push(token.text().to_string()),
+                    Some(token) => {
+                        let name = token.text().to_string();
+                        parsed.const_params.push(name.clone());
+                        parsed.param_kinds.push((name, GenericParamKind::ConstInt));
+                    }
                     None => self.fail(clause, "const 泛型参数缺少名字"),
                 }
+            } else if first_word == Some("dtype")
+                && let Some(token) = item
+                    .iter()
+                    .skip(1)
+                    .find(|token| token.kind() == SyntaxKind::Ident)
+            {
+                let name = token.text().to_string();
+                parsed.type_params.push(name.clone());
+                parsed.param_kinds.push((name, GenericParamKind::DType));
+            } else if first_word == Some("device")
+                && let Some(token) = item
+                    .iter()
+                    .skip(1)
+                    .find(|token| token.kind() == SyntaxKind::Ident)
+            {
+                let name = token.text().to_string();
+                parsed.type_params.push(name.clone());
+                parsed.param_kinds.push((name, GenericParamKind::Device));
             } else {
                 match item.iter().find(|token| token.kind() == SyntaxKind::Ident) {
-                    Some(token) => parsed.type_params.push(token.text().to_string()),
+                    Some(token) => {
+                        let name = token.text().to_string();
+                        parsed.type_params.push(name.clone());
+                        parsed.param_kinds.push((name, GenericParamKind::Type));
+                    }
                     None => self.fail(clause, "泛型参数子句缺少参数名"),
                 }
             }
@@ -199,16 +227,21 @@ pub(super) fn collect_type_refs(node: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
 pub(super) struct GenericClause {
     pub(super) type_params: Vec<String>,
     pub(super) const_params: Vec<String>,
+    pub(super) param_kinds: Vec<(String, crate::common::types::GenericParamKind)>,
 }
 
 impl GenericClause {
-    /// 全部参数名（类型参数在前、常量参数在后），供类型注解作用域使用。
+    /// 全部参数名（按声明顺序），供类型注解作用域使用。
     pub(super) fn all_names(&self) -> Vec<String> {
-        self.type_params
-            .iter()
-            .chain(self.const_params.iter())
-            .cloned()
-            .collect()
+        if !self.param_kinds.is_empty() {
+            self.param_kinds.iter().map(|(n, _)| n.clone()).collect()
+        } else {
+            self.type_params
+                .iter()
+                .chain(self.const_params.iter())
+                .cloned()
+                .collect()
+        }
     }
 }
 

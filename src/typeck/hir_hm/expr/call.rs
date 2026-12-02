@@ -64,6 +64,16 @@ impl Inferencer {
             if !is_covered_type(param) {
                 continue;
             }
+            // `float(x)` / `int(x)` 允许任意 `dtype`-kinded 刚性标量参数（来自 `dtype D` 或 `unpack`），
+            // 因为每个具体 `DType` 硬件标量在运行期都可无损转为 float/int。
+            if matches!(name, "float" | "int") {
+                let resolved_arg = self.hm.subst.apply(&arg_ty);
+                if let Type::TypeVar(TypeVarId::Rigid(r)) = &resolved_arg
+                    && self.active_dtype_vars.contains(r)
+                {
+                    continue;
+                }
+            }
             let _ = self.constrain_subtype(arg_ty, param.clone(), arg.span.span, None);
         }
         let ret = self.hm.subst.apply(&spec.return_type);
@@ -77,12 +87,12 @@ impl Inferencer {
             return None;
         };
         let layout = self.enum_layouts.get(name)?.clone();
-        let mapping: HashMap<String, Type> = layout
-            .type_params
-            .iter()
-            .cloned()
-            .zip(generics.iter().cloned())
-            .collect();
+        let mapping = self.ordered_generic_mapping(
+            &layout.param_kinds,
+            &layout.type_params,
+            &layout.const_params,
+            generics,
+        );
         let variant_payload = |variant: &str| -> Option<Option<Type>> {
             layout
                 .variants
@@ -109,12 +119,12 @@ impl Inferencer {
                         .find(|(candidate, _)| candidate == "Err")
                     && let Some(target_err_payload) = target_err_payloads.first()
                 {
-                    let target_mapping: HashMap<String, Type> = target_layout
-                        .type_params
-                        .iter()
-                        .cloned()
-                        .zip(target_generics.iter().cloned())
-                        .collect();
+                    let target_mapping = self.ordered_generic_mapping(
+                        &target_layout.param_kinds,
+                        &target_layout.type_params,
+                        &target_layout.const_params,
+                        target_generics,
+                    );
                     let target_err = substitute_type_params(target_err_payload, &target_mapping);
                     if !is_unknown_like(&err_ty)
                         && is_covered_type(&err_ty)
@@ -287,6 +297,14 @@ impl Inferencer {
                             arg_ty
                         }
                     }
+                    Type::DynTensor => {
+                        self.push_hm_error(HmTypeError::UnificationFailure {
+                            expected: "statically unpacked Tensor<D, S, Dev> for unary '-' (use `unpack ... as x: Tensor<D, S, Dev> in ... end` first)".to_string(),
+                            got: "DynTensor".to_string(),
+                            span: Some(arg.span.span),
+                        });
+                        Type::Unknown
+                    }
                     _ => {
                         // P4-1A：名义类型的一元取负由 `impl Neg for T` 重载提供，
                         // 与二元运算走同一条 trait impl 查表口径。
@@ -327,7 +345,7 @@ impl Inferencer {
             return Type::Unknown;
         }
         if let HirCallee::GenericName { name, type_args } = callee {
-            // 显式泛型实参的名义调用（`FFN<4>(up=...)` / `Maybe<int>::Just(x)`）。
+            // 显式泛型实参的名义调用（`Linear<bf16, cuda:0, 4, 3>(...)` / `Maybe<int>::Just(x)`）。
             if self.struct_layouts.contains_key(name) {
                 return self
                     .infer_struct_construction_generic(name, type_args, args, named_args, span);
@@ -339,10 +357,8 @@ impl Inferencer {
             {
                 return result;
             }
-            // 泛型函数调用的显式类型实参替换尚未建模：这里没有可施加的类型契约，
-            // 保持 Unknown（不可判定，不是放过已知类型）。
-            self.infer_call_arguments(args, named_args);
-            return Type::Unknown;
+            // Foundation #4: 显式泛型实参的函数调用（`f<bf16, cuda:0>(x)`）。
+            return self.infer_generic_fn_call(name, type_args, args, named_args, span);
         }
         let HirCallee::Name(name) = callee else {
             // 被求值的 callee（`f()()`、`(fn(x) x end)(1)` 等）：推断 callee，
@@ -374,6 +390,9 @@ impl Inferencer {
         }
         // Tensor 关联函数（`Tensor::ones` / `Tensor::cat` / 自由函数 `tensor`）：
         // 规则在 tensor_rules，本处只收集实参与可静态读出的字面量后消费规则结论。
+        if name == "DynTensor::pack" || name == "dyn_tensor::pack" {
+            return self.infer_dyn_tensor_pack(args, named_args, span);
+        }
         if let Some(assoc) = name
             .strip_prefix("Tensor::")
             .or_else(|| name.strip_prefix("tensor::"))
@@ -767,9 +786,16 @@ impl Inferencer {
         };
         let explicit: Vec<Type> = type_args
             .iter()
-            .map(|hint| hint.to_type().clone())
+            .map(|hint| self.hm.resolve_type_aliases(hint.to_type()))
             .collect();
-        let param_count = layout.type_params.len() + layout.const_params.len();
+        if !explicit.is_empty() && !layout.param_kinds.is_empty() {
+            self.validate_generic_arg_kinds(enum_name, &layout.param_kinds, &explicit, span);
+        }
+        let param_count = if !layout.param_kinds.is_empty() {
+            layout.param_kinds.len()
+        } else {
+            layout.type_params.len() + layout.const_params.len()
+        };
         let generics: Vec<Type> = if explicit.is_empty() {
             (0..param_count).map(|_| self.hm.fresh_type_var()).collect()
         } else {
@@ -777,19 +803,32 @@ impl Inferencer {
         };
         let mapping: HashMap<String, Type> = if explicit.is_empty() {
             let mut mapping = HashMap::new();
-            for (index, param) in layout.type_params.iter().enumerate() {
-                if let Some(fresh) = generics.get(index) {
-                    mapping.insert(param.clone(), fresh.clone());
+            if !layout.param_kinds.is_empty() {
+                for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
+                    if let Some(fresh) = generics.get(index) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
                 }
-            }
-            for (offset, param) in layout.const_params.iter().enumerate() {
-                if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
-                    mapping.insert(param.clone(), fresh.clone());
+            } else {
+                for (index, param) in layout.type_params.iter().enumerate() {
+                    if let Some(fresh) = generics.get(index) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
+                }
+                for (offset, param) in layout.const_params.iter().enumerate() {
+                    if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
                 }
             }
             mapping
         } else {
-            self.generic_argument_mapping(&layout.type_params, &layout.const_params, &explicit)
+            self.ordered_generic_mapping(
+                &layout.param_kinds,
+                &layout.type_params,
+                &layout.const_params,
+                &explicit,
+            )
         };
         // 实参先全部推断（覆盖率门禁要求每个表达式节点都有结论），再按载荷逐个约束。
         let mut argument_types: Vec<(Type, Span)> = Vec::with_capacity(args.len());
@@ -868,42 +907,49 @@ impl Inferencer {
         };
         let explicit: Vec<Type> = type_args
             .iter()
-            .map(|hint| hint.to_type().clone())
+            .map(|hint| self.hm.resolve_type_aliases(hint.to_type()))
             .collect();
-        // 泛型实参的声明顺序 = 类型参数在前、const 参数在后（HIR 声明头的参数
-        // 子句按这个顺序拆成两个列表，见 `hir::lower` 的 GenericClause::all_names）。
-        // 未给显式实参时两类参数都新铸元变量：类型参数由字段值的类型约束解出，
-        // const 参数由字段张量形状的维度合一解出（`DimExpr::Var` 经统一求解器
-        // 回填成 `DimExpr::Known`，`Substitution::apply` 再投影成 `Type::ConstInt`）。
-        // 把 const 参数钉成 `ConstInt(0)` 会让 `Linear(w, b)` 的字段形状变成
-        // `[0, 0]`，从而与实参形状 [4, 3] 冲突。
+        if !explicit.is_empty() && !layout.param_kinds.is_empty() {
+            self.validate_generic_arg_kinds(name, &layout.param_kinds, &explicit, span);
+        }
+        let param_count = if !layout.param_kinds.is_empty() {
+            layout.param_kinds.len()
+        } else {
+            layout.type_params.len() + layout.const_params.len()
+        };
         let generics = if explicit.is_empty() {
-            let mut fresh =
-                Vec::with_capacity(layout.type_params.len() + layout.const_params.len());
-            for _ in 0..(layout.type_params.len() + layout.const_params.len()) {
-                fresh.push(self.hm.fresh_type_var());
-            }
-            fresh
+            (0..param_count).map(|_| self.hm.fresh_type_var()).collect()
         } else {
             explicit.clone()
         };
         let mapping = if explicit.is_empty() {
-            // 未给显式泛型实参：两类参数都按声明顺序映射到新铸元变量，由字段值
-            // 约束出来。
             let mut mapping = HashMap::new();
-            for (index, param) in layout.type_params.iter().enumerate() {
-                if let Some(fresh) = generics.get(index) {
-                    mapping.insert(param.clone(), fresh.clone());
+            if !layout.param_kinds.is_empty() {
+                for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
+                    if let Some(fresh) = generics.get(index) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
                 }
-            }
-            for (offset, param) in layout.const_params.iter().enumerate() {
-                if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
-                    mapping.insert(param.clone(), fresh.clone());
+            } else {
+                for (index, param) in layout.type_params.iter().enumerate() {
+                    if let Some(fresh) = generics.get(index) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
+                }
+                for (offset, param) in layout.const_params.iter().enumerate() {
+                    if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
+                        mapping.insert(param.clone(), fresh.clone());
+                    }
                 }
             }
             mapping
         } else {
-            self.generic_argument_mapping(&layout.type_params, &layout.const_params, &explicit)
+            self.ordered_generic_mapping(
+                &layout.param_kinds,
+                &layout.type_params,
+                &layout.const_params,
+                &explicit,
+            )
         };
         let construction_ty = Type::Concrete {
             name: name.to_string(),

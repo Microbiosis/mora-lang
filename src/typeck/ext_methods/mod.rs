@@ -22,7 +22,7 @@
 //! `math.abs` 保持实参数值类型、`linalg.matmul` 对张量实参给出张量类型）不在本表表达；
 //! 本表给出的是 `dispatch` 签名表的投影，调用方保留各自的精化分支。
 
-use crate::common::types::{DeviceType, DimExpr, ShapeType, Type};
+use crate::common::types::Type;
 
 mod checked_path;
 mod concurrency;
@@ -67,17 +67,6 @@ pub fn module_method_type(module: &str, method: &str) -> Option<Type> {
 /// 与 [`module_method_type`] 的登记分组一致。
 pub fn known_modules() -> Vec<&'static str> {
     modules::KNOWN_MODULES.to_vec()
-}
-
-/// 一维 `u8` 字节张量（`file.read_binary` / `checked_path.read_binary` 的返回类型）。
-///
-/// 与 `dispatch.rs` 的 `Ret::ByteTensor` 逐字段一致：`Tensor<u8, [_], cpu>`。
-fn byte_tensor() -> Type {
-    Type::Tensor {
-        dtype: Box::new(Type::Scalar(crate::common::DType::U8)),
-        shape: ShapeType::Ranked(vec![DimExpr::Symbolic("_".to_string())]),
-        device: DeviceType::Concrete(crate::common::Device::Cpu),
-    }
 }
 
 /// `list<elem>`。

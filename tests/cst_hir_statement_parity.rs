@@ -115,14 +115,23 @@ fn std_net_http_keeps_every_top_level_task() {
             task_names.push(name.clone());
         }
     }
-    // 旧管线（旧前端）对同一文件产出的 task 数：38。若解析器再次吞声明，这里会变小。
+    // std/net/http 顶层 task 数：41（含 Foundation #1 新增的 bytes_response /
+    // send_bytes_request_on / request_bytes）。若解析器再次吞声明，这里会变小。
     assert_eq!(
         task_names.len(),
-        38,
-        "std/net/http 顶层 task 数必须为 38（实际 {:?}）",
+        41,
+        "std/net/http 顶层 task 数必须为 41（实际 {:?}）",
         task_names
     );
-    for expected in ["get", "post", "open_sse", "https_get", "https_post_chunked"] {
+    for expected in [
+        "bytes_response",
+        "request_bytes",
+        "get",
+        "post",
+        "open_sse",
+        "https_get",
+        "https_post_chunked",
+    ] {
         assert!(
             task_names.iter().any(|name| name == expected),
             "std/net/http 必须保留顶层 task {expected}"

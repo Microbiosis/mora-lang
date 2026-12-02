@@ -86,13 +86,13 @@ use std::collections::{HashMap, HashSet};
 
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
-use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
+use crate::common::types::{DeviceType, DimExpr, GenericParamKind, ShapeType, Type, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
 use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
-    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, NodeId,
+    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding, NodeId,
 };
 use crate::typeck::TypeError;
 use crate::typeck::kernel::KernelArgExpectation;
@@ -153,6 +153,8 @@ struct FnSignature {
     ret: Type,
     /// 声明的泛型参数名，重新泛化时按刚性变量包进 ForAll。
     type_params: Vec<String>,
+    /// 声明的泛型参数种类表（按声明顺序：`Type` / `DType` / `Device` / `ConstInt`）。
+    param_kinds: Vec<(String, GenericParamKind)>,
     /// 该函数的效果行（注解声明行，或无注解时的体推断行）。
     effect_row: EffectRow,
     /// 调用契约（arity / 默认参数下限 / 可检查的形参与返回标记）。
@@ -170,6 +172,8 @@ struct StructLayout {
     /// 声明的 const 泛型参数名（impl 方法体里按 int 值绑定，见
     /// `Inferencer::collect_active_consts`）。
     const_params: Vec<String>,
+    /// 按声明顺序保存的全部泛型参数种类（`Type` / `DType` / `Device` / `ConstInt`）。
+    param_kinds: Vec<(String, GenericParamKind)>,
     fields: HashMap<String, Type>,
     /// 字段声明顺序（位置实参构造按它映射）。
     field_order: Vec<String>,
@@ -187,9 +191,10 @@ struct StructLayout {
 #[derive(Debug, Clone, Default)]
 struct EnumLayout {
     type_params: Vec<String>,
-    /// const 泛型参数名（构造与 impl 代换按「类型参数在前、const 参数在后」
-    /// 的声明头顺序处理，与 struct 布局同口径）。
+    /// const 泛型参数名（构造与 impl 代换按声明顺序处理，与 struct 布局同口径）。
     const_params: Vec<String>,
+    /// 按声明顺序保存的全部泛型参数种类。
+    param_kinds: Vec<(String, GenericParamKind)>,
     variants: Vec<(String, Vec<Type>)>,
 }
 
@@ -343,6 +348,21 @@ struct Inferencer {
     /// 延迟求解的数值约束：数值塔要求先让调用点/注解把元变量定下来再判提升，
     /// 否则 `x + 1` 会在第一次调用时把 x 固定成 int，丢失数值塔多态。
     pending_numerics: Vec<SpannedConstraint>,
+    /// Foundation #4: 单调递增的 `unpack` 作用域编号（保证嵌套 `unpack` 同名 Skolem 互不冲突）。
+    unpack_counter: u32,
+    /// Foundation #4: 当前活跃的 `dtype` 见证名（`unpack` 绑定的 `D`）→ 刚性 `TypeVar`。
+    active_dtype_witnesses: HashMap<String, Type>,
+    /// Foundation #4: 当前活跃的 `device` 见证名（`unpack` 绑定的 `Dev`）→ `DeviceType::Var`。
+    active_device_witnesses: HashMap<String, DeviceType>,
+    /// Foundation #4: `unpack` 局部维度表面名（如 `S`）→ 唯一 Skolem 符号名（如 `S#u1`）。
+    active_dim_aliases: HashMap<String, String>,
+    /// Foundation #4: 仅来自外层 `const N: int` 的维度常量集合（不随 `unpack` 污染）。
+    outer_const_params: HashSet<String>,
+    /// Foundation #4: 活跃 `unpack` 块引入的本地 Skolem 集合栈（防 `return`/`assign`/块值逃逸）。
+    active_unpack_skolems: Vec<HashSet<String>>,
+    /// Foundation #4: 当前作用域内种属为 `DType` 的刚性类型变量名（来自 `dtype D` 泛型参数或 `unpack` 存在量词），
+    /// 允许 `float(x)` / `int(x)` 合法转换任一硬件标量 `DType`。
+    active_dtype_vars: HashSet<String>,
     errors: Vec<TypeError>,
 }
 

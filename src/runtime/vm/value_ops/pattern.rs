@@ -25,8 +25,9 @@ impl Field<'_> {
         match (self, value) {
             (Self::List(i), Value::List(list)) => list.get(i),
             (Self::Payload(i), Value::EnumVariant { payload, .. }) => payload.get(i),
-            (Self::Named(key), Value::Dict(fields) | Value::StructInstance { fields, .. }) => {
-                fields.get(key)
+            (Self::Named(key), Value::Dict(fields)) => fields.get(key),
+            (Self::Named(key), Value::StructInstance { fields, def, .. }) => {
+                fields.get_by_name(def, key)
             }
             (Self::Car, Value::Cons { car, .. }) => Some(car),
             (Self::Cdr, Value::Cons { cdr, .. }) => Some(cdr),
@@ -38,8 +39,9 @@ impl Field<'_> {
         match (self, value) {
             (Self::List(i), Value::List(list)) => list.get_mut_if_unique(i),
             (Self::Payload(i), Value::EnumVariant { payload, .. }) => payload.get_mut(i),
-            (Self::Named(key), Value::Dict(fields) | Value::StructInstance { fields, .. }) => {
-                fields.get_mut_if_unique(key)
+            (Self::Named(key), Value::Dict(fields)) => fields.get_mut_if_unique(key),
+            (Self::Named(key), Value::StructInstance { fields, def, .. }) => {
+                fields.get_mut_by_name_if_unique(def, key)
             }
             (Self::Car, Value::Cons { car, .. }) => Some(car),
             (Self::Cdr, Value::Cons { cdr, .. }) => Some(cdr),
@@ -155,6 +157,7 @@ fn visit(
         P::Scalar(s) => matches!(subject.value(), Value::Scalar(v) if v == s),
         P::Char(c) => matches!(subject.value(), Value::Char(v) if v == c),
         P::String(s) => matches!(subject.value(), Value::String(v) if v == s),
+        P::Bytes(b) => matches!(subject.value(), Value::Bytes(v) if v.as_slice() == b.as_slice()),
         P::Tuple(elements) | P::ListVec { elements, .. } => {
             let Value::List(list) = subject.value() else {
                 return false;
@@ -212,7 +215,7 @@ fn visit(
         }
         P::Struct { name, fields, rest } => {
             matches!(subject.value(), Value::StructInstance { def, fields: values, .. }
-                if &def.name == name && (*rest || fields.len() == values.len()))
+                if &def.name == name && (*rest || fields.len() == values.live_len()))
                 && subject.visit_named(fields, bindings)
         }
     }

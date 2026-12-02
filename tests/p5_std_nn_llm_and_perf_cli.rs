@@ -40,10 +40,10 @@ fn p5_4a_layers_optim_pytree_autograd_and_checkpoint_roundtrip() {
         .to_string_lossy()
         .replace('\\', "/");
 
-    // 1. Static Const-Generic shape check: `Linear<4, 3>` must REJECT input width 5 at compile time!
+    // 1. Static DType/Device/Const-Generic shape check: `Linear<f32, cpu, 4, 3>` must REJECT input width 5 at compile time!
     let bad_shape_src = r#"
 import "std/nn/layers"
-let fc: Linear<4, 3> = Linear<4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
+let fc: Linear<f32, cpu, 4, 3> = Linear<f32, cpu, 4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
 let bad_x: Tensor<f32, [2, 5], cpu> = Tensor::ones([2, 5], "f32", "cpu")
 let _y = fc.forward(bad_x)
 "#;
@@ -52,7 +52,7 @@ let _y = fc.forward(bad_x)
     let bad_errs = mora::test_support::pipeline::errors_of(&bad_witnesses);
     assert!(
         !bad_errs.is_empty(),
-        "Linear<4, 3>.forward(Tensor<f32, [2, 5]>) must fail static shape check"
+        "Linear<f32, cpu, 4, 3>.forward(Tensor<f32, [2, 5]>) must fail static shape check"
     );
     let joined = format!("{bad_errs:?}");
     assert!(
@@ -64,7 +64,7 @@ let _y = fc.forward(bad_x)
         "expected static shape mismatch diagnostic, got: {joined}"
     );
 
-    // 2. Full PyTree autograd (`list<Tensor>` & `dict<string, Tensor>`), CausalLM training with
+    // 2. Full PyTree autograd (`list<DynTensor>` & `dict<string, DynTensor>`), CausalLM training with
     //    AdamW + clip_grad_norm + cosine_lr_schedule + SGD + sync_grads_async, and
     //    Safetensors + GGUF save/load parity + KV-cached generation parity!
     let src = format!(
@@ -72,8 +72,8 @@ let _y = fc.forward(bad_x)
 import "std/nn/layers"
 import "std/nn/optim"
 
--- Verify Const-Generic `Linear<4, 3>` static shape-checked forward pass
-let fc: Linear<4, 3> = Linear<4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
+-- Verify DType/Device/Const-Generic `Linear<f32, cpu, 4, 3>` static shape-checked forward pass
+let fc: Linear<f32, cpu, 4, 3> = Linear<f32, cpu, 4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
 let x_ok: Tensor<f32, [2, 4], cpu> = Tensor::ones([2, 4], "f32", "cpu")
 let y_ok = fc.forward(x_ok)
 assert_eq(y_ok.shape(), [2, 3])
@@ -105,7 +105,7 @@ let first_loss = 0.0
 let last_loss = 0.0
 let step = 0
 while step < 12
-  let loss_fn = fn(ps: list<any>)
+  let loss_fn = fn(ps: list<DynTensor>)
     let m = model.with_parameters(ps)
     let logits = m.forward(input_ids)
     return cross_entropy_loss(logits, target_ids)
@@ -130,8 +130,8 @@ let trained_logits = model.forward(input_ids)
 assert_eq(argmax_last_row(trained_logits), 5)
 
 -- Exercise SGD (with momentum + weight_decay) on a small parameter pair
-let sgd_p = [Tensor::full([2], 3.0, "f32")]
-let sgd_g = [Tensor::full([2], 1.0, "f32")]
+let sgd_p: list<DynTensor> = [Tensor::full([2], 3.0, "f32").into_dyn()]
+let sgd_g: list<DynTensor> = [Tensor::full([2], 1.0, "f32").into_dyn()]
 let sgd_opt = sgd_new(sgd_p, 0.1, 0.9, 0.01)
 let sgd_res = sgd_opt.step(sgd_p, sgd_g)
 let sgd_after = float(sgd_res.params[0].to_list()[0])
@@ -140,11 +140,11 @@ assert(sgd_after < 2.95 and sgd_after > 2.8, "SGD step must move parameter again
 -- Exercise distributed `sync_grads_async` across 2 ranks (inproc ProcessGroup)
 let pgs = process_group(2).ranks()
 let h0 = spawn fn()
-  let synced = sync_grads_async(pgs[0], [Tensor::full([4], 2.0, "f32"), Tensor::full([2], 10.0, "f32")], "mean")
+  let synced = sync_grads_async(pgs[0], [Tensor::full([4], 2.0, "f32").into_dyn(), Tensor::full([2], 10.0, "f32").into_dyn()], "mean")
   return [float(synced[0].to_list()[0]), float(synced[1].to_list()[0])]
 end
 let h1 = spawn fn()
-  let synced = sync_grads_async(pgs[1], [Tensor::full([4], 6.0, "f32"), Tensor::full([2], 20.0, "f32")], "mean")
+  let synced = sync_grads_async(pgs[1], [Tensor::full([4], 6.0, "f32").into_dyn(), Tensor::full([2], 20.0, "f32").into_dyn()], "mean")
   return [float(synced[0].to_list()[0]), float(synced[1].to_list()[0])]
 end
 let r0 = h0.join()
@@ -157,14 +157,14 @@ import "std/nn/safetensors"
 import "std/nn/gguf"
 let st_res = model.save_safetensors("{st_path}")
 let st_bytes = match st_res with
-  SafetensorsResult::Ok(n) -> n
-  SafetensorsResult::Err(_) -> 0
+  Ok(n) -> n
+  Err(_) -> 0
 end
 assert(st_bytes > 0)
 let gguf_res = model.save_gguf("{gguf_path}")
 let gguf_bytes = match gguf_res with
-  GgufResult::Ok(n) -> n
-  GgufResult::Err(_) -> 0
+  Ok(n) -> n
+  Err(_) -> 0
 end
 assert(gguf_bytes > 0)
 
@@ -172,8 +172,8 @@ let model_st = causal_lm_from_safetensors("{st_path}", cfg)
 let model_gguf = causal_lm_from_gguf("{gguf_path}", cfg)
 let logits_st = model_st.forward(input_ids)
 let logits_gguf = model_gguf.forward(input_ids)
-let diff_st = float((trained_logits - logits_st).abs().max())
-let diff_gguf = float((trained_logits - logits_gguf).abs().max())
+let diff_st = unpack trained_logits as a: Tensor<D, S, Dev>, logits_st as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
+let diff_gguf = unpack trained_logits as a: Tensor<D, S, Dev>, logits_gguf as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
 assert(diff_st < 0.00001, "Safetensors reloaded CausalLM logits must match original")
 assert(diff_gguf < 0.00001, "GGUF reloaded CausalLM logits must match original")
 
@@ -239,19 +239,19 @@ assert_eq(tok.decode(utf8_ids, true), utf8_text)
 
 -- Export BPE vocab & merges into GGUF metadata, save, reload, and verify exact encode/decode parity!
 let meta = tok.to_gguf_metadata()
-let dummy_tensors: dict<string, any> = {{"dummy": Tensor::zeros([2], "f32")}}
+let dummy_tensors: dict<string, DynTensor> = {{"dummy": Tensor::zeros([2], "f32").into_dyn()}}
 let save_res = gguf_save("{gguf_path}", dummy_tensors, meta)
 let saved_ok = match save_res with
-  GgufResult::Ok(n) -> n > 0
-  GgufResult::Err(_) -> false
+  Ok(n) -> n > 0
+  Err(_) -> false
 end
 assert(saved_ok, "gguf_save with BPE metadata must succeed")
 
 let load_res = gguf_load("{gguf_path}", "cpu")
 let empty_meta: dict<string, any> = {{}}
 let loaded_meta = match load_res with
-  GgufResult::Ok(f) -> f.header.metadata
-  GgufResult::Err(_) -> empty_meta
+  Ok(f) -> f.header.metadata
+  Err(_) -> empty_meta
 end
 let tok2 = from_gguf_metadata(loaded_meta)
 assert_eq(tok2.vocab_size(), tok.vocab_size())

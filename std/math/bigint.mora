@@ -27,11 +27,6 @@ export struct BigIntDivRem
   r: BigInt
 end
 
-export enum BigIntResult<T>
-  Ok(T)
-  Err(string)
-end
-
 -- Internal helper: strip trailing zero limbs (most-significant zeros in little-endian order).
 export task bigint_normalize_limbs(raw: list<int>): list<int>
   let n = len(raw)
@@ -418,37 +413,31 @@ export task bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem
 end
 
 -- Truncating division and remainder `(q, r)` such that `q * rhs + r == self` and `r` has the sign of `self`.
-export task bigint_div_rem(a: BigInt, b: BigInt): BigIntResult<BigIntDivRem>
+export task bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string>
   if bigint_is_zero(b) then
-    return BigIntResult ::Err("division by zero")
+    return Err("division by zero")
   end
   if bigint_is_zero(a) then
-    return BigIntResult ::Ok(BigIntDivRem(q = bigint_zero(), r = bigint_zero()))
+    return Ok(BigIntDivRem(q = bigint_zero(), r = bigint_zero()))
   end
   let qr = bigint_div_rem_limbs(a.limbs, b.limbs)
   let q_sign = if a.sign == b.sign then 1 else -1 end
   let q = bigint_from_parts(q_sign, qr.q)
   let r = bigint_from_parts(a.sign, qr.r)
-  return BigIntResult ::Ok(BigIntDivRem(q = q, r = r))
+  return Ok(BigIntDivRem(q = q, r = r))
 end
 
-export task bigint_checked_div(a: BigInt, b: BigInt): BigIntResult<BigInt>
-  let res = bigint_div_rem(a, b)
-  return match res with
-    BigIntResult ::Ok(pair) -> BigIntResult ::Ok(pair.q)
-    BigIntResult ::Err(e) -> BigIntResult ::Err(e)
-  end
+export task bigint_checked_div(a: BigInt, b: BigInt): result<BigInt, string>
+  let pair = bigint_div_rem(a, b)?
+  return Ok(pair.q)
 end
 
-export task bigint_checked_rem(a: BigInt, b: BigInt): BigIntResult<BigInt>
+export task bigint_checked_rem(a: BigInt, b: BigInt): result<BigInt, string>
   if bigint_is_zero(b) then
-    return BigIntResult ::Err("modulo by zero")
+    return Err("modulo by zero")
   end
-  let res = bigint_div_rem(a, b)
-  return match res with
-    BigIntResult ::Ok(pair) -> BigIntResult ::Ok(pair.r)
-    BigIntResult ::Err(e) -> BigIntResult ::Err(e)
-  end
+  let pair = bigint_div_rem(a, b)?
+  return Ok(pair.r)
 end
 
 export task bigint_pow(base: BigInt, exp: int): BigInt
@@ -491,15 +480,15 @@ export task bigint_lcm(a: BigInt, b: BigInt): BigInt
   return bigint_mul(q, bigint_abs(b))
 end
 
-export task bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): BigIntResult<BigInt>
+export task bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt, string>
   if ! bigint_is_positive(modulus) then
-    return BigIntResult ::Err("modular exponentiation requires a positive modulus")
+    return Err("modular exponentiation requires a positive modulus")
   end
   if bigint_is_negative(exp) then
-    return BigIntResult ::Err("modular exponentiation requires a non-negative exponent")
+    return Err("modular exponentiation requires a non-negative exponent")
   end
   if bigint_eq(modulus, bigint_one()) then
-    return BigIntResult ::Ok(bigint_zero())
+    return Ok(bigint_zero())
   end
   let result = bigint_one()
   let b_rem = bigint_div_rem_limbs(base.limbs, modulus.limbs).r
@@ -522,69 +511,68 @@ export task bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): BigIntRe
       assign cur = bigint_from_parts(1, sq_rem)
     end
   end
-  return BigIntResult ::Ok(result)
+  return Ok(result)
 end
 
 export let BIGINT_DIGIT_LIST = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
 
-export task bigint_char_to_digit(ch: string): int
-  let lower = ch.lower()
-  let idx = 0
-  while idx < 36
-    if BIGINT_DIGIT_LIST.get(idx) == lower then
-      return idx
-    end
-    assign idx = idx + 1
+task bigint_byte_to_digit(b: int): int
+  if b >= 48 and b <= 57 then
+    return b - 48
+  end
+  if b >= 97 and b <= 122 then
+    return b - 87
+  end
+  if b >= 65 and b <= 90 then
+    return b - 55
   end
   return -1
 end
 
-export task bigint_from_str_radix(input: string, radix: int): BigIntResult<BigInt>
+export task bigint_char_to_digit(ch: string): int
+  if ch.byte_len() != 1 then
+    return -1
+  end
+  return bigint_byte_to_digit(ch.byte_at(0))
+end
+
+export task bigint_from_str_radix(input: string, radix: int): result<BigInt, string>
   if radix < 2 or radix > 36 then
-    return BigIntResult ::Err("invalid radix " + str(radix) + ": expected 2..=36")
+    return Err("invalid radix " + str(radix) + ": expected 2..=36")
   end
   let trimmed = input.trim().replace("_", "")
-  let n = len(trimmed)
+  let n = trimmed.byte_len()
   if n == 0 or trimmed == "+" or trimmed == "-" then
-    return BigIntResult ::Err("invalid bigint literal: " + input)
+    return Err("invalid bigint literal: " + input)
   end
   let sign = 1
-  let body = trimmed
-  if trimmed.starts_with("-") then
+  let start = 0
+  let first = trimmed.byte_at(0)
+  if first == 45 then
     assign sign = -1
-    assign body = join_chars(trimmed.split("").drop(2))
+    assign start = 1
   end
-  if trimmed.starts_with("+") then
-    assign body = join_chars(trimmed.split("").drop(2))
+  if first == 43 then
+    assign start = 1
   end
-  if len(body) == 0 then
-    return BigIntResult ::Err("invalid bigint literal: " + input)
+  if start >= n then
+    return Err("invalid bigint literal: " + input)
   end
   let limbs: list<int> = []
-  for ch in body.split("")
-    if ch != "" then
-      let d = bigint_char_to_digit(ch)
-      if d < 0 or d >= radix then
-        return BigIntResult ::Err("invalid bigint literal: " + input)
-      end
-      assign limbs = bigint_mul_limbs_small(limbs, radix)
-      assign limbs = bigint_add_limbs_small(limbs, d)
+  let i = start
+  while i < n
+    let d = bigint_byte_to_digit(trimmed.byte_at(i))
+    if d < 0 or d >= radix then
+      return Err("invalid bigint literal: " + input)
     end
+    assign limbs = bigint_mul_limbs_small(limbs, radix)
+    assign limbs = bigint_add_limbs_small(limbs, d)
+    assign i = i + 1
   end
-  return BigIntResult ::Ok(bigint_from_parts(sign, limbs))
+  return Ok(bigint_from_parts(sign, limbs))
 end
 
-task join_chars(parts: list<string>): string
-  let out = ""
-  for p in parts
-    if p != "" then
-      assign out = out + p
-    end
-  end
-  return out
-end
-
-export task bigint_parse(input: string): BigIntResult<BigInt>
+export task bigint_parse(input: string): result<BigInt, string>
   return bigint_from_str_radix(input, 10)
 end
 
@@ -611,15 +599,15 @@ export task bigint_to_string(a: BigInt): string
   return out
 end
 
-export task bigint_to_radix_string(a: BigInt, radix: int): BigIntResult<string>
+export task bigint_to_radix_string(a: BigInt, radix: int): result<string, string>
   if radix < 2 or radix > 36 then
-    return BigIntResult ::Err("invalid radix " + str(radix) + ": expected 2..=36")
+    return Err("invalid radix " + str(radix) + ": expected 2..=36")
   end
   if radix == 10 then
-    return BigIntResult ::Ok(bigint_to_string(a))
+    return Ok(bigint_to_string(a))
   end
   if bigint_is_zero(a) then
-    return BigIntResult ::Ok("0")
+    return Ok("0")
   end
   let prefix = if a.sign < 0 then "-" else "" end
   let cur = a.limbs
@@ -636,18 +624,18 @@ export task bigint_to_radix_string(a: BigInt, radix: int): BigIntResult<string>
     assign out = out + chars.get(i)
     assign i = i - 1
   end
-  return BigIntResult ::Ok(out)
+  return Ok(out)
 end
 
-export task bigint_to_i64_checked(a: BigInt): BigIntResult<int>
+export task bigint_to_i64_checked(a: BigInt): result<int, string>
   if bigint_is_zero(a) then
-    return BigIntResult ::Ok(0)
+    return Ok(0)
   end
   let max_limbs = [854775807, 223372036, 9]
   let min_limbs = [854775808, 223372036, 9]
   if a.sign > 0 then
     if bigint_cmp_limbs(a.limbs, max_limbs) > 0 then
-      return BigIntResult ::Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
+      return Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
     end
     let val = 0
     let i = len(a.limbs) - 1
@@ -655,14 +643,14 @@ export task bigint_to_i64_checked(a: BigInt): BigIntResult<int>
       assign val = val * BIGINT_BASE + a.limbs.get(i)
       assign i = i - 1
     end
-    return BigIntResult ::Ok(val)
+    return Ok(val)
   end
   let cmp = bigint_cmp_limbs(a.limbs, min_limbs)
   if cmp > 0 then
-    return BigIntResult ::Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
+    return Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
   end
   if cmp == 0 then
-    return BigIntResult ::Ok(-9223372036854775807 - 1)
+    return Ok(-9223372036854775807 - 1)
   end
   let val = 0
   let i = len(a.limbs) - 1
@@ -670,7 +658,7 @@ export task bigint_to_i64_checked(a: BigInt): BigIntResult<int>
     assign val = val * BIGINT_BASE + a.limbs.get(i)
     assign i = i - 1
   end
-  return BigIntResult ::Ok(-val)
+  return Ok(-val)
 end
 
 export task bigint_to_f64_lossy(a: BigInt): float
@@ -696,7 +684,7 @@ export impl BigInt
     return bigint_to_string(self)
   end
 
-  task to_radix(self, radix: int): BigIntResult<string>
+  task to_radix(self, radix: int): result<string, string>
     return bigint_to_radix_string(self, radix)
   end
 
@@ -744,15 +732,15 @@ export impl BigInt
     return bigint_mul(self, other)
   end
 
-  task div_rem(self, other: BigInt): BigIntResult<BigIntDivRem>
+  task div_rem(self, other: BigInt): result<BigIntDivRem, string>
     return bigint_div_rem(self, other)
   end
 
-  task checked_div(self, other: BigInt): BigIntResult<BigInt>
+  task checked_div(self, other: BigInt): result<BigInt, string>
     return bigint_checked_div(self, other)
   end
 
-  task checked_rem(self, other: BigInt): BigIntResult<BigInt>
+  task checked_rem(self, other: BigInt): result<BigInt, string>
     return bigint_checked_rem(self, other)
   end
 
@@ -768,11 +756,11 @@ export impl BigInt
     return bigint_lcm(self, other)
   end
 
-  task mod_pow(self, exp: BigInt, modulus: BigInt): BigIntResult<BigInt>
+  task mod_pow(self, exp: BigInt, modulus: BigInt): result<BigInt, string>
     return bigint_mod_pow(self, exp, modulus)
   end
 
-  task to_i64_checked(self): BigIntResult<int>
+  task to_i64_checked(self): result<int, string>
     return bigint_to_i64_checked(self)
   end
 

@@ -136,15 +136,22 @@ let spv = tiled_gemm_4x4.emit_spirv_words([4, 4])
 InspectOut(ptx, msl, len(spv), spv[0])
 "#
     );
-    let Value::StructInstance { fields: info, .. } =
-        eval_source(&inspect_src).expect("inspect tiled_gemm_4x4")
+    let Value::StructInstance {
+        def: info_def,
+        fields: info,
+        ..
+    } = eval_source(&inspect_src).expect("inspect tiled_gemm_4x4")
     else {
         panic!("expected InspectOut struct");
     };
-    let Value::String(ptx) = &info["ptx"] else {
+    let info_field = |name: &str| -> &Value {
+        info.get_by_name(&info_def, name)
+            .unwrap_or_else(|| panic!("missing InspectOut field '{name}'"))
+    };
+    let Value::String(ptx) = info_field("ptx") else {
         panic!("expected PTX string");
     };
-    let Value::String(msl) = &info["msl"] else {
+    let Value::String(msl) = info_field("msl") else {
         panic!("expected MSL string");
     };
     assert!(
@@ -166,8 +173,8 @@ InspectOut(ptx, msl, len(spv), spv[0])
     );
     assert!(msl.contains("int(_gid.y)"), "MSL:\n{msl}");
     assert_eq!(
-        info["spv_magic"],
-        Value::Int(0x0723_0203),
+        info_field("spv_magic"),
+        &Value::Int(0x0723_0203),
         "SPIR-V magic mismatch"
     );
 
@@ -312,17 +319,24 @@ Q4Out(out_f32.to("cpu").to_list(), out_f16.to("cpu").to_list(), out_bf16.to("cpu
 "#
         );
         let Value::StructInstance {
-            fields: outputs, ..
+            def: out_def,
+            fields: outputs,
+            ..
         } = eval_source(&run_src)
             .unwrap_or_else(|e| panic!("Q4 low-prec kernel failed on device '{dev}': {e}"))
         else {
             panic!("expected Q4Out struct");
         };
-        let f32s = as_f64_list(&outputs["f32s"]);
-        let f16s = as_f64_list(&outputs["f16s"]);
-        let bf16s = as_f64_list(&outputs["bf16s"]);
-        let u8s = as_f64_list(&outputs["u8s"]);
-        let i32s = as_f64_list(&outputs["i32s"]);
+        let out_field = |name: &str| -> &Value {
+            outputs
+                .get_by_name(&out_def, name)
+                .unwrap_or_else(|| panic!("missing Q4Out field '{name}'"))
+        };
+        let f32s = as_f64_list(out_field("f32s"));
+        let f16s = as_f64_list(out_field("f16s"));
+        let bf16s = as_f64_list(out_field("bf16s"));
+        let u8s = as_f64_list(out_field("u8s"));
+        let i32s = as_f64_list(out_field("i32s"));
 
         let raw_bytes: [i32; 13] = [18, 52, 86, 120, 154, 188, 222, 240, 15, 165, 90, 255, 0];
         let raw_scales: [f64; 13] = [

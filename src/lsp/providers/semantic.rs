@@ -109,6 +109,9 @@ fn token_of(expr: &HirExpr) -> Option<(String, f64)> {
     match &expr.kind {
         HirExprKind::Variable(n) => Some((n.clone(), IDX_VARIABLE)),
         HirExprKind::Literal(Literal::String(s, _)) => Some((s.clone(), IDX_STRING)),
+        HirExprKind::Literal(Literal::Bytes(b, _)) => {
+            Some((String::from_utf8_lossy(b).into_owned(), IDX_STRING))
+        }
         HirExprKind::Literal(Literal::Int(n, _))
         | HirExprKind::Literal(Literal::TypedInt(n, _, _)) => Some((n.to_string(), IDX_FLOAT)),
         HirExprKind::Literal(Literal::Float(n, _))

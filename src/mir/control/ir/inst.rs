@@ -98,13 +98,15 @@ pub enum ControlInst {
         args: Vec<VReg>,
         named_args: Vec<(SymId, VReg)>,
     },
-    /// P6-1 Perceus/FBIP: Compile-time statically resolved nominal struct field projection.
-    /// Extracts `field` in place when `can_move` holds and `receiver` uniquely owns its CoW
-    /// `StructInstance` + `fields` dictionary, or clones in $O(1)$ when shared.
+    /// P6-1 / Foundation #2 Perceus/FBIP: Compile-time statically resolved nominal struct field
+    /// projection. Carries the declaration `slot` index when statically resolved so VM execution
+    /// reads/extracts directly from fixed-slot `StructFields` in $O(1)$ without hashing or string
+    /// allocation, falling back to `field` name lookup if dynamic.
     ProjectField {
         dst: VReg,
         receiver: VReg,
         field: SymId,
+        slot: Option<u32>,
     },
     Pipe {
         dst: VReg,

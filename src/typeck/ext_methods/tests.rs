@@ -30,17 +30,6 @@ fn union_nil(ty: Type) -> Type {
     Type::Union(vec![ty, Type::Nil])
 }
 
-/// 一维 `u8` 字节张量，与 `dispatch::Ret::ByteTensor` 的表示一致。
-fn byte_tensor() -> Type {
-    Type::Tensor {
-        dtype: Box::new(Type::Scalar(crate::common::DType::U8)),
-        shape: crate::common::types::ShapeType::Ranked(vec![
-            crate::common::types::DimExpr::Symbolic("_".to_string()),
-        ]),
-        device: crate::common::types::DeviceType::Concrete(crate::common::Device::Cpu),
-    }
-}
-
 fn ext(receiver: &Type, method: &str) -> Option<Type> {
     ext_method_type(receiver, method)
 }
@@ -124,7 +113,6 @@ fn checked_path_methods() {
         "dirname",
         "extname",
         "read_text",
-        "read_bytes",
     ] {
         assert_eq!(ext(&p, method), Some(Type::String), "CheckedPath.{method}");
     }
@@ -137,11 +125,11 @@ fn checked_path_methods() {
     for method in ["mkdir", "mkdir_all", "remove", "remove_all", "touch"] {
         assert_eq!(ext(&p, method), Some(Type::Nil), "CheckedPath.{method}");
     }
-    for method in ["write_text", "append_text", "write_bytes", "write_binary"] {
+    for method in ["write_text", "append_text", "write_bytes"] {
         assert_eq!(ext(&p, method), Some(Type::Nil), "CheckedPath.{method}");
     }
-    assert_eq!(ext(&p, "read_binary"), Some(byte_tensor()));
-    assert_eq!(ext(&p, "read_binary_range"), Some(byte_tensor()));
+    assert_eq!(ext(&p, "read_bytes"), Some(Type::Bytes));
+    assert_eq!(ext(&p, "read_bytes_range"), Some(Type::Bytes));
 }
 
 #[test]
@@ -323,7 +311,6 @@ fn json_module_methods() {
 fn file_module_methods() {
     for method in [
         "read_text",
-        "read_bytes",
         "abs",
         "basename",
         "dirname",
@@ -358,18 +345,11 @@ fn file_module_methods() {
     ] {
         assert_eq!(modm("file", method), Some(Type::Nil), "file.{method}");
     }
-    for method in [
-        "write_text",
-        "append_text",
-        "write_bytes",
-        "write_binary",
-        "rename",
-        "copy",
-    ] {
+    for method in ["write_text", "append_text", "write_bytes", "rename", "copy"] {
         assert_eq!(modm("file", method), Some(Type::Nil), "file.{method}");
     }
-    for method in ["read_binary", "read_binary_range"] {
-        assert_eq!(modm("file", method), Some(byte_tensor()), "file.{method}");
+    for method in ["read_bytes", "read_bytes_range"] {
+        assert_eq!(modm("file", method), Some(Type::Bytes), "file.{method}");
     }
 }
 
@@ -588,6 +568,7 @@ const CHECKED_PATH_METHODS: &[&str] = &[
     "extname",
     "read_text",
     "read_bytes",
+    "read_bytes_range",
     "join",
     "exists",
     "is_file",
@@ -602,9 +583,6 @@ const CHECKED_PATH_METHODS: &[&str] = &[
     "write_text",
     "append_text",
     "write_bytes",
-    "write_binary",
-    "read_binary",
-    "read_binary_range",
 ];
 
 const PROCESS_GROUP_METHODS: &[&str] = &[
@@ -747,6 +725,7 @@ const JSON_METHODS: &[&str] = &["stringify", "parse"];
 const FILE_METHODS: &[&str] = &[
     "read_text",
     "read_bytes",
+    "read_bytes_range",
     "abs",
     "basename",
     "dirname",
@@ -773,11 +752,8 @@ const FILE_METHODS: &[&str] = &[
     "write_text",
     "append_text",
     "write_bytes",
-    "write_binary",
     "rename",
     "copy",
-    "read_binary",
-    "read_binary_range",
 ];
 
 const MATH_METHODS: &[&str] = &[

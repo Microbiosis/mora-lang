@@ -12,6 +12,7 @@ impl Inferencer {
         &mut self,
         name: &str,
         type_params: &[String],
+        param_kinds: &[(String, GenericParamKind)],
         params: &[HirParam],
         return_type: Option<&TypeHint>,
     ) {
@@ -70,6 +71,7 @@ impl Inferencer {
                 params: param_types,
                 ret: ret_ty,
                 type_params: type_params.to_vec(),
+                param_kinds: param_kinds.to_vec(),
                 effect_row,
                 callable: callable.clone(),
             },
@@ -226,18 +228,9 @@ impl Inferencer {
             .struct_layouts
             .get(target_type)
             .map(|layout| {
-                let mut params = layout.type_params.clone();
-                for param in &layout.const_params {
-                    if !params.contains(param) {
-                        params.push(param.clone());
-                    }
-                }
-                params
-            })
-            .or_else(|| {
-                // 枚举目标的 impl 与 struct 同口径：目标类型的类型参数 + const
-                // 参数按声明头顺序参与接收者泛型代换。
-                self.enum_layouts.get(target_type).map(|layout| {
+                if !layout.param_kinds.is_empty() {
+                    layout.param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                } else {
                     let mut params = layout.type_params.clone();
                     for param in &layout.const_params {
                         if !params.contains(param) {
@@ -245,6 +238,22 @@ impl Inferencer {
                         }
                     }
                     params
+                }
+            })
+            .or_else(|| {
+                // 枚举目标的 impl 与 struct 同口径：按声明头顺序参与接收者泛型代换。
+                self.enum_layouts.get(target_type).map(|layout| {
+                    if !layout.param_kinds.is_empty() {
+                        layout.param_kinds.iter().map(|(n, _)| n.clone()).collect()
+                    } else {
+                        let mut params = layout.type_params.clone();
+                        for param in &layout.const_params {
+                            if !params.contains(param) {
+                                params.push(param.clone());
+                            }
+                        }
+                        params
+                    }
                 })
             })
             .unwrap_or_else(|| type_params.clone());
@@ -384,7 +393,12 @@ impl Inferencer {
         let mut active: Vec<String> = const_params.to_vec();
         if let Some(layout) = self.struct_layouts.get(target_type) {
             for (index, generic) in target_generics.iter().enumerate() {
-                if let Some(param) = layout.type_params.get(index)
+                let param_name = if !layout.param_kinds.is_empty() {
+                    layout.param_kinds.get(index).map(|(n, _)| n)
+                } else {
+                    layout.type_params.get(index)
+                };
+                if let Some(param) = param_name
                     && layout.const_params.contains(param)
                     && let Type::TypeVar(TypeVarId::Rigid(name)) = generic.to_type()
                     && !active.contains(name)

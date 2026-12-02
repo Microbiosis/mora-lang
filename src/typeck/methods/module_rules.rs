@@ -273,68 +273,61 @@ fn stats_rule(method: &str, arg_types: &[Type], span: Span) -> Option<MethodOutc
     }
 }
 
-/// `file` 模块的二进制读写：字节流参数/返回类型必须是一维 u8 CPU 张量。
+/// `file` 模块的二进制读写：字节流参数/返回类型为一等 `bytes`。
 fn file_rule(method: &str, arg_types: &[Type], span: Span) -> Option<MethodOutcome> {
-    let byte_tensor = || Type::Tensor {
-        dtype: Box::new(Type::Scalar(crate::common::DType::U8)),
-        shape: ShapeType::Ranked(vec![crate::common::types::DimExpr::Symbolic(
-            "_".to_string(),
-        )]),
-        device: DeviceType::Concrete(crate::common::Device::Cpu),
-    };
     match method {
-        "read_binary" | "read_binary_range" => {
-            let expected_arity = if method == "read_binary_range" { 3 } else { 1 };
+        "read_bytes" | "read_bytes_range" => {
+            let expected_arity = if method == "read_bytes_range" { 3 } else { 1 };
             if arg_types.len() != expected_arity {
                 return Some(arity(expected_arity, arg_types.len(), span));
+            }
+            if let Some(path) = arg_types.first()
+                && is_concrete_type(path)
+                && !matches!(path, Type::String | Type::CheckedPath | Type::Any)
+            {
+                return Some(invalid(
+                    format!("string or checked_path for file.{method}"),
+                    path.name(),
+                    span,
+                ));
             }
             for index in 1..expected_arity {
                 if let Some(ty) = arg_types.get(index)
                     && is_concrete_type(ty)
-                    && !matches!(ty, Type::Int | Type::Float)
+                    && !matches!(ty, Type::Int)
                 {
                     return Some(invalid(
-                        "integer byte range for file.read_binary_range".to_string(),
+                        "integer byte range for file.read_bytes_range".to_string(),
                         ty.name(),
                         span,
                     ));
                 }
             }
-            Some(MethodOutcome::Known(byte_tensor()))
+            Some(MethodOutcome::Known(Type::Bytes))
         }
-        "write_binary" => {
+        "write_bytes" => {
             if arg_types.len() != 2 {
                 return Some(arity(2, arg_types.len(), span));
             }
             if let Some(path) = arg_types.first()
                 && is_concrete_type(path)
-                && !matches!(path, Type::String | Type::Any)
+                && !matches!(path, Type::String | Type::CheckedPath | Type::Any)
             {
                 return Some(invalid(
-                    "string path for file.write_binary".to_string(),
+                    "string or checked_path for file.write_bytes".to_string(),
                     path.name(),
                     span,
                 ));
             }
-            if let Some(data) = arg_types.get(1) {
-                if let Type::Tensor { dtype, .. } = data {
-                    if dtype
-                        .as_dtype()
-                        .is_some_and(|dtype| dtype != crate::common::DType::U8)
-                    {
-                        return Some(invalid(
-                            "u8 byte tensor for file.write_binary".to_string(),
-                            data.name(),
-                            span,
-                        ));
-                    }
-                } else if is_concrete_type(data) {
-                    return Some(invalid(
-                        "u8 byte tensor for file.write_binary".to_string(),
-                        data.name(),
-                        span,
-                    ));
-                }
+            if let Some(data) = arg_types.get(1)
+                && is_concrete_type(data)
+                && !matches!(data, Type::Bytes)
+            {
+                return Some(invalid(
+                    "bytes for file.write_bytes".to_string(),
+                    data.name(),
+                    span,
+                ));
             }
             Some(MethodOutcome::Known(Type::Nil))
         }

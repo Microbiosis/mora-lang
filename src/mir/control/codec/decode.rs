@@ -259,6 +259,10 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
         51 => BuiltinFnId::FbipStats,
         52 => BuiltinFnId::FbipResetStats,
         53 => BuiltinFnId::TraceValueAndGradDag,
+        54 => BuiltinFnId::Bytes,
+        55 => BuiltinFnId::BytesConcat,
+        56 => BuiltinFnId::BytesFromHex,
+        57 => BuiltinFnId::TryBytesFromHex,
         other => return Err(corrupt(format!("invalid BuiltinFnId tag {other}"))),
     })
 }
@@ -351,6 +355,10 @@ pub(super) fn read_const(r: &mut ByteReader<'_>) -> MoraResult<ControlConst> {
         7 => ControlConst::BuiltinFn(decode_builtin_fn_id(r.read_u8()?)?),
         8 => ControlConst::BuiltinModule(read_builtin_kind(r)?),
         9 => ControlConst::MissingArg,
+        10 => {
+            let len = r.read_len(MAX_STR_LEN)?;
+            ControlConst::Bytes(r.read_bytes(len)?.to_vec())
+        }
         other => return Err(corrupt(format!("invalid ControlConst tag {other}"))),
     })
 }
@@ -458,6 +466,10 @@ pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> MoraResult<C
             }
             let rest = r.read_bool()?;
             CompiledPattern::Struct { name, fields, rest }
+        }
+        16 => {
+            let len = r.read_len(MAX_STR_LEN)?;
+            CompiledPattern::Bytes(r.read_bytes(len)?.to_vec())
         }
         other => return Err(corrupt(format!("invalid CompiledPattern tag {other}"))),
     })
@@ -969,11 +981,22 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
         56 => ControlInst::MoveGlobal(r.read_reg()?, r.read_global()?),
         57 => ControlInst::DropLocal(r.read_local()?),
         58 => ControlInst::DropReg(r.read_reg()?),
-        59 => ControlInst::ProjectField {
-            dst: r.read_reg()?,
-            receiver: r.read_reg()?,
-            field: r.read_sym()?,
-        },
+        59 => {
+            let dst = r.read_reg()?;
+            let receiver = r.read_reg()?;
+            let field = r.read_sym()?;
+            let slot = match r.read_u8()? {
+                0 => None,
+                1 => Some(r.read_var_u32()?),
+                other => return Err(corrupt(format!("invalid ProjectField slot tag {other}"))),
+            };
+            ControlInst::ProjectField {
+                dst,
+                receiver,
+                field,
+                slot,
+            }
+        }
         60 => ControlInst::BorrowLocal(r.read_reg()?, r.read_local()?),
         other => return Err(corrupt(format!("invalid ControlInst opcode {other}"))),
     })

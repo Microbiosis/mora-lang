@@ -1,0 +1,5 @@
+-- v3-21: 源码层 `as <数值类型>` 是否改变静态类型
+task takes_int(n: int): int
+  n
+end
+print("call =", takes_int(1.9 as int))

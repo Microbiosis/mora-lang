@@ -1,0 +1,5 @@
+-- v3-15: task 形式的命名声明（带签名）
+task add(a: int, b: int): int
+  a + b
+end
+print("task =", add(1i, 2i))

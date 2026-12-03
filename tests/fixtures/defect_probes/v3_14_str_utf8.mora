@@ -1,0 +1,5 @@
+-- v3-14: 字符串 len/下标在 UTF-8 边界的语义
+let s = "中文字"
+print("len =", len(s))
+print("idx0 =", s[0i])
+print("idx2 =", s[2i])

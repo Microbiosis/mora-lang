@@ -1,0 +1,18 @@
+-- v3-34: 效果行安全网对「接收者是调用结果」是否漏标签（预期：编译通过）
+effect Ask(string): string
+
+struct Holder
+  v: int
+end
+
+impl Holder
+  task run(self): string
+    return perform Ask("q")
+  end
+end
+
+task mk(): Holder
+  return Holder(v = 1i)
+end
+
+print("run =", mk().run())

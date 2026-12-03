@@ -1,0 +1,3 @@
+-- v3-45: v3_38 经 `mora fmt --stdout` 的真实输出，验证它是否还能编译
+let x = --1
+print(x)

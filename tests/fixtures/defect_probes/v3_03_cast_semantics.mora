@@ -1,0 +1,8 @@
+-- v3-03: 同一个 as 在 Float 上饱和、在 Int 上截断
+let big = 1.0 * 1000000000.0 * 10000000000.0
+print("1e19 as int =", big as int)
+print("-1.9 as int =", (0.0 - 1.9) as int)
+print("-1 as u32 =", (0i - 1i) as u32)
+print("-1.9 as u32 =", (0.0 - 1.9) as u32)
+print("1.9 as u32 =", 1.9 as u32)
+print("4294967296 as u32 =", 4294967296i as u32)

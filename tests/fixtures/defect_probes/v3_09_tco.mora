@@ -1,0 +1,5 @@
+-- v3-09: 尾调用是否 O(1)（1000 万层）
+task g(n: int, acc: int): int
+  if n <= 0i then acc else g(n - 1i, acc + 1i) end
+end
+print("tco =", g(10000000i, 0i))

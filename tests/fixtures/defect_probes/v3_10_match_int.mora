@@ -1,0 +1,7 @@
+-- v3-10: 非枚举 scrutinee 的穷尽性逃逸
+let x = 5i
+let r = match x with
+  1i -> 1i
+  2i -> 2i
+end
+print("int match =", r)

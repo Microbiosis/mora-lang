@@ -1,0 +1,6 @@
+-- v3-22: `as int` 之后的运行期值到底是什么
+let x = 1.9 as int
+print("x =", x)
+print("x == 1i =", x == 1i)
+print("x + 1i =", x + 1i)
+print("str =", str(x))

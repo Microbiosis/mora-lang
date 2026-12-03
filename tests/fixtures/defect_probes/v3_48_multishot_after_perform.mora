@@ -1,0 +1,14 @@
+-- v3-48: 同一续延 resume 两次，perform 之后的段是否重放
+effect Ask(string): string
+let r = handle Ask {
+  perform Ask("q")
+  print("after-perform")
+  "body-done"
+} {
+  let a = resume("one")
+  print("a=", a)
+  let b = resume("two")
+  print("b=", b)
+  a
+}
+print("r=", r)

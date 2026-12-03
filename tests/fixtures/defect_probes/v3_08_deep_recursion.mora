@@ -1,0 +1,5 @@
+-- v3-08: 非尾递归深度（堆帧 VM 是否受宿主栈限制）
+task f(n: int): int
+  if n <= 0i then 0i else f(n - 1i) + 1i end
+end
+print("depth =", f(200000i))

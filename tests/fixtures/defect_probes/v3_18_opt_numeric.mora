@@ -1,0 +1,8 @@
+-- v3-18: 数值热循环（用于 --opt=0/1/2 对比）
+let acc = 0.0
+let i = 0i
+while i < 3000000i
+  acc = acc + (i * 0.5) / 3.0
+  i = i + 1i
+end
+print("acc =", acc)

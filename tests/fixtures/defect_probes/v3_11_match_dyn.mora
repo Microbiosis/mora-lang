@@ -1,0 +1,11 @@
+-- v3-11: 动态 scrutinee（dict 取出的 any 值）非穷尽 match
+enum Color
+  Red
+  Green
+end
+let d = {"c": Color::Green}
+let v = d["c"]
+let r = match v with
+  Color::Red -> 1i
+end
+print("dyn match =", r)

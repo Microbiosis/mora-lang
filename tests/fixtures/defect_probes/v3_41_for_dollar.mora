@@ -1,0 +1,5 @@
+-- v3-41: for 头部的未分类字符 $ 是否被静默吞掉
+for i $ in [1, 2]
+  print("i=", i)
+end
+print("compiled")

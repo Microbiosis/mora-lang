@@ -1,0 +1,6 @@
+-- v3-01: dict<K,V> 是否被类型系统追踪；未知方法是否过类型检查；缺失键的行为
+let d = {"a": 1i, "b": 2i}
+print("keys=", d.keys())
+print("a+1=", d["a"] + 1i)
+print("missing=", d["zz"])
+print("unknown=", d.foo())

@@ -1,0 +1,6 @@
+-- v3-24: dict 缺失键运行期返回 nil，静态类型是否仍声称 int
+task takes_int(n: int): int
+  n
+end
+let d = {"a": 1i}
+print("call =", takes_int(d["zz"]))

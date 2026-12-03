@@ -1,0 +1,5 @@
+-- v3-13: exec.parallel 单条超时是否静默丢结果
+let cmds = ["ping -n 6 127.0.0.1", "echo fast"]
+let r = exec.parallel(cmds, 2i, 500i)
+print("len =", len(r))
+print("r =", r)

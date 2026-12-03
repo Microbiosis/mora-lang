@@ -24,7 +24,8 @@
 | `overview.md` | 不完整草稿（正文损坏） |
 | `MIR_COMPILER_AUDIT_2026-07-25.md` | 原 `docs/audit/`；针对已删除的旧 MIR 编译器的审计（被 `decisions/circuit-numeric-contract.md` 引用为证据） |
 | `ARCHITECTURE_BUG_DETECTION_REPORT_2026-08-01.md` | 原 `docs/reports/`；与其余同名历史报告同类 |
-| `mora_inherent_defects_v1_unverified.md` | 原 `docs/mora_inherent_defects.md`；五路子代理只读源码审计的未复核稿，其中「`IndexAssign` 零约束」经实测方向相反，已被 `../mora_inherent_defects.md`（复核版）取代 |
+| `mora_inherent_defects_v1_unverified.md` | 原 `docs/mora_inherent_defects.md`；五路子代理只读源码审计的未复核稿，其中「`IndexAssign` 零约束」经实测方向相反，已被 `../mora_inherent_defects_v3.md`（v3 独立审计）取代 |
+| `mora_inherent_defects_v2_superseded.md` | 原 `docs/mora_inherent_defects.md`（v2 复核版，基线 `1200398`）；基线是现行 HEAD `258c12e` 的父提交，其中 7 条结论已被同一提交修复、3 条需修正，已被 `../mora_inherent_defects_v3.md` 取代 |
 
 ## changelog/（根 `CHANGELOG.md` 的详细历史区段）
 
@@ -49,3 +50,10 @@ v0.50–v0.55 期间的完成报告、阶段计划、迁移方案、if/else 实�
 - 新归档：移动到本目录对应子目录，并在本 INDEX 增加一行（原位置 + 原因 + 现行事实源）。
 - 被归档文件中的 `src/` 行号链接视为历史引用，不做维护；需要当前行号请查现行事实源。
 - `tests/doc_link_hygiene.rs`（cutover 阶段新增）会校验 `docs/` 活跃文档中的 `src/**` 链接存在性；归档目录不参与该校验。
+
+### 归档准则（什么算旧、什么不算）
+
+- **算「旧」**：内容被新文档取代；描述已删除的实现；与 Mora 编译器无关的参考材料；**基线提交落后于 HEAD，且结论已被同仓修复或复核推翻**（本目录的 `mora_inherent_defects_v2_superseded.md` 属此类）。
+- **不算「旧」**：仍被代码、门禁或清单硬引用的路径（归档前必须查引用，有硬依赖的不挪，只在本 INDEX 注明原因）；`docs/decisions/` 下的 ADR 永不归档，只改状态字段。
+- **硬判据（归档前必做）**：全仓检索该文件名，逐条说明「为什么留 / 为什么挪」；被挪文件的正文保持原文，只在顶部加归档横幅（已归档 + 为什么 + 现状入口）；所有引用方同步改指向新正本。
+- **单一正本**：同一事实只保留一处正本，其余位置只写指针；归档后不得再从归档文件复制结论到活跃文档。

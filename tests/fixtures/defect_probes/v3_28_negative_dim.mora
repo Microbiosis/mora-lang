@@ -1,0 +1,5 @@
+-- v3-28: 负维度是否被编译期拒绝（当前只拒 0）
+task f(x: tensor<f32, [-3]>): int
+  0
+end
+print("compiled")

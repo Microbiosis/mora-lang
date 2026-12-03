@@ -1,0 +1,12 @@
+-- v3-47: 同一续延 resume 两次，被捕获段是否重放
+effect Ask(string): string
+let r = handle Ask {
+  print("captured-body-ran")
+  perform Ask("q")
+  "body-done"
+} {
+  let a = resume("one")
+  let b = resume("two")
+  a
+}
+print("r=", r)

@@ -1,0 +1,14 @@
+-- v3-26: 穷尽性检查在 scrutinee 仍为元变量时是否被跳过（无返回注解的 task）
+enum Color
+  Red
+  Blue
+end
+task pick(flag: bool)
+  if flag then return Color::Red end
+  return Color::Blue
+end
+let c = pick(true)
+let r = match c with
+  Color::Red -> 1i
+end
+print("r =", r)

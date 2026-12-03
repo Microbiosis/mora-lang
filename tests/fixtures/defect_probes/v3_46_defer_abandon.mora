@@ -1,0 +1,10 @@
+-- v3-46: handler 不 resume 时，被捕获段里的 defer 是否执行
+effect Ask(string): string
+let r = handle Ask {
+  defer print("cleanup-ran")
+  perform Ask("q")
+  "body-done"
+} {
+  "abandoned"
+}
+print("r=", r)

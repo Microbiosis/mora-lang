@@ -1,0 +1,10 @@
+-- v3-33: scrutinee 为列表元素时穷尽性是否仍被检查
+enum Color
+  Red
+  Blue
+end
+let xs = [Color::Red, Color::Blue]
+let r = match xs[0i] with
+  Color::Red -> 1i
+end
+print("r =", r)

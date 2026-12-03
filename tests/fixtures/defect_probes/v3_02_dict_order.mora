@@ -1,0 +1,5 @@
+-- v3-02: dict 迭代序是否稳定、keys()/values() 是否同序
+let d = {"z": 1i, "a": 2i, "m": 3i, "b": 4i, "y": 5i, "c": 6i}
+print("keys=", d.keys())
+print("values=", d.values())
+print("k0=", d.keys()[0i], " v0=", d.values()[0i])

@@ -1,0 +1,7 @@
+-- v3-31: d[k] 的静态类型到底是 V 还是 any（决定 v3-24 那个洞的形状）
+task takes_str(s: string): string
+  s
+end
+let d = {"a": 1i}
+print("as string =", takes_str(d["a"]))
+print("missing + 1 =", d["zz"] + 1i)

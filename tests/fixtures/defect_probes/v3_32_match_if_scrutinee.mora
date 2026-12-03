@@ -1,0 +1,10 @@
+-- v3-32: scrutinee 为 if 表达式时穷尽性是否仍被检查
+enum Color
+  Red
+  Blue
+end
+let c = if true then Color::Red else Color::Blue end
+let r = match c with
+  Color::Red -> 1i
+end
+print("r =", r)

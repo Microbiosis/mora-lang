@@ -1,0 +1,5 @@
+-- v3-23: lambda 能否自递归（无 let rec）
+let f = fn(n)
+  if n <= 0i then 0i else f(n - 1i) + 1i end
+end
+print("f =", f(3i))

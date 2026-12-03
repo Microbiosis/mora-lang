@@ -1,0 +1,19 @@
+-- v3-35: 对照组——接收者是裸变量（预期：编译期报未处理效果）
+effect Ask(string): string
+
+struct Holder
+  v: int
+end
+
+impl Holder
+  task run(self): string
+    return perform Ask("q")
+  end
+end
+
+task mk(): Holder
+  return Holder(v = 1i)
+end
+
+let h = mk()
+print("run =", h.run())

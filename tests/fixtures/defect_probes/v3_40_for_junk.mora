@@ -1,0 +1,5 @@
+-- v3-40: for 头部多余 token 是否被静默吞掉
+for i j in [1, 2]
+  print("i=", i)
+end
+print("compiled")

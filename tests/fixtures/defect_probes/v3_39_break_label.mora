@@ -1,0 +1,8 @@
+-- v3-39: break <label> 的标签是否被静默丢弃
+for i in [1, 2, 3]
+  for j in [1, 2, 3]
+    if j == 2 then break outer end
+    print("i=", i, " j=", j)
+  end
+end
+print("done")

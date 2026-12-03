@@ -13,7 +13,7 @@
 | [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | 当前阶段计划 |
 | [`influences.md`](influences.md) | 语言设计影响源与底层原语对照 | 参考文档 |
 | [`std-library-spec.md`](std-library-spec.md) / [`standard-library-tiers.md`](standard-library-tiers.md) | 官方标准库编写规范与分层（由 `tests/std_library_conformance.rs`、`tests/std_library_tiers.rs` 强制） | 当前事实源 |
-| [`mora_inherent_defects.md`](mora_inherent_defects.md) | 2026-12 固有缺陷审计报告（子代理审计，未逐条复核，修复前需复核） | 审计快照，非规则 |
+| [`mora_inherent_defects_v3.md`](mora_inherent_defects_v3.md) | 2026-12-03 固有缺陷独立审计（基线 `258c12e`；A 实跑 / B 读码 / C 未复核分档，含负结果与 v2 对照） | 审计快照，非规则（v2 已归档至 [`archive/root-reports/mora_inherent_defects_v2_superseded.md`](archive/root-reports/mora_inherent_defects_v2_superseded.md)） |
 | [`decisions/`](decisions/) | 架构决策记录（ADR） | 按条目生效 |
 | [`team-plans/`](team-plans/README.md) | 多智能体协作期间各 agent 的方案、决策与交付摘要（按阶段） | 汇总/索引，规则以 `core-kernel-contract.md` 为准 |
 

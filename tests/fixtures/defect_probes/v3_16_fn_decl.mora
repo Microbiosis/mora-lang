@@ -1,0 +1,5 @@
+-- v3-16: fn 形式的命名声明是否存在
+fn add(a: int, b: int) -> int
+  a + b
+end
+print("fn =", add(1i, 2i))

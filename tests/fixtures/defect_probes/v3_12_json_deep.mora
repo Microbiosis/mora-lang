@@ -1,0 +1,13 @@
+-- v3-12: JSON 深嵌套是否被深度上限拦住（而非栈溢出）
+let open = "["
+let close = "]"
+let i = 0i
+while i < 17i
+  open = open + open
+  close = close + close
+  i = i + 1i
+end
+let s = open + close
+print("len =", len(s))
+let v = json.parse(s)
+print("parsed ok")

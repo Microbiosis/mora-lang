@@ -1,0 +1,7 @@
+-- v3-07: NaN 的比较与 as 转换
+let z = 0.0
+let n = z / z
+print("nan =", n)
+print("nan == nan =", n == n)
+print("nan < 1 =", n < 1.0)
+print("nan as int =", n as int)

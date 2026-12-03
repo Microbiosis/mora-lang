@@ -1,0 +1,5 @@
+-- v3-51: 非尾递归 5 千层（顾问复核补测：曲线第 4 点，用于判定阈值效应）
+task f(n: int): int
+  if n <= 0i then 0i else f(n - 1i) + 1i end
+end
+print("depth =", f(5000i))

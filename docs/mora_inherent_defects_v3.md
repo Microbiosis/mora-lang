@@ -26,8 +26,36 @@
 
 - **未运行 `cargo test --all-targets` / `cargo clippy` / `cargo fmt --check`**：仓库记录过一次全量测试产生 104 GB pdb，本机 D 盘余量有限。**本报告不声称任何门禁为绿。**
 - **本机 Windows，无 GPU、无 Linux**：GPU 与 epoll 条目只能静态定案，已逐条标注。
-- **`advisor` 复核两次均因上游连接中断失败**，本报告未经第二模型复核。
+- **初稿未经第二模型复核**（`advisor` 前几次因上游连接中断失败）；提交后已取得两次顾问复核（第一次只读、第二次在本次修订前），意见已逐条落实，明细见 §0.4。
+- **计时类结论受基线噪声限制**：同一基线探针（`v3_44`）在同机同会话两次实测为 2877 ms（本轮首次）与 1487 ms（本轮末次），相差 1390 ms；小于该量级的净耗时差一律不作为结论依据（见 §3.3）。
 - 本轮**未修改任何生产代码**，只做审计与文档归档。
+
+### 0.4 本版修订记录（顾问复核后）
+
+初稿提交为 `469718b`；随后取得两次顾问复核（均只读，不改代码）。**第一次指出的 9 处风险全部接受并逐条复核**；其中 2 处（§3.14 JIT 命中路径、§3.15 GPU 全局 buffer）在复核中被追实为独立条目。第二次在本次修订前给出 4 项收紧要求，本版已全部落实。
+
+| # | 修订 | 处置 |
+|---|---|---|
+| 1 | `break` / `continue` 的后缀没有规范契约 ⇒ 缺陷是「未定义语法被静默接受」，不是「标签被丢弃」 | §2.2 改写，P0 → P1；补 `v3_49` |
+| 2 | `fmt` 的不变式应为「语义保持」，可解析只是必要不充分条件 | §2.3 / §4.17 改写；补 `v3_50` |
+| 3 | `v3_31` 不能区分 `V` 与 `V \| nil`；静态类型由 `infer_index` 读码定案 | §2.1 补精确根因 |
+| 4 | 递归曲线只有 3 点不足以断言复杂度 | §3.3 补 5k / 80k 两点并交代基线噪声；补 `v3_51` / `v3_52` |
+| 5 | 「生产代码零消费者」过宽：`typed.rs` 内部有消费 | §3.4 改为「lowering 边界零消费」；§1 同步 |
+| 6 | D340 两条测试要分清：只有第一条的 `tea.rs` 谓词恒真 | §3.8 收窄 |
+| 7 | JIT 三个缓存性质不同；命中后无结构校验、无淘汰 | §3.14 重写 |
+| 8 | GPU 全局 buffer 索引无边界守卫（复核中新查出） | 新增 §3.15 |
+| 9 | `p13` 的同池链路需追到实际入队点 | §2.5 补链路证据 |
+| 10 | §4.7 / §4.8 是设计选择，缺陷只在诊断质量 | 两条改写 |
+| 11 | v2 明确标注了基线，「自相矛盾」措辞不准，应为「入库即过期」 | §5.1 与归档横幅同步 |
+
+**第二次复核追加的 4 项收紧**（本版已落实）：
+
+- `p13` 同池链路追到 `exec.rs:248-250`（同一个 `Arc<TaskScheduler>` 既 `block_on` 又 `group.spawn`）+ `scheduler.rs:1117-1118`（唯一 `pool` 字段）+ `core.rs:435-436`（`Arc::ptr_eq` 断言）。
+- 递归只报原始耗时与**依赖基线取值**的比值，不推断阈值效应、不断言渐近复杂度、不把帧栈线性扫描写成因果。
+- JIT 的 `_ => mix(&mut h, 0xFF)` 分支先经 `is_chain_supported`（`native_jit.rs:126`）判定为不可达；GPU 结论限定在实读的 CUDA PTX 发射路径。
+- `p3_fmt.mora` 与其格式化输出按 stdout + exit 码逐项比对：两者均输出 `Color::Red`、exit 0。
+
+**第三次复核（收尾）追加 5 项**，本版处理如下：附录 A 的 4 行新探针曾被空行截断成独立表格（已并回主表）；§6 与 §2 章节口径同步为「lowering 边界零消费」与「§2.2 已降为 P1」；§3.3 改为同时给出原始总耗时比值与两种基线下的净比值，并撤回「对波动不敏感」的说法；§3.14 / §3.15 在补读 `is_step_supported` 全文、`kernel_cache_key` 全部调用点与 `launch_compiled_kernel` 余下部分后收窄结论；§4.17 改用**精确格式化输出**（stderr 分离）比对，并把等价性限定在该 fixture。
 
 ---
 
@@ -35,7 +63,7 @@
 
 | 项 | 数值 | 口径 |
 |---|---|---|
-| HEAD | `258c12e` | `git log --oneline -1` |
+| 审计基线（代码状态） | `258c12e` | 审计时的 `git log --oneline -1`；本报告只新增文档与探针、未改任何生产代码，故代码状态不变 |
 | `Cargo.toml` version | 0.112.0 | — |
 | `unsafe {}` | 311 处 / 12 文件 | `rg 'unsafe\s*\{' src` |
 | `.unwrap()` | 149 处 / 22 文件 | `rg '\.unwrap\(\)' src` |
@@ -47,20 +75,22 @@
 | 模板化注释 | **317 / 335 = 94.6%** | 「X tests for <路径>」 |
 | `TypeckResults` 侧表 | 10 张 | `src/hir/results.rs` |
 | 零生产者侧表 | **6 张** | 六个 `insert_*` 全仓只出现在 `src/hir/results.rs` |
-| `.results()` 生产调用点 | **0** | 唯一非文档调用点是 `tests/hir_typed.rs:54` |
-| 探针 | 64 个 `.mora`（本轮新增 44 个 `v3_*`） | `tests/fixtures/defect_probes/` |
+| `.results()` 外部调用点 | **0** | 唯一非文档调用点是 `tests/hir_typed.rs:54`；`src/hir/typed.rs` 内部直接消费侧表（见 §3.4） |
+| 探针 | 68 个 `.mora`（本轮新增 44 个 `v3_*` + 复核补 4 个 `v3_49`–`v3_52`） | `tests/fixtures/defect_probes/` |
 
 ---
 
 ## 2. P0 —— 健全性击穿 / 静默错误编译 / 死锁 / 毁源码
 
+**本章实际 P0：§2.1、§2.3、§2.4、§2.5。** §2.2 已在顾问复核后降为 P1（见 §0.4 第 1 条），为保持全文交叉引用稳定仍留在本章。
+
 ### 2.1 dict 缺失键读取击穿类型健全性（A）
 
 - `v3_24`：`takes_int(d["zz"])`，`--check` 输出 `No type errors found. (10 expressions)`（exit 0）；运行输出 `call =	nil`，exit 0。
-- `v3_31`：`takes_str(d["a"])` 被拒 `expected string, got int` ⇒ `d[k]` 的静态类型确实是 `V`，不是 `V | nil`。
+- `v3_31`：`takes_str(d["a"])` 被拒 `expected string, got int` ⇒ `d[k]` 的静态类型**不是**按字面键特化的。但这条**不能区分 `V` 与 `V | nil`**（诊断消息可能折叠 union）——静态类型由下面的 `infer_index` 读码定案。
 - `v3_01`：`d["zz"]` 打印 `nil`。
 
-根因：`dict<K,V>` 的下标读取在类型层声明为 `V`，运行期对缺失键返回 `nil`；既没有 `Option`/`result` 通道，也没有「键必须存在」的静态约束。
+根因（B，读码定案）：`src/typeck/hir_hm/expr/mod.rs:1273` 的 `infer_index` 在 dict 分支（`:1279`）直接 `Type::Dict(_, value) => (**value).clone()` —— **静态类型就是 `V`**；而同一个 `dict<K,V>` 的 `get` 方法在 `src/typeck/builtin_methods/dict.rs:20` 返回 `Type::Union(vec![value.clone(), Type::Nil])`。⇒ **两种读取方式在类型层给出不同的缺失键语义**：下标承诺「键存在」（`V`），`get` 承认「可能缺失」（`V | nil`）；运行期下标对缺失键返回 `nil`，既没有 `Option`/`result` 通道，也没有「键必须存在」的静态约束。
 
 规范口径：`docs/mora-spec.md` 检索不到 dict 缺失键读取的语义条款（检索词：缺失键 / 键不存在 / dict…nil）⇒ **既无规范依据，也无类型保护**。
 
@@ -68,7 +98,7 @@
 
 修法方向：下标读取的静态类型必须反映缺失可能（`V | nil` 或 `result<V, …>`），或引入「键存在」的类型级证明。**只在运行期补 nil 检查是不够的**——那只是把静默错值换成运行期崩溃。
 
-### 2.2 `break <label>` 的标签被静默丢弃（A）
+### 2.2 `break` / `continue` 的后缀被静默丢弃（A；定级 P0 → P1）
 
 `v3_39`（`for i` / `for j` / `if j == 2 then break outer end`）输出：
 
@@ -81,6 +111,8 @@ done
 
 exit 0 —— **只跳内层**。`outer` 从未声明，却没有任何诊断（对照 `v3_23`：未绑定名字在表达式位置会报 `Unbound variable 'f'`）。
 
+`v3_49`（复核补测）：`break 1 + 2` 与 `continue 1 + 2` 同样 **exit 0**，输出 4 行 `break-loop i= 1` / `continue-loop j= 1` / `continue-loop j= 3` / `done`（制表符已替换为空格）⇒ 后缀不限于标识符，**任意表达式**都被静默丢弃，控制流按裸 `break` / `continue` 执行。
+
 根因链（B）：
 
 | 位置 | 事实 |
@@ -92,9 +124,9 @@ exit 0 —— **只跳内层**。`outer` 从未声明，却没有任何诊断（
 
 ⇒ IR 里有标签字段，但**没有生产者也没有消费者**：这是一个死字段。`continue <label>` 同形（`src/hir/lower/stmt.rs:174-175`）。
 
-规范口径：`docs/mora-spec.md` 只给出 `break` / `continue`（:566、:569），未定义带标签形式；全仓 `.mora` 无 `break <标识符>` 用法。
+规范口径：`docs/mora-spec.md` 只给出 `break` / `continue`（:566、:569），未定义带标签形式，也未定义任何后缀；全仓 `.mora` 无 `break <标识符>` 用法 ⇒ **标签与后缀都没有规范契约**。
 
-判定：语法被静默接受并丢弃 ⇒ 至少应当报「不支持的语法」，而不是安静地改变控制流。
+判定：这是**未定义语法被静默接受**（解析器把 `break` / `continue` 之后的一切都当表达式吞掉，lowering 再把标签字段硬编码为空串）⇒ 至少应当报「不支持的语法」，而不是安静地按裸 `break` / `continue` 执行。**定级由 P0 降为 P1**：语言从未承诺标签或后缀语义，被破坏的是「未知语法必须报错」这条解析器不变式，而不是已承诺语义的正确性；它与 §2.4 共享同一个不变式（见 §7 修复顺序）。
 
 ### 2.3 `mora fmt` 会毁掉源码（A）
 
@@ -108,7 +140,7 @@ exit 0 —— **只跳内层**。`outer` 从未声明，却没有任何诊断（
 - `src/cli/fmt.rs` `run_fmt`：非 `--check` / `--stdout` 时，对每个有差异的文件直接 `fs::write(path, formatted)`；**不带参数时递归格式化当前目录下全部 `*.mora`**（`print_fmt_usage` 与 `collect_mora_files`）。没有备份、没有 diff、没有写盘前校验。
 - 同一格式化器 `crate::syntax::format::format_document` 被 `mora-lsp` 共享（`src/cli/fmt.rs` 文件头注释：「与 `mora-lsp` 共享唯一 CST 格式化器…CLI 与编辑器保存时格式化结果逐字节一致」）⇒ **编辑器保存时格式化同样会写出 `--1`**。
 
-修法方向：不是补一张 token 表，而是把「**格式化输出必须能被同一前端重新解析**」写成格式化器的不变式，并在写盘前做往返校验（`format_document` → 重新解析 → 失败则拒绝写盘并报错）。
+修法方向：不是补一张 token 表，而是把「**格式化输出必须与输入语义等价**」写成格式化器的不变式，并在写盘前做往返校验（`format_document` → 重新解析 → 失败则拒绝写盘并报错）。**可重新解析只是必要条件，不是充分条件**：`v3_50` 证明 `Color ::Red` 能重新解析、且 stdout 与 exit 码同原文件一致（§4.17），但它仍然改变了源码的规范形式 ⇒ 不变式必须同时要求「可解析」与「语义不变」。
 
 ### 2.4 `for` 头部静默吞掉多余 token（A）
 
@@ -133,6 +165,8 @@ while !self.at_stmt_end() && !self.at(SyntaxKind::InKw) {
 - 对照 `p12_exec_parallel_spawn.mora`：正常返回（单个 spawn 调用未达饱和）。
 
 根因（B）：`src/runtime/builtins/exec.rs:249` `sched.block_on(exec_parallel_async(...))` —— 同步 builtin 在 worker 上停车，而它等的子任务只能由同一池的 worker 执行；池大小取 `thread::available_parallelism()`（`src/runtime/scheduler.rs:1138`）。
+
+同池链路（B，已追到入队点）：`exec.rs:248` 取 `core.reactor().scheduler()`，`:249-250` 用**同一个** `Arc<TaskScheduler>` 既 `block_on` 又传给 `exec_parallel_async`；后者在 `:274` 用它建 `group` 并 `spawn` 子任务 ⇒ 子任务入队到该调度器唯一的 `pool`（`scheduler.rs:1117-1118` 只有一个 `pool: Arc<ExecutorPool>` 字段；入队点 `:899` / `:1303` / `:1610`）。`core.rs:435-436` 的仓库自带断言 `Arc::ptr_eq(core.scheduler(), scoped.scheduler())` 与 `Arc::ptr_eq(core.reactor().scheduler(), scoped.scheduler())` 钉住「reactor 与 core 用同一个调度器实例」；`block_on`（`scheduler.rs:1161-1180`）在当前线程 `thread::park()`（`:1177`）。⇒ **阻塞方与被等的子任务确实同池**。调用线程的身份：调度器的 spawn 路径（`scheduler.rs:1292-1303`）把 future 包成 `ExecutorTask { pool: Arc::clone(&self.pool) }`（`:1301`）并 `self.pool.enqueue(...)`（`:1303`），而 `worker_loop`（`:903`）在池的工作线程上 `poll` 这些 future ⇒ `p13` 里每个 `exec.parallel` 调用都发生在被 spawn 的 future 内，**调用线程就是该池的 worker**；VM 侧取的是同一个调度器（`engine.rs:1433` / `:3634` 的 `Arc::clone(self.core.scheduler())`）。未逐行追到 `engine.rs:3634` 之后 `ControlSpawnTarget::Call` → `spawn` 的具体调用点（本轮只读到该函数头部）。
 
 面（B）：`src` 下 `.block_on(` 共 **14 处 / 7 文件** —— `runtime/scheduler.rs`(4)、`runtime/reactor.rs`(3)、`runtime/builtins/exec.rs`(2)、`runtime/vm/engine.rs`(2)、`cli/test_runner.rs`(1)、`runtime/builtins/impls.rs`(1)、`runtime/tls/mod.rs`(1)。哪些确实落在 worker 上需逐点判定（v2 已判定 `engine.rs:236` 在顶层主线程、安全）。
 
@@ -176,29 +210,43 @@ Self::Binary(_, _, op, _) => match op {
 
 ⇒ 算术密集代码拿不到 GVN / LICM / DCE；`opt=2` 反而多出 8 字节。修法必须先回答「`Binary` 为什么全部 `Fallible`」——溢出检查是运行期语义，能否纯化要与 `tests/int_overflow_semantics.rs` 的契约一起决定，不能只改 purity 表。
 
-### 3.3 非尾递归是 O(n²)（A 量化）
+### 3.3 非尾递归在 10k–80k 区间近似二次（A 量化；渐近复杂度未断言）
 
-| 探针 | 深度 | 总耗时 | 净耗时（减基线） |
+| 探针 | 深度 | 总耗时（原始） | 净耗时（减本轮末次基线 1487 ms） |
 |---|---|---|---|
-| `v3_44` 基线 | — | 1689 ms | — |
-| `v3_43` | 10,000 | 2353 ms | 664 ms |
-| `v3_36` | 20,000 | 4649 ms | 2960 ms |
-| `v3_37` | 40,000 | 14831 ms | 13142 ms |
+| `v3_44` 基线（本轮首次） | — | 2877 ms | — |
+| `v3_44` 基线（本轮末次） | — | 1487 ms | — |
+| `v3_51` | 5,000 | 1668 ms | 181 ms |
+| `v3_43` | 10,000 | 2247 ms | 760 ms |
+| `v3_36` | 20,000 | 4318 ms | 2831 ms |
+| `v3_37` | 40,000 | 12901 ms | 11414 ms |
+| `v3_52` | 80,000 | 47572 ms | 46085 ms |
 | `v3_08` | 200,000 | **90 s 未完成** | — |
 
-每翻倍约 4.4 倍（2960/664 = 4.46；13142/2960 = 4.44）⇒ 二次。`v3_08` 按二次外推约需 5 分钟，与「90 秒未完成」一致。
+**原始总耗时**（不扣基线）翻倍比：10k→20k **1.92**、20k→40k **2.99**、40k→80k **3.69**；5k→10k 只有 1.35 —— 固定启动成本把浅深度的比值压低，原始比值只能当下界参考。
+
+**净耗时**翻倍比（减末次基线 1487 ms）：5k→10k **4.20**、10k→20k **3.73**、20k→40k **4.03**、40k→80k **4.04**。
+
+**净耗时对基线取值敏感，不作为独立证据**：改用本轮首次基线 2877 ms 时，20k→40k 的净比值变成 **6.96**、40k→80k 变成 **4.46**，而 5k / 10k 的净耗时变成**负数**（−1209 / −630 ms）⇒ 同一组原始数据在两种基线下给出不同比值，净耗时与翻倍比不能单独支撑复杂度结论。
+
+**浅深度被基线波动淹没**：两次基线实测相差 1390 ms，而 5k 的净耗时（181 ms 或 −1209 ms）在两种基线下都小于这个量级 ⇒ **5k 点不能作为阈值效应的证据**。上一轮用 1620 ms 作基线算出「5k 净 19 ms、比值 34.9」，该量级落在基线波动内，本版不采纳。
+
+**不据此断言渐近复杂度**：5 个点 + 未隔离的机制，只能说「原始总耗时在 20k→40k→80k 上分别增长 2.99× / 3.69×，与二次一致」；`v3_08`（20 万层）90 s 未完成与二次外推（80k 47.6 s ⇒ 200k ≈ 5 分钟）不矛盾，但也未排除其他解释。上一轮同机原始总耗时为 2353 / 4649 / 14831 ms（10k / 20k / 40k），本版不据此声称「对波动不敏感」—— 两次运行的基线未对齐，无法分离启动成本差异。
 
 对照：尾递归正常（`v3_09` 1000 万层，27.4 s，exit 0，`tco = 10000000`）。
 
-候选机制（B，**未隔离验证**）：`src/runtime/vm/engine.rs:1552` 每条指令 `(blk.insts[frame.pc].clone(), km)` 克隆 `ControlInst`；`:1293` 续延恢复 `cont.frames.clone()` 克隆整帧栈。二者都是每步常数开销，**不能解释二次**；真正的二次来源本轮未定位。
+候选机制（B，**未隔离验证，不作因果结论**）：`src/runtime/vm/engine.rs` 有 4 处对帧栈的线性扫描 —— `:422`（`self.frames.iter().rev().find_map`）、`:1134`（`schedule_eval` 的 `self.frames.iter().enumerate().rev().find_map`）、`:1224`（`lookup_visible_binding`）、`:1241`（`find_barrier` 的 `rposition`）；每层递归若触发任一处即 O(深度)。`:1552` 每条指令克隆 `ControlInst`、`:1293` 续延恢复克隆整帧栈是每步常数/线性开销，**不能单独解释二次**。真正的二次来源本轮未定位。
 
-### 3.4 类型结论侧表：10 张里 6 张零生产者，生产代码零消费者（B）
+### 3.4 类型结论侧表：10 张里 6 张零生产者，lowering 边界零消费（B）
 
 - `src/hir/results.rs`：`TypeckResults` 有 10 张表（`expr_types`、`expr_effects`、`closure_param_specs`、`struct_defs`、`enum_defs`、`fn_return_types`、`method_resolutions`、`compiled_kernels`、`env_types`、`bindings`）；模块文档自陈「生产者是 HM/Trait/Omega 求解器，消费者是 `lower_typed` 与 LSP 侧表」。
 - 六个写入方法 `insert_expr_effect` / `insert_closure_params` / `insert_fn_return_type` / `insert_method_resolution` / `insert_compiled_kernel` / `insert_env_type` 在 `src` 全树**只出现在 `src/hir/results.rs` 自身** ⇒ 这 6 张表**零生产者**（`expr_types` / `bindings` / `struct_defs` / `enum_defs` 有生产者，分布在 `typeck/hir_hm/{env,mod,signature}.rs`、`typeck/modules/{mod,hir}.rs`、`typeck/solver/mod.rs` 等）。
-- `.results()` 的调用点：全仓只有 `tests/hir_typed.rs:54`（测试断言 `expr_type_count()`）与文档 ⇒ **生产代码零消费者**；`src/mir/control/lower/mod.rs:50-56` 的 `lower_typed_inner` 只读 `typed.program()` 与 `typed.imported()`。
+- 消费侧要分两层看（B）：
+  - **lowering 边界零消费**：`src/mir/control/lower/mod.rs:50-56` 的 `lower_typed_inner` 只读 `typed.program()` 与 `typed.imported()`，不读任何侧表；`.results()` 访问器（`src/hir/typed.rs:108`）的外部调用点全仓只有 `tests/hir_typed.rs:54`（测试断言 `expr_type_count()`）与文档。
+  - **`typed.rs` 内部有 4 处直接消费**：`:89`（`elaborate_with_imports` 的「每个表达式节点必须有类型结论」覆盖检查）、`:121`（`snapshot()` 读 `expr_type`）、`:214` / `:225`（`from_results` 读 `expr_type` 与 `fn_return_types()`）、`:260`（`binding_nodes` 读 `results.binding`）；`:190` 的 `AnalysisSnapshot::fn_return_type` 是给 LSP 的公开访问器。
+  - ⇒ 「生产代码零消费者」这个说法**过宽**，准确表述是：**类型结论在 lowering 边界被丢弃**（无单态化、无去装箱、无类型驱动优化），而 elaborate / LSP 通道确实在用 `expr_types` / `bindings` / `fn_return_types` 三张表。
 
-⇒ 类型检查的结论在降低边界被丢弃（无单态化、无去装箱、无类型驱动优化），且 6 张表连写都没人写。`src/test_support.rs:384-387` 的 `lenient_lower` 之所以要手工补 `Type::Error`，正是因为 `elaborate_with_imports` 要求「每个表达式节点都有类型结论」——这条不变式只覆盖 `expr_types` 一张表。
+⇒ 类型检查的结论在 lowering 边界被丢弃（无单态化、无去装箱、无类型驱动优化），且 6 张表连写都没人写。`src/test_support.rs:384-387` 的 `lenient_lower` 之所以要手工补 `Type::Error`，正是因为 `elaborate_with_imports`（`typed.rs:89`）要求「每个表达式节点都有类型结论」——这条不变式只覆盖 `expr_types` 一张表。
 
 ### 3.5 dict 未知方法过类型检查（A）
 
@@ -218,13 +266,15 @@ Self::Binary(_, _, op, _) => match op {
 
 `src/runtime/compute_dag.rs:2993`：`let per_node = dur_ns / (self.nodes.len().max(1) as u64);`，随后 `start_ns + (i as u64) * per_node`、`dur_ns: per_node.max(1)`（:2994-3005）⇒ Chrome Trace 里每个节点的 `dur` 是「总耗时 ÷ 节点数」，与实际调度无关；`mora profile` 的 DAG 火焰图不能用于定位瓶颈。
 
-### 3.8 数值转换守卫普查只覆盖 4.4%，且唯一实质断言恒真（B）
+### 3.8 数值转换守卫普查只扫 4.4% 的词法命中，且第一条测试的 `tea.rs` 谓词恒真（B）
 
 `tests/numeric_cast_guard_census.rs`：
 
-- 扫描目录写死为 `src/runtime/builtins`，而该目录只有 12 个 `.rs`、69 处 `as <整型>`；全仓 `src` 是 1553 处 / 78 文件 ⇒ **覆盖面 4.4%**。
+- 扫描目录写死为 `src/runtime/builtins`，而该目录只有 12 个 `.rs`、69 处 `as <整型>`；全仓 `src` 是 1553 处 / 78 文件 ⇒ **69/1553 = 4.4% 是词法比例**（按 `as <整型>` 的出现次数算），不等于「守卫覆盖面」：该判据真正的分母是「右值可追溯到用户实参的转换」，而 `hits` 只在这个目录内统计。
 - 文件头自陈「全称普查」「历史口径：`src/` 下全部 60 处 / 210 处」，与当前实测（69 / 1553）不符。
-- 唯一「不许有无守卫项」的实质断言是 `!unguarded.iter().any(|u| u.contains("tea.rs"))`；`src/runtime/builtins` 的 12 个文件里**没有 `tea.rs`**（`traits / stats / registry / numeric / mod / method / math / linalg / impls / file / exec / bytes`）⇒ 该断言恒真。
+- 两条测试要分清：
+  - 第一条 `d340_user_facing_numeric_casts_all_have_guards` 的「不许有无守卫项」断言是 `!unguarded.iter().any(|u| u.contains("tea.rs"))`；`src/runtime/builtins` 的 12 个文件里**没有 `tea.rs`**（`traits / stats / registry / numeric / mod / method / math / linalg / impls / file / exec / bytes`）⇒ **该断言恒真**。
+  - 第二条 `d340_every_unguarded_cast_has_a_confirmed_source` **有实质断言**：钉住 `exec.rs` 的 `Value::Int(self.idx as i64)`、`method.rs` 的 `String.len()` 转换行、`window` / `batch` 两个 arm 的 `if size <= 0.0` 守卫与消息文本、`stats.rs` 的 `n.fract() == 0.0` 与分桶转换行 ⇒ 它是「当前实现快照钉子」，不是恒真。
 - 正面：它确实带了两个计数下界（`scanned >= 6`、`hits >= 1`），符合「全称判据必须配计数下界」；但下界写 6 而注释写「应有 10+ 个 .rs」，实际 12 个。
 
 ### 3.9 `core_architecture_guard` 的 `target_file` 从不打开（B）
@@ -251,9 +301,32 @@ Self::Binary(_, _, op, _) => match op {
 
 `src/runtime/vm/engine.rs:1552` `(blk.insts[frame.pc].clone(), km)`；`:1293` `let mut restored = cont.frames.clone();`。
 
-### 3.14 JIT 缓存以 64 位哈希为键（B）
+### 3.14 三个 JIT 缓存命中后无结构校验、且无淘汰上限（B；碰撞概率未量化）
 
-`src/runtime/native_jit.rs:1440-1441` `HashMap<u64, Arc<CompiledNativeKernel>>` / `…F32>`；`:1785` `HashMap<u64, Arc<CompiledGemmMicroKernel>>` ⇒ 键只有 64 位哈希，碰撞即执行错误机器码；是否另有结构校验或淘汰本轮未复核。
+| 缓存 | 键 | 命中路径 | 性质 |
+|---|---|---|---|
+| `JIT_CACHE`（`native_jit.rs:1440`） | `kernel_cache_key`（`:1356`）的 64 位 FNV-1a 风格哈希（基 `0xcbf2_9ce4_8422_2325`、乘数 `0x0000_0100_0000_01b3`），混入 `n_inputs` / `broadcast_mask` / `use_avx2` / `steps.len()` 与每步的判别子 + 操作数 | `:1480` `cache.read().get(&key)` 直接返回 | 哈希键，**不比对结构** |
+| `JIT_CACHE_F32`（`:1441`） | 同上再 `^ 0xF320_F320_F320_F320` 隔离命名空间 | `:1452` 同上 | 同上 |
+| `JIT_GEMM_CACHE`（`:1785`） | `0x6E33_0000 \| is_f64<<3 \| rows_4<<2 \| has_bias<<1 \| apply_relu` | `:1799` 同上 | **4 个布尔的精确位编码（16 个取值），无哈希碰撞** |
+
+- 命中路径三处都是 `get(&key).cloned()` 后直接 `return Ok(hit)` ⇒ **命中后不校验 `n_inputs` / `broadcast_mask` / `steps` 是否与缓存的机器码对应**。
+- 键里的 `_ => mix(&mut h, 0xFF)`（未支持变体折叠成同一个混入值）**不可达**：`is_step_supported`（已读完全部分支）只对 `Add / Sub / Mul / AddScalar / SubScalar / MulScalar / Neg / Abs / Sqrt / Relu / StepPos / Sign`（无条件 `true`）与 `DivScalar(_, c, false)`（`c != 0.0`）返回 `true`，其余 `_ => false`；这 13 个变体在 `kernel_cache_key` 里各有独立判别子（1..13）⇒ 能进入键计算的 step 不会落到 `0xFF`。`kernel_cache_key` 也只有两个调用点（`:1451` / `:1479`），且都在 `try_run` 的 `is_chain_supported`（`:126`）闸门之后（`:1541` / `:1556`）。
+- 三个缓存都只 `insert`；`native_jit.rs` 全文未见 `remove` / `clear` / 容量上限 ⇒ 元素链缓存的键空间随「不同链的数量」单调增长（本轮未见淘汰）。`JIT_GEMM_CACHE` 的键空间被 4 个布尔钉死在 **16 个取值**，不存在增长问题。
+- **碰撞概率未量化**：64 位哈希在活跃链数量远小于 2^32 时碰撞概率极低，实际风险取决于同时活跃的不同链数量，本轮未统计 ⇒ 本条的实质风险是「命中后无结构校验 + 元素链缓存无淘汰上限」，而不是「碰撞即执行错误机器码」这种无条件断言。
+
+### 3.15 GPU 全局 buffer 索引无边界守卫（B；本机无 GPU，仅静态定案）
+
+三层都只对 **shared** 内存给了保证，全局 buffer 一层都没有：
+
+| 层 | shared 路径 | 全局 buffer 路径 |
+|---|---|---|
+| 证明 | `src/common/kernel_bounds.rs` 的 `verify_kernel_shared_bounds` / `analyze_kernel_shared_bounds_for_codegen` 只分析 `LoadShared` / `StoreShared`，结论存 `sites: HashMap<SharedSiteId, SharedAccessSafety>`，未命中 fail-closed 为 `NeedsRuntimeGuard` | 全局 `KernelStmt::Store` / `KernelExpr::Load` 只被遍历以分析 index / value，**不产生任何安全性结论**；全仓检索 `GlobalBounds` / `global_bounds` 无命中 |
+| 发射（CUDA PTX） | `StoreShared` / `LoadShared` 分支调用 `self.shared_proofs.safety_for_store` / `safety_for_load`，按结论发射守卫 | `st.global.*`（`kernel_compiler.rs:259 / 264 / 269 / 276 / 283 / 299`）与 `ld.global.*`（`:551 / 558 / 565 / 573 / 582 / 592`）都是 `mul.wide.s32 off, idx, N` → `add.u64 ptr, base, off` → 直接访存，**无任何守卫** |
+| 启动 | `launch_compiled_kernel`（`:3237`）校验 grid / block 为正且不超过 `MAX_KERNEL_*`、参数个数、dtype、连续性与零偏移、跨设备一致性 | 同一函数把 buffer 长度作为 `KernelLaunchArg::VramBuffer { handle, byte_len, dtype }` 交给后端，但**不校验「索引表达式是否落在 buffer 元素数内」**（启动期也无法校验运行期索引）；PTX 发射路径也不据 `byte_len` 生成任何边界比较 |
+
+⇒ 越界全局访存在 CUDA 上是未定义行为（静默读写相邻显存或非法访存），而 shared 路径有 fail-closed 的运行期守卫 ⇒ **同一个 `kernel` 语言里两类 buffer 的安全保证不对等**，且这个不对等在类型层与启动层都不可见。同一份 kernel 走 CPU 时进的是自述「bounds-checked, zero unsafe」的协作模拟器（buffer 以 `CpuParamBuf` 承载）⇒ **同一个越界索引在 CPU 模拟路径被拦、在 GPU PTX 路径是 UB**，不对等又叠加了一层。
+
+限制：本条只覆盖实读的 CUDA PTX 发射路径（`emit_ptx` / `emit_ptx_for_block`，`:932` / `:938`）；SPIR-V 路径（`emit_spirv_words`，`:2375`）、后端 `launch_custom_kernel` 是否据 `byte_len` 另做检查、CPU 模拟器的边界检查实现细节，本轮均未读；本机无 GPU，未复现。
 
 ---
 
@@ -283,13 +356,17 @@ Self::Binary(_, _, op, _) => match op {
 
 `v3_23` 报 `Unbound variable 'f'`（exit 2）⇒ 没有 `let rec` / 具名 lambda 形式，递归只能靠 `task`。
 
-### 4.7 struct 字段不可写（A）
+### 4.7 struct 字段不可写（A；设计选择，缺陷只在诊断）
 
 `v3_17`（`assign p.x = 5i`）报 `parse error` / `Unexpected character '.x '`（exit 2）⇒ 字段写入在语法层就不存在；`assign_stmt`（`parser.rs:1370-1393`）只接受裸标识符。
 
-### 4.8 `fn` 命名声明缺失，`task` 有签名（A，修正 v2 §2.5）
+判定：**不可变字段是设计选择**（规范未承诺字段写入），不算缺陷；缺陷在**诊断质量** —— 把 token 片段说成 `Unexpected character '.x '`（`.x` 不是字符，是两个 token），且不提示「字段写入不被支持」。
+
+### 4.8 `fn` 命名声明缺失，`task` 有签名（A；设计选择，缺陷只在诊断；修正 v2 §2.5）
 
 `v3_15`（`task add(a: int, b: int): int`）`--check` 通过；`v3_16`（`fn add(a: int, b: int) -> int`）报 **5 条 parse error，且顺序倒置**（先报第 4 行 `end`，再报第 2 行 `->` / `:` / `fn`），并把 token 说成 `Unexpected character`。
+
+判定：**只有 `task` 一种命名声明是设计选择**（规范以 `task` 为声明形式），不算缺陷；缺陷在**诊断质量** —— 错误条数与顺序都误导（先报无关的 `end`），且把 token 描述成 `Unexpected character`。
 
 ### 4.9 JSON 深度上限 256，错误标签误导（A）
 
@@ -330,9 +407,21 @@ Self::Binary(_, _, op, _) => match op {
 
 `src/cli/install.rs` 检索 `sha256` / `checksum` / `version` **零命中**。
 
-### 4.17 `mora fmt` 仍会破坏 `::`（A，v2 遗留）
+### 4.17 `mora fmt` 仍会破坏 `::` 的规范形式（A，v2 遗留；**不破坏语义**）
 
 `p3_fmt.mora` → `fmt --stdout` 输出 `let c = Color ::Red`，exit 0。根因 `src/syntax/format.rs:421-431`：`ColonColon` 只在「紧贴右侧（prev）」表里，不在「紧贴左侧（next）」表（:422-426）⇒ `::` 前被插空格。
+
+复核补测（stderr 分离后比对）：
+
+| 项 | `p3_fmt.mora`（原文件） | `fmt --stdout` 的**精确输出**（未加任何注释） | `v3_50_fmt_colon_roundtrip.mora`（精确输出 + 一行注释） |
+|---|---|---|---|
+| 运行 stdout | `Color::Red` | `Color::Red` | `Color::Red` |
+| exit 码 | 0 | 0 | 0 |
+| `--check` | — | — | `No type errors found. (3 expressions)`，exit 0 |
+
+（精确输出由 `mora fmt --stdout p3_fmt.mora > <tmp>` 生成后直接运行；入库的 `v3_50` 额外带一行说明注释，因此它**不是**逐字节的格式化输出。）
+
+⇒ 在这一个 fixture 上，`::` 的格式化**只破坏规范形式，不破坏可解析性与语义**（与 §2.3 的 `- -1` → `--1` 不同，后者输出不可解析）。它仍是格式化器缺陷（同一不变式：输出应与输入语义等价且保持规范形式），但严重度低于 §2.3。**等价性只在此 fixture 上验证**，未做全语料往返测试。
 
 ### 4.18 AI 栈若干条目升级为 B
 
@@ -346,7 +435,7 @@ Self::Binary(_, _, op, _) => match op {
 
 ### 5.1 v2 的结论在 HEAD `258c12e` 上已修复（7 条）
 
-**v2 与这些修复在同一个提交 `258c12e` 入库**，但报告基线写的是父提交 `1200398` ⇒ v2 描述的是修复前的状态，与同提交的代码自相矛盾。
+**v2 与这些修复在同一个提交 `258c12e` 入库**，而 v2 的基线写的是父提交 `1200398`（v2 开头明确标注了基线与审计日）⇒ v2 描述的是修复前的状态，**入库即过期**（不是自相矛盾：它没有声称自己描述的是 `258c12e`）。
 
 | v2 条目 | HEAD 实测 |
 |---|---|
@@ -395,7 +484,7 @@ Self::Binary(_, _, op, _) => match op {
 | §2.3 | `fmt` 破坏 `::` | 仍在 → §4.17 |
 | §2.4 | dict 未知方法过检查 | 仍在 → §3.5 |
 | §2.5 | 无带签名函数声明 | **需修正** → §4.8 / §5.4 |
-| §3.1 | 类型结论不进入后端 | 仍在，并量化到「10 张表 6 张零生产者、生产零消费者」→ §3.4 |
+| §3.1 | 类型结论不进入后端 | 仍在，并量化到「10 张表 6 张零生产者、lowering 边界零消费」→ §3.4 |
 | §3.2 | Union OR 谓词 | **已修复** → §5.1 |
 | §3.3 | `ForAll` 剥壳 | **已修复** → §5.1 |
 | §3.4 | 跨模块擦除 | **已修复** → §5.1 |
@@ -418,24 +507,25 @@ Self::Binary(_, _, op, _) => match op {
 | 级别 | 事项 | 依据 |
 |---|---|---|
 | **P0** | dict 下标读取的静态类型必须反映缺失键（语言级决策，不是运行期 nil 检查） | §2.1 |
-| **P0** | `break` / `continue` 的标签：要么实现，要么报「不支持的语法」；禁止静默丢弃 | §2.2 |
-| **P0** | 格式化器建立「输出可被同一前端重新解析」不变式 + 写盘前往返校验 | §2.3 |
+| **P0** | 格式化器建立「输出与输入语义等价」不变式 + 写盘前往返校验（可解析是必要不充分条件） | §2.3 |
 | **P0** | `for` 头部非预期 token 必须落 `ErrorNode`；把该规则写成解析器不变式并配全称守卫 | §2.4 |
 | **P0** | 阻塞 builtin 改走 `VmYield::AwaitFuture`，禁止在 worker 上 `block_on` | §2.5 |
+| **P1** | `break` / `continue` 之后的非预期后缀必须报错（未定义语法不得静默接受） | §2.2 |
 | **P1** | `as <非 dyn>` 必须报错或实现；同步修正 `docs/mora-spec.md` | §3.1 |
 | **P1** | 先决定 `Binary` 能否纯化（与溢出检查契约一起），再谈优化器 | §3.2 |
-| **P1** | 定位非尾递归的二次来源（`v3_08` 20 万层 90 s 未完成） | §3.3 |
+| **P1** | 定位非尾递归在 10k–80k 区间的二次来源（`v3_08` 20 万层 90 s 未完成；5k 点被基线噪声淹没，不作阈值依据） | §3.3 |
 | **P1** | 类型结论侧表：先决定 6 张零生产者表是删还是补，再谈接入 lowering | §3.4 |
 | **P1** | dict 未知方法应在类型检查期拒绝 | §3.5 |
 | **P1** | epoll 补 `EPOLL_CTL_MOD`、兴趣为空时 `DEL`、stale 扫描改索引 | §3.6 |
 | **P1** | `compute_dag` 逐节点耗时改为真实计时或删除该 trace 段 | §3.7 |
-| **P1** | 数值转换普查扩到全 `src`，并把 `tea.rs` 恒真断言换成真实判据 | §3.8 |
+| **P1** | 数值转换普查扩到全 `src`，并把第一条测试的 `tea.rs` 恒真断言换成真实判据（第二条测试有实质断言，保留） | §3.8 |
 | **P1** | `core_architecture_guard` 校验 `target_file` 真实存在 | §3.9 |
 | **P1** | `test_support` 加 `#[cfg(test)]` 或把 `lenient_lower` 移出生产库 | §3.10 |
 | **P1** | `std/manifest.json` 的 505 声称：实现或改清单 | §3.11 |
 | **P1** | HTTP `workers` 回收已完成任务 | §3.12 |
 | **P1** | 每步指令克隆 / 续延整栈克隆 | §3.13 |
-| **P1** | JIT 缓存改结构键或加结构校验 | §3.14 |
+| **P1** | JIT 缓存改结构键或命中后加结构校验，并补淘汰 / 上限（GEMM 键已是精确位编码，风险在无校验与无淘汰） | §3.14 |
+| **P1** | GPU 全局 buffer 索引补边界守卫或 fail-closed 证明（与 shared 路径对齐；本机无 GPU，仅静态定案） | §3.15 |
 | **P2** | 版本注释、架构图提交戳与新鲜度守卫、嵌套上限注释、库入口栈预算 | §4.1–§4.3 |
 | **P2** | 负维度、lambda 自递归、struct 字段写入、`fn` 声明、JSON 错误标签 | §4.5–§4.9 |
 | **P2** | rename 作用域与坐标单位、词法器收敛、分类清单模板注释与 Known-defect 通道 | §4.10–§4.12 |
@@ -445,9 +535,9 @@ Self::Binary(_, _, op, _) => match op {
 
 ---
 
-## 附 A：探针清单（本轮新增 44 个 `v3_*`）
+## 附 A：探针清单（本轮新增 44 个 `v3_*` + 复核补 4 个）
 
-探针是 `.mora` 数据文件，不构成 cargo 测试目标；目录内另有 v2 时期沿用的 20 个 `p*` 探针（`p1`–`p15`），本轮在 HEAD 上重跑的结果见 §5.1。
+探针是 `.mora` 数据文件，不构成 cargo 测试目标；目录内共 68 个 `.mora`：本轮新增 44 个 `v3_*`、复核补 4 个（`v3_49`–`v3_52`）、v2 时期沿用的 20 个 `p*`（`p1`–`p15`），后者本轮在 HEAD 上重跑的结果见 §5.1。
 
 | 探针 | 验证点 | HEAD 结果 |
 |---|---|---|
@@ -482,19 +572,23 @@ Self::Binary(_, _, op, _) => match op {
 | `v3_33_match_list_elem` | list 元素 scrutinee | 仍报（exit 2） |
 | `v3_34_effect_escape_call_receiver` | 效果行逃逸（调用接收者） | `Effect row mismatch … got { Ask }`（exit 2） |
 | `v3_35_effect_control_bare_var` | 效果行逃逸（裸变量） | 同上（exit 2） |
-| `v3_36_recursion_20k` | 2 万层 | 4649 ms（净 2960 ms） |
-| `v3_37_recursion_40k` | 4 万层 | 14831 ms（净 13142 ms） |
+| `v3_36_recursion_20k` | 2 万层 | 4318 ms（净 2831 ms；上一轮 4649 ms） |
+| `v3_37_recursion_40k` | 4 万层 | 12901 ms（净 11414 ms；上一轮 14831 ms） |
 | `v3_38_fmt_double_minus` | `- -1` 格式化 | `fmt --stdout` 输出 `let x = --1` |
 | `v3_39_break_label` | `break outer` | 只跳内层，exit 0 |
 | `v3_40_for_junk` | `for i j in` | 0 错误编译执行（exit 0） |
 | `v3_41_for_dollar` | `for i $ in` | 0 错误编译执行（exit 0） |
 | `v3_42_lex_error_expr` | 表达式位置 `$` | parse error（exit 2） |
-| `v3_43_recursion_10k` | 1 万层 | 2353 ms（净 664 ms） |
-| `v3_44_baseline` | 启动基线 | 1689 ms |
+| `v3_43_recursion_10k` | 1 万层 | 2247 ms（净 760 ms；上一轮 2353 ms） |
+| `v3_44_baseline` | 启动基线 | 2877 ms（本轮首次）/ 1487 ms（本轮末次） |
 | `v3_45_fmt_output_roundtrip` | fmt 输出回灌 | parse error（exit 2） |
 | `v3_46_defer_abandon` | 放弃续延是否丢 defer | `cleanup-ran` + `r= body-done`（exit 0） |
 | `v3_47_multishot_replay` | 单发重放 | `captured-body-ran` 一次（exit 0） |
 | `v3_48_multishot_after_perform` | 多发重放 | `after-perform` 两次（exit 0） |
+| `v3_49_break_expr_suffix` | `break` / `continue` 的任意表达式后缀 | `break-loop i= 1` / `continue-loop j= 1` / `continue-loop j= 3` / `done`（exit 0，后缀被丢弃） |
+| `v3_50_fmt_colon_roundtrip` | `p3_fmt` 的 fmt 输出能否重解析、语义是否保持 | 运行 `Color::Red`（exit 0）；`--check` 通过（exit 0） |
+| `v3_51_recursion_5k` | 5 千层非尾递归 | 1668 ms（净 181 ms，落在基线噪声内） |
+| `v3_52_recursion_80k` | 8 万层非尾递归 | 47572 ms（净 46085 ms） |
 
 编号 `v3_25` / `v3_27` / `v3_29` / `v3_30` 空缺（本轮未产出）。
 
@@ -504,12 +598,18 @@ Self::Binary(_, _, op, _) => match op {
 cargo build --bin mora
 target\debug\mora.exe tests\fixtures\defect_probes\v3_24_dict_missing_key_type.mora
 target\debug\mora.exe --check tests\fixtures\defect_probes\v3_24_dict_missing_key_type.mora
+target\debug\mora.exe tests\fixtures\defect_probes\v3_49_break_expr_suffix.mora
+target\debug\mora.exe tests\fixtures\defect_probes\v3_50_fmt_colon_roundtrip.mora
+target\debug\mora.exe --check tests\fixtures\defect_probes\v3_50_fmt_colon_roundtrip.mora
+target\debug\mora.exe fmt --stdout tests\fixtures\defect_probes\p3_fmt.mora
+target\debug\mora.exe tests\fixtures\defect_probes\v3_51_recursion_5k.mora
+target\debug\mora.exe tests\fixtures\defect_probes\v3_52_recursion_80k.mora
 target\debug\mora.exe fmt --stdout tests\fixtures\defect_probes\v3_38_fmt_double_minus.mora
 target\debug\mora.exe --opt=0 build tests\fixtures\defect_probes\v3_18_opt_numeric.mora --emit-bc -o target\v3_18_o0.bc
 target\debug\mora.exe --opt=2 build tests\fixtures\defect_probes\v3_18_opt_numeric.mora --emit-bc -o target\v3_18_o2.bc
 ```
 
-注意：banner 与能力清单走 stderr（合并输出需过滤 `^(Mora v|\s+Built-in:|\s+并发与抽象:|\s+类型与执行:)`）；`--opt=N` 必须在 `args[1]`（`mora --opt=1 file.mora`），`mora build --help` 不认该选项；`p13_exec_saturation.mora` 需 60 s 超时观察；`v3_08` 需 90 s 以上。
+注意：banner 与能力清单走 stderr（合并输出需过滤 `^(Mora v|\s+Built-in:|\s+并发与抽象:|\s+类型与执行:)`）；`--opt=N` 必须在 `args[1]`（`mora --opt=1 file.mora`），`mora build --help` 不认该选项；`p13_exec_saturation.mora` 需 60 s 超时观察；`v3_08` 需 90 s 以上；`v3_52_recursion_80k.mora` 约 48 s；计时类探针建议同机同会话连跑并各测两次基线（`v3_44`）。
 
 ## 附 C：未复核清单（C 档）
 
@@ -518,7 +618,7 @@ target\debug\mora.exe --opt=2 build tests\fixtures\defect_probes\v3_18_opt_numer
 - **前端**：两套词法器规则是否分叉、管线词法/解析次数、`incremental_reparse`（`src/syntax/reparse.rs:28`）的 UTF-8 切分 panic 风险、CST→HIR 丢失借用/元组。
 - **调度器**：无 work-stealing、`spawn_blocking`（`scheduler.rs:1045`、`:1311`）是否每次新建 OS 线程、`abort`（`:800/997/1107/1696`）是否触碰执行器任务、`select_arms`（`:2214`）提前返回是否泄漏等待票据。
 - **续延/资源**：多发时线性资源帧是否被重放（`v3_48` 只验证了被捕获段重放）。
-- **GPU（本机无 GPU）**：全局 `buf` 无边界守卫、Vulkan/Metal `f64` 静默降 `f32`、VRAM 白名单、`HOST_VISIBLE`（`src` 检索零命中）、Tensor Core / shared-memory tiling / 多 stream / launch 同步。
+- **GPU（本机无 GPU）**：Vulkan / Metal `f64` 静默降 `f32`、VRAM 白名单、`HOST_VISIBLE`（`src` 检索零命中）、Tensor Core / shared-memory tiling / 多 stream / launch 同步、SPIR-V 发射路径（`emit_spirv_words`）的全局访存是否同样无守卫。（全局 buffer 索引无边界守卫已升级为 §3.15，限定在实读的 PTX 发射路径。）
 - **数值/算子**：`fp8` / `i4` GPU 静默回退 CPU、eager matmul 走 CPU 三重循环 + D2H/H2D。
 - **自动微分**：是否 7 套并存、`FlashAttentionGrad` 是否单线程标量、`trace_dag` 是否借用 eager tape。
 - **分布式**：全程 D2H + CPU TCP + H2D、`all_reduce_async` 取消后死锁（`src` 只有 `src/value.rs:749` 的方法名）、P2P 每次新建连接。
@@ -534,4 +634,4 @@ target\debug\mora.exe --opt=2 build tests\fixtures\defect_probes\v3_18_opt_numer
 - 未运行 `cargo test --all-targets` / `cargo clippy` / `cargo fmt --check`（磁盘风险）⇒ **不声称任何门禁为绿**。
 - 未修改任何生产代码；本轮只做审计与文档归档。
 - 未验证 GPU / Linux 行为（硬件与平台限制）。
-- 未获得第二模型复核（`advisor` 两次均因上游连接中断失败）。
+- 已取得两次顾问复核（第一次在提交后、只读；第二次在本次修订前），意见已逐条落实，见 §0.4。

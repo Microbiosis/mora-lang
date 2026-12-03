@@ -1,0 +1,7 @@
+-- v3-50: p3_fmt 的 fmt 输出（Color ::Red）能否重新解析、语义是否保持（顾问复核补测）
+enum Color
+  Red
+  Green
+end
+let c = Color ::Red
+print(c)

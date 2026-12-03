@@ -1,0 +1,5 @@
+-- v3-52: 非尾递归 8 万层（顾问复核补测：曲线第 5 点）
+task f(n: int): int
+  if n <= 0i then 0i else f(n - 1i) + 1i end
+end
+print("depth =", f(80000i))

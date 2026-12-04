@@ -592,6 +592,7 @@ Expected: PASS.
 ```bash
 git add src/syntax/format.rs tests/cst_format_v2.rs
 git commit -m "fix: make formatter semantics-preserving"
+```
 
 ## Phase R2 — Type System and Lowering Vertical Slice
 
@@ -1242,6 +1243,7 @@ Expected: PASS.
 ```bash
 git add src/typeck/rules/traits.rs src/typeck/rules/effects.rs src/typeck/core src/typeck/modules tests/trait_effect_v2.rs
 git commit -m "feat: complete trait and effect type semantics"
+```
 
 ## Phase R4 — AI-native Rules, LSP and Corpus Migration
 
@@ -1679,7 +1681,3 @@ git commit -m "docs: record frontend v2 acceptance"
 - Placeholder scan: no TBD/TODO; every task names files, interfaces, failing test, implementation and verification.
 - Type consistency: `TypeckResults` is always `common::TypeckResults`; `lower_typed` always takes `&TypedHirProgram` and `&TypeckResults`; `SourceCompiler`, `Value::Code` and `preserve_globals_at_exit` are deletion-only symbols.
 - Execution boundary: this plan does not authorize implementation or git mutations; execute only after the user chooses an execution mode and an isolated worktree.
-```
-```
-```
-```

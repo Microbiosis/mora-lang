@@ -1614,6 +1614,14 @@ git commit -m "refactor: retire cutover phase scaffolding"
 - Consumes: R0–R5 deliverables.
 - Produces: A1–A12 acceptance record and updated architecture commit stamp.
 
+- [ ] **Step 0: Squash R5 preparation commits into one atomic cutover commit**
+
+```bash
+git rebase -i HEAD~3
+```
+
+Combine R5-1, R5-2 and R5-3 into one commit containing new-stack wiring, old-stack deletion, bytecode v7, guard rewrite, phase retirement, contract text and architecture stamp. Resolve conflicts without dropping any structural assertion.
+
 - [ ] **Step 1: Run full tests**
 
 ```bash

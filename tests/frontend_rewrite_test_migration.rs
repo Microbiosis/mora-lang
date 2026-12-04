@@ -1,0 +1,358 @@
+//! A10 guard for the frontend rewrite's passed-test migration ledger.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::error::Error;
+use std::path::Path;
+
+use mora::flow::json::{self, JsonValue};
+use mora::test_support::TempDir;
+
+const BASELINE_PASSED: u64 = 2_173;
+const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
+const CATEGORIES: [&str; 5] = [
+    "eval_removed",
+    "repl_removed",
+    "migrated_to_new_frontend",
+    "semantic_change_replacement",
+    "added",
+];
+const ADDED_KINDS: [&str; 3] = ["new_coverage", "migration_test", "regression_test"];
+
+type MigrationResult<T> = Result<T, Box<dyn Error>>;
+
+#[derive(Debug, Clone)]
+struct TestMigrationEntry {
+    test_name: String,
+    category: String,
+    reason: String,
+    related_item: String,
+    added_kind: Option<String>,
+}
+
+#[derive(Debug, Clone)]
+struct TestMigrationLedger {
+    entries: Vec<TestMigrationEntry>,
+}
+
+impl TestMigrationLedger {
+    fn load(path: &str) -> MigrationResult<Self> {
+        let path = Path::new(path);
+        let resolved = if path.is_absolute() {
+            path.to_path_buf()
+        } else {
+            Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
+        };
+        let source = std::fs::read_to_string(&resolved)?;
+        let root = json::parse(&source)?;
+        let object = root
+            .as_object()
+            .ok_or("migration ledger root must be an object")?;
+        if object.get("schema_version").and_then(json_i64) != Some(1) {
+            return Err("unsupported migration ledger schema".into());
+        }
+        let values = object
+            .get("entries")
+            .and_then(JsonValue::as_array)
+            .ok_or("migration ledger must contain an entries array")?;
+        let mut entries = Vec::with_capacity(values.len());
+        for (index, value) in values.iter().enumerate() {
+            let entry = TestMigrationEntry::parse(value)
+                .map_err(|error| format!("migration entry {index}: {error}"))?;
+            entries.push(entry);
+        }
+        let ledger = Self { entries };
+        ledger.validate_schema()?;
+        Ok(ledger)
+    }
+
+    fn validate_schema(&self) -> Result<(), String> {
+        let mut test_names = BTreeSet::new();
+        for entry in &self.entries {
+            if entry.test_name.trim().is_empty() {
+                return Err(format!("entry has an empty test_name: {entry:?}"));
+            }
+            if !test_names.insert(entry.test_name.as_str()) {
+                return Err(format!("duplicate test_name {:?}", entry.test_name));
+            }
+            if !CATEGORIES.contains(&entry.category.as_str()) {
+                return Err(format!(
+                    "{}: invalid category {:?}",
+                    entry.test_name, entry.category
+                ));
+            }
+            if entry.reason.trim().is_empty() {
+                return Err(format!("{}: reason must not be empty", entry.test_name));
+            }
+            if entry.related_item.trim().is_empty() {
+                return Err(format!(
+                    "{}: related_item must not be empty",
+                    entry.test_name
+                ));
+            }
+            match (entry.category.as_str(), entry.added_kind.as_deref()) {
+                ("added", Some(kind)) if ADDED_KINDS.contains(&kind) => {}
+                ("added", _) => {
+                    return Err(format!(
+                        "{}: added entry must declare a valid added_kind",
+                        entry.test_name
+                    ));
+                }
+                (_, None) => {}
+                (_, Some(_)) => {
+                    return Err(format!(
+                        "{}: only added entries may declare added_kind",
+                        entry.test_name
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    fn validate(&self, baseline_passed: u64, new_passed: u64) -> Result<(), String> {
+        if baseline_passed != BASELINE_PASSED {
+            return Err(format!(
+                "baseline passed count must remain {BASELINE_PASSED} before R5, got {baseline_passed}"
+            ));
+        }
+        self.validate_schema()?;
+
+        let removed = self
+            .entries
+            .iter()
+            .filter(|entry| matches!(entry.category.as_str(), "eval_removed" | "repl_removed"))
+            .count() as u64;
+        let added = self
+            .entries
+            .iter()
+            .filter(|entry| entry.category == "added")
+            .count() as u64;
+        let expected = baseline_passed
+            .checked_sub(removed)
+            .and_then(|count| count.checked_add(added))
+            .ok_or_else(|| {
+                format!("migration count underflow: {baseline_passed} - {removed} + {added}")
+            })?;
+        if expected != new_passed {
+            return Err(format!(
+                "migration count mismatch: expected {expected} ({baseline_passed} - {removed} + {added}), got {new_passed}"
+            ));
+        }
+        Ok(())
+    }
+}
+
+impl TestMigrationEntry {
+    fn parse(value: &JsonValue) -> Result<Self, String> {
+        let object = value.as_object().ok_or("entry must be an object")?;
+        require_keys(object, &["test_name", "category", "reason", "related_item"])?;
+        let added_kind = match object.get("added_kind") {
+            None | Some(JsonValue::Null) => Ok(None),
+            Some(JsonValue::String_(kind)) => Ok(Some(kind.clone())),
+            Some(_) => Err("field \"added_kind\" must be a string or null".to_string()),
+        }?;
+        Ok(Self {
+            test_name: string_field(object, "test_name")?,
+            category: string_field(object, "category")?,
+            reason: string_field(object, "reason")?,
+            related_item: string_field(object, "related_item")?,
+            added_kind,
+        })
+    }
+}
+
+fn require_keys(object: &BTreeMap<String, JsonValue>, keys: &[&str]) -> Result<(), String> {
+    for key in keys {
+        if !object.contains_key(*key) {
+            return Err(format!("missing field {key:?}"));
+        }
+    }
+    Ok(())
+}
+
+fn string_field(object: &BTreeMap<String, JsonValue>, key: &str) -> Result<String, String> {
+    object
+        .get(key)
+        .and_then(JsonValue::as_str)
+        .map(str::to_string)
+        .ok_or_else(|| format!("field {key:?} must be a string"))
+}
+
+fn json_i64(value: &JsonValue) -> Option<i64> {
+    let JsonValue::Number(number) = value else {
+        return None;
+    };
+    if !number.is_finite()
+        || number.fract() != 0.0
+        || *number < i64::MIN as f64
+        || *number >= 9_223_372_036_854_775_808.0
+    {
+        return None;
+    }
+    Some(*number as i64)
+}
+
+#[test]
+fn migration_ledger_matches_baseline_delta() {
+    let ledger = TestMigrationLedger::load(LEDGER_PATH).unwrap();
+    assert!(ledger.validate(2_173, 2_173).is_err());
+    assert!(ledger.validate(2_173, 2_172).is_err());
+    assert!(ledger.validate(2_173, 2_189).is_ok());
+}
+
+#[test]
+fn ledger_backfills_sixteen_post_baseline_passed_additions() {
+    let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
+    assert_eq!(ledger.entries.len(), 16);
+    assert!(
+        ledger
+            .entries
+            .iter()
+            .all(|entry| entry.category == "added" && entry.added_kind.is_some())
+    );
+
+    let mut actual: Vec<&str> = ledger
+        .entries
+        .iter()
+        .map(|entry| entry.test_name.as_str())
+        .collect();
+    actual.sort();
+    let mut expected = [
+        "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs",
+        "tests/defect_probe_gates.rs::probe_manifest_has_exactly_seventy_classified_entries",
+        "tests/defect_probe_gates.rs::manifest_covers_exactly_the_fixture_files",
+        "tests/defect_probe_gates.rs::manifest_rejects_missing_required_fields",
+        "tests/defect_probe_gates.rs::manifest_rejects_fractional_numeric_fields",
+        "tests/defect_probe_gates.rs::diagnostic_records_keep_category_span_and_message_together",
+        "tests/defect_probe_gates.rs::manifest_rejects_non_repository_relative_probe_paths",
+        "tests/defect_probe_gates.rs::diagnostic_matching_requires_single_stderr_record",
+        "tests/defect_probe_gates.rs::adr_superseded_probes_are_not_contracts",
+        "tests/defect_probe_gates.rs::v3_08_is_static_only",
+        "tests/defect_probe_gates.rs::platform_gate_matches_current_target",
+        "tests/defect_probe_gates.rs::windows_job_descendant_is_assigned_before_resume_and_terminated",
+        "tests/defect_probe_gates.rs::timeout_covers_descendant_pipe_drain",
+        "tests/defect_probe_gates.rs::contract_and_regression_probes_match_declared_expectations",
+        "tests/defect_probe_gates.rs::characterization_probes_match_declared_expectations",
+        "tests/defect_probe_gates.rs::known_defect_probes_match_declared_expectations",
+    ];
+    expected.sort();
+    assert_eq!(actual, expected);
+}
+
+#[test]
+fn ledger_validation_rejects_missing_reasons_and_duplicate_names() {
+    let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
+
+    let mut invalid = ledger.clone();
+    invalid.entries[0].reason = " \t\n".to_string();
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("blank reason must fail");
+    assert!(error.contains("reason"), "{error}");
+
+    let mut invalid = ledger.clone();
+    let duplicate = invalid.entries[0].clone();
+    invalid.entries.push(duplicate);
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("duplicate test name must fail");
+    assert!(error.contains("duplicate"), "{error}");
+}
+
+#[test]
+fn ledger_validation_enforces_categories_and_added_kinds() {
+    let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
+
+    let mut invalid = ledger.clone();
+    invalid.entries[0].added_kind = None;
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("added entry without added_kind must fail");
+    assert!(error.contains("added_kind"), "{error}");
+
+    let mut invalid = ledger.clone();
+    invalid.entries[0].added_kind = Some("unknown".to_string());
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("unknown added_kind must fail");
+    assert!(error.contains("added_kind"), "{error}");
+
+    let mut invalid = ledger.clone();
+    invalid.entries[0].category = "unknown".to_string();
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("unknown category must fail");
+    assert!(error.contains("category"), "{error}");
+
+    let mut non_added = entry("non-added");
+    non_added.category = "migrated_to_new_frontend".to_string();
+    non_added.added_kind = Some("migration_test".to_string());
+    let mut invalid = ledger.clone();
+    invalid.entries.push(non_added);
+    let error = invalid
+        .validate(BASELINE_PASSED, 2_189)
+        .expect_err("non-added entry must not declare added_kind");
+    assert!(error.contains("added_kind"), "{error}");
+}
+
+#[test]
+fn ledger_validation_accounts_for_removals_additions_and_replacements() {
+    let mut eval = entry("eval-removed");
+    eval.category = "eval_removed".to_string();
+    eval.added_kind = None;
+    let mut repl = entry("repl-removed");
+    repl.category = "repl_removed".to_string();
+    repl.added_kind = None;
+    let mut migrated = entry("migrated");
+    migrated.category = "migrated_to_new_frontend".to_string();
+    migrated.added_kind = None;
+    let mut replacement = entry("replacement");
+    replacement.category = "semantic_change_replacement".to_string();
+    replacement.added_kind = None;
+    let added = entry("added");
+    let ledger = TestMigrationLedger {
+        entries: vec![eval, repl, migrated, replacement, added],
+    };
+
+    assert!(ledger.validate(BASELINE_PASSED, 2_172).is_ok());
+    let error = ledger
+        .validate(BASELINE_PASSED, BASELINE_PASSED)
+        .expect_err("wrong new passed count must fail");
+    assert!(error.contains("expected 2172"), "{error}");
+}
+
+#[test]
+fn ledger_validation_requires_the_fixed_baseline() {
+    let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
+    let error = ledger
+        .validate(2_172, 2_189)
+        .expect_err("baseline must remain 2173 before R5");
+    assert!(error.contains("baseline"), "{error}");
+}
+
+#[test]
+fn ledger_loader_rejects_invalid_schema_and_entries() {
+    for source in [
+        r#"{}"#,
+        r#"{"schema_version":1.5,"entries":[]}"#,
+        r#"{"schema_version":1,"entries":{}}"#,
+        r#"{"schema_version":1,"entries":[{}]}"#,
+        r#"{"schema_version":1,"entries":[{"test_name":"added","category":"added","reason":"reason","related_item":"Task R0-4"}]}"#,
+    ] {
+        let directory = TempDir::new("frontend_migration_ledger_");
+        let path = directory.path().join("ledger.json");
+        std::fs::write(&path, source).expect("write invalid ledger");
+        TestMigrationLedger::load(path.to_str().expect("ledger path"))
+            .expect_err("invalid ledger must be rejected");
+    }
+}
+
+fn entry(test_name: &str) -> TestMigrationEntry {
+    TestMigrationEntry {
+        test_name: test_name.to_string(),
+        category: "added".to_string(),
+        reason: "test migration reason".to_string(),
+        related_item: "Task R0-4".to_string(),
+        added_kind: Some("new_coverage".to_string()),
+    }
+}

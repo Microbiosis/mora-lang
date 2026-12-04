@@ -501,6 +501,10 @@
       "class": "Regression",
       "note": "Regression tests for frontend_gaps."
     },
+    "tests/frontend_rewrite_test_migration.rs": {
+      "class": "Contract",
+      "note": "A10 contract guard for frontend rewrite test migration accounting and ledger schema."
+    },
     "tests/functional_builtins_signatures.rs": {
       "class": "Contract",
       "note": "Contract tests for functional_builtins_signatures."

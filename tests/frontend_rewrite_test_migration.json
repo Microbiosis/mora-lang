@@ -1,0 +1,117 @@
+{
+  "schema_version": 1,
+  "entries": [
+    {
+      "test_name": "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs",
+      "category": "added",
+      "reason": "R0-2 adds repeated-run coverage for the stabilized Windows junction security probe.",
+      "related_item": "Task R0-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::probe_manifest_has_exactly_seventy_classified_entries",
+      "category": "added",
+      "reason": "R0-3 adds the schema and exact inventory guard for the 70-probe defect manifest.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::manifest_covers_exactly_the_fixture_files",
+      "category": "added",
+      "reason": "R0-3 adds exact fixture-to-manifest coverage checking.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::manifest_rejects_missing_required_fields",
+      "category": "added",
+      "reason": "R0-3 adds negative schema coverage for missing probe manifest fields.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::manifest_rejects_fractional_numeric_fields",
+      "category": "added",
+      "reason": "R0-3 adds a regression guard against fractional numeric fields being silently truncated.",
+      "related_item": "Task R0-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::diagnostic_records_keep_category_span_and_message_together",
+      "category": "added",
+      "reason": "R0-3 adds parser coverage proving diagnostic category, span, and message remain associated.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::manifest_rejects_non_repository_relative_probe_paths",
+      "category": "added",
+      "reason": "R0-3 adds negative coverage for ambiguous or escaping fixture paths.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::diagnostic_matching_requires_single_stderr_record",
+      "category": "added",
+      "reason": "R0-3 adds a regression guard preventing diagnostic assertions from combining unrelated output records.",
+      "related_item": "Task R0-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::adr_superseded_probes_are_not_contracts",
+      "category": "added",
+      "reason": "R0-3 adds a classification guard for behavior superseded by the frontend rewrite ADR.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::v3_08_is_static_only",
+      "category": "added",
+      "reason": "R0-3 adds a guard keeping the measured deep-recursion timeout probe static-only.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::platform_gate_matches_current_target",
+      "category": "added",
+      "reason": "R0-3 adds platform-gate coverage for the current compilation target.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::windows_job_descendant_is_assigned_before_resume_and_terminated",
+      "category": "added",
+      "reason": "R0-3 adds a deterministic Windows regression for atomic Job Object assignment and descendant termination.",
+      "related_item": "Task R0-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::timeout_covers_descendant_pipe_drain",
+      "category": "added",
+      "reason": "R0-3 adds a regression guard proving probe timeouts include descendant-held pipe draining.",
+      "related_item": "Task R0-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::contract_and_regression_probes_match_declared_expectations",
+      "category": "added",
+      "reason": "R0-3 adds the layered execution gate for Contract and Regression probes.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::characterization_probes_match_declared_expectations",
+      "category": "added",
+      "reason": "R0-3 adds the layered execution gate for non-normative Characterization probes.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::known_defect_probes_match_declared_expectations",
+      "category": "added",
+      "reason": "R0-3 adds the layered execution gate for explicitly recorded Known-defect probes.",
+      "related_item": "Task R0-3",
+      "added_kind": "new_coverage"
+    }
+  ]
+}

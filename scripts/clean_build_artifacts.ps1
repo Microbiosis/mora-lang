@@ -46,43 +46,6 @@ function Resolve-WorktreePath {
     return Resolve-RepositoryPath $Path
 }
 
-function Get-MainCheckoutRoot {
-    $gitPath = Join-Path $RepositoryRoot '.git'
-    if (Test-Path -LiteralPath $gitPath -PathType Leaf) {
-        $gitDirectoryLine = (Get-Content -LiteralPath $gitPath -TotalCount 1).Trim()
-        if ($gitDirectoryLine.StartsWith('gitdir: ', [System.StringComparison]::OrdinalIgnoreCase)) {
-            $gitDirectory = $gitDirectoryLine.Substring(8).Trim()
-            if (-not [System.IO.Path]::IsPathRooted($gitDirectory)) {
-                $gitDirectory = Join-Path $RepositoryRoot $gitDirectory
-            }
-            $gitDirectory = [System.IO.Path]::GetFullPath($gitDirectory)
-            $commonDirectoryFile = Join-Path $gitDirectory 'commondir'
-            if (Test-Path -LiteralPath $commonDirectoryFile -PathType Leaf) {
-                $commonDirectory = (Get-Content -LiteralPath $commonDirectoryFile -Raw).Trim()
-                if (-not [System.IO.Path]::IsPathRooted($commonDirectory)) {
-                    $commonDirectory = Join-Path $gitDirectory $commonDirectory
-                }
-                $commonDirectory = [System.IO.Path]::GetFullPath($commonDirectory)
-                return Split-Path -Parent $commonDirectory
-            }
-            return Split-Path -Parent $gitDirectory
-        }
-    }
-
-    $directory = $RepositoryRoot
-    while ($true) {
-        if (Test-Path -LiteralPath (Join-Path $directory '.git') -PathType Container) {
-            return $directory
-        }
-        $parent = [System.IO.Path]::GetDirectoryName($directory)
-        if ([string]::IsNullOrEmpty($parent) -or $parent -eq $directory) {
-            break
-        }
-        $directory = $parent
-    }
-    return $RepositoryRoot
-}
-
 function Remove-ExtendedPathPrefix {
     param([string]$Path)
 
@@ -200,45 +163,345 @@ function Get-CommandLineTokens {
     return $tokens
 }
 
+function Test-AbsolutePathText {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        return $false
+    }
+    $normalized = $Path.Replace('/', '\')
+    return $normalized -match '^(?:[A-Za-z]:\\|\\\\)'
+}
+
+function Add-PathReference {
+    param(
+        [System.Collections.Generic.List[string]]$References,
+        [string]$Value
+    )
+
+    if (-not [string]::IsNullOrWhiteSpace($Value)) {
+        [void]$References.Add($Value)
+    }
+}
+
+function Get-PathOptionReferences {
+    param(
+        [string]$Option,
+        [string]$Value
+    )
+
+    $references = @()
+    $ambiguous = $false
+    if ($Option -eq '-L') {
+        if ($Value.StartsWith('=')) {
+            $Value = $Value.Substring(1)
+        }
+        if ($Value -match '^(?:dependency|crate|native|framework|all)=(.*)$') {
+            $Value = $Matches[1]
+        }
+        if ([string]::IsNullOrWhiteSpace($Value)) {
+            $ambiguous = $true
+        }
+        else {
+            $references += $Value
+        }
+    }
+    elseif ($Option -eq '--emit') {
+        if ([string]::IsNullOrWhiteSpace($Value)) {
+            $ambiguous = $true
+        }
+        else {
+            foreach ($specification in $Value.Split(',')) {
+                $separator = $specification.IndexOf('=')
+                if ($separator -ge 0) {
+                    $path = $specification.Substring($separator + 1)
+                    if ($path -eq '-') {
+                        continue
+                    }
+                    if ([string]::IsNullOrWhiteSpace($path)) {
+                        $ambiguous = $true
+                    }
+                    else {
+                        $references += $path
+                    }
+                }
+            }
+        }
+    }
+    elseif ($Option -eq '--extern') {
+        $separator = $Value.IndexOf('=')
+        if ($separator -ge 0) {
+            $path = $Value.Substring($separator + 1)
+            if ([string]::IsNullOrWhiteSpace($path)) {
+                $ambiguous = $true
+            }
+            else {
+                $references += $path
+            }
+        }
+    }
+    elseif ($Option -eq '--remap-path-prefix') {
+        $separator = $Value.IndexOf('=')
+        if ($separator -le 0 -or $separator -eq $Value.Length - 1) {
+            $ambiguous = $true
+        }
+        else {
+            $references += @(
+                $Value.Substring(0, $separator),
+                $Value.Substring($separator + 1)
+            )
+        }
+    }
+    elseif ($Option -eq '--print') {
+        $separator = $Value.IndexOf('=')
+        if ($separator -ge 0) {
+            $path = $Value.Substring($separator + 1)
+            if ($path -ne '-') {
+                if ([string]::IsNullOrWhiteSpace($path)) {
+                    $ambiguous = $true
+                }
+                else {
+                    $references += $path
+                }
+            }
+        }
+    }
+    elseif ($Option -eq '--target') {
+        if ([string]::IsNullOrWhiteSpace($Value)) {
+            $ambiguous = $true
+        }
+        elseif ($Value -eq '.' -or $Value -eq '..' -or
+            $Value.Contains('\') -or $Value.Contains('/') -or
+            $Value.EndsWith('.json', [System.StringComparison]::OrdinalIgnoreCase)) {
+            $references += $Value
+        }
+    }
+    elseif ($Option -eq '--config') {
+        $separator = $Value.IndexOf('=')
+        if ($separator -ge 0) {
+            $Value = $Value.Substring($separator + 1)
+        }
+        if ([string]::IsNullOrWhiteSpace($Value)) {
+            $ambiguous = $true
+        }
+        else {
+            $references += $Value
+        }
+    }
+    elseif ($Option -eq '-C' -or $Option -eq '--codegen') {
+        if ([string]::IsNullOrWhiteSpace($Value)) {
+            $ambiguous = $true
+            return [pscustomobject]@{
+                References = @()
+                Ambiguous = $ambiguous
+            }
+        }
+        $separator = $Value.IndexOf('=')
+        if ($separator -gt 0) {
+            $name = $Value.Substring(0, $separator)
+            $path = $Value.Substring($separator + 1)
+            if ($name -in @(
+                    'incremental',
+                    'linker',
+                    'dlltool',
+                    'profile-generate',
+                    'profile-sample-use',
+                    'link-arg',
+                    'link-args'
+                )) {
+                if ([string]::IsNullOrWhiteSpace($path)) {
+                    $ambiguous = $true
+                }
+                else {
+                    $references += $path
+                }
+            }
+        }
+    }
+    elseif ([string]::IsNullOrWhiteSpace($Value)) {
+        $ambiguous = $true
+    }
+    else {
+        $references += $Value
+    }
+
+    return [pscustomobject]@{
+        References = @($references)
+        Ambiguous = $ambiguous
+    }
+}
+
 function Get-CommandLinePathReferences {
     param([string[]]$Tokens)
 
+    $pathOptions = @(
+        '--manifest-path',
+        '-m',
+        '--target-dir',
+        '--artifact-dir',
+        '--config',
+        '--out-dir',
+        '--emit',
+        '-o',
+        '-L',
+        '--extern',
+        '--sysroot',
+        '--incremental',
+        '--remap-path-prefix',
+        '--print',
+        '--target',
+        '-C',
+        '--codegen'
+    )
+    $nonPathOptions = @(
+        '--message-format',
+        '--color',
+        '-Z',
+        '--package',
+        '-p',
+        '--exclude',
+        '--bin',
+        '--example',
+        '--test',
+        '--bench',
+        '--features',
+        '-F',
+        '--profile',
+        '--jobs',
+        '-j',
+        '--cfg',
+        '--check-cfg',
+        '-l',
+        '--crate-type',
+        '--crate-name',
+        '--edition',
+        '--explain',
+        '-A',
+        '--allow',
+        '-W',
+        '--warn',
+        '--force-warn',
+        '-D',
+        '--deny',
+        '--forbid',
+        '--cap-lints',
+        '--error-format',
+        '--json',
+        '--diagnostic-width',
+        '--remap-path-scope'
+    )
+    $cargoSubcommands = @(
+        'build',
+        'clean',
+        'run',
+        'test',
+        'bench',
+        'check',
+        'doc',
+        'new',
+        'init',
+        'add',
+        'remove',
+        'update',
+        'metadata',
+        'pkgid',
+        'search',
+        'publish',
+        'login',
+        'logout',
+        'owner',
+        'yank',
+        'uninstall',
+        'vendor',
+        'install',
+        'tree',
+        'fetch',
+        'locate-project',
+        'read-manifest',
+        'generate-lockfile'
+    )
+    $isCargo = [System.IO.Path]::GetFileNameWithoutExtension($Tokens[0]) -eq 'cargo'
     $references = New-Object 'System.Collections.Generic.List[string]'
     $ambiguous = $false
     for ($index = 0; $index -lt $Tokens.Count; $index++) {
         $token = $Tokens[$index]
-        if ($token -match '^--(?:manifest-path|target-dir)=(.*)$') {
-            $value = $Matches[1]
-            if ([string]::IsNullOrWhiteSpace($value)) {
-                $ambiguous = $true
-            }
-            else {
-                [void]$references.Add($value)
-            }
-            continue
-        }
-        if ($token -eq '--manifest-path' -or $token -eq '--target-dir') {
-            if ($index + 1 -ge $Tokens.Count -or $Tokens[$index + 1].StartsWith('--')) {
-                $ambiguous = $true
-                continue
-            }
-            [void]$references.Add($Tokens[$index + 1])
-            $index++
-            continue
-        }
         if ($index -eq 0) {
             continue
         }
-
-        $candidate = $token
-        $isRooted = [System.IO.Path]::IsPathRooted($candidate) -or
-            $candidate -match '^(?:[A-Za-z]:[\\/]|\\\\)'
-        $looksRelative = $candidate -eq '.' -or $candidate -eq '..' -or
-            $candidate.Contains('\') -or $candidate.Contains('/') -or
-            $candidate.EndsWith('.toml', [System.StringComparison]::OrdinalIgnoreCase)
-        if ($isRooted -or $looksRelative) {
-            [void]$references.Add($candidate)
+        if ($isCargo -and $cargoSubcommands -contains $token) {
+            continue
         }
+
+        if ($token.StartsWith('--') -and $token.Contains('=')) {
+            $separator = $token.IndexOf('=')
+            $option = $token.Substring(0, $separator)
+            $value = $token.Substring($separator + 1)
+            if ($pathOptions -contains $option) {
+                $parsed = Get-PathOptionReferences $option $value
+                foreach ($reference in $parsed.References) {
+                    Add-PathReference $references $reference
+                }
+                if ($parsed.Ambiguous) {
+                    $ambiguous = $true
+                }
+            }
+            elseif ($nonPathOptions -notcontains $option) {
+                $ambiguous = $true
+            }
+            continue
+        }
+
+        if ($token -match '^-(L|o|m|C)(.+)$') {
+            $option = '-' + $Matches[1]
+            $value = $Matches[2]
+            if ($value.StartsWith('=')) {
+                $value = $value.Substring(1)
+            }
+            $parsed = Get-PathOptionReferences $option $value
+            foreach ($reference in $parsed.References) {
+                Add-PathReference $references $reference
+            }
+            if ($parsed.Ambiguous) {
+                $ambiguous = $true
+            }
+            continue
+        }
+
+        if ($token.StartsWith('@') -and $token.Length -gt 1) {
+            Add-PathReference $references $token.Substring(1)
+            continue
+        }
+
+        if ($pathOptions -contains $token) {
+            if ($index + 1 -ge $Tokens.Count -or $Tokens[$index + 1].StartsWith('-')) {
+                $ambiguous = $true
+                continue
+            }
+            $parsed = Get-PathOptionReferences $token $Tokens[$index + 1]
+            foreach ($reference in $parsed.References) {
+                Add-PathReference $references $reference
+            }
+            if ($parsed.Ambiguous) {
+                $ambiguous = $true
+            }
+            $index++
+            continue
+        }
+
+        if ($nonPathOptions -contains $token) {
+            if ($index + 1 -ge $Tokens.Count -or $Tokens[$index + 1].StartsWith('-')) {
+                $ambiguous = $true
+                continue
+            }
+            $index++
+            continue
+        }
+
+        if ($token.StartsWith('-')) {
+            continue
+        }
+
+        Add-PathReference $references $token
     }
     return [pscustomobject]@{
         References = @($references.ToArray())
@@ -269,9 +532,7 @@ function Test-PathReferencesWorktree {
 function Get-ProcessWorktreeRelation {
     param(
         [string]$CommandLine,
-        [string]$WorktreePath,
-        [string]$MainCheckoutRoot,
-        [string]$CurrentWorktreeRoot
+        [string]$WorktreePath
     )
 
     if ([string]::IsNullOrWhiteSpace($CommandLine)) {
@@ -286,35 +547,22 @@ function Get-ProcessWorktreeRelation {
         return 'unknown'
     }
 
-    $roots = @($MainCheckoutRoot, $CurrentWorktreeRoot, $WorktreePath) |
-        Sort-Object -Unique
     foreach ($reference in $pathReferences.References) {
-        $candidates = @()
-        if ([System.IO.Path]::IsPathRooted($reference) -or
-            $reference -match '^(?:[A-Za-z]:[\\/]|\\\\)') {
-            $candidates = @($reference)
+        if (-not (Test-AbsolutePathText $reference)) {
+            return 'unknown'
         }
-        else {
-            foreach ($root in $roots) {
-                $candidates += [System.IO.Path]::GetFullPath((Join-Path $root $reference))
+        try {
+            if (Test-PathReferencesWorktree $reference $WorktreePath) {
+                return 'matched'
             }
         }
-
-        foreach ($candidate in $candidates) {
-            try {
-                if (Test-PathReferencesWorktree $candidate $WorktreePath) {
-                    return 'matched'
-                }
-            }
-            catch {
-                return 'unknown'
-            }
+        catch {
+            return 'unknown'
         }
     }
     return 'unrelated'
 }
 
-$MainCheckoutRoot = Get-MainCheckoutRoot
 $ResolvedLogPath = Resolve-RepositoryPath $LogPath
 $logDirectory = [System.IO.Path]::GetDirectoryName($ResolvedLogPath)
 if (-not [string]::IsNullOrEmpty($logDirectory)) {
@@ -359,15 +607,14 @@ try {
             $processName = if ($null -eq $processNameProperty) { 'build' } else { [string]$process.Name }
             $processIdProperty = $process.PSObject.Properties['ProcessId']
             $processId = if ($null -eq $processIdProperty) { 'unknown' } else { [string]$process.ProcessId }
-            $relation = Get-ProcessWorktreeRelation $commandLine $target.Worktree `
-                $MainCheckoutRoot $RepositoryRoot
+            $relation = Get-ProcessWorktreeRelation $commandLine $target.Worktree
             if ($relation -eq 'matched') {
                 throw ("Refusing to clean {0}: {1} process {2} references this worktree." -f `
                     $target.Worktree, $processName, $processId)
             }
             if ($relation -eq 'unknown') {
                 throw (("Refusing to clean {0}: cannot prove {1} process {2} is unrelated " +
-                    "(missing or ambiguous command line).") -f `
+                    "(missing, ambiguous, or relative path reference).") -f `
                     $target.Worktree, $processName, $processId)
             }
         }

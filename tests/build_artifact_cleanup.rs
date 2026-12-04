@@ -77,14 +77,6 @@ fn powershell_path(value: &Path) -> String {
     powershell_literal(&value.to_string_lossy())
 }
 
-fn main_checkout_root() -> PathBuf {
-    let root = repository_root();
-    root.ancestors()
-        .find(|path| path.join(".git").is_dir())
-        .unwrap_or(&root)
-        .to_path_buf()
-}
-
 fn short_path(path: &Path) -> PathBuf {
     let fixture = TempDir::new("build_artifact_cleanup_short_path");
     let script_path = fixture.path().join("short_path.ps1");
@@ -145,6 +137,11 @@ fn run_cleanup_with_process_command_line(worktree: &Path, command_line: Option<&
         Some(value) => powershell_literal(value),
         None => "$null".to_string(),
     };
+    let process_name = if command_line.contains("rustc.exe") {
+        "rustc.exe"
+    } else {
+        "cargo.exe"
+    };
     let wrapper = format!(
         r#"function Get-CimInstance {{
     param([string]$ClassName, [string]$Filter)
@@ -152,7 +149,7 @@ fn run_cleanup_with_process_command_line(worktree: &Path, command_line: Option<&
         throw "Unexpected CIM class: $ClassName"
     }}
     [pscustomobject]@{{
-        Name = 'cargo.exe'
+        Name = '{process_name}'
         ProcessId = 424242
         CommandLine = {command_line}
     }}
@@ -267,6 +264,16 @@ fn missing_manifest_fails_without_deleting_anything() {
 fn zero_argument_what_if_uses_the_current_execution_worktree() {
     let (worktree, dummy) = create_worktree();
     let fixture = TempDir::new("build_artifact_cleanup_zero_argument");
+    let script_path = fixture
+        .path()
+        .join("repo/scripts/clean_build_artifacts.ps1");
+    std::fs::create_dir_all(script_path.parent().expect("script parent"))
+        .expect("create temporary repository scripts directory");
+    std::fs::copy(
+        repository_root().join("scripts/clean_build_artifacts.ps1"),
+        &script_path,
+    )
+    .expect("copy cleanup script into temporary repository");
     let wrapper_path = fixture.path().join("zero_argument.ps1");
     let wrapper = format!(
         r#"function Get-CimInstance {{
@@ -275,7 +282,7 @@ fn zero_argument_what_if_uses_the_current_execution_worktree() {
 }}
 & {script} -WhatIf
 "#,
-        script = powershell_path(&repository_root().join("scripts/clean_build_artifacts.ps1")),
+        script = powershell_path(&script_path),
     );
     std::fs::write(&wrapper_path, wrapper).expect("write zero-argument fixture");
 
@@ -302,8 +309,8 @@ fn zero_argument_what_if_uses_the_current_execution_worktree() {
         dummy.is_file(),
         "zero-argument -WhatIf must preserve the current worktree artifact"
     );
-    let log_path = repository_root().join(".superpowers/sdd/cleanup.log");
-    let log = std::fs::read_to_string(log_path).expect("read default cleanup log");
+    let log_path = fixture.path().join("repo/.superpowers/sdd/cleanup.log");
+    let log = std::fs::read_to_string(log_path).expect("read temporary default cleanup log");
     assert!(
         log.contains(worktree.path().to_string_lossy().as_ref()),
         "default log must identify the current worktree: {log}"
@@ -368,39 +375,176 @@ fn process_guard_matches_canonical_and_alternate_absolute_paths() {
 }
 
 #[test]
-fn process_guard_resolves_relative_manifest_and_target_paths() {
-    let repository_root = repository_root();
-    let main_root = main_checkout_root();
-    let relative_worktree = repository_root
-        .strip_prefix(&main_root)
-        .unwrap_or_else(|_| Path::new(""));
+fn process_guard_fails_closed_for_relative_path_references() {
+    let (worktree, dummy) = create_worktree();
+    let other = TempDir::new("build_artifact_cleanup_relative_source");
+    let other_source = other.path().join("lib.rs");
     let cases = [
         (
             "current worktree root",
             "cargo build --manifest-path Cargo.toml --target-dir target".to_string(),
         ),
         (
-            "main checkout root",
-            cargo_command(
-                &relative_worktree.join("Cargo.toml"),
-                &relative_worktree.join("target"),
+            "nested process cwd",
+            r"cargo build --manifest-path ..\Cargo.toml --target-dir ..\target".to_string(),
+        ),
+        (
+            "drive-relative cargo path",
+            r"cargo build --manifest-path C:Cargo.toml --target-dir C:target".to_string(),
+        ),
+        (
+            "root-relative cargo path",
+            r"cargo build --manifest-path \Cargo.toml --target-dir \target".to_string(),
+        ),
+        (
+            "relative rustc input",
+            r"rustc.exe --crate-name foo --edition=2021 lib.rs --out-dir target".to_string(),
+        ),
+        (
+            "relative rustc --out-dir",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --out-dir target"#,
+                other_source.display()
+            ),
+        ),
+        (
+            "relative rustc -o",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" -o target\foo.exe"#,
+                other_source.display()
+            ),
+        ),
+        (
+            "relative rustc -L",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" -L "dependency=target\deps""#,
+                other_source.display()
+            ),
+        ),
+        (
+            "relative rustc --emit",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --emit=link=target\foo.exe,dep-info=target\foo.d"#,
+                other_source.display()
             ),
         ),
     ];
 
     for (label, command_line) in cases {
-        let output = run_cleanup_with_process_command_line(&repository_root, Some(&command_line));
+        let output = run_cleanup_with_process_command_line(worktree.path(), Some(&command_line));
         assert!(
             !output.status.success(),
             "{label} relative reference must block cleanup: {command_line}\n{}",
             combined_output(&output)
         );
         assert!(
-            combined_output(&output).contains("references this worktree"),
-            "{label} must fail through the worktree guard: {}",
+            combined_output(&output).contains("cannot prove"),
+            "{label} must fail closed as unprovable: {command_line}\n{}",
             combined_output(&output)
         );
+        assert!(dummy.is_file(), "{label} must preserve artifacts");
     }
+}
+
+#[test]
+fn process_guard_classifies_rustc_output_path_options() {
+    let (worktree, dummy) = create_worktree();
+    let other = TempDir::new("build_artifact_cleanup_rustc_source");
+    let source = other.path().join("lib.rs");
+    let out_dir = worktree.path().join("target/artifacts");
+    let output_file = worktree.path().join("target/foo.exe");
+    let dependency_dir = worktree.path().join("target/deps");
+    let dep_info = worktree.path().join("target/foo.d");
+    let cases = [
+        (
+            "--out-dir",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --out-dir "{}""#,
+                source.display(),
+                out_dir.display()
+            ),
+        ),
+        (
+            "--out-dir=",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --out-dir="{}""#,
+                source.display(),
+                out_dir.display()
+            ),
+        ),
+        (
+            "-o",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" -o "{}""#,
+                source.display(),
+                output_file.display()
+            ),
+        ),
+        (
+            "-L with kind",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" -L "dependency={}""#,
+                source.display(),
+                dependency_dir.display()
+            ),
+        ),
+        (
+            "-L attached",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" -L"dependency={}""#,
+                source.display(),
+                dependency_dir.display()
+            ),
+        ),
+        (
+            "--emit=",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --emit=link="{}",dep-info="{}""#,
+                source.display(),
+                output_file.display(),
+                dep_info.display()
+            ),
+        ),
+        (
+            "--emit separate",
+            format!(
+                r#"rustc.exe --crate-name foo --edition=2021 "{}" --emit link="{}""#,
+                source.display(),
+                output_file.display()
+            ),
+        ),
+    ];
+
+    for (label, command_line) in cases {
+        let output = run_cleanup_with_process_command_line(worktree.path(), Some(&command_line));
+        assert!(
+            !output.status.success(),
+            "{label} must block cleanup: {command_line}\n{}",
+            combined_output(&output)
+        );
+        assert!(
+            combined_output(&output).contains("references this worktree"),
+            "{label} must match the rustc output path: {command_line}\n{}",
+            combined_output(&output)
+        );
+        assert!(dummy.is_file(), "{label} must preserve artifacts");
+    }
+
+    let unrelated = format!(
+        r#"rustc.exe --crate-name foo --edition=2021 "{}" --out-dir "{}""#,
+        source.display(),
+        other.path().join("target").display()
+    );
+    let output = run_cleanup_with_process_command_line(worktree.path(), Some(&unrelated));
+    assert!(
+        output.status.success(),
+        "absolute rustc paths outside the worktree must be proven unrelated: {unrelated}\n{}",
+        combined_output(&output)
+    );
+    assert!(
+        dummy.is_file(),
+        "unrelated rustc output must preserve artifacts"
+    );
 }
 
 #[test]
@@ -413,6 +557,9 @@ fn process_guard_fails_closed_unless_a_process_is_proven_unrelated() {
         Some("cargo build"),
         Some("cargo build --manifest-path"),
         Some("cargo build --target-dir"),
+        Some(
+            r#"cargo build --manifest-path "C:\other\Cargo.toml" --target-dir "C:\other\target" --unknown-path="C:\other\output""#,
+        ),
     ] {
         let output = run_cleanup_with_process_command_line(worktree.path(), command_line);
         assert!(

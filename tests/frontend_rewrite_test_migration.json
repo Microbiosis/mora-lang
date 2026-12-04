@@ -471,9 +471,16 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/build_artifact_cleanup.rs::process_guard_resolves_relative_manifest_and_target_paths",
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_fails_closed_for_relative_path_references",
       "category": "added",
-      "reason": "Task 58 Fix Round 1 regresses relative manifest and target references resolved against both checkout roots.",
+      "reason": "Task 58 Fix Round 2 regresses fail-closed handling of relative, drive-relative, root-relative, and nested-cwd Cargo/rustc path references.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_classifies_rustc_output_path_options",
+      "category": "added",
+      "reason": "Task 58 Fix Round 2 regresses rustc --out-dir, -o, -L, and --emit output path classification while allowing proven-unrelated absolute paths.",
       "related_item": "Task 58",
       "added_kind": "regression_test"
     },

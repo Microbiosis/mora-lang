@@ -1336,9 +1336,13 @@
       "class": "Regression",
       "note": "Task 58 Fix Round 1 regression for canonical and alternate worktree path spellings."
     },
-    "tests/build_artifact_cleanup.rs::process_guard_resolves_relative_manifest_and_target_paths": {
+    "tests/build_artifact_cleanup.rs::process_guard_fails_closed_for_relative_path_references": {
       "class": "Regression",
-      "note": "Task 58 Fix Round 1 regression for relative manifest and target references from both checkout roots."
+      "note": "Task 58 Fix Round 2 regression for fail-closed relative Cargo/rustc path references."
+    },
+    "tests/build_artifact_cleanup.rs::process_guard_classifies_rustc_output_path_options": {
+      "class": "Regression",
+      "note": "Task 58 Fix Round 2 regression for rustc output path option classification."
     },
     "tests/build_artifact_cleanup.rs::process_guard_fails_closed_unless_a_process_is_proven_unrelated": {
       "class": "Regression",

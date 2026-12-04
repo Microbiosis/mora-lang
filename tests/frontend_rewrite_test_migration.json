@@ -245,6 +245,55 @@
       "reason": "R0-6 verifies token-aware migration does not rewrite keyword-like string or comment contents.",
       "related_item": "Task R0-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_malformed_task_header",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies malformed task headers fail closed with structured diagnostics.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_malformed_for_header",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies malformed for headers fail closed with structured diagnostics.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_unsupported_assignment_rhs_tokens",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies unsupported assignment RHS token sequences are not silently covered.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_task_header_with_trailing_comment",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies task block braces precede trailing header comments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_for_header_with_trailing_comment",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies for-loop block braces precede trailing header comments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_labeled_for_header_with_trailing_comment",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies labeled for-loop braces precede trailing header comments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_exported_task_header_with_trailing_comment",
+      "category": "added",
+      "reason": "R0-6 Fix Round 1 verifies exported task braces precede trailing header comments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
     }
   ]
 }

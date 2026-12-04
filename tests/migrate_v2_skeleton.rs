@@ -109,3 +109,82 @@ fn migration_does_not_rewrite_string_or_comment_contents() {
         "// task assign import\nmod \"task\""
     );
 }
+
+#[test]
+fn rejects_malformed_task_header() {
+    for source in ["task ???\nend", "task f(\nend", "task f() ???\nend"] {
+        let errors = migrate_source(source).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|diagnostic| !diagnostic.reason.trim().is_empty()),
+            "expected structured diagnostics for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn rejects_malformed_for_header() {
+    for source in [
+        "for x in xs ???\nend",
+        "for x xs\nend",
+        "for x in xs unsupported_syntax\nend",
+    ] {
+        let errors = migrate_source(source).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|diagnostic| !diagnostic.reason.trim().is_empty()),
+            "expected structured diagnostics for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn rejects_unsupported_assignment_rhs_tokens() {
+    for source in [
+        "assign x = 1 unsupported_syntax",
+        "assign x = 1 ???",
+        "assign x = 1 +",
+    ] {
+        let errors = migrate_source(source).unwrap_err();
+        assert!(
+            errors
+                .iter()
+                .any(|diagnostic| !diagnostic.reason.trim().is_empty()),
+            "expected structured diagnostics for {source:?}"
+        );
+    }
+}
+
+#[test]
+fn migrates_task_header_with_trailing_comment() {
+    assert_eq!(
+        migrate_source("task f() -- header\nend").unwrap(),
+        "fn f() { // header\n}"
+    );
+}
+
+#[test]
+fn migrates_for_header_with_trailing_comment() {
+    assert_eq!(
+        migrate_source("for x in xs -- header\nend").unwrap(),
+        "for x in xs { // header\n}"
+    );
+}
+
+#[test]
+fn migrates_labeled_for_header_with_trailing_comment() {
+    assert_eq!(
+        migrate_source("outer: for x in xs -- header\nend").unwrap(),
+        "'outer: for x in xs { // header\n}"
+    );
+}
+
+#[test]
+fn migrates_exported_task_header_with_trailing_comment() {
+    assert_eq!(
+        migrate_source("export task f() -- header\nend").unwrap(),
+        "pub fn f() { // header\n}"
+    );
+}

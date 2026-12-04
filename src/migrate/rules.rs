@@ -1,7 +1,8 @@
 //! Rule table for the supported mechanical v2 migration subset.
 
-use crate::syntax::SyntaxKind;
+use crate::syntax::green::{GreenChild, GreenNode};
 use crate::syntax::lexer::{Lexeme, tokenize_with_errors};
+use crate::syntax::{SyntaxKind, parse_green};
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
 
@@ -69,12 +70,14 @@ impl RuleContext<'_> {
         });
     }
 
-    fn open_block_at_newline(&mut self, newline: usize) {
-        if newline > 0 && self.tokens[newline - 1].kind == SyntaxKind::Whitespace {
-            self.replace_token(newline - 1, " {");
-        } else {
-            self.insert_at(self.tokens[newline].start, " {");
-        }
+    fn open_block_after_header(&mut self, newline: usize) {
+        let Some(last_significant) = (0..newline)
+            .rev()
+            .find(|&index| !self.tokens[index].kind.is_trivia())
+        else {
+            return;
+        };
+        self.insert_at(self.tokens[last_significant].end, " {");
     }
 
     fn next_significant_same_line(&self, mut index: usize) -> Option<usize> {
@@ -267,6 +270,138 @@ fn simple_empty_block(tokens: &[Lexeme], start: usize) -> Option<(usize, usize)>
     (tokens[end].kind == SyntaxKind::EndKw).then_some((newline, end))
 }
 
+fn significant_indices(tokens: &[Lexeme], start: usize, end: usize) -> Vec<usize> {
+    (start..end)
+        .filter(|&index| !tokens[index].kind.is_trivia())
+        .collect()
+}
+
+fn has_single_statement(source: &str, expected: SyntaxKind) -> bool {
+    if !crate::pipeline::syntax_errors(source).is_empty() {
+        return false;
+    }
+    let root = parse_green(source);
+    if green_has_error(&root) {
+        return false;
+    }
+    let mut children = root
+        .children()
+        .iter()
+        .filter(|child| !green_child_is_trivia(child));
+    matches!(children.next(), Some(GreenChild::Node(node)) if node.kind() == expected)
+        && children.next().is_none()
+}
+
+fn green_child_is_trivia(child: &GreenChild) -> bool {
+    match child {
+        GreenChild::Token(token) => token.kind().is_trivia(),
+        GreenChild::Node(_) => false,
+    }
+}
+
+fn green_has_error(node: &GreenNode) -> bool {
+    let mut pending = vec![node];
+    while let Some(node) = pending.pop() {
+        if node.kind() == SyntaxKind::ErrorNode {
+            return true;
+        }
+        for child in node.children() {
+            match child {
+                GreenChild::Node(child) => pending.push(child),
+                GreenChild::Token(token) if token.kind() == SyntaxKind::Error => return true,
+                GreenChild::Token(_) => {}
+            }
+        }
+    }
+    false
+}
+
+fn balanced_delimiters(tokens: &[Lexeme], start: usize, end: usize) -> bool {
+    let mut pending = Vec::new();
+    for token in &tokens[start..end] {
+        match token.kind {
+            SyntaxKind::LParen => pending.push(SyntaxKind::RParen),
+            SyntaxKind::LBracket => pending.push(SyntaxKind::RBracket),
+            SyntaxKind::LBrace => pending.push(SyntaxKind::RBrace),
+            SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace
+                if pending.pop() != Some(token.kind) =>
+            {
+                return false;
+            }
+            _ => {}
+        }
+    }
+    pending.is_empty()
+}
+
+fn outer_parameter_list_closes_last(tokens: &[Lexeme], open: usize, end: usize) -> bool {
+    let mut depth = 0usize;
+    for (index, token) in tokens.iter().enumerate().take(end).skip(open) {
+        match token.kind {
+            SyntaxKind::LParen => depth += 1,
+            SyntaxKind::RParen => {
+                let Some(remaining) = depth.checked_sub(1) else {
+                    return false;
+                };
+                if remaining == 0 {
+                    return index + 1 == end;
+                }
+                depth = remaining;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn has_consecutive_postfix_tries(tokens: &[Lexeme], start: usize, end: usize) -> bool {
+    let mut previous_was_try = false;
+    for index in significant_indices(tokens, start, end) {
+        if tokens[index].kind == SyntaxKind::Question {
+            if previous_was_try {
+                return true;
+            }
+            previous_was_try = true;
+        } else {
+            previous_was_try = false;
+        }
+    }
+    false
+}
+
+fn valid_expression_tokens(source: &str, tokens: &[Lexeme], start: usize, end: usize) -> bool {
+    if !balanced_delimiters(tokens, start, end) || has_consecutive_postfix_tries(tokens, start, end)
+    {
+        return false;
+    }
+    let significant = significant_indices(tokens, start, end);
+    let Some(&last) = significant.last() else {
+        return false;
+    };
+    !matches!(
+        tokens[last].kind,
+        SyntaxKind::Plus
+            | SyntaxKind::Minus
+            | SyntaxKind::Star
+            | SyntaxKind::StarStar
+            | SyntaxKind::Slash
+            | SyntaxKind::Percent
+            | SyntaxKind::EqEq
+            | SyntaxKind::NotEq
+            | SyntaxKind::Greater
+            | SyntaxKind::Less
+            | SyntaxKind::GreaterEq
+            | SyntaxKind::LessEq
+            | SyntaxKind::Shl
+            | SyntaxKind::Shr
+            | SyntaxKind::Caret
+            | SyntaxKind::Pipe
+            | SyntaxKind::PipeArrow
+            | SyntaxKind::Amp
+            | SyntaxKind::At
+    ) && !matches!(tokens[last].text(source), "and" | "or")
+}
+
 fn comment_rule(context: &mut RuleContext<'_>) {
     for index in 0..context.tokens.len() {
         if context.tokens[index].kind != SyntaxKind::Comment {
@@ -292,12 +427,33 @@ fn task_rule(context: &mut RuleContext<'_>) {
         let Some((newline, end)) = simple_empty_block(context.tokens, index) else {
             continue;
         };
+        if !valid_task_header(context, index, newline, end) {
+            continue;
+        }
         context.replace_token(index, "fn");
-        context.open_block_at_newline(newline);
+        context.open_block_after_header(newline);
         context.replace_token(end, "}");
         context.mark(index, newline);
         context.mark(end, end + 1);
     }
+}
+
+fn valid_task_header(context: &RuleContext<'_>, task: usize, newline: usize, end: usize) -> bool {
+    let header = significant_indices(context.tokens, task + 1, newline);
+    let Some(&last) = header.last() else {
+        return false;
+    };
+    if header.len() < 3
+        || context.tokens[header[0]].kind != SyntaxKind::Ident
+        || context.tokens[header[1]].kind != SyntaxKind::LParen
+        || context.tokens[last].kind != SyntaxKind::RParen
+        || !balanced_delimiters(context.tokens, header[1], last + 1)
+        || !outer_parameter_list_closes_last(context.tokens, header[1], last + 1)
+    {
+        return false;
+    }
+    let fragment = &context.source[context.tokens[task].start..context.tokens[end].end];
+    has_single_statement(fragment, SyntaxKind::FnDef)
 }
 
 fn import_rule(context: &mut RuleContext<'_>) {
@@ -364,7 +520,15 @@ fn assign_rule(context: &mut RuleContext<'_>) {
             continue;
         }
         let line_end = context.line_end(equals + 1);
-        if !(equals + 1..line_end).any(|token| !context.tokens[token].kind.is_trivia()) {
+        let Some(&last_rhs) = significant_indices(context.tokens, equals + 1, line_end).last()
+        else {
+            continue;
+        };
+        if !valid_expression_tokens(context.source, context.tokens, equals + 1, line_end) {
+            continue;
+        }
+        let fragment = &context.source[context.tokens[index].start..context.tokens[last_rhs].end];
+        if !has_single_statement(fragment, SyntaxKind::AssignStmt) {
             continue;
         }
         context.edits.push(Edit {
@@ -479,9 +643,38 @@ fn loop_rule(context: &mut RuleContext<'_>) {
         let Some((newline, end)) = simple_empty_block(context.tokens, index) else {
             continue;
         };
-        context.open_block_at_newline(newline);
+        if !valid_for_header(context, index, newline, end) {
+            continue;
+        }
+        context.open_block_after_header(newline);
         context.replace_token(end, "}");
         context.mark(index, newline);
         context.mark(end, end + 1);
     }
+}
+
+fn valid_for_header(
+    context: &RuleContext<'_>,
+    for_token: usize,
+    newline: usize,
+    end: usize,
+) -> bool {
+    let header = significant_indices(context.tokens, for_token + 1, newline);
+    if header.len() < 3
+        || context.tokens[header[0]].kind != SyntaxKind::Ident
+        || context.tokens[header[1]].kind != SyntaxKind::InKw
+    {
+        return false;
+    }
+    let expression =
+        &context.source[context.tokens[header[2]].start..context.tokens[newline].start];
+    if !valid_expression_tokens(context.source, context.tokens, header[2], newline) {
+        return false;
+    }
+    let assignment = format!("assign __migration = {expression}");
+    if !has_single_statement(&assignment, SyntaxKind::AssignStmt) {
+        return false;
+    }
+    let fragment = &context.source[context.tokens[for_token].start..context.tokens[end].end];
+    has_single_statement(fragment, SyntaxKind::ForStmt)
 }

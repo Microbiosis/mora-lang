@@ -197,13 +197,13 @@ fn migration_ledger_matches_baseline_delta() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).unwrap();
     assert!(ledger.validate(2_173, 2_173).is_err());
     assert!(ledger.validate(2_173, 2_172).is_err());
-    assert!(ledger.validate(2_173, 2_196).is_ok());
+    assert!(ledger.validate(2_173, 2_197).is_ok());
 }
 
 #[test]
-fn ledger_backfills_twenty_three_post_baseline_passed_additions() {
+fn ledger_backfills_twenty_four_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 23);
+    assert_eq!(ledger.entries.len(), 24);
     assert!(
         ledger
             .entries
@@ -235,7 +235,8 @@ fn ledger_backfills_twenty_three_post_baseline_passed_additions() {
         "tests/defect_probe_gates.rs::characterization_probes_match_declared_expectations",
         "tests/defect_probe_gates.rs::known_defect_probes_match_declared_expectations",
         "tests/frontend_rewrite_test_migration.rs::migration_ledger_matches_baseline_delta",
-        "tests/frontend_rewrite_test_migration.rs::ledger_backfills_twenty_three_post_baseline_passed_additions",
+        "tests/frontend_rewrite_test_migration.rs::ledger_backfills_twenty_four_post_baseline_passed_additions",
+        "tests/core_architecture_guard.rs::r5_guard_shape_checklist_covers_phase_retirement",
         "tests/frontend_rewrite_test_migration.rs::ledger_validation_rejects_missing_reasons_and_duplicate_names",
         "tests/frontend_rewrite_test_migration.rs::ledger_validation_enforces_categories_and_added_kinds",
         "tests/frontend_rewrite_test_migration.rs::ledger_validation_accounts_for_removals_additions_and_replacements",
@@ -253,7 +254,7 @@ fn ledger_validation_rejects_missing_reasons_and_duplicate_names() {
     let mut invalid = ledger.clone();
     invalid.entries[0].reason = " \t\n".to_string();
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("blank reason must fail");
     assert!(error.contains("reason"), "{error}");
 
@@ -261,7 +262,7 @@ fn ledger_validation_rejects_missing_reasons_and_duplicate_names() {
     let duplicate = invalid.entries[0].clone();
     invalid.entries.push(duplicate);
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("duplicate test name must fail");
     assert!(error.contains("duplicate"), "{error}");
 }
@@ -273,21 +274,21 @@ fn ledger_validation_enforces_categories_and_added_kinds() {
     let mut invalid = ledger.clone();
     invalid.entries[0].added_kind = None;
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("added entry without added_kind must fail");
     assert!(error.contains("added_kind"), "{error}");
 
     let mut invalid = ledger.clone();
     invalid.entries[0].added_kind = Some("unknown".to_string());
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("unknown added_kind must fail");
     assert!(error.contains("added_kind"), "{error}");
 
     let mut invalid = ledger.clone();
     invalid.entries[0].category = "unknown".to_string();
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("unknown category must fail");
     assert!(error.contains("category"), "{error}");
 
@@ -297,7 +298,7 @@ fn ledger_validation_enforces_categories_and_added_kinds() {
     let mut invalid = ledger.clone();
     invalid.entries.push(non_added);
     let error = invalid
-        .validate(BASELINE_PASSED, 2_196)
+        .validate(BASELINE_PASSED, 2_197)
         .expect_err("non-added entry must not declare added_kind");
     assert!(error.contains("added_kind"), "{error}");
 }
@@ -332,7 +333,7 @@ fn ledger_validation_accounts_for_removals_additions_and_replacements() {
 fn ledger_validation_requires_the_fixed_baseline() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
     let error = ledger
-        .validate(2_172, 2_196)
+        .validate(2_172, 2_197)
         .expect_err("baseline must remain 2173 before R5");
     assert!(error.contains("baseline"), "{error}");
 }

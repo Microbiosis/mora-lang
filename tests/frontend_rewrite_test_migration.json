@@ -490,6 +490,20 @@
       "reason": "Task 58 Fix Round 1 regresses fail-closed handling of unavailable or ambiguous Cargo/rustc command lines while allowing proven-unrelated processes.",
       "related_item": "Task 58",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_tracks_end_of_options_positional_paths",
+      "category": "added",
+      "reason": "Task 58 Fix Round 3 regresses -- end-of-options tracking so dash-prefixed positional inputs remain path references and fail closed when relative.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_treats_rustc_test_as_boolean",
+      "category": "added",
+      "reason": "Task 58 Fix Round 3 regresses tool-specific option arity so rustc --test does not consume the following input path.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
     }
   ]
 }

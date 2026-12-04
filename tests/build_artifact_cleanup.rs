@@ -548,6 +548,106 @@ fn process_guard_classifies_rustc_output_path_options() {
 }
 
 #[test]
+fn process_guard_tracks_end_of_options_positional_paths() {
+    let (worktree, dummy) = create_worktree();
+    let other = TempDir::new("build_artifact_cleanup_end_of_options");
+    let cases = [
+        (
+            "relative dash-prefixed input after --",
+            r"rustc.exe --edition=2021 -L C:\other -- -dir\lib.rs".to_string(),
+            "cannot prove",
+        ),
+        (
+            "absolute worktree input after --",
+            format!(
+                r#"rustc.exe --edition=2021 -L C:\other -- "{}""#,
+                worktree.path().join("target/lib.rs").display()
+            ),
+            "references this worktree",
+        ),
+        (
+            "absolute unrelated input after --",
+            format!(
+                r#"rustc.exe --edition=2021 -L C:\other -- "{}""#,
+                other.path().join("lib.rs").display()
+            ),
+            "",
+        ),
+    ];
+
+    for (label, command_line, expected_message) in cases {
+        let output = run_cleanup_with_process_command_line(worktree.path(), Some(&command_line));
+        if expected_message.is_empty() {
+            assert!(
+                output.status.success(),
+                "{label} must be proven unrelated: {command_line}\n{}",
+                combined_output(&output)
+            );
+        } else {
+            assert!(
+                !output.status.success(),
+                "{label} must block cleanup: {command_line}\n{}",
+                combined_output(&output)
+            );
+            assert!(
+                combined_output(&output).contains(expected_message),
+                "{label} must fail with {expected_message:?}: {command_line}\n{}",
+                combined_output(&output)
+            );
+        }
+        assert!(
+            dummy.is_file(),
+            "{label} must preserve artifacts under -WhatIf"
+        );
+    }
+}
+
+#[test]
+fn process_guard_treats_rustc_test_as_boolean() {
+    let (worktree, dummy) = create_worktree();
+    let other = TempDir::new("build_artifact_cleanup_rustc_test");
+    let cases = [
+        (
+            "worktree input",
+            format!(
+                r#"rustc.exe --test "{}" -L C:\other"#,
+                worktree.path().join("target/lib.rs").display()
+            ),
+            false,
+        ),
+        (
+            "unrelated input",
+            format!(
+                r#"rustc.exe --test "{}" -L C:\other"#,
+                other.path().join("lib.rs").display()
+            ),
+            true,
+        ),
+    ];
+
+    for (label, command_line, should_succeed) in cases {
+        let output = run_cleanup_with_process_command_line(worktree.path(), Some(&command_line));
+        assert_eq!(
+            output.status.success(),
+            should_succeed,
+            "{label} has incorrect --test arity: {command_line}\n{}",
+            combined_output(&output)
+        );
+        if !should_succeed {
+            assert!(
+                combined_output(&output).contains("references this worktree"),
+                "{label} must match the rustc input: {command_line}\n{}",
+                combined_output(&output)
+            );
+        }
+        assert!(
+            dummy.is_file(),
+            "{label} must preserve artifacts under -WhatIf"
+        );
+    }
+}
+
+#[test]
 fn process_guard_fails_closed_unless_a_process_is_proven_unrelated() {
     let (worktree, dummy) = create_worktree();
     for command_line in [

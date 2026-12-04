@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_243;
+const EXPECTED_NEW_PASSED: u64 = 2_245;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 70);
+    assert_eq!(ledger.entries.len(), 72);
     assert!(
         ledger
             .entries
@@ -288,6 +288,8 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/build_artifact_cleanup.rs::process_guard_matches_canonical_and_alternate_absolute_paths",
         "tests/build_artifact_cleanup.rs::process_guard_fails_closed_for_relative_path_references",
         "tests/build_artifact_cleanup.rs::process_guard_classifies_rustc_output_path_options",
+        "tests/build_artifact_cleanup.rs::process_guard_tracks_end_of_options_positional_paths",
+        "tests/build_artifact_cleanup.rs::process_guard_treats_rustc_test_as_boolean",
         "tests/build_artifact_cleanup.rs::process_guard_fails_closed_unless_a_process_is_proven_unrelated",
     ];
     expected.sort();

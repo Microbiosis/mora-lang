@@ -353,10 +353,21 @@ function Get-CommandLinePathReferences {
         '-C',
         '--codegen'
     )
-    $nonPathOptions = @(
-        '--message-format',
+    $commonValueOptions = @(
         '--color',
-        '-Z',
+        '-A',
+        '--allow',
+        '-W',
+        '--warn',
+        '--force-warn',
+        '-D',
+        '--deny',
+        '--forbid',
+        '--cap-lints',
+        '--json'
+    )
+    $cargoValueOptions = @(
+        '--message-format',
         '--package',
         '-p',
         '--exclude',
@@ -368,7 +379,10 @@ function Get-CommandLinePathReferences {
         '-F',
         '--profile',
         '--jobs',
-        '-j',
+        '-j'
+    )
+    $rustcValueOptions = @(
+        '-Z',
         '--cfg',
         '--check-cfg',
         '-l',
@@ -376,20 +390,17 @@ function Get-CommandLinePathReferences {
         '--crate-name',
         '--edition',
         '--explain',
-        '-A',
-        '--allow',
-        '-W',
-        '--warn',
-        '--force-warn',
-        '-D',
-        '--deny',
-        '--forbid',
-        '--cap-lints',
         '--error-format',
-        '--json',
         '--diagnostic-width',
         '--remap-path-scope'
     )
+    $isCargo = [System.IO.Path]::GetFileNameWithoutExtension($Tokens[0]) -eq 'cargo'
+    $valueOptions = if ($isCargo) {
+        @($commonValueOptions + $cargoValueOptions)
+    }
+    else {
+        @($commonValueOptions + $rustcValueOptions)
+    }
     $cargoSubcommands = @(
         'build',
         'clean',
@@ -420,12 +431,20 @@ function Get-CommandLinePathReferences {
         'read-manifest',
         'generate-lockfile'
     )
-    $isCargo = [System.IO.Path]::GetFileNameWithoutExtension($Tokens[0]) -eq 'cargo'
     $references = New-Object 'System.Collections.Generic.List[string]'
     $ambiguous = $false
+    $endOfOptions = $false
     for ($index = 0; $index -lt $Tokens.Count; $index++) {
         $token = $Tokens[$index]
         if ($index -eq 0) {
+            continue
+        }
+        if ($endOfOptions) {
+            Add-PathReference $references $token
+            continue
+        }
+        if ($token -eq '--') {
+            $endOfOptions = $true
             continue
         }
         if ($isCargo -and $cargoSubcommands -contains $token) {
@@ -445,7 +464,7 @@ function Get-CommandLinePathReferences {
                     $ambiguous = $true
                 }
             }
-            elseif ($nonPathOptions -notcontains $option) {
+            elseif ($valueOptions -notcontains $option) {
                 $ambiguous = $true
             }
             continue
@@ -488,7 +507,7 @@ function Get-CommandLinePathReferences {
             continue
         }
 
-        if ($nonPathOptions -contains $token) {
+        if ($valueOptions -contains $token) {
             if ($index + 1 -ge $Tokens.Count -or $Tokens[$index + 1].StartsWith('-')) {
                 $ambiguous = $true
                 continue

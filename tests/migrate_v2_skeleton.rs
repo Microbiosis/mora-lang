@@ -351,6 +351,49 @@ fn rejects_invalid_literal_spellings_in_tag_arguments() {
 }
 
 #[test]
+fn rejects_cross_newline_select_in_assignment_rhs() {
+    for source in [
+        "assign x = select\nassign y = 1",
+        "assign x = select\nexport task f()\nend",
+        "assign x = select\nx: int @tag(json=\"x\")",
+        "assign x = select\n-- comment\ncase x: 1",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_cross_newline_select_in_for_header_iterables() {
+    for source in [
+        "for x in foo(select\ncase x: 1)\nend",
+        "for x in [select\ncase x: 1]\nend",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn migrates_valid_import_strings() {
+    for source in [r#"import "mod""#, r#"import "a\n\t\"\\""#] {
+        assert_eq!(
+            migrate_source(source).unwrap(),
+            source.replacen("import", "mod", 1)
+        );
+    }
+}
+
+#[test]
+fn rejects_invalid_import_strings() {
+    for source in [
+        r#"import "\q" -> mod "\q""#,
+        r#"import "mod\x41""#,
+        "import \"a\u{1}b\"",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
 fn migrates_supported_literal_spellings() {
     let source =
         r#"assign x = [1_000, 1.5, 1e3, 8i8, 1.5f16, "a\n", b"\x41", 'a', true, false, nil]"#;

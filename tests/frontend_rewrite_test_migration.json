@@ -406,6 +406,34 @@
       "reason": "R0-6 Fix Round 3 verifies excessive expression nesting returns a structured diagnostic without crashing the test process.",
       "related_item": "Task R0-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_cross_newline_select_in_assignment_rhs",
+      "category": "added",
+      "reason": "R0-6 Fix Round 4 verifies select contextual-keyword lookahead skips newlines and comments before classifying the next token.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_cross_newline_select_in_for_header_iterables",
+      "category": "added",
+      "reason": "R0-6 Fix Round 4 verifies the same cross-newline select lookahead in nested for-header iterables.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_valid_import_strings",
+      "category": "added",
+      "reason": "R0-6 Fix Round 4 verifies strict import validation still accepts supported string escapes.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_invalid_import_strings",
+      "category": "added",
+      "reason": "R0-6 Fix Round 4 verifies invalid import string escapes and control characters fail closed before token coverage.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
     }
   ]
 }

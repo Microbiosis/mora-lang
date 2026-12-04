@@ -624,7 +624,7 @@ impl<'a> ExpressionParser<'a> {
         match self.text() {
             "perform" | "handle" => true,
             "select" => matches!(
-                self.next_significant_kind(),
+                self.next_significant_raw_kind(),
                 Some(SyntaxKind::LBrace | SyntaxKind::Ident | SyntaxKind::LParen)
             ),
             "spawn" => self.next_same_line_kind().is_some_and(|kind| {
@@ -663,10 +663,12 @@ impl<'a> ExpressionParser<'a> {
         }
     }
 
-    fn next_significant_kind(&self) -> Option<SyntaxKind> {
-        self.indices
-            .get(self.position + 1)
-            .map(|&index| self.tokens[index].kind)
+    fn next_significant_raw_kind(&self) -> Option<SyntaxKind> {
+        let current = *self.indices.get(self.position)?;
+        self.tokens[current + 1..]
+            .iter()
+            .find(|token| !token.kind.is_trivia())
+            .map(|token| token.kind)
     }
 
     fn next_same_line_kind(&self) -> Option<SyntaxKind> {
@@ -962,6 +964,7 @@ fn import_rule(context: &mut RuleContext<'_>) {
             continue;
         };
         if context.tokens[string].kind == SyntaxKind::StringLit
+            && valid_string_literal(context.text(string))
             && context.rest_of_line_is_trivia(string + 1)
         {
             context.replace_token(index, "mod");

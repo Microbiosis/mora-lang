@@ -288,6 +288,82 @@ git add docs/superpowers/plans/2026-12-04-r5-guard-shape.md docs/frontend-type-s
 git commit -m "docs: add R5 guard shape preflight"
 ```
 
+### Task R0-6: Add the mechanical v2 migration skeleton
+
+**Files:**
+- Create: `src/migrate/{mod,rules,diagnostic}.rs`
+- Modify: `src/lib.rs`
+- Test: `tests/migrate_v2_skeleton.rs`
+- Modify: `tests/test_classification.json`
+
+**Interfaces:**
+- Consumes: current CST/token spans for old Mora syntax.
+- Produces: `migrate_source(source: &str) -> Result<String, Vec<MigrationDiagnostic>>`; `MigrationDiagnostic { old_span, new_span, reason }`.
+
+- [ ] **Step 1: Write independent failing mapping tests**
+
+```rust
+#[test]
+fn migrates_task_keyword() {
+    assert_eq!(migrate_source("task f()\nend").unwrap(), "fn f() {\n}");
+}
+
+#[test]
+fn migrates_import_and_export_keywords() {
+    assert_eq!(migrate_source("import \"m\"\nexport task f()\nend").unwrap(), "mod \"m\"\npub fn f() {\n}");
+}
+
+#[test]
+fn migrates_assign_to_place_assignment() {
+    assert_eq!(migrate_source("assign x = 1").unwrap(), "x = 1");
+}
+
+#[test]
+fn migrates_tag_attributes() {
+    assert_eq!(migrate_source("x: int @tag(json=\"x\")").unwrap(), "x: int #[tag(json=\"x\")]");
+}
+
+#[test]
+fn migrates_line_comments_and_labels() {
+    assert_eq!(migrate_source("-- c\nouter: for x in xs\nend").unwrap(), "// c\n'outer: for x in xs {\n}");
+}
+
+#[test]
+fn unsupported_construct_returns_structured_diagnostic() {
+    let errors = migrate_source("unsupported_syntax").unwrap_err();
+    assert!(errors.iter().any(|d| d.old_span.start <= 0 && !d.reason.is_empty()));
+}
+```
+
+- [ ] **Step 2: Run and confirm the migration module is missing**
+
+```bash
+cargo test --test migrate_v2_skeleton
+```
+
+Expected: FAIL because `migrate_source` does not exist.
+
+- [ ] **Step 3: Implement the mapping-table skeleton**
+
+Implement one rule per mapping with independent unit coverage. Preserve old spans and emit `MigrationDiagnostic` for unsupported constructs; never silently skip input. Do not migrate the full corpus in this task.
+
+- [ ] **Step 4: Verify focused tests, classification and static checks**
+
+```bash
+cargo test --test migrate_v2_skeleton --test test_classification
+cargo fmt --all -- --check
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+Expected: PASS.
+
+- [ ] **Step 5: Commit**
+
+```bash
+git add src/migrate src/lib.rs tests/migrate_v2_skeleton.rs tests/test_classification.json
+git commit -m "feat: add mechanical v2 migration skeleton"
+```
+
 ## Phase R1 — Core Frontend Contracts
 
 ### Task R1-1: Add neutral identities, source texts and structured diagnostics
@@ -1358,11 +1434,12 @@ git commit -m "feat: add deterministic read-only LSP analysis"
 
 **Files:**
 - Modify: `std/**/*.mora`, `examples/**/*.mora`, `tests/conformance/*.mora`
-- Create: `tools/migrate_mora_v2.rs` or `src/cli/migrate.rs`
+- Modify: `src/migrate/**`
+- Create: `src/cli/migrate.rs`
 - Test: `tests/corpus_migration.rs`
 
 **Interfaces:**
-- Consumes: old CST and migration rules.
+- Consumes: R0-6 `src/migrate/**` skeleton, old CST and migration rules.
 - Produces: migrated `.mora` corpus and residual semantic diagnostics.
 
 - [ ] **Step 1: Write failing corpus tests**
@@ -1403,7 +1480,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add std examples tests/conformance src/cli/migrate.rs tests/corpus_migration.rs
+git add std examples tests/conformance src/migrate src/cli/migrate.rs tests/corpus_migration.rs
 git commit -m "feat: migrate Mora corpus to frontend v2"
 ```
 

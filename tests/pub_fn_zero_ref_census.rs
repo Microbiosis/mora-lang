@@ -161,9 +161,12 @@ fn d386_pub_fn_census_scale_is_stable() {
     // `runtime::vm` 的编译器注入 API）。实测总数 667。
     // Foundation #1 基线上调 700 -> 720：一等 `bytes`（`value/bytes.rs` 与
     // `runtime/builtins/bytes.rs`）新增 41 个已接线 public API，实测总数 708。
+    // R1-1 adds three unique neutral-frontend API names (`primary`, `secondary`,
+    // and `line_column`). They are complete contract entry points covered by
+    // `tests/common_contracts.rs`; the measured census is now 723.
     assert!(
-        (250..=720).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 720] —— 源码树结构变了？",
+        (250..=730).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 730] —— 源码树结构变了？",
         c.len()
     );
 }

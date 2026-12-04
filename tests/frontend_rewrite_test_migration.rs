@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_245;
+const EXPECTED_NEW_PASSED: u64 = 2_250;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 72);
+    assert_eq!(ledger.entries.len(), 77);
     assert!(
         ledger
             .entries
@@ -291,6 +291,11 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/build_artifact_cleanup.rs::process_guard_tracks_end_of_options_positional_paths",
         "tests/build_artifact_cleanup.rs::process_guard_treats_rustc_test_as_boolean",
         "tests/build_artifact_cleanup.rs::process_guard_fails_closed_unless_a_process_is_proven_unrelated",
+        "tests/common_contracts.rs::identities_are_distinct_and_diagnostics_are_structured",
+        "tests/common_contracts.rs::source_text_indexes_line_starts_in_bytes",
+        "tests/common_contracts.rs::source_text_maps_byte_offsets_to_zero_based_spans",
+        "tests/common_contracts.rs::source_provider_resolves_only_registered_modules",
+        "tests/common_contracts.rs::diagnostics_preserve_structured_labels_notes_and_suggestions",
     ];
     expected.sort();
     assert_eq!(actual, expected);

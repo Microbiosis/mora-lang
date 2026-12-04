@@ -504,6 +504,41 @@
       "reason": "Task 58 Fix Round 3 regresses tool-specific option arity so rustc --test does not consume the following input path.",
       "related_item": "Task 58",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::identities_are_distinct_and_diagnostics_are_structured",
+      "category": "added",
+      "reason": "R1-1 verifies nominal frontend identities and the default structured diagnostic shape.",
+      "related_item": "Task R1-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_text_indexes_line_starts_in_bytes",
+      "category": "added",
+      "reason": "R1-1 verifies byte-based source line indexing for Unicode, CRLF, empty, and trailing-newline inputs.",
+      "related_item": "Task R1-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_text_maps_byte_offsets_to_zero_based_spans",
+      "category": "added",
+      "reason": "R1-1 verifies source byte offsets map to zero-based spans and reject invalid UTF-8 boundaries.",
+      "related_item": "Task R1-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_provider_resolves_only_registered_modules",
+      "category": "added",
+      "reason": "R1-1 verifies module-to-source resolution returns owned source only for registered modules.",
+      "related_item": "Task R1-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::diagnostics_preserve_structured_labels_notes_and_suggestions",
+      "category": "added",
+      "reason": "R1-1 verifies diagnostics retain cross-source labels, notes, suggestions, and primary-label metadata.",
+      "related_item": "Task R1-1",
+      "added_kind": "new_coverage"
     }
   ]
 }

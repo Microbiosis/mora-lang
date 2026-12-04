@@ -333,6 +333,10 @@
       "class": "Regression",
       "note": "Regression tests for collection_listing_determinism."
     },
+    "tests/common_contracts.rs": {
+      "class": "Contract",
+      "note": "Contract tests for neutral frontend identities, source text mapping, source providers, and structured diagnostics."
+    },
     "tests/comparison_matrix.rs": {
       "class": "Contract",
       "note": "Contract tests for comparison_matrix."

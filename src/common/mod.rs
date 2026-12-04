@@ -12,6 +12,7 @@ pub mod lock;
 pub mod nominal_registry;
 pub mod omega;
 pub mod source;
+pub mod span;
 pub mod sync;
 pub mod sys;
 pub mod trait_info;
@@ -23,7 +24,9 @@ pub use dtype::{
     fp8_e4m3_bits_to_f64, fp8_e5m2_bits_to_f64, pack_i4_nibble, unpack_i4_nibble,
 };
 
-/// 源码位置信息：所有需要报错的节点带 line 与 column。
+/// Legacy point-only source position for pre-cutover pipeline code.
+///
+/// New neutral contracts use [`span::SourceSpan`] and [`span::SourcePosition`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub struct Span {
     pub line: usize,

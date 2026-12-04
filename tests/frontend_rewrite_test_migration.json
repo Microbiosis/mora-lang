@@ -539,6 +539,48 @@
       "reason": "R1-1 verifies diagnostics retain cross-source labels, notes, suggestions, and primary-label metadata.",
       "related_item": "Task R1-1",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_spans_preserve_byte_ranges_and_validate_order",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses source-aware byte-range preservation, accessors, and ordered-range validation.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_span_new_rejects_reversed_ranges",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses constructor rejection of reversed source byte ranges.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_text_rejects_invalid_source_spans",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses rejection of wrong-source, out-of-bounds, and intra-scalar source spans.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::source_text_maps_utf8_ranges_at_scalar_boundaries",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses zero-based line and byte-column mapping for UTF-8, multiline, and EOF ranges.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::neutral_contracts_use_source_aware_ranges",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses source-aware types across source mapping, diagnostics, labels, and suggestions.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::diagnostics_map_cross_file_label_and_suggestion_ranges",
+      "category": "added",
+      "reason": "R1-1 Fix Round 1 regresses cross-file primary and secondary labels plus machine-applicable suggestion ranges.",
+      "related_item": "Task R1-1",
+      "added_kind": "regression_test"
     }
   ]
 }

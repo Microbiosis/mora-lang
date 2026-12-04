@@ -1,7 +1,6 @@
 //! Structured compiler diagnostics shared by CLI, LSP, and frontend passes.
 
-use crate::common::Span;
-use crate::common::ids::SourceId;
+use crate::common::span::SourceSpan;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Severity {
@@ -14,25 +13,22 @@ pub enum Severity {
 /// A source range highlighted by a diagnostic.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Label {
-    pub source_id: SourceId,
-    pub span: Span,
+    pub span: SourceSpan,
     pub message: String,
     pub primary: bool,
 }
 
 impl Label {
-    pub fn primary(source_id: SourceId, span: Span, message: impl Into<String>) -> Self {
+    pub fn primary(span: SourceSpan, message: impl Into<String>) -> Self {
         Self {
-            source_id,
             span,
             message: message.into(),
             primary: true,
         }
     }
 
-    pub fn secondary(source_id: SourceId, span: Span, message: impl Into<String>) -> Self {
+    pub fn secondary(span: SourceSpan, message: impl Into<String>) -> Self {
         Self {
-            source_id,
             span,
             message: message.into(),
             primary: false,
@@ -43,21 +39,18 @@ impl Label {
 /// A machine-applicable replacement for a source range.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Suggestion {
-    pub source_id: SourceId,
-    pub span: Span,
+    pub span: SourceSpan,
     pub replacement: String,
     pub message: String,
 }
 
 impl Suggestion {
     pub fn new(
-        source_id: SourceId,
-        span: Span,
+        span: SourceSpan,
         replacement: impl Into<String>,
         message: impl Into<String>,
     ) -> Self {
         Self {
-            source_id,
             span,
             replacement: replacement.into(),
             message: message.into(),
@@ -71,7 +64,7 @@ pub struct Diagnostic {
     pub code: String,
     pub severity: Severity,
     pub message: String,
-    pub span: Span,
+    pub span: SourceSpan,
     pub labels: Vec<Label>,
     pub notes: Vec<String>,
     pub suggestions: Vec<Suggestion>,
@@ -82,7 +75,7 @@ impl Diagnostic {
         code: impl Into<String>,
         severity: Severity,
         message: impl Into<String>,
-        span: Span,
+        span: SourceSpan,
     ) -> Self {
         Self {
             code: code.into(),

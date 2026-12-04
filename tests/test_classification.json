@@ -389,6 +389,10 @@
       "class": "Contract",
       "note": "Contract tests for dag_integration."
     },
+    "tests/defect_probe_gates.rs": {
+      "class": "Contract",
+      "note": "Schema, coverage, platform, diagnostic, and contract/regression gates for the 70-probe defect corpus."
+    },
     "tests/depth_and_diagnostics.rs": {
       "class": "Contract",
       "note": "Contract tests for depth_and_diagnostics."
@@ -1312,6 +1316,15 @@
     }
   },
   "overrides": {
+    "tests/defect_probe_gates.rs::characterization_probes_match_declared_expectations": {
+      "class": "Characterization",
+      "note": "Records current non-normative probe behavior and performance shapes; update the manifest when behavior is intentionally corrected."
+    },
+    "tests/defect_probe_gates.rs::known_defect_probes_match_declared_expectations": {
+      "class": "Known-defect",
+      "note": "Records confirmed defect behavior without making it a contract.",
+      "removal_condition": "Convert each fixed probe to Contract or Regression, or remove it when the corresponding defect is eliminated."
+    },
     "tests/index_read_matrix.rs::d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body": {
       "class": "Characterization",
       "note": "Records current HIR/IR reachability constraints for index assignment."

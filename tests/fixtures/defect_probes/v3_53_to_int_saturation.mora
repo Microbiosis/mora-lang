@@ -1,0 +1,8 @@
+-- v3-53: to_int() 越界饱和（违反 mora-spec §3.6「Int 的溢出报运行时错误（不 panic、不回绕、不饱和）」）
+-- 期望（修复后）：动态值运行期 MoraError（exit 1）；常量操作数 --check 编译期错误（exit 2）
+let big = 1e19
+print("dynamic_1e19_to_int =", big.to_int())
+print("const_1e19_to_int =", (1e19).to_int())
+print("const_neg_1e19_to_int =", (-1e19).to_int())
+print("in_range_2p5_to_int =", (2.5).to_int())
+print("in_range_neg_2p5_to_int =", (-2.5).to_int())

@@ -1,0 +1,6 @@
+-- v3-54: to_float() 无可表示性检查（违反 mora-spec §3.6「装不下就报错，不静默降级」）
+-- 期望（修复后）：不能被 f64 精确表示的 Int 转换报错；常量操作数 --check 编译期错误
+let a = 9007199254740993i
+print("2p53_plus_1_to_float =", a.to_float())
+print("i64max_to_float =", (9223372036854775807i).to_float())
+print("exactly_representable_2p53_plus_2 =", (9007199254740994i).to_float())

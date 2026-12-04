@@ -201,9 +201,9 @@ git commit -m "test: add layered defect probe gates"
 #[test]
 fn migration_ledger_matches_baseline_delta() {
     let ledger = TestMigrationLedger::load("tests/frontend_rewrite_test_migration.json").unwrap();
-    assert!(ledger.validate(2173, 2173).is_ok());
+    assert!(ledger.validate(2173, 2173).is_err()); // 23 registered additions through R0-4
     assert!(ledger.validate(2173, 2172).is_err());
-    assert!(ledger.validate(2173, 2189).is_ok()); // 16 R0-3 additions registered
+    assert!(ledger.validate(2173, 2196).is_ok()); // 16 prior + 7 R0-4 guard tests
 }
 ```
 
@@ -217,7 +217,7 @@ Expected: FAIL because the ledger does not exist.
 
 - [ ] **Step 3: Implement the ledger schema and guard**
 
-Use fields `test_name`, `category`, `reason`, `related_item`, and `added_kind` for added entries. Categories are `eval_removed`, `repl_removed`, `migrated_to_new_frontend`, `semantic_change_replacement`, `added`; `added_kind` is `new_coverage`, `migration_test`, or `regression_test`. Backfill the 16 R0-3 added passed tests and validate against 2189.
+Use fields `test_name`, `category`, `reason`, `related_item`, and `added_kind` for added entries. Categories are `eval_removed`, `repl_removed`, `migrated_to_new_frontend`, `semantic_change_replacement`, `added`; `added_kind` is `new_coverage`, `migration_test`, or `regression_test`. Backfill the 16 prior added passed tests plus the 7 R0-4 guard tests and validate against 2196.
 
 - [ ] **Step 4: Verify the guard**
 

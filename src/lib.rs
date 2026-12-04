@@ -26,6 +26,8 @@ pub mod flow;
 pub mod hir;
 pub mod lexer;
 pub mod lsp;
+/// Mechanical legacy-to-v2 source migration skeleton.
+pub mod migrate;
 pub mod mir;
 /// 单一编译管线（CST -> HIR -> elaborate -> lower -> ControlProgram）。
 pub mod pipeline;

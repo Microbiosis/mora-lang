@@ -774,6 +774,10 @@
       "class": "Contract",
       "note": "Contract tests for method_group_min_arity_audit."
     },
+    "tests/migrate_v2_skeleton.rs": {
+      "class": "Contract",
+      "note": "Contract tests for the mechanical v2 migration skeleton, including independent mappings and structured diagnostics."
+    },
     "tests/mir_closure.rs": {
       "class": "Contract",
       "note": "Contract tests for mir_closure."

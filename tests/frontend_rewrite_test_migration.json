@@ -121,9 +121,9 @@
       "added_kind": "migration_test"
     },
     {
-      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_backfills_twenty_four_post_baseline_passed_additions",
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_backfills_all_post_baseline_passed_additions",
       "category": "added",
-      "reason": "R0-4 pins the complete set of 16 prior additions and seven R0-4 guard tests; R0-5 extends the exact backfill with its guard test.",
+      "reason": "R0-4 pins the complete post-baseline addition set; R0-5 and R0-6 extend the exact backfill with their guard and migration tests.",
       "related_item": "Task R0-4",
       "added_kind": "migration_test"
     },
@@ -168,6 +168,83 @@
       "reason": "R0-5 adds a documentation guard pinning the R5 phase-retirement checklist's required symbols.",
       "related_item": "Task R0-5",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_task_keyword",
+      "category": "added",
+      "reason": "R0-6 independently verifies the task-to-fn keyword and block-delimiter mapping.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_import_keyword",
+      "category": "added",
+      "reason": "R0-6 independently verifies the import-to-mod keyword mapping.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_export_keyword",
+      "category": "added",
+      "reason": "R0-6 independently verifies the export-to-pub keyword mapping.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_assign_to_place_assignment",
+      "category": "added",
+      "reason": "R0-6 independently verifies removal of the assign prefix for place assignment.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_tag_attributes",
+      "category": "added",
+      "reason": "R0-6 independently verifies the tag attribute-to-v2 attribute mapping.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_line_comments",
+      "category": "added",
+      "reason": "R0-6 independently verifies line-comment prefix migration.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_labels",
+      "category": "added",
+      "reason": "R0-6 independently verifies label marker migration.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_for_block_delimiters",
+      "category": "added",
+      "reason": "R0-6 independently verifies for-loop block-delimiter migration.",
+      "related_item": "Task R0-6",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::unsupported_construct_returns_structured_diagnostic",
+      "category": "added",
+      "reason": "R0-6 verifies unsupported syntax fails with structured old/new spans and a reason instead of being skipped.",
+      "related_item": "Task R0-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::diagnostic_spans_map_through_prior_edits",
+      "category": "added",
+      "reason": "R0-6 verifies diagnostic new spans account for earlier mechanical edits.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migration_does_not_rewrite_string_or_comment_contents",
+      "category": "added",
+      "reason": "R0-6 verifies token-aware migration does not rewrite keyword-like string or comment contents.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
     }
   ]
 }

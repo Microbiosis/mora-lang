@@ -57,8 +57,8 @@ CURRENT_PHASE = cutover
 
 正交 Tree 3（不占执行管线段）：KernelProgram 值语义树 + SharedBoundsProofs -> GPU 后端
 （PTX / SPIR-V / MSL / CPU），owner 为 src/common/kernel_ir.rs + src/runtime/gpu/（已落地，
-SharedSiteId 值语义、MORABC02 v6）；共享内存边界证明算法在 src/common/kernel_bounds.rs，
-omega 线性算术求解器在 src/common/omega/（中立层，typeck 与 runtime 共同消费）。
+SharedSiteId 值语义、MORABC02 v4）；共享内存边界证明算法在 src/common/kernel_bounds.rs，
+omega 线性算术求解器在 src/common/omega.rs（中立层，typeck 与 runtime 共同消费）。
 
 范式矩阵（tests/conformance_matrix.rs）按对外可观测的六段断言：CST（段 1-2）、HIR（段 3）、
 elaborate（段 4）、lower（段 5）、VM（段 6-7）、LSP（消费者通道，不参与执行管线）。
@@ -90,43 +90,38 @@ pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLe
 | HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（span: Option<Span> + message: String；实现 Display / Error） |
 | elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（hir_hm::infer_program_with_modules -> TypedHirProgram） |
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
-| lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致） |
+| lower_typed | src/mir/control/lower/typed/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
 | compile_source | src/pipeline.rs | 已定稿：compile_source（三类错误通道：语法/类型/其它） |
 
 本阶段无未落地项：上表全部条目为已定稿，第 11 节不再保留任何缺口条目。
 
-## 4. 依赖方向与运行时边界
+## 4. 依赖方向 DAG
 
 > 待修订：本节仍允许 `common → error` 与 `SourceCompiler`/`eval`/未预编译模块依赖；`ADR-frontend-type-system-rewrite` 将移除这些路径，R3/R5 落地。
 
-编译期主线必须保持无环：
-
-```text
-common → syntax → hir → typeck → mir → runtime
-                         ↓
-                        lsp
-cli / pipeline 只在最外层编排，不得被下层反向依赖。
-```
+允许依赖（自下而上，不得逆向）：
 
 | 层 | 允许依赖 |
 |---|---|
-| src/common/ | crate::error 与 std（类型数据模型与中立算法 home） |
+| src/common/ | 仅 crate::error 与 std（叶子层；类型数据模型与中立算法 home） |
 | src/syntax/ | src/common |
 | src/hir/ | src/syntax、src/common |
 | src/typeck/ | src/hir、src/common |
-| src/mir/ | src/common、src/value、src/hir |
-| src/runtime/ | src/common、src/mir、src/value、crate::error |
+| src/mir/ | src/common、src/value、src/hir（执行 IR 与值语义） |
+| src/runtime/ | src/common、src/mir、src/value |
 | src/lsp/ | src/syntax、src/hir、src/typeck、src/mir、src/common |
-| src/cli/ 与 src/pipeline.rs | 全部（最外层驱动） |
+| src/cli/ | 全部（最外层驱动） |
 
 禁止边（守卫规则，当前严格 0，无 ALLOW）：typeck -> mir::control、typeck -> runtime、
-mir -> typeck、mir -> parser_v3、runtime -> syntax / hir / typeck / parser_v3 / pipeline、hir -> typeck、
-syntax -> 除 common 外任何逻辑模块、common -> 除 error 外任何逻辑模块。
+mir -> typeck、mir -> parser_v3、runtime -> syntax / hir / typeck / parser_v3、hir -> typeck、
+syntax -> 除 common 外任何逻辑模块、common -> 任何逻辑模块。
 
-运行时需要编译源码时（`eval`、未预编译 `import`）只能使用宿主注入的 `SourceCompiler` 闭包；闭包由 CLI/测试驱动提供，运行时不得直接调用 `pipeline` 或前端模块。这样既保留单一编译管线，又避免 `runtime → pipeline` 反向依赖。
-
-当前 `value`、`flow`、`error` 之间仍有历史双向引用，属于显式记录的结构债，不在本文洗成 DAG；它们不得再向 `syntax`/`hir`/`typeck`/`pipeline` 扩展。守卫扫描全部 `crate::` 路径，而不是只扫描 `use` 语句。
+消除记录：数据模型（Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp / EffectRow /
+TypeHint）迁 src/common/types/ 后，hir / mir / runtime 只依赖 common::types；nominal 定义
+（StructTypeDef / EnumTypeDef / NominalRegistry）迁 common 且 TypeckResults 迁入
+src/hir/results.rs，hir -> typeck 边消失；共享内存边界算法与 omega 求解器迁 common 后
+runtime -> typeck 边消失（kernel_compiler 只依赖 common::kernel_bounds）。
 
 ## 5. 单一事实源所有权表
 
@@ -283,13 +278,13 @@ tests/compile_differential.rs。
 
 | 指标 | 数值 |
 |---|---|
-| 全量套件 | cargo test --all-targets -j 2 --no-fail-fast：272 个 target / 2174 passed / 0 failed / 1 ignored（2026-12-03 方案清洗后实测退出码 0） |
+| 全量套件 | cargo test --all-targets -j 1 --no-fail-fast：260 套件 / 2083 passed / 0 failed / 1 ignored（D1+D2 合并树实测退出码 0） |
 | guard 自身 | 6/6 全绿；CUTOVER_COMPLETE = true；ALLOW = 0 条；契约缺口条目 0 |
 | parse_hir 签名 | 已定稿：Result<HirProgram, Vec<HirLowerError>>；src/tests 44 处调用点无 tuple 兼容 helper |
 | 宏展开阶段 | 已决策：运行期宏调用（ADR docs/decisions/macro-expansion-phase.md）；src/ 的 expand_hir_macros 出现 0 处 |
 | 值层形状代数 | 已决策：runtime 独立职责（ADR docs/decisions/runtime-value-shape.md）；值层函数唯一 home 断言通过 |
 | 核心四组超大文件 | 0 个（预算 2000 有效行/文件） |
-| runtime/value 有效行 | 当前不超过 RUNTIME_BASELINE 实测基线（只降不增，61 文件） |
+| runtime/value 有效行 | 当前等于 RUNTIME_BASELINE 实测基线（只降不增，57 文件） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | 依赖禁止边 | 全部 0 |
 | 旧栈符号/路径 | 符号 4 类严格 0；路径 7/7 不存在；迁移期门禁 9/9 不存在 |

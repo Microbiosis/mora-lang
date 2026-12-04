@@ -1325,6 +1325,14 @@
       "note": "Records confirmed defect behavior without making it a contract.",
       "removal_condition": "Convert each fixed probe to Contract or Regression, or remove it when the corresponding defect is eliminated."
     },
+    "tests/defect_probe_gates.rs::diagnostic_matching_requires_single_stderr_record": {
+      "class": "Regression",
+      "note": "Prevents diagnostic category, span, and message from being satisfied by different output records."
+    },
+    "tests/defect_probe_gates.rs::timeout_covers_descendant_pipe_drain": {
+      "class": "Regression",
+      "note": "Ensures probe deadlines include pipe draining and terminate descendants that inherit stdout or stderr."
+    },
     "tests/index_read_matrix.rs::d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body": {
       "class": "Characterization",
       "note": "Records current HIR/IR reachability constraints for index assignment."

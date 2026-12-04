@@ -2,9 +2,10 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
-use std::io::Read;
+use std::io::{Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
+use std::process::{Child, Command, ExitStatus, Stdio};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -12,8 +13,22 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const MANIFEST_PATH: &str = "tests/fixtures/defect_probes/manifest.json";
+const PROBE_PREFIX: &str = "tests/fixtures/defect_probes/";
 const CLASSIFICATIONS: [&str; 4] = ["Contract", "Regression", "Characterization", "Known-defect"];
 const EXPECTATIONS: [&str; 4] = ["success", "runtime_error", "compile_error", "deadlock"];
+const ADR_SUPERSEDED_PROBES: [&str; 11] = [
+    "p1_union",
+    "p8_indexassign",
+    "p8b_indexassign",
+    "p8c_legit_index",
+    "p8d_dict_index",
+    "p10_assign_drop",
+    "p11_assign_drop_dict",
+    "v3_15_task_decl",
+    "v3_16_fn_decl",
+    "v3_17_struct_field_write",
+    "v3_31_dict_index_static_type",
+];
 
 type ProbeResult<T> = Result<T, Box<dyn Error>>;
 
@@ -53,6 +68,7 @@ impl Platform {
 enum Guard {
     Run,
     Static,
+    StaticOnly,
 }
 
 impl Guard {
@@ -60,6 +76,7 @@ impl Guard {
         match value {
             "run" => Ok(Self::Run),
             "static" => Ok(Self::Static),
+            "static_only" => Ok(Self::StaticOnly),
             _ => Err(format!("unknown guard {value:?}")),
         }
     }
@@ -84,6 +101,7 @@ struct ProbeEntry {
     diagnostic_code: Option<String>,
     span: Option<ProbeSpan>,
     diagnostic_contains: Option<String>,
+    removal_condition: Option<String>,
     stdout_contains: Vec<String>,
     stderr_contains: Vec<String>,
     static_contains: Vec<String>,
@@ -176,9 +194,10 @@ impl ProbeEntry {
             }
             Some(_) => return Err("timeout_ms must be an integer".into()),
         };
+        let path = normalize_probe_path(&required_string(object, "path")?)?;
         Ok(Self {
             id: required_string(object, "id")?,
-            path: required_string(object, "path")?,
+            path,
             classification: required_string(object, "classification")?,
             platform: Platform::parse(&required_string(object, "platform")?)?,
             guard: Guard::parse(match object.get("guard") {
@@ -192,6 +211,7 @@ impl ProbeEntry {
             diagnostic_code: optional_string(object, "diagnostic_code")?,
             span: optional_span(object, "span")?,
             diagnostic_contains: optional_string(object, "diagnostic_contains")?,
+            removal_condition: optional_string(object, "removal_condition")?,
             stdout_contains: string_array(object, "stdout_contains")?,
             stderr_contains: string_array(object, "stderr_contains")?,
             static_contains: string_array(object, "static_contains")?,
@@ -206,6 +226,29 @@ impl ProbeEntry {
                 self.id, self.classification
             )
             .into());
+        }
+        if ADR_SUPERSEDED_PROBES.contains(&self.id.as_str()) {
+            if !matches!(
+                self.classification.as_str(),
+                "Characterization" | "Known-defect"
+            ) {
+                return Err(format!(
+                    "{}: ADR-superseded behavior must be Characterization or Known-defect",
+                    self.id
+                )
+                .into());
+            }
+            if self
+                .removal_condition
+                .as_deref()
+                .is_none_or(|condition| condition.trim().is_empty())
+            {
+                return Err(format!(
+                    "{}: ADR-superseded probe must define removal_condition",
+                    self.id
+                )
+                .into());
+            }
         }
         let expected = self
             .expect
@@ -255,7 +298,7 @@ impl ProbeEntry {
                 if self.exit_code.is_some()
                     || self.diagnostic_code.is_some()
                     || self.span.is_some()
-                    || self.guard != Guard::Static
+                    || !matches!(self.guard, Guard::Static | Guard::StaticOnly)
                 {
                     return Err(format!(
                         "{}: deadlock probes must be static and have no exit/diagnostic/span",
@@ -267,7 +310,7 @@ impl ProbeEntry {
             _ => unreachable!("expectation validated above"),
         }
         match self.guard {
-            Guard::Static if self.static_contains.is_empty() => {
+            Guard::Static | Guard::StaticOnly if self.static_contains.is_empty() => {
                 return Err(format!("{}: static guard requires static_contains", self.id).into());
             }
             Guard::Run if !self.static_contains.is_empty() => {
@@ -391,18 +434,261 @@ struct CommandOutput {
     stderr: String,
 }
 
+#[cfg(windows)]
+mod windows_job {
+    use std::ffi::c_void;
+    use std::os::windows::io::AsRawHandle;
+    use std::process::Child;
+
+    use super::ProbeResult;
+
+    type Handle = *mut c_void;
+    const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
+    const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+
+    #[repr(C)]
+    struct BasicLimitInformation {
+        per_process_user_time_limit: i64,
+        per_job_user_time_limit: i64,
+        limit_flags: u32,
+        minimum_working_set_size: usize,
+        maximum_working_set_size: usize,
+        active_process_limit: u32,
+        affinity: usize,
+        priority_class: u32,
+        scheduling_class: u32,
+    }
+
+    #[repr(C)]
+    struct IoCounters {
+        read_operation_count: u64,
+        write_operation_count: u64,
+        other_operation_count: u64,
+        read_transfer_count: u64,
+        write_transfer_count: u64,
+        other_transfer_count: u64,
+    }
+
+    #[repr(C)]
+    struct ExtendedLimitInformation {
+        basic_limit_information: BasicLimitInformation,
+        io_info: IoCounters,
+        process_memory_limit: usize,
+        job_memory_limit: usize,
+        peak_process_memory_used: usize,
+        peak_job_memory_used: usize,
+    }
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> Handle;
+        fn SetInformationJobObject(
+            job: Handle,
+            info_class: i32,
+            info: *mut c_void,
+            info_length: u32,
+        ) -> i32;
+        fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
+        fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+        fn CloseHandle(handle: Handle) -> i32;
+        fn GetLastError() -> u32;
+    }
+
+    pub(super) struct JobObject(Handle);
+
+    impl JobObject {
+        pub(super) fn new() -> ProbeResult<Self> {
+            // SAFETY: null attributes and name request an unnamed job object.
+            let handle = unsafe { CreateJobObjectW(std::ptr::null_mut(), std::ptr::null()) };
+            if handle.is_null() {
+                // SAFETY: GetLastError only reads the current thread's error state.
+                let code = unsafe { GetLastError() };
+                return Err(format!("CreateJobObjectW failed with Win32 error {code}").into());
+            }
+            let job = Self(handle);
+            // SAFETY: ExtendedLimitInformation is a plain Win32 POD structure.
+            let mut info: ExtendedLimitInformation = unsafe { std::mem::zeroed() };
+            info.basic_limit_information.limit_flags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            // SAFETY: info is initialized, remains live for the call, and has the Win32 ABI layout.
+            let assigned = unsafe {
+                SetInformationJobObject(
+                    job.0,
+                    JOB_OBJECT_EXTENDED_LIMIT_INFORMATION,
+                    (&raw mut info).cast(),
+                    std::mem::size_of::<ExtendedLimitInformation>() as u32,
+                )
+            };
+            if assigned == 0 {
+                // SAFETY: GetLastError only reads the current thread's error state.
+                let code = unsafe { GetLastError() };
+                return Err(
+                    format!("SetInformationJobObject failed with Win32 error {code}").into(),
+                );
+            }
+            Ok(job)
+        }
+
+        pub(super) fn assign(&self, child: &Child) -> ProbeResult<()> {
+            // SAFETY: Child owns a live process handle for the duration of the call.
+            let assigned = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) };
+            if assigned == 0 {
+                // SAFETY: GetLastError only reads the current thread's error state.
+                let code = unsafe { GetLastError() };
+                return Err(
+                    format!("AssignProcessToJobObject failed with Win32 error {code}").into(),
+                );
+            }
+            Ok(())
+        }
+
+        pub(super) fn terminate(&self) {
+            // SAFETY: self.0 is a live job handle owned by this value.
+            let _ = unsafe { TerminateJobObject(self.0, 1) };
+        }
+    }
+
+    impl Drop for JobObject {
+        fn drop(&mut self) {
+            self.terminate();
+            // SAFETY: self.0 is a live job handle and is closed exactly once.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+#[cfg(windows)]
+use windows_job::JobObject as WindowsJob;
+
+struct RunningChild {
+    child: Child,
+    #[cfg(windows)]
+    job: WindowsJob,
+}
+
+impl RunningChild {
+    fn spawn(mut command: Command) -> ProbeResult<Self> {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
+        #[cfg(unix)]
+        {
+            use std::os::unix::process::CommandExt;
+            command.process_group(0);
+        }
+        #[cfg(windows)]
+        let job = WindowsJob::new()?;
+        let mut child = command.spawn()?;
+        #[cfg(windows)]
+        if let Err(error) = job.assign(&child) {
+            let _ = child.kill();
+            let _ = child.wait();
+            return Err(error);
+        }
+        Ok(Self {
+            child,
+            #[cfg(windows)]
+            job,
+        })
+    }
+
+    fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
+        self.child.try_wait()
+    }
+}
+
+impl Drop for RunningChild {
+    fn drop(&mut self) {
+        #[cfg(unix)]
+        terminate_process_tree(&mut self.child);
+        #[cfg(windows)]
+        terminate_process_tree(&mut self.child, &self.job);
+    }
+}
+
+#[cfg(unix)]
+unsafe extern "C" {
+    fn killpg(process_group: std::ffi::c_int, signal: std::ffi::c_int) -> std::ffi::c_int;
+}
+
+#[cfg(unix)]
+fn terminate_process_tree(child: &mut Child) {
+    let process_group = child.id() as i32;
+    if process_group > 0 {
+        // SAFETY: the child was placed in this process group and SIGKILL is 9 on supported Unix targets.
+        unsafe {
+            killpg(process_group, 9);
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
+#[cfg(windows)]
+fn terminate_process_tree(child: &mut Child, job: &WindowsJob) {
+    job.terminate();
+    let _ = child.kill();
+    let _ = child.wait();
+}
+
 fn repo_path(path: &str) -> PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join(path)
 }
 
-fn read_stream<R: Read + Send + 'static>(
-    mut stream: R,
-) -> thread::JoinHandle<std::io::Result<String>> {
+fn normalize_probe_path(path: &str) -> Result<String, String> {
+    let replaced = path.replace('\\', "/");
+    let mut parts = Vec::new();
+    for part in replaced.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => {
+                return Err(format!(
+                    "probe path must not escape the repository: {path:?}"
+                ));
+            }
+            _ => parts.push(part),
+        }
+    }
+    let normalized = parts.join("/");
+    if !normalized.starts_with(PROBE_PREFIX) {
+        return Err(format!(
+            "probe path must start with {PROBE_PREFIX:?}: {path:?}"
+        ));
+    }
+    if !normalized.ends_with(".mora") {
+        return Err(format!("probe path must name a .mora fixture: {path:?}"));
+    }
+    Ok(normalized)
+}
+
+fn read_stream<R: Read + Send + 'static>(mut stream: R) -> Receiver<std::io::Result<String>> {
+    let (sender, receiver) = mpsc::channel();
     thread::spawn(move || {
         let mut text = String::new();
-        stream.read_to_string(&mut text)?;
-        Ok(text)
-    })
+        let result = stream.read_to_string(&mut text).map(|_| text);
+        let _ = sender.send(result);
+    });
+    receiver
+}
+
+fn poll_stream(
+    receiver: &Receiver<std::io::Result<String>>,
+    output: &mut Option<String>,
+    id: &str,
+    name: &str,
+) -> ProbeResult<()> {
+    if output.is_some() {
+        return Ok(());
+    }
+    match receiver.try_recv() {
+        Ok(Ok(text)) => *output = Some(text),
+        Ok(Err(error)) => return Err(format!("{id}: {name} reader failed: {error}").into()),
+        Err(TryRecvError::Disconnected) => {
+            return Err(format!("{id}: {name} reader disconnected").into());
+        }
+        Err(TryRecvError::Empty) => {}
+    }
+    Ok(())
 }
 
 fn execute(entry: &ProbeEntry) -> ProbeResult<CommandOutput> {
@@ -420,49 +706,109 @@ fn execute(entry: &ProbeEntry) -> ProbeResult<CommandOutput> {
         }
         _ => unreachable!("command validated during manifest load"),
     }
-    let mut child = command
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
-        .spawn()?;
-    let stdout = read_stream(child.stdout.take().ok_or("missing stdout pipe")?);
-    let stderr = read_stream(child.stderr.take().ok_or("missing stderr pipe")?);
-    let started = Instant::now();
-    let status = loop {
-        if let Some(status) = child.try_wait()? {
-            break status;
-        }
-        if started.elapsed().as_millis() as u64 >= entry.timeout_ms {
-            let _ = child.kill();
-            let _ = child.wait();
-            return Err(format!("{}: timed out after {} ms", entry.id, entry.timeout_ms).into());
-        }
-        thread::sleep(Duration::from_millis(10));
-    };
-    let stdout = stdout
-        .join()
-        .map_err(|_| format!("{}: stdout reader panicked", entry.id))??;
-    let stderr = stderr
-        .join()
-        .map_err(|_| format!("{}: stderr reader panicked", entry.id))??;
-    Ok(CommandOutput {
-        exit_code: status.code(),
-        stdout: stdout.replace("\r\n", "\n"),
-        stderr: stderr.replace("\r\n", "\n"),
-    })
+    execute_command(command, &entry.id, entry.timeout_ms)
 }
 
-fn diagnostic_code(output: &str) -> Option<&'static str> {
-    if output.contains("Runtime error") {
-        Some("runtime")
-    } else if output.contains("parse error")
-        || output.contains("Unexpected character")
-        || output.contains("statement too long")
-    {
-        Some("parse")
-    } else if output.contains("Type error") {
-        Some("typeck")
-    } else {
-        None
+fn execute_command(command: Command, id: &str, timeout_ms: u64) -> ProbeResult<CommandOutput> {
+    let started = Instant::now();
+    let mut process = RunningChild::spawn(command)?;
+    let stdout_receiver = read_stream(process.child.stdout.take().ok_or("missing stdout pipe")?);
+    let stderr_receiver = read_stream(process.child.stderr.take().ok_or("missing stderr pipe")?);
+    let mut status = None;
+    let mut stdout = None;
+    let mut stderr = None;
+    loop {
+        if status.is_none() {
+            status = process.try_wait()?;
+        }
+        poll_stream(&stdout_receiver, &mut stdout, id, "stdout")?;
+        poll_stream(&stderr_receiver, &mut stderr, id, "stderr")?;
+        if let (Some(status), Some(stdout), Some(stderr)) =
+            (status, stdout.as_mut(), stderr.as_mut())
+        {
+            return Ok(CommandOutput {
+                exit_code: status.code(),
+                stdout: std::mem::take(stdout).replace("\r\n", "\n"),
+                stderr: std::mem::take(stderr).replace("\r\n", "\n"),
+            });
+        }
+        if started.elapsed() >= Duration::from_millis(timeout_ms) {
+            return Err(format!("{id}: timed out after {timeout_ms} ms").into());
+        }
+        thread::sleep(Duration::from_millis(10));
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+struct DiagnosticRecord {
+    code: &'static str,
+    span: Option<ProbeSpan>,
+    message: String,
+}
+
+fn parse_diagnostic_records(output: &str) -> Vec<DiagnosticRecord> {
+    let mut records = Vec::new();
+    let mut in_parse_error = false;
+    let mut parse_message = String::new();
+    for raw_line in output.lines() {
+        let line = raw_line.trim();
+        if line.is_empty() {
+            push_parse_records(&mut records, &parse_message);
+            parse_message.clear();
+            in_parse_error = false;
+            continue;
+        }
+        if line.starts_with("Runtime error") {
+            push_parse_records(&mut records, &parse_message);
+            parse_message.clear();
+            in_parse_error = false;
+            records.push(DiagnosticRecord {
+                code: "runtime",
+                span: None,
+                message: line.to_string(),
+            });
+            continue;
+        }
+        if line.starts_with("Type error at line ") {
+            push_parse_records(&mut records, &parse_message);
+            parse_message.clear();
+            in_parse_error = false;
+            let message = line.split_once(": ").map_or(line, |(_, message)| message);
+            records.push(DiagnosticRecord {
+                code: "typeck",
+                span: collect_spans(line).into_iter().next(),
+                message: message.to_string(),
+            });
+            continue;
+        }
+        if line.ends_with(": parse error") {
+            push_parse_records(&mut records, &parse_message);
+            parse_message.clear();
+            in_parse_error = true;
+            continue;
+        }
+        if in_parse_error {
+            if !parse_message.is_empty() {
+                parse_message.push('\n');
+            }
+            parse_message.push_str(line);
+        }
+    }
+    push_parse_records(&mut records, &parse_message);
+    records
+}
+
+fn push_parse_records(records: &mut Vec<DiagnosticRecord>, message: &str) {
+    for message in message.split("; ") {
+        let message = message.trim();
+        if message.is_empty() {
+            continue;
+        }
+        records.push(DiagnosticRecord {
+            code: "parse",
+            span: collect_spans(message).into_iter().next(),
+            message: message.to_string(),
+        });
     }
 }
 
@@ -516,32 +862,51 @@ fn parse_digits(bytes: &[u8], cursor: &mut usize) -> Option<usize> {
     (*cursor > start).then_some(value)
 }
 
+fn diagnostic_record_matches(entry: &ProbeEntry, record: &DiagnosticRecord) -> bool {
+    entry
+        .diagnostic_code
+        .as_deref()
+        .is_none_or(|code| record.code == code)
+        && entry
+            .span
+            .as_ref()
+            .is_none_or(|span| record.span.as_ref() == Some(span))
+        && entry
+            .diagnostic_contains
+            .as_ref()
+            .is_none_or(|message| record.message.contains(message))
+}
+
 fn assert_output_matches(entry: &ProbeEntry, output: &CommandOutput) {
     assert_eq!(
         output.exit_code, entry.exit_code,
         "{}: exit code mismatch\nstdout:\n{}\nstderr:\n{}",
         entry.id, output.stdout, output.stderr
     );
-    let combined = format!("{}\n{}", output.stdout, output.stderr);
-    assert_eq!(
-        diagnostic_code(&combined),
-        entry.diagnostic_code.as_deref(),
-        "{}: diagnostic code mismatch\n{combined}",
-        entry.id
-    );
-    if let Some(expected) = &entry.span {
+    let records = parse_diagnostic_records(&output.stderr);
+    if let Some(expected) = &entry.diagnostic_code {
         assert!(
-            collect_spans(&combined).contains(expected),
-            "{}: missing span {:?}\n{combined}",
+            records.iter().any(|record| record.code == expected),
+            "{}: missing diagnostic category {expected:?}\nstderr:\n{}",
             entry.id,
-            expected
+            output.stderr
+        );
+    } else {
+        assert!(
+            records.is_empty(),
+            "{}: unexpected diagnostic record\nstderr:\n{}",
+            entry.id,
+            output.stderr
         );
     }
-    if let Some(expected) = &entry.diagnostic_contains {
+    if entry.span.is_some() || entry.diagnostic_contains.is_some() {
         assert!(
-            combined.contains(expected),
-            "{}: missing diagnostic {expected:?}\n{combined}",
-            entry.id
+            records
+                .iter()
+                .any(|record| diagnostic_record_matches(entry, record)),
+            "{}: no single stderr diagnostic record matches category, span, and message\nstderr:\n{}",
+            entry.id,
+            output.stderr
         );
     }
     for expected in &entry.stdout_contains {
@@ -573,7 +938,7 @@ fn evaluate(entry: &ProbeEntry) -> ProbeResult<ProbeOutcome> {
     if !entry.platform.supports() {
         return Ok(ProbeOutcome::PlatformSkipped);
     }
-    if entry.guard == Guard::Static {
+    if matches!(entry.guard, Guard::Static | Guard::StaticOnly) {
         let source = std::fs::read_to_string(repo_path(&entry.path))?;
         for expected in &entry.static_contains {
             assert!(
@@ -583,7 +948,10 @@ fn evaluate(entry: &ProbeEntry) -> ProbeResult<ProbeOutcome> {
             );
         }
         let run_slow = std::env::var("MORA_RUN_SLOW_PROBES").as_deref() == Ok("1");
-        if entry.expect.as_deref() == Some("deadlock") || !run_slow {
+        if entry.guard == Guard::StaticOnly
+            || entry.expect.as_deref() == Some("deadlock")
+            || !run_slow
+        {
             return Ok(ProbeOutcome::StaticGuard);
         }
     }
@@ -642,27 +1010,22 @@ fn probe_manifest_has_exactly_seventy_classified_entries() {
 #[test]
 fn manifest_covers_exactly_the_fixture_files() {
     let manifest = ProbeManifest::load(MANIFEST_PATH).expect("load probe manifest");
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let actual: BTreeSet<String> = std::fs::read_dir(repo_path("tests/fixtures/defect_probes"))
         .expect("read defect probe directory")
         .map(|entry| entry.expect("defect probe directory entry").path())
         .filter(|path| path.extension().and_then(|extension| extension.to_str()) == Some("mora"))
         .map(|path| {
-            path.file_name()
-                .expect("probe file name")
+            path.strip_prefix(root)
+                .unwrap_or_else(|_| panic!("probe path outside repository: {}", path.display()))
                 .to_string_lossy()
-                .into_owned()
+                .replace('\\', "/")
         })
         .collect();
     let declared: BTreeSet<String> = manifest
         .probes
         .iter()
-        .map(|entry| {
-            Path::new(&entry.path)
-                .file_name()
-                .expect("manifest probe file name")
-                .to_string_lossy()
-                .into_owned()
-        })
+        .map(|entry| entry.path.clone())
         .collect();
     assert_eq!(declared, actual);
     assert_eq!(manifest.probes.len(), actual.len());
@@ -693,24 +1056,145 @@ fn manifest_rejects_fractional_numeric_fields() {
 }
 
 #[test]
-fn diagnostic_codes_and_spans_are_extracted() {
-    assert_eq!(diagnostic_code("path: parse error"), Some("parse"));
-    assert_eq!(diagnostic_code("Type error at line 5:27"), Some("typeck"));
-    assert_eq!(
-        diagnostic_code("Runtime error (VM): division by zero"),
-        Some("runtime")
+fn diagnostic_records_keep_category_span_and_message_together() {
+    let output = "path: parse error\nUnexpected character '$' at line 2, column 11\n\nType error at line 5:27: Type mismatch: expected int, got string at line 5, column 27\n\nRuntime error (VM): division by zero\n";
+    let records = parse_diagnostic_records(output);
+    assert!(records.iter().any(|record| {
+        record.code == "parse"
+            && record.span
+                == Some(ProbeSpan {
+                    line: 2,
+                    column: 11,
+                })
+            && record.message.contains("Unexpected character '$'")
+    }));
+    assert!(records.iter().any(|record| {
+        record.code == "typeck"
+            && record.span
+                == Some(ProbeSpan {
+                    line: 5,
+                    column: 27,
+                })
+            && record.message.contains("Type mismatch")
+    }));
+    assert!(records.iter().any(|record| {
+        record.code == "runtime"
+            && record.span.is_none()
+            && record.message.contains("division by zero")
+    }));
+    assert!(parse_diagnostic_records("No type errors found.").is_empty());
+}
+
+#[test]
+fn manifest_rejects_non_repository_relative_probe_paths() {
+    for invalid in [
+        "p3_fmt.mora",
+        "tests/fixtures/other/p3_fmt.mora",
+        "../tests/fixtures/defect_probes/p3_fmt.mora",
+    ] {
+        let directory = TempDir::new("defect_probe_manifest_path_");
+        let path = directory.path().join("manifest.json");
+        let source = format!(
+            r#"{{"schema_version":1,"probes":[{{"id":"bad-path","path":"{invalid}","classification":"Contract","platform":"any","command":"run","expect":"success","exit_code":0,"diagnostic_code":null,"span":null}}]}}"#
+        );
+        std::fs::write(&path, source).expect("write invalid manifest");
+        let error = ProbeManifest::load(path.to_str().expect("manifest path"))
+            .expect_err("non-repository-relative probe path must be rejected");
+        assert!(error.to_string().contains("path"), "{error}");
+    }
+}
+
+#[test]
+fn diagnostic_matching_requires_single_stderr_record() {
+    let entry = ProbeEntry {
+        id: "diagnostic-record".to_string(),
+        path: "tests/fixtures/defect_probes/p3_fmt.mora".to_string(),
+        classification: "Contract".to_string(),
+        platform: Platform::Any,
+        guard: Guard::Run,
+        command: "check".to_string(),
+        expect: Some("compile_error".to_string()),
+        exit_code: Some(2),
+        diagnostic_code: Some("parse".to_string()),
+        span: Some(ProbeSpan { line: 9, column: 4 }),
+        diagnostic_contains: Some("Unexpected character '$'".to_string()),
+        removal_condition: None,
+        stdout_contains: Vec::new(),
+        stderr_contains: Vec::new(),
+        static_contains: Vec::new(),
+        timeout_ms: 5_000,
+    };
+    let output = CommandOutput {
+        exit_code: Some(2),
+        stdout: "Type error at line 9:4: Unexpected character '$' at line 9, column 4\n"
+            .to_string(),
+        stderr: "path: parse error\nUnexpected character '#' at line 2, column 11\n".to_string(),
+    };
+    let result = std::panic::catch_unwind(|| assert_output_matches(&entry, &output));
+    assert!(
+        result.is_err(),
+        "diagnostic category, span, and message must come from one stderr record"
     );
-    assert_eq!(diagnostic_code("No type errors found."), None);
-    let output = "Unexpected character '$' at line 2, column 11\nType error at line 5:27";
-    let spans = collect_spans(output);
-    assert!(spans.contains(&ProbeSpan {
-        line: 2,
-        column: 11
-    }));
-    assert!(spans.contains(&ProbeSpan {
-        line: 5,
-        column: 27
-    }));
+}
+
+#[test]
+fn adr_superseded_probes_are_not_contracts() {
+    let source = std::fs::read_to_string(repo_path(MANIFEST_PATH)).expect("read probe manifest");
+    let root = json::parse(&source).expect("parse probe manifest");
+    let probes = root
+        .get("probes")
+        .and_then(JsonValue::as_array)
+        .expect("manifest probes array");
+    for id in [
+        "p1_union",
+        "p8_indexassign",
+        "p8b_indexassign",
+        "p8c_legit_index",
+        "p8d_dict_index",
+        "p10_assign_drop",
+        "p11_assign_drop_dict",
+        "v3_15_task_decl",
+        "v3_16_fn_decl",
+        "v3_17_struct_field_write",
+        "v3_31_dict_index_static_type",
+    ] {
+        let probe = probes
+            .iter()
+            .find(|probe| probe.get("id").and_then(JsonValue::as_str) == Some(id))
+            .unwrap_or_else(|| panic!("missing probe {id}"));
+        let classification = probe
+            .get("classification")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_else(|| panic!("{id}: missing classification"));
+        assert!(
+            matches!(classification, "Characterization" | "Known-defect"),
+            "{id}: ADR-superseded behavior must not be Contract, got {classification}"
+        );
+        let removal = probe
+            .get("removal_condition")
+            .and_then(JsonValue::as_str)
+            .unwrap_or_else(|| panic!("{id}: missing removal condition"));
+        assert!(!removal.trim().is_empty(), "{id}: empty removal condition");
+    }
+}
+
+#[test]
+fn v3_08_is_static_only() {
+    let source = std::fs::read_to_string(repo_path(MANIFEST_PATH)).expect("read probe manifest");
+    let root = json::parse(&source).expect("parse probe manifest");
+    let probes = root
+        .get("probes")
+        .and_then(JsonValue::as_array)
+        .expect("manifest probes array");
+    let probe = probes
+        .iter()
+        .find(|probe| probe.get("id").and_then(JsonValue::as_str) == Some("v3_08_deep_recursion"))
+        .expect("missing v3_08 probe");
+    assert_eq!(
+        probe.get("guard").and_then(JsonValue::as_str),
+        Some("static_only"),
+        "v3_08 must not retain an opt-in execution path without measured timeout evidence"
+    );
 }
 
 #[test]
@@ -719,6 +1203,90 @@ fn platform_gate_matches_current_target() {
     assert_eq!(Platform::Windows.supports(), cfg!(windows));
     assert_eq!(Platform::Linux.supports(), cfg!(target_os = "linux"));
     assert_eq!(Platform::MacOS.supports(), cfg!(target_os = "macos"));
+}
+
+#[test]
+#[ignore = "subprocess helper for the descendant-pipe timeout regression"]
+fn descendant_pipe_helper() {
+    let Ok(mode) = std::env::var("MORA_PROBE_HELPER_MODE") else {
+        return;
+    };
+    match mode.as_str() {
+        "parent" => {
+            let output = std::env::var("MORA_PROBE_HELPER_OUTPUT")
+                .expect("helper output path must be provided");
+            let child = Command::new(std::env::current_exe().expect("current test executable"))
+                .args([
+                    "--exact",
+                    "descendant_pipe_helper",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("MORA_PROBE_HELPER_MODE", "descendant")
+                .env("MORA_PROBE_HELPER_OUTPUT", output)
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("spawn descendant helper");
+            drop(child);
+        }
+        "descendant" => {
+            let output = std::env::var("MORA_PROBE_HELPER_OUTPUT")
+                .expect("helper output path must be provided");
+            let deadline = Instant::now() + Duration::from_secs(10);
+            while Instant::now() < deadline {
+                std::fs::OpenOptions::new()
+                    .create(true)
+                    .append(true)
+                    .open(&output)
+                    .expect("open helper output")
+                    .write_all(b"x")
+                    .expect("write helper output");
+                thread::sleep(Duration::from_millis(20));
+            }
+        }
+        _ => panic!("unknown helper mode {mode:?}"),
+    }
+}
+
+#[test]
+fn timeout_covers_descendant_pipe_drain() {
+    let directory = TempDir::new("defect_probe_descendant_timeout_");
+    let output = directory.path().join("descendant-writes");
+    let mut command = Command::new(std::env::current_exe().expect("current test executable"));
+    command
+        .args([
+            "--exact",
+            "descendant_pipe_helper",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("MORA_PROBE_HELPER_MODE", "parent")
+        .env("MORA_PROBE_HELPER_OUTPUT", &output);
+    let (sender, receiver) = std::sync::mpsc::channel();
+    thread::spawn(move || {
+        let result = execute_command(command, "descendant-pipe-timeout", 1_000)
+            .map_err(|error| error.to_string());
+        let _ = sender.send(result);
+    });
+    let started = Instant::now();
+    let result = receiver
+        .recv_timeout(Duration::from_secs(4))
+        .expect("probe execution must not hang while draining descendant pipes");
+    let error = result.expect_err("descendant-held pipes must time out");
+    assert!(error.contains("timed out after 1000 ms"), "{error}");
+    assert!(started.elapsed() < Duration::from_secs(4));
+
+    thread::sleep(Duration::from_millis(50));
+    let first = std::fs::metadata(&output)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    thread::sleep(Duration::from_millis(150));
+    let second = std::fs::metadata(&output)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    assert_eq!(first, second, "timed-out descendant must be terminated");
 }
 
 #[test]

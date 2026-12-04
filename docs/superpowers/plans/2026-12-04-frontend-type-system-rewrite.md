@@ -239,17 +239,20 @@ git commit -m "test: add frontend rewrite migration ledger"
 **Files:**
 - Create: `docs/superpowers/plans/2026-12-04-r5-guard-shape.md`
 - Modify: `docs/frontend-type-system-rewrite-migration-plan.md`
+- Modify: `tests/core_architecture_guard.rs`
+- Modify: `tests/frontend_rewrite_test_migration.json`
+- Modify: `tests/frontend_rewrite_test_migration.rs`
 
 **Interfaces:**
-- Consumes: migration plan §3.9.
-- Produces: executable checklist of assertions to delete, retain and add.
+- Consumes: migration plan §3.9; A10 ledger invariant `new_passed = 2173 - removed + added`.
+- Produces: executable checklist of assertions to delete, retain and add; ledger registration for the new guard test.
 
 - [ ] **Step 1: Add a documentation guard test**
 
 ```rust
 #[test]
 fn r5_guard_shape_checklist_covers_phase_retirement() {
-    let plan = include_str!("../../docs/superpowers/plans/2026-12-04-r5-guard-shape.md");
+    let plan = include_str!("../docs/superpowers/plans/2026-12-04-r5-guard-shape.md");
     assert!(plan.contains("CURRENT_PHASE"));
     assert!(plan.contains("ALLOW"));
     assert!(plan.contains("CUTOVER_COMPLETE"));
@@ -281,7 +284,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add docs/superpowers/plans/2026-12-04-r5-guard-shape.md docs/frontend-type-system-rewrite-migration-plan.md tests/core_architecture_guard.rs
+git add docs/superpowers/plans/2026-12-04-r5-guard-shape.md docs/frontend-type-system-rewrite-migration-plan.md tests/core_architecture_guard.rs tests/frontend_rewrite_test_migration.json tests/frontend_rewrite_test_migration.rs
 git commit -m "docs: add R5 guard shape preflight"
 ```
 

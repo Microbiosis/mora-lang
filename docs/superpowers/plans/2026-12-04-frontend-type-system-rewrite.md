@@ -137,10 +137,12 @@ git commit -m "test: stabilize Windows junction security probe"
 **Files:**
 - Create: `tests/fixtures/defect_probes/manifest.json`
 - Create: `tests/defect_probe_gates.rs`
+- Create: `tests/fixtures/defect_probes/v3_53_to_int_saturation.mora`（补录遗漏：isolated worktree 初始为 68/70）
+- Create: `tests/fixtures/defect_probes/v3_54_to_float_precision.mora`（补录遗漏：isolated worktree 初始为 68/70）
 - Modify: `tests/test_classification.json`
 
 **Interfaces:**
-- Consumes: existing 70 `.mora` files under `tests/fixtures/defect_probes/`.
+- Consumes: exactly 70 `.mora` files under `tests/fixtures/defect_probes/`; file lists are validated against actual isolated-worktree coverage, not assumed complete.
 - Produces: `ProbeManifest { probes: Vec<ProbeEntry> }` with `classification`, `platform`, `expect`, `diagnostic_code`, `span`.
 
 - [ ] **Step 1: Write the manifest schema test**
@@ -178,7 +180,7 @@ Expected: 70/70 entries classified and matched.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add tests/fixtures/defect_probes/manifest.json tests/defect_probe_gates.rs tests/test_classification.json
+git add tests/fixtures/defect_probes/manifest.json tests/defect_probe_gates.rs tests/fixtures/defect_probes/v3_53_to_int_saturation.mora tests/fixtures/defect_probes/v3_54_to_float_precision.mora tests/test_classification.json
 git commit -m "test: add layered defect probe gates"
 ```
 

@@ -438,13 +438,17 @@ struct CommandOutput {
 mod windows_job {
     use std::ffi::c_void;
     use std::os::windows::io::AsRawHandle;
-    use std::process::Child;
+    use std::os::windows::process::CommandExt;
+    use std::process::{Child, Command};
 
     use super::ProbeResult;
 
     type Handle = *mut c_void;
+    const CREATE_SUSPENDED: u32 = 0x0000_0004;
     const JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE: u32 = 0x0000_2000;
     const JOB_OBJECT_EXTENDED_LIMIT_INFORMATION: i32 = 9;
+    const TH32CS_SNAPTHREAD: u32 = 0x0000_0004;
+    const THREAD_SUSPEND_RESUME: u32 = 0x0002;
 
     #[repr(C)]
     struct BasicLimitInformation {
@@ -479,6 +483,17 @@ mod windows_job {
         peak_job_memory_used: usize,
     }
 
+    #[repr(C)]
+    struct ThreadEntry32 {
+        size: u32,
+        usage: u32,
+        thread_id: u32,
+        owner_process_id: u32,
+        base_priority: i32,
+        delta_priority: i32,
+        flags: u32,
+    }
+
     #[link(name = "kernel32")]
     unsafe extern "system" {
         fn CreateJobObjectW(attributes: *mut c_void, name: *const u16) -> Handle;
@@ -490,6 +505,11 @@ mod windows_job {
         ) -> i32;
         fn AssignProcessToJobObject(job: Handle, process: Handle) -> i32;
         fn TerminateJobObject(job: Handle, exit_code: u32) -> i32;
+        fn CreateToolhelp32Snapshot(flags: u32, process_id: u32) -> Handle;
+        fn Thread32First(snapshot: Handle, entry: *mut ThreadEntry32) -> i32;
+        fn Thread32Next(snapshot: Handle, entry: *mut ThreadEntry32) -> i32;
+        fn OpenThread(desired_access: u32, inherit_handle: i32, thread_id: u32) -> Handle;
+        fn ResumeThread(thread: Handle) -> u32;
         fn CloseHandle(handle: Handle) -> i32;
         fn GetLastError() -> u32;
     }
@@ -528,6 +548,11 @@ mod windows_job {
             Ok(job)
         }
 
+        pub(super) fn spawn_suspended(&self, mut command: Command) -> ProbeResult<Child> {
+            command.creation_flags(CREATE_SUSPENDED);
+            Ok(command.spawn()?)
+        }
+
         pub(super) fn assign(&self, child: &Child) -> ProbeResult<()> {
             // SAFETY: Child owns a live process handle for the duration of the call.
             let assigned = unsafe { AssignProcessToJobObject(self.0, child.as_raw_handle()) };
@@ -539,6 +564,67 @@ mod windows_job {
                 );
             }
             Ok(())
+        }
+
+        pub(super) fn resume(&self, child: &Child) -> ProbeResult<()> {
+            let thread = Self::open_primary_thread(child.id())?;
+            // SAFETY: thread is a live thread handle owned by this call.
+            let previous_suspend_count = unsafe { ResumeThread(thread) };
+            let result = if previous_suspend_count == u32::MAX {
+                // SAFETY: GetLastError only reads the current thread's error state.
+                let code = unsafe { GetLastError() };
+                Err(format!("ResumeThread failed with Win32 error {code}").into())
+            } else if previous_suspend_count != 1 {
+                Err(format!(
+                    "suspended probe thread had unexpected suspend count {previous_suspend_count}"
+                )
+                .into())
+            } else {
+                Ok(())
+            };
+            // SAFETY: thread is a live handle and is closed exactly once.
+            let _ = unsafe { CloseHandle(thread) };
+            result
+        }
+
+        fn open_primary_thread(process_id: u32) -> ProbeResult<Handle> {
+            // SAFETY: A thread snapshot is requested without caller-owned memory.
+            let snapshot = unsafe { CreateToolhelp32Snapshot(TH32CS_SNAPTHREAD, 0) };
+            if snapshot.is_null() || snapshot as isize == -1 {
+                // SAFETY: GetLastError only reads the current thread's error state.
+                let code = unsafe { GetLastError() };
+                return Err(
+                    format!("CreateToolhelp32Snapshot failed with Win32 error {code}").into(),
+                );
+            }
+            // SAFETY: ThreadEntry32 is a plain Win32 POD structure.
+            let mut entry: ThreadEntry32 = unsafe { std::mem::zeroed() };
+            entry.size = std::mem::size_of::<ThreadEntry32>() as u32;
+            // SAFETY: snapshot is live and entry is initialized for the full call.
+            let mut found = unsafe { Thread32First(snapshot, &raw mut entry) };
+            while found != 0 {
+                if entry.owner_process_id == process_id {
+                    // SAFETY: OpenThread only returns a handle; no caller-owned memory is accessed.
+                    let thread = unsafe { OpenThread(THREAD_SUSPEND_RESUME, 0, entry.thread_id) };
+                    let error = if thread.is_null() {
+                        // SAFETY: GetLastError only reads the current thread's error state.
+                        Some(unsafe { GetLastError() })
+                    } else {
+                        None
+                    };
+                    // SAFETY: snapshot is a live handle and is closed exactly once.
+                    let _ = unsafe { CloseHandle(snapshot) };
+                    if let Some(code) = error {
+                        return Err(format!("OpenThread failed with Win32 error {code}").into());
+                    }
+                    return Ok(thread);
+                }
+                // SAFETY: snapshot is live and entry retains its required size.
+                found = unsafe { Thread32Next(snapshot, &raw mut entry) };
+            }
+            // SAFETY: snapshot is a live handle and is closed exactly once.
+            let _ = unsafe { CloseHandle(snapshot) };
+            Err(format!("could not find suspended primary thread for process {process_id}").into())
         }
 
         pub(super) fn terminate(&self) {
@@ -566,6 +652,14 @@ struct RunningChild {
 }
 
 impl RunningChild {
+    #[cfg(windows)]
+    fn spawn(command: Command) -> ProbeResult<Self> {
+        let mut child = Self::spawn_suspended(command)?;
+        child.resume()?;
+        Ok(child)
+    }
+
+    #[cfg(not(windows))]
     fn spawn(mut command: Command) -> ProbeResult<Self> {
         command
             .stdin(Stdio::null())
@@ -576,20 +670,30 @@ impl RunningChild {
             use std::os::unix::process::CommandExt;
             command.process_group(0);
         }
-        #[cfg(windows)]
+        let child = command.spawn()?;
+        Ok(Self { child })
+    }
+
+    #[cfg(windows)]
+    fn spawn_suspended(mut command: Command) -> ProbeResult<Self> {
+        command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped());
         let job = WindowsJob::new()?;
-        let mut child = command.spawn()?;
-        #[cfg(windows)]
+        let mut child = job.spawn_suspended(command)?;
         if let Err(error) = job.assign(&child) {
+            // The child has never run, so it cannot have created descendants.
             let _ = child.kill();
             let _ = child.wait();
             return Err(error);
         }
-        Ok(Self {
-            child,
-            #[cfg(windows)]
-            job,
-        })
+        Ok(Self { child, job })
+    }
+
+    #[cfg(windows)]
+    fn resume(&mut self) -> ProbeResult<()> {
+        self.job.resume(&self.child)
     }
 
     fn try_wait(&mut self) -> std::io::Result<Option<ExitStatus>> {
@@ -1231,23 +1335,173 @@ fn descendant_pipe_helper() {
                 .expect("spawn descendant helper");
             drop(child);
         }
-        "descendant" => {
+        "windows-parent" => {
             let output = std::env::var("MORA_PROBE_HELPER_OUTPUT")
                 .expect("helper output path must be provided");
+            let pid_output = std::env::var("MORA_PROBE_HELPER_PID_OUTPUT")
+                .expect("helper pid output path must be provided");
+            let child = Command::new(std::env::current_exe().expect("current test executable"))
+                .args([
+                    "--exact",
+                    "descendant_pipe_helper",
+                    "--ignored",
+                    "--nocapture",
+                ])
+                .env("MORA_PROBE_HELPER_MODE", "windows-descendant")
+                .env("MORA_PROBE_HELPER_OUTPUT", output)
+                .env("MORA_PROBE_HELPER_PID_OUTPUT", pid_output)
+                .stdin(Stdio::null())
+                .stdout(Stdio::inherit())
+                .stderr(Stdio::inherit())
+                .spawn()
+                .expect("spawn Windows descendant helper");
+            drop(child);
+        }
+        "descendant" | "windows-descendant" => {
+            let output = std::env::var("MORA_PROBE_HELPER_OUTPUT")
+                .expect("helper output path must be provided");
+            if mode == "windows-descendant" {
+                let pid_output = std::env::var("MORA_PROBE_HELPER_PID_OUTPUT")
+                    .expect("helper pid output path must be provided");
+                std::fs::write(pid_output, std::process::id().to_string())
+                    .expect("write helper pid output");
+            }
             let deadline = Instant::now() + Duration::from_secs(10);
+            let mut file = std::fs::OpenOptions::new()
+                .create(true)
+                .append(true)
+                .open(output)
+                .expect("open helper output");
             while Instant::now() < deadline {
-                std::fs::OpenOptions::new()
-                    .create(true)
-                    .append(true)
-                    .open(&output)
-                    .expect("open helper output")
-                    .write_all(b"x")
-                    .expect("write helper output");
-                thread::sleep(Duration::from_millis(20));
+                file.write_all(b"x").expect("write helper output");
+                thread::sleep(Duration::from_millis(10));
             }
         }
         _ => panic!("unknown helper mode {mode:?}"),
     }
+}
+
+#[cfg(windows)]
+mod windows_process_wait {
+    use std::ffi::c_void;
+
+    type Handle = *mut c_void;
+    const SYNCHRONIZE: u32 = 0x0010_0000;
+    const WAIT_OBJECT_0: u32 = 0;
+    const WAIT_TIMEOUT: u32 = 0x0000_0102;
+
+    #[link(name = "kernel32")]
+    unsafe extern "system" {
+        fn OpenProcess(desired_access: u32, inherit_handle: i32, process_id: u32) -> Handle;
+        fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
+        fn CloseHandle(handle: Handle) -> i32;
+    }
+
+    pub(super) struct ProcessHandle(Handle);
+
+    impl ProcessHandle {
+        pub(super) fn open(process_id: u32) -> Self {
+            // SAFETY: OpenProcess only returns a handle; no caller-owned memory is accessed.
+            let handle = unsafe { OpenProcess(SYNCHRONIZE, 0, process_id) };
+            assert!(
+                !handle.is_null(),
+                "OpenProcess failed for descendant {process_id}: {}",
+                std::io::Error::last_os_error()
+            );
+            Self(handle)
+        }
+
+        pub(super) fn assert_running(&self) {
+            // SAFETY: self.0 is a live process handle owned by this value.
+            let result = unsafe { WaitForSingleObject(self.0, 0) };
+            assert_eq!(result, WAIT_TIMEOUT, "descendant must be running");
+        }
+
+        pub(super) fn assert_exited(&self) {
+            // SAFETY: self.0 is a live process handle owned by this value.
+            let result = unsafe { WaitForSingleObject(self.0, 2_000) };
+            assert_eq!(result, WAIT_OBJECT_0, "descendant must be terminated");
+        }
+    }
+
+    impl Drop for ProcessHandle {
+        fn drop(&mut self) {
+            // SAFETY: self.0 is a live process handle and is closed exactly once.
+            let _ = unsafe { CloseHandle(self.0) };
+        }
+    }
+}
+
+#[cfg(windows)]
+#[test]
+fn windows_job_descendant_is_assigned_before_resume_and_terminated() {
+    use windows_process_wait::ProcessHandle;
+
+    let directory = TempDir::new("defect_probe_windows_job_");
+    let output = directory.path().join("descendant-writes");
+    let pid_output = directory.path().join("descendant-pid");
+    let mut command = Command::new(std::env::current_exe().expect("current test executable"));
+    command
+        .args([
+            "--exact",
+            "descendant_pipe_helper",
+            "--ignored",
+            "--nocapture",
+        ])
+        .env("MORA_PROBE_HELPER_MODE", "windows-parent")
+        .env("MORA_PROBE_HELPER_OUTPUT", &output)
+        .env("MORA_PROBE_HELPER_PID_OUTPUT", &pid_output);
+    let mut process = RunningChild::spawn_suspended(command)
+        .expect("create suspended probe child in Windows job");
+
+    thread::sleep(Duration::from_millis(150));
+    assert!(
+        !output.exists(),
+        "suspended child must not start its descendant before job assignment"
+    );
+
+    process.resume().expect("resume assigned probe child");
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let process_id = loop {
+        if let Ok(pid) = std::fs::read_to_string(&pid_output)
+            && let Ok(pid) = pid.trim().parse()
+        {
+            break pid;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "descendant did not start after the assigned child resumed"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    let descendant = ProcessHandle::open(process_id);
+    descendant.assert_running();
+
+    let deadline = Instant::now() + Duration::from_secs(5);
+    let first_length = loop {
+        let length = std::fs::metadata(&output)
+            .map(|metadata| metadata.len())
+            .unwrap_or(0);
+        if length > 0 {
+            break length;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "descendant did not write output before cleanup"
+        );
+        thread::sleep(Duration::from_millis(10));
+    };
+    thread::sleep(Duration::from_millis(100));
+    let second_length = std::fs::metadata(&output)
+        .map(|metadata| metadata.len())
+        .unwrap_or(0);
+    assert!(
+        second_length > first_length,
+        "descendant must still be running immediately before cleanup"
+    );
+
+    drop(process);
+    descendant.assert_exited();
 }
 
 #[test]

@@ -1333,6 +1333,10 @@
       "class": "Regression",
       "note": "Ensures probe deadlines include pipe draining and terminate descendants that inherit stdout or stderr."
     },
+    "tests/defect_probe_gates.rs::windows_job_descendant_is_assigned_before_resume_and_terminated": {
+      "class": "Regression",
+      "note": "R0-3 Fix Round 2: proves Windows children are suspended until Job Object assignment and that a running descendant is terminated with the job."
+    },
     "tests/index_read_matrix.rs::d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body": {
       "class": "Characterization",
       "note": "Records current HIR/IR reachability constraints for index assignment."

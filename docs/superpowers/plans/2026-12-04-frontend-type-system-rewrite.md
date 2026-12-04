@@ -295,10 +295,12 @@ git commit -m "docs: add R5 guard shape preflight"
 - Modify: `src/lib.rs`
 - Test: `tests/migrate_v2_skeleton.rs`
 - Modify: `tests/test_classification.json`
+- Modify: `tests/frontend_rewrite_test_migration.json`
+- Modify: `tests/frontend_rewrite_test_migration.rs`
 
 **Interfaces:**
-- Consumes: current CST/token spans for old Mora syntax.
-- Produces: `migrate_source(source: &str) -> Result<String, Vec<MigrationDiagnostic>>`; `MigrationDiagnostic { old_span, new_span, reason }`.
+- Consumes: current CST/token spans for old Mora syntax; A10 ledger invariant `new_passed = 2173 - removed + added`.
+- Produces: `migrate_source(source: &str) -> Result<String, Vec<MigrationDiagnostic>>`; `MigrationDiagnostic { old_span, new_span, reason }`; ledger entries for all new passed tests.
 
 - [ ] **Step 1: Write independent failing mapping tests**
 
@@ -360,7 +362,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/migrate src/lib.rs tests/migrate_v2_skeleton.rs tests/test_classification.json
+git add src/migrate src/lib.rs tests/migrate_v2_skeleton.rs tests/test_classification.json tests/frontend_rewrite_test_migration.json tests/frontend_rewrite_test_migration.rs
 git commit -m "feat: add mechanical v2 migration skeleton"
 ```
 

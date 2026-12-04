@@ -1,8 +1,7 @@
 //! Rule table for the supported mechanical v2 migration subset.
 
-use crate::syntax::green::{GreenChild, GreenNode};
+use crate::syntax::SyntaxKind;
 use crate::syntax::lexer::{Lexeme, tokenize_with_errors};
-use crate::syntax::{SyntaxKind, parse_green};
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
 
@@ -276,130 +275,355 @@ fn significant_indices(tokens: &[Lexeme], start: usize, end: usize) -> Vec<usize
         .collect()
 }
 
-fn has_single_statement(source: &str, expected: SyntaxKind) -> bool {
-    if !crate::pipeline::syntax_errors(source).is_empty() {
-        return false;
-    }
-    let root = parse_green(source);
-    if green_has_error(&root) {
-        return false;
-    }
-    let mut children = root
-        .children()
-        .iter()
-        .filter(|child| !green_child_is_trivia(child));
-    matches!(children.next(), Some(GreenChild::Node(node)) if node.kind() == expected)
-        && children.next().is_none()
+struct ParameterParser<'a> {
+    tokens: &'a [Lexeme],
+    indices: &'a [usize],
+    position: usize,
 }
 
-fn green_child_is_trivia(child: &GreenChild) -> bool {
-    match child {
-        GreenChild::Token(token) => token.kind().is_trivia(),
-        GreenChild::Node(_) => false,
-    }
-}
-
-fn green_has_error(node: &GreenNode) -> bool {
-    let mut pending = vec![node];
-    while let Some(node) = pending.pop() {
-        if node.kind() == SyntaxKind::ErrorNode {
-            return true;
+impl<'a> ParameterParser<'a> {
+    fn parse(tokens: &'a [Lexeme], indices: &'a [usize]) -> bool {
+        let mut parser = Self {
+            tokens,
+            indices,
+            position: 0,
+        };
+        if !parser.eat(SyntaxKind::LParen) {
+            return false;
         }
-        for child in node.children() {
-            match child {
-                GreenChild::Node(child) => pending.push(child),
-                GreenChild::Token(token) if token.kind() == SyntaxKind::Error => return true,
-                GreenChild::Token(_) => {}
-            }
+        if parser.eat(SyntaxKind::RParen) {
+            return parser.at_end();
         }
-    }
-    false
-}
-
-fn balanced_delimiters(tokens: &[Lexeme], start: usize, end: usize) -> bool {
-    let mut pending = Vec::new();
-    for token in &tokens[start..end] {
-        match token.kind {
-            SyntaxKind::LParen => pending.push(SyntaxKind::RParen),
-            SyntaxKind::LBracket => pending.push(SyntaxKind::RBracket),
-            SyntaxKind::LBrace => pending.push(SyntaxKind::RBrace),
-            SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace
-                if pending.pop() != Some(token.kind) =>
-            {
+        loop {
+            if !parser.parameter() {
                 return false;
             }
-            _ => {}
-        }
-    }
-    pending.is_empty()
-}
-
-fn outer_parameter_list_closes_last(tokens: &[Lexeme], open: usize, end: usize) -> bool {
-    let mut depth = 0usize;
-    for (index, token) in tokens.iter().enumerate().take(end).skip(open) {
-        match token.kind {
-            SyntaxKind::LParen => depth += 1,
-            SyntaxKind::RParen => {
-                let Some(remaining) = depth.checked_sub(1) else {
-                    return false;
-                };
-                if remaining == 0 {
-                    return index + 1 == end;
-                }
-                depth = remaining;
+            if parser.eat(SyntaxKind::RParen) {
+                return parser.at_end();
             }
-            _ => {}
+            if !parser.eat(SyntaxKind::Comma) || parser.at(SyntaxKind::RParen) {
+                return false;
+            }
         }
     }
-    false
+
+    fn parameter(&mut self) -> bool {
+        if self.kind() != Some(SyntaxKind::Ident) {
+            return false;
+        }
+        self.position += 1;
+        if self.eat(SyntaxKind::Colon) {
+            return self.type_ref();
+        }
+        true
+    }
+
+    fn type_ref(&mut self) -> bool {
+        if !self.type_atom() {
+            return false;
+        }
+        while self.eat(SyntaxKind::ColonColon) {
+            if !self.type_atom() {
+                return false;
+            }
+        }
+        if self.eat(SyntaxKind::Less) {
+            loop {
+                if !self.type_ref() {
+                    return false;
+                }
+                if self.eat(SyntaxKind::Greater) {
+                    break;
+                }
+                if !self.eat(SyntaxKind::Comma) {
+                    return false;
+                }
+            }
+        }
+        true
+    }
+
+    fn type_atom(&mut self) -> bool {
+        match self.kind() {
+            Some(SyntaxKind::Ident | SyntaxKind::SelfKw) => {
+                self.position += 1;
+                true
+            }
+            _ => false,
+        }
+    }
+
+    fn kind(&self) -> Option<SyntaxKind> {
+        self.indices
+            .get(self.position)
+            .map(|&index| self.tokens[index].kind)
+    }
+
+    fn eat(&mut self, kind: SyntaxKind) -> bool {
+        if self.kind() == Some(kind) {
+            self.position += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn at(&self, kind: SyntaxKind) -> bool {
+        self.kind() == Some(kind)
+    }
+
+    fn at_end(&self) -> bool {
+        self.position == self.indices.len()
+    }
 }
 
-fn has_consecutive_postfix_tries(tokens: &[Lexeme], start: usize, end: usize) -> bool {
-    let mut previous_was_try = false;
-    for index in significant_indices(tokens, start, end) {
-        if tokens[index].kind == SyntaxKind::Question {
-            if previous_was_try {
+fn valid_parameter_list(tokens: &[Lexeme], open: usize, end: usize) -> bool {
+    let indices = significant_indices(tokens, open, end);
+    ParameterParser::parse(tokens, &indices)
+}
+
+struct ExpressionParser<'a> {
+    source: &'a str,
+    tokens: &'a [Lexeme],
+    indices: &'a [usize],
+    position: usize,
+}
+
+impl<'a> ExpressionParser<'a> {
+    fn parse(source: &'a str, tokens: &'a [Lexeme], indices: &'a [usize]) -> bool {
+        let mut parser = Self {
+            source,
+            tokens,
+            indices,
+            position: 0,
+        };
+        parser.expression(0) && parser.at_end()
+    }
+
+    fn expression(&mut self, minimum_precedence: u8) -> bool {
+        if !self.unary() {
+            return false;
+        }
+        while let Some((precedence, right_associative)) = self.infix() {
+            if precedence < minimum_precedence {
+                break;
+            }
+            self.position += 1;
+            let next_minimum = if right_associative {
+                precedence
+            } else {
+                precedence + 1
+            };
+            if !self.expression(next_minimum) {
+                return false;
+            }
+        }
+        true
+    }
+
+    fn unary(&mut self) -> bool {
+        match self.kind() {
+            Some(SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Amp | SyntaxKind::AmpMut) => {
+                self.position += 1;
+                self.unary()
+            }
+            Some(SyntaxKind::Ident) if self.text() == "not" => {
+                self.position += 1;
+                self.unary()
+            }
+            _ => self.postfix(),
+        }
+    }
+
+    fn postfix(&mut self) -> bool {
+        if !self.primary() {
+            return false;
+        }
+        loop {
+            match self.kind() {
+                Some(SyntaxKind::LParen) => {
+                    self.position += 1;
+                    if !self.call_arguments() {
+                        return false;
+                    }
+                }
+                Some(SyntaxKind::LBracket) => {
+                    self.position += 1;
+                    if !self.expression(0) || !self.eat(SyntaxKind::RBracket) {
+                        return false;
+                    }
+                }
+                Some(SyntaxKind::Dot | SyntaxKind::ColonColon) => {
+                    self.position += 1;
+                    if self.kind() != Some(SyntaxKind::Ident) {
+                        return false;
+                    }
+                    self.position += 1;
+                }
+                Some(SyntaxKind::Question) => {
+                    if self
+                        .indices
+                        .get(self.position + 1)
+                        .map(|&index| self.tokens[index].kind)
+                        == Some(SyntaxKind::Question)
+                    {
+                        return false;
+                    }
+                    self.position += 1;
+                }
+                _ => return true,
+            }
+        }
+    }
+
+    fn primary(&mut self) -> bool {
+        match self.kind() {
+            Some(
+                SyntaxKind::Ident
+                | SyntaxKind::IntLit
+                | SyntaxKind::FloatLit
+                | SyntaxKind::TypedIntLit
+                | SyntaxKind::TypedFloatLit
+                | SyntaxKind::StringLit
+                | SyntaxKind::BytesLit
+                | SyntaxKind::CharLit
+                | SyntaxKind::Lifetime
+                | SyntaxKind::TrueKw
+                | SyntaxKind::FalseKw
+                | SyntaxKind::NilKw
+                | SyntaxKind::SelfKw,
+            ) => {
+                self.position += 1;
+                true
+            }
+            Some(SyntaxKind::LParen) => {
+                self.position += 1;
+                self.parenthesized()
+            }
+            Some(SyntaxKind::LBracket) => {
+                self.position += 1;
+                self.list()
+            }
+            _ => false,
+        }
+    }
+
+    fn parenthesized(&mut self) -> bool {
+        if self.eat(SyntaxKind::RParen) {
+            return true;
+        }
+        loop {
+            if !self.expression(0) {
+                return false;
+            }
+            if self.eat(SyntaxKind::RParen) {
                 return true;
             }
-            previous_was_try = true;
-        } else {
-            previous_was_try = false;
+            if !self.eat(SyntaxKind::Comma) || self.at(SyntaxKind::RParen) {
+                return false;
+            }
         }
     }
-    false
+
+    fn list(&mut self) -> bool {
+        if self.eat(SyntaxKind::RBracket) {
+            return true;
+        }
+        loop {
+            if !self.expression(0) {
+                return false;
+            }
+            if self.eat(SyntaxKind::RBracket) {
+                return true;
+            }
+            if !self.eat(SyntaxKind::Comma) || self.at(SyntaxKind::RBracket) {
+                return false;
+            }
+        }
+    }
+
+    fn call_arguments(&mut self) -> bool {
+        if self.eat(SyntaxKind::RParen) {
+            return true;
+        }
+        loop {
+            if self.kind() == Some(SyntaxKind::Ident)
+                && self
+                    .indices
+                    .get(self.position + 1)
+                    .map(|&index| self.tokens[index].kind)
+                    == Some(SyntaxKind::Assign)
+            {
+                self.position += 2;
+            }
+            if !self.expression(0) {
+                return false;
+            }
+            if self.eat(SyntaxKind::RParen) {
+                return true;
+            }
+            if !self.eat(SyntaxKind::Comma) || self.at(SyntaxKind::RParen) {
+                return false;
+            }
+        }
+    }
+
+    fn infix(&self) -> Option<(u8, bool)> {
+        Some(match self.kind()? {
+            SyntaxKind::PipeArrow => (4, false),
+            SyntaxKind::EqEq | SyntaxKind::NotEq => (3, false),
+            SyntaxKind::Less | SyntaxKind::Greater | SyntaxKind::LessEq | SyntaxKind::GreaterEq => {
+                (5, false)
+            }
+            SyntaxKind::Pipe => (6, false),
+            SyntaxKind::Caret => (7, false),
+            SyntaxKind::Amp => (8, false),
+            SyntaxKind::Shl | SyntaxKind::Shr => (9, false),
+            SyntaxKind::Plus | SyntaxKind::Minus => (10, false),
+            SyntaxKind::Star | SyntaxKind::Slash | SyntaxKind::Percent => (11, false),
+            SyntaxKind::At => (12, false),
+            SyntaxKind::StarStar => (13, true),
+            SyntaxKind::Ident => match self.text() {
+                "or" => (1, false),
+                "and" => (2, false),
+                _ => return None,
+            },
+            _ => return None,
+        })
+    }
+
+    fn kind(&self) -> Option<SyntaxKind> {
+        self.indices
+            .get(self.position)
+            .map(|&index| self.tokens[index].kind)
+    }
+
+    fn text(&self) -> &'a str {
+        let index = self.indices[self.position];
+        self.tokens[index].text(self.source)
+    }
+
+    fn eat(&mut self, kind: SyntaxKind) -> bool {
+        if self.kind() == Some(kind) {
+            self.position += 1;
+            true
+        } else {
+            false
+        }
+    }
+
+    fn at(&self, kind: SyntaxKind) -> bool {
+        self.kind() == Some(kind)
+    }
+
+    fn at_end(&self) -> bool {
+        self.position == self.indices.len()
+    }
 }
 
 fn valid_expression_tokens(source: &str, tokens: &[Lexeme], start: usize, end: usize) -> bool {
-    if !balanced_delimiters(tokens, start, end) || has_consecutive_postfix_tries(tokens, start, end)
-    {
-        return false;
-    }
-    let significant = significant_indices(tokens, start, end);
-    let Some(&last) = significant.last() else {
-        return false;
-    };
-    !matches!(
-        tokens[last].kind,
-        SyntaxKind::Plus
-            | SyntaxKind::Minus
-            | SyntaxKind::Star
-            | SyntaxKind::StarStar
-            | SyntaxKind::Slash
-            | SyntaxKind::Percent
-            | SyntaxKind::EqEq
-            | SyntaxKind::NotEq
-            | SyntaxKind::Greater
-            | SyntaxKind::Less
-            | SyntaxKind::GreaterEq
-            | SyntaxKind::LessEq
-            | SyntaxKind::Shl
-            | SyntaxKind::Shr
-            | SyntaxKind::Caret
-            | SyntaxKind::Pipe
-            | SyntaxKind::PipeArrow
-            | SyntaxKind::Amp
-            | SyntaxKind::At
-    ) && !matches!(tokens[last].text(source), "and" | "or")
+    let indices = significant_indices(tokens, start, end);
+    ExpressionParser::parse(source, tokens, &indices)
 }
 
 fn comment_rule(context: &mut RuleContext<'_>) {
@@ -427,7 +651,7 @@ fn task_rule(context: &mut RuleContext<'_>) {
         let Some((newline, end)) = simple_empty_block(context.tokens, index) else {
             continue;
         };
-        if !valid_task_header(context, index, newline, end) {
+        if !valid_task_header(context, index, newline) {
             continue;
         }
         context.replace_token(index, "fn");
@@ -438,22 +662,16 @@ fn task_rule(context: &mut RuleContext<'_>) {
     }
 }
 
-fn valid_task_header(context: &RuleContext<'_>, task: usize, newline: usize, end: usize) -> bool {
+fn valid_task_header(context: &RuleContext<'_>, task: usize, newline: usize) -> bool {
     let header = significant_indices(context.tokens, task + 1, newline);
     let Some(&last) = header.last() else {
         return false;
     };
-    if header.len() < 3
-        || context.tokens[header[0]].kind != SyntaxKind::Ident
-        || context.tokens[header[1]].kind != SyntaxKind::LParen
-        || context.tokens[last].kind != SyntaxKind::RParen
-        || !balanced_delimiters(context.tokens, header[1], last + 1)
-        || !outer_parameter_list_closes_last(context.tokens, header[1], last + 1)
-    {
-        return false;
-    }
-    let fragment = &context.source[context.tokens[task].start..context.tokens[end].end];
-    has_single_statement(fragment, SyntaxKind::FnDef)
+    header.len() >= 3
+        && context.tokens[header[0]].kind == SyntaxKind::Ident
+        && context.tokens[header[1]].kind == SyntaxKind::LParen
+        && context.tokens[last].kind == SyntaxKind::RParen
+        && valid_parameter_list(context.tokens, header[1], last + 1)
 }
 
 fn import_rule(context: &mut RuleContext<'_>) {
@@ -486,7 +704,8 @@ fn export_rule(context: &mut RuleContext<'_>) {
             continue;
         };
         if context.tokens[task].kind == SyntaxKind::TaskKw
-            && simple_empty_block(context.tokens, task).is_some()
+            && simple_empty_block(context.tokens, task)
+                .is_some_and(|(newline, _)| valid_task_header(context, task, newline))
         {
             context.replace_token(index, "pub");
             context.mark(index, index + 1);
@@ -520,15 +739,7 @@ fn assign_rule(context: &mut RuleContext<'_>) {
             continue;
         }
         let line_end = context.line_end(equals + 1);
-        let Some(&last_rhs) = significant_indices(context.tokens, equals + 1, line_end).last()
-        else {
-            continue;
-        };
         if !valid_expression_tokens(context.source, context.tokens, equals + 1, line_end) {
-            continue;
-        }
-        let fragment = &context.source[context.tokens[index].start..context.tokens[last_rhs].end];
-        if !has_single_statement(fragment, SyntaxKind::AssignStmt) {
             continue;
         }
         context.edits.push(Edit {
@@ -605,13 +816,49 @@ fn parse_tag_attribute(context: &RuleContext<'_>, at: usize) -> Option<usize> {
             SyntaxKind::RParen => {
                 depth = depth.checked_sub(1)?;
                 if depth == 0 {
-                    return Some(index);
+                    return valid_tag_arguments(context, open, index).then_some(index);
                 }
             }
             _ => {}
         }
     }
     None
+}
+
+fn valid_tag_arguments(context: &RuleContext<'_>, open: usize, close: usize) -> bool {
+    let arguments = significant_indices(context.tokens, open + 1, close);
+    if arguments.is_empty() {
+        return true;
+    }
+    let mut depth = 0usize;
+    let mut argument_start = open + 1;
+    for index in open + 1..close {
+        match context.tokens[index].kind {
+            SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => depth += 1,
+            SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                let Some(remaining) = depth.checked_sub(1) else {
+                    return false;
+                };
+                depth = remaining;
+            }
+            SyntaxKind::Comma if depth == 0 => {
+                if !valid_tag_argument(context, argument_start, index) {
+                    return false;
+                }
+                argument_start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    depth == 0 && valid_tag_argument(context, argument_start, close)
+}
+
+fn valid_tag_argument(context: &RuleContext<'_>, start: usize, end: usize) -> bool {
+    let argument = significant_indices(context.tokens, start, end);
+    argument.len() >= 3
+        && context.tokens[argument[0]].kind == SyntaxKind::Ident
+        && context.tokens[argument[1]].kind == SyntaxKind::Assign
+        && valid_expression_tokens(context.source, context.tokens, argument[2], end)
 }
 
 fn label_rule(context: &mut RuleContext<'_>) {
@@ -628,7 +875,10 @@ fn label_rule(context: &mut RuleContext<'_>) {
         let Some(loop_keyword) = context.next_significant_same_line(colon + 1) else {
             continue;
         };
-        if context.tokens[loop_keyword].kind == SyntaxKind::ForKw {
+        if context.tokens[loop_keyword].kind == SyntaxKind::ForKw
+            && simple_empty_block(context.tokens, loop_keyword)
+                .is_some_and(|(newline, _)| valid_for_header(context, loop_keyword, newline))
+        {
             context.insert_at(context.tokens[index].start, "'");
             context.mark(index, colon + 1);
         }
@@ -643,7 +893,7 @@ fn loop_rule(context: &mut RuleContext<'_>) {
         let Some((newline, end)) = simple_empty_block(context.tokens, index) else {
             continue;
         };
-        if !valid_for_header(context, index, newline, end) {
+        if !valid_for_header(context, index, newline) {
             continue;
         }
         context.open_block_after_header(newline);
@@ -653,28 +903,10 @@ fn loop_rule(context: &mut RuleContext<'_>) {
     }
 }
 
-fn valid_for_header(
-    context: &RuleContext<'_>,
-    for_token: usize,
-    newline: usize,
-    end: usize,
-) -> bool {
+fn valid_for_header(context: &RuleContext<'_>, for_token: usize, newline: usize) -> bool {
     let header = significant_indices(context.tokens, for_token + 1, newline);
-    if header.len() < 3
-        || context.tokens[header[0]].kind != SyntaxKind::Ident
-        || context.tokens[header[1]].kind != SyntaxKind::InKw
-    {
-        return false;
-    }
-    let expression =
-        &context.source[context.tokens[header[2]].start..context.tokens[newline].start];
-    if !valid_expression_tokens(context.source, context.tokens, header[2], newline) {
-        return false;
-    }
-    let assignment = format!("assign __migration = {expression}");
-    if !has_single_statement(&assignment, SyntaxKind::AssignStmt) {
-        return false;
-    }
-    let fragment = &context.source[context.tokens[for_token].start..context.tokens[end].end];
-    has_single_statement(fragment, SyntaxKind::ForStmt)
+    header.len() >= 3
+        && context.tokens[header[0]].kind == SyntaxKind::Ident
+        && context.tokens[header[1]].kind == SyntaxKind::InKw
+        && valid_expression_tokens(context.source, context.tokens, header[2], newline)
 }

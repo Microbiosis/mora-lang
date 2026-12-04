@@ -294,6 +294,48 @@
       "reason": "R0-6 Fix Round 1 verifies exported task braces precede trailing header comments.",
       "related_item": "Task R0-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_task_parameter_list_with_missing_operand",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies malformed task parameter lists fail closed without relying on the tolerant legacy parser.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_task_parameter_with_missing_type",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies task parameters with missing types fail closed with structured diagnostics.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_for_header_with_trailing_as",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies incomplete for-header casts are not marked covered by tolerant parsing.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_assignment_rhs_with_trailing_as",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies incomplete assignment RHS casts fail closed with structured diagnostics.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_assignment_rhs_if_expression",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies unsupported if expressions nested in assignments are rejected by the strict migration subset.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_for_header_if_expression",
+      "category": "added",
+      "reason": "R0-6 Fix Round 2 verifies unsupported if expressions nested in for headers are rejected by the strict migration subset.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
     }
   ]
 }

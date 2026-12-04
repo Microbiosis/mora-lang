@@ -188,3 +188,63 @@ fn migrates_exported_task_header_with_trailing_comment() {
         "pub fn f() { // header\n}"
     );
 }
+
+#[test]
+fn rejects_task_parameter_list_with_missing_operand() {
+    let errors = migrate_source("task f(,)\nend").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_task_parameter_with_missing_type() {
+    let errors = migrate_source("task f(a:)\nend").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_for_header_with_trailing_as() {
+    let errors = migrate_source("for x in xs as \nend").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_assignment_rhs_with_trailing_as() {
+    let errors = migrate_source("assign x = 1 as \n").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_assignment_rhs_if_expression() {
+    let errors = migrate_source("assign x = if true then 1 else 2 end").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_for_header_if_expression() {
+    let errors = migrate_source("for x in if true then xs else ys end\nend").unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}

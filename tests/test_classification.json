@@ -776,7 +776,7 @@
     },
     "tests/migrate_v2_skeleton.rs": {
       "class": "Contract",
-      "note": "Contract tests for the mechanical v2 migration skeleton, including independent mappings and structured diagnostics."
+      "note": "Contract tests for the mechanical v2 migration skeleton, including strict fail-closed validation, independent mappings, trailing-comment brace placement, and structured diagnostics."
     },
     "tests/mir_closure.rs": {
       "class": "Contract",

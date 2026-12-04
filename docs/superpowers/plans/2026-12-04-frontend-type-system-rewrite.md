@@ -19,6 +19,7 @@
 - Every test is classified in `tests/test_classification.json`; Known-defect tests carry removal conditions.
 - Temporary test files use only `src/test_support.rs` `TempDir` / `TempFile`.
 - Every behavior change is TDD: failing test first, then implementation, then focused and full verification.
+- After every Subagent task review passes, run `scripts/clean_build_artifacts.ps1` for the execution worktree before starting the next task; pass `-Worktree` when execution uses a different path.
 - Do not touch the user's 62 pre-existing staged files except where an approved task explicitly requires the same path; preserve unrelated staged content.
 
 ---

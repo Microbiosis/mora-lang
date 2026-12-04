@@ -277,6 +277,10 @@
       "class": "Contract",
       "note": "Contract tests for bom_tolerance."
     },
+    "tests/build_artifact_cleanup.rs": {
+      "class": "Contract",
+      "note": "Contract tests for safe SDD post-review build-artifact cleanup."
+    },
     "tests/builtin_census_gapfill.rs": {
       "class": "Regression",
       "note": "Regression tests for builtin_census_gapfill."

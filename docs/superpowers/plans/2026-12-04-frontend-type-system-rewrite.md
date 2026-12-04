@@ -374,12 +374,13 @@ git commit -m "feat: add mechanical v2 migration skeleton"
 **Files:**
 - Create: `src/common/ids.rs`
 - Create: `src/common/source.rs`
+- Create: `src/common/span.rs`
 - Create: `src/common/diagnostic.rs`
 - Modify: `src/common/mod.rs`
 - Test: `tests/common_contracts.rs`
 
 **Interfaces:**
-- Produces: `SourceId`, `ModuleId`, `SymbolId`, `SourceText`, `SourceProvider`, `Diagnostic`, `Severity`, `Label`, `Suggestion`.
+- Produces: `SourceId`, `ModuleId`, `SymbolId`, `SourceSpan`, `SourceText`, `SourceProvider`, `Diagnostic`, `Severity`, `Label`, `Suggestion`.
 
 - [ ] **Step 1: Write failing contract tests**
 
@@ -389,8 +390,11 @@ fn identities_are_distinct_and_diagnostics_are_structured() {
     let source = SourceId::new(1);
     let module = ModuleId::new(1);
     let symbol = SymbolId::new(1);
-    assert_ne!(source.get(), module.get());
-    let diagnostic = Diagnostic::new("E0001", Severity::Error, "bad type", Span::default());
+    assert_eq!(source.get(), 1);
+    assert_eq!(module.get(), 1);
+    assert_eq!(symbol.get(), 1);
+    let span = SourceSpan::new(source, 0, 0);
+    let diagnostic = Diagnostic::new("E0001", Severity::Error, "bad type", span);
     assert_eq!(diagnostic.code, "E0001");
     assert!(diagnostic.labels.is_empty());
 }
@@ -406,7 +410,7 @@ Expected: FAIL because `common::{ids,source,diagnostic}` do not exist.
 
 - [ ] **Step 3: Implement the neutral contracts**
 
-Define newtype IDs with private fields and constructors; define `SourceText { source_id, text, line_index }`; define `SourceProvider` with `resolve(ModuleId) -> Option<SourceText>`; define structured diagnostics with stable codes and spans.
+Define newtype IDs with private fields and constructors; define `SourceSpan { source_id, start, end }` with byte-range validation; define `SourceText { source_id, text, line_index }` and map `SourceSpan` to line/byte-column; define `SourceProvider` with `resolve(ModuleId) -> Option<SourceText>`; define structured diagnostics whose primary span, labels and suggestions all use `SourceSpan`.
 
 - [ ] **Step 4: Verify**
 
@@ -419,7 +423,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/common/ids.rs src/common/source.rs src/common/diagnostic.rs src/common/mod.rs tests/common_contracts.rs
+git add src/common/ids.rs src/common/source.rs src/common/span.rs src/common/diagnostic.rs src/common/mod.rs tests/common_contracts.rs
 git commit -m "feat: add neutral frontend identities and diagnostics"
 ```
 

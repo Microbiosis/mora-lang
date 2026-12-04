@@ -136,7 +136,7 @@ CST 增量重解析
 
 ### 4.2 位置与诊断
 
-- `Span` 保留字节区间与源码映射，支持跨文件 primary/secondary labels。
+- v2 中立位置类型 `SourceSpan` 保留 `SourceId` 与字节区间，并通过 `SourceText` 映射到行/列，支持跨文件 primary/secondary labels；旧 point-only `Span` 仅限 cutover 前 legacy 管线，不得进入新的中立诊断契约。
 - `Diagnostic` 包含稳定 `code`、severity、message、labels、notes、suggestions。
 - CLI 与 LSP 共用同一诊断模型，不再用字符串拼接作为跨模块契约。
 - `MoraError` 继续承载运行期、I/O、任务与序列化错误；编译期诊断使用 `common::Diagnostic`。`error` 依赖 `common`，不再形成 `common ↔ error` 循环。

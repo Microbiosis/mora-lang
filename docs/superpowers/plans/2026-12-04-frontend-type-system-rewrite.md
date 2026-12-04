@@ -280,6 +280,7 @@ Expected: PASS.
 ```bash
 git add docs/superpowers/plans/2026-12-04-r5-guard-shape.md docs/frontend-type-system-rewrite-migration-plan.md tests/core_architecture_guard.rs
 git commit -m "docs: add R5 guard shape preflight"
+```
 
 ## Phase R1 — Core Frontend Contracts
 
@@ -985,6 +986,7 @@ Expected: PASS.
 ```bash
 git add tests/r2_vertical_slice.rs tests/test_classification.json
 git commit -m "test: close R2 frontend type system slice"
+```
 
 ## Phase R3 — Modules, Macros and Advanced Type Semantics
 

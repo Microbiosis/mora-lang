@@ -1336,3 +1336,13 @@ fn locked_signatures_and_planned_apis_match_doc() {
         problems.join("\n")
     );
 }
+
+#[test]
+fn r5_guard_shape_checklist_covers_phase_retirement() {
+    let plan = include_str!("../docs/superpowers/plans/2026-12-04-r5-guard-shape.md");
+    assert!(plan.contains("CURRENT_PHASE"));
+    assert!(plan.contains("ALLOW"));
+    assert!(plan.contains("CUTOVER_COMPLETE"));
+    assert!(plan.contains("TypeckResults"));
+    assert!(plan.contains("BYTECODE_VERSION"));
+}

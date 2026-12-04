@@ -119,7 +119,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 
 ### 3.9 R5 守卫形态预演清单（R0 交付）
 
-R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集内逐项验收。
+R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集内逐项验收。R0 交付见 [`2026-12-04-r5-guard-shape.md`](superpowers/plans/2026-12-04-r5-guard-shape.md)。
 
 **删除的相位断言与常量**
 
@@ -221,7 +221,7 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | R0 junction flaky 稳定化或平台门禁 | 未开始 |
 | R0 70 探针 manifest 与分层门禁 | 未开始 |
 | R0 测试迁移 manifest 与分类守卫 | 未开始 |
-| R0 R5 守卫形态预演清单 | 未开始 |
+| R0 R5 守卫形态预演清单 | 已完成 |
 | R0 旧语法迁移器 | 未开始 |
 | R1 核心 CST/HIR/Diagnostic | 未开始 |
 | R2 类型系统与 lowering 首切片 | 未开始 |

@@ -112,6 +112,55 @@
       "reason": "R0-3 adds the layered execution gate for explicitly recorded Known-defect probes.",
       "related_item": "Task R0-3",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::migration_ledger_matches_baseline_delta",
+      "category": "added",
+      "reason": "R0-4 adds the A10 accounting guard for the fixed baseline and complete added-test ledger.",
+      "related_item": "Task R0-4",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_backfills_twenty_three_post_baseline_passed_additions",
+      "category": "added",
+      "reason": "R0-4 pins the complete set of 16 prior additions and seven R0-4 guard tests.",
+      "related_item": "Task R0-4",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_validation_rejects_missing_reasons_and_duplicate_names",
+      "category": "added",
+      "reason": "R0-4 adds negative schema coverage for blank reasons and duplicate test names.",
+      "related_item": "Task R0-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_validation_enforces_categories_and_added_kinds",
+      "category": "added",
+      "reason": "R0-4 adds negative schema coverage for invalid categories and added kinds.",
+      "related_item": "Task R0-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_validation_accounts_for_removals_additions_and_replacements",
+      "category": "added",
+      "reason": "R0-4 proves removals and additions affect the delta while migrations and replacements remain count-neutral.",
+      "related_item": "Task R0-4",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_validation_requires_the_fixed_baseline",
+      "category": "added",
+      "reason": "R0-4 adds a regression guard keeping the pre-R5 passed-test baseline fixed at 2173.",
+      "related_item": "Task R0-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/frontend_rewrite_test_migration.rs::ledger_loader_rejects_invalid_schema_and_entries",
+      "category": "added",
+      "reason": "R0-4 adds negative loader coverage for malformed schemas and entries.",
+      "related_item": "Task R0-4",
+      "added_kind": "new_coverage"
     }
   ]
 }

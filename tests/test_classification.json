@@ -1343,6 +1343,10 @@
     "tests/tier1_typeck_mir.rs::dict_get_union_cannot_escape_into_non_nullable_annotation": {
       "class": "Regression",
       "note": "Union<V, Nil> must not escape into a non-nullable annotation."
+    },
+    "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs": {
+      "class": "Regression",
+      "note": "Task R0-2 regression: repeated Windows junction probes must not fail through cmd path metacharacter parsing."
     }
   }
 }

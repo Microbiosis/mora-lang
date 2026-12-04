@@ -38,13 +38,17 @@ fn create_dir_link(link: &Path, target: &Path) {
 
 #[cfg(windows)]
 fn create_dir_link(link: &Path, target: &Path) {
+    use std::os::windows::process::CommandExt;
+
     // NTFS directory junctions work on Windows without Developer Mode or elevation.
+    // Pass paths through the environment so cmd does not interpret their metacharacters.
     let out = std::process::Command::new("cmd")
+        .arg("/D")
+        .arg("/V:OFF")
         .arg("/C")
-        .arg("mklink")
-        .arg("/J")
-        .arg(link)
-        .arg(target)
+        .raw_arg("mklink /J \"%MORA_JUNCTION_LINK%\" \"%MORA_JUNCTION_TARGET%\"")
+        .env("MORA_JUNCTION_LINK", link)
+        .env("MORA_JUNCTION_TARGET", target)
         .output()
         .expect("spawn cmd mklink /J");
     assert!(
@@ -306,8 +310,10 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
 #[test]
 fn fs_confined_blocks_symlink_junction_and_dangling_target_escape() {
     let dir = TempDir::new("w2_5_fs_symlink");
-    let sandbox = dir.join("sandbox");
-    let outside = dir.join("outside");
+    // `&` is valid in Windows paths but is a cmd metacharacter; keep it here so
+    // the junction helper must quote paths correctly on every run.
+    let sandbox = dir.join("sandbox&junction");
+    let outside = dir.join("outside&junction");
     std::fs::create_dir_all(&sandbox).expect("create sandbox");
     std::fs::create_dir_all(&outside).expect("create outside");
     std::fs::write(outside.join("secret.txt"), "secret_data").expect("write outside secret");
@@ -349,6 +355,13 @@ fn fs_confined_blocks_symlink_junction_and_dangling_target_escape() {
             "got: {err:?}"
         );
         assert!(!outside_dangling_target.exists());
+    }
+}
+
+#[test]
+fn junction_security_probe_is_deterministic_across_repeated_runs() {
+    for _ in 0..8 {
+        fs_confined_blocks_symlink_junction_and_dangling_target_escape();
     }
 }
 

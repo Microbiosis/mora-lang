@@ -434,6 +434,55 @@
       "reason": "R0-6 Fix Round 4 verifies invalid import string escapes and control characters fail closed before token coverage.",
       "related_item": "Task R0-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::what_if_preserves_artifacts_and_logs_the_intended_command",
+      "category": "added",
+      "reason": "Task 58 adds contract coverage proving -WhatIf preserves artifacts and logs the intended Cargo command.",
+      "related_item": "Task 58",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::real_invocation_removes_target_and_logs_cargo_output",
+      "category": "added",
+      "reason": "Task 58 adds contract coverage proving real cleanup removes only the explicit target directory and logs Cargo output.",
+      "related_item": "Task 58",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::missing_manifest_fails_without_deleting_anything",
+      "category": "added",
+      "reason": "Task 58 adds contract coverage proving a missing Cargo manifest fails before deleting artifacts.",
+      "related_item": "Task 58",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::zero_argument_what_if_uses_the_current_execution_worktree",
+      "category": "added",
+      "reason": "Task 58 Fix Round 1 regresses default zero-argument -WhatIf resolution from the execution worktree.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_matches_canonical_and_alternate_absolute_paths",
+      "category": "added",
+      "reason": "Task 58 Fix Round 1 regresses canonical, short, slash-normalized, extended, and dot-segment worktree path matching.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_resolves_relative_manifest_and_target_paths",
+      "category": "added",
+      "reason": "Task 58 Fix Round 1 regresses relative manifest and target references resolved against both checkout roots.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/build_artifact_cleanup.rs::process_guard_fails_closed_unless_a_process_is_proven_unrelated",
+      "category": "added",
+      "reason": "Task 58 Fix Round 1 regresses fail-closed handling of unavailable or ambiguous Cargo/rustc command lines while allowing proven-unrelated processes.",
+      "related_item": "Task 58",
+      "added_kind": "regression_test"
     }
   ]
 }

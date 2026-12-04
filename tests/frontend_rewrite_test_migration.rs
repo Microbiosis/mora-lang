@@ -8,6 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
+const EXPECTED_NEW_PASSED: u64 = 2_242;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -197,13 +198,13 @@ fn migration_ledger_matches_baseline_delta() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).unwrap();
     assert!(ledger.validate(2_173, 2_173).is_err());
     assert!(ledger.validate(2_173, 2_172).is_err());
-    assert!(ledger.validate(2_173, 2_235).is_ok());
+    assert!(ledger.validate(2_173, EXPECTED_NEW_PASSED).is_ok());
 }
 
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 62);
+    assert_eq!(ledger.entries.len(), 69);
     assert!(
         ledger
             .entries
@@ -280,6 +281,13 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/frontend_rewrite_test_migration.rs::ledger_validation_accounts_for_removals_additions_and_replacements",
         "tests/frontend_rewrite_test_migration.rs::ledger_validation_requires_the_fixed_baseline",
         "tests/frontend_rewrite_test_migration.rs::ledger_loader_rejects_invalid_schema_and_entries",
+        "tests/build_artifact_cleanup.rs::what_if_preserves_artifacts_and_logs_the_intended_command",
+        "tests/build_artifact_cleanup.rs::real_invocation_removes_target_and_logs_cargo_output",
+        "tests/build_artifact_cleanup.rs::missing_manifest_fails_without_deleting_anything",
+        "tests/build_artifact_cleanup.rs::zero_argument_what_if_uses_the_current_execution_worktree",
+        "tests/build_artifact_cleanup.rs::process_guard_matches_canonical_and_alternate_absolute_paths",
+        "tests/build_artifact_cleanup.rs::process_guard_resolves_relative_manifest_and_target_paths",
+        "tests/build_artifact_cleanup.rs::process_guard_fails_closed_unless_a_process_is_proven_unrelated",
     ];
     expected.sort();
     assert_eq!(actual, expected);
@@ -292,7 +300,7 @@ fn ledger_validation_rejects_missing_reasons_and_duplicate_names() {
     let mut invalid = ledger.clone();
     invalid.entries[0].reason = " \t\n".to_string();
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("blank reason must fail");
     assert!(error.contains("reason"), "{error}");
 
@@ -300,7 +308,7 @@ fn ledger_validation_rejects_missing_reasons_and_duplicate_names() {
     let duplicate = invalid.entries[0].clone();
     invalid.entries.push(duplicate);
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("duplicate test name must fail");
     assert!(error.contains("duplicate"), "{error}");
 }
@@ -312,21 +320,21 @@ fn ledger_validation_enforces_categories_and_added_kinds() {
     let mut invalid = ledger.clone();
     invalid.entries[0].added_kind = None;
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("added entry without added_kind must fail");
     assert!(error.contains("added_kind"), "{error}");
 
     let mut invalid = ledger.clone();
     invalid.entries[0].added_kind = Some("unknown".to_string());
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("unknown added_kind must fail");
     assert!(error.contains("added_kind"), "{error}");
 
     let mut invalid = ledger.clone();
     invalid.entries[0].category = "unknown".to_string();
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("unknown category must fail");
     assert!(error.contains("category"), "{error}");
 
@@ -336,7 +344,7 @@ fn ledger_validation_enforces_categories_and_added_kinds() {
     let mut invalid = ledger.clone();
     invalid.entries.push(non_added);
     let error = invalid
-        .validate(BASELINE_PASSED, 2_235)
+        .validate(BASELINE_PASSED, EXPECTED_NEW_PASSED)
         .expect_err("non-added entry must not declare added_kind");
     assert!(error.contains("added_kind"), "{error}");
 }
@@ -371,7 +379,7 @@ fn ledger_validation_accounts_for_removals_additions_and_replacements() {
 fn ledger_validation_requires_the_fixed_baseline() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
     let error = ledger
-        .validate(2_172, 2_235)
+        .validate(2_172, EXPECTED_NEW_PASSED)
         .expect_err("baseline must remain 2173 before R5");
     assert!(error.contains("baseline"), "{error}");
 }

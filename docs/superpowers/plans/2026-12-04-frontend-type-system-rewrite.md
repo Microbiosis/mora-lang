@@ -192,8 +192,8 @@ git commit -m "test: add layered defect probe gates"
 - Modify: `tests/test_classification.json`
 
 **Interfaces:**
-- Consumes: baseline passed-test count `2173`.
-- Produces: `TestMigrationLedger { entries: Vec<TestMigrationEntry> }` and `validate_ledger(new_passed_count)`.
+- Consumes: baseline passed-test count `2173`; R0-3 net additions (`+16` passed tests).
+- Produces: `TestMigrationLedger { entries: Vec<TestMigrationEntry> }` and `validate_ledger(new_passed_count)` enforcing `new_passed = 2173 - removed + added`.
 
 - [ ] **Step 1: Write the ledger validation test**
 
@@ -203,6 +203,7 @@ fn migration_ledger_matches_baseline_delta() {
     let ledger = TestMigrationLedger::load("tests/frontend_rewrite_test_migration.json").unwrap();
     assert!(ledger.validate(2173, 2173).is_ok());
     assert!(ledger.validate(2173, 2172).is_err());
+    assert!(ledger.validate(2173, 2189).is_ok()); // 16 R0-3 additions registered
 }
 ```
 
@@ -216,7 +217,7 @@ Expected: FAIL because the ledger does not exist.
 
 - [ ] **Step 3: Implement the ledger schema and guard**
 
-Use fields `test_name`, `category`, `reason`, `related_item`; categories are `eval_removed`, `repl_removed`, `migrated_to_new_frontend`, `semantic_change_replacement`.
+Use fields `test_name`, `category`, `reason`, `related_item`, and `added_kind` for added entries. Categories are `eval_removed`, `repl_removed`, `migrated_to_new_frontend`, `semantic_change_replacement`, `added`; `added_kind` is `new_coverage`, `migration_test`, or `regression_test`. Backfill the 16 R0-3 added passed tests and validate against 2189.
 
 - [ ] **Step 4: Verify the guard**
 

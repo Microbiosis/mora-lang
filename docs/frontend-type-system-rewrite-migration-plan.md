@@ -160,7 +160,7 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | A7 | ModuleGraph 与预编译运行期 | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/runtime_precompiled_only.rs` | 所有 `mod`/`use` 模块依赖在编译期闭合；循环依赖、可见性、导出签名、库顶层声明化均在编译期拒绝；私有顶层 `let`/`let mut`、非 `pub` 顶层常量与 `fn main` 均拒绝；运行期源码读取次数为 0；`SourceCompiler`、`eval`、REPL、未预编译模块依赖与 `preserve_globals_at_exit` 入口/字段不存在 | 模块循环到运行期才发现、运行期重新读源码、出现动态编译/REPL 入口、死开关、私有顶层绑定或库模块体执行 |
 | A8 | 字节码 v7 | `tests/bytecode_v7.rs` | v7 encode/decode/verify/execute 对拍通过；v6 fixture 在解码前以稳定错误码拒绝 | 接受 v6、保留旧解码分支或 v7 往返不一致 |
 | A9 | R2 首切片场景包 | `tests/defect_probe_gates.rs`、`tests/numeric_cast_result.rs`、`tests/labeled_loops.rs`、`tests/fmt_semantics.rs`、`tests/dict_index_nullable.rs` | 标签、数值 Result、`to_int/to_float` lint、fmt、dict 可空下标/未知方法、负维度全部按 manifest 通过 | 任一语义仅在运行期发现、lint 缺失或探针 exit/诊断不符合预期 |
-| A10 | 全量门禁 | `cargo test --all-targets -j 2 --no-fail-fast`、`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --test core_architecture_guard` | 四条命令均 exit 0；failed = 0；§2.1 junction 用例已在 R0 稳定化或平台门禁化；fmt/clippy 无输出错误；测试迁移 manifest 满足 §4.1；登记条目数等于基线差值，原因字段非空；已迁移测试计入新基线，不与删除混同 | 任一命令非零、junction flaky 未关闭、manifest 条目数与差值不等、原因缺失、出现未登记测试删除、新增失败或守卫放宽 |
+| A10 | 全量门禁 | `cargo test --all-targets -j 2 --no-fail-fast`、`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --test core_architecture_guard` | 四条命令均 exit 0；failed = 0；§2.1 junction 用例已在 R0 稳定化或平台门禁化；fmt/clippy 无输出错误；测试迁移 manifest 满足 §4.1；`new_passed = 2173 - removed + added` 轧平，原因字段非空；已迁移测试计入新基线，不与删除混同 | 任一命令非零、junction flaky 未关闭、manifest 与实际测试数不符、原因缺失、出现未登记测试删除/新增、新增失败或守卫放宽 |
 | A11 | 性能基线 | 干净 `CARGO_TARGET_DIR` 下 `cargo build --release --bin mora` | wall ≤ 60.506s 且峰值工作集 ≤ 3,521,970,176 bytes；全量测试 wall ≤ 517.108s | 任一指标超过 2 倍基线，或未使用同一 commit/环境/命令 |
 | A12 | LSP 增量确定性 | `tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs` | `didChange` 对未变化模块 parse 调用数 = 0；变化模块只重建受影响 CST；请求 handler 直接读快照，parse/typecheck 调用数 = 0 | 未变化模块被重新解析、请求期重新推断或快照坐标/诊断映射不一致 |
 
@@ -171,16 +171,18 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | 字段 | 要求 |
 |---|---|
 | `test_name` | 基线测试的完整路径或唯一名称 |
-| `category` | `eval_removed` / `repl_removed` / `migrated_to_new_frontend` / `semantic_change_replacement` |
-| `reason` | 非空，说明删除或迁移原因 |
+| `category` | `eval_removed` / `repl_removed` / `migrated_to_new_frontend` / `semantic_change_replacement` / `added` |
+| `added_kind` | `category = added` 时必填：`new_coverage` / `migration_test` / `regression_test` |
+| `reason` | 非空，说明删除、迁移或新增原因 |
 | `related_item` | 关联 ADR 条款、缺陷编号或迁移任务 ID |
 
 守卫断言：
 
-1. `category = eval_removed | repl_removed` 的条目数等于 `2173 - new_passed_count`。
-2. 每条 `reason` 非空，`test_name` 唯一。
-3. `migrated_to_new_frontend` 与 `semantic_change_replacement` 计入新基线，不计入下降差值。
-4. 未登记下降、登记数与实际差值不等或原因缺失，A10 失败。
+1. `new_passed_count = 2173 - removed_count + added_count`，其中 `removed_count = eval_removed + repl_removed`，`added_count = added`。
+2. 每条 `reason` 非空，`test_name` 唯一；`added` 条目必须有 `added_kind`。
+3. `migrated_to_new_frontend` 与 `semantic_change_replacement` 计入新基线，不计入删除或新增差值。
+4. 未登记删除、未登记新增、轧不平或原因缺失，A10 失败。
+5. 基线 2173 在 R5 完成前不变；R5 后可执行一次正式重置并留痕。
 
 ## 5. 风险与缓解
 

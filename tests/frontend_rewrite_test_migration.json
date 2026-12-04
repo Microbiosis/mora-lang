@@ -336,6 +336,76 @@
       "reason": "R0-6 Fix Round 2 verifies unsupported if expressions nested in for headers are rejected by the strict migration subset.",
       "related_item": "Task R0-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_contextual_constructs_in_assignment_rhs",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies direct contextual-keyword constructs in assignment right-hand sides fail closed.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_nested_contextual_constructs_in_assignment_rhs",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies nested contextual-keyword constructs in assignment expressions fail closed.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_contextual_constructs_in_for_headers",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies direct contextual-keyword constructs in for-header iterables fail closed.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_nested_contextual_constructs_in_for_headers",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies nested contextual-keyword constructs in for-header iterables fail closed.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_invalid_literal_spellings_in_assignment_rhs",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies malformed numeric, string, and byte literal spellings are rejected in assignments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_invalid_literal_spellings_in_for_headers",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies malformed literal spellings are rejected in for-header iterables.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_invalid_literal_spellings_in_nested_expressions",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies malformed literal spellings are rejected inside nested assignment expressions.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::rejects_invalid_literal_spellings_in_tag_arguments",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies malformed literal spellings are rejected in tag arguments.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::migrates_supported_literal_spellings",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies strict literal validation still accepts supported numeric, string, byte, char, boolean, and nil spellings.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/migrate_v2_skeleton.rs::deeply_nested_expression_returns_diagnostic_in_subprocess",
+      "category": "added",
+      "reason": "R0-6 Fix Round 3 verifies excessive expression nesting returns a structured diagnostic without crashing the test process.",
+      "related_item": "Task R0-6",
+      "added_kind": "regression_test"
     }
   ]
 }

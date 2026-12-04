@@ -21,6 +21,9 @@ fn migrates_export_keyword() {
 #[test]
 fn migrates_assign_to_place_assignment() {
     assert_eq!(migrate_source("assign x = 1").unwrap(), "x = 1");
+    assert_eq!(migrate_source("assign x = spawn").unwrap(), "x = spawn");
+    assert_eq!(migrate_source("assign x = select").unwrap(), "x = select");
+    assert_eq!(migrate_source("assign x = unpack").unwrap(), "x = unpack");
 }
 
 #[test]
@@ -246,5 +249,152 @@ fn rejects_for_header_if_expression() {
         errors
             .iter()
             .all(|diagnostic| !diagnostic.reason.trim().is_empty())
+    );
+}
+
+#[test]
+fn rejects_contextual_constructs_in_assignment_rhs() {
+    for source in [
+        "assign x = select(foo)",
+        "assign x = perform(foo)",
+        "assign x = handle(foo)",
+        "assign x = spawn(xs)",
+        "assign x = no_grad\nend",
+        "assign x = unpack xs as y: int in ys end",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_nested_contextual_constructs_in_assignment_rhs() {
+    for source in [
+        "assign x = foo(select(a))",
+        "assign x = foo(perform(a))",
+        "assign x = foo(handle(a))",
+        "assign x = foo(spawn(a))",
+        "assign x = [select(a)]",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_contextual_constructs_in_for_headers() {
+    for source in [
+        "for x in select(xs)\nend",
+        "for x in perform(xs)\nend",
+        "for x in handle(xs)\nend",
+        "for x in spawn(xs)\nend",
+        "for x in no_grad\nend",
+        "for x in unpack xs as y: int in ys end\nend",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_nested_contextual_constructs_in_for_headers() {
+    for source in [
+        "for x in foo(select(a))\nend",
+        "for x in foo(perform(a))\nend",
+        "for x in foo(handle(a))\nend",
+        "for x in foo(spawn(a))\nend",
+        "for x in [select(a)]\nend",
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_invalid_literal_spellings_in_assignment_rhs() {
+    for literal in [
+        "1banana", "1e", "0x10", r#"b"\q""#, r#""\q""#, "1_", "1__0", "999i8",
+    ] {
+        assert_rejected(&format!("assign x = {literal}"));
+    }
+}
+
+#[test]
+fn rejects_invalid_literal_spellings_in_for_headers() {
+    for literal in [
+        "1banana", "1e", "0x10", r#"b"\q""#, r#""\q""#, "1_", "1__0", "999i8",
+    ] {
+        assert_rejected(&format!("for x in {literal}\nend"));
+    }
+}
+
+#[test]
+fn rejects_invalid_literal_spellings_in_nested_expressions() {
+    for source in [
+        "assign x = foo(1banana)",
+        "assign x = [1e]",
+        "assign x = foo(0x10)",
+        r#"assign x = foo(b"\q")"#,
+        r#"assign x = ["\q"]"#,
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn rejects_invalid_literal_spellings_in_tag_arguments() {
+    for source in [
+        "x: int @tag(json=1banana)",
+        "x: int @tag(json=1e)",
+        "x: int @tag(json=0x10)",
+        r#"x: int @tag(json=b"\q")"#,
+        r#"x: int @tag(json="\q")"#,
+    ] {
+        assert_rejected(source);
+    }
+}
+
+#[test]
+fn migrates_supported_literal_spellings() {
+    let source =
+        r#"assign x = [1_000, 1.5, 1e3, 8i8, 1.5f16, "a\n", b"\x41", 'a', true, false, nil]"#;
+    assert_eq!(migrate_source(source).unwrap(), &source["assign ".len()..]);
+}
+
+#[test]
+fn deeply_nested_expression_returns_diagnostic_in_subprocess() {
+    const HELPER_ENV: &str = "MORA_MIGRATE_DEPTH_HELPER";
+    if std::env::var_os(HELPER_ENV).is_some() {
+        let source = format!("assign x = {}1{}", "(".repeat(5_000), ")".repeat(5_000));
+        let errors = migrate_source(&source).expect_err("deep expression must return diagnostics");
+        assert!(
+            errors.iter().any(|diagnostic| {
+                diagnostic.reason.contains("nesting") || diagnostic.reason.contains("depth")
+            }),
+            "expected a nesting diagnostic, got {errors:?}"
+        );
+        return;
+    }
+
+    let output =
+        std::process::Command::new(std::env::current_exe().expect("current test executable"))
+            .args([
+                "--exact",
+                "deeply_nested_expression_returns_diagnostic_in_subprocess",
+                "--nocapture",
+            ])
+            .env(HELPER_ENV, "1")
+            .output()
+            .expect("run deep migration subprocess");
+    assert!(
+        output.status.success(),
+        "deep migration subprocess failed: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+}
+
+fn assert_rejected(source: &str) {
+    let errors = migrate_source(source).unwrap_err();
+    assert!(
+        errors
+            .iter()
+            .all(|diagnostic| !diagnostic.reason.trim().is_empty()),
+        "expected structured diagnostics for {source:?}, got {errors:?}"
     );
 }

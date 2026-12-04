@@ -1,11 +1,14 @@
 //! Rule table for the supported mechanical v2 migration subset.
 
+use crate::lexer::{Lexer, TokenType};
 use crate::syntax::SyntaxKind;
 use crate::syntax::lexer::{Lexeme, tokenize_with_errors};
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
 
 type RuleFn = fn(&mut RuleContext<'_>);
+
+const MAX_MIGRATION_NESTING: usize = 256;
 
 const RULES: [RuleFn; 8] = [
     comment_rule,
@@ -132,6 +135,9 @@ impl RuleContext<'_> {
 
 pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> {
     let (tokens, lexical_errors) = tokenize_with_errors(source);
+    if let Some(diagnostic) = nesting_diagnostic(&tokens) {
+        return Err(vec![diagnostic]);
+    }
     let mut edits = Vec::new();
     let mut covered = vec![false; tokens.len()];
     for rule in RULES {
@@ -227,6 +233,33 @@ pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
     }
 }
 
+fn nesting_diagnostic(tokens: &[Lexeme]) -> Option<MigrationDiagnostic> {
+    let mut depth = 0usize;
+    for token in tokens {
+        match token.kind {
+            SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => {
+                depth += 1;
+                if depth > MAX_MIGRATION_NESTING {
+                    let span = MigrationSpan::new(token.start, token.end);
+                    return Some(MigrationDiagnostic {
+                        old_span: span,
+                        new_span: span,
+                        reason: format!(
+                            "migration nesting too deep: bracket depth {} exceeds limit {}",
+                            depth, MAX_MIGRATION_NESTING
+                        ),
+                    });
+                }
+            }
+            SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                depth = depth.saturating_sub(1);
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
 fn map_span(span: MigrationSpan, applied: &[AppliedEdit]) -> MigrationSpan {
     MigrationSpan::new(
         map_offset(span.start, applied),
@@ -313,13 +346,13 @@ impl<'a> ParameterParser<'a> {
         }
         self.position += 1;
         if self.eat(SyntaxKind::Colon) {
-            return self.type_ref();
+            return self.type_ref(0);
         }
         true
     }
 
-    fn type_ref(&mut self) -> bool {
-        if !self.type_atom() {
+    fn type_ref(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING || !self.type_atom() {
             return false;
         }
         while self.eat(SyntaxKind::ColonColon) {
@@ -329,7 +362,7 @@ impl<'a> ParameterParser<'a> {
         }
         if self.eat(SyntaxKind::Less) {
             loop {
-                if !self.type_ref() {
+                if !self.type_ref(depth + 1) {
                     return false;
                 }
                 if self.eat(SyntaxKind::Greater) {
@@ -397,11 +430,11 @@ impl<'a> ExpressionParser<'a> {
             indices,
             position: 0,
         };
-        parser.expression(0) && parser.at_end()
+        parser.expression(0, 0) && parser.at_end()
     }
 
-    fn expression(&mut self, minimum_precedence: u8) -> bool {
-        if !self.unary() {
+    fn expression(&mut self, minimum_precedence: u8, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING || !self.unary(depth) {
             return false;
         }
         while let Some((precedence, right_associative)) = self.infix() {
@@ -414,42 +447,45 @@ impl<'a> ExpressionParser<'a> {
             } else {
                 precedence + 1
             };
-            if !self.expression(next_minimum) {
+            if !self.expression(next_minimum, depth + 1) {
                 return false;
             }
         }
         true
     }
 
-    fn unary(&mut self) -> bool {
+    fn unary(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING {
+            return false;
+        }
         match self.kind() {
             Some(SyntaxKind::Minus | SyntaxKind::Bang | SyntaxKind::Amp | SyntaxKind::AmpMut) => {
                 self.position += 1;
-                self.unary()
+                self.unary(depth + 1)
             }
             Some(SyntaxKind::Ident) if self.text() == "not" => {
                 self.position += 1;
-                self.unary()
+                self.unary(depth + 1)
             }
-            _ => self.postfix(),
+            _ => self.postfix(depth),
         }
     }
 
-    fn postfix(&mut self) -> bool {
-        if !self.primary() {
+    fn postfix(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING || !self.primary(depth) {
             return false;
         }
         loop {
             match self.kind() {
                 Some(SyntaxKind::LParen) => {
                     self.position += 1;
-                    if !self.call_arguments() {
+                    if !self.call_arguments(depth + 1) {
                         return false;
                     }
                 }
                 Some(SyntaxKind::LBracket) => {
                     self.position += 1;
-                    if !self.expression(0) || !self.eat(SyntaxKind::RBracket) {
+                    if !self.expression(0, depth + 1) || !self.eat(SyntaxKind::RBracket) {
                         return false;
                     }
                 }
@@ -476,8 +512,12 @@ impl<'a> ExpressionParser<'a> {
         }
     }
 
-    fn primary(&mut self) -> bool {
+    fn primary(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING {
+            return false;
+        }
         match self.kind() {
+            Some(SyntaxKind::Ident) if self.is_contextual_construct() => false,
             Some(
                 SyntaxKind::Ident
                 | SyntaxKind::IntLit
@@ -493,27 +533,33 @@ impl<'a> ExpressionParser<'a> {
                 | SyntaxKind::NilKw
                 | SyntaxKind::SelfKw,
             ) => {
+                if !self.valid_primary_token() {
+                    return false;
+                }
                 self.position += 1;
                 true
             }
             Some(SyntaxKind::LParen) => {
                 self.position += 1;
-                self.parenthesized()
+                self.parenthesized(depth + 1)
             }
             Some(SyntaxKind::LBracket) => {
                 self.position += 1;
-                self.list()
+                self.list(depth + 1)
             }
             _ => false,
         }
     }
 
-    fn parenthesized(&mut self) -> bool {
+    fn parenthesized(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING {
+            return false;
+        }
         if self.eat(SyntaxKind::RParen) {
             return true;
         }
         loop {
-            if !self.expression(0) {
+            if !self.expression(0, depth + 1) {
                 return false;
             }
             if self.eat(SyntaxKind::RParen) {
@@ -525,12 +571,15 @@ impl<'a> ExpressionParser<'a> {
         }
     }
 
-    fn list(&mut self) -> bool {
+    fn list(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING {
+            return false;
+        }
         if self.eat(SyntaxKind::RBracket) {
             return true;
         }
         loop {
-            if !self.expression(0) {
+            if !self.expression(0, depth + 1) {
                 return false;
             }
             if self.eat(SyntaxKind::RBracket) {
@@ -542,7 +591,10 @@ impl<'a> ExpressionParser<'a> {
         }
     }
 
-    fn call_arguments(&mut self) -> bool {
+    fn call_arguments(&mut self, depth: usize) -> bool {
+        if depth >= MAX_MIGRATION_NESTING {
+            return false;
+        }
         if self.eat(SyntaxKind::RParen) {
             return true;
         }
@@ -556,7 +608,7 @@ impl<'a> ExpressionParser<'a> {
             {
                 self.position += 2;
             }
-            if !self.expression(0) {
+            if !self.expression(0, depth + 1) {
                 return false;
             }
             if self.eat(SyntaxKind::RParen) {
@@ -565,6 +617,150 @@ impl<'a> ExpressionParser<'a> {
             if !self.eat(SyntaxKind::Comma) || self.at(SyntaxKind::RParen) {
                 return false;
             }
+        }
+    }
+
+    fn is_contextual_construct(&self) -> bool {
+        match self.text() {
+            "perform" | "handle" => true,
+            "select" => matches!(
+                self.next_significant_kind(),
+                Some(SyntaxKind::LBrace | SyntaxKind::Ident | SyntaxKind::LParen)
+            ),
+            "spawn" => self.next_same_line_kind().is_some_and(|kind| {
+                !matches!(
+                    kind,
+                    SyntaxKind::Assign
+                        | SyntaxKind::Dot
+                        | SyntaxKind::Comma
+                        | SyntaxKind::RParen
+                        | SyntaxKind::RBracket
+                        | SyntaxKind::RBrace
+                        | SyntaxKind::Newline
+                        | SyntaxKind::Plus
+                        | SyntaxKind::Minus
+                        | SyntaxKind::Star
+                        | SyntaxKind::StarStar
+                        | SyntaxKind::Slash
+                        | SyntaxKind::Percent
+                        | SyntaxKind::EqEq
+                        | SyntaxKind::NotEq
+                        | SyntaxKind::Greater
+                        | SyntaxKind::Less
+                        | SyntaxKind::GreaterEq
+                        | SyntaxKind::LessEq
+                        | SyntaxKind::Arrow
+                        | SyntaxKind::FatArrow
+                        | SyntaxKind::Colon
+                )
+            }),
+            "no_grad" => matches!(
+                self.next_same_line_kind(),
+                Some(SyntaxKind::Newline | SyntaxKind::DoKw | SyntaxKind::LBrace)
+            ),
+            "unpack" => self.is_unpack_form(),
+            _ => false,
+        }
+    }
+
+    fn next_significant_kind(&self) -> Option<SyntaxKind> {
+        self.indices
+            .get(self.position + 1)
+            .map(|&index| self.tokens[index].kind)
+    }
+
+    fn next_same_line_kind(&self) -> Option<SyntaxKind> {
+        let current = *self.indices.get(self.position)?;
+        for token in &self.tokens[current + 1..] {
+            match token.kind {
+                SyntaxKind::Whitespace | SyntaxKind::Comment => continue,
+                kind => return Some(kind),
+            }
+        }
+        None
+    }
+
+    fn is_unpack_form(&self) -> bool {
+        let Some(&current) = self.indices.get(self.position) else {
+            return false;
+        };
+        let end = self.indices.last().copied().unwrap_or(current);
+        let mut index = current + 1;
+        let mut paren = 0i32;
+        let mut bracket = 0i32;
+        let mut brace = 0i32;
+        let mut saw_first = false;
+        while index <= end {
+            let token = self.tokens[index];
+            if token.kind.is_trivia() {
+                index += 1;
+                continue;
+            }
+            if !saw_first {
+                saw_first = true;
+                if matches!(
+                    token.kind,
+                    SyntaxKind::Assign
+                        | SyntaxKind::LParen
+                        | SyntaxKind::Dot
+                        | SyntaxKind::Comma
+                        | SyntaxKind::Colon
+                        | SyntaxKind::InKw
+                        | SyntaxKind::EndKw
+                ) {
+                    return false;
+                }
+            }
+            match token.kind {
+                SyntaxKind::EndKw | SyntaxKind::InKw => return false,
+                SyntaxKind::LParen => paren += 1,
+                SyntaxKind::RParen => paren -= 1,
+                SyntaxKind::LBracket => bracket += 1,
+                SyntaxKind::RBracket => bracket -= 1,
+                SyntaxKind::LBrace => brace += 1,
+                SyntaxKind::RBrace => brace -= 1,
+                SyntaxKind::AsKw if paren == 0 && bracket == 0 && brace == 0 => {
+                    let mut name = index + 1;
+                    while name <= end && self.tokens[name].kind.is_trivia() {
+                        name += 1;
+                    }
+                    if self.tokens.get(name).map(|token| token.kind) != Some(SyntaxKind::Ident) {
+                        return false;
+                    }
+                    let mut colon = name + 1;
+                    while colon <= end && self.tokens[colon].kind.is_trivia() {
+                        colon += 1;
+                    }
+                    return self.tokens.get(colon).map(|token| token.kind)
+                        == Some(SyntaxKind::Colon);
+                }
+                _ => {}
+            }
+            index += 1;
+        }
+        false
+    }
+
+    fn valid_primary_token(&self) -> bool {
+        match self.kind() {
+            Some(
+                SyntaxKind::Ident
+                | SyntaxKind::TrueKw
+                | SyntaxKind::FalseKw
+                | SyntaxKind::NilKw
+                | SyntaxKind::SelfKw,
+            ) => true,
+            Some(
+                SyntaxKind::IntLit
+                | SyntaxKind::FloatLit
+                | SyntaxKind::TypedIntLit
+                | SyntaxKind::TypedFloatLit
+                | SyntaxKind::CharLit,
+            ) => valid_decoded_literal(self.text()),
+            Some(SyntaxKind::StringLit) => valid_string_literal(self.text()),
+            Some(SyntaxKind::BytesLit) => valid_bytes_literal(self.text()),
+            Some(SyntaxKind::Lifetime) => valid_lifetime_literal(self.text()),
+            _ => false,
         }
     }
 
@@ -624,6 +820,88 @@ impl<'a> ExpressionParser<'a> {
 fn valid_expression_tokens(source: &str, tokens: &[Lexeme], start: usize, end: usize) -> bool {
     let indices = significant_indices(tokens, start, end);
     ExpressionParser::parse(source, tokens, &indices)
+}
+
+fn valid_decoded_literal(text: &str) -> bool {
+    let tokens = Lexer::new(text).scan_tokens();
+    tokens.len() == 2
+        && matches!(
+            &tokens[0].token_type,
+            TokenType::Int(_)
+                | TokenType::Float(_)
+                | TokenType::TypedInt(_, _)
+                | TokenType::TypedFloat(_, _)
+                | TokenType::Char(_)
+        )
+        && matches!(&tokens[1].token_type, TokenType::EOF)
+}
+
+fn valid_string_literal(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() < 2 || bytes[0] != b'"' || bytes[bytes.len() - 1] != b'"' {
+        return false;
+    }
+    let mut index = 1;
+    while index < bytes.len() - 1 {
+        match bytes[index] {
+            b'\\' => {
+                index += 1;
+                if index >= bytes.len() - 1
+                    || !matches!(bytes[index], b'"' | b'\\' | b'n' | b't' | b'r' | b'0')
+                {
+                    return false;
+                }
+                index += 1;
+            }
+            b'"' | b'\n' | b'\r' => return false,
+            0..=0x1f if bytes[index] != b'\t' => return false,
+            0x7f => return false,
+            _ => index += 1,
+        }
+    }
+    true
+}
+
+fn valid_bytes_literal(text: &str) -> bool {
+    let bytes = text.as_bytes();
+    if bytes.len() < 3 || !text.starts_with("b\"") || bytes[bytes.len() - 1] != b'"' {
+        return false;
+    }
+    let mut index = 2;
+    while index < bytes.len() - 1 {
+        match bytes[index] {
+            b'\\' => {
+                index += 1;
+                if index >= bytes.len() - 1 {
+                    return false;
+                }
+                match bytes[index] {
+                    b'"' | b'\'' | b'\\' | b'n' | b'r' | b't' | b'0' => index += 1,
+                    b'x' => {
+                        if index + 2 >= bytes.len() - 1
+                            || !bytes[index + 1].is_ascii_hexdigit()
+                            || !bytes[index + 2].is_ascii_hexdigit()
+                        {
+                            return false;
+                        }
+                        index += 3;
+                    }
+                    _ => return false,
+                }
+            }
+            b'"' => return false,
+            byte if byte == b'\t' || (0x20..0x7f).contains(&byte) => index += 1,
+            _ => return false,
+        }
+    }
+    true
+}
+
+fn valid_lifetime_literal(text: &str) -> bool {
+    let mut chars = text.chars();
+    chars.next() == Some('\'')
+        && chars.next().is_some_and(|ch| ch.is_alphabetic())
+        && chars.all(|ch| ch == '_' || ch.is_alphanumeric())
 }
 
 fn comment_rule(context: &mut RuleContext<'_>) {

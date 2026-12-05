@@ -304,6 +304,16 @@ impl<'a> Lower<'a> {
             return None;
         }
         let trait_name = name_token.text().to_string();
+        if let Some(message) = crate::hir::type_syntax::validate_trait_name(&trait_name) {
+            let (start, end) = name_token.text_range();
+            self.diagnostics.push(Diagnostic::new(
+                "E2001",
+                crate::common::diagnostic::Severity::Error,
+                message,
+                crate::common::span::SourceSpan::new(self.source_id, start as usize, end as usize),
+            ));
+            return Some(expr);
+        }
         let generics = match self.direct_child(type_node, SyntaxKind::GenericArgs) {
             Some(args) => {
                 let params = self.generic_params.clone();

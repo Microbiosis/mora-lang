@@ -324,8 +324,8 @@ impl<'a, 'c> Cursor<'a, 'c> {
             return String::new();
         }
         let name = self.ident_text();
-        if is_recovery_name(&name) {
-            self.invalid(format!("'{name}' is a recovery value, not a source type"));
+        if let Some(message) = validate_trait_name(&name) {
+            self.invalid(message);
         }
         name
     }
@@ -615,6 +615,14 @@ impl<'a, 'c> Cursor<'a, 'c> {
         });
         self.bump();
         value
+    }
+}
+
+pub(crate) fn validate_trait_name(name: &str) -> Option<String> {
+    if is_recovery_name(name) {
+        Some(format!("'{name}' is a recovery value, not a source type"))
+    } else {
+        None
     }
 }
 

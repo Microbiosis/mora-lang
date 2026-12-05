@@ -659,6 +659,43 @@ fn type_error_diagnostic(error: &crate::typeck::TypeError) -> Diagnostic {
     }
 }
 
+/// 一次构建、整批诊断复用：行起点二分定位，UTF-16 列按字节下标 O(1) 读取。
+struct LspPositionIndex {
+    line_starts: Vec<usize>,
+    utf16_columns: Vec<usize>,
+}
+
+impl LspPositionIndex {
+    fn new(text: &str) -> Self {
+        let mut line_starts = vec![0];
+        let mut utf16_columns = vec![0; text.len() + 1];
+        let mut column = 0usize;
+        for (index, ch) in text.char_indices() {
+            utf16_columns[index] = column;
+            if ch == '\n' {
+                line_starts.push(index + 1);
+                column = 0;
+            } else {
+                column += ch.len_utf16();
+            }
+            utf16_columns[index + ch.len_utf8()] = column;
+        }
+        Self {
+            line_starts,
+            utf16_columns,
+        }
+    }
+
+    fn position(&self, byte: usize) -> (usize, usize) {
+        let byte = byte.min(self.utf16_columns.len() - 1);
+        let line = self
+            .line_starts
+            .partition_point(|line_start| *line_start <= byte)
+            .saturating_sub(1);
+        (line, self.utf16_columns[byte])
+    }
+}
+
 /// 缓存树里的全部诊断：语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
 fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = tree
@@ -666,11 +703,14 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
         .iter()
         .map(|message| parse_error_diagnostic(message))
         .collect();
-    out.extend(
-        tree.hir_diagnostics
-            .iter()
-            .map(|diagnostic| source_diagnostic(diagnostic, tree.cst.source_id(), text)),
-    );
+    if !tree.hir_diagnostics.is_empty() {
+        let positions = LspPositionIndex::new(text);
+        out.extend(
+            tree.hir_diagnostics
+                .iter()
+                .map(|diagnostic| source_diagnostic(diagnostic, tree.cst.source_id(), &positions)),
+        );
+    }
     out.extend(tree.type_errors.iter().map(type_error_diagnostic));
     out
 }
@@ -678,16 +718,13 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
 fn source_diagnostic(
     diagnostic: &crate::common::diagnostic::Diagnostic,
     source_id: crate::common::ids::SourceId,
-    text: &str,
+    positions: &LspPositionIndex,
 ) -> Diagnostic {
     let span = diagnostic.span;
     let (start_position, end_position) = if span.source_id() == source_id {
-        let start = span.start().min(text.len());
-        let end = span.end().min(text.len()).max(start);
-        (
-            byte_to_lsp_position(text, start),
-            byte_to_lsp_position(text, end),
-        )
+        let start = span.start();
+        let end = span.end().max(start);
+        (positions.position(start), positions.position(end))
     } else {
         ((0, 0), (0, 0))
     };
@@ -704,22 +741,6 @@ fn source_diagnostic(
         message,
         source: "mora-hir".to_string(),
     }
-}
-
-fn byte_to_lsp_position(text: &str, byte: usize) -> (usize, usize) {
-    let mut line = 0usize;
-    let mut line_start = 0usize;
-    for (index, ch) in text.char_indices() {
-        if index >= byte {
-            break;
-        }
-        if ch == '\n' {
-            line += 1;
-            line_start = index + 1;
-        }
-    }
-    let utf16_column = text[line_start..byte].encode_utf16().count();
-    (line, utf16_column)
 }
 
 #[cfg(test)]
@@ -764,6 +785,83 @@ mod tests {
         assert_eq!(diagnostic.column, 7);
         assert_eq!(diagnostic.end_line, 1);
         assert_eq!(diagnostic.end_column, 15);
+    }
+
+    #[test]
+    fn invalid_as_dyn_trait_diagnostic_is_published_with_source_range() {
+        let uri = "file:///tmp/r1_5_invalid_as_dyn.mora";
+        let text = "let x = 1 as dyn Unknown\n";
+        let mut server = Server::new();
+        let mut out = Vec::new();
+        let open = obj(vec![
+            ("jsonrpc", str_value("2.0")),
+            ("method", str_value("textDocument/didOpen")),
+            (
+                "params",
+                obj(vec![(
+                    "textDocument",
+                    obj(vec![
+                        ("uri", str_value(uri)),
+                        ("languageId", str_value("mora")),
+                        ("version", num(1.0)),
+                        ("text", str_value(text)),
+                    ]),
+                )]),
+            ),
+        ]);
+        server.handle_message_to(open, &mut out).expect("didOpen");
+
+        let raw = String::from_utf8(out).expect("LSP output is UTF-8");
+        let (_, body) = raw.split_once("\r\n\r\n").expect("LSP frame");
+        let notification = Parser::new(body)
+            .parse_value()
+            .expect("published diagnostic JSON");
+        assert_eq!(
+            notification.get("method").and_then(Value::as_str),
+            Some("textDocument/publishDiagnostics")
+        );
+        let diagnostics = notification
+            .get("params")
+            .and_then(|params| params.get("diagnostics"))
+            .and_then(Value::as_array)
+            .expect("published diagnostics");
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| {
+                diagnostic
+                    .get("message")
+                    .and_then(Value::as_str)
+                    .is_some_and(|message| message.contains("E2001"))
+            })
+            .expect("published E2001 diagnostic");
+        assert_eq!(
+            diagnostic.get("source").and_then(Value::as_str),
+            Some("mora-hir")
+        );
+        let range = diagnostic.get("range").expect("diagnostic range");
+        let start = range.get("start").expect("range start");
+        let end = range.get("end").expect("range end");
+        assert_eq!(pos_of(Some(start)), (0, 17));
+        assert_eq!(pos_of(Some(end)), (0, 24));
+    }
+
+    #[test]
+    fn hir_diagnostic_span_mapping_handles_multiple_unicode_prefixes() {
+        let text = "\"😀\" as dyn Unknown\n\"é\" as dyn Error\n";
+        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let ranges: Vec<_> = diagnostics
+            .iter()
+            .filter(|diagnostic| diagnostic.source == "mora-hir")
+            .map(|diagnostic| {
+                (
+                    diagnostic.line,
+                    diagnostic.column,
+                    diagnostic.end_line,
+                    diagnostic.end_column,
+                )
+            })
+            .collect();
+        assert_eq!(ranges, vec![(0, 12, 0, 19), (1, 11, 1, 16)]);
     }
 
     /// 一个带类型错误的程序：hover / 补全 / 定义 / 引用 / 重命名 / 符号 /

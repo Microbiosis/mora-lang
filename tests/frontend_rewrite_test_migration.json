@@ -812,6 +812,27 @@
       "reason": "R1-5 Fix Round 1 verifies HIR E2001 diagnostics retain SourceSpan line and UTF-16 column ranges through the LSP cache.",
       "related_item": "Task R1-5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::as_dyn_coercion_rejects_recovery_trait_names",
+      "category": "added",
+      "reason": "R1-5 Fix Round 2 regresses as dyn Unknown/Error case variants bypassing recovery-value rejection and preserves valid dyn Trait lowering.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::invalid_as_dyn_trait_diagnostic_is_published_with_source_range",
+      "category": "added",
+      "reason": "R1-5 Fix Round 2 verifies didOpen publishes the as dyn recovery-value E2001 diagnostic with its exact source range.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::hir_diagnostic_span_mapping_handles_multiple_unicode_prefixes",
+      "category": "added",
+      "reason": "R1-5 Fix Round 2 regresses batched HIR diagnostic span mapping with multiple diagnostics and Unicode before their source spans.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
     }
   ]
 }

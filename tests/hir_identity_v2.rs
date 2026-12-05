@@ -121,6 +121,47 @@ fn dyn_trait_names_reject_recovery_values_case_insensitively() {
 }
 
 #[test]
+fn as_dyn_coercion_rejects_recovery_trait_names() {
+    for name in ["Unknown", "Error", "unknown", "error"] {
+        let source = format!("let x = 1 as dyn {name}\n");
+        let mut ids = NodeIdGen::new();
+        let hir = parse_hir(&source, &mut ids).expect("invalid dyn cast is recoverable");
+        let diagnostic = hir
+            .diagnostics()
+            .iter()
+            .find(|diagnostic| diagnostic.code == "E2001")
+            .unwrap_or_else(|| panic!("{name}: missing E2001 diagnostic"));
+        let start = source.find(name).expect("trait name start");
+        assert_eq!(diagnostic.span.start(), start, "{name}");
+        assert_eq!(diagnostic.span.end(), start + name.len(), "{name}");
+
+        let HirStmtKind::Let { value, .. } = &hir.stmts[0].kind else {
+            panic!("fixture must lower to a let statement");
+        };
+        let value = value.as_ref().expect("let initializer");
+        assert!(
+            !matches!(&value.kind, HirExprKind::DynTrait { .. }),
+            "{name}: invalid cast must not produce a trait object"
+        );
+    }
+
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir("let x = 1 as dyn Trait\n", &mut ids).expect("valid dyn cast");
+    assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
+    let HirStmtKind::Let { value, .. } = &hir.stmts[0].kind else {
+        panic!("fixture must lower to a let statement");
+    };
+    let value = value.as_ref().expect("let initializer");
+    let HirExprKind::DynTrait { trait_name, .. } = &value.kind else {
+        panic!(
+            "valid dyn cast must produce a trait object: {:?}",
+            value.kind
+        );
+    };
+    assert_eq!(trait_name, "Trait");
+}
+
+#[test]
 fn malformed_tensor_argument_lists_are_rejected() {
     for annotation in ["Tensor<f32, >", "Tensor<f32, [1], >"] {
         let error = type_ast(annotation).expect_err(annotation);

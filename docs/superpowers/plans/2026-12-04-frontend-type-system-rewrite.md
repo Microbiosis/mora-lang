@@ -536,11 +536,14 @@ git commit -m "feat: replace lexer with single v2 implementation"
 **Files:**
 - Modify: `src/syntax/parser.rs`
 - Modify: `src/syntax/parser/**`
-- Modify: `src/syntax/{green,red,reparse}.rs`
+- Modify: `src/syntax/{green,red,reparse,lexer}.rs`
 - Modify: `src/syntax/mod.rs`
 - Modify: `src/pipeline.rs`
-- Modify: `src/lsp/document.rs`
-- Test: `tests/cst_v2.rs`
+- Modify: `src/lsp/{document,server}.rs`
+- Modify: `src/hir/lower/mod.rs`
+- Modify: `src/common/ids.rs`
+- Modify: `src/migrate/rules.rs`
+- Test: `tests/{cst_v2,cst_incremental,pipeline_e2e,lsp_syntax_diagnostics}.rs`
 
 **Interfaces:**
 - Consumes: trivia-preserving `Vec<LosslessLexeme>` from the shared scanner; significant-token `Lexeme` remains the v2 parser/type API.
@@ -582,7 +585,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/syntax/parser.rs src/syntax/parser src/syntax/green.rs src/syntax/red.rs src/syntax/reparse.rs src/syntax/mod.rs src/pipeline.rs src/lsp/document.rs tests/cst_v2.rs
+git add src/syntax/parser.rs src/syntax/parser src/syntax/green.rs src/syntax/red.rs src/syntax/reparse.rs src/syntax/lexer.rs src/syntax/mod.rs src/pipeline.rs src/lsp/document.rs src/lsp/server.rs src/hir/lower/mod.rs src/common/ids.rs src/migrate/rules.rs tests/cst_v2.rs tests/cst_incremental.rs tests/pipeline_e2e.rs tests/lsp_syntax_diagnostics.rs
 git commit -m "feat: make CST parsing lossless and fail-visible"
 ```
 

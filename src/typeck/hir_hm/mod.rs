@@ -92,7 +92,7 @@ use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
-    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding, NodeId,
+    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding, NodeIdRef,
 };
 use crate::typeck::TypeError;
 use crate::typeck::kernel::KernelArgExpectation;
@@ -290,9 +290,9 @@ struct Inferencer {
     /// 深度超限诊断只报一次（避免每层都产生诊断）。
     depth_error_reported: bool,
     /// 已遍历表达式的原始类型；求解完成后统一应用替换再写入结论侧表。
-    recorded_exprs: Vec<(NodeId, Type)>,
+    recorded_exprs: Vec<(NodeIdRef, Type)>,
     /// 已遍历 let 语句的绑定类型。
-    recorded_bindings: Vec<(NodeId, Type)>,
+    recorded_bindings: Vec<(NodeIdRef, Type)>,
     /// 顶层值声明（let/task/macro/kernel）的名字，按声明顺序去重。
     top_level_names: Vec<String>,
     /// 预扫描的函数签名（含未量化工作箭头），先出现者生效。

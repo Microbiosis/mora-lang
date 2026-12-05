@@ -22,7 +22,7 @@ impl Inferencer {
                     span: Some(expr.span.span),
                 });
             }
-            self.recorded_exprs.push((expr.id, Type::Unknown));
+            self.recorded_exprs.push((expr.id(), Type::Unknown));
             return Type::Unknown;
         }
         self.expr_depth += 1;
@@ -99,7 +99,7 @@ impl Inferencer {
             HirExprKind::Quasiquote { segments } => self.infer_quasiquote(segments),
             HirExprKind::Block(body) => self.infer_branch(body),
         };
-        self.recorded_exprs.push((expr.id, ty.clone()));
+        self.recorded_exprs.push((expr.id(), ty.clone()));
         ty
     }
 
@@ -746,7 +746,7 @@ impl Inferencer {
             }
             // 列表节点自身也要有类型结论（覆盖率门禁要求每个表达式节点有结论）。
             self.recorded_exprs
-                .push((first.id, Type::List(Box::new(Type::any_tensor()))));
+                .push((first.id(), Type::List(Box::new(Type::any_tensor()))));
             let axis = args.get(1).map(|arg| {
                 let ty = self.infer_expr(arg);
                 self.tensor_method_arg(arg, ty, &HashSet::new())
@@ -1251,7 +1251,7 @@ impl Inferencer {
 
     /// dict 键节点按字符串键登记结论（键是语法位置，不是求值位置）。
     pub(crate) fn record_dict_key(&mut self, key: &HirExpr) {
-        self.recorded_exprs.push((key.id, Type::String));
+        self.recorded_exprs.push((key.id(), Type::String));
     }
 
     /// tuple 字面量：逐位保留元素类型，不做合并。

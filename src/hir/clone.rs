@@ -61,7 +61,7 @@ impl<'a> CloneCtx<'a> {
 
     fn span(&self, original: HirSpan) -> HirSpan {
         match self.expansion {
-            Some(expansion) => HirSpan::expanded(original.span, expansion),
+            Some(expansion) => original.with_expansion(expansion),
             None => original,
         }
     }

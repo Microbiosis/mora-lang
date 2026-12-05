@@ -272,21 +272,23 @@ fn imported_function_arguments_are_checked() {
 
 /// 注解里的 `unknown` / 残缺类型语法不能当「跳过初始化值检查」的逃逸口。
 ///
-/// 事实来源：HIR 类型语法把残缺注解与 `unknown` 关键字都产出 `Type::Unknown`，
-/// 旧行为下 `let x: unknown = 1` 因此静默绑定 Unknown（不检查值）。收口后由注解
-/// 校验统一拒绝；`any` 是语言显式动态逃逸，仍然允许。
+/// R1-5 把恢复值拦截前移到 HIR 类型语法边界：两者都产生稳定的 `E2001` 语法诊断，
+/// 不再进入类型检查；`any` 仍是语言显式动态逃逸。
 #[test]
 fn unknown_annotation_is_not_a_skip_hatch() {
-    assert_rejected(
-        "unknown_annotation",
-        "let x: unknown = 1\nx\n",
-        "unsupported type annotation",
-    );
-    assert_rejected(
-        "empty_generic_arg",
-        "let x: list<> = [1]\nx\n",
-        "unsupported type annotation",
-    );
+    for source in ["let x: unknown = 1\nx\n", "let x: list<> = [1]\nx\n"] {
+        let error = pipeline::compile_source_with_diagnostics(source, None, OptLevel::default())
+            .expect_err("recovery type syntax must fail at the HIR boundary");
+        match error {
+            PipelineError::Syntax(message) => {
+                assert!(
+                    message.contains("recovery value") || message.contains("generic argument list"),
+                    "unexpected HIR boundary diagnostic: {message}"
+                );
+            }
+            other => panic!("expected syntax boundary diagnostic, got {other:?}"),
+        }
+    }
     assert_accepted("any_annotation", "let x: any = 1\nx\n");
 }
 

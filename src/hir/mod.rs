@@ -2,7 +2,7 @@
 //!
 //! 设计约束（与 tree_architecture_design_plan.md §3.2 一致）：
 //! - 结构边只有 `Box` / `Vec`：无环、单父、无裸索引，编译期静态保证；
-//! - 每个节点携带不可变值语义 `NodeId`、`HirSpan`（单一日志位置 + 展开帧）、`MacroScopeSet`；
+//! - 每个节点携带独占 `NodeId`、`HirSpan`（单一日志位置 + 展开帧）、`MacroScopeSet`；
 //! - `HirExpr` / `HirStmt` / `HirProgram` 均**不实现 `Clone`**，杜绝隐式复制身份；
 //! - 析构走显式栈，深层嵌套不依赖线程栈。
 //!
@@ -32,9 +32,9 @@ pub mod walk;
 
 pub use clone::{CloneCtx, clone_expr, clone_stmt};
 pub use error::HirLowerError;
-pub use id::{NodeId, NodeIdGen};
+pub use id::{NodeId, NodeIdGen, NodeIdRef};
 pub use literal_syntax::{is_literal_token, parse_literal};
-pub use lower::{Lower, MAX_EXPR_NESTING, parse_hir};
+pub use lower::{Lower, MAX_EXPR_NESTING, parse_hir, parse_hir_with_source_id};
 pub use node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
     HirParam, HirPattern, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind,
@@ -45,9 +45,9 @@ pub use results::TypeckResults;
 pub use scope::{MacroScopeId, MacroScopeSet, MacroScopeTable};
 pub use span::{ExpansionFrame, ExpansionId, ExpansionTable, HirSpan};
 pub use span_index::SpanIndex;
-pub use type_syntax::{TypeCtx, parse_type_ref};
+pub use type_syntax::{TypeAst, TypeCtx, TypeSyntaxError, parse_type_ast, parse_type_ast_syntax};
 pub use typed::{
-    AnalysisSnapshot, MissingType, SnapshotEntry, TypedHirProgram, expression_count,
+    AnalysisSnapshot, MissingType, SnapshotEntry, TypedHirError, TypedHirProgram, expression_count,
     expression_nodes,
 };
 pub use walk::{HirChildRef, children_of_expr, children_of_stmt, walk_expr_preorder};

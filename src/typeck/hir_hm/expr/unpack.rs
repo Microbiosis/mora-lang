@@ -787,7 +787,7 @@ impl Inferencer {
                 args,
                 named_args,
             } if method == "dtype" && args.is_empty() && named_args.is_empty() => {
-                let recv_ty = self.lookup_recorded_expr_type(receiver.id)?;
+                let recv_ty = self.lookup_recorded_expr_type(receiver.id())?;
                 let resolved = self.hm.subst.apply(&recv_ty);
                 if let Type::Tensor { dtype, .. } = resolved
                     && !matches!(dtype.as_ref(), Type::Any | Type::Unknown | Type::Error)
@@ -810,7 +810,7 @@ impl Inferencer {
                 args,
                 named_args,
             } if method == "device" && args.is_empty() && named_args.is_empty() => {
-                let recv_ty = self.lookup_recorded_expr_type(receiver.id)?;
+                let recv_ty = self.lookup_recorded_expr_type(receiver.id())?;
                 let resolved = self.hm.subst.apply(&recv_ty);
                 if let Type::Tensor { device, .. } = resolved
                     && !matches!(device, DeviceType::Any)
@@ -823,7 +823,7 @@ impl Inferencer {
         }
     }
 
-    fn lookup_recorded_expr_type(&self, id: NodeId) -> Option<Type> {
+    fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
         self.recorded_exprs
             .iter()
             .rev()

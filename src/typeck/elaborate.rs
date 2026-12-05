@@ -14,6 +14,7 @@
 use std::collections::HashSet;
 
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
 use crate::common::types::TypeHint;
 use crate::common::types::{DimExpr, ShapeType, Type};
 use crate::hir::program::HirProgram;
@@ -65,20 +66,29 @@ fn finish_elaborate(
     }
     match TypedHirProgram::elaborate_with_imports(hir, output.results, output.imported_infos) {
         Ok(typed) => Ok(typed),
-        Err(missing) => {
-            let first = missing
-                .first()
-                .map(|node| format!("line {}:{}", node.span.line, node.span.column))
-                .unwrap_or_else(|| "<未知位置>".to_string());
-            errors.push(TypeError::new(
-                0,
-                format!(
-                    "内部错误：类型检查未覆盖 {} 个表达式节点（首个在 {}）；请报告该程序",
-                    missing.len(),
-                    first,
-                ),
-            ));
-            Err(errors)
+        Err(error) => {
+            if !error.diagnostics().is_empty() {
+                Err(error
+                    .diagnostics()
+                    .iter()
+                    .map(hir_diagnostic_to_type_error)
+                    .collect())
+            } else {
+                let missing = error.missing_types();
+                let first = missing
+                    .first()
+                    .map(|node| format!("line {}:{}", node.span.line, node.span.column))
+                    .unwrap_or_else(|| "<未知位置>".to_string());
+                errors.push(TypeError::new(
+                    0,
+                    format!(
+                        "内部错误：类型检查未覆盖 {} 个表达式节点（首个在 {}）；请报告该程序",
+                        missing.len(),
+                        first,
+                    ),
+                ));
+                Err(errors)
+            }
         }
     }
 }
@@ -100,7 +110,12 @@ pub fn analyze_for_lsp(
     modules: Option<&VirtualModules>,
 ) -> (AnalysisSnapshot, Vec<TypeError>) {
     let output = hir_hm::infer_program_with_modules(hir, modules);
-    let mut errors = output.errors;
+    let mut errors: Vec<TypeError> = hir
+        .diagnostics()
+        .iter()
+        .map(hir_diagnostic_to_type_error)
+        .collect();
+    errors.extend(output.errors);
     errors.extend(validate_annotations(hir, &output.known_named_types));
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
     (snapshot, errors)
@@ -114,6 +129,21 @@ pub fn has_diagnostics(errors: &[TypeError]) -> bool {
 /// 表达式节点数（`mora --check` 的通过行需要它作为规模指标）。
 pub fn expression_count(hir: &HirProgram) -> usize {
     expression_nodes(hir).len()
+}
+
+/// 把 HIR 边界诊断映射到旧类型诊断通道；完整结构化诊断仍保留在 `HirProgram`。
+fn hir_diagnostic_to_type_error(diagnostic: &Diagnostic) -> TypeError {
+    let span = diagnostic.span;
+    TypeError::new(
+        0,
+        format!(
+            "{} at bytes {}..{}: {}",
+            diagnostic.code,
+            span.start(),
+            span.end(),
+            diagnostic.message
+        ),
+    )
 }
 
 /// 校验一个类型注解里的具名类型都「可写」。

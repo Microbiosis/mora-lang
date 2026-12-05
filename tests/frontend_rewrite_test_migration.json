@@ -721,6 +721,55 @@
       "reason": "R1-4 Fix Round 1 verifies LSP document CST diagnostics preserve a nonzero source identity.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::hir_node_ids_are_unique_and_types_cannot_use_recovery_values",
+      "category": "added",
+      "reason": "R1-5 verifies owned HIR node identities are unique and recovery type syntax becomes an E2001 production diagnostic instead of a type hint.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::type_ast_rejects_recovery_and_malformed_syntax",
+      "category": "added",
+      "reason": "R1-5 verifies the TypeAst boundary rejects Unknown, Error, empty generics, bad arity, truncated unions, and trailing generic tokens.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::type_ast_preserves_valid_syntax_text_span_and_type",
+      "category": "added",
+      "reason": "R1-5 verifies valid TypeAst values preserve exact syntax text, relative green spans, absolute red spans, and semantic type structure.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::node_ids_from_independent_generators_do_not_collide",
+      "category": "added",
+      "reason": "R1-5 verifies process-wide monotonic NodeId allocation prevents collisions across independent generators.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::walk_preserves_macro_scopes_and_expansion_provenance",
+      "category": "added",
+      "reason": "R1-5 verifies iterative HIR walking retains macro hygiene scopes and expansion provenance after reidentification.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::typed_hir_rejects_production_diagnostics_even_with_full_coverage",
+      "category": "added",
+      "reason": "R1-5 verifies TypedHirProgram fails closed on production diagnostics even when every expression has a type conclusion.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "hir::id::tests::independent_generators_share_one_monotonic_identity_space",
+      "category": "added",
+      "reason": "R1-5 unit coverage verifies independent NodeIdGen instances allocate ordered, distinct identities and retain per-generator counts.",
+      "related_item": "Task R1-5",
+      "added_kind": "new_coverage"
     }
   ]
 }

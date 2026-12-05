@@ -21,7 +21,7 @@ use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
 use crate::error::{MoraError, MoraResult};
 use crate::hir::NodeIdGen;
-use crate::hir::parse_hir;
+use crate::hir::parse_hir_with_source_id;
 use crate::hir::program::HirProgram;
 use crate::hir::typed::TypedHirProgram;
 use crate::mir::control::lower::{lower_typed, lower_typed_with_dyn_globals};
@@ -200,8 +200,17 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
     let root = crate::syntax::parse_with_source_id(source_id, source);
     errors.extend(collect_syntax_errors(source, &root));
     let mut ids = NodeIdGen::new();
-    if let Err(hir_errors) = parse_hir(source, &mut ids) {
-        errors.extend(hir_errors.into_iter().map(|error| error.to_string()));
+    match parse_hir_with_source_id(source_id, source, &mut ids) {
+        Err(hir_errors) => {
+            errors.extend(hir_errors.into_iter().map(|error| error.to_string()));
+        }
+        Ok(hir) => {
+            errors.extend(
+                hir.diagnostics()
+                    .iter()
+                    .map(|diagnostic| format_syntax_diagnostic(source, diagnostic.clone())),
+            );
+        }
     }
     errors
 }
@@ -226,7 +235,7 @@ fn parse_source_to_hir_with_source_id(
         return Err(PipelineError::Syntax(syntax_errors.join("; ")));
     }
     let mut ids = NodeIdGen::new();
-    parse_hir(source, &mut ids).map_err(|hir_errors| {
+    let hir = parse_hir_with_source_id(source_id, source, &mut ids).map_err(|hir_errors| {
         PipelineError::Syntax(
             hir_errors
                 .into_iter()
@@ -234,7 +243,17 @@ fn parse_source_to_hir_with_source_id(
                 .collect::<Vec<_>>()
                 .join("; "),
         )
-    })
+    })?;
+    if !hir.diagnostics().is_empty() {
+        return Err(PipelineError::Syntax(
+            hir.diagnostics()
+                .iter()
+                .map(|diagnostic| format_syntax_diagnostic(source, diagnostic.clone()))
+                .collect::<Vec<_>>()
+                .join("; "),
+        ));
+    }
+    Ok(hir)
 }
 
 /// 解析源码并返回顶层 import 路径（`mora build` 收集 import 闭包用；不做类型检查）。

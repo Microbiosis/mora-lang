@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_276;
+const EXPECTED_NEW_PASSED: u64 = 2_283;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 103);
+    assert_eq!(ledger.entries.len(), 110);
     assert!(
         ledger
             .entries
@@ -322,6 +322,13 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/pipeline_e2e.rs::pipeline_cst_diagnostics_keep_nonzero_source_id",
         "tests/pipeline_e2e.rs::pipeline_missing_arrow_message_is_contextual",
         "tests/lsp_syntax_diagnostics.rs::lsp_cst_diagnostics_keep_nonzero_source_id",
+        "tests/hir_identity_v2.rs::hir_node_ids_are_unique_and_types_cannot_use_recovery_values",
+        "tests/hir_identity_v2.rs::type_ast_rejects_recovery_and_malformed_syntax",
+        "tests/hir_identity_v2.rs::type_ast_preserves_valid_syntax_text_span_and_type",
+        "tests/hir_identity_v2.rs::node_ids_from_independent_generators_do_not_collide",
+        "tests/hir_identity_v2.rs::walk_preserves_macro_scopes_and_expansion_provenance",
+        "tests/hir_identity_v2.rs::typed_hir_rejects_production_diagnostics_even_with_full_coverage",
+        "hir::id::tests::independent_generators_share_one_monotonic_identity_space",
     ];
     expected.sort();
     assert_eq!(actual, expected);

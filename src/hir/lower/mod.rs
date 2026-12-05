@@ -15,6 +15,8 @@
     clippy::useless_conversion
 )]
 
+use crate::common::diagnostic::Diagnostic;
+use crate::common::ids::SourceId;
 use crate::common::kernel_ir::{KernelParam, KernelParamType, KernelScalarType, KernelSharedArray};
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
@@ -29,10 +31,9 @@ use crate::hir::node::{
 use crate::hir::program::HirProgram;
 use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::HirSpan;
-use crate::hir::type_syntax::{TypeCtx, parse_type_ref_syntax};
-use crate::syntax::green::{GreenChild, GreenNode, GreenToken};
+use crate::hir::type_syntax::TypeCtx;
+use crate::syntax::SyntaxKind;
 use crate::syntax::red::{SyntaxElement, SyntaxNode, SyntaxToken};
-use crate::syntax::{SyntaxKind, parse};
 
 /// HIR 表达式的递归深度上限。
 ///
@@ -50,6 +51,9 @@ pub struct Lower<'a> {
     pub source: &'a str,
     /// 翻译错误；位置为 HIR 的 0 基行列（[HirLowerError::span]）。
     pub errors: Vec<HirLowerError>,
+    /// 可恢复的生产诊断；HIR 保留结构，但 TypedHirProgram 必须拒绝。
+    pub diagnostics: Vec<Diagnostic>,
+    source_id: SourceId,
     /// 当前表达式递归深度（见 [`MAX_EXPR_NESTING`]）。
     expr_depth: usize,
     /// 当前作用域内可用的泛型参数名（声明头声明的 + 外层 impl/trait 继承的）。
@@ -68,10 +72,20 @@ use stmt::is_expr_kind;
 
 impl<'a> Lower<'a> {
     pub fn new(ids: &'a mut NodeIdGen, source: &'a str) -> Self {
+        Self::with_source_id(ids, source, SourceId::fresh())
+    }
+
+    pub(crate) fn with_source_id(
+        ids: &'a mut NodeIdGen,
+        source: &'a str,
+        source_id: SourceId,
+    ) -> Self {
         Self {
             ids,
             source,
             errors: Vec::new(),
+            diagnostics: Vec::new(),
+            source_id,
             expr_depth: 0,
             generic_params: Vec::new(),
         }
@@ -95,7 +109,7 @@ impl<'a> Lower<'a> {
     fn expr_node(&mut self, offset: u32, kind: HirExprKind) -> HirExpr {
         HirExpr::new(
             self.ids.alloc(),
-            HirSpan::new(self.span(offset)),
+            HirSpan::at(self.source_id, offset as usize, self.span(offset)),
             MacroScopeSet::empty(),
             kind,
         )
@@ -104,7 +118,7 @@ impl<'a> Lower<'a> {
     fn stmt_node(&mut self, offset: u32, kind: HirStmtKind) -> HirStmt {
         HirStmt::new(
             self.ids.alloc(),
-            HirSpan::new(self.span(offset)),
+            HirSpan::at(self.source_id, offset as usize, self.span(offset)),
             MacroScopeSet::empty(),
             kind,
         )
@@ -281,6 +295,15 @@ pub fn binary_op(kind: SyntaxKind, _text: &str) -> Option<BinaryOp> {
 /// 也不应把「为什么错」降级成无信息量的通用信息；它们包装为 `span: None`
 /// 的错误（消息本身已带 1 基行列）。
 pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>> {
+    parse_hir_with_source_id(SourceId::fresh(), source, ids)
+}
+
+/// 带真实来源身份的 HIR 构造入口；CST 与 HIR 诊断共享同一个 `SourceId`。
+pub fn parse_hir_with_source_id(
+    source_id: SourceId,
+    source: &str,
+    ids: &mut NodeIdGen,
+) -> Result<HirProgram, Vec<HirLowerError>> {
     let precheck = crate::syntax::precheck_errors(source);
     if !precheck.is_empty() {
         return Err(precheck
@@ -288,11 +311,15 @@ pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<Hi
             .map(|message| HirLowerError::new(None, message))
             .collect());
     }
-    let root = parse(source);
-    let mut lower = Lower::new(ids, source);
+    let root = crate::syntax::parse_with_source_id(source_id, source);
+    let mut lower = Lower::with_source_id(ids, source, source_id);
     let stmts = lower.lower_stmt_list(&root);
     if lower.errors.is_empty() {
-        Ok(HirProgram::new(stmts))
+        let mut program = HirProgram::new(stmts);
+        for diagnostic in lower.diagnostics {
+            program.push_diagnostic(diagnostic);
+        }
+        Ok(program)
     } else {
         Err(lower.errors)
     }

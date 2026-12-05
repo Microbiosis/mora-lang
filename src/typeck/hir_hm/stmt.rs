@@ -15,7 +15,7 @@ impl Inferencer {
                 value,
                 init_body,
             } => Some(self.infer_let(
-                stmt.id,
+                stmt.id(),
                 name,
                 type_hint.as_ref(),
                 value.as_ref(),
@@ -25,7 +25,7 @@ impl Inferencer {
             // 构造族 3：函数体推断。
             HirStmtKind::FnDef {
                 name, params, body, ..
-            } => Some(self.infer_fn_def(stmt.id, name, params, body)),
+            } => Some(self.infer_fn_def(stmt.id(), name, params, body)),
             // 构造族 4：impl 方法体与 trait 默认体推断。
             HirStmtKind::ImplDef { .. } => Some(self.infer_impl_def(stmt)),
             HirStmtKind::TraitDef { .. } => Some(self.infer_trait_def(stmt)),
@@ -254,7 +254,7 @@ impl Inferencer {
 
     pub(crate) fn infer_let(
         &mut self,
-        stmt_id: NodeId,
+        stmt_id: NodeIdRef,
         name: &str,
         type_hint: Option<&TypeHint>,
         value: Option<&HirExpr>,
@@ -417,7 +417,7 @@ impl Inferencer {
     /// 回填作用域绑定与调用契约。
     pub(crate) fn infer_fn_def(
         &mut self,
-        stmt_id: NodeId,
+        stmt_id: NodeIdRef,
         name: &str,
         params: &[HirParam],
         body: &HirStmt,

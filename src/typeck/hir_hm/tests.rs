@@ -24,7 +24,7 @@ fn let_value_type(output: &HirInferOutput, program: &HirProgram, index: usize) -
     let expr = let_value_expr(program, index);
     output
         .results
-        .expr_type(expr.id)
+        .expr_type(expr.id())
         .cloned()
         .expect("已遍历的表达式必须有类型结论")
 }
@@ -37,7 +37,7 @@ fn fn_def_binding<'a>(output: &'a HirInferOutput, program: &'a HirProgram) -> &'
     };
     output
         .results
-        .binding(decl.id)
+        .binding(decl.id())
         .expect("FnDef 必须登记绑定结论")
 }
 
@@ -60,7 +60,7 @@ fn let_binding_feeds_variable_lookup() {
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 1), Type::Int);
     assert_eq!(
-        output.results.binding(program.stmts[0].id),
+        output.results.binding(program.stmts[0].id()),
         Some(&Type::Int),
         "let 语句的绑定类型必须记录在 NodeId 侧表"
     );
@@ -296,7 +296,7 @@ fn annotated_let_uses_annotation_type() {
     let (output, program) = infer("let a: float = 1\nlet b = a\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(
-        output.results.binding(program.stmts[0].id),
+        output.results.binding(program.stmts[0].id()),
         Some(&Type::Float),
         "注解是绑定类型的来源"
     );
@@ -630,13 +630,13 @@ fn imported_symbols_are_injected_before_inference() {
         output.errors
     );
     assert_eq!(
-        output.results.binding(program.stmts[1].id),
+        output.results.binding(program.stmts[1].id()),
         Some(&Type::Int),
         "let a = base 应得到导入 let 的精确类型"
     );
     assert!(
         matches!(
-            output.results.binding(program.stmts[2].id),
+            output.results.binding(program.stmts[2].id()),
             Some(Type::Arrow(..))
         ),
         "let b = inc 应得到导入 task 的函数类型"

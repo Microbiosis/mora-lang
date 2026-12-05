@@ -1,0 +1,196 @@
+//! Contract tests for owned HIR identity and typed syntax boundaries.
+
+use std::collections::HashSet;
+
+use mora::common::types::Type;
+use mora::hir::results::TypeckResults;
+use mora::hir::{
+    CloneCtx, ExpansionFrame, ExpansionTable, HirExpr, HirExprKind, HirProgram, HirSpan, HirStmt,
+    HirStmtKind, MacroScopeSet, MacroScopeTable, NodeIdGen, TypeCtx, TypedHirError,
+    TypedHirProgram, clone_expr, expression_nodes, parse_hir, parse_type_ast,
+};
+use mora::syntax::green::{GreenChild, GreenNode};
+use mora::syntax::{SyntaxKind, parse_green};
+
+fn first_type_ref(node: &GreenNode) -> &GreenNode {
+    let mut stack = vec![node];
+    while let Some(current) = stack.pop() {
+        if current.kind() == SyntaxKind::TypeRef {
+            return current;
+        }
+        for child in current.children() {
+            if let GreenChild::Node(inner) = child {
+                stack.push(inner);
+            }
+        }
+    }
+    panic!("fixture must contain a TypeRef");
+}
+
+fn type_ast(annotation: &str) -> Result<mora::hir::TypeAst, mora::hir::TypeSyntaxError> {
+    let green = parse_green(&format!("let x: {annotation} = 1\n"));
+    parse_type_ast(first_type_ref(&green), &TypeCtx::empty())
+}
+
+#[test]
+fn hir_node_ids_are_unique_and_types_cannot_use_recovery_values() {
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir("let x: Unknown = 1", &mut ids).unwrap();
+    assert!(hir.diagnostics().iter().any(|d| d.code == "E2001"));
+    assert!(
+        hir.walk()
+            .all(|node| node.span().source_span.source_id().get() != 0),
+        "HIR nodes must retain the CST source identity"
+    );
+    let ids: Vec<_> = hir.walk().map(|node| node.id()).collect();
+    let unique: HashSet<_> = ids.iter().copied().collect();
+    assert_eq!(ids.len(), unique.len());
+
+    let HirStmtKind::Let { type_hint, .. } = &hir.stmts[0].kind else {
+        panic!("fixture must lower to a let statement");
+    };
+    assert!(
+        type_hint.is_none(),
+        "recovery syntax must not become a type hint"
+    );
+}
+
+#[test]
+fn type_ast_rejects_recovery_and_malformed_syntax() {
+    for annotation in [
+        "Unknown",
+        "unknown",
+        "Error",
+        "error",
+        "list<>",
+        "dict<int>",
+        "int |",
+        "list<int>>",
+    ] {
+        let error = type_ast(annotation).expect_err(annotation);
+        assert_eq!(error.code, "E2001", "{annotation}: {error:?}");
+        assert!(!error.message.trim().is_empty(), "{annotation}: {error:?}");
+    }
+}
+
+#[test]
+fn type_ast_preserves_valid_syntax_text_span_and_type() {
+    let ast = type_ast("list<int | string>").expect("valid type syntax");
+    assert_eq!(ast.text(), "list<int | string> ");
+    assert_eq!(ast.span().start(), 0);
+    assert_eq!(ast.span().end(), 19);
+    assert_eq!(
+        ast.ty(),
+        &Type::List(Box::new(Type::Union(vec![Type::Int, Type::String])))
+    );
+
+    let red = mora::syntax::parse("let x: list<int | string> = 1\n");
+    let mut stack = vec![red.clone()];
+    let mut type_ref = None;
+    while let Some(node) = stack.pop() {
+        if node.kind() == SyntaxKind::TypeRef {
+            type_ref = Some(node);
+            break;
+        }
+        for child in node.children() {
+            if let mora::syntax::SyntaxElement::Node(child) = child {
+                stack.push(child);
+            }
+        }
+    }
+    let absolute =
+        mora::hir::parse_type_ast_syntax(type_ref.as_ref().expect("TypeRef"), &TypeCtx::empty())
+            .expect("valid red-tree type syntax");
+    assert_eq!(absolute.span().start(), 7);
+    assert_eq!(absolute.span().end(), 26);
+}
+
+#[test]
+fn node_ids_from_independent_generators_do_not_collide() {
+    let mut first = NodeIdGen::new();
+    let mut second = NodeIdGen::new();
+    let first_id = first.alloc();
+    let second_id = second.alloc();
+    assert_ne!(first_id.as_ref(), second_id.as_ref());
+}
+
+#[test]
+fn walk_preserves_macro_scopes_and_expansion_provenance() {
+    let mut ids = NodeIdGen::new();
+    let mut scopes = MacroScopeTable::default();
+    let template_scope = scopes.push(None);
+    let template = HirExpr::new(
+        ids.alloc(),
+        HirSpan::at(
+            mora::common::ids::SourceId::new(7),
+            42,
+            mora::common::Span::new(4, 2),
+        ),
+        MacroScopeSet::from_head(template_scope),
+        HirExprKind::Variable("x".to_string()),
+    );
+    let mut expansions = ExpansionTable::default();
+    let expansion = expansions.push(ExpansionFrame {
+        call_site: mora::common::Span::new(1, 0),
+        def_site: mora::common::Span::new(4, 2),
+        macro_name: "m".to_string(),
+        parent: None,
+    });
+    let mut clone_ctx = CloneCtx::new(&mut ids, &mut scopes, Some(expansion), Some(template_scope));
+    let cloned = clone_expr(&template, &mut clone_ctx);
+    let stmt = HirStmt::new(
+        ids.alloc(),
+        HirSpan::new(mora::common::Span::new(1, 0)),
+        MacroScopeSet::empty(),
+        HirStmtKind::Expr(cloned),
+    );
+    let mut program = HirProgram::new(vec![stmt]);
+    program.expansions = expansions;
+    program.macro_scopes = scopes;
+
+    let generated: Vec<_> = hir_nodes_with_expansion(&program, expansion);
+    assert_eq!(generated.len(), 1);
+    assert_eq!(
+        generated[0].0.span.source_span.source_id(),
+        mora::common::ids::SourceId::new(7)
+    );
+    assert_eq!(generated[0].0.span.source_span.start(), 42);
+    assert!(program.macro_scopes.parent_of(generated[0].1).is_some());
+}
+
+fn hir_nodes_with_expansion(
+    program: &HirProgram,
+    expansion: mora::hir::ExpansionId,
+) -> Vec<(&HirExpr, mora::hir::MacroScopeId)> {
+    program
+        .walk()
+        .filter_map(|node| match node {
+            mora::hir::HirChildRef::Expr(expr) if expr.span.expansion == Some(expansion) => {
+                Some((expr, expr.scopes.head().expect("generated scope")))
+            }
+            _ => None,
+        })
+        .collect()
+}
+
+#[test]
+fn typed_hir_rejects_production_diagnostics_even_with_full_coverage() {
+    let mut ids = NodeIdGen::new();
+    let program = parse_hir("let x: Unknown = 1", &mut ids).unwrap();
+    let mut results = TypeckResults::new();
+    for (id, _) in expression_nodes(&program) {
+        results.insert_expr_type(id, Type::Int);
+    }
+    let error =
+        TypedHirProgram::elaborate(program, results).expect_err("diagnostics must fail closed");
+    match error {
+        TypedHirError::Diagnostics(diagnostics) => {
+            assert!(
+                diagnostics
+                    .iter()
+                    .any(|diagnostic| diagnostic.code == "E2001")
+            );
+        }
+        other => panic!("expected production diagnostics, got {other:?}"),
+    }
+}

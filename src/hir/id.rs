@@ -1,12 +1,39 @@
 //! 节点身份：不可伪造、不可复制的单调分配器。
 
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicU32, Ordering};
 
-/// 唯一节点身份。字段私有，只能由 `NodeIdGen::alloc` 产出。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+/// 唯一节点身份。字段私有，只能由 [`NodeIdGen::alloc`] 产出。
+///
+/// `NodeId` 不实现 `Clone` 或 `Copy`：身份随节点所有权移动，不能通过隐式复制
+/// 制造两棵共享身份的树。侧表与只读遍历使用 [`NodeIdRef`] 非拥有句柄。
+///
+/// ```compile_fail
+/// let mut ids = mora::hir::NodeIdGen::new();
+/// let id = ids.alloc();
+/// let _duplicate = id.clone();
+/// ```
+#[derive(Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct NodeId(NonZeroU32);
 
 impl NodeId {
+    pub fn get(&self) -> u32 {
+        self.0.get()
+    }
+
+    /// 获取用于侧表查询的非拥有身份句柄。
+    pub fn as_ref(&self) -> NodeIdRef {
+        NodeIdRef(self.0)
+    }
+}
+
+/// [`NodeId`] 的非拥有查询句柄。
+///
+/// 句柄可以复制以方便遍历，但不能构造节点，也不能交给节点构造函数。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NodeIdRef(NonZeroU32);
+
+impl NodeIdRef {
     pub fn get(self) -> u32 {
         self.0.get()
     }
@@ -14,12 +41,11 @@ impl NodeId {
 
 /// 单调分配器。
 ///
-/// **不属于任何树**：`HirProgram` 无法自行铸造 `NodeId`，分配器由编译单元显式持有并
-/// 逐个传给需要新建节点的阶段。因此同一模板可被实例化任意次（借用检查不会与
-/// 树内不可变借用冲突），并发 `eval` 之间也不会共享计数器。
+/// 分配器由编译单元显式持有；身份从进程级单调空间分配，因此不同编译单元与
+/// 并发前端任务之间也不会碰撞。每个分配器仍独立记录自己的分配数量。
 #[derive(Debug)]
 pub struct NodeIdGen {
-    next: u32,
+    allocated: u32,
 }
 
 impl Default for NodeIdGen {
@@ -30,17 +56,43 @@ impl Default for NodeIdGen {
 
 impl NodeIdGen {
     pub fn new() -> Self {
-        Self { next: 1 }
+        Self { allocated: 0 }
     }
 
     pub fn alloc(&mut self) -> NodeId {
-        let raw = self.next;
-        self.next = raw.checked_add(1).expect("NodeId space exhausted");
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+
+        let raw = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                (current != u32::MAX).then(|| current + 1)
+            })
+            .expect("NodeId space exhausted");
+        self.allocated = self
+            .allocated
+            .checked_add(1)
+            .expect("NodeIdGen allocation count exhausted");
         NodeId(NonZeroU32::new(raw).expect("NodeId starts at 1"))
     }
 
     /// 已分配数量（诊断用）。
     pub fn allocated(&self) -> u32 {
-        self.next - 1
+        self.allocated
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn independent_generators_share_one_monotonic_identity_space() {
+        let mut first = NodeIdGen::new();
+        let mut second = NodeIdGen::new();
+        let first_id = first.alloc();
+        let second_id = second.alloc();
+        assert!(first_id < second_id);
+        assert_ne!(first_id.as_ref(), second_id.as_ref());
+        assert_eq!(first.allocated(), 1);
+        assert_eq!(second.allocated(), 1);
     }
 }

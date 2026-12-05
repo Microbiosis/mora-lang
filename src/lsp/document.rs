@@ -82,13 +82,14 @@ impl CachedDocumentTree {
         let mut ids = NodeIdGen::new();
         // 翻译失败时不给半成品 HIR：LSP 保留空程序（符号/类型通道降级为空），
         // 语法错误仍按消息行号转成诊断（见 server::parse_error_diagnostic）。
-        let (hir, syntax_errors) = match crate::hir::parse_hir(text, &mut ids) {
-            Ok(hir) => (hir, Vec::new()),
-            Err(errors) => (
-                crate::hir::HirProgram::new(Vec::new()),
-                errors.into_iter().map(|error| error.to_string()).collect(),
-            ),
-        };
+        let (hir, syntax_errors) =
+            match crate::hir::parse_hir_with_source_id(cst.source_id(), text, &mut ids) {
+                Ok(hir) => (hir, Vec::new()),
+                Err(errors) => (
+                    crate::hir::HirProgram::new(Vec::new()),
+                    errors.into_iter().map(|error| error.to_string()).collect(),
+                ),
+            };
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
         let (snapshot, type_errors) = crate::typeck::elaborate::analyze_for_lsp(&hir, None);
         Self {

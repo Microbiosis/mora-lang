@@ -7,17 +7,73 @@
 //! - `AnalysisSnapshot` 是给 LSP 的只读投影：按源码位置索引的类型结论，与编译器主流程解耦。
 
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
 use crate::common::types::Type;
-use crate::hir::NodeId;
+use crate::hir::NodeIdRef;
 use crate::hir::program::HirProgram;
 use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirStmt, HirStmtKind};
 
+/// `TypedHirProgram` 构造失败的原因。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TypedHirError {
+    /// 源程序已有生产诊断；即使结论表覆盖全部节点也不能进入 lowering。
+    Diagnostics(Vec<Diagnostic>),
+    /// 类型检查没有覆盖全部表达式节点。
+    MissingTypes(Vec<MissingType>),
+}
+
+impl TypedHirError {
+    pub fn len(&self) -> usize {
+        match self {
+            Self::Diagnostics(diagnostics) => diagnostics.len(),
+            Self::MissingTypes(missing) => missing.len(),
+        }
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        match self {
+            Self::Diagnostics(diagnostics) => diagnostics,
+            Self::MissingTypes(_) => &[],
+        }
+    }
+
+    pub fn missing_types(&self) -> &[MissingType] {
+        match self {
+            Self::Diagnostics(_) => &[],
+            Self::MissingTypes(missing) => missing,
+        }
+    }
+}
+
+impl std::fmt::Display for TypedHirError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Diagnostics(diagnostics) => {
+                write!(f, "HIR has {} production diagnostic(s)", diagnostics.len())
+            }
+            Self::MissingTypes(missing) => {
+                write!(
+                    f,
+                    "HIR is missing {} expression type conclusion(s)",
+                    missing.len()
+                )
+            }
+        }
+    }
+}
+
+impl std::error::Error for TypedHirError {}
+
 /// 一个没有被类型检查覆盖的表达式节点。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MissingType {
-    pub id: NodeId,
+    pub id: NodeIdRef,
     pub span: Span,
 }
 
@@ -69,10 +125,7 @@ impl TypedHirProgram {
     /// 唯一的构造入口：要求每个表达式节点都有类型结论。
     ///
     /// 返回 %B%Err%B% 时附带全部缺失节点（不是第一个），调用方可一次性报告。
-    pub fn elaborate(
-        program: HirProgram,
-        results: TypeckResults,
-    ) -> Result<Self, Vec<MissingType>> {
+    pub fn elaborate(program: HirProgram, results: TypeckResults) -> Result<Self, TypedHirError> {
         Self::elaborate_with_imports(program, results, Vec::new())
     }
 
@@ -83,7 +136,10 @@ impl TypedHirProgram {
         program: HirProgram,
         results: TypeckResults,
         imported: Vec<ImportedModuleInfo>,
-    ) -> Result<Self, Vec<MissingType>> {
+    ) -> Result<Self, TypedHirError> {
+        if program.has_diagnostics() {
+            return Err(TypedHirError::Diagnostics(program.diagnostics().to_vec()));
+        }
         let mut missing = Vec::new();
         for (id, span) in expression_nodes(&program) {
             if results.expr_type(id).is_none() {
@@ -97,7 +153,7 @@ impl TypedHirProgram {
                 imported,
             })
         } else {
-            Err(missing)
+            Err(TypedHirError::MissingTypes(missing))
         }
     }
 
@@ -139,7 +195,7 @@ impl TypedHirProgram {
 /// 一条位置索引：某节点在某处具有某类型。
 #[derive(Debug, Clone)]
 pub struct SnapshotEntry {
-    pub id: NodeId,
+    pub id: NodeIdRef,
     pub line: usize,
     pub column: usize,
     pub ty: Type,
@@ -257,7 +313,7 @@ fn binding_nodes(program: &HirProgram, results: &TypeckResults) -> Vec<SnapshotB
                     _ => None,
                 };
                 if let Some(name) = name
-                    && let Some(ty) = results.binding(stmt.id)
+                    && let Some(ty) = results.binding(stmt.id())
                 {
                     out.push(SnapshotBinding {
                         name: name.to_string(),
@@ -283,7 +339,7 @@ fn binding_nodes(program: &HirProgram, results: &TypeckResults) -> Vec<SnapshotB
 }
 
 /// 迭代遍历整棵程序，按源码顺序给出全部表达式节点（显式栈，无递归）。
-pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeId, Span)> {
+pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeIdRef, Span)> {
     let mut out = Vec::new();
     let mut stack: Vec<HirChildRef<'_>> = Vec::new();
     for stmt in program.stmts.iter().rev() {
@@ -294,7 +350,7 @@ pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeId, Span)> {
         buf.clear();
         match node {
             HirChildRef::Expr(expr) => {
-                out.push((expr.id, expr.span.span));
+                out.push((expr.id(), expr.span.span));
                 children_of_expr(expr, &mut buf);
             }
             HirChildRef::Stmt(stmt) => {

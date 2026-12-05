@@ -129,7 +129,7 @@ impl Inferencer {
                             .recorded_exprs
                             .iter()
                             .rev()
-                            .find(|(id, _)| *id == expr.id)
+                            .find(|(id, _)| *id == expr.id())
                     {
                         return Some(self.hm.subst.apply(ty));
                     }
@@ -510,7 +510,7 @@ impl Inferencer {
             // 右侧类型）。这里不能走 infer_expr：那会把名字再按值求值一次。
             HirExprKind::Variable(name) => {
                 let ty = self.infer_variable(name, right.span.span);
-                self.recorded_exprs.push((right.id, ty.clone()));
+                self.recorded_exprs.push((right.id(), ty.clone()));
                 ty
             }
             _ => self.infer_expr(right),

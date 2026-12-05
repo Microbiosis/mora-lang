@@ -17,7 +17,7 @@ use crate::common::nominal_registry::NominalRegistry;
 use crate::common::types::EffectRow;
 use crate::common::types::Type;
 use crate::common::types::{EnumTypeDef, StructTypeDef};
-use crate::hir::NodeId;
+use crate::hir::NodeIdRef;
 
 /// 一次方法调用的解析结论。
 #[derive(Debug, Clone, PartialEq)]
@@ -31,17 +31,17 @@ pub struct MethodResolution {
 /// 类型检查对整棵 HIR 的结论。
 #[derive(Debug, Default)]
 pub struct TypeckResults {
-    expr_types: HashMap<NodeId, Type>,
-    expr_effects: HashMap<NodeId, EffectRow>,
-    closure_param_specs: HashMap<NodeId, Vec<Type>>,
+    expr_types: HashMap<NodeIdRef, Type>,
+    expr_effects: HashMap<NodeIdRef, EffectRow>,
+    closure_param_specs: HashMap<NodeIdRef, Vec<Type>>,
     pub struct_defs: NominalRegistry<StructTypeDef>,
     pub enum_defs: NominalRegistry<EnumTypeDef>,
     fn_return_types: HashMap<String, Type>,
-    method_resolutions: HashMap<NodeId, MethodResolution>,
+    method_resolutions: HashMap<NodeIdRef, MethodResolution>,
     /// GPU `kernel` 定义在类型检查期的单次降级结果。
-    compiled_kernels: HashMap<NodeId, Arc<KernelProgram>>,
-    env_types: HashMap<NodeId, Type>,
-    bindings: HashMap<NodeId, Type>,
+    compiled_kernels: HashMap<NodeIdRef, Arc<KernelProgram>>,
+    env_types: HashMap<NodeIdRef, Type>,
+    bindings: HashMap<NodeIdRef, Type>,
 }
 
 impl TypeckResults {
@@ -50,27 +50,27 @@ impl TypeckResults {
     }
 
     /// 写入表达式类型；返回该 `NodeId` 的旧值（`None` 表示首次写入）。
-    pub fn insert_expr_type(&mut self, id: NodeId, ty: Type) -> Option<Type> {
+    pub fn insert_expr_type(&mut self, id: NodeIdRef, ty: Type) -> Option<Type> {
         self.expr_types.insert(id, ty)
     }
 
-    pub fn expr_type(&self, id: NodeId) -> Option<&Type> {
+    pub fn expr_type(&self, id: NodeIdRef) -> Option<&Type> {
         self.expr_types.get(&id)
     }
 
-    pub fn insert_expr_effect(&mut self, id: NodeId, row: EffectRow) -> Option<EffectRow> {
+    pub fn insert_expr_effect(&mut self, id: NodeIdRef, row: EffectRow) -> Option<EffectRow> {
         self.expr_effects.insert(id, row)
     }
 
-    pub fn expr_effect(&self, id: NodeId) -> Option<&EffectRow> {
+    pub fn expr_effect(&self, id: NodeIdRef) -> Option<&EffectRow> {
         self.expr_effects.get(&id)
     }
 
-    pub fn insert_closure_params(&mut self, id: NodeId, params: Vec<Type>) -> Option<Vec<Type>> {
+    pub fn insert_closure_params(&mut self, id: NodeIdRef, params: Vec<Type>) -> Option<Vec<Type>> {
         self.closure_param_specs.insert(id, params)
     }
 
-    pub fn closure_params(&self, id: NodeId) -> Option<&[Type]> {
+    pub fn closure_params(&self, id: NodeIdRef) -> Option<&[Type]> {
         self.closure_param_specs.get(&id).map(Vec::as_slice)
     }
 
@@ -91,41 +91,41 @@ impl TypeckResults {
 
     pub fn insert_method_resolution(
         &mut self,
-        id: NodeId,
+        id: NodeIdRef,
         resolution: MethodResolution,
     ) -> Option<MethodResolution> {
         self.method_resolutions.insert(id, resolution)
     }
 
-    pub fn method_resolution(&self, id: NodeId) -> Option<&MethodResolution> {
+    pub fn method_resolution(&self, id: NodeIdRef) -> Option<&MethodResolution> {
         self.method_resolutions.get(&id)
     }
 
     pub fn insert_compiled_kernel(
         &mut self,
-        id: NodeId,
+        id: NodeIdRef,
         kernel: Arc<KernelProgram>,
     ) -> Option<Arc<KernelProgram>> {
         self.compiled_kernels.insert(id, kernel)
     }
 
-    pub fn compiled_kernel(&self, id: NodeId) -> Option<&Arc<KernelProgram>> {
+    pub fn compiled_kernel(&self, id: NodeIdRef) -> Option<&Arc<KernelProgram>> {
         self.compiled_kernels.get(&id)
     }
 
-    pub fn insert_env_type(&mut self, id: NodeId, ty: Type) -> Option<Type> {
+    pub fn insert_env_type(&mut self, id: NodeIdRef, ty: Type) -> Option<Type> {
         self.env_types.insert(id, ty)
     }
 
-    pub fn env_type(&self, id: NodeId) -> Option<&Type> {
+    pub fn env_type(&self, id: NodeIdRef) -> Option<&Type> {
         self.env_types.get(&id)
     }
 
-    pub fn insert_binding(&mut self, id: NodeId, ty: Type) -> Option<Type> {
+    pub fn insert_binding(&mut self, id: NodeIdRef, ty: Type) -> Option<Type> {
         self.bindings.insert(id, ty)
     }
 
-    pub fn binding(&self, id: NodeId) -> Option<&Type> {
+    pub fn binding(&self, id: NodeIdRef) -> Option<&Type> {
         self.bindings.get(&id)
     }
 
@@ -174,13 +174,16 @@ mod tests {
         let a = ids.alloc();
         let b = ids.alloc();
         let mut results = TypeckResults::new();
-        assert!(results.insert_expr_type(a, Type::Int).is_none());
-        assert!(results.insert_expr_type(b, Type::String).is_none());
-        assert_eq!(results.expr_type(a), Some(&Type::Int));
-        assert_eq!(results.expr_type(b), Some(&Type::String));
+        assert!(results.insert_expr_type(a.as_ref(), Type::Int).is_none());
+        assert!(results.insert_expr_type(b.as_ref(), Type::String).is_none());
+        assert_eq!(results.expr_type(a.as_ref()), Some(&Type::Int));
+        assert_eq!(results.expr_type(b.as_ref()), Some(&Type::String));
         // 重复写入返回旧值，由调用方判定是生成器 bug 还是合并冲突。
-        assert_eq!(results.insert_expr_type(a, Type::Float), Some(Type::Int));
-        assert_eq!(results.expr_type(a), Some(&Type::Float));
+        assert_eq!(
+            results.insert_expr_type(a.as_ref(), Type::Float),
+            Some(Type::Int)
+        );
+        assert_eq!(results.expr_type(a.as_ref()), Some(&Type::Float));
         assert_eq!(results.expr_type_count(), 2);
     }
 
@@ -209,8 +212,8 @@ mod tests {
         let mut ids = NodeIdGen::new();
         let id = ids.alloc();
         let mut results = TypeckResults::new();
-        results.insert_expr_type(id, Type::Int);
-        results.insert_binding(id, Type::Bool);
+        results.insert_expr_type(id.as_ref(), Type::Int);
+        results.insert_binding(id.as_ref(), Type::Bool);
         results.insert_fn_return_type("f".to_string(), Type::Nil);
         let registry: NominalRegistry<StructTypeDef> = NominalRegistry::new();
         assert!(registry.is_empty());

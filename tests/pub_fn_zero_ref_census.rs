@@ -165,9 +165,13 @@ fn d386_pub_fn_census_scale_is_stable() {
     // and `line_column`). Fix Round 1 adds `try_new` and `line_column_range`;
     // they are complete contract entry points covered by `tests/common_contracts.rs`.
     // The measured census is now 725, within the enforced [250, 730] bound.
+    // R1-5 adds the owned NodeId/NodeIdRef boundary, TypeAst parsing, HIR walking,
+    // source-aware HirSpan anchors, and diagnostic-free TypedHirProgram construction.
+    // These entry points are wired through HIR lowering, pipeline/LSP, or contract tests;
+    // the measured census is now 736, so the upper bound moves to 740.
     assert!(
-        (250..=730).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 730] —— 源码树结构变了？",
+        (250..=740).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 740] —— 源码树结构变了？",
         c.len()
     );
 }

@@ -41,10 +41,10 @@ fn collect_ids(root: &HirExpr) -> HashSet<u32> {
     let mut ids = HashSet::new();
     walk_expr_preorder(root, |node| match node {
         HirChildRef::Expr(expr) => {
-            ids.insert(expr.id.get());
+            ids.insert(expr.id().get());
         }
         HirChildRef::Stmt(stmt) => {
-            ids.insert(stmt.id.get());
+            ids.insert(stmt.id().get());
         }
     });
     ids

@@ -68,7 +68,7 @@ fn top_let_type(output: &HirInferOutput, program: &HirProgram, index: usize) -> 
     );
     output
         .results
-        .binding(stmt.id)
+        .binding(stmt.id())
         .cloned()
         .expect("let 必须登记绑定结论")
 }
@@ -170,7 +170,7 @@ fn match_pattern_variable_is_bound_and_arms_merge() {
         |expr| matches!(&expr.kind, HirExprKind::Variable(name) if name == "n"),
     );
     assert_eq!(
-        output.results.expr_type(body_n.id),
+        output.results.expr_type(body_n.id()),
         Some(&Type::Int),
         "模式变量 n 必须继承 scrutinee 的 int 类型"
     );
@@ -236,7 +236,7 @@ fn synthetic_match_guard_is_constrained_to_bool_and_arms_merge() {
         matches!(&expr.kind, HirExprKind::Binary { .. })
     });
     assert_eq!(
-        output.results.expr_type(guard.id),
+        output.results.expr_type(guard.id()),
         Some(&Type::Bool),
         "匹配守卫必须被约束为 bool"
     );
@@ -337,7 +337,7 @@ fn perform_without_signature_gets_fresh_result_and_traversed_args() {
         matches!(&expr.kind, HirExprKind::Binary { .. })
     });
     assert_eq!(
-        output.results.expr_type(binary.id),
+        output.results.expr_type(binary.id()),
         Some(&Type::Int),
         "perform 的实参必须被推断"
     );
@@ -384,12 +384,12 @@ fn struct_field_defaults_are_inferred() {
     let sum = find_expr(&program, |expr| {
         matches!(&expr.kind, HirExprKind::Binary { .. })
     });
-    assert_eq!(output.results.expr_type(sum.id), Some(&Type::Int));
+    assert_eq!(output.results.expr_type(sum.id()), Some(&Type::Int));
     let label = find_expr(
         &program,
         |expr| matches!(&expr.kind, HirExprKind::Literal(Literal::String(text, _)) if text == "cfg"),
     );
-    assert_eq!(output.results.expr_type(label.id), Some(&Type::String));
+    assert_eq!(output.results.expr_type(label.id()), Some(&Type::String));
 }
 
 #[test]
@@ -402,7 +402,7 @@ fn defer_body_is_traversed() {
         &program,
         |expr| matches!(&expr.kind, HirExprKind::Literal(Literal::String(text, _)) if text == "bye"),
     );
-    assert_eq!(output.results.expr_type(byebye.id), Some(&Type::String));
+    assert_eq!(output.results.expr_type(byebye.id()), Some(&Type::String));
 }
 
 #[test]
@@ -418,7 +418,7 @@ fn select_arms_and_recv_bindings_are_inferred() {
         |expr| matches!(&expr.kind, HirExprKind::Variable(name) if name == "msg"),
     );
     assert!(
-        output.results.expr_type(msg.id).is_some(),
+        output.results.expr_type(msg.id()).is_some(),
         "select recv 绑定名在臂体里必须有结论"
     );
 }
@@ -630,7 +630,7 @@ fn synthetic_quasiquote_returns_string_and_traverses_segments() {
     let segment = find_expr(&program, |expr| {
         matches!(&expr.kind, HirExprKind::Literal(_))
     });
-    assert_eq!(output.results.expr_type(segment.id), Some(&Type::Int));
+    assert_eq!(output.results.expr_type(segment.id()), Some(&Type::Int));
 }
 
 #[test]

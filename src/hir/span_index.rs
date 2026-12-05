@@ -10,14 +10,14 @@
 use std::collections::HashMap;
 
 use crate::common::Span;
-use crate::hir::NodeId;
+use crate::hir::NodeIdRef;
 use crate::hir::program::HirProgram;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 
 /// 位置索引。
 #[derive(Debug, Default)]
 pub struct SpanIndex {
-    by_position: HashMap<(usize, usize), Vec<NodeId>>,
+    by_position: HashMap<(usize, usize), Vec<NodeIdRef>>,
     ambiguous: usize,
 }
 
@@ -34,11 +34,11 @@ impl SpanIndex {
             buffer.clear();
             match node {
                 HirChildRef::Expr(expr) => {
-                    index.record(expr.span.span, expr.id);
+                    index.record(expr.span.span, expr.id());
                     children_of_expr(expr, &mut buffer);
                 }
                 HirChildRef::Stmt(stmt) => {
-                    index.record(stmt.span.span, stmt.id);
+                    index.record(stmt.span.span, stmt.id());
                     children_of_stmt(stmt, &mut buffer);
                 }
             }
@@ -49,7 +49,7 @@ impl SpanIndex {
         index
     }
 
-    fn record(&mut self, span: Span, id: NodeId) {
+    fn record(&mut self, span: Span, id: NodeIdRef) {
         let entry = self
             .by_position
             .entry((span.line, span.column))
@@ -61,7 +61,7 @@ impl SpanIndex {
     }
 
     /// 该位置上的全部节点（空切片表示无节点）。
-    pub fn nodes_at(&self, span: Span) -> &[NodeId] {
+    pub fn nodes_at(&self, span: Span) -> &[NodeIdRef] {
         self.by_position
             .get(&(span.line, span.column))
             .map(Vec::as_slice)
@@ -69,7 +69,7 @@ impl SpanIndex {
     }
 
     /// 仅当该位置**恰好**对应一个节点时返回它；歧义或不存在的返回 `None`。
-    pub fn unique_at(&self, span: Span) -> Option<NodeId> {
+    pub fn unique_at(&self, span: Span) -> Option<NodeIdRef> {
         match self.nodes_at(span) {
             [id] => Some(*id),
             _ => None,

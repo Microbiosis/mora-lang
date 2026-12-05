@@ -1,4 +1,4 @@
-//! HIR 节点：所有权树 + 值语义 `NodeId` + 溯源 + 卫生作用域。
+//! HIR 节点：所有权树 + 独占 `NodeId` + 溯源 + 卫生作用域。
 //!
 //! 三个不可妥协的约束：
 //! 1. **不实现 `Clone`**：隐式复制会同时复制 `NodeId`，直接制造侧表碰撞。
@@ -11,7 +11,7 @@ use std::mem;
 use crate::common::types::{EffectRow, GenericParamKind, TypeHint};
 use crate::common::{BinaryOp, Literal};
 
-use super::id::NodeId;
+use super::id::{NodeId, NodeIdRef};
 use super::scope::MacroScopeSet;
 use super::span::HirSpan;
 
@@ -195,7 +195,7 @@ pub enum HirSpawnTarget {
 /// 表达式节点。
 #[derive(Debug)]
 pub struct HirExpr {
-    pub id: NodeId,
+    id: NodeId,
     pub span: HirSpan,
     pub scopes: MacroScopeSet,
     pub kind: HirExprKind,
@@ -204,7 +204,7 @@ pub struct HirExpr {
 /// 语句/声明节点。
 #[derive(Debug)]
 pub struct HirStmt {
-    pub id: NodeId,
+    id: NodeId,
     pub span: HirSpan,
     pub scopes: MacroScopeSet,
     pub kind: HirStmtKind,
@@ -219,6 +219,11 @@ impl HirExpr {
             kind,
         }
     }
+
+    /// 非拥有身份句柄，供侧表与遍历查询使用。
+    pub fn id(&self) -> NodeIdRef {
+        self.id.as_ref()
+    }
 }
 
 impl HirStmt {
@@ -229,6 +234,11 @@ impl HirStmt {
             scopes,
             kind,
         }
+    }
+
+    /// 非拥有身份句柄，供侧表与遍历查询使用。
+    pub fn id(&self) -> NodeIdRef {
+        self.id.as_ref()
     }
 }
 
@@ -335,6 +345,8 @@ pub enum HirExprKind {
 
 /// 语句/声明种类：与 `WitnessKind` 的语句子集一一对等。
 #[derive(Debug)]
+// 拥有权树的节点按值内联，避免每个索引赋值额外分配；显式栈遍历与析构已消除递归风险。
+#[allow(clippy::large_enum_variant)]
 pub enum HirStmtKind {
     Block(Vec<HirStmt>),
     Let {

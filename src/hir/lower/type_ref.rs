@@ -5,7 +5,7 @@
 use super::*;
 
 impl<'a> Lower<'a> {
-    pub(super) fn lower_type(&self, node: &SyntaxNode) -> TypeHint {
+    pub(super) fn lower_type_opt(&mut self, node: &SyntaxNode) -> Option<TypeHint> {
         // 注解里的泛型参数名按刚性类型变量解析（`T` → `TypeVar(Rigid("T"))`）。
         //
         // 已声明类型名集合暂不传入：`type_syntax` 把「已声明名字」归为 `Trait`
@@ -14,7 +14,30 @@ impl<'a> Lower<'a> {
         // `Concrete` 不再相等。该归类差异需要随 trait 约束语法一起迁移，不能靠这里改。
         let declared = std::collections::HashSet::new();
         let ctx = TypeCtx::new(&self.generic_params, &declared);
-        TypeHint::from_type(parse_type_ref_syntax(node, &ctx))
+        match crate::hir::type_syntax::parse_type_ast_syntax(node, &ctx) {
+            Ok(ast) => Some(TypeHint::from_type(ast.into_type())),
+            Err(error) => {
+                self.diagnostics
+                    .push(crate::common::diagnostic::Diagnostic::new(
+                        error.code,
+                        crate::common::diagnostic::Severity::Error,
+                        error.message,
+                        error.span,
+                    ));
+                None
+            }
+        }
+    }
+
+    /// 必需类型位：边界失败时额外记录翻译错误，避免返回带恢复值的程序。
+    pub(super) fn lower_type(&mut self, node: &SyntaxNode) -> TypeHint {
+        match self.lower_type_opt(node) {
+            Some(ty) => ty,
+            None => {
+                self.fail_at(node.offset(), "invalid type syntax");
+                TypeHint::from_type(crate::common::types::Type::Unknown)
+            }
+        }
     }
 
     /// 直接子节点中的泛型参数子句（`task f<T>` / `struct S<T>` 的 `<T>`）。
@@ -98,21 +121,47 @@ impl<'a> Lower<'a> {
     /// 逐项复用类型语法解析器（在条目 token 上重建一个 `TypeRef` 绿节点），
     /// 不另写一套类型名到 `Type` 的映射。
     pub(super) fn lower_generic_args(
-        &self,
+        &mut self,
         clause: &SyntaxNode,
         generic_params: &[String],
     ) -> Vec<TypeHint> {
+        let generic_params = generic_params.to_vec();
         let declared = std::collections::HashSet::new();
-        let ctx = TypeCtx::new(generic_params, &declared);
+        let ctx = TypeCtx::new(&generic_params, &declared);
         split_generic_items(clause)
             .into_iter()
-            .map(|item| {
-                let children = item
+            .filter_map(|item| {
+                let base = item
+                    .first()
+                    .map(|token| token.offset() as usize)
+                    .unwrap_or(clause.offset() as usize);
+                let text = item
                     .iter()
-                    .map(|token| GreenChild::Token(GreenToken::new(token.kind(), token.text())))
+                    .map(|token| token.text().to_string())
+                    .collect::<String>();
+                let tokens = item
+                    .into_iter()
+                    .map(|token| (token.kind(), token.text().to_string()))
                     .collect();
-                let node = GreenNode::new(SyntaxKind::TypeRef, children);
-                TypeHint::from_type(crate::hir::type_syntax::parse_type_ref(&node, &ctx))
+                match crate::hir::type_syntax::parse_type_ast_tokens(
+                    tokens,
+                    &ctx,
+                    self.source_id,
+                    base,
+                    text,
+                ) {
+                    Ok(ast) => Some(TypeHint::from_type(ast.into_type())),
+                    Err(error) => {
+                        self.diagnostics
+                            .push(crate::common::diagnostic::Diagnostic::new(
+                                error.code,
+                                crate::common::diagnostic::Severity::Error,
+                                error.message,
+                                error.span,
+                            ));
+                        None
+                    }
+                }
             })
             .collect()
     }

@@ -135,7 +135,7 @@ fn coverage_by_construct_kind() {
                 HirChildRef::Expr(expr) => {
                     let kind = kinds_of(&expr.kind);
                     *totals.entry(kind).or_insert(0) += 1;
-                    if output.results.expr_type(expr.id).is_some() {
+                    if output.results.expr_type(expr.id()).is_some() {
                         *covered.entry(kind).or_insert(0) += 1;
                     } else {
                         let span = expr.span.span;

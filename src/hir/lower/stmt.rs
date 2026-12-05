@@ -132,7 +132,9 @@ impl<'a> Lower<'a> {
                 let name = self.first_ident(node).unwrap_or_default();
                 // 注解只取 `=` 之前那一个直属 TypeRef：右值内部的注解（闭包形参、
                 // 嵌套调用里的类型）不是 let 的注解，不能抢先。
-                let type_hint = self.let_annotation(node).map(|ty| self.lower_type(&ty));
+                let type_hint = self
+                    .let_annotation(node)
+                    .and_then(|ty| self.lower_type_opt(&ty));
                 let value = self.first_expr_child(node);
                 // `let x: dyn Trait = v`：与 旧前端 一致，值侧自动包一层 DynTrait
                 // coercion，否则 dyn 分派在运行时拿不到 trait object。
@@ -308,7 +310,7 @@ impl<'a> Lower<'a> {
                     let has_self = params.iter().any(|param| param.name == "self");
                     let return_type = self
                         .direct_signature_type(&child)
-                        .map(|ty| self.lower_type(&ty));
+                        .and_then(|ty| self.lower_type_opt(&ty));
                     let body_statements = self.lower_stmt_list(&child);
                     self.restore_generics(method_saved);
                     let default_body = if body_statements.is_empty() {
@@ -440,7 +442,7 @@ impl<'a> Lower<'a> {
         let params = self.lower_params(node);
         let return_type = self
             .direct_signature_type(node)
-            .map(|ty| self.lower_type(&ty));
+            .and_then(|ty| self.lower_type_opt(&ty));
         let body = Box::new(self.body_block(node));
         self.restore_generics(saved);
         Some(self.stmt_node(
@@ -484,7 +486,7 @@ impl<'a> Lower<'a> {
                 let type_hint = self
                     .type_refs(&param_node)
                     .first()
-                    .map(|ty| self.lower_type(ty));
+                    .and_then(|ty| self.lower_type_opt(ty));
                 let default = self.first_expr_child(&param_node);
                 out.push(HirParam {
                     name,
@@ -946,7 +948,9 @@ impl<'a> Lower<'a> {
                         }
                     }
                 }
-                SyntaxKind::TypeRef => result = Some(self.lower_type(&child)),
+                SyntaxKind::TypeRef => {
+                    result = self.lower_type_opt(&child);
+                }
                 _ => {}
             }
         }

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use mora::common::types::{DeviceType, ShapeType, Type, TypeVarId};
-use mora::hir::{TypeCtx, parse_type_ref};
+use mora::hir::{TypeCtx, parse_type_ast};
 use mora::syntax::green::{GreenChild, GreenNode};
 use mora::syntax::{SyntaxKind, parse_green};
 
@@ -31,7 +31,9 @@ fn first_type_ref(node: &GreenNode) -> Option<&GreenNode> {
 fn type_of(annotation: &str) -> Type {
     let green = parse(&format!("let x: {annotation} = 1\n"));
     let node = first_type_ref(&green).expect("TypeRef");
-    parse_type_ref(node, &TypeCtx::empty())
+    parse_type_ast(node, &TypeCtx::empty())
+        .expect("valid type syntax")
+        .into_type()
 }
 
 fn collect_type_refs<'a>(node: &'a GreenNode, out: &mut Vec<&'a GreenNode>) {
@@ -191,14 +193,18 @@ fn generic_parameters_and_declared_names() {
     let green = parse("let x: T = 1\n");
     let node = first_type_ref(&green).expect("TypeRef");
     assert_eq!(
-        parse_type_ref(node, &ctx),
+        parse_type_ast(node, &ctx)
+            .expect("valid type syntax")
+            .into_type(),
         Type::TypeVar(TypeVarId::Rigid("T".to_string()))
     );
 
     let green = parse("let x: McpTool = y\n");
     let node = first_type_ref(&green).expect("TypeRef");
     assert_eq!(
-        parse_type_ref(node, &ctx),
+        parse_type_ast(node, &ctx)
+            .expect("valid type syntax")
+            .into_type(),
         Type::Trait {
             name: "McpTool".to_string(),
             generics: Vec::new()
@@ -207,7 +213,10 @@ fn generic_parameters_and_declared_names() {
 
     let green = parse("let x: ImportedThing = y\n");
     let node = first_type_ref(&green).expect("TypeRef");
-    match parse_type_ref(node, &ctx) {
+    match parse_type_ast(node, &ctx)
+        .expect("valid type syntax")
+        .into_type()
+    {
         Type::Concrete {
             name,
             generics,
@@ -252,7 +261,9 @@ fn every_repo_type_annotation_parses() {
         collect_type_refs(&green, &mut refs);
         let ctx = TypeCtx::new(&[], &declared);
         for node in refs {
-            let ty = parse_type_ref(node, &ctx);
+            let ty = parse_type_ast(node, &ctx)
+                .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
+                .into_type();
             total += 1;
             if matches!(ty, Type::Unknown) {
                 unknown += 1;

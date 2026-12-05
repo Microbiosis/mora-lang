@@ -154,7 +154,7 @@ fn family3_inferred_types_are_visible_through_public_results() {
         if let HirStmtKind::Let { name, .. } = &stmt.kind {
             let ty = output
                 .results
-                .binding(stmt.id)
+                .binding(stmt.id())
                 .cloned()
                 .unwrap_or(Type::Unknown);
             findings.push((name.clone(), ty));

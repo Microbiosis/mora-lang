@@ -59,7 +59,7 @@ fn let_type(output: &HirInferOutput, program: &HirProgram, name: &str) -> Type {
         {
             return output
                 .results
-                .binding(stmt.id)
+                .binding(stmt.id())
                 .cloned()
                 .unwrap_or(Type::Unknown);
         }

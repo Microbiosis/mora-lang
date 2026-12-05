@@ -26,7 +26,7 @@ fn lower_new_path(src: &str) -> Result<ControlProgram, String> {
         format!(
             "elaborate 失败：{} 个表达式节点缺少类型结论（首个 {:?}）",
             missing.len(),
-            missing.first().map(|m| m.id)
+            missing.missing_types().first().map(|m| m.id)
         )
     })?;
     let program = lower_typed(&typed).map_err(|e| format!("lower_typed 失败: {e}"))?;

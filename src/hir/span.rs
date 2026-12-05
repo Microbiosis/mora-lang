@@ -1,6 +1,8 @@
 //! 溯源：单一日志位置 + 可回溯的宏展开链。
 
 use crate::common::Span;
+use crate::common::ids::SourceId;
+use crate::common::span::SourceSpan;
 
 use std::num::NonZeroU32;
 
@@ -67,7 +69,10 @@ impl ExpansionTable {
 /// 调用点由 `ExpansionTable::backtrace` 给出。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HirSpan {
+    /// 旧管线的 0 基行列锚点；cutover 后由 `source_span` 取代。
     pub span: Span,
+    /// v2 中立来源身份与字节锚点。
+    pub source_span: SourceSpan,
     pub expansion: Option<ExpansionId>,
 }
 
@@ -75,6 +80,16 @@ impl HirSpan {
     pub fn new(span: Span) -> Self {
         Self {
             span,
+            source_span: SourceSpan::new(SourceId::new(0), 0, 0),
+            expansion: None,
+        }
+    }
+
+    /// 为真实 CST 节点建立 source-aware 锚点。
+    pub fn at(source_id: SourceId, offset: usize, span: Span) -> Self {
+        Self {
+            span,
+            source_span: SourceSpan::new(source_id, offset, offset),
             expansion: None,
         }
     }
@@ -82,7 +97,16 @@ impl HirSpan {
     pub fn expanded(span: Span, expansion: ExpansionId) -> Self {
         Self {
             span,
+            source_span: SourceSpan::new(SourceId::new(0), 0, 0),
             expansion: Some(expansion),
+        }
+    }
+
+    /// 保留原始 source span，只替换展开帧。
+    pub fn with_expansion(self, expansion: ExpansionId) -> Self {
+        Self {
+            expansion: Some(expansion),
+            ..self
         }
     }
 

@@ -1,23 +1,51 @@
-//! CST 类型语法解析器：把 `TypeRef` 子树解析为 `Type`。
+//! CST 类型语法解析器：把 `TypeRef` 子树解析为可验证的 [`TypeAst`]。
 //!
-//! 这是 Stage B 前端的类型语法唯一入口（`旧前端/syntax.rs` 的实现将随 B5 退役）。规则与
-//! 现有实现逐条对齐，因此迁移期新旧两条前端对同一注解给出同一 `Type`：
-//!
-//! - 单类型 + `|` 联合（单成员不包装 `Union`）
-//! - `list<T>` / `dict<K,V>` / `result<T,E>` / `channel<T>` / `task_handle<T>`
-//! - `Tensor<dtype, shape, device>`（dtype、形状维度表达式、设备三元组）
-//! - `dyn Trait<...>`、`nil`、`self`、常量整数实参、小写 dtype 名、泛型参数
-//! - 未知标识符：已声明类型名 → `Trait`（与旧实现一致），否则 → `Concrete`（保留名字）
-//!
-//! 与旧实现的差异：语法残缺不再返回 `None` 中断整份解析，而是产出 `Type::Unknown` ——
-//! 容错职责在 CST（`ErrorNode`）与后续诊断层，类型解析器不制造第二条失败路径。
+//! `TypeAst` 是源码类型语法进入语义类型系统的边界：它保留原始文本与 source-aware
+//! 字节区间，并且只携带不含 `Unknown` / `Error` 的语义类型。残缺语法、额外 token、
+//! 空泛型参数与恢复关键字都在这里拒绝，不能借用 `Type::Unknown` 继续下游。
 
 use std::collections::HashSet;
 
+use crate::common::ids::SourceId;
+use crate::common::span::SourceSpan;
 use crate::common::types::{DeviceType, DimExpr, DimOp, ShapeType, Type, TypeVarId};
 use crate::common::{DType, Device};
 use crate::syntax::SyntaxKind;
 use crate::syntax::green::{GreenChild, GreenNode};
+
+/// 已通过恢复值检查的类型语法树。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeAst {
+    text: String,
+    span: SourceSpan,
+    ty: Type,
+}
+
+impl TypeAst {
+    pub fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub fn span(&self) -> SourceSpan {
+        self.span
+    }
+
+    pub fn ty(&self) -> &Type {
+        &self.ty
+    }
+
+    pub fn into_type(self) -> Type {
+        self.ty
+    }
+}
+
+/// 类型语法边界错误；`code` 是稳定的生产诊断码。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TypeSyntaxError {
+    pub code: &'static str,
+    pub message: String,
+    pub span: SourceSpan,
+}
 
 /// 类型解析上下文：泛型参数与同文件已声明类型名。
 pub struct TypeCtx<'a> {
@@ -42,32 +70,77 @@ impl<'a> TypeCtx<'a> {
     }
 }
 
-/// 解析一个 `TypeRef` 子树。
-pub fn parse_type_ref(node: &GreenNode, ctx: &TypeCtx<'_>) -> Type {
+/// 解析一个 `TypeRef` 子树，拒绝恢复值与未消费的语法。
+pub fn parse_type_ast(node: &GreenNode, ctx: &TypeCtx<'_>) -> Result<TypeAst, TypeSyntaxError> {
     let mut tokens = Vec::new();
     flatten(node, &mut tokens);
-    let mut cursor = Cursor {
-        tokens,
-        pos: 0,
-        ctx,
-    };
-    cursor.union_type()
+    parse_type_ast_tokens(tokens, ctx, node.source_id(), 0, node.to_text())
 }
 
-/// 红树入口：直接消费 `SyntaxNode` 的 token 流（HIR lowering 的调用点）。
-pub fn parse_type_ref_syntax(node: &crate::syntax::red::SyntaxNode, ctx: &TypeCtx<'_>) -> Type {
+/// 红树入口：直接消费 `SyntaxNode` 的 token 流，并保留绝对字节偏移。
+pub fn parse_type_ast_syntax(
+    node: &crate::syntax::red::SyntaxNode,
+    ctx: &TypeCtx<'_>,
+) -> Result<TypeAst, TypeSyntaxError> {
     let tokens: Vec<(SyntaxKind, String)> = node
         .descendant_tokens()
         .into_iter()
         .filter(|token| !token.kind().is_trivia())
         .map(|token| (token.kind(), token.text().to_string()))
         .collect();
+    parse_type_ast_tokens(
+        tokens,
+        ctx,
+        node.green().source_id(),
+        node.offset() as usize,
+        node.to_text(),
+    )
+}
+
+pub(crate) fn parse_type_ast_tokens(
+    mut tokens: Vec<(SyntaxKind, String)>,
+    ctx: &TypeCtx<'_>,
+    source_id: SourceId,
+    base: usize,
+    mut text: String,
+) -> Result<TypeAst, TypeSyntaxError> {
+    // 字段属性由 CST 的字段节点拥有，不属于类型语法。当前 CST 会把相邻的
+    // `@tag(...)` 一并包进 TypeRef；边界只消费属性之前的类型前缀。
+    if let Some(at) = tokens.iter().position(|(kind, _)| *kind == SyntaxKind::At)
+        && tokens
+            .get(at + 1)
+            .is_some_and(|(kind, name)| *kind == SyntaxKind::Ident && name == "tag")
+    {
+        let prefix_len = text.find('@').unwrap_or(text.len());
+        tokens.truncate(at);
+        text.truncate(prefix_len);
+    }
+    let end = base + text.len();
+    let span = SourceSpan::new(source_id, base, end);
     let mut cursor = Cursor {
         tokens,
         pos: 0,
         ctx,
+        invalid: false,
+        message: String::new(),
     };
-    cursor.union_type()
+    let ty = cursor.union_type();
+    let consumed = cursor.pos == cursor.tokens.len();
+    if cursor.invalid || !consumed || contains_recovery(&ty) {
+        let message = if cursor.invalid {
+            cursor.message
+        } else if !consumed {
+            "type syntax contains unexpected trailing tokens".to_string()
+        } else {
+            "type syntax contains a recovery value".to_string()
+        };
+        return Err(TypeSyntaxError {
+            code: "E2001",
+            message,
+            span,
+        });
+    }
+    Ok(TypeAst { text, span, ty })
 }
 
 fn flatten(node: &GreenNode, out: &mut Vec<(SyntaxKind, String)>) {
@@ -87,9 +160,18 @@ struct Cursor<'a, 'c> {
     tokens: Vec<(SyntaxKind, String)>,
     pos: usize,
     ctx: &'c TypeCtx<'a>,
+    invalid: bool,
+    message: String,
 }
 
 impl<'a, 'c> Cursor<'a, 'c> {
+    fn invalid(&mut self, message: impl Into<String>) {
+        if !self.invalid {
+            self.invalid = true;
+            self.message = message.into();
+        }
+    }
+
     fn peek(&self) -> Option<SyntaxKind> {
         self.tokens.get(self.pos).map(|(kind, _)| *kind)
     }
@@ -148,7 +230,11 @@ impl<'a, 'c> Cursor<'a, 'c> {
             Some(SyntaxKind::DynKw) => {
                 self.bump();
                 let name = self.ident_text();
-                let generics = self.generic_args();
+                let generics = if self.peek() == Some(SyntaxKind::Less) {
+                    self.generic_args()
+                } else {
+                    Vec::new()
+                };
                 Type::TraitObject {
                     trait_name: name,
                     generics,
@@ -174,7 +260,9 @@ impl<'a, 'c> Cursor<'a, 'c> {
             Some(SyntaxKind::LParen) => {
                 self.bump();
                 let inner = self.union_type();
-                self.eat(SyntaxKind::RParen);
+                if !self.eat(SyntaxKind::RParen) {
+                    self.invalid("expected ')' after parenthesized type");
+                }
                 inner
             }
             Some(SyntaxKind::Amp) | Some(SyntaxKind::AmpMut) => {
@@ -186,7 +274,13 @@ impl<'a, 'c> Cursor<'a, 'c> {
                 self.const_param_list();
                 self.single_type()
             }
-            _ => Type::Unknown,
+            _ => {
+                self.invalid("expected a type");
+                if self.peek().is_some() {
+                    self.bump();
+                }
+                Type::Unknown
+            }
         }
     }
 
@@ -226,23 +320,38 @@ impl<'a, 'c> Cursor<'a, 'c> {
 
     fn generic_args(&mut self) -> Vec<Type> {
         if !self.eat(SyntaxKind::Less) {
+            self.invalid("expected '<' before generic arguments");
+            return Vec::new();
+        }
+        if self.eat_greater() {
+            self.invalid("generic argument list must not be empty");
             return Vec::new();
         }
         let mut args = Vec::new();
         loop {
             args.push(self.union_type());
             if self.eat(SyntaxKind::Comma) {
+                if matches!(self.peek(), Some(SyntaxKind::Greater | SyntaxKind::Shr)) {
+                    self.invalid("generic argument list must not end with a comma");
+                }
                 continue;
             }
             break;
         }
-        self.eat_greater();
+        if !self.eat_greater() {
+            self.invalid("expected '>' after generic arguments");
+        }
         args
     }
 
     fn named_type(&mut self) -> Type {
         let name = self.text().to_string();
         let lower = name.to_lowercase();
+        if matches!(lower.as_str(), "unknown" | "error") {
+            self.bump();
+            self.invalid(format!("'{name}' is a recovery value, not a source type"));
+            return Type::Unknown;
+        }
         let has_generics = matches!(
             self.tokens.get(self.pos + 1).map(|(kind, _)| *kind),
             Some(SyntaxKind::Less)
@@ -253,6 +362,18 @@ impl<'a, 'c> Cursor<'a, 'c> {
         if has_generics {
             self.bump();
             let args = self.generic_args();
+            let arity = match lower.as_str() {
+                "list" | "channel" | "task_handle" | "taskhandle" => Some(1),
+                "dict" | "result" => Some(2),
+                _ => None,
+            };
+            if arity.is_some_and(|expected| expected != args.len()) {
+                self.invalid(format!(
+                    "'{name}' expects {} generic arguments, got {}",
+                    arity.expect("checked above"),
+                    args.len()
+                ));
+            }
             return match lower.as_str() {
                 "list" => Type::List(Box::new(first_or_unknown(args))),
                 "channel" => Type::Channel(Box::new(first_or_unknown(args))),
@@ -309,7 +430,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
             .cloned()
     }
 
-    fn primitive(&self, name: &str, lower: &str) -> Type {
+    fn primitive(&mut self, name: &str, lower: &str) -> Type {
         match lower {
             "int" => Type::Int,
             "number" => Type::Union(vec![Type::Int, Type::Float]),
@@ -336,7 +457,10 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "tensor" => Type::any_tensor(),
             "dyntensor" | "dyn_tensor" => Type::DynTensor,
             "any" => Type::Any,
-            "unknown" => Type::Unknown,
+            "unknown" | "error" => {
+                self.invalid("recovery values are not source types");
+                Type::Unknown
+            }
             _ => self.concrete_or_trait(name.to_string(), Vec::new()),
         }
     }
@@ -356,7 +480,9 @@ impl<'a, 'c> Cursor<'a, 'c> {
         } else {
             (ShapeType::Unranked(None), DeviceType::Concrete(Device::Cpu))
         };
-        self.eat_greater();
+        if !self.eat_greater() {
+            self.invalid("expected '>' after tensor type arguments");
+        }
         Type::Tensor {
             dtype: Box::new(dtype),
             shape,
@@ -368,9 +494,18 @@ impl<'a, 'c> Cursor<'a, 'c> {
         if self.eat(SyntaxKind::LBracket) {
             let mut dims = Vec::new();
             while !self.eat(SyntaxKind::RBracket) {
+                if matches!(self.peek(), None | Some(SyntaxKind::Comma)) {
+                    self.invalid("expected a tensor dimension");
+                    if self.peek().is_some() {
+                        self.bump();
+                    }
+                    break;
+                }
                 dims.push(self.dim_expr());
                 if !self.eat(SyntaxKind::Comma) {
-                    self.eat(SyntaxKind::RBracket);
+                    if !self.eat(SyntaxKind::RBracket) {
+                        self.invalid("expected ']' after tensor shape");
+                    }
                     break;
                 }
             }
@@ -464,7 +599,10 @@ impl<'a, 'c> Cursor<'a, 'c> {
         if !self.eat(SyntaxKind::Colon) {
             return 0;
         }
-        let value: u16 = self.text().parse().unwrap_or(0);
+        let value = self.text().parse().unwrap_or_else(|_| {
+            self.invalid("expected an integer device index");
+            0
+        });
         self.bump();
         value
     }
@@ -475,5 +613,31 @@ fn first_or_unknown(mut args: Vec<Type>) -> Type {
         Type::Unknown
     } else {
         args.remove(0)
+    }
+}
+
+fn contains_recovery(ty: &Type) -> bool {
+    match ty {
+        Type::Unknown | Type::Error => true,
+        Type::List(inner) | Type::Channel(inner) | Type::TaskHandle(inner) => {
+            contains_recovery(inner)
+        }
+        Type::Cons(head, tail) | Type::Arrow(head, tail, _) => {
+            contains_recovery(head) || contains_recovery(tail)
+        }
+        Type::Dict(key, value) | Type::Result_(key, value) => {
+            contains_recovery(key) || contains_recovery(value)
+        }
+        Type::Tuple(items) => items.iter().any(|item| contains_recovery(item)),
+        Type::Union(items) => items.iter().any(contains_recovery),
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            generics.iter().any(contains_recovery)
+        }
+        Type::Concrete {
+            generics, traits, ..
+        } => generics.iter().any(contains_recovery) || traits.iter().any(contains_recovery),
+        Type::ForAll(_, inner) => contains_recovery(inner),
+        Type::Tensor { dtype, .. } => contains_recovery(dtype),
+        _ => false,
     }
 }

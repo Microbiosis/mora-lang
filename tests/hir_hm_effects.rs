@@ -50,7 +50,7 @@ fn fn_binding_ty<'a>(output: &'a HirInferOutput, program: &'a HirProgram) -> &'a
     };
     output
         .results
-        .binding(decl.id)
+        .binding(decl.id())
         .expect("FnDef 必须登记绑定结论")
 }
 

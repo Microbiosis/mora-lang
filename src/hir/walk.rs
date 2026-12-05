@@ -4,16 +4,34 @@
 //! 两者必须对同一变体给出同一子节点顺序，否则克隆出的树会静默错位。
 //! `pub fn children_of_expr` 与 `node.rs` 的一致性由 `tests/hir_clone.rs` 的结构断言守卫。
 
+use super::id::NodeIdRef;
 use super::node::{
     HirCallee, HirExpr, HirExprKind, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt,
     HirStmtKind,
 };
+use super::span::HirSpan;
 
 /// 借用形态的子节点。
 #[derive(Debug, Clone, Copy)]
 pub enum HirChildRef<'a> {
     Expr(&'a HirExpr),
     Stmt(&'a HirStmt),
+}
+
+impl<'a> HirChildRef<'a> {
+    pub fn id(self) -> NodeIdRef {
+        match self {
+            Self::Expr(expr) => expr.id(),
+            Self::Stmt(stmt) => stmt.id(),
+        }
+    }
+
+    pub fn span(self) -> HirSpan {
+        match self {
+            Self::Expr(expr) => expr.span,
+            Self::Stmt(stmt) => stmt.span,
+        }
+    }
 }
 
 /// 按 `node.rs` 中 `take_children` 的同一顺序收集表达式的子节点。

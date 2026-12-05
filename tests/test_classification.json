@@ -61,6 +61,10 @@
       "class": "Contract",
       "note": "Unit contract tests for flow/numeric/mod.rs."
     },
+    "src/hir/id.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for process-wide owned HIR node identity allocation."
+    },
     "src/hir/lower/mod.rs": {
       "class": "Contract",
       "note": "Unit contract tests for hir/lower/mod.rs."
@@ -568,6 +572,10 @@
     "tests/hir_identity.rs": {
       "class": "Contract",
       "note": "Contract tests for hir_identity."
+    },
+    "tests/hir_identity_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for owned HIR identity, TypeAst recovery boundaries, macro provenance, and diagnostic-free typed HIR construction."
     },
     "tests/hir_keyword_invariant.rs": {
       "class": "Contract",

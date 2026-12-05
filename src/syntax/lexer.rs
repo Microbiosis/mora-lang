@@ -51,6 +51,10 @@ pub enum TokenKind {
     Break,
     Continue,
     Effect,
+    Pure,
+    Io,
+    Async,
+    Stm,
     Perform,
     Handle,
     Spawn,
@@ -154,6 +158,10 @@ impl TokenKind {
             | Self::Break
             | Self::Continue
             | Self::Effect
+            | Self::Pure
+            | Self::Io
+            | Self::Async
+            | Self::Stm
             | Self::Perform
             | Self::Handle
             | Self::Spawn

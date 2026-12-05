@@ -656,7 +656,7 @@
     },
     "tests/lexer_v2.rs": {
       "class": "Contract",
-      "note": "Contract tests for the single v2 lexer, including comment removal, double-minus tokenization, v2 keywords, operators, malformed input, and source-aware UTF-8 byte spans."
+      "note": "Contract tests for the single v2 lexer, including comment removal, double-minus tokenization, v2 keywords and reserved effect labels, operators, malformed input, and source-aware UTF-8 byte spans."
     },
     "tests/linalg_dimension_checks.rs": {
       "class": "Contract",

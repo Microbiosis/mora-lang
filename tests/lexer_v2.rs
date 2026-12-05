@@ -119,6 +119,38 @@ fn keywords_follow_v2_and_removed_keywords_become_identifiers() {
 }
 
 #[test]
+fn reserved_effect_labels_have_dedicated_token_kinds() {
+    let tokens = lex("pure io async stm", SourceId::new(11));
+    assert_eq!(
+        tokens.iter().map(|token| token.kind).collect::<Vec<_>>(),
+        vec![
+            TokenKind::Pure,
+            TokenKind::Io,
+            TokenKind::Async,
+            TokenKind::Stm,
+        ]
+    );
+
+    for (text, kind) in [
+        ("pure", TokenKind::Pure),
+        ("io", TokenKind::Io),
+        ("async", TokenKind::Async),
+        ("stm", TokenKind::Stm),
+    ] {
+        assert_eq!(mora::syntax::lexer::keyword(text), Some(kind));
+        assert_eq!(mora::syntax::SyntaxKind::keyword(text), None);
+    }
+
+    let lossless = mora::syntax::tokenize("pure io async stm");
+    assert!(
+        lossless
+            .iter()
+            .filter(|token| !token.kind.is_trivia())
+            .all(|token| token.kind == mora::syntax::SyntaxKind::Ident)
+    );
+}
+
+#[test]
 fn malformed_input_emits_error_tokens_without_losing_bytes() {
     let source = "§ \"abc /*";
     let tokens = lex(source, SourceId::new(9));

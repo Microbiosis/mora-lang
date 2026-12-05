@@ -623,6 +623,13 @@
       "reason": "R1-3 verifies malformed characters, strings, and block comments produce advancing error tokens with exact spans.",
       "related_item": "Task R1-3",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::reserved_effect_labels_have_dedicated_token_kinds",
+      "category": "added",
+      "reason": "R1-3 Fix Round 1 regresses dedicated v2 token kinds for the reserved pure, io, async, and stm effect labels and their shared keyword-table classification.",
+      "related_item": "Task R1-3",
+      "added_kind": "regression_test"
     }
   ]
 }

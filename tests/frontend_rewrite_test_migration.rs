@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_327;
+const EXPECTED_NEW_PASSED: u64 = 2_337;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 154);
+    assert_eq!(ledger.entries.len(), 164);
     assert!(
         ledger
             .entries
@@ -373,6 +373,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "src/lsp/server.rs::tests::hir_style_error_diagnostic_maps_byte_column_to_utf16",
         "tests/lsp_syntax_diagnostics.rs::lsp_hir_diagnostic_range_covers_bmp_duplicate_tag",
         "tests/lsp_syntax_diagnostics.rs::lsp_hir_diagnostic_range_covers_non_bmp_duplicate_tag",
+        "tests/plan_task_gate.rs::valid_fixture_passes_validate_only_and_logs_success",
+        "tests/plan_task_gate.rs::missing_task_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::missing_required_file_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::missing_plan_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::missing_report_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::incomplete_report_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::non_clean_review_verdict_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::full_mode_runs_required_commands_and_logs_exit_codes",
+        "tests/plan_task_gate.rs::full_mode_rejects_dirty_worktree_without_running_cargo",
+        "tests/plan_task_gate.rs::failed_cargo_command_fails_and_logs_exit_code",
     ];
     expected.sort();
     assert_eq!(actual, expected);

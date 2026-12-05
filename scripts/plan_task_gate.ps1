@@ -1,0 +1,488 @@
+[CmdletBinding()]
+param(
+    [string]$PlanPath = (Join-Path (Split-Path -Parent $PSScriptRoot) 'docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md'),
+    [string]$TaskId,
+    [string]$ReportPath,
+    [string]$ReviewVerdict = 'clean',
+    [string]$Worktree = (Get-Location).Path,
+    [string]$LogPath = '.superpowers/sdd/plan-task-gate.log',
+    [switch]$ValidateOnly
+)
+
+Set-StrictMode -Version Latest
+$ErrorActionPreference = 'Stop'
+
+$RepositoryRoot = [System.IO.Path]::GetFullPath((Split-Path -Parent $PSScriptRoot))
+$Utf8NoBom = New-Object System.Text.UTF8Encoding($false)
+$ResolvedWorktree = ''
+$ResolvedPlanPath = ''
+$ResolvedReportPath = ''
+$ResolvedLogPath = ''
+$CommandRecords = New-Object 'System.Collections.Generic.List[object]'
+$LogWriteFailed = $false
+
+function Resolve-GatePath {
+    param([string]$Path)
+
+    if ([string]::IsNullOrWhiteSpace($Path)) {
+        throw 'A required path is empty.'
+    }
+    if ([System.IO.Path]::IsPathRooted($Path)) {
+        return [System.IO.Path]::GetFullPath($Path)
+    }
+    return [System.IO.Path]::GetFullPath((Join-Path $ResolvedWorktree $Path))
+}
+
+function Split-TopLevelCommas {
+    param([string]$Text)
+
+    $parts = New-Object 'System.Collections.Generic.List[string]'
+    $start = 0
+    $depth = 0
+    for ($index = 0; $index -lt $Text.Length; $index++) {
+        $character = $Text[$index]
+        if ($character -eq '{') {
+            $depth++
+        }
+        elseif ($character -eq '}') {
+            $depth--
+            if ($depth -lt 0) {
+                throw "Unbalanced brace pattern: $Text"
+            }
+        }
+        elseif ($character -eq ',' -and $depth -eq 0) {
+            $parts.Add($Text.Substring($start, $index - $start).Trim())
+            $start = $index + 1
+        }
+    }
+    if ($depth -ne 0) {
+        throw "Unbalanced brace pattern: $Text"
+    }
+    $parts.Add($Text.Substring($start).Trim())
+    foreach ($part in $parts) {
+        if ([string]::IsNullOrWhiteSpace($part)) {
+            throw "Empty path in pattern: $Text"
+        }
+    }
+    return $parts.ToArray()
+}
+
+function Expand-BracePattern {
+    param([string]$Pattern)
+
+    $open = $Pattern.IndexOf('{')
+    if ($open -lt 0) {
+        if ($Pattern.Contains('}')) {
+            throw "Unbalanced brace pattern: $Pattern"
+        }
+        return @($Pattern)
+    }
+
+    $depth = 0
+    $close = -1
+    for ($index = $open; $index -lt $Pattern.Length; $index++) {
+        if ($Pattern[$index] -eq '{') {
+            $depth++
+        }
+        elseif ($Pattern[$index] -eq '}') {
+            $depth--
+            if ($depth -eq 0) {
+                $close = $index
+                break
+            }
+        }
+    }
+    if ($close -lt 0) {
+        throw "Unbalanced brace pattern: $Pattern"
+    }
+
+    $prefix = $Pattern.Substring(0, $open)
+    $inner = $Pattern.Substring($open + 1, $close - $open - 1)
+    $suffix = $Pattern.Substring($close + 1)
+    $expanded = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($alternative in (Split-TopLevelCommas $inner)) {
+        foreach ($expandedAlternative in (Expand-BracePattern $alternative)) {
+            foreach ($expandedSuffix in (Expand-BracePattern $suffix)) {
+                $expanded.Add($prefix + $expandedAlternative + $expandedSuffix)
+            }
+        }
+    }
+    return $expanded.ToArray()
+}
+
+function Get-TaskSection {
+    param([string]$PlanText)
+
+    $lines = $PlanText -split "`r?`n"
+    $headerPattern = '^###\s+Task\s+' + [regex]::Escape($TaskId) + '\s*:'
+    $start = -1
+    for ($index = 0; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match $headerPattern) {
+            $start = $index
+            break
+        }
+    }
+    if ($start -lt 0) {
+        throw "Task $TaskId was not found in the implementation plan."
+    }
+
+    $section = New-Object 'System.Collections.Generic.List[string]'
+    for ($index = $start + 1; $index -lt $lines.Count; $index++) {
+        if ($lines[$index] -match '^#{1,3}\s+') {
+            break
+        }
+        $section.Add($lines[$index])
+    }
+    return ($section -join [Environment]::NewLine)
+}
+
+function Get-FileEntries {
+    param([string]$Section)
+
+    $entries = New-Object 'System.Collections.Generic.List[object]'
+    $inFiles = $false
+    foreach ($line in ($Section -split "`r?`n")) {
+        if ($line -match '^\*\*Files:\*\*\s*$') {
+            $inFiles = $true
+            continue
+        }
+        if (-not $inFiles) {
+            continue
+        }
+        if ($line -match '^\*\*' -or $line -match '^#{1,3}\s+') {
+            break
+        }
+        if ($line -notmatch '^-\s+(Create|Modify|Test|Delete)\s*:\s*(.*)$') {
+            continue
+        }
+
+        $action = $Matches[1]
+        $payload = $Matches[2].Trim()
+        $pathSpecs = @(
+            [regex]::Matches($payload, '`([^`]*)`') | ForEach-Object { $_.Groups[1].Value }
+        )
+        if ($pathSpecs.Count -eq 0) {
+            $pathSpecs = @($payload)
+        }
+        foreach ($pathSpec in $pathSpecs) {
+            foreach ($path in (Split-TopLevelCommas $pathSpec)) {
+                $entries.Add([pscustomobject]@{ Action = $action; Path = $path })
+            }
+        }
+    }
+    if (-not $inFiles) {
+        throw "Task $TaskId has no **Files:** section."
+    }
+    return $entries.ToArray()
+}
+
+function Get-RequiredPaths {
+    param([object[]]$Entries)
+
+    $required = New-Object 'System.Collections.Generic.List[object]'
+    foreach ($entry in $Entries) {
+        if ($entry.Action -eq 'Delete') {
+            continue
+        }
+        $path = $entry.Path.Trim()
+        if ($path -ieq 'none' -or $path -ieq 'all targets') {
+            continue
+        }
+        $path = $path -replace '::.*$', ''
+        foreach ($expanded in (Expand-BracePattern $path)) {
+            if ($expanded -ieq 'none' -or $expanded -ieq 'all targets') {
+                continue
+            }
+            $required.Add([pscustomobject]@{ Action = $entry.Action; Path = $expanded })
+        }
+    }
+    return $required.ToArray()
+}
+
+function Convert-GlobToRegex {
+    param([string]$Pattern)
+
+    $pattern = $Pattern.Replace('\', '/')
+    $builder = New-Object System.Text.StringBuilder
+    [void]$builder.Append('^')
+    for ($index = 0; $index -lt $pattern.Length; $index++) {
+        $character = $pattern[$index]
+        if ($character -eq '*' -and $index + 1 -lt $pattern.Length -and $pattern[$index + 1] -eq '*') {
+            if ($index + 2 -lt $pattern.Length -and $pattern[$index + 2] -eq '/') {
+                [void]$builder.Append('(?:.*/)?')
+                $index += 2
+            }
+            else {
+                [void]$builder.Append('.*')
+                $index++
+            }
+        }
+        elseif ($character -eq '*') {
+            [void]$builder.Append('[^/]*')
+        }
+        elseif ($character -eq '?') {
+            [void]$builder.Append('[^/]')
+        }
+        else {
+            [void]$builder.Append([regex]::Escape($character.ToString()))
+        }
+    }
+    [void]$builder.Append('$')
+    return $builder.ToString()
+}
+
+function Test-GlobPath {
+    param([string]$Pattern)
+
+    $normalized = $Pattern.Replace('\', '/')
+    $wildcard = $normalized.IndexOfAny([char[]]@('*', '?'))
+    if ($wildcard -lt 0) {
+        return Test-Path -LiteralPath (Join-Path $ResolvedWorktree $Pattern)
+    }
+
+    $prefix = $normalized.Substring(0, $wildcard)
+    $lastSlash = $prefix.LastIndexOf('/')
+    $baseRelative = if ($lastSlash -ge 0) { $prefix.Substring(0, $lastSlash) } else { '' }
+    $basePath = if ([string]::IsNullOrEmpty($baseRelative)) {
+        $ResolvedWorktree
+    }
+    else {
+        Join-Path $ResolvedWorktree $baseRelative
+    }
+    if (-not (Test-Path -LiteralPath $basePath -PathType Container)) {
+        return $false
+    }
+
+    $regex = [regex]::new((Convert-GlobToRegex $normalized), [System.Text.RegularExpressions.RegexOptions]::IgnoreCase)
+    foreach ($entry in [System.IO.Directory]::EnumerateFileSystemEntries(
+            $basePath,
+            '*',
+            [System.IO.SearchOption]::AllDirectories)) {
+        $relative = $entry.Substring($ResolvedWorktree.Length).TrimStart([char[]]@('\', '/')).Replace('\', '/')
+        if ($regex.IsMatch($relative)) {
+            return $true
+        }
+    }
+    return $false
+}
+
+function Test-RequiredPath {
+    param([string]$Pattern)
+
+    if ([System.IO.Path]::IsPathRooted($Pattern)) {
+        throw "Plan path must be worktree-relative: $Pattern"
+    }
+    $normalized = $Pattern.Replace('/', '\')
+    $directoryPattern = '^(.*)[\\/]\*\*$'
+    $isDirectoryGlob = $normalized -match $directoryPattern
+    $hasWildcard = $normalized.Contains('*') -or $normalized.Contains('?')
+    $pathToResolve = $normalized
+    if ($isDirectoryGlob) {
+        $pathToResolve = $Matches[1]
+    }
+    elseif ($hasWildcard) {
+        $wildcard = $normalized.IndexOfAny([char[]]@('*', '?'))
+        $prefix = $normalized.Substring(0, $wildcard)
+        $lastSeparator = $prefix.LastIndexOfAny([char[]]@('\', '/'))
+        $pathToResolve = if ($lastSeparator -ge 0) { $prefix.Substring(0, $lastSeparator) } else { '.' }
+    }
+
+    $fullPath = [System.IO.Path]::GetFullPath((Join-Path $ResolvedWorktree $pathToResolve))
+    $worktreePrefix = $ResolvedWorktree.TrimEnd([char[]]@('\', '/')) + '\'
+    if (-not $fullPath.Equals($ResolvedWorktree, [System.StringComparison]::OrdinalIgnoreCase) -and
+        -not $fullPath.StartsWith($worktreePrefix, [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Plan path escapes the worktree: $Pattern"
+    }
+
+    if ($isDirectoryGlob) {
+        return Test-Path -LiteralPath $fullPath -PathType Container
+    }
+    if ($hasWildcard) {
+        return Test-GlobPath $normalized
+    }
+    return Test-Path -LiteralPath $fullPath
+}
+
+function Add-CommandRecord {
+    param([string]$CommandText, [string]$ExitCode, [string]$OutputText)
+
+    $CommandRecords.Add([pscustomobject]@{
+        Command = $CommandText
+        ExitCode = $ExitCode
+        Output = $OutputText
+    })
+}
+
+function Invoke-GateCommand {
+    param([string]$File, [string[]]$Arguments, [string]$CommandText)
+
+    $outputLines = @()
+    $exitCode = -1
+    $previousErrorActionPreference = $ErrorActionPreference
+    $ErrorActionPreference = 'Continue'
+    try {
+        $null = Get-Command $File -ErrorAction Stop
+        $global:LASTEXITCODE = $null
+        $outputLines = @(& $File @Arguments 2>&1)
+        $exitCode = if ($null -eq $LASTEXITCODE) { -1 } else { [int]$LASTEXITCODE }
+    }
+    catch {
+        $outputLines = @($_.Exception.Message)
+        $exitCode = -1
+    }
+    finally {
+        $ErrorActionPreference = $previousErrorActionPreference
+    }
+
+    $outputText = (($outputLines | ForEach-Object { $_.ToString() }) -join [Environment]::NewLine).Trim()
+    Add-CommandRecord $CommandText ([string]$exitCode) $outputText
+    return [pscustomobject]@{ ExitCode = $exitCode; Output = $outputText }
+}
+
+function Write-GateLog {
+    param([string]$Result, [string]$ErrorText)
+
+    $lines = New-Object 'System.Collections.Generic.List[string]'
+    $lines.Add('[' + [DateTimeOffset]::UtcNow.ToString('o') + ']')
+    $lines.Add("TaskId: $TaskId")
+    $lines.Add("PlanPath: $ResolvedPlanPath")
+    $lines.Add("ReportPath: $ResolvedReportPath")
+    $lines.Add("ReviewVerdict: $ReviewVerdict")
+    $lines.Add("Worktree: $ResolvedWorktree")
+    $lines.Add("ValidateOnly: $ValidateOnly")
+    foreach ($record in $CommandRecords) {
+        $lines.Add("Command: $($record.Command)")
+        $lines.Add("ExitCode: $($record.ExitCode)")
+        if (-not [string]::IsNullOrWhiteSpace($record.Output)) {
+            $lines.Add('Output:')
+            $lines.Add($record.Output)
+        }
+    }
+    $lines.Add("Result: $Result")
+    if (-not [string]::IsNullOrWhiteSpace($ErrorText)) {
+        $lines.Add("Error: $ErrorText")
+    }
+    $lines.Add('')
+    [System.IO.File]::AppendAllText($ResolvedLogPath, ($lines -join [Environment]::NewLine), $Utf8NoBom)
+}
+
+try {
+    if ([string]::IsNullOrWhiteSpace($Worktree)) {
+        throw 'Worktree must not be empty.'
+    }
+    $ResolvedWorktree = [System.IO.Path]::GetFullPath($Worktree)
+    if (-not (Test-Path -LiteralPath $ResolvedWorktree -PathType Container)) {
+        throw "Worktree directory does not exist: $ResolvedWorktree"
+    }
+
+    $ResolvedPlanPath = Resolve-GatePath $PlanPath
+    $ResolvedReportPath = if ([string]::IsNullOrWhiteSpace($ReportPath)) { '' } else { Resolve-GatePath $ReportPath }
+    $ResolvedLogPath = Resolve-GatePath $LogPath
+    $logDirectory = [System.IO.Path]::GetDirectoryName($ResolvedLogPath)
+    if (-not [string]::IsNullOrEmpty($logDirectory)) {
+        [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+    }
+
+    if ([string]::IsNullOrWhiteSpace($TaskId)) {
+        throw 'TaskId must not be empty.'
+    }
+    if ([string]::IsNullOrWhiteSpace($ReportPath)) {
+        throw 'ReportPath must not be empty.'
+    }
+    if (-not (Test-Path -LiteralPath $ResolvedPlanPath -PathType Leaf)) {
+        throw "Implementation plan does not exist: $ResolvedPlanPath"
+    }
+
+    $planText = [System.IO.File]::ReadAllText($ResolvedPlanPath)
+    $section = Get-TaskSection $planText
+    $entries = @(Get-FileEntries $section)
+    $requiredPaths = @(Get-RequiredPaths $entries)
+    $missingPaths = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($required in $requiredPaths) {
+        if (-not (Test-RequiredPath $required.Path)) {
+            $missingPaths.Add($required.Path)
+        }
+    }
+    if ($missingPaths.Count -gt 0) {
+        throw ('Missing required plan paths: ' + ($missingPaths -join ', '))
+    }
+
+    if (-not (Test-Path -LiteralPath $ResolvedReportPath -PathType Leaf)) {
+        throw "Task report does not exist: $ResolvedReportPath"
+    }
+    $reportText = [System.IO.File]::ReadAllText($ResolvedReportPath)
+    if ($reportText.IndexOf($TaskId, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "Task report does not mention task ID ${TaskId}: $ResolvedReportPath"
+    }
+    if ($reportText.IndexOf('COMPLETE', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
+        throw "Task report is not marked COMPLETE: $ResolvedReportPath"
+    }
+    if (-not [string]::Equals($ReviewVerdict.Trim(), 'clean', [System.StringComparison]::OrdinalIgnoreCase)) {
+        throw "Review verdict must be clean; got '$ReviewVerdict'."
+    }
+
+    if ($ValidateOnly) {
+        Add-CommandRecord '(not run; ValidateOnly)' 'not-run (ValidateOnly)' '<structural validation only>'
+    }
+    else {
+        $gitResult = Invoke-GateCommand 'git' @('status', '--porcelain') 'git status --porcelain'
+        if ($gitResult.ExitCode -ne 0) {
+            throw "git status failed with exit code $($gitResult.ExitCode): $($gitResult.Output)"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($gitResult.Output)) {
+            throw "Git worktree is not clean: $($gitResult.Output)"
+        }
+
+        $commands = @(
+            [pscustomobject]@{
+                File = 'cargo'
+                Arguments = @('fmt', '--all', '--', '--check')
+                Text = 'cargo fmt --all -- --check'
+            },
+            [pscustomobject]@{
+                File = 'cargo'
+                Arguments = @('clippy', '--all-targets', '--all-features', '--', '-D', 'warnings')
+                Text = 'cargo clippy --all-targets --all-features -- -D warnings'
+            },
+            [pscustomobject]@{
+                File = 'cargo'
+                Arguments = @('test', '--all-targets', '-j', '1', '--no-fail-fast')
+                Text = 'cargo test --all-targets -j 1 --no-fail-fast'
+            },
+            [pscustomobject]@{
+                File = 'cargo'
+                Arguments = @(
+                    'test',
+                    '--test', 'core_architecture_guard',
+                    '--test', 'doc_link_hygiene',
+                    '--test', 'agent_context_authority'
+                )
+                Text = 'cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority'
+            }
+        )
+        $failures = New-Object 'System.Collections.Generic.List[string]'
+        foreach ($command in $commands) {
+            $result = Invoke-GateCommand $command.File $command.Arguments $command.Text
+            if ($result.ExitCode -ne 0) {
+                $failures.Add("$($command.Text) (exit code $($result.ExitCode))")
+            }
+        }
+        if ($failures.Count -gt 0) {
+            throw ('Gate commands failed: ' + ($failures -join '; '))
+        }
+    }
+
+    Write-GateLog 'PASS' ''
+}
+catch {
+    $message = $_.Exception.Message
+    if (-not $LogWriteFailed -and -not [string]::IsNullOrWhiteSpace($ResolvedLogPath)) {
+        try {
+            Write-GateLog 'FAIL' $message
+        }
+        catch {
+            $LogWriteFailed = $true
+        }
+    }
+    throw
+}

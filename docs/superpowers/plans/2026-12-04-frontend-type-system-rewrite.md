@@ -20,6 +20,7 @@
 - Temporary test files use only `src/test_support.rs` `TempDir` / `TempFile`.
 - Every behavior change is TDD: failing test first, then implementation, then focused and full verification.
 - After every Subagent task review passes, run `scripts/clean_build_artifacts.ps1` for the execution worktree before starting the next task; pass `-Worktree` when execution uses a different path.
+- After every task review passes and before the next task starts, run `scripts/plan_task_gate.ps1` with the completed task ID, report path, execution worktree, and `-ReviewVerdict clean`; this implementation plan remains the sole acceptance standard.
 - Do not touch the user's 62 pre-existing staged files except where an approved task explicitly requires the same path; preserve unrelated staged content.
 
 ---

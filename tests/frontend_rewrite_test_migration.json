@@ -1078,6 +1078,76 @@
       "reason": "R1-4 I3 boundary follow-up regresses HIR diagnostic end offsets landing inside a non-BMP scalar and producing inverted LSP ranges.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::valid_fixture_passes_validate_only_and_logs_success",
+      "category": "added",
+      "reason": "Task 61 adds Contract coverage for successful structural gate validation and success logging.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::missing_task_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage for a task ID absent from the implementation plan.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::missing_required_file_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage for missing plan-required files after brace, directory, and test-path normalization.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::missing_plan_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage for a missing implementation plan input.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::missing_report_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage for a missing task report input.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::incomplete_report_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds Contract coverage requiring the task report to contain COMPLETE.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::non_clean_review_verdict_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 adds Contract coverage rejecting every review verdict other than clean.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::full_mode_runs_required_commands_and_logs_exit_codes",
+      "category": "added",
+      "reason": "Task 61 adds full-mode coverage for the exact Cargo gate commands, clean-worktree check, and exit-code logging.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::full_mode_rejects_dirty_worktree_without_running_cargo",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage preventing Cargo execution when the git worktree is dirty.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::failed_cargo_command_fails_and_logs_exit_code",
+      "category": "added",
+      "reason": "Task 61 adds fail-closed coverage recording a failed Cargo command and rejecting the overall gate.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
     }
   ]
 }

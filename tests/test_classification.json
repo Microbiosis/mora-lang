@@ -1034,6 +1034,10 @@
       "class": "Contract",
       "note": "Contract tests for parser_v3_minimal."
     },
+    "tests/plan_task_gate.rs": {
+      "class": "Contract",
+      "note": "Contract tests for the plan-driven SDD task gate, including fail-closed validation, logging, and full-mode command execution."
+    },
     "tests/pipe_multiline.rs": {
       "class": "Contract",
       "note": "Contract tests for pipe_multiline."

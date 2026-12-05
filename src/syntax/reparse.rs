@@ -33,7 +33,10 @@ pub fn incremental_reparse(
     edit_end: usize,
 ) -> Reparse {
     let full = || Reparse {
-        root: Arc::new(super::parse_green(new_src)),
+        root: Arc::new(super::parser::parse_into_green_with_source_id(
+            old.source_id(),
+            new_src,
+        )),
         reused: 0,
         reparsed: 0,
     };
@@ -104,7 +107,10 @@ pub fn incremental_reparse(
         }
     }
 
-    let middle = super::parse_green(&new_src[span_start..span_end_new]);
+    let middle = super::parser::parse_into_green_with_source_id(
+        old.source_id(),
+        &new_src[span_start..span_end_new],
+    );
     let mut reparsed = 0usize;
     for child in middle.children() {
         if matches!(child, GreenChild::Node(_)) {
@@ -120,7 +126,8 @@ pub fn incremental_reparse(
         }
     }
 
-    let root = Arc::new(GreenNode::new(SyntaxKind::SourceFile, rebuilt));
+    let root =
+        Arc::new(GreenNode::new(SyntaxKind::SourceFile, rebuilt).with_source_id(old.source_id()));
     // 文本必须严格等于新源码；否则回退（防御性，不影响常规路径）。
     if root.to_text() != new_src {
         return full();

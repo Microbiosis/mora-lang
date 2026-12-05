@@ -7,20 +7,28 @@
 //! - **结构先于语义**：类型与模式解析为保留全部 token 的结构子树（`TypeRef` / `PatternRef`），
 //!   语义解析留给 Stage B 的 HIR lowering。
 
+use crate::common::ids::SourceId;
+
 use super::green::{GreenNode, GreenNodeBuilder};
 use super::kind::SyntaxKind;
 use super::lexer::{LosslessLexeme, tokenize};
 
 mod lookahead;
+mod select;
 mod unpack;
 
 pub fn parse_into_green(src: &str) -> GreenNode {
+    parse_into_green_with_source_id(SourceId::new(0), src)
+}
+
+/// Parses lossless source text and tags every green node with its source identity.
+pub fn parse_into_green_with_source_id(source_id: SourceId, src: &str) -> GreenNode {
     let toks = tokenize(src);
     // 递归下降前哨：深嵌套 / 超长单行语句在进入递归之前拦下，直接返回
     // 整份源码的单个 Error token 树（to_text 仍逐字节无损）；诊断文本由
     // syntax::precheck_errors 给出，不依赖这里的 Error token。
     if super::precheck::recursion_hazard(&toks) {
-        return super::precheck::whole_source_tree(src);
+        return super::precheck::whole_source_tree(src).with_source_id(source_id);
     }
     let mut parser = Parser {
         src,
@@ -31,7 +39,7 @@ pub fn parse_into_green(src: &str) -> GreenNode {
         node_stack: Vec::new(),
         in_struct_field_default: false,
         in_unpack_head: false,
-        builder: GreenNodeBuilder::new(),
+        builder: GreenNodeBuilder::new().with_source_id(source_id),
     };
     parser.source_file();
     parser.builder.finish()
@@ -193,6 +201,12 @@ impl<'a> Parser<'a> {
         if !self.eof() {
             self.bump_all();
         }
+        self.finish();
+    }
+
+    /// Records a missing required construct without consuming a block delimiter.
+    fn empty_error_node(&mut self) {
+        self.start(SyntaxKind::ErrorNode);
         self.finish();
     }
 
@@ -804,10 +818,13 @@ impl<'a> Parser<'a> {
             self.error_node();
         }
         while !self.at_stmt_end() && !self.at(SyntaxKind::InKw) {
-            self.bump();
+            self.error_node();
         }
         if self.eat(SyntaxKind::InKw) {
             self.expr(0);
+            while !self.at_stmt_end() && !self.at(SyntaxKind::LBrace) {
+                self.error_node();
+            }
         }
         self.loop_body();
         self.finish();
@@ -940,7 +957,9 @@ impl<'a> Parser<'a> {
                         self.expr(0);
                         self.finish();
                     }
+                    let mut has_arrow = false;
                     if self.eat(SyntaxKind::FatArrow) || self.eat(SyntaxKind::Arrow) {
+                        has_arrow = true;
                         if self.at(SyntaxKind::Newline) {
                             self.eat(SyntaxKind::Newline);
                             // 只有 trivia 的“空臂体”（`1 ->` 后直接 end/}）：即使
@@ -948,8 +967,7 @@ impl<'a> Parser<'a> {
                             // 终止——不能用位置比较（blank 前后会被 flush_ws 吃掉）。
                             self.flush_ws();
                             if self.cur().is_none_or(|kind| kind == stop) {
-                                self.start(SyntaxKind::ErrorNode);
-                                self.finish();
+                                self.empty_error_node();
                             } else {
                                 self.stmt_list(&[stop]);
                             }
@@ -957,8 +975,17 @@ impl<'a> Parser<'a> {
                             self.expr(0);
                         }
                     }
+                    if !has_arrow {
+                        if self.at(stop) || self.at(SyntaxKind::Newline) || self.eof() {
+                            self.empty_error_node();
+                        } else {
+                            while !self.at_stmt_end() && !self.at(stop) {
+                                self.error_node();
+                            }
+                        }
+                    }
                     if self.pos == before {
-                        self.bump();
+                        self.error_node();
                     }
                     self.finish();
                 }
@@ -974,7 +1001,10 @@ impl<'a> Parser<'a> {
         let mut depth = 0i32;
         while let Some(kind) = self.cur() {
             if depth == 0 {
-                if matches!(kind, SyntaxKind::FatArrow | SyntaxKind::Arrow) {
+                if matches!(
+                    kind,
+                    SyntaxKind::FatArrow | SyntaxKind::Arrow | SyntaxKind::RBrace
+                ) {
                     break;
                 }
                 if kind == SyntaxKind::Ident && self.text_at(self.pos) == "when" {
@@ -1246,70 +1276,6 @@ impl<'a> Parser<'a> {
         }
         self.eat(SyntaxKind::Comma);
         self.expr(0);
-        self.finish();
-    }
-
-    /// `select`：Go 式公平多路复用语句。
-    ///
-    /// 臂条件必须是**结构化表达式**，而不是一段模式 token 文本：
-    /// - `case binding = ch.recv() => body` → `Expr` + `=` + `Expr`；
-    /// - `case ch.recv() => body` / `case ch.send(v) => body` → 单个 `Expr`；
-    /// - `case timeout(ms) => body` → 单个调用 `Expr`；
-    /// - `case default => body` → 单个路径 `Expr`。
-    ///
-    /// 臂体的两种历史形态都接受：表达式体（与 `->` / `=>` 同一行）与
-    /// `do … end` 块体（对齐 旧前端 的 `emit_select_arm_body`）。
-    /// 花括号形态无 `end`（`select { … }`）。
-    fn select_stmt(&mut self) {
-        self.start(SyntaxKind::SelectStmt);
-        self.bump(); // select
-        let brace_form = self.at(SyntaxKind::LBrace);
-        if brace_form {
-            self.bump(); // {
-        } else {
-            self.eat(SyntaxKind::Newline);
-        }
-        let stop = if brace_form {
-            SyntaxKind::RBrace
-        } else {
-            SyntaxKind::EndKw
-        };
-        loop {
-            self.flush_ws();
-            match self.cur() {
-                None => break,
-                Some(kind) if kind == stop => break,
-                Some(SyntaxKind::Newline) => self.bump(),
-                Some(SyntaxKind::Comma) => self.bump(),
-                _ => {
-                    self.start(SyntaxKind::MatchArm);
-                    let before = self.pos;
-                    if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "case" {
-                        self.bump(); // case
-                    }
-                    // 条件表达式：`v = ch.recv()` 的左部是绑定名，先按表达式读。
-                    self.expr(0);
-                    if self.eat(SyntaxKind::Assign) {
-                        self.expr(0);
-                    }
-                    if self.eat(SyntaxKind::FatArrow) || self.eat(SyntaxKind::Arrow) {
-                        if self.at(SyntaxKind::DoKw) {
-                            self.bump(); // do
-                            self.eat(SyntaxKind::Newline);
-                            self.stmt_list(&[SyntaxKind::EndKw]);
-                            self.eat(SyntaxKind::EndKw);
-                        } else {
-                            self.expr(0);
-                        }
-                    }
-                    if self.pos == before {
-                        self.bump();
-                    }
-                    self.finish();
-                }
-            }
-        }
-        self.eat(stop);
         self.finish();
     }
 

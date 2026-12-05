@@ -630,6 +630,41 @@
       "reason": "R1-3 Fix Round 1 regresses dedicated v2 token kinds for the reserved pure, io, async, and stm effect labels and their shared keyword-table classification.",
       "related_item": "Task R1-3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::parser_never_silently_discards_unexpected_tokens",
+      "category": "added",
+      "reason": "R1-4 regresses the for-header recovery path that previously accepted unexpected tokens without an ErrorNode or diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::diagnostics_match_error_node_spans",
+      "category": "added",
+      "reason": "R1-4 verifies every parser recovery node produces an E1001 diagnostic with the exact source span.",
+      "related_item": "Task R1-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::match_arm_without_arrow_is_not_silently_accepted",
+      "category": "added",
+      "reason": "R1-4 regresses match arms without an arrow being accepted without parser recovery.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::red_tree_diagnostics_use_absolute_offsets",
+      "category": "added",
+      "reason": "R1-4 verifies red-tree diagnostics preserve source identity and adjust spans to absolute offsets.",
+      "related_item": "Task R1-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_incremental.rs::malformed_statement_edit_reuses_unchanged_siblings",
+      "category": "added",
+      "reason": "R1-4 verifies incremental reparsing remains lossless and diagnostic while reusing unchanged sibling subtrees.",
+      "related_item": "Task R1-4",
+      "added_kind": "new_coverage"
     }
   ]
 }

@@ -4,6 +4,9 @@
 
 use std::sync::Arc;
 
+use crate::common::diagnostic::Diagnostic;
+use crate::common::span::SourceSpan;
+
 use super::green::{GreenChild, GreenNode, GreenToken};
 use super::kind::SyntaxKind;
 
@@ -147,6 +150,33 @@ impl SyntaxNode {
     /// 本子树完整文本（迭代实现，深层嵌套安全）。
     pub fn to_text(&self) -> String {
         self.green.to_text()
+    }
+
+    /// Alias for [`SyntaxNode::to_text`].
+    pub fn text(&self) -> String {
+        self.to_text()
+    }
+
+    /// Whether this subtree contains an explicit parser recovery node.
+    pub fn has_error_node(&self) -> bool {
+        self.green.has_error_node()
+    }
+
+    /// Returns diagnostics with offsets adjusted to this red node's absolute position.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        self.green
+            .diagnostics()
+            .into_iter()
+            .map(|mut diagnostic| {
+                let span = diagnostic.span;
+                diagnostic.span = SourceSpan::new(
+                    span.source_id(),
+                    self.offset as usize + span.start(),
+                    self.offset as usize + span.end(),
+                );
+                diagnostic
+            })
+            .collect()
     }
 }
 

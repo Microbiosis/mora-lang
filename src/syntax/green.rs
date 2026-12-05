@@ -2,6 +2,10 @@
 
 use std::sync::Arc;
 
+use crate::common::diagnostic::{Diagnostic, Severity};
+use crate::common::ids::SourceId;
+use crate::common::span::SourceSpan;
+
 use super::kind::SyntaxKind;
 
 /// 一个绿 token：种类 + 原始文本（含 trivia 与错误片段）。
@@ -56,6 +60,7 @@ pub struct GreenNode {
     kind: SyntaxKind,
     text_len: u32,
     children: Vec<GreenChild>,
+    source_id: SourceId,
 }
 
 impl GreenNode {
@@ -65,7 +70,17 @@ impl GreenNode {
             kind,
             text_len,
             children,
+            source_id: SourceId::new(0),
         }
+    }
+
+    pub(crate) fn with_source_id(mut self, source_id: SourceId) -> Self {
+        self.source_id = source_id;
+        self
+    }
+
+    pub(crate) fn source_id(&self) -> SourceId {
+        self.source_id
     }
 
     pub fn kind(&self) -> SyntaxKind {
@@ -78,6 +93,69 @@ impl GreenNode {
 
     pub fn children(&self) -> &[GreenChild] {
         &self.children
+    }
+
+    /// Whether this subtree contains an explicit parser recovery node.
+    pub fn has_error_node(&self) -> bool {
+        let mut stack = vec![self];
+        while let Some(node) = stack.pop() {
+            if node.kind == SyntaxKind::ErrorNode {
+                return true;
+            }
+            for child in &node.children {
+                if let GreenChild::Node(child) = child {
+                    stack.push(child);
+                }
+            }
+        }
+        false
+    }
+
+    /// Returns source-aware diagnostics for recovery nodes and invalid tokens.
+    ///
+    /// Offsets are relative to this green node. The traversal is iterative so
+    /// deeply nested user input cannot overflow the call stack.
+    pub fn diagnostics(&self) -> Vec<Diagnostic> {
+        let mut diagnostics = Vec::new();
+        let mut stack = vec![(self, 0usize, 0usize, 0usize)];
+        while let Some((node, base, next_child, child_offset)) = stack.pop() {
+            if node.kind == SyntaxKind::ErrorNode {
+                diagnostics.push(Diagnostic::new(
+                    "E1001",
+                    Severity::Error,
+                    "unexpected token in CST",
+                    SourceSpan::new(self.source_id, base, base + node.text_len as usize),
+                ));
+                continue;
+            }
+            let Some(child) = node.children.get(next_child) else {
+                continue;
+            };
+            let child_start = child_offset;
+            let next_offset = child_start + child.text_len() as usize;
+            stack.push((node, base, next_child + 1, next_offset));
+            match child {
+                GreenChild::Token(token) => {
+                    if token.kind() == SyntaxKind::Error {
+                        diagnostics.push(Diagnostic::new(
+                            "E1001",
+                            Severity::Error,
+                            "invalid token",
+                            SourceSpan::new(self.source_id, child_start, next_offset),
+                        ));
+                    }
+                }
+                GreenChild::Node(child) => {
+                    stack.push((child, child_start, 0, child_start));
+                }
+            }
+        }
+        diagnostics
+    }
+
+    /// Alias for [`GreenNode::to_text`] used by CST consumers.
+    pub fn text(&self) -> String {
+        self.to_text()
     }
 
     /// 把本子树全部 token 文本按序写入 `out`（显式栈，1 MiB 线程栈安全）。
@@ -133,6 +211,7 @@ impl Drop for GreenNode {
 pub struct GreenNodeBuilder {
     stack: Vec<(SyntaxKind, Vec<GreenChild>)>,
     finished: Option<GreenNode>,
+    source_id: SourceId,
 }
 
 impl Default for GreenNodeBuilder {
@@ -146,7 +225,13 @@ impl GreenNodeBuilder {
         Self {
             stack: Vec::new(),
             finished: None,
+            source_id: SourceId::new(0),
         }
+    }
+
+    pub(crate) fn with_source_id(mut self, source_id: SourceId) -> Self {
+        self.source_id = source_id;
+        self
     }
 
     pub fn start_node(&mut self, kind: SyntaxKind) {
@@ -166,7 +251,9 @@ impl GreenNodeBuilder {
             .stack
             .pop()
             .expect("GreenNodeBuilder::finish_node without matching start_node");
-        let node = GreenChild::Node(Arc::new(GreenNode::new(kind, children)));
+        let node = GreenChild::Node(Arc::new(
+            GreenNode::new(kind, children).with_source_id(self.source_id),
+        ));
         match self.stack.last_mut() {
             Some((_, parent_children)) => parent_children.push(node),
             None => {

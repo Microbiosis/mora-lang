@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_263;
+const EXPECTED_NEW_PASSED: u64 = 2_268;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 90);
+    assert_eq!(ledger.entries.len(), 95);
     assert!(
         ledger
             .entries
@@ -309,6 +309,11 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lexer_v2.rs::keywords_follow_v2_and_removed_keywords_become_identifiers",
         "tests/lexer_v2.rs::malformed_input_emits_error_tokens_without_losing_bytes",
         "tests/lexer_v2.rs::reserved_effect_labels_have_dedicated_token_kinds",
+        "tests/cst_v2.rs::parser_never_silently_discards_unexpected_tokens",
+        "tests/cst_v2.rs::diagnostics_match_error_node_spans",
+        "tests/cst_v2.rs::match_arm_without_arrow_is_not_silently_accepted",
+        "tests/cst_v2.rs::red_tree_diagnostics_use_absolute_offsets",
+        "tests/cst_incremental.rs::malformed_statement_edit_reuses_unchanged_siblings",
     ];
     expected.sort();
     assert_eq!(actual, expected);

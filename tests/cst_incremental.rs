@@ -148,3 +148,33 @@ fn real_repo_file_edit_stays_equivalent() {
     assert_eq!(out.root.to_text(), new_src);
     assert!(green_eq(&out.root, &parse_green(&new_src)));
 }
+
+#[test]
+fn malformed_statement_edit_reuses_unchanged_siblings() {
+    let src = "let before = 0\nfor x in xs junk junk2 end\nlet after = 1\n";
+    let old = Arc::new(parse_green(src));
+    let at = src.find("junk").expect("malformed token");
+    let new_src = format!("{}junk3{}", &src[..at], &src[at + "junk".len()..]);
+
+    let out = incremental_reparse(&old, src, &new_src, at, at + "junk".len());
+    assert_eq!(out.root.to_text(), new_src);
+    assert!(green_eq(&out.root, &parse_green(&new_src)));
+    assert!(out.root.diagnostics().iter().any(|d| d.code == "E1001"));
+
+    let old_before = top_level_statement(&old, "let before = 0");
+    let old_after = top_level_statement(&old, "let after = 1");
+    let new_before = top_level_statement(&out.root, "let before = 0");
+    let new_after = top_level_statement(&out.root, "let after = 1");
+    assert!(Arc::ptr_eq(old_before, new_before));
+    assert!(Arc::ptr_eq(old_after, new_after));
+}
+
+fn top_level_statement<'a>(root: &'a GreenNode, text: &str) -> &'a Arc<GreenNode> {
+    root.children()
+        .iter()
+        .find_map(|child| match child {
+            GreenChild::Node(node) if node.to_text() == text => Some(node),
+            _ => None,
+        })
+        .expect("top-level statement")
+}

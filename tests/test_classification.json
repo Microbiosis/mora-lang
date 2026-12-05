@@ -393,6 +393,10 @@
       "class": "Contract",
       "note": "Contract tests for cst_parse."
     },
+    "tests/cst_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for lossless, fail-visible CST parsing, source-aware diagnostics, and red-tree diagnostic offsets."
+    },
     "tests/dag_integration.rs": {
       "class": "Contract",
       "note": "Contract tests for dag_integration."

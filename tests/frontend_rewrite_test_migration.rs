@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_283;
+const EXPECTED_NEW_PASSED: u64 = 2_289;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 110);
+    assert_eq!(ledger.entries.len(), 116);
     assert!(
         ledger
             .entries
@@ -329,6 +329,12 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/hir_identity_v2.rs::walk_preserves_macro_scopes_and_expansion_provenance",
         "tests/hir_identity_v2.rs::typed_hir_rejects_production_diagnostics_even_with_full_coverage",
         "hir::id::tests::independent_generators_share_one_monotonic_identity_space",
+        "tests/hir_identity_v2.rs::dyn_trait_names_reject_recovery_values_case_insensitively",
+        "tests/hir_identity_v2.rs::malformed_tensor_argument_lists_are_rejected",
+        "tests/hir_identity_v2.rs::nested_generic_call_arguments_are_lowered",
+        "tests/hir_identity_v2.rs::nested_generic_header_arguments_preserve_trivia",
+        "tests/hir_identity_v2.rs::generic_argument_diagnostic_span_includes_source_trivia",
+        "src/lsp/server.rs::tests::hir_diagnostic_uses_source_span_for_lsp_range",
     ];
     expected.sort();
     assert_eq!(actual, expected);

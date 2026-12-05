@@ -229,7 +229,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
         match self.peek() {
             Some(SyntaxKind::DynKw) => {
                 self.bump();
-                let name = self.ident_text();
+                let name = self.trait_name();
                 let generics = if self.peek() == Some(SyntaxKind::Less) {
                     self.generic_args()
                 } else {
@@ -318,6 +318,18 @@ impl<'a, 'c> Cursor<'a, 'c> {
         text
     }
 
+    fn trait_name(&mut self) -> String {
+        if self.peek() != Some(SyntaxKind::Ident) {
+            self.invalid("expected a trait name after 'dyn'");
+            return String::new();
+        }
+        let name = self.ident_text();
+        if is_recovery_name(&name) {
+            self.invalid(format!("'{name}' is a recovery value, not a source type"));
+        }
+        name
+    }
+
     fn generic_args(&mut self) -> Vec<Type> {
         if !self.eat(SyntaxKind::Less) {
             self.invalid("expected '<' before generic arguments");
@@ -347,7 +359,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
     fn named_type(&mut self) -> Type {
         let name = self.text().to_string();
         let lower = name.to_lowercase();
-        if matches!(lower.as_str(), "unknown" | "error") {
+        if is_recovery_name(&name) {
             self.bump();
             self.invalid(format!("'{name}' is a recovery value, not a source type"));
             return Type::Unknown;
@@ -457,10 +469,6 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "tensor" => Type::any_tensor(),
             "dyntensor" | "dyn_tensor" => Type::DynTensor,
             "any" => Type::Any,
-            "unknown" | "error" => {
-                self.invalid("recovery values are not source types");
-                Type::Unknown
-            }
             _ => self.concrete_or_trait(name.to_string(), Vec::new()),
         }
     }
@@ -518,6 +526,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
             }
             return ShapeType::Unranked(Some(TypeVarId::Rigid(name)));
         }
+        self.invalid("expected a tensor shape");
         ShapeType::Unranked(None)
     }
 
@@ -582,6 +591,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
         let name = if self.peek() == Some(SyntaxKind::Ident) {
             self.ident_text()
         } else {
+            self.invalid("expected a tensor device");
             return DeviceType::Any;
         };
         let lower = name.to_lowercase();
@@ -606,6 +616,10 @@ impl<'a, 'c> Cursor<'a, 'c> {
         self.bump();
         value
     }
+}
+
+fn is_recovery_name(name: &str) -> bool {
+    name.eq_ignore_ascii_case("unknown") || name.eq_ignore_ascii_case("error")
 }
 
 fn first_or_unknown(mut args: Vec<Type>) -> Type {

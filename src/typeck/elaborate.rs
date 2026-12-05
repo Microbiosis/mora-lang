@@ -108,17 +108,12 @@ pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> 
 pub fn analyze_for_lsp(
     hir: &HirProgram,
     modules: Option<&VirtualModules>,
-) -> (AnalysisSnapshot, Vec<TypeError>) {
+) -> (AnalysisSnapshot, Vec<TypeError>, Vec<Diagnostic>) {
     let output = hir_hm::infer_program_with_modules(hir, modules);
-    let mut errors: Vec<TypeError> = hir
-        .diagnostics()
-        .iter()
-        .map(hir_diagnostic_to_type_error)
-        .collect();
-    errors.extend(output.errors);
+    let mut errors = output.errors;
     errors.extend(validate_annotations(hir, &output.known_named_types));
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
-    (snapshot, errors)
+    (snapshot, errors, hir.diagnostics().to_vec())
 }
 
 /// 诊断计数辅助：elaborate 前先判断「有没有诊断」，供 CLI 选择错误通道。

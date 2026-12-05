@@ -44,7 +44,7 @@ impl DocumentState {
     pub fn for_test(uri: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();
         let tree = CachedDocumentTree::build(&text);
-        let diagnostics = diagnostics_from_tree(&tree);
+        let diagnostics = diagnostics_from_tree(&tree, &text);
         Self {
             uri: uri.into(),
             text,
@@ -191,7 +191,7 @@ impl Server {
             "textDocument/didOpen" => {
                 if let Some(mut doc) = parse_doc_params(&params) {
                     // parse_doc_params 已经构建过缓存树；诊断直接从树上取，不再重解析。
-                    let diags = diagnostics_from_tree(&doc.tree);
+                    let diags = diagnostics_from_tree(&doc.tree, &doc.text);
                     doc.diagnostics = diags.clone();
                     let uri = doc.uri.clone();
                     let mut docs = lock_or_recover(&self.docs, "lsp_docs");
@@ -221,7 +221,7 @@ impl Server {
                             None => CachedDocumentTree::build(&text),
                         }
                     };
-                    let diags = diagnostics_from_tree(&tree);
+                    let diags = diagnostics_from_tree(&tree, &text);
                     let mut docs = lock_or_recover(&self.docs, "lsp_docs");
                     docs.insert(
                         uri.clone(),
@@ -659,15 +659,67 @@ fn type_error_diagnostic(error: &crate::typeck::TypeError) -> Diagnostic {
     }
 }
 
-/// 缓存树里的全部诊断：语法错误在前（已发生就无法继续推断），类型诊断随后。
-fn diagnostics_from_tree(tree: &CachedDocumentTree) -> Vec<Diagnostic> {
+/// 缓存树里的全部诊断：语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
+fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnostic> {
     let mut out: Vec<Diagnostic> = tree
         .syntax_errors
         .iter()
         .map(|message| parse_error_diagnostic(message))
         .collect();
+    out.extend(
+        tree.hir_diagnostics
+            .iter()
+            .map(|diagnostic| source_diagnostic(diagnostic, tree.cst.source_id(), text)),
+    );
     out.extend(tree.type_errors.iter().map(type_error_diagnostic));
     out
+}
+
+fn source_diagnostic(
+    diagnostic: &crate::common::diagnostic::Diagnostic,
+    source_id: crate::common::ids::SourceId,
+    text: &str,
+) -> Diagnostic {
+    let span = diagnostic.span;
+    let (start_position, end_position) = if span.source_id() == source_id {
+        let start = span.start().min(text.len());
+        let end = span.end().min(text.len()).max(start);
+        (
+            byte_to_lsp_position(text, start),
+            byte_to_lsp_position(text, end),
+        )
+    } else {
+        ((0, 0), (0, 0))
+    };
+    let mut message = format!("{}: {}", diagnostic.code, diagnostic.message);
+    for note in &diagnostic.notes {
+        message.push_str(&format!("; {note}"));
+    }
+    Diagnostic {
+        line: start_position.0,
+        column: start_position.1,
+        end_line: end_position.0,
+        end_column: end_position.1,
+        severity: 1,
+        message,
+        source: "mora-hir".to_string(),
+    }
+}
+
+fn byte_to_lsp_position(text: &str, byte: usize) -> (usize, usize) {
+    let mut line = 0usize;
+    let mut line_start = 0usize;
+    for (index, ch) in text.char_indices() {
+        if index >= byte {
+            break;
+        }
+        if ch == '\n' {
+            line += 1;
+            line_start = index + 1;
+        }
+    }
+    let utf16_column = text[line_start..byte].encode_utf16().count();
+    (line, utf16_column)
 }
 
 #[cfg(test)]
@@ -698,6 +750,20 @@ mod tests {
             ("method", str_value(method)),
             ("params", params),
         ])
+    }
+
+    #[test]
+    fn hir_diagnostic_uses_source_span_for_lsp_range() {
+        let text = "\nlet x: Unknown = 2";
+        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.message.contains("E2001"))
+            .expect("HIR diagnostic");
+        assert_eq!(diagnostic.line, 1);
+        assert_eq!(diagnostic.column, 7);
+        assert_eq!(diagnostic.end_line, 1);
+        assert_eq!(diagnostic.end_column, 15);
     }
 
     /// 一个带类型错误的程序：hover / 补全 / 定义 / 引用 / 重命名 / 符号 /

@@ -118,7 +118,7 @@ impl<'a> Lower<'a> {
 
     /// 把泛型实参子句（`<IN, 4, list<int>>`）解析成类型注解列表。
     ///
-    /// 逐项复用类型语法解析器（在条目 token 上重建一个 `TypeRef` 绿节点），
+    /// 逐项复用类型语法解析器，并直接切取原始源码片段，
     /// 不另写一套类型名到 `Type` 的映射。
     pub(super) fn lower_generic_args(
         &mut self,
@@ -135,10 +135,11 @@ impl<'a> Lower<'a> {
                     .first()
                     .map(|token| token.offset() as usize)
                     .unwrap_or(clause.offset() as usize);
-                let text = item
-                    .iter()
-                    .map(|token| token.text().to_string())
-                    .collect::<String>();
+                let end = item
+                    .last()
+                    .map(|token| token.text_range().1 as usize)
+                    .unwrap_or(base);
+                let text = self.source[base..end].to_string();
                 let tokens = item
                     .into_iter()
                     .map(|token| (token.kind(), token.text().to_string()))
@@ -306,19 +307,31 @@ pub(super) fn is_trivia_element(element: &SyntaxElement) -> bool {
 ///
 /// 最外层尖括号是子句结构，不属于任何条目；条目内部的 `<` / `>` 按深度保留，
 /// `>>`（`Shr`）一次关闭两层，同样按深度处理。括号组内的逗号不切分。
-pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<std::sync::Arc<SyntaxToken>>> {
-    let tokens: Vec<std::sync::Arc<SyntaxToken>> = clause
-        .descendant_tokens()
-        .into_iter()
-        .filter(|token| !token.kind().is_trivia())
-        .collect();
+pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<GenericToken>> {
+    let mut tokens = Vec::new();
+    for token in clause.descendant_tokens() {
+        if token.kind().is_trivia() {
+            continue;
+        }
+        let (start, end) = token.text_range();
+        if token.kind() == SyntaxKind::Shr {
+            tokens.push(GenericToken::new(
+                SyntaxKind::Greater,
+                ">",
+                start,
+                start + 1,
+            ));
+            tokens.push(GenericToken::new(SyntaxKind::Greater, ">", start + 1, end));
+        } else {
+            tokens.push(GenericToken::new(token.kind(), token.text(), start, end));
+        }
+    }
     if tokens.len() < 2 {
         return Vec::new();
     }
-    // 首 token 是子句的 `<`，末 token 是子句的闭合 `>`（`>>` 由解析器拆出单独的 `>`）。
     let body = &tokens[1..tokens.len() - 1];
-    let mut items: Vec<Vec<std::sync::Arc<SyntaxToken>>> = Vec::new();
-    let mut current: Vec<std::sync::Arc<SyntaxToken>> = Vec::new();
+    let mut items: Vec<Vec<GenericToken>> = Vec::new();
+    let mut current: Vec<GenericToken> = Vec::new();
     let mut angle = 0i32;
     let mut group = 0i32;
     for token in body {
@@ -329,10 +342,6 @@ pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<std::sync::Arc
             }
             SyntaxKind::Greater => {
                 angle -= 1;
-                current.push(token.clone());
-            }
-            SyntaxKind::Shr => {
-                angle -= 2;
                 current.push(token.clone());
             }
             SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => {
@@ -355,6 +364,40 @@ pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<std::sync::Arc
         items.push(current);
     }
     items
+}
+
+/// 泛型条目中的逻辑 token；`>>` 拆成两个各自携带原始偏移的 `>`。
+#[derive(Clone)]
+pub(super) struct GenericToken {
+    kind: SyntaxKind,
+    text: String,
+    range: (u32, u32),
+}
+
+impl GenericToken {
+    fn new(kind: SyntaxKind, text: &str, start: u32, end: u32) -> Self {
+        Self {
+            kind,
+            text: text.to_string(),
+            range: (start, end),
+        }
+    }
+
+    pub(super) fn kind(&self) -> SyntaxKind {
+        self.kind
+    }
+
+    pub(super) fn text(&self) -> &str {
+        &self.text
+    }
+
+    pub(super) fn offset(&self) -> u32 {
+        self.range.0
+    }
+
+    pub(super) fn text_range(&self) -> (u32, u32) {
+        self.range
+    }
 }
 
 /// `impl` / `trait` 头部的结构化分解结果。

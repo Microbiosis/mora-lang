@@ -106,6 +106,61 @@ fn type_ast_preserves_valid_syntax_text_span_and_type() {
 }
 
 #[test]
+fn dyn_trait_names_reject_recovery_values_case_insensitively() {
+    for annotation in [
+        "dyn Unknown",
+        "dyn Error",
+        "dyn unknown",
+        "dyn error",
+        "list<dyn Unknown>",
+        "dyn 123",
+    ] {
+        let error = type_ast(annotation).expect_err(annotation);
+        assert_eq!(error.code, "E2001", "{annotation}: {error:?}");
+    }
+}
+
+#[test]
+fn malformed_tensor_argument_lists_are_rejected() {
+    for annotation in ["Tensor<f32, >", "Tensor<f32, [1], >"] {
+        let error = type_ast(annotation).expect_err(annotation);
+        assert_eq!(error.code, "E2001", "{annotation}: {error:?}");
+    }
+}
+
+#[test]
+fn nested_generic_call_arguments_are_lowered() {
+    let source = "task identity<T>(x: T): T\n  x\nend\nidentity<list<int>>([1])\n";
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir(source, &mut ids).expect("nested generic call must lower");
+    assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
+}
+
+#[test]
+fn nested_generic_header_arguments_preserve_trivia() {
+    let mut ids = NodeIdGen::new();
+    let source = "struct Holder<T>\n  value: T\nend\nimpl<T> Holder<list<T>>\nend\n";
+    let hir = parse_hir(source, &mut ids).expect("nested generic header must lower");
+    assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
+}
+
+#[test]
+fn generic_argument_diagnostic_span_includes_source_trivia() {
+    let source = "foo<list<Unknown, int>, string>()";
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir(source, &mut ids).expect("invalid generic argument is recoverable");
+    let diagnostic = hir
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "E2001")
+        .expect("E2001 diagnostic");
+    let start = source.find("list<Unknown, int>").expect("argument start");
+    let end = start + "list<Unknown, int>".len();
+    assert_eq!(diagnostic.span.start(), start);
+    assert_eq!(diagnostic.span.end(), end);
+}
+
+#[test]
 fn node_ids_from_independent_generators_do_not_collide() {
     let mut first = NodeIdGen::new();
     let mut second = NodeIdGen::new();

@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
 use crate::hir::NodeIdGen;
 use crate::hir::program::HirProgram;
@@ -48,6 +49,8 @@ pub struct CachedDocumentTree {
     pub snapshot: AnalysisSnapshot,
     /// 树构建时一次推断出的类型诊断（未做覆盖门禁，允许部分类型缺失）。
     pub type_errors: Vec<TypeError>,
+    /// HIR 边界保留的结构化诊断；LSP 按原始 SourceSpan 映射行列。
+    pub hir_diagnostics: Vec<Diagnostic>,
     /// HIR 翻译 / CST 语法错误消息（管道层语法错误面）。
     pub syntax_errors: Vec<String>,
 }
@@ -91,12 +94,14 @@ impl CachedDocumentTree {
                 ),
             };
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
-        let (snapshot, type_errors) = crate::typeck::elaborate::analyze_for_lsp(&hir, None);
+        let (snapshot, type_errors, hir_diagnostics) =
+            crate::typeck::elaborate::analyze_for_lsp(&hir, None);
         Self {
             cst,
             hir,
             snapshot,
             type_errors,
+            hir_diagnostics,
             syntax_errors,
         }
     }

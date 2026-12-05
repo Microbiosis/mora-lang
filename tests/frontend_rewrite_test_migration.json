@@ -770,6 +770,48 @@
       "reason": "R1-5 unit coverage verifies independent NodeIdGen instances allocate ordered, distinct identities and retain per-generator counts.",
       "related_item": "Task R1-5",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::dyn_trait_names_reject_recovery_values_case_insensitively",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 regresses dyn Unknown/Error recovery bypasses, case variants, nested generics, and non-identifier trait names with E2001.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::malformed_tensor_argument_lists_are_rejected",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 regresses missing tensor shape and device arguments after commas being accepted as fallback values.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::nested_generic_call_arguments_are_lowered",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 verifies identity<list<int>>([1]) lowers after splitting the lexer Shr closing token.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::nested_generic_header_arguments_preserve_trivia",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 verifies nested generic impl-header arguments lower without losing source text or closing delimiters.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::generic_argument_diagnostic_span_includes_source_trivia",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 verifies invalid generic arguments report the exact original source slice including internal trivia.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::hir_diagnostic_uses_source_span_for_lsp_range",
+      "category": "added",
+      "reason": "R1-5 Fix Round 1 verifies HIR E2001 diagnostics retain SourceSpan line and UTF-16 column ranges through the LSP cache.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
     }
   ]
 }

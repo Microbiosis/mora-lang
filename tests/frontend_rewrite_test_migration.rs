@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_365;
+const EXPECTED_NEW_PASSED: u64 = 2_368;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 192);
+    assert_eq!(ledger.entries.len(), 195);
     assert!(
         ledger
             .entries
@@ -411,6 +411,9 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_format_v2.rs::formatter_preserves_separated_punctuation_tokens",
         "tests/cst_format_v2.rs::formatter_preserves_line_and_block_comment_text",
         "tests/cst_format_v2.rs::formatter_preserves_compact_legacy_comments",
+        "tests/cst_format_v2.rs::formatter_does_not_reinterpret_comment_tokens_from_cst",
+        "tests/cst_format_v2.rs::formatter_preserves_exact_token_text_and_boundaries",
+        "tests/cst_format_v2.rs::formatter_output_preserves_stdout_and_exit_status",
     ];
     expected.sort();
     assert_eq!(actual, expected);

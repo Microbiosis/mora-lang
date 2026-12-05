@@ -1306,7 +1306,7 @@
     {
       "test_name": "tests/cst_format_v2.rs::formatter_preserves_double_minus_and_is_idempotent",
       "category": "added",
-      "reason": "R1-6 regresses formatting compact double minus into a comment marker and verifies idempotence.",
+      "reason": "R1-6 Fix Round 1 verifies adjacent CST Minus tokens render with separating whitespace and remain idempotent.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
     },
@@ -1341,7 +1341,28 @@
     {
       "test_name": "tests/cst_format_v2.rs::formatter_preserves_compact_legacy_comments",
       "category": "added",
-      "reason": "R1-6 preserves compact standalone and trailing legacy comments while still separating inline double minus in operand position.",
+      "reason": "R1-6 Fix Round 1 preserves compact standalone, trailing, and operand-position legacy comment tokens without reinterpreting them as code.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_does_not_reinterpret_comment_tokens_from_cst",
+      "category": "added",
+      "reason": "R1-6 Fix Round 1 proves CST Comment tokens remain comments even in operand position.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_exact_token_text_and_boundaries",
+      "category": "added",
+      "reason": "R1-6 Fix Round 1 checks exact token text and byte boundaries without retokenizing formatted output.",
+      "related_item": "Task R1-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_output_preserves_stdout_and_exit_status",
+      "category": "added",
+      "reason": "R1-6 Fix Round 1 invokes formatting and compares original versus formatted stdout and exit status.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
     }

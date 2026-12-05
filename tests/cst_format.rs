@@ -6,7 +6,7 @@
 //! 3. 结构缩进：块体 +1 层，`end` / `else` 回到块起始层
 //! 4. 区间格式化只改目标子树：前后缀逐字节不变
 
-use mora::syntax::format::{format_document, format_range};
+use mora::syntax::format::{format_cst_with_tokens, format_document, format_range};
 use mora::syntax::green::{GreenChild, GreenNode};
 use mora::syntax::{SyntaxKind, parse_green};
 
@@ -51,14 +51,38 @@ fn significant_tokens(root: &GreenNode) -> Vec<(SyntaxKind, String)> {
     out
 }
 
-/// 不重新词法化格式化产物，只验证每个原始 CST token 文本按顺序仍然出现。
-fn assert_token_texts_preserved_in_order(tokens: &[(SyntaxKind, String)], formatted: &str) {
-    let mut cursor = 0usize;
-    for (kind, text) in tokens {
-        let Some(relative) = formatted[cursor..].find(text) else {
-            panic!("formatted output lost or reordered {kind:?} token {text:?}");
-        };
-        cursor += relative + text.len();
+/// 不重新词法化格式化产物；直接比较渲染器记录的 token 种类、文本和字节边界。
+fn assert_rendered_tokens_match_source(
+    source_tokens: &[(SyntaxKind, String)],
+    rendered: &mora::syntax::format::FormattedDocument,
+) {
+    let rendered_tokens: Vec<(SyntaxKind, String)> = rendered
+        .tokens
+        .iter()
+        .map(|token| (token.kind, token.text.clone()))
+        .collect();
+    assert_eq!(
+        rendered_tokens, source_tokens,
+        "rendered token stream changed"
+    );
+
+    let mut previous_end = 0usize;
+    for token in &rendered.tokens {
+        assert!(
+            token.start >= previous_end,
+            "rendered token boundaries overlap or reorder: {token:?}"
+        );
+        assert_eq!(
+            token.end - token.start,
+            token.text.len(),
+            "rendered token boundary has the wrong width: {token:?}"
+        );
+        assert_eq!(
+            &rendered.text[token.start..token.end],
+            token.text,
+            "rendered token does not match its output slice: {token:?}"
+        );
+        previous_end = token.end;
     }
 }
 
@@ -88,8 +112,9 @@ fn formatting_preserves_the_token_stream() {
     let files = repo_mora_files();
     for path in files {
         let src = std::fs::read_to_string(&path).expect("read");
-        let formatted = format_document(&src);
-        assert_token_texts_preserved_in_order(&significant_tokens(&parse_green(&src)), &formatted);
+        let rendered = format_cst_with_tokens(&parse_green(&src));
+        assert_eq!(rendered.text, format_document(&src));
+        assert_rendered_tokens_match_source(&significant_tokens(&parse_green(&src)), &rendered);
     }
 }
 

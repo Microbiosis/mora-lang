@@ -1,6 +1,8 @@
 //! Semantics-preserving formatting over the v2 concrete syntax tree.
 
-use mora::syntax::format::format_document;
+use mora::syntax::SyntaxKind;
+use mora::syntax::format::{format_cst, format_cst_with_tokens, format_document};
+use mora::syntax::green::{GreenChild, GreenNode};
 
 fn format_source(source: &str) -> String {
     format_document(source)
@@ -8,16 +10,28 @@ fn format_source(source: &str) -> String {
 
 #[test]
 fn formatter_preserves_double_minus_and_is_idempotent() {
-    let source = "let x=--1\n";
-    let once = format_source(source);
+    let root = GreenNode::new(
+        SyntaxKind::SourceFile,
+        vec![
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::LetKw, "let")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Whitespace, " ")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Ident, "x")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Assign, "=")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Minus, "-")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Minus, "-")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::IntLit, "1")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Newline, "\n")),
+        ],
+    );
+    let once = format_cst(&root);
     let twice = format_source(&once);
-    assert_eq!(once, twice);
-    assert!(once.contains("- -1") || once.contains("-(-1)"), "{once}");
+    assert_eq!(once, "let x = - -1\n");
+    assert_eq!(twice, once);
 }
 
 #[test]
 fn formatter_preserves_comments_while_separating_inline_double_minus() {
-    let source = "let x=--1 // keep\nlet y=2 -- trailing\nlet z=-- 2\n";
+    let source = "let x=- -1 // keep\nlet y=2 -- trailing\nlet z=- -2\n";
     let expected = "let x = - -1 // keep\nlet y = 2 -- trailing\nlet z = - -2\n";
     assert_eq!(format_source(source), expected);
 }
@@ -57,6 +71,85 @@ fn formatter_preserves_line_and_block_comment_text() {
 #[test]
 fn formatter_preserves_compact_legacy_comments() {
     let source = "--compact header\nlet x=1--compact trailing\nlet y=--2\n";
-    let expected = "--compact header\nlet x = 1 --compact trailing\nlet y = - -2\n";
+    let expected = "--compact header\nlet x = 1 --compact trailing\nlet y = --2\n";
     assert_eq!(format_source(source), expected);
+}
+
+#[test]
+fn formatter_does_not_reinterpret_comment_tokens_from_cst() {
+    let root = GreenNode::new(
+        SyntaxKind::SourceFile,
+        vec![
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::LetKw, "let")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Whitespace, " ")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Ident, "x")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Whitespace, " ")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Assign, "=")),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Whitespace, " ")),
+            GreenChild::Token(mora::syntax::GreenToken::new(
+                SyntaxKind::Comment,
+                "--operand comment",
+            )),
+            GreenChild::Token(mora::syntax::GreenToken::new(SyntaxKind::Newline, "\n")),
+        ],
+    );
+    assert_eq!(format_cst(&root), "let x = --operand comment\n");
+}
+
+#[test]
+fn formatter_preserves_exact_token_text_and_boundaries() {
+    let source = "print(--compact comment\n1)\n";
+    let rendered = format_cst_with_tokens(&mora::syntax::parse_green(source));
+    assert_eq!(rendered.text, "print( --compact comment\n1)\n");
+
+    let actual: Vec<_> = rendered
+        .tokens
+        .iter()
+        .map(|token| (token.kind, token.text.as_str(), token.start, token.end))
+        .collect();
+    let expected = [
+        (SyntaxKind::Ident, "print", 0, 5),
+        (SyntaxKind::LParen, "(", 5, 6),
+        (SyntaxKind::Comment, "--compact comment", 7, 24),
+        (SyntaxKind::IntLit, "1", 25, 26),
+        (SyntaxKind::RParen, ")", 26, 27),
+    ];
+    assert_eq!(actual, expected, "exact rendered token stream changed");
+}
+
+#[test]
+fn formatter_output_preserves_stdout_and_exit_status() {
+    use std::process::Command;
+
+    use mora::test_support::TempDir;
+
+    let directory = TempDir::new("cst_format_execution_parity");
+    let original_path = directory.file("original.mora");
+    let formatted_path = directory.file("formatted.mora");
+    let source = "print(--compact comment\n1)\n";
+    std::fs::write(&original_path, source).expect("write original fixture");
+    std::fs::write(&formatted_path, format_source(source)).expect("write formatted fixture");
+
+    let run = |path: &std::path::Path| {
+        Command::new(env!("CARGO_BIN_EXE_mora"))
+            .current_dir(env!("CARGO_MANIFEST_DIR"))
+            .arg("run")
+            .arg(path)
+            .output()
+            .expect("run formatted fixture")
+    };
+    let original = run(&original_path);
+    let formatted = run(&formatted_path);
+    assert!(
+        original.status.success(),
+        "original fixture failed:\n{}",
+        String::from_utf8_lossy(&original.stderr)
+    );
+    assert_eq!(
+        original.status.code(),
+        formatted.status.code(),
+        "exit status changed"
+    );
+    assert_eq!(original.stdout, formatted.stdout, "stdout changed");
+    assert_eq!(String::from_utf8_lossy(&original.stdout), "1\n");
 }

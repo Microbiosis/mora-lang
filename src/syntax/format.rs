@@ -14,8 +14,7 @@
 //!    在应用紧凑间距之前，先检查相邻 token 的原文是否会合成更长 token 或注释起始符。
 //! 4. **空行归一**：块内连续 ≥2 个换行收敛为一个空行（最多保留一个）。
 //! 5. 幂等：`format(format(x)) == format(x)`。
-//! 6. **旧无损投影兼容**：CST 仍把行内 `--` 投影为行注释；操作数位置的内联 `--` 会恢复为
-//!    两个一元减号，独立行注释与行尾注释保持原样。
+//! 6. **CST token 种类是权威来源**：注释始终按注释渲染，不根据文本或位置重解释为运算符。
 
 use super::green::{GreenChild, GreenNode};
 use super::kind::SyntaxKind;
@@ -23,13 +22,36 @@ use super::kind::SyntaxKind;
 const INDENT: usize = 2;
 const NEWLINE_MARKER: usize = usize::MAX;
 
+/// 格式化产物中的一个非空白 token 及其精确字节边界。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormattedToken {
+    pub kind: SyntaxKind,
+    pub text: String,
+    pub start: usize,
+    pub end: usize,
+}
+
+/// 格式化文本与渲染过程中直接记录的非空白 token 序列。
+///
+/// token 边界来自渲染器写入文本时的实际位置，不要求重新词法化产物。
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FormattedDocument {
+    pub text: String,
+    pub tokens: Vec<FormattedToken>,
+}
+
 /// 整份文档格式化。
 pub fn format_document(src: &str) -> String {
     format_cst(&super::parse_green(src))
 }
 
 /// 从已有的绿树格式化（LSP 复用缓存 CST，避免重复解析）。
-pub fn format_cst(root: &super::green::GreenNode) -> String {
+pub fn format_cst(root: &GreenNode) -> String {
+    format_cst_with_tokens(root).text
+}
+
+/// 从已有的绿树格式化，并返回渲染器直接记录的 token 序列。
+pub fn format_cst_with_tokens(root: &GreenNode) -> FormattedDocument {
     let mut depths = Vec::new();
     let mut in_generics = Vec::new();
     assign_depths(root, 0, &mut depths, &mut in_generics, false);
@@ -109,7 +131,7 @@ fn format_subtree(src: &str) -> String {
     let mut in_generics = Vec::new();
     assign_depths(&root, 0, &mut depths, &mut in_generics, false);
     let tokens: Vec<(SyntaxKind, &str)> = collect_tokens(&root);
-    render(&tokens, &depths, &in_generics)
+    render(&tokens, &depths, &in_generics).text
 }
 
 fn depth_of(root: &std::sync::Arc<super::red::SyntaxNode>, start: u32) -> usize {
@@ -298,6 +320,7 @@ fn count_tokens(node: &GreenNode) -> usize {
 
 struct Renderer<'a> {
     out: String,
+    tokens: Vec<FormattedToken>,
     line_start: bool,
     prev: Option<SyntaxKind>,
     prev_text: &'a str,
@@ -309,9 +332,14 @@ struct Renderer<'a> {
     prev_generic: bool,
 }
 
-fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool]) -> String {
+fn render(
+    tokens: &[(SyntaxKind, &str)],
+    depths: &[usize],
+    in_generics: &[bool],
+) -> FormattedDocument {
     let mut r = Renderer {
         out: String::new(),
+        tokens: Vec::new(),
         line_start: true,
         prev: None,
         prev_text: "",
@@ -345,54 +373,7 @@ fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool])
             continue;
         }
         if kind == SyntaxKind::Comment {
-            if should_split_legacy_double_minus(text, &r) {
-                r.write_token(
-                    SyntaxKind::Minus,
-                    "-",
-                    depth,
-                    in_generics[i],
-                    Some("-"),
-                    false,
-                );
-                r.write_token(
-                    SyntaxKind::Minus,
-                    "-",
-                    depth,
-                    in_generics[i],
-                    Some(&text[2..]),
-                    false,
-                );
-                let payload = &text[2..];
-                let payload_tokens = super::tokenize(payload);
-                for (payload_index, token) in payload_tokens.iter().enumerate() {
-                    if token.kind.is_trivia() && token.kind != SyntaxKind::Comment {
-                        continue;
-                    }
-                    if token.kind == SyntaxKind::Comment {
-                        r.write_comment(token.text, depth);
-                        continue;
-                    }
-                    let following = payload_tokens[payload_index + 1..]
-                        .iter()
-                        .find(|next| next.kind != SyntaxKind::Whitespace)
-                        .map(|next| next.text);
-                    let suppress_space = r.prev == Some(SyntaxKind::At)
-                        && token.kind == SyntaxKind::Ident
-                        && payload_tokens
-                            .get(payload_index + 1)
-                            .is_some_and(|next| next.kind == SyntaxKind::LParen);
-                    r.write_token(
-                        token.kind,
-                        token.text,
-                        depth,
-                        in_generics[i],
-                        following,
-                        suppress_space,
-                    );
-                }
-            } else {
-                r.write_comment(text, depth);
-            }
+            r.write_comment(text, depth);
             i += 1;
             continue;
         }
@@ -407,19 +388,22 @@ fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool])
         i += 1;
     }
     if r.out.is_empty() {
-        return String::new();
+        return FormattedDocument {
+            text: String::new(),
+            tokens: r.tokens,
+        };
     }
     if !r.out.ends_with('\n') {
         r.out.push('\n');
     }
-    r.out
+    FormattedDocument {
+        text: r.out,
+        tokens: r.tokens,
+    }
 }
 
 impl<'a> Renderer<'a> {
     fn newline(&mut self, count: usize) {
-        while self.out.ends_with(' ') {
-            self.out.pop();
-        }
         if self.out.is_empty() {
             return;
         }
@@ -456,7 +440,9 @@ impl<'a> Renderer<'a> {
         } else {
             self.push_char(' ');
         }
-        self.push_str(text.trim_end());
+        let start = self.out.len();
+        self.push_str(text);
+        self.record_token(SyntaxKind::Comment, text, start);
         self.line_start = false;
     }
 
@@ -474,8 +460,22 @@ impl<'a> Renderer<'a> {
         } else if !suppress_space && self.need_space(kind, text, generic, following_text) {
             self.push_char(' ');
         }
+        let start = self.out.len();
         self.push_str(text);
+        self.record_token(kind, text, start);
         self.after_token(kind, text, generic);
+    }
+
+    fn record_token(&mut self, kind: SyntaxKind, text: &str, start: usize) {
+        if matches!(kind, SyntaxKind::Whitespace | SyntaxKind::Newline) {
+            return;
+        }
+        self.tokens.push(FormattedToken {
+            kind,
+            text: text.to_string(),
+            start,
+            end: start + text.len(),
+        });
     }
 
     fn need_space(
@@ -589,10 +589,6 @@ impl<'a> Renderer<'a> {
                 | DotDotDot
         );
     }
-}
-
-fn should_split_legacy_double_minus(text: &str, renderer: &Renderer<'_>) -> bool {
-    text.starts_with("--") && text.len() > 2 && !renderer.line_start && renderer.expect_operand
 }
 
 fn starts_ident_continue(text: &str) -> bool {

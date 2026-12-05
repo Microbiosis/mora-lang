@@ -183,6 +183,7 @@ fn strip_field_metadata(
         && tokens
             .get(at + 1)
             .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
+        && field_metadata_suffix_is_valid(&tokens[at..])
     {
         let cut = tokens[at].2;
         tokens.truncate(at);
@@ -195,6 +196,43 @@ fn strip_field_metadata(
             .collect(),
         text,
     )
+}
+
+fn field_metadata_suffix_is_valid(tokens: &[(SyntaxKind, String, usize)]) -> bool {
+    let mut index = 0usize;
+    while index < tokens.len() {
+        if tokens[index].0 != SyntaxKind::At {
+            return false;
+        }
+        index += 1;
+        if !tokens
+            .get(index)
+            .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
+        {
+            return false;
+        }
+        index += 1;
+        if !tokens
+            .get(index)
+            .is_some_and(|(kind, _, _)| *kind == SyntaxKind::LParen)
+        {
+            return false;
+        }
+        index += 1;
+        let mut depth = 1usize;
+        while index < tokens.len() && depth > 0 {
+            match tokens[index].0 {
+                SyntaxKind::LParen => depth += 1,
+                SyntaxKind::RParen => depth -= 1,
+                _ => {}
+            }
+            index += 1;
+        }
+        if depth != 0 {
+            return false;
+        }
+    }
+    true
 }
 
 struct Cursor<'a, 'c> {
@@ -573,7 +611,6 @@ impl<'a, 'c> Cursor<'a, 'c> {
         if self.eat(SyntaxKind::LBracket) {
             let mut dims = Vec::new();
             if self.eat(SyntaxKind::RBracket) {
-                self.invalid("tensor shape must not be empty");
                 return ShapeType::Ranked(dims);
             }
             loop {

@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_355;
+const EXPECTED_NEW_PASSED: u64 = 2_359;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 182);
+    assert_eq!(ledger.entries.len(), 186);
     assert!(
         ledger
             .entries
@@ -401,6 +401,10 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/hir_identity_v2.rs::required_invalid_types_keep_specific_e2001_through_pipeline",
         "src/lsp/server.rs::tests::type_error_diagnostic_maps_byte_column_to_utf16",
         "src/lsp/server.rs::tests::required_invalid_field_type_keeps_structured_e2001_range",
+        "tests/hir_identity_v2.rs::field_metadata_rejects_trailing_non_decorator_tokens",
+        "tests/hir_identity_v2.rs::rank_zero_tensor_shape_is_valid",
+        "tests/core_architecture_guard.rs::hir_lower_error_public_shape_matches_source_and_contract",
+        "tests/hir_identity_v2.rs::cli_invalid_type_annotations_keep_e2001_in_optional_and_required_positions",
     ];
     expected.sort();
     assert_eq!(actual, expected);

@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use mora::common::types::Type;
+use mora::common::types::{ShapeType, Type};
 use mora::hir::results::TypeckResults;
 use mora::hir::{
     CloneCtx, ExpansionFrame, ExpansionTable, HirExpr, HirExprKind, HirProgram, HirSpan, HirStmt,
@@ -174,6 +174,16 @@ fn malformed_tensor_argument_lists_are_rejected() {
 }
 
 #[test]
+fn rank_zero_tensor_shape_is_valid() {
+    let ast = type_ast("Tensor<f64, [], cpu>").expect("rank-zero tensor shape must parse");
+    assert_eq!(ast.text(), "Tensor<f64, [], cpu> ");
+    match ast.ty() {
+        Type::Tensor { shape, .. } => assert_eq!(shape, &ShapeType::Ranked(Vec::new())),
+        other => panic!("expected tensor type, got {other:?}"),
+    }
+}
+
+#[test]
 fn nested_generic_call_arguments_are_lowered() {
     let source = "task identity<T>(x: T): T\n  x\nend\nidentity<list<int>>([1])\n";
     let mut ids = NodeIdGen::new();
@@ -302,7 +312,6 @@ fn secondary_type_grammar_rejects_recovery_and_missing_operands() {
         "Tensor<f32, [Error], cpu>",
         "Tensor<f32, [1 + ], cpu>",
         "Tensor<f32, [()], cpu>",
-        "Tensor<f32, [], cpu>",
         "Tensor<f32, [1], Unknown>",
     ] {
         let error = type_ast(annotation).expect_err(annotation);
@@ -380,7 +389,8 @@ fn tag_suffix_is_rejected_outside_field_metadata() {
 
 #[test]
 fn field_tag_stripping_uses_decorator_token_offset() {
-    let source = "struct S\n  value: int /* @tag(fake=\"x\") */ @tag(foo=\"bar\")\nend\n";
+    let source =
+        "struct S\n  value: int /* @tag(fake=\"x\") */ @tag(foo=\"bar\") @tag(flag)\nend\n";
     let mut ids = NodeIdGen::new();
     let hir = parse_hir(source, &mut ids).expect("field metadata must remain valid");
     assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
@@ -410,6 +420,29 @@ fn field_tag_stripping_uses_decorator_token_offset() {
 }
 
 #[test]
+fn field_metadata_rejects_trailing_non_decorator_tokens() {
+    for suffix in [
+        "| string",
+        "trailing_identifier",
+        "@tag(flag) trailing_identifier",
+    ] {
+        let source = format!("struct S\n  value: int @tag(foo=\"bar\") {suffix}\nend\n");
+        let errors = match parse_hir(&source, &mut NodeIdGen::new()) {
+            Err(errors) => errors,
+            Ok(_) => panic!("non-decorator tokens after field metadata must fail closed: {source}"),
+        };
+        assert!(
+            errors.iter().any(|error| {
+                error
+                    .diagnostic()
+                    .is_some_and(|diagnostic| diagnostic.code == "E2001")
+            }),
+            "{source}: {errors:?}"
+        );
+    }
+}
+
+#[test]
 fn required_invalid_types_keep_specific_e2001_through_pipeline() {
     for (source, expected) in [
         ("type T = Unknown\n", "'Unknown' is a recovery value"),
@@ -432,5 +465,31 @@ fn required_invalid_types_keep_specific_e2001_through_pipeline() {
             }
             other => panic!("expected syntax diagnostic, got {other:?}"),
         }
+    }
+}
+
+#[test]
+fn cli_invalid_type_annotations_keep_e2001_in_optional_and_required_positions() {
+    for source in ["let x: Unknown = 1\n", "type T = Unknown\n"] {
+        let file = mora::test_support::TempFile::new("r1_5_e2001_cli", "invalid_type.mora");
+        std::fs::write(file.path(), source).expect("write invalid annotation fixture");
+        let output = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+            .arg(file.path())
+            .output()
+            .expect("run Mora CLI");
+        assert!(
+            !output.status.success(),
+            "{source}: CLI accepted invalid type"
+        );
+        let text = format!(
+            "{}{}",
+            String::from_utf8_lossy(&output.stdout),
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert!(text.contains("E2001"), "{source}: {text}");
+        assert!(
+            text.contains("'Unknown' is a recovery value"),
+            "{source}: {text}"
+        );
     }
 }

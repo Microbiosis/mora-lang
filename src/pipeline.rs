@@ -139,13 +139,17 @@ fn collect_syntax_errors(source: &str, root: &GreenNode) -> Vec<String> {
         .collect()
 }
 
+fn format_hir_diagnostic(source: &str, diagnostic: &Diagnostic) -> String {
+    format!(
+        "{}: {}",
+        diagnostic.code,
+        format_syntax_diagnostic(source, diagnostic.clone())
+    )
+}
+
 fn format_hir_lower_error(source: &str, error: &crate::hir::HirLowerError) -> String {
     match error.diagnostic() {
-        Some(diagnostic) => format!(
-            "{}: {}",
-            diagnostic.code,
-            format_syntax_diagnostic(source, diagnostic.clone())
-        ),
+        Some(diagnostic) => format_hir_diagnostic(source, diagnostic),
         None => error.to_string(),
     }
 }
@@ -218,7 +222,7 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
             errors.extend(
                 hir.diagnostics()
                     .iter()
-                    .map(|diagnostic| format_syntax_diagnostic(source, diagnostic.clone())),
+                    .map(|diagnostic| format_hir_diagnostic(source, diagnostic)),
             );
         }
     }
@@ -259,7 +263,7 @@ fn parse_source_to_hir_with_cst(
         return Err(PipelineError::Syntax(
             hir.diagnostics()
                 .iter()
-                .map(|diagnostic| format_syntax_diagnostic(source, diagnostic.clone()))
+                .map(|diagnostic| format_hir_diagnostic(source, diagnostic))
                 .collect::<Vec<_>>()
                 .join("; "),
         ));

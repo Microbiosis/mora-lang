@@ -246,12 +246,32 @@ const MACRO_RUNTIME_FIXTURES: &[&str] = &[
 const LOCKED_SIGNATURES: &[&str] = &[
     "pub type VirtualModules = HashMap<String, String>;",
     "pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>>;",
-    "pub struct HirLowerError { pub span: Option<Span>, pub message: String }",
+    "pub struct HirLowerError { pub span: Option<Span>, pub message: String, diagnostic: Option<Diagnostic> }",
+    "impl HirLowerError { pub fn new(span: Option<Span>, message: impl Into<String>) -> Self; pub fn diagnostic(&self) -> Option<&Diagnostic>; pub fn external_position(&self) -> Option<(usize, usize)>; }",
+    "impl fmt::Display for HirLowerError",
+    "impl std::error::Error for HirLowerError",
     "pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;",
     "pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;",
     "pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;",
     "pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }",
     "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;",
+];
+
+const HIR_LOWER_ERROR_FIELDS: &[(&str, &str)] = &[
+    ("pub", "span: Option<Span>"),
+    ("pub", "message: String"),
+    ("private", "diagnostic: Option<Diagnostic>"),
+];
+
+const HIR_LOWER_ERROR_PUBLIC_METHODS: &[&str] = &[
+    "pub fn new(span: Option<Span>, message: impl Into<String>) -> Self",
+    "pub fn diagnostic(&self) -> Option<&Diagnostic>",
+    "pub fn external_position(&self) -> Option<(usize, usize)>",
+];
+
+const HIR_LOWER_ERROR_TRAIT_IMPLS: &[&str] = &[
+    "impl fmt::Display for HirLowerError",
+    "impl std::error::Error for HirLowerError",
 ];
 
 /// API 当前实现状态。
@@ -1207,6 +1227,126 @@ fn legacy_stack_deletion_ledger() {
 /// 在全部 src 文件里查找探针文本。
 fn code_contains(probe: &str) -> bool {
     src_files().iter().any(|file| file.text.contains(probe))
+}
+
+fn normalized_code_fragment(fragment: &str) -> String {
+    fragment
+        .lines()
+        .map(code_before_comment)
+        .collect::<Vec<_>>()
+        .join(" ")
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn braced_item_body<'a>(source: &'a str, marker: &str) -> Option<&'a str> {
+    let item_start = source.find(marker)?;
+    let open = item_start + source[item_start..].find('{')?;
+    let bytes = source.as_bytes();
+    let mut depth = 0usize;
+    for (offset, byte) in bytes.iter().enumerate().skip(open) {
+        match byte {
+            b'{' => depth += 1,
+            b'}' => {
+                depth = depth.checked_sub(1)?;
+                if depth == 0 {
+                    return Some(&source[open + 1..offset]);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+fn struct_field_shape(field: &str) -> (&'static str, String) {
+    let normalized = normalized_code_fragment(field);
+    if let Some(public) = normalized.strip_prefix("pub ") {
+        ("pub", public.to_string())
+    } else {
+        ("private", normalized)
+    }
+}
+
+fn hir_lower_error_source_problems(source: &str) -> Vec<String> {
+    let mut problems = Vec::new();
+    let Some(struct_body) = braced_item_body(source, "pub struct HirLowerError") else {
+        return vec!["HirLowerError struct body not found".to_string()];
+    };
+    let actual_fields: Vec<(&'static str, String)> = struct_body
+        .split(',')
+        .map(struct_field_shape)
+        .filter(|(_, field)| !field.is_empty())
+        .collect();
+    let expected_fields: Vec<(&'static str, String)> = HIR_LOWER_ERROR_FIELDS
+        .iter()
+        .map(|(visibility, field)| (*visibility, (*field).to_string()))
+        .collect();
+    if actual_fields != expected_fields {
+        problems.push(format!(
+            "HirLowerError fields drifted: expected {expected_fields:?}, got {actual_fields:?}"
+        ));
+    }
+
+    let Some(impl_body) = braced_item_body(source, "impl HirLowerError") else {
+        problems.push("HirLowerError inherent impl not found".to_string());
+        return problems;
+    };
+    let actual_methods: Vec<String> = impl_body
+        .lines()
+        .filter_map(|line| {
+            let trimmed = line.trim();
+            trimmed.starts_with("pub fn ").then(|| {
+                trimmed
+                    .split_once('{')
+                    .map_or(trimmed, |(signature, _)| signature.trim())
+                    .to_string()
+            })
+        })
+        .collect();
+    if actual_methods != HIR_LOWER_ERROR_PUBLIC_METHODS {
+        problems.push(format!(
+            "HirLowerError public methods drifted: expected {:?}, got {actual_methods:?}",
+            HIR_LOWER_ERROR_PUBLIC_METHODS
+        ));
+    }
+
+    let normalized = normalized_code_fragment(source);
+    for trait_impl in HIR_LOWER_ERROR_TRAIT_IMPLS {
+        if !normalized.contains(trait_impl) {
+            problems.push(format!("HirLowerError missing trait impl: {trait_impl}"));
+        }
+    }
+    problems
+}
+
+#[test]
+fn hir_lower_error_public_shape_matches_source_and_contract() {
+    let source = read_text("src/hir/error.rs");
+    let doc = read_text(CONTRACT_DOC);
+    let mut problems = hir_lower_error_source_problems(&source);
+    for signature in LOCKED_SIGNATURES
+        .iter()
+        .filter(|signature| signature.contains("HirLowerError"))
+    {
+        if !doc.contains(signature) {
+            problems.push(format!("契约缺少 HirLowerError 公共形状: {signature}"));
+        }
+    }
+
+    let drifted = source.replacen("pub fn diagnostic(&self)", "fn diagnostic(&self)", 1);
+    assert!(
+        hir_lower_error_source_problems(&drifted)
+            .iter()
+            .any(|problem| problem.contains("public methods drifted")),
+        "structural guard must detect HirLowerError method visibility drift"
+    );
+    assert!(
+        problems.is_empty(),
+        "HirLowerError 契约漂移:\n{}",
+        problems.join("\n")
+    );
 }
 
 #[test]

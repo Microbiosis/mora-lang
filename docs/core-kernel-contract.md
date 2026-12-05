@@ -70,13 +70,18 @@ elaborate（段 4）、lower（段 5）、VM（段 6-7）、LSP（消费者通�
 ~~~rust
 pub type VirtualModules = HashMap<String, String>;
 pub fn parse_hir(source: &str, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<HirLowerError>>;
-pub struct HirLowerError { pub span: Option<Span>, pub message: String }
+pub struct HirLowerError { pub span: Option<Span>, pub message: String, diagnostic: Option<Diagnostic> }
+impl HirLowerError { pub fn new(span: Option<Span>, message: impl Into<String>) -> Self; pub fn diagnostic(&self) -> Option<&Diagnostic>; pub fn external_position(&self) -> Option<(usize, usize)>; }
+impl fmt::Display for HirLowerError
+impl std::error::Error for HirLowerError
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
 pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;
 pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }
 pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;
 ~~~
+
+`HirLowerError.diagnostic` 是私有结构化诊断载荷；公开调用方通过 `diagnostic()` 读取，不能直接构造或修改该字段。
 
 宏展开（`expand_hir_macros`）**不在**本阶段锁死签名内：当前宏语义是运行期宏调用
 （无编译期展开，见 [ADR-macro-expansion-phase](decisions/macro-expansion-phase.md)），
@@ -87,7 +92,7 @@ pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLe
 |---|---|---|
 | VirtualModules | src/typeck/modules/mod.rs | 已定稿：VirtualModules（HashMap<String, String> 的别名） |
 | parse_hir | src/hir/lower/mod.rs | 已定稿：parse_hir（签名与第 3 节逐字一致；失败返回 Vec<HirLowerError>，不返回半成品程序） |
-| HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（span: Option<Span> + message: String；实现 Display / Error） |
+| HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（公开字段 span / message；私有 diagnostic: Option<Diagnostic>；公开方法 new / diagnostic / external_position；实现 Display / Error） |
 | elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（hir_hm::infer_program_with_modules -> TypedHirProgram） |
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
 | lower_typed | src/mir/control/lower/typed/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致） |
@@ -266,7 +271,7 @@ tests/compile_differential.rs。
 |---|---|---|
 | cargo fmt --all -- --check | 0 | 格式门禁 |
 | cargo clippy --all-targets --all-features -- -D warnings | 0 | 静态检查门禁 |
-| cargo test --test core_architecture_guard | 0 | 本契约守卫（6 个测试，严格口径） |
+| cargo test --test core_architecture_guard | 0 | 本契约守卫（8 个测试，严格口径） |
 | cargo test --test conformance_matrix | 0 | 10 范式矩阵（1 个测试） |
 | cargo test --lib | 0 | 库单测 |
 | cargo test --all-targets -j 1 --no-fail-fast | 0 | 全量套件（最终实测见第 10 节） |

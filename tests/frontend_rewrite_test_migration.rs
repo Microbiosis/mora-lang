@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_337;
+const EXPECTED_NEW_PASSED: u64 = 2_347;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 164);
+    assert_eq!(ledger.entries.len(), 174);
     assert!(
         ledger
             .entries
@@ -383,6 +383,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/plan_task_gate.rs::full_mode_runs_required_commands_and_logs_exit_codes",
         "tests/plan_task_gate.rs::full_mode_rejects_dirty_worktree_without_running_cargo",
         "tests/plan_task_gate.rs::failed_cargo_command_fails_and_logs_exit_code",
+        "tests/plan_task_gate.rs::incomplete_token_report_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::not_complete_report_fails_and_logs_failure",
+        "tests/plan_task_gate.rs::supported_complete_report_formats_pass_validate_only",
+        "tests/plan_task_gate.rs::implementation_plan_defines_task_61_gate_identity",
+        "tests/plan_task_gate.rs::default_log_path_uses_target_directory",
+        "tests/plan_task_gate.rs::worktree_controls_command_cwd_and_relative_paths",
+        "tests/plan_task_gate.rs::post_r4_4_full_mode_runs_doc_link_hygiene",
+        "tests/plan_task_gate.rs::post_r4_4_missing_doc_link_hygiene_fails_before_cargo",
+        "tests/plan_task_gate.rs::full_mode_rejects_unignored_log_without_running_cargo",
+        "tests/plan_task_gate.rs::full_mode_rechecks_cleanliness_after_pass_log",
     ];
     expected.sort();
     assert_eq!(actual, expected);

@@ -1036,7 +1036,7 @@
     },
     "tests/plan_task_gate.rs": {
       "class": "Contract",
-      "note": "Contract tests for the plan-driven SDD task gate, including fail-closed validation, logging, and full-mode command execution."
+      "note": "Contract tests for the plan-driven SDD task gate, including phase-aware architecture commands, strict report status validation, worktree-controlled execution, and clean-worktree logging."
     },
     "tests/pipe_multiline.rs": {
       "class": "Contract",

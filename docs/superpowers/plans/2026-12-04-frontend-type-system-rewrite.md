@@ -20,7 +20,7 @@
 - Temporary test files use only `src/test_support.rs` `TempDir` / `TempFile`.
 - Every behavior change is TDD: failing test first, then implementation, then focused and full verification.
 - After every Subagent task review passes, run `scripts/clean_build_artifacts.ps1` for the execution worktree before starting the next task; pass `-Worktree` when execution uses a different path.
-- After every task review passes and before the next task starts, run `scripts/plan_task_gate.ps1` with the completed task ID, report path, execution worktree, and `-ReviewVerdict clean`; this implementation plan remains the sole acceptance standard.
+- After every task review passes and before the next task starts, run `scripts/plan_task_gate.ps1` with the completed task ID, report path, execution worktree, and `-ReviewVerdict clean`; this implementation plan remains the sole acceptance standard. The full-mode gate commands, in order, are `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and the phase-specific architecture gate. Before R4-4 the architecture gate is `cargo test --test core_architecture_guard --test agent_context_authority`; from R4-4 onward it is `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority`. A task executed before R4-4 may declare `**Gate Profile:** pre-R4-4`; otherwise the profile follows plan order. A post-R4-4 gate fails closed if `tests/doc_link_hygiene.rs` is missing.
 - Do not touch the user's 62 pre-existing staged files except where an approved task explicitly requires the same path; preserve unrelated staged content.
 
 ---
@@ -1771,6 +1771,28 @@ Mark A1–A12 with evidence paths; set `docs/architecture-diagram.md` `Last veri
 git add docs/frontend-type-system-rewrite-migration-plan.md docs/architecture-diagram.md
 git commit -m "docs: record frontend v2 acceptance"
 ```
+
+### Task 61: Establish the plan-driven task gate
+
+**Gate Profile:** pre-R4-4
+
+**Files:**
+- Create: `scripts/plan_task_gate.ps1`
+- Create: `tests/plan_task_gate.rs`
+- Modify: `docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md`
+- Modify: `tests/test_classification.json`
+- Modify: `tests/frontend_rewrite_test_migration.json`
+- Modify: `tests/frontend_rewrite_test_migration.rs`
+
+**Interfaces:**
+- Consumes: this implementation plan, a task report, a review verdict, and an execution worktree.
+- Produces: a fail-closed structural and full-mode gate with phase-aware architecture commands, worktree-controlled Git/Cargo execution, strict completion-token validation, ignored logging, and A10-registered Contract tests.
+
+- [ ] **Step 1: Add failing Contract tests**
+- [ ] **Step 2: Implement plan/report validation and phase-aware command selection**
+- [ ] **Step 3: Enforce worktree CWD and clean-worktree logging invariants**
+- [ ] **Step 4: Register tests in A10 and run focused/full verification**
+- [ ] **Step 5: Commit only the Task 61 files and this plan amendment**
 
 ## Plan Self-Review
 

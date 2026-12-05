@@ -27,7 +27,18 @@ const PLAN: &str = r#"# Fixture implementation plan
 
 **Files:**
 - Create: `src/next.rs`
+
+### Task R4-4: Documentation gate phase
+
+**Files:**
+- Modify: none
 "#;
+
+struct GateInputPaths<'a> {
+    plan: &'a Path,
+    report: &'a Path,
+    log: Option<&'a Path>,
+}
 
 struct GateFixture {
     _worktree: TempDir,
@@ -36,7 +47,9 @@ struct GateFixture {
     report_path: PathBuf,
     log_path: PathBuf,
     cargo_log_path: PathBuf,
+    cargo_cwd_log_path: PathBuf,
     git_log_path: PathBuf,
+    git_cwd_log_path: PathBuf,
 }
 
 impl GateFixture {
@@ -52,6 +65,7 @@ impl GateFixture {
             "tests/gate.rs",
             "tests/cst_v2.rs",
             "tests/standalone.rs",
+            "tests/doc_link_hygiene.rs",
         ] {
             write_file(&root.join(relative), "fixture\n");
         }
@@ -66,7 +80,9 @@ impl GateFixture {
             report_path,
             log_path: root.join("gate.log"),
             cargo_log_path: root.join("cargo-invocations.log"),
+            cargo_cwd_log_path: root.join("cargo-cwds.log"),
             git_log_path: root.join("git-invocations.log"),
+            git_cwd_log_path: root.join("git-cwds.log"),
         }
     }
 
@@ -81,21 +97,48 @@ impl GateFixture {
         validate_only: bool,
         harness: &str,
     ) -> Output {
+        self.invoke(
+            &repository_root(),
+            task_id,
+            verdict,
+            validate_only,
+            harness,
+            GateInputPaths {
+                plan: &self.plan_path,
+                report: &self.report_path,
+                log: Some(&self.log_path),
+            },
+        )
+    }
+
+    fn invoke(
+        &self,
+        caller_dir: &Path,
+        task_id: &str,
+        verdict: &str,
+        validate_only: bool,
+        harness: &str,
+        paths: GateInputPaths<'_>,
+    ) -> Output {
         let invocation = TempDir::new("plan_task_gate_invocation");
         let wrapper_path = invocation.path().join("gate.ps1");
         let validate_only = if validate_only { "-ValidateOnly" } else { "" };
+        let log_argument = paths
+            .log
+            .map(|path| format!("-LogPath {}", powershell_path(path)))
+            .unwrap_or_default();
         let wrapper = format!(
             r#"$ErrorActionPreference = 'Stop'
 {harness}
-& {script} -PlanPath {plan} -TaskId {task} -ReportPath {report} -ReviewVerdict {verdict} -Worktree {worktree} -LogPath {log} {validate_only}
+& {script} -PlanPath {plan} -TaskId {task} -ReportPath {report} -ReviewVerdict {verdict} -Worktree {worktree} {log_argument} {validate_only}
 "#,
             script = powershell_path(&repository_root().join("scripts/plan_task_gate.ps1")),
-            plan = powershell_path(&self.plan_path),
+            plan = powershell_path(paths.plan),
             task = powershell_literal(task_id),
-            report = powershell_path(&self.report_path),
+            report = powershell_path(paths.report),
             verdict = powershell_literal(verdict),
             worktree = powershell_path(&self.worktree),
-            log = powershell_path(&self.log_path),
+            log_argument = log_argument,
         );
         std::fs::write(&wrapper_path, wrapper).expect("write gate invocation fixture");
 
@@ -109,21 +152,55 @@ impl GateFixture {
                 "-File",
             ])
             .arg(wrapper_path)
-            .current_dir(repository_root())
+            .current_dir(caller_dir)
             .output()
             .expect("run plan task gate")
     }
 
     fn command_harness(&self, git_output: &str, clippy_exit_code: i32) -> String {
+        self.command_harness_with_git(&[git_output], 0, clippy_exit_code)
+    }
+
+    fn command_harness_with_git(
+        &self,
+        git_status_outputs: &[&str],
+        check_ignore_exit_code: i32,
+        clippy_exit_code: i32,
+    ) -> String {
+        let git_status_outputs = git_status_outputs
+            .iter()
+            .map(|output| powershell_literal(output))
+            .collect::<Vec<_>>()
+            .join(", ");
         format!(
-            r#"function git {{
-    [System.IO.File]::AppendAllText({git_log}, (($args -join ' ') + "`n"))
+            r#"$global:GitStatusCall = 0
+$global:GitStatusOutputs = @({git_status_outputs})
+function git {{
+    $command = $args -join ' '
+    [System.IO.File]::AppendAllText({git_log}, ($command + "`n"))
+    [System.IO.File]::AppendAllText({git_cwd}, ((Get-Location).Path + "`n"))
+    if ($command.StartsWith('check-ignore ')) {{
+        $global:LASTEXITCODE = {check_ignore_exit_code}
+        return
+    }}
+    if ($command -eq 'status --porcelain') {{
+        $index = $global:GitStatusCall
+        $global:GitStatusCall++
+        if ($index -lt $global:GitStatusOutputs.Count) {{
+            $global:GitStatusOutputs[$index]
+        }}
+        else {{
+            $global:GitStatusOutputs[-1]
+        }}
+        $global:LASTEXITCODE = 0
+        return
+    }}
     $global:LASTEXITCODE = 0
-    {git_output}
 }}
 function cargo {{
-    [System.IO.File]::AppendAllText({cargo_log}, (($args -join ' ') + "`n"))
     $command = $args -join ' '
+    [System.IO.File]::AppendAllText({cargo_log}, ($command + "`n"))
+    [System.IO.File]::AppendAllText({cargo_cwd}, ((Get-Location).Path + "`n"))
     if ($command.StartsWith('clippy ')) {{
         $global:LASTEXITCODE = {clippy_exit_code}
     }}
@@ -133,8 +210,11 @@ function cargo {{
 }}
 "#,
             git_log = powershell_path(&self.git_log_path),
+            git_cwd = powershell_path(&self.git_cwd_log_path),
             cargo_log = powershell_path(&self.cargo_log_path),
-            git_output = powershell_literal(git_output),
+            cargo_cwd = powershell_path(&self.cargo_cwd_log_path),
+            git_status_outputs = git_status_outputs,
+            check_ignore_exit_code = check_ignore_exit_code,
             clippy_exit_code = clippy_exit_code,
         )
     }
@@ -144,11 +224,19 @@ function cargo {{
     }
 
     fn cargo_invocations(&self) -> Vec<String> {
-        std::fs::read_to_string(&self.cargo_log_path)
-            .expect("read cargo invocation log")
-            .lines()
-            .map(str::to_string)
-            .collect()
+        read_lines(&self.cargo_log_path)
+    }
+
+    fn git_invocations(&self) -> Vec<String> {
+        read_lines(&self.git_log_path)
+    }
+
+    fn cargo_cwds(&self) -> Vec<String> {
+        read_lines(&self.cargo_cwd_log_path)
+    }
+
+    fn git_cwds(&self) -> Vec<String> {
+        read_lines(&self.git_cwd_log_path)
     }
 }
 
@@ -160,6 +248,14 @@ fn write_file(path: &Path, contents: &str) {
     std::fs::create_dir_all(path.parent().expect("fixture file parent"))
         .expect("create fixture parent directory");
     std::fs::write(path, contents).expect("write fixture file");
+}
+
+fn read_lines(path: &Path) -> Vec<String> {
+    std::fs::read_to_string(path)
+        .expect("read fixture log")
+        .lines()
+        .map(str::to_string)
+        .collect()
 }
 
 fn powershell_literal(value: &str) -> String {
@@ -326,23 +422,32 @@ fn full_mode_runs_required_commands_and_logs_exit_codes() {
             "fmt --all -- --check",
             "clippy --all-targets --all-features -- -D warnings",
             "test --all-targets -j 1 --no-fail-fast",
-            "test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority",
+            "test --test core_architecture_guard --test agent_context_authority",
         ]
     );
-    let git_invocations =
-        std::fs::read_to_string(&fixture.git_log_path).expect("read git invocation log");
-    assert_eq!(git_invocations.trim(), "status --porcelain");
+    assert_eq!(
+        fixture.git_invocations(),
+        vec![
+            "check-ignore -q -- gate.log",
+            "status --porcelain",
+            "status --porcelain",
+        ]
+    );
+    let worktree = fixture.worktree.to_string_lossy().to_string();
+    assert_eq!(fixture.cargo_cwds(), vec![worktree.clone(); 4]);
+    assert_eq!(fixture.git_cwds(), vec![worktree; 3]);
     let log = fixture.log();
     for command in [
+        "git check-ignore -q -- gate.log",
         "git status --porcelain",
         "cargo fmt --all -- --check",
         "cargo clippy --all-targets --all-features -- -D warnings",
         "cargo test --all-targets -j 1 --no-fail-fast",
-        "cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority",
+        "cargo test --test core_architecture_guard --test agent_context_authority",
     ] {
         assert!(log.contains(&format!("Command: {command}")), "{log}");
     }
-    assert_eq!(log.matches("ExitCode: 0").count(), 5, "{log}");
+    assert_eq!(log.matches("ExitCode: 0").count(), 7, "{log}");
     assert!(log.contains("Result: PASS"), "{log}");
 }
 
@@ -386,5 +491,241 @@ fn failed_cargo_command_fails_and_logs_exit_code() {
         "{log}"
     );
     assert!(log.contains("ExitCode: 7"), "{log}");
+    assert!(log.contains("Result: FAIL"), "{log}");
+}
+
+#[test]
+fn incomplete_token_report_fails_and_logs_failure() {
+    let fixture = GateFixture::new();
+    std::fs::write(&fixture.report_path, "# Task R1-4\n\nINCOMPLETE\n")
+        .expect("write adversarial incomplete report");
+
+    let output = fixture.run("R1-4", "clean", true);
+
+    assert!(!output.status.success(), "INCOMPLETE must fail");
+    assert!(
+        combined_output(&output).contains("INCOMPLETE"),
+        "{}",
+        combined_output(&output)
+    );
+    assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
+}
+
+#[test]
+fn not_complete_report_fails_and_logs_failure() {
+    let fixture = GateFixture::new();
+    std::fs::write(&fixture.report_path, "# Task R1-4\n\nNOT COMPLETE\n")
+        .expect("write adversarial not-complete report");
+
+    let output = fixture.run("R1-4", "clean", true);
+
+    assert!(!output.status.success(), "NOT COMPLETE must fail");
+    assert!(
+        combined_output(&output).contains("NOT COMPLETE"),
+        "{}",
+        combined_output(&output)
+    );
+    assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
+}
+
+#[test]
+fn supported_complete_report_formats_pass_validate_only() {
+    let fixture = GateFixture::new();
+
+    for report in [
+        "# Task R1-4\n\nStatus: COMPLETE\n",
+        "# Task R1-4\n\nCOMPLETE.\n",
+        "# Task R1-4\n\nStatus: COMPLETE\nThe gate rejects INCOMPLETE and NOT COMPLETE.\n",
+    ] {
+        std::fs::write(&fixture.report_path, report).expect("write complete report format");
+        let output = fixture.run("R1-4", "clean", true);
+        assert!(
+            output.status.success(),
+            "supported report format failed: {report}\n{}",
+            combined_output(&output)
+        );
+    }
+}
+
+#[test]
+fn implementation_plan_defines_task_61_gate_identity() {
+    let plan = include_str!("../docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md");
+
+    assert!(
+        plan.contains("### Task 61: Establish the plan-driven task gate"),
+        "Task 61 identity is missing from the implementation plan"
+    );
+    for path in [
+        "scripts/plan_task_gate.ps1",
+        "tests/plan_task_gate.rs",
+        "docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md",
+        "tests/test_classification.json",
+        "tests/frontend_rewrite_test_migration.json",
+        "tests/frontend_rewrite_test_migration.rs",
+    ] {
+        assert!(plan.contains(path), "Task 61 plan section omits {path}");
+    }
+}
+
+#[test]
+fn default_log_path_uses_target_directory() {
+    let fixture = GateFixture::new();
+
+    let output = fixture.invoke(
+        &repository_root(),
+        "R1-4",
+        "clean",
+        true,
+        "",
+        GateInputPaths {
+            plan: &fixture.plan_path,
+            report: &fixture.report_path,
+            log: None,
+        },
+    );
+
+    assert!(
+        output.status.success(),
+        "default-log fixture failed: {}",
+        combined_output(&output)
+    );
+    assert!(
+        fixture.worktree.join("target/plan-task-gate.log").is_file(),
+        "default log must be target/plan-task-gate.log"
+    );
+    assert!(
+        !fixture.log_path.exists(),
+        "explicit fixture log must not be used"
+    );
+}
+
+#[test]
+fn worktree_controls_command_cwd_and_relative_paths() {
+    let fixture = GateFixture::new();
+    let caller = TempDir::new("plan_task_gate_caller");
+    let harness = fixture.command_harness("", 0);
+
+    let output = fixture.invoke(
+        caller.path(),
+        "R1-4",
+        "clean",
+        false,
+        &harness,
+        GateInputPaths {
+            plan: Path::new("plan.md"),
+            report: Path::new("report.md"),
+            log: Some(Path::new("target/gate.log")),
+        },
+    );
+
+    assert!(
+        output.status.success(),
+        "different-CWD fixture failed: {}",
+        combined_output(&output)
+    );
+    assert!(fixture.worktree.join("target/gate.log").is_file());
+    assert!(!caller.path().join("target/gate.log").exists());
+    let worktree = fixture.worktree.to_string_lossy().to_string();
+    assert_eq!(fixture.cargo_cwds(), vec![worktree.clone(); 4]);
+    assert_eq!(fixture.git_cwds(), vec![worktree; 3]);
+}
+
+#[test]
+fn post_r4_4_full_mode_runs_doc_link_hygiene() {
+    let fixture = GateFixture::new();
+    std::fs::write(&fixture.report_path, "# Task R4-4\n\nCOMPLETE\n")
+        .expect("write post-R4-4 report");
+    let harness = fixture.command_harness("", 0);
+
+    let output = fixture.run_with_harness("R4-4", "clean", false, &harness);
+
+    assert!(
+        output.status.success(),
+        "post-R4-4 fixture failed: {}",
+        combined_output(&output)
+    );
+    assert_eq!(
+        fixture.cargo_invocations().last(),
+        Some(&"test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority".to_string())
+    );
+    assert!(fixture.log().contains("Result: PASS"), "{}", fixture.log());
+}
+
+#[test]
+fn post_r4_4_missing_doc_link_hygiene_fails_before_cargo() {
+    let fixture = GateFixture::new();
+    std::fs::remove_file(fixture.worktree.join("tests/doc_link_hygiene.rs"))
+        .expect("remove doc link hygiene fixture");
+    std::fs::write(&fixture.report_path, "# Task R4-4\n\nCOMPLETE\n")
+        .expect("write post-R4-4 report");
+    let harness = fixture.command_harness("", 0);
+
+    let output = fixture.run_with_harness("R4-4", "clean", false, &harness);
+
+    assert!(
+        !output.status.success(),
+        "post-R4-4 missing doc_link_hygiene must fail"
+    );
+    assert!(
+        combined_output(&output).contains("doc_link_hygiene"),
+        "{}",
+        combined_output(&output)
+    );
+    assert!(
+        !fixture.cargo_log_path.exists(),
+        "cargo must not run when a required post-R4-4 target is missing"
+    );
+}
+
+#[test]
+fn full_mode_rejects_unignored_log_without_running_cargo() {
+    let fixture = GateFixture::new();
+    let harness = fixture.command_harness_with_git(&[""], 1, 0);
+
+    let output = fixture.run_with_harness("R1-4", "clean", false, &harness);
+
+    assert!(!output.status.success(), "unignored log path must fail");
+    assert!(
+        combined_output(&output).contains("not ignored"),
+        "{}",
+        combined_output(&output)
+    );
+    assert!(
+        !fixture.cargo_log_path.exists(),
+        "cargo must not run with an unignored in-worktree log"
+    );
+    assert!(
+        !fixture.log_path.exists(),
+        "failure logging must not dirty the worktree through an unignored path"
+    );
+}
+
+#[test]
+fn full_mode_rechecks_cleanliness_after_pass_log() {
+    let fixture = GateFixture::new();
+    let harness = fixture.command_harness_with_git(&["", " M gate.log"], 0, 0);
+
+    let output = fixture.run_with_harness("R1-4", "clean", false, &harness);
+
+    assert!(
+        !output.status.success(),
+        "post-log worktree dirtiness must fail the gate"
+    );
+    assert!(
+        combined_output(&output).contains("after writing the PASS log"),
+        "{}",
+        combined_output(&output)
+    );
+    assert_eq!(fixture.cargo_invocations().len(), 4);
+    assert_eq!(
+        fixture
+            .git_invocations()
+            .iter()
+            .filter(|command| *command == "status --porcelain")
+            .count(),
+        2
+    );
+    let log = fixture.log();
+    assert!(log.contains("Result: PASS"), "{log}");
     assert!(log.contains("Result: FAIL"), "{log}");
 }

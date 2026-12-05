@@ -1148,6 +1148,76 @@
       "reason": "Task 61 adds fail-closed coverage recording a failed Cargo command and rejecting the overall gate.",
       "related_item": "Task 61",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::incomplete_token_report_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 rejects INCOMPLETE instead of accepting its COMPLETE substring.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::not_complete_report_fails_and_logs_failure",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 rejects NOT COMPLETE before accepting a completion token.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::supported_complete_report_formats_pass_validate_only",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 preserves Status: COMPLETE and standalone COMPLETE. report formats under strict token validation.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::implementation_plan_defines_task_61_gate_identity",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 requires the implementation plan to define Task 61 with its complete file scope.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::default_log_path_uses_target_directory",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 defaults gate logging to the ignored target directory.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::worktree_controls_command_cwd_and_relative_paths",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 verifies Git and Cargo run in the requested worktree while relative inputs resolve there from another caller CWD.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::post_r4_4_full_mode_runs_doc_link_hygiene",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 includes doc_link_hygiene in the architecture gate from R4-4 onward.",
+      "related_item": "Task 61",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::post_r4_4_missing_doc_link_hygiene_fails_before_cargo",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 fails closed when the required post-R4-4 doc_link_hygiene target is missing.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::full_mode_rejects_unignored_log_without_running_cargo",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 rejects unignored in-worktree log paths before Cargo and avoids dirtying the worktree with failure logging.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::full_mode_rechecks_cleanliness_after_pass_log",
+      "category": "added",
+      "reason": "Task 61 Fix Round 1 rechecks Git cleanliness after writing the PASS log and fails if logging dirties the worktree.",
+      "related_item": "Task 61",
+      "added_kind": "regression_test"
     }
   ]
 }

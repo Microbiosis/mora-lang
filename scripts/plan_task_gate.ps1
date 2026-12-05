@@ -5,7 +5,7 @@ param(
     [string]$ReportPath,
     [string]$ReviewVerdict = 'clean',
     [string]$Worktree = (Get-Location).Path,
-    [string]$LogPath = '.superpowers/sdd/plan-task-gate.log',
+    [string]$LogPath = 'target/plan-task-gate.log',
     [switch]$ValidateOnly
 )
 
@@ -18,7 +18,9 @@ $ResolvedWorktree = ''
 $ResolvedPlanPath = ''
 $ResolvedReportPath = ''
 $ResolvedLogPath = ''
+$GateProfile = ''
 $CommandRecords = New-Object 'System.Collections.Generic.List[object]'
+$LogWriteAllowed = $false
 $LogWriteFailed = $false
 
 function Resolve-GatePath {
@@ -31,6 +33,14 @@ function Resolve-GatePath {
         return [System.IO.Path]::GetFullPath($Path)
     }
     return [System.IO.Path]::GetFullPath((Join-Path $ResolvedWorktree $Path))
+}
+
+function Test-PathInsideWorktree {
+    param([string]$Path)
+
+    $worktreePrefix = $ResolvedWorktree.TrimEnd([char[]]@('\', '/')) + '\'
+    return $Path.Equals($ResolvedWorktree, [System.StringComparison]::OrdinalIgnoreCase) -or
+        $Path.StartsWith($worktreePrefix, [System.StringComparison]::OrdinalIgnoreCase)
 }
 
 function Split-TopLevelCommas {
@@ -134,6 +144,46 @@ function Get-TaskSection {
         $section.Add($lines[$index])
     }
     return ($section -join [Environment]::NewLine)
+}
+
+function Get-TaskGateProfile {
+    param([string]$PlanText, [string]$Section)
+
+    if ($Section -match '(?im)^\*\*Gate Profile:\*\*\s*(.*?)\s*$') {
+        $profile = $Matches[1].Trim()
+        if ($profile -ieq 'pre-R4-4') {
+            return 'pre-R4-4'
+        }
+        if ($profile -ieq 'post-R4-4') {
+            return 'post-R4-4'
+        }
+        throw "Task $TaskId has an invalid Gate Profile: $profile"
+    }
+
+    $taskIds = New-Object 'System.Collections.Generic.List[string]'
+    foreach ($line in ($PlanText -split "`r?`n")) {
+        if ($line -match '^###\s+Task\s+([^:\r\n]+)\s*:') {
+            $taskIds.Add($Matches[1].Trim())
+        }
+    }
+
+    $requestedIndex = -1
+    $boundaryIndex = -1
+    for ($index = 0; $index -lt $taskIds.Count; $index++) {
+        if ($taskIds[$index] -ieq $TaskId) {
+            $requestedIndex = $index
+        }
+        if ($taskIds[$index] -ieq 'R4-4') {
+            $boundaryIndex = $index
+        }
+    }
+    if ($boundaryIndex -lt 0) {
+        throw 'The implementation plan has no Task R4-4 gate-profile boundary.'
+    }
+    if ($requestedIndex -lt $boundaryIndex) {
+        return 'pre-R4-4'
+    }
+    return 'post-R4-4'
 }
 
 function Get-FileEntries {
@@ -322,9 +372,15 @@ function Invoke-GateCommand {
     $ErrorActionPreference = 'Continue'
     try {
         $null = Get-Command $File -ErrorAction Stop
-        $global:LASTEXITCODE = $null
-        $outputLines = @(& $File @Arguments 2>&1)
-        $exitCode = if ($null -eq $LASTEXITCODE) { -1 } else { [int]$LASTEXITCODE }
+        Push-Location -LiteralPath $ResolvedWorktree
+        try {
+            $global:LASTEXITCODE = $null
+            $outputLines = @(& $File @Arguments 2>&1)
+            $exitCode = if ($null -eq $LASTEXITCODE) { -1 } else { [int]$LASTEXITCODE }
+        }
+        finally {
+            Pop-Location
+        }
     }
     catch {
         $outputLines = @($_.Exception.Message)
@@ -342,6 +398,14 @@ function Invoke-GateCommand {
 function Write-GateLog {
     param([string]$Result, [string]$ErrorText)
 
+    if (-not $LogWriteAllowed) {
+        return
+    }
+    $logDirectory = [System.IO.Path]::GetDirectoryName($ResolvedLogPath)
+    if (-not [string]::IsNullOrEmpty($logDirectory)) {
+        [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+    }
+
     $lines = New-Object 'System.Collections.Generic.List[string]'
     $lines.Add('[' + [DateTimeOffset]::UtcNow.ToString('o') + ']')
     $lines.Add("TaskId: $TaskId")
@@ -349,6 +413,7 @@ function Write-GateLog {
     $lines.Add("ReportPath: $ResolvedReportPath")
     $lines.Add("ReviewVerdict: $ReviewVerdict")
     $lines.Add("Worktree: $ResolvedWorktree")
+    $lines.Add("GateProfile: $GateProfile")
     $lines.Add("ValidateOnly: $ValidateOnly")
     foreach ($record in $CommandRecords) {
         $lines.Add("Command: $($record.Command)")
@@ -378,9 +443,26 @@ try {
     $ResolvedPlanPath = Resolve-GatePath $PlanPath
     $ResolvedReportPath = if ([string]::IsNullOrWhiteSpace($ReportPath)) { '' } else { Resolve-GatePath $ReportPath }
     $ResolvedLogPath = Resolve-GatePath $LogPath
-    $logDirectory = [System.IO.Path]::GetDirectoryName($ResolvedLogPath)
-    if (-not [string]::IsNullOrEmpty($logDirectory)) {
-        [System.IO.Directory]::CreateDirectory($logDirectory) | Out-Null
+    if ($ValidateOnly) {
+        $LogWriteAllowed = $true
+    }
+    elseif (Test-PathInsideWorktree $ResolvedLogPath) {
+        $trimmedWorktree = $ResolvedWorktree.TrimEnd([char[]]@('\', '/'))
+        $relativeLogPath = if ($ResolvedLogPath.Equals($ResolvedWorktree, [System.StringComparison]::OrdinalIgnoreCase)) {
+            '.'
+        }
+        else {
+            $ResolvedLogPath.Substring($trimmedWorktree.Length).TrimStart([char[]]@('\', '/'))
+        }
+        $relativeLogPath = $relativeLogPath.Replace('\', '/')
+        $ignoreResult = Invoke-GateCommand 'git' @('check-ignore', '-q', '--', $relativeLogPath) "git check-ignore -q -- $relativeLogPath"
+        if ($ignoreResult.ExitCode -ne 0) {
+            throw "Gate log path inside the worktree is not ignored: $ResolvedLogPath"
+        }
+        $LogWriteAllowed = $true
+    }
+    else {
+        $LogWriteAllowed = $true
     }
 
     if ([string]::IsNullOrWhiteSpace($TaskId)) {
@@ -395,6 +477,13 @@ try {
 
     $planText = [System.IO.File]::ReadAllText($ResolvedPlanPath)
     $section = Get-TaskSection $planText
+    $GateProfile = Get-TaskGateProfile $planText $section
+    if ($GateProfile -eq 'post-R4-4') {
+        $docLinkHygienePath = Join-Path $ResolvedWorktree 'tests/doc_link_hygiene.rs'
+        if (-not (Test-Path -LiteralPath $docLinkHygienePath -PathType Leaf)) {
+            throw "Post-R4-4 gate requires tests/doc_link_hygiene.rs: $docLinkHygienePath"
+        }
+    }
     $entries = @(Get-FileEntries $section)
     $requiredPaths = @(Get-RequiredPaths $entries)
     $missingPaths = New-Object 'System.Collections.Generic.List[string]'
@@ -414,8 +503,23 @@ try {
     if ($reportText.IndexOf($TaskId, [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
         throw "Task report does not mention task ID ${TaskId}: $ResolvedReportPath"
     }
-    if ($reportText.IndexOf('COMPLETE', [System.StringComparison]::OrdinalIgnoreCase) -lt 0) {
-        throw "Task report is not marked COMPLETE: $ResolvedReportPath"
+    $completionStatusPattern = '(?im)^\s*(?:[-*]\s*)?(?:Status\s*:\s*)?(INCOMPLETE|NOT\s+COMPLETE|COMPLETE)\b.*$'
+    $completionStatuses = [regex]::Matches($reportText, $completionStatusPattern)
+    $hasCompleteStatus = $false
+    foreach ($statusMatch in $completionStatuses) {
+        $status = $statusMatch.Groups[1].Value
+        if ($status -match '^(?:INCOMPLETE|NOT\s+COMPLETE)$') {
+            throw "Task report is marked INCOMPLETE or NOT COMPLETE: $ResolvedReportPath"
+        }
+        $hasCompleteStatus = $true
+    }
+    if (-not $hasCompleteStatus) {
+        if ($reportText -match '(?i)\bINCOMPLETE\b|\bNOT\s+COMPLETE\b') {
+            throw "Task report is marked INCOMPLETE or NOT COMPLETE: $ResolvedReportPath"
+        }
+        if ($reportText -notmatch '(?i)\bCOMPLETE\b') {
+            throw "Task report is not marked COMPLETE: $ResolvedReportPath"
+        }
     }
     if (-not [string]::Equals($ReviewVerdict.Trim(), 'clean', [System.StringComparison]::OrdinalIgnoreCase)) {
         throw "Review verdict must be clean; got '$ReviewVerdict'."
@@ -423,6 +527,7 @@ try {
 
     if ($ValidateOnly) {
         Add-CommandRecord '(not run; ValidateOnly)' 'not-run (ValidateOnly)' '<structural validation only>'
+        Write-GateLog 'PASS' ''
     }
     else {
         $gitResult = Invoke-GateCommand 'git' @('status', '--porcelain') 'git status --porcelain'
@@ -432,6 +537,18 @@ try {
         if (-not [string]::IsNullOrWhiteSpace($gitResult.Output)) {
             throw "Git worktree is not clean: $($gitResult.Output)"
         }
+
+        if ($GateProfile -eq 'post-R4-4') {
+            $architectureTests = @('core_architecture_guard', 'doc_link_hygiene', 'agent_context_authority')
+        }
+        else {
+            $architectureTests = @('core_architecture_guard', 'agent_context_authority')
+        }
+        $architectureArguments = @('test')
+        foreach ($test in $architectureTests) {
+            $architectureArguments += @('--test', $test)
+        }
+        $architectureText = 'cargo ' + ($architectureArguments -join ' ')
 
         $commands = @(
             [pscustomobject]@{
@@ -451,13 +568,8 @@ try {
             },
             [pscustomobject]@{
                 File = 'cargo'
-                Arguments = @(
-                    'test',
-                    '--test', 'core_architecture_guard',
-                    '--test', 'doc_link_hygiene',
-                    '--test', 'agent_context_authority'
-                )
-                Text = 'cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority'
+                Arguments = $architectureArguments
+                Text = $architectureText
             }
         )
         $failures = New-Object 'System.Collections.Generic.List[string]'
@@ -470,13 +582,32 @@ try {
         if ($failures.Count -gt 0) {
             throw ('Gate commands failed: ' + ($failures -join '; '))
         }
-    }
 
-    Write-GateLog 'PASS' ''
+        Write-GateLog 'PASS' ''
+        $recordsBeforePostCheck = $CommandRecords.Count
+        $postLogStatus = Invoke-GateCommand 'git' @('status', '--porcelain') 'git status --porcelain'
+        if ($postLogStatus.ExitCode -ne 0) {
+            throw "git status after writing the PASS log failed with exit code $($postLogStatus.ExitCode): $($postLogStatus.Output)"
+        }
+        if (-not [string]::IsNullOrWhiteSpace($postLogStatus.Output)) {
+            throw "Git worktree became dirty after writing the PASS log: $($postLogStatus.Output)"
+        }
+
+        $postLogRecord = $CommandRecords[$recordsBeforePostCheck]
+        $allRecords = $CommandRecords
+        $CommandRecords = New-Object 'System.Collections.Generic.List[object]'
+        $CommandRecords.Add($postLogRecord)
+        try {
+            Write-GateLog 'PASS' ''
+        }
+        finally {
+            $CommandRecords = $allRecords
+        }
+    }
 }
 catch {
     $message = $_.Exception.Message
-    if (-not $LogWriteFailed -and -not [string]::IsNullOrWhiteSpace($ResolvedLogPath)) {
+    if (-not $LogWriteFailed -and $LogWriteAllowed -and -not [string]::IsNullOrWhiteSpace($ResolvedLogPath)) {
         try {
             Write-GateLog 'FAIL' $message
         }

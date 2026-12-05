@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_257;
+const EXPECTED_NEW_PASSED: u64 = 2_262;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 84);
+    assert_eq!(ledger.entries.len(), 89);
     assert!(
         ledger
             .entries
@@ -303,6 +303,11 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/common_contracts.rs::neutral_contracts_use_source_aware_ranges",
         "tests/common_contracts.rs::diagnostics_map_cross_file_label_and_suggestion_ranges",
         "tests/type_arena.rs::equal_types_share_a_stable_id",
+        "tests/lexer_v2.rs::double_minus_is_two_unary_tokens_and_comments_are_removed",
+        "tests/lexer_v2.rs::lexemes_keep_source_ids_and_utf8_byte_spans",
+        "tests/lexer_v2.rs::operators_use_longest_match_and_respect_identifier_boundaries",
+        "tests/lexer_v2.rs::keywords_follow_v2_and_removed_keywords_become_identifiers",
+        "tests/lexer_v2.rs::malformed_input_emits_error_tokens_without_losing_bytes",
     ];
     expected.sort();
     assert_eq!(actual, expected);

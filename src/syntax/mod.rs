@@ -21,7 +21,9 @@ use std::sync::Arc;
 
 pub use green::{GreenChild, GreenNode, GreenNodeBuilder, GreenToken};
 pub use kind::SyntaxKind;
-pub use lexer::{Lexeme, LexicalError, tokenize, tokenize_with_errors};
+pub use lexer::{
+    Lexeme, LexicalError, LosslessLexeme, TokenKind, lex, tokenize, tokenize_with_errors,
+};
 pub use precheck::precheck_errors;
 pub use red::{SyntaxElement, SyntaxNode, SyntaxToken};
 pub use reparse::{Reparse, incremental_reparse};

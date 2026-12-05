@@ -2,7 +2,7 @@
 
 use crate::lexer::{Lexer, TokenType};
 use crate::syntax::SyntaxKind;
-use crate::syntax::lexer::{Lexeme, tokenize_with_errors};
+use crate::syntax::lexer::{LosslessLexeme, tokenize_with_errors};
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
 
@@ -36,7 +36,7 @@ struct AppliedEdit {
 
 struct RuleContext<'a> {
     source: &'a str,
-    tokens: &'a [Lexeme],
+    tokens: &'a [LosslessLexeme],
     edits: &'a mut Vec<Edit>,
     covered: &'a mut [bool],
 }
@@ -233,7 +233,7 @@ pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
     }
 }
 
-fn nesting_diagnostic(tokens: &[Lexeme]) -> Option<MigrationDiagnostic> {
+fn nesting_diagnostic(tokens: &[LosslessLexeme]) -> Option<MigrationDiagnostic> {
     let mut depth = 0usize;
     for token in tokens {
         match token.kind {
@@ -281,7 +281,7 @@ fn map_offset(offset: usize, applied: &[AppliedEdit]) -> usize {
     mapped
 }
 
-fn next_significant(tokens: &[Lexeme], mut index: usize) -> Option<usize> {
+fn next_significant(tokens: &[LosslessLexeme], mut index: usize) -> Option<usize> {
     while let Some(token) = tokens.get(index) {
         if token.kind.is_trivia() {
             index += 1;
@@ -292,7 +292,7 @@ fn next_significant(tokens: &[Lexeme], mut index: usize) -> Option<usize> {
     None
 }
 
-fn simple_empty_block(tokens: &[Lexeme], start: usize) -> Option<(usize, usize)> {
+fn simple_empty_block(tokens: &[LosslessLexeme], start: usize) -> Option<(usize, usize)> {
     let newline =
         (start + 1..tokens.len()).find(|&index| tokens[index].kind == SyntaxKind::Newline)?;
     if !(start + 1..newline).any(|index| !tokens[index].kind.is_trivia()) {
@@ -302,20 +302,20 @@ fn simple_empty_block(tokens: &[Lexeme], start: usize) -> Option<(usize, usize)>
     (tokens[end].kind == SyntaxKind::EndKw).then_some((newline, end))
 }
 
-fn significant_indices(tokens: &[Lexeme], start: usize, end: usize) -> Vec<usize> {
+fn significant_indices(tokens: &[LosslessLexeme], start: usize, end: usize) -> Vec<usize> {
     (start..end)
         .filter(|&index| !tokens[index].kind.is_trivia())
         .collect()
 }
 
 struct ParameterParser<'a> {
-    tokens: &'a [Lexeme],
+    tokens: &'a [LosslessLexeme],
     indices: &'a [usize],
     position: usize,
 }
 
 impl<'a> ParameterParser<'a> {
-    fn parse(tokens: &'a [Lexeme], indices: &'a [usize]) -> bool {
+    fn parse(tokens: &'a [LosslessLexeme], indices: &'a [usize]) -> bool {
         let mut parser = Self {
             tokens,
             indices,
@@ -410,20 +410,20 @@ impl<'a> ParameterParser<'a> {
     }
 }
 
-fn valid_parameter_list(tokens: &[Lexeme], open: usize, end: usize) -> bool {
+fn valid_parameter_list(tokens: &[LosslessLexeme], open: usize, end: usize) -> bool {
     let indices = significant_indices(tokens, open, end);
     ParameterParser::parse(tokens, &indices)
 }
 
 struct ExpressionParser<'a> {
     source: &'a str,
-    tokens: &'a [Lexeme],
+    tokens: &'a [LosslessLexeme],
     indices: &'a [usize],
     position: usize,
 }
 
 impl<'a> ExpressionParser<'a> {
-    fn parse(source: &'a str, tokens: &'a [Lexeme], indices: &'a [usize]) -> bool {
+    fn parse(source: &'a str, tokens: &'a [LosslessLexeme], indices: &'a [usize]) -> bool {
         let mut parser = Self {
             source,
             tokens,
@@ -819,7 +819,12 @@ impl<'a> ExpressionParser<'a> {
     }
 }
 
-fn valid_expression_tokens(source: &str, tokens: &[Lexeme], start: usize, end: usize) -> bool {
+fn valid_expression_tokens(
+    source: &str,
+    tokens: &[LosslessLexeme],
+    start: usize,
+    end: usize,
+) -> bool {
     let indices = significant_indices(tokens, start, end);
     ExpressionParser::parse(source, tokens, &indices)
 }

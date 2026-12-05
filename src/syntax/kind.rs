@@ -204,36 +204,6 @@ impl SyntaxKind {
 
     /// 关键字种类（非关键字返回 `None`）。
     pub fn keyword(word: &str) -> Option<SyntaxKind> {
-        Some(match word {
-            "let" => SyntaxKind::LetKw,
-            "task" => SyntaxKind::TaskKw,
-            "if" => SyntaxKind::IfKw,
-            "then" => SyntaxKind::ThenKw,
-            "else" => SyntaxKind::ElseKw,
-            "end" => SyntaxKind::EndKw,
-            "return" => SyntaxKind::ReturnKw,
-            "true" => SyntaxKind::TrueKw,
-            "false" => SyntaxKind::FalseKw,
-            "nil" => SyntaxKind::NilKw,
-            "for" => SyntaxKind::ForKw,
-            "in" => SyntaxKind::InKw,
-            "import" => SyntaxKind::ImportKw,
-            "match" => SyntaxKind::MatchKw,
-            "fn" => SyntaxKind::FnKw,
-            "as" => SyntaxKind::AsKw,
-            "do" => SyntaxKind::DoKw,
-            "break" => SyntaxKind::BreakKw,
-            "continue" => SyntaxKind::ContinueKw,
-            "macro" => SyntaxKind::MacroKw,
-            "quote" => SyntaxKind::QuoteKw,
-            "loop" => SyntaxKind::LoopKw,
-            "with" => SyntaxKind::WithKw,
-            "dyn" => SyntaxKind::DynKw,
-            "Self" => SyntaxKind::SelfKw,
-            "type" => SyntaxKind::TypeKw,
-            "enum" => SyntaxKind::EnumKw,
-            "struct" => SyntaxKind::StructKw,
-            _ => return None,
-        })
+        crate::syntax::lexer::legacy_keyword(word)
     }
 }

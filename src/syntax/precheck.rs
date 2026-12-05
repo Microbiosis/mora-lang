@@ -14,7 +14,7 @@
 
 use super::green::{GreenChild, GreenNode, GreenToken};
 use super::kind::SyntaxKind;
-use super::lexer::{Lexeme, tokenize_with_errors};
+use super::lexer::{LosslessLexeme, tokenize_with_errors};
 
 /// 括号 / 方括号 / 花括号的最大嵌套深度（与旧前端 `MAX_NESTING_DEPTH` 对齐）。
 pub const MAX_NESTING_DEPTH: usize = 512;
@@ -56,7 +56,7 @@ pub fn precheck_errors(src: &str) -> Vec<String> {
 }
 
 /// token 序列是否触发递归下降前的规模闸（parse_green 用它直接返回安全树）。
-pub fn recursion_hazard(tokens: &[Lexeme]) -> bool {
+pub fn recursion_hazard(tokens: &[LosslessLexeme]) -> bool {
     let (depth, _) = bracket_depth(tokens);
     depth > MAX_NESTING_DEPTH || statement_tokens(tokens).is_some()
 }
@@ -76,7 +76,7 @@ pub fn whole_source_tree(src: &str) -> GreenNode {
 }
 
 /// 括号类 token 的最大嵌套深度及其首次出现的字节偏移。
-fn bracket_depth(tokens: &[Lexeme]) -> (usize, usize) {
+fn bracket_depth(tokens: &[LosslessLexeme]) -> (usize, usize) {
     let mut depth = 0usize;
     let mut max_depth = 0usize;
     let mut max_offset = 0usize;
@@ -99,7 +99,7 @@ fn bracket_depth(tokens: &[Lexeme]) -> (usize, usize) {
 }
 
 /// 单行非 trivia token 数的首个超限行：返回（token 数，行首字节偏移）。
-fn statement_tokens(tokens: &[Lexeme]) -> Option<(usize, usize)> {
+fn statement_tokens(tokens: &[LosslessLexeme]) -> Option<(usize, usize)> {
     let mut count = 0usize;
     let mut line_offset = 0usize;
     let mut first_violation: Option<(usize, usize)> = None;

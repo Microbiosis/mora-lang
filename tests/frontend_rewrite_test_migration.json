@@ -588,6 +588,41 @@
       "reason": "R1-2 adds contract coverage for deterministic type interning, stable IDs, resolution, and unique-type length.",
       "related_item": "Task R1-2",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::double_minus_is_two_unary_tokens_and_comments_are_removed",
+      "category": "added",
+      "reason": "R1-3 verifies double minus produces two unary tokens and v2 line/block comments are omitted.",
+      "related_item": "Task R1-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::lexemes_keep_source_ids_and_utf8_byte_spans",
+      "category": "added",
+      "reason": "R1-3 verifies lexemes retain source identity and exact UTF-8 byte ranges.",
+      "related_item": "Task R1-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::operators_use_longest_match_and_respect_identifier_boundaries",
+      "category": "added",
+      "reason": "R1-3 verifies longest-match operators and the mutable-borrow identifier boundary.",
+      "related_item": "Task R1-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::keywords_follow_v2_and_removed_keywords_become_identifiers",
+      "category": "added",
+      "reason": "R1-3 verifies the v2 keyword table and identifier fallback for removed keywords.",
+      "related_item": "Task R1-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lexer_v2.rs::malformed_input_emits_error_tokens_without_losing_bytes",
+      "category": "added",
+      "reason": "R1-3 verifies malformed characters, strings, and block comments produce advancing error tokens with exact spans.",
+      "related_item": "Task R1-3",
+      "added_kind": "new_coverage"
     }
   ]
 }

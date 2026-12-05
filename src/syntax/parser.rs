@@ -9,7 +9,7 @@
 
 use super::green::{GreenNode, GreenNodeBuilder};
 use super::kind::SyntaxKind;
-use super::lexer::{Lexeme, tokenize};
+use super::lexer::{LosslessLexeme, tokenize};
 
 mod lookahead;
 mod unpack;
@@ -39,7 +39,7 @@ pub fn parse_into_green(src: &str) -> GreenNode {
 
 struct Parser<'a> {
     src: &'a str,
-    toks: Vec<Lexeme>,
+    toks: Vec<LosslessLexeme>,
     pos: usize,
     /// 节点嵌套深度；为 0 时还没有任何根节点，trivia 无处可挂。
     depth: usize,

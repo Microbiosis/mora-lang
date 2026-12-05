@@ -50,7 +50,7 @@ pub enum DimExpr {
 }
 
 /// Mora 类型系统：基础类型 + Any（推断不出时退路）
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Type {
     String,
     /// 一等零拷贝字节序列类型（`b"..."` 字面量、二进制 I/O 与协议编解码）

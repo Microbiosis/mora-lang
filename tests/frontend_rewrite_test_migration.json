@@ -581,6 +581,13 @@
       "reason": "R1-1 Fix Round 1 regresses cross-file primary and secondary labels plus machine-applicable suggestion ranges.",
       "related_item": "Task R1-1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/type_arena.rs::equal_types_share_a_stable_id",
+      "category": "added",
+      "reason": "R1-2 adds contract coverage for deterministic type interning, stable IDs, resolution, and unique-type length.",
+      "related_item": "Task R1-2",
+      "added_kind": "new_coverage"
     }
   ]
 }

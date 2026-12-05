@@ -7,6 +7,7 @@
 //!
 //! 依赖方向：hir / mir / runtime 只依赖本目录，不依赖 typeck；typeck 依赖本目录。
 
+mod arena;
 mod device;
 mod effect;
 mod hint;
@@ -14,6 +15,7 @@ mod nominal;
 mod shape;
 mod type_def;
 
+pub use arena::{TypeArena, TypeId};
 pub use device::DeviceType;
 pub use effect::{EffectRow, ambient};
 pub use hint::TypeHint;

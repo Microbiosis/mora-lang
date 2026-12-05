@@ -1250,6 +1250,10 @@
       "class": "Contract",
       "note": "Contract tests for tier2_mir_expr_pipeline."
     },
+    "tests/type_arena.rs": {
+      "class": "Contract",
+      "note": "Contract tests for deterministic type interning and stable TypeId resolution."
+    },
     "tests/type_error_positions.rs": {
       "class": "Contract",
       "note": "Contract tests for type_error_positions."

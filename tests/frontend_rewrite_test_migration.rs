@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_347;
+const EXPECTED_NEW_PASSED: u64 = 2_355;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 174);
+    assert_eq!(ledger.entries.len(), 182);
     assert!(
         ledger
             .entries
@@ -393,6 +393,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/plan_task_gate.rs::post_r4_4_missing_doc_link_hygiene_fails_before_cargo",
         "tests/plan_task_gate.rs::full_mode_rejects_unignored_log_without_running_cargo",
         "tests/plan_task_gate.rs::full_mode_rechecks_cleanliness_after_pass_log",
+        "tests/hir_identity_v2.rs::secondary_type_grammar_rejects_recovery_and_missing_operands",
+        "tests/hir_identity_v2.rs::numeric_parse_failures_are_e2001_instead_of_zero",
+        "tests/hir_identity_v2.rs::generic_call_and_header_lists_reject_empty_comma_items",
+        "tests/hir_identity_v2.rs::tag_suffix_is_rejected_outside_field_metadata",
+        "tests/hir_identity_v2.rs::field_tag_stripping_uses_decorator_token_offset",
+        "tests/hir_identity_v2.rs::required_invalid_types_keep_specific_e2001_through_pipeline",
+        "src/lsp/server.rs::tests::type_error_diagnostic_maps_byte_column_to_utf16",
+        "src/lsp/server.rs::tests::required_invalid_field_type_keeps_structured_e2001_range",
     ];
     expected.sort();
     assert_eq!(actual, expected);

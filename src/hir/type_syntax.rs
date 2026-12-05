@@ -9,7 +9,7 @@ use std::collections::HashSet;
 use crate::common::ids::SourceId;
 use crate::common::span::SourceSpan;
 use crate::common::types::{DeviceType, DimExpr, DimOp, ShapeType, Type, TypeVarId};
-use crate::common::{DType, Device};
+use crate::common::{DType, Device, Literal, Span};
 use crate::syntax::SyntaxKind;
 use crate::syntax::green::{GreenChild, GreenNode};
 
@@ -72,9 +72,20 @@ impl<'a> TypeCtx<'a> {
 
 /// 解析一个 `TypeRef` 子树，拒绝恢复值与未消费的语法。
 pub fn parse_type_ast(node: &GreenNode, ctx: &TypeCtx<'_>) -> Result<TypeAst, TypeSyntaxError> {
+    parse_type_ast_with_metadata(node, ctx, false)
+}
+
+/// 解析字段类型前缀；仅在调用方明确证明 `@tag` 属于字段元数据时剥离它。
+pub fn parse_type_ast_with_metadata(
+    node: &GreenNode,
+    ctx: &TypeCtx<'_>,
+    allow_field_metadata: bool,
+) -> Result<TypeAst, TypeSyntaxError> {
     let mut tokens = Vec::new();
-    flatten(node, &mut tokens);
-    parse_type_ast_tokens(tokens, ctx, node.source_id(), 0, node.to_text())
+    let mut offset = 0usize;
+    flatten(node, &mut tokens, &mut offset);
+    let (tokens, text) = strip_field_metadata(tokens, node.to_text(), allow_field_metadata);
+    parse_type_ast_tokens(tokens, ctx, node.source_id(), 0, text)
 }
 
 /// 红树入口：直接消费 `SyntaxNode` 的 token 流，并保留绝对字节偏移。
@@ -82,39 +93,42 @@ pub fn parse_type_ast_syntax(
     node: &crate::syntax::red::SyntaxNode,
     ctx: &TypeCtx<'_>,
 ) -> Result<TypeAst, TypeSyntaxError> {
-    let tokens: Vec<(SyntaxKind, String)> = node
+    let allow_field_metadata = node.parent().is_some_and(|parent| {
+        matches!(parent.kind(), SyntaxKind::FieldDef | SyntaxKind::VariantDef)
+    });
+    parse_type_ast_syntax_with_metadata(node, ctx, allow_field_metadata)
+}
+
+/// 带显式元数据上下文的红树入口；普通注解必须传 `false`。
+pub fn parse_type_ast_syntax_with_metadata(
+    node: &crate::syntax::red::SyntaxNode,
+    ctx: &TypeCtx<'_>,
+    allow_field_metadata: bool,
+) -> Result<TypeAst, TypeSyntaxError> {
+    let base = node.offset() as usize;
+    let tokens = node
         .descendant_tokens()
         .into_iter()
         .filter(|token| !token.kind().is_trivia())
-        .map(|token| (token.kind(), token.text().to_string()))
+        .map(|token| {
+            (
+                token.kind(),
+                token.text().to_string(),
+                token.offset() as usize - base,
+            )
+        })
         .collect();
-    parse_type_ast_tokens(
-        tokens,
-        ctx,
-        node.green().source_id(),
-        node.offset() as usize,
-        node.to_text(),
-    )
+    let (tokens, text) = strip_field_metadata(tokens, node.to_text(), allow_field_metadata);
+    parse_type_ast_tokens(tokens, ctx, node.green().source_id(), base, text)
 }
 
 pub(crate) fn parse_type_ast_tokens(
-    mut tokens: Vec<(SyntaxKind, String)>,
+    tokens: Vec<(SyntaxKind, String)>,
     ctx: &TypeCtx<'_>,
     source_id: SourceId,
     base: usize,
-    mut text: String,
+    text: String,
 ) -> Result<TypeAst, TypeSyntaxError> {
-    // 字段属性由 CST 的字段节点拥有，不属于类型语法。当前 CST 会把相邻的
-    // `@tag(...)` 一并包进 TypeRef；边界只消费属性之前的类型前缀。
-    if let Some(at) = tokens.iter().position(|(kind, _)| *kind == SyntaxKind::At)
-        && tokens
-            .get(at + 1)
-            .is_some_and(|(kind, name)| *kind == SyntaxKind::Ident && name == "tag")
-    {
-        let prefix_len = text.find('@').unwrap_or(text.len());
-        tokens.truncate(at);
-        text.truncate(prefix_len);
-    }
     let end = base + text.len();
     let span = SourceSpan::new(source_id, base, end);
     let mut cursor = Cursor {
@@ -143,17 +157,44 @@ pub(crate) fn parse_type_ast_tokens(
     Ok(TypeAst { text, span, ty })
 }
 
-fn flatten(node: &GreenNode, out: &mut Vec<(SyntaxKind, String)>) {
+fn flatten(node: &GreenNode, out: &mut Vec<(SyntaxKind, String, usize)>, offset: &mut usize) {
     for child in node.children() {
         match child {
             GreenChild::Token(token) => {
                 if !token.kind().is_trivia() {
-                    out.push((token.kind(), token.text().to_string()));
+                    out.push((token.kind(), token.text().to_string(), *offset));
                 }
+                *offset += token.text_len() as usize;
             }
-            GreenChild::Node(inner) => flatten(inner, out),
+            GreenChild::Node(inner) => flatten(inner, out, offset),
         }
     }
+}
+
+fn strip_field_metadata(
+    mut tokens: Vec<(SyntaxKind, String, usize)>,
+    mut text: String,
+    allow_field_metadata: bool,
+) -> (Vec<(SyntaxKind, String)>, String) {
+    if allow_field_metadata
+        && let Some(at) = tokens
+            .iter()
+            .position(|(kind, _, _)| *kind == SyntaxKind::At)
+        && tokens
+            .get(at + 1)
+            .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
+    {
+        let cut = tokens[at].2;
+        tokens.truncate(at);
+        text.truncate(cut);
+    }
+    (
+        tokens
+            .into_iter()
+            .map(|(kind, text, _)| (kind, text))
+            .collect(),
+        text,
+    )
 }
 
 struct Cursor<'a, 'c> {
@@ -252,9 +293,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
                 }
             }
             Some(SyntaxKind::IntLit) | Some(SyntaxKind::TypedIntLit) => {
-                let value = self.text().parse::<i64>().unwrap_or(0);
-                self.bump();
-                Type::ConstInt(value)
+                Type::ConstInt(self.integer_literal())
             }
             Some(SyntaxKind::Ident) => self.named_type(),
             Some(SyntaxKind::LParen) => {
@@ -287,28 +326,43 @@ impl<'a, 'c> Cursor<'a, 'c> {
     /// 跳过前置的 `<const N: int, ...>` 参数表，返回后仍处于被声明类型名处。
     fn const_param_list(&mut self) {
         if !self.eat(SyntaxKind::Less) {
+            self.invalid("expected '<' before const generic parameters");
+            return;
+        }
+        if self.eat_greater() {
+            self.invalid("const generic parameter list must not be empty");
             return;
         }
         loop {
-            if self.eat_greater() {
-                break;
-            }
+            let mut requires_type = false;
             if self.peek() == Some(SyntaxKind::Ident)
                 && matches!(self.text(), "const" | "dtype" | "device")
             {
+                requires_type = self.text() == "const";
                 self.bump();
             }
-            if self.peek() == Some(SyntaxKind::Ident) {
+            if self.peek() != Some(SyntaxKind::Ident) {
+                self.invalid("expected a const generic parameter name");
+            } else {
                 self.bump();
             }
             if self.eat(SyntaxKind::Colon) {
                 self.single_type();
+            } else if requires_type {
+                self.invalid("expected ':' after const generic parameter name");
             }
             if self.eat(SyntaxKind::Comma) {
+                if matches!(self.peek(), Some(SyntaxKind::Greater | SyntaxKind::Shr)) {
+                    self.invalid("const generic parameter list must not end with a comma");
+                    self.eat_greater();
+                    return;
+                }
                 continue;
             }
-            self.eat_greater();
-            break;
+            if !self.eat_greater() {
+                self.invalid("expected '>' after const generic parameters");
+            }
+            return;
         }
     }
 
@@ -316,6 +370,23 @@ impl<'a, 'c> Cursor<'a, 'c> {
         let text = self.text().to_string();
         self.bump();
         text
+    }
+
+    fn integer_literal(&mut self) -> i64 {
+        let kind = self.peek().expect("integer literal token");
+        let text = self.text().to_string();
+        self.bump();
+        match crate::hir::literal_syntax::parse_literal(kind, &text, Span::new(0, 0)) {
+            Ok(Literal::Int(value, _)) | Ok(Literal::TypedInt(value, _, _)) => value,
+            Ok(other) => {
+                self.invalid(format!("expected an integer literal, got {other:?}"));
+                0
+            }
+            Err(error) => {
+                self.invalid(format!("invalid integer literal: {error}"));
+                0
+            }
+        }
     }
 
     fn trait_name(&mut self) -> String {
@@ -501,8 +572,15 @@ impl<'a, 'c> Cursor<'a, 'c> {
     fn shape(&mut self) -> ShapeType {
         if self.eat(SyntaxKind::LBracket) {
             let mut dims = Vec::new();
-            while !self.eat(SyntaxKind::RBracket) {
-                if matches!(self.peek(), None | Some(SyntaxKind::Comma)) {
+            if self.eat(SyntaxKind::RBracket) {
+                self.invalid("tensor shape must not be empty");
+                return ShapeType::Ranked(dims);
+            }
+            loop {
+                if matches!(
+                    self.peek(),
+                    None | Some(SyntaxKind::Comma | SyntaxKind::RBracket)
+                ) {
                     self.invalid("expected a tensor dimension");
                     if self.peek().is_some() {
                         self.bump();
@@ -516,11 +594,20 @@ impl<'a, 'c> Cursor<'a, 'c> {
                     }
                     break;
                 }
+                if self.peek() == Some(SyntaxKind::RBracket) {
+                    self.invalid("tensor shape must not end with a comma");
+                    self.bump();
+                    break;
+                }
             }
             return ShapeType::Ranked(dims);
         }
         if self.peek() == Some(SyntaxKind::Ident) {
             let name = self.ident_text();
+            if is_recovery_name(&name) {
+                self.invalid(format!("'{name}' is a recovery value, not a tensor shape"));
+                return ShapeType::Unranked(None);
+            }
             if name == "_" {
                 return ShapeType::Unranked(None);
             }
@@ -565,25 +652,38 @@ impl<'a, 'c> Cursor<'a, 'c> {
     fn dim_atom(&mut self) -> DimExpr {
         if self.eat(SyntaxKind::LParen) {
             let inner = self.dim_expr();
-            self.eat(SyntaxKind::RParen);
+            if !self.eat(SyntaxKind::RParen) {
+                self.invalid("expected ')' after tensor dimension expression");
+            }
             return inner;
         }
         match self.peek() {
             Some(SyntaxKind::IntLit) | Some(SyntaxKind::TypedIntLit) => {
-                let value: i64 = self
-                    .text()
-                    .trim_end_matches(|c: char| c.is_ascii_alphabetic())
-                    .parse()
-                    .unwrap_or(0);
-                self.bump();
-                DimExpr::Known(usize::try_from(value).unwrap_or(0))
+                let value = self.integer_literal();
+                match usize::try_from(value) {
+                    Ok(value) => DimExpr::Known(value),
+                    Err(_) => {
+                        self.invalid("tensor dimension must be a non-negative integer");
+                        DimExpr::Symbolic("_".to_string())
+                    }
+                }
             }
             Some(SyntaxKind::Ident) => {
                 let name = self.text().to_string();
                 self.bump();
-                DimExpr::Symbolic(name)
+                if is_recovery_name(&name) {
+                    self.invalid(format!(
+                        "'{name}' is a recovery value, not a tensor dimension"
+                    ));
+                    DimExpr::Symbolic("_".to_string())
+                } else {
+                    DimExpr::Symbolic(name)
+                }
             }
-            _ => DimExpr::Symbolic("_".to_string()),
+            _ => {
+                self.invalid("expected a tensor dimension");
+                DimExpr::Symbolic("_".to_string())
+            }
         }
     }
 
@@ -594,6 +694,10 @@ impl<'a, 'c> Cursor<'a, 'c> {
             self.invalid("expected a tensor device");
             return DeviceType::Any;
         };
+        if is_recovery_name(&name) {
+            self.invalid(format!("'{name}' is a recovery value, not a tensor device"));
+            return DeviceType::Any;
+        }
         let lower = name.to_lowercase();
         match lower.as_str() {
             "_" | "any" => DeviceType::Any,

@@ -28,7 +28,11 @@ fn first_type_ref(node: &GreenNode) -> &GreenNode {
 }
 
 fn type_ast(annotation: &str) -> Result<mora::hir::TypeAst, mora::hir::TypeSyntaxError> {
-    let green = parse_green(&format!("let x: {annotation} = 1\n"));
+    type_ast_from_source(&format!("let x: {annotation} = 1\n"))
+}
+
+fn type_ast_from_source(source: &str) -> Result<mora::hir::TypeAst, mora::hir::TypeSyntaxError> {
+    let green = parse_green(source);
     parse_type_ast(first_type_ref(&green), &TypeCtx::empty())
 }
 
@@ -288,5 +292,145 @@ fn typed_hir_rejects_production_diagnostics_even_with_full_coverage() {
             );
         }
         other => panic!("expected production diagnostics, got {other:?}"),
+    }
+}
+
+#[test]
+fn secondary_type_grammar_rejects_recovery_and_missing_operands() {
+    for annotation in [
+        "Tensor<f32, Unknown, cpu>",
+        "Tensor<f32, [Error], cpu>",
+        "Tensor<f32, [1 + ], cpu>",
+        "Tensor<f32, [()], cpu>",
+        "Tensor<f32, [], cpu>",
+        "Tensor<f32, [1], Unknown>",
+    ] {
+        let error = type_ast(annotation).expect_err(annotation);
+        assert_eq!(error.code, "E2001", "{annotation}: {error:?}");
+    }
+
+    let error = type_ast_from_source("type T = <const> int\n").expect_err("const parameter");
+    assert_eq!(error.code, "E2001", "{error:?}");
+}
+
+#[test]
+fn numeric_parse_failures_are_e2001_instead_of_zero() {
+    for annotation in [
+        "Tensor<f32, [9999999999999999999999999999999999999999], cpu>",
+        "Tensor<f32, [1i999], cpu>",
+        "Tensor<f32, [-1], cpu>",
+    ] {
+        let error = type_ast(annotation).expect_err(annotation);
+        assert_eq!(error.code, "E2001", "{annotation}: {error:?}");
+        assert!(!error.message.trim().is_empty(), "{annotation}: {error:?}");
+    }
+
+    assert_eq!(
+        type_ast("4i32").expect("typed integer").ty(),
+        &Type::ConstInt(4)
+    );
+
+    let source = "identity<9999999999999999999999999999999999999999>(1)\n";
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir(source, &mut ids).expect("invalid const argument is recoverable");
+    assert!(
+        hir.diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E2001" && diagnostic.message.contains("integer")),
+        "{:?}",
+        hir.diagnostics()
+    );
+}
+
+#[test]
+fn generic_call_and_header_lists_reject_empty_comma_items() {
+    for source in [
+        "task identity<T>(x: T): T\n  x\nend\nidentity<int,>(1)\n",
+        "task identity<T>(x: T): T\n  x\nend\nidentity<,int>(1)\n",
+        "task identity<T>(x: T): T\n  x\nend\nidentity<int,,string>(1)\n",
+        "struct Holder<T,>\nend\n",
+        "struct Holder<,T>\nend\n",
+        "struct Holder<T,,U>\nend\n",
+    ] {
+        let mut ids = NodeIdGen::new();
+        let hir = parse_hir(source, &mut ids).expect("malformed generic list is recoverable");
+        assert!(
+            hir.diagnostics()
+                .iter()
+                .any(|diagnostic| diagnostic.code == "E2001"),
+            "{source}: {:?}",
+            hir.diagnostics()
+        );
+    }
+}
+
+#[test]
+fn tag_suffix_is_rejected_outside_field_metadata() {
+    let source = "let x: int @tag(foo=\"bar\") = 1\n";
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir(source, &mut ids).expect("invalid let annotation is recoverable");
+    assert!(
+        hir.diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.code == "E2001"),
+        "{:?}",
+        hir.diagnostics()
+    );
+}
+
+#[test]
+fn field_tag_stripping_uses_decorator_token_offset() {
+    let source = "struct S\n  value: int /* @tag(fake=\"x\") */ @tag(foo=\"bar\")\nend\n";
+    let mut ids = NodeIdGen::new();
+    let hir = parse_hir(source, &mut ids).expect("field metadata must remain valid");
+    assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
+
+    let red = mora::syntax::parse(source);
+    let mut stack = vec![red];
+    let mut type_ref = None;
+    while let Some(node) = stack.pop() {
+        if node.kind() == SyntaxKind::TypeRef {
+            type_ref = Some(node);
+            break;
+        }
+        for child in node.children() {
+            if let mora::syntax::SyntaxElement::Node(child) = child {
+                stack.push(child);
+            }
+        }
+    }
+    let ast =
+        mora::hir::parse_type_ast_syntax(type_ref.as_ref().expect("TypeRef"), &TypeCtx::empty())
+            .expect("field type prefix");
+    let prefix = "int /* @tag(fake=\"x\") */ ";
+    assert_eq!(ast.text(), prefix);
+    let start = source.find("int").expect("type start");
+    assert_eq!(ast.span().start(), start);
+    assert_eq!(ast.span().end(), start + prefix.len());
+}
+
+#[test]
+fn required_invalid_types_keep_specific_e2001_through_pipeline() {
+    for (source, expected) in [
+        ("type T = Unknown\n", "'Unknown' is a recovery value"),
+        ("struct S\n  value: list<>\nend\n", "generic argument list"),
+    ] {
+        let error = mora::pipeline::compile_source_with_diagnostics(
+            source,
+            None,
+            mora::mir::control::OptLevel::default(),
+        )
+        .expect_err("required invalid type must fail compilation");
+        match error {
+            mora::pipeline::PipelineError::Syntax(message) => {
+                assert!(message.contains("E2001"), "{source}: {message}");
+                assert!(message.contains(expected), "{source}: {message}");
+                assert!(
+                    !message.contains("invalid type syntax"),
+                    "{source}: {message}"
+                );
+            }
+            other => panic!("expected syntax diagnostic, got {other:?}"),
+        }
     }
 }

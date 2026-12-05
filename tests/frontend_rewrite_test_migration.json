@@ -1218,6 +1218,62 @@
       "reason": "Task 61 Fix Round 1 rechecks Git cleanliness after writing the PASS log and fails if logging dirties the worktree.",
       "related_item": "Task 61",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::secondary_type_grammar_rejects_recovery_and_missing_operands",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses recovery identifiers, empty tensor shapes, missing dimension operands, and malformed const parameter prefixes being accepted as valid TypeAst values.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::numeric_parse_failures_are_e2001_instead_of_zero",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses invalid, overflowing, and wrongly sized integer literals silently becoming zero in const arguments and tensor dimensions.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::generic_call_and_header_lists_reject_empty_comma_items",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses leading, trailing, and repeated commas in generic call and declaration lists being accepted without E2001.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::tag_suffix_is_rejected_outside_field_metadata",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses context-free @tag stripping allowing invalid let annotations to bypass TypeAst validation.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::field_tag_stripping_uses_decorator_token_offset",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses @tag stripping at the first @ in trivia, which truncated field type text and produced incorrect source spans.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_identity_v2.rs::required_invalid_types_keep_specific_e2001_through_pipeline",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses required invalid type positions replacing structured E2001 details with a generic invalid type syntax message.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::type_error_diagnostic_maps_byte_column_to_utf16",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses LSP type-error ranges using UTF-8 byte columns directly after non-BMP text instead of UTF-16 columns.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::required_invalid_field_type_keeps_structured_e2001_range",
+      "category": "added",
+      "reason": "R1-5 Fix Round 3 regresses required invalid struct-field types losing their structured E2001 message and exact LSP source range.",
+      "related_item": "Task R1-5",
+      "added_kind": "regression_test"
     }
   ]
 }

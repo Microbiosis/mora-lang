@@ -46,7 +46,10 @@ pub use results::TypeckResults;
 pub use scope::{MacroScopeId, MacroScopeSet, MacroScopeTable};
 pub use span::{ExpansionFrame, ExpansionId, ExpansionTable, HirSpan};
 pub use span_index::SpanIndex;
-pub use type_syntax::{TypeAst, TypeCtx, TypeSyntaxError, parse_type_ast, parse_type_ast_syntax};
+pub use type_syntax::{
+    TypeAst, TypeCtx, TypeSyntaxError, parse_type_ast, parse_type_ast_syntax,
+    parse_type_ast_syntax_with_metadata, parse_type_ast_with_metadata,
+};
 pub use typed::{
     AnalysisSnapshot, MissingType, SnapshotEntry, TypedHirError, TypedHirProgram, expression_count,
     expression_nodes,

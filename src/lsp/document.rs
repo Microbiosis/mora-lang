@@ -87,17 +87,31 @@ impl CachedDocumentTree {
         let cst_diagnostics = cst.diagnostics();
         let mut ids = NodeIdGen::new();
         // 翻译失败时不给半成品 HIR：LSP 保留空程序（符号/类型通道降级为空），
-        // CST 诊断仍按结构化 SourceSpan 发布。
-        let (hir, syntax_errors) = match parse_hir_from_cst(&cst, text, &mut ids) {
-            Ok(hir) => (hir, Vec::new()),
-            Err(errors) => (
-                crate::hir::HirProgram::new(Vec::new()),
-                errors.into_iter().map(|error| error.to_string()).collect(),
-            ),
-        };
+        // 但边界已产生的结构化诊断仍按 SourceSpan 发布。
+        let (hir, syntax_errors, lowering_diagnostics) =
+            match parse_hir_from_cst(&cst, text, &mut ids) {
+                Ok(hir) => (hir, Vec::new(), Vec::new()),
+                Err(errors) => {
+                    let mut syntax_errors = Vec::new();
+                    let mut diagnostics = Vec::new();
+                    for error in errors {
+                        if let Some(diagnostic) = error.diagnostic() {
+                            diagnostics.push(diagnostic.clone());
+                        } else {
+                            syntax_errors.push(error.to_string());
+                        }
+                    }
+                    (
+                        crate::hir::HirProgram::new(Vec::new()),
+                        syntax_errors,
+                        diagnostics,
+                    )
+                }
+            };
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
-        let (snapshot, type_errors, hir_diagnostics) =
+        let (snapshot, type_errors, mut hir_diagnostics) =
             crate::typeck::elaborate::analyze_for_lsp(&hir, None);
+        hir_diagnostics.extend(lowering_diagnostics);
         Self {
             cst,
             hir,

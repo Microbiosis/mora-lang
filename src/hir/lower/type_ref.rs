@@ -6,6 +6,34 @@ use super::*;
 
 impl<'a> Lower<'a> {
     pub(super) fn lower_type_opt(&mut self, node: &SyntaxNode) -> Option<TypeHint> {
+        match self.parse_type_node(node) {
+            Ok(ast) => Some(TypeHint::from_type(ast.into_type())),
+            Err(error) => {
+                self.diagnostics.push(Self::type_diagnostic(error));
+                None
+            }
+        }
+    }
+
+    /// 必需类型位：边界失败时同时保留结构化诊断与翻译错误，避免返回带恢复值的程序。
+    pub(super) fn lower_type(&mut self, node: &SyntaxNode) -> TypeHint {
+        match self.parse_type_node(node) {
+            Ok(ast) => TypeHint::from_type(ast.into_type()),
+            Err(error) => {
+                let diagnostic = Self::type_diagnostic(error);
+                let span = self.span(node.offset());
+                self.diagnostics.push(diagnostic.clone());
+                self.errors
+                    .push(HirLowerError::from_diagnostic(diagnostic, Some(span)));
+                TypeHint::from_type(crate::common::types::Type::Unknown)
+            }
+        }
+    }
+
+    fn parse_type_node(
+        &self,
+        node: &SyntaxNode,
+    ) -> Result<crate::hir::type_syntax::TypeAst, crate::hir::type_syntax::TypeSyntaxError> {
         // 注解里的泛型参数名按刚性类型变量解析（`T` → `TypeVar(Rigid("T"))`）。
         //
         // 已声明类型名集合暂不传入：`type_syntax` 把「已声明名字」归为 `Trait`
@@ -14,30 +42,18 @@ impl<'a> Lower<'a> {
         // `Concrete` 不再相等。该归类差异需要随 trait 约束语法一起迁移，不能靠这里改。
         let declared = std::collections::HashSet::new();
         let ctx = TypeCtx::new(&self.generic_params, &declared);
-        match crate::hir::type_syntax::parse_type_ast_syntax(node, &ctx) {
-            Ok(ast) => Some(TypeHint::from_type(ast.into_type())),
-            Err(error) => {
-                self.diagnostics
-                    .push(crate::common::diagnostic::Diagnostic::new(
-                        error.code,
-                        crate::common::diagnostic::Severity::Error,
-                        error.message,
-                        error.span,
-                    ));
-                None
-            }
-        }
+        crate::hir::type_syntax::parse_type_ast_syntax(node, &ctx)
     }
 
-    /// 必需类型位：边界失败时额外记录翻译错误，避免返回带恢复值的程序。
-    pub(super) fn lower_type(&mut self, node: &SyntaxNode) -> TypeHint {
-        match self.lower_type_opt(node) {
-            Some(ty) => ty,
-            None => {
-                self.fail_at(node.offset(), "invalid type syntax");
-                TypeHint::from_type(crate::common::types::Type::Unknown)
-            }
-        }
+    fn type_diagnostic(
+        error: crate::hir::type_syntax::TypeSyntaxError,
+    ) -> crate::common::diagnostic::Diagnostic {
+        crate::common::diagnostic::Diagnostic::new(
+            error.code,
+            crate::common::diagnostic::Severity::Error,
+            error.message,
+            error.span,
+        )
     }
 
     /// 直接子节点中的泛型参数子句（`task f<T>` / `struct S<T>` 的 `<T>`）。
@@ -66,7 +82,14 @@ impl<'a> Lower<'a> {
     pub(super) fn lower_generic_clause(&mut self, clause: &SyntaxNode) -> GenericClause {
         use crate::common::types::GenericParamKind;
         let mut parsed = GenericClause::default();
-        for item in split_generic_items(clause) {
+        let items = match split_generic_items(clause) {
+            Ok(items) => items,
+            Err(error) => {
+                self.push_generic_split_diagnostic(error);
+                return parsed;
+            }
+        };
+        for item in items {
             let first_word = item
                 .first()
                 .filter(|token| token.kind() == SyntaxKind::Ident)
@@ -128,7 +151,14 @@ impl<'a> Lower<'a> {
         let generic_params = generic_params.to_vec();
         let declared = std::collections::HashSet::new();
         let ctx = TypeCtx::new(&generic_params, &declared);
-        split_generic_items(clause)
+        let items = match split_generic_items(clause) {
+            Ok(items) => items,
+            Err(error) => {
+                self.push_generic_split_diagnostic(error);
+                return Vec::new();
+            }
+        };
+        items
             .into_iter()
             .filter_map(|item| {
                 let base = item
@@ -165,6 +195,20 @@ impl<'a> Lower<'a> {
                 }
             })
             .collect()
+    }
+
+    fn push_generic_split_diagnostic(&mut self, error: GenericSplitError) {
+        self.diagnostics
+            .push(crate::common::diagnostic::Diagnostic::new(
+                "E2001",
+                crate::common::diagnostic::Severity::Error,
+                error.message,
+                crate::common::span::SourceSpan::new(
+                    self.source_id,
+                    error.start as usize,
+                    error.end as usize,
+                ),
+            ));
     }
 
     /// 进入一层泛型作用域：替换外层参数（函数/结构体/枚举/方法体自有参数）。
@@ -307,7 +351,9 @@ pub(super) fn is_trivia_element(element: &SyntaxElement) -> bool {
 ///
 /// 最外层尖括号是子句结构，不属于任何条目；条目内部的 `<` / `>` 按深度保留，
 /// `>>`（`Shr`）一次关闭两层，同样按深度处理。括号组内的逗号不切分。
-pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<GenericToken>> {
+pub(super) fn split_generic_items(
+    clause: &SyntaxNode,
+) -> Result<Vec<Vec<GenericToken>>, GenericSplitError> {
     let mut tokens = Vec::new();
     for token in clause.descendant_tokens() {
         if token.kind().is_trivia() {
@@ -322,18 +368,37 @@ pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<GenericToken>>
                 start + 1,
             ));
             tokens.push(GenericToken::new(SyntaxKind::Greater, ">", start + 1, end));
+        } else if token.kind() == SyntaxKind::CommaComma {
+            tokens.push(GenericToken::new(SyntaxKind::Comma, ",", start, start + 1));
+            tokens.push(GenericToken::new(SyntaxKind::Comma, ",", start + 1, end));
         } else {
             tokens.push(GenericToken::new(token.kind(), token.text(), start, end));
         }
     }
-    if tokens.len() < 2 {
-        return Vec::new();
+    let (start, end) = clause.text_range();
+    if tokens.len() < 2
+        || tokens.first().map(|token| token.kind()) != Some(SyntaxKind::Less)
+        || tokens.last().map(|token| token.kind()) != Some(SyntaxKind::Greater)
+    {
+        return Err(GenericSplitError {
+            start,
+            end,
+            message: "expected a complete generic parameter list",
+        });
     }
     let body = &tokens[1..tokens.len() - 1];
+    if body.is_empty() {
+        return Err(GenericSplitError {
+            start: tokens[1].offset(),
+            end: tokens[1].offset(),
+            message: "generic parameter list must not be empty",
+        });
+    }
     let mut items: Vec<Vec<GenericToken>> = Vec::new();
     let mut current: Vec<GenericToken> = Vec::new();
     let mut angle = 0i32;
     let mut group = 0i32;
+    let mut last_comma = None;
     for token in body {
         match token.kind() {
             SyntaxKind::Less => {
@@ -353,17 +418,36 @@ pub(super) fn split_generic_items(clause: &SyntaxNode) -> Vec<Vec<GenericToken>>
                 current.push(token.clone());
             }
             SyntaxKind::Comma if angle <= 0 && group <= 0 => {
-                if !current.is_empty() {
-                    items.push(std::mem::take(&mut current));
+                if current.is_empty() {
+                    return Err(GenericSplitError {
+                        start: token.offset(),
+                        end: token.text_range().1,
+                        message: "generic parameter list contains an empty item",
+                    });
                 }
+                items.push(std::mem::take(&mut current));
+                last_comma = Some(token.clone());
             }
             _ => current.push(token.clone()),
         }
     }
     if !current.is_empty() {
         items.push(current);
+    } else if let Some(comma) = last_comma {
+        return Err(GenericSplitError {
+            start: comma.offset(),
+            end: comma.text_range().1,
+            message: "generic parameter list must not end with a comma",
+        });
     }
-    items
+    Ok(items)
+}
+
+#[derive(Debug)]
+pub(super) struct GenericSplitError {
+    pub start: u32,
+    pub end: u32,
+    pub message: &'static str,
 }
 
 /// 泛型条目中的逻辑 token；`>>` 拆成两个各自携带原始偏移的 `>`。

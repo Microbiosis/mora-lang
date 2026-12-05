@@ -35,8 +35,7 @@ impl SourceId {
 
 fn advance_source_id(current: u32) -> Option<u32> {
     match current {
-        0 => None,
-        u32::MAX => Some(0),
+        0 | u32::MAX => None,
         current => Some(current + 1),
     }
 }
@@ -49,7 +48,7 @@ mod tests {
     fn source_id_allocator_exhaustion_is_fail_closed() {
         assert_eq!(advance_source_id(1), Some(2));
         assert_eq!(advance_source_id(u32::MAX - 1), Some(u32::MAX));
-        assert_eq!(advance_source_id(u32::MAX), Some(0));
+        assert_eq!(advance_source_id(u32::MAX), None);
         assert_eq!(advance_source_id(0), None);
     }
 }

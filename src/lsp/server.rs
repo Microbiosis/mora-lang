@@ -717,10 +717,19 @@ fn has_compact_position_suffix(message: &str) -> bool {
         && column.chars().all(|c| c.is_ascii_digit())
 }
 
-/// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按列号给）。
-fn type_error_diagnostic(error: &crate::typeck::TypeError) -> Diagnostic {
+/// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按 UTF-16 列给）。
+fn type_error_diagnostic(
+    error: &crate::typeck::TypeError,
+    text: &str,
+    positions: &LspPositionIndex,
+) -> Diagnostic {
     let line_0 = error.line.saturating_sub(1);
     let col_0 = error.column.saturating_sub(1);
+    let line_start = positions.line_start(line_0, text.len());
+    let start_byte = positions.floor_char_boundary(text, line_start.saturating_add(col_0));
+    let end_byte = positions.next_char_boundary(text, start_byte.saturating_add(1));
+    let (line, column) = positions.position(start_byte);
+    let (end_line, end_column) = positions.position(end_byte);
     let mut message = error.message.clone();
     if error.expected.is_some() || error.actual.is_some() || error.hint.is_some() {
         message.push('\n');
@@ -735,12 +744,11 @@ fn type_error_diagnostic(error: &crate::typeck::TypeError) -> Diagnostic {
         }
         message = message.trim_end_matches('\n').to_string();
     }
-    let end_col_0 = if error.column == 0 { 1 } else { col_0 + 1 };
     Diagnostic {
-        line: line_0,
-        column: col_0,
-        end_line: line_0,
-        end_column: end_col_0,
+        line,
+        column,
+        end_line,
+        end_column,
         severity: 1,
         message,
         source: "mora-typeck".to_string(),
@@ -820,7 +828,8 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
     let mut out = Vec::new();
     let positions = (!tree.cst_diagnostics.is_empty()
         || !tree.hir_diagnostics.is_empty()
-        || !tree.syntax_errors.is_empty())
+        || !tree.syntax_errors.is_empty()
+        || !tree.type_errors.is_empty())
     .then(|| LspPositionIndex::new(text));
     let cst_diagnostics: Vec<Diagnostic> = positions
         .as_ref()
@@ -847,7 +856,13 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
             source_diagnostic(diagnostic, tree.cst.source_id(), positions, "mora-hir")
         }));
     }
-    out.extend(tree.type_errors.iter().map(type_error_diagnostic));
+    if let Some(positions) = &positions {
+        out.extend(
+            tree.type_errors
+                .iter()
+                .map(|error| type_error_diagnostic(error, text, positions)),
+        );
+    }
     out
 }
 
@@ -922,6 +937,47 @@ mod tests {
         assert_eq!(diagnostic.column, 7);
         assert_eq!(diagnostic.end_line, 1);
         assert_eq!(diagnostic.end_column, 15);
+    }
+
+    #[test]
+    fn type_error_diagnostic_maps_byte_column_to_utf16() {
+        let text = "let x = \"😀\" + undefined";
+        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| diagnostic.source == "mora-typeck")
+            .expect("type error diagnostic");
+        assert_eq!(
+            (
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.end_line,
+                diagnostic.end_column
+            ),
+            (0, 15, 0, 16)
+        );
+    }
+
+    #[test]
+    fn required_invalid_field_type_keeps_structured_e2001_range() {
+        let text = "struct S\n  value: Unknown\nend\n";
+        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostic = diagnostics
+            .iter()
+            .find(|diagnostic| {
+                diagnostic.source == "mora-hir"
+                    && diagnostic.message.contains("'Unknown' is a recovery value")
+            })
+            .expect("structured required-type diagnostic");
+        assert_eq!(
+            (
+                diagnostic.line,
+                diagnostic.column,
+                diagnostic.end_line,
+                diagnostic.end_column
+            ),
+            (1, 9, 1, 16)
+        );
     }
 
     #[test]

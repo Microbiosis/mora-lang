@@ -11,6 +11,7 @@
 use std::fmt;
 
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
 
 /// 一条 HIR 翻译错误。
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -19,6 +20,8 @@ pub struct HirLowerError {
     pub span: Option<Span>,
     /// 不含位置后缀的消息正文。
     pub message: String,
+    /// 前端边界已经产生的结构化诊断；字符串错误没有此载荷。
+    diagnostic: Option<Diagnostic>,
 }
 
 impl HirLowerError {
@@ -27,7 +30,21 @@ impl HirLowerError {
         Self {
             span,
             message: message.into(),
+            diagnostic: None,
         }
+    }
+
+    /// 用已有边界诊断构造翻译错误，保留稳定代码与源码字节区间。
+    pub(crate) fn from_diagnostic(diagnostic: Diagnostic, span: Option<Span>) -> Self {
+        Self {
+            span,
+            message: diagnostic.message.clone(),
+            diagnostic: Some(diagnostic),
+        }
+    }
+
+    pub fn diagnostic(&self) -> Option<&Diagnostic> {
+        self.diagnostic.as_ref()
     }
 
     /// 对外的 1 基行列；前置闸错误没有结构化位置时返回 `None`。

@@ -5,7 +5,7 @@
 use std::collections::HashSet;
 
 use mora::common::types::{DeviceType, ShapeType, Type, TypeVarId};
-use mora::hir::{TypeCtx, parse_type_ast};
+use mora::hir::{TypeCtx, parse_type_ast, parse_type_ast_with_metadata};
 use mora::syntax::green::{GreenChild, GreenNode};
 use mora::syntax::{SyntaxKind, parse_green};
 
@@ -36,14 +36,20 @@ fn type_of(annotation: &str) -> Type {
         .into_type()
 }
 
-fn collect_type_refs<'a>(node: &'a GreenNode, out: &mut Vec<&'a GreenNode>) {
+fn collect_type_refs<'a>(
+    node: &'a GreenNode,
+    out: &mut Vec<(&'a GreenNode, bool)>,
+    allow_field_metadata: bool,
+) {
     if node.kind() == SyntaxKind::TypeRef {
-        out.push(node);
+        out.push((node, allow_field_metadata));
         return;
     }
+    let allow_field_metadata = allow_field_metadata
+        || matches!(node.kind(), SyntaxKind::FieldDef | SyntaxKind::VariantDef);
     for child in node.children() {
         if let GreenChild::Node(inner) = child {
-            collect_type_refs(inner, out);
+            collect_type_refs(inner, out, allow_field_metadata);
         }
     }
 }
@@ -258,10 +264,15 @@ fn every_repo_type_annotation_parses() {
         let green = parse(&source);
         let declared = declared_type_names(&green);
         let mut refs = Vec::new();
-        collect_type_refs(&green, &mut refs);
+        collect_type_refs(&green, &mut refs, false);
         let ctx = TypeCtx::new(&[], &declared);
-        for node in refs {
-            let ty = parse_type_ast(node, &ctx)
+        for (node, allow_field_metadata) in refs {
+            let parsed = if allow_field_metadata {
+                parse_type_ast_with_metadata(node, &ctx, true)
+            } else {
+                parse_type_ast(node, &ctx)
+            };
+            let ty = parsed
                 .unwrap_or_else(|error| panic!("{}: {error:?}", path.display()))
                 .into_type();
             total += 1;

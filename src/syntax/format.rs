@@ -11,8 +11,11 @@
 //! 1. **保留作者的行断**：不在 C3 引入自动折行决策；换行位置沿用源码中语句级换行。
 //! 2. **重算行首缩进**：块体 +1 层，`end` / `else` 回到块起始层。
 //! 3. **规范 token 间空白**：运算符两侧、逗号之后各一个空格；括号/下标/点号内侧不加空格。
+//!    在应用紧凑间距之前，先检查相邻 token 的原文是否会合成更长 token 或注释起始符。
 //! 4. **空行归一**：块内连续 ≥2 个换行收敛为一个空行（最多保留一个）。
 //! 5. 幂等：`format(format(x)) == format(x)`。
+//! 6. **旧无损投影兼容**：CST 仍把行内 `--` 投影为行注释；操作数位置的内联 `--` 会恢复为
+//!    两个一元减号，独立行注释与行尾注释保持原样。
 
 use super::green::{GreenChild, GreenNode};
 use super::kind::SyntaxKind;
@@ -293,13 +296,14 @@ fn count_tokens(node: &GreenNode) -> usize {
         .sum()
 }
 
-struct Renderer {
+struct Renderer<'a> {
     out: String,
     line_start: bool,
     prev: Option<SyntaxKind>,
+    prev_text: &'a str,
     /// 当前处于「期待操作数」位置（决定下一个 -/!/& 是一元还是二元）。
     expect_operand: bool,
-    /// 上一个 token 是否是前缀运算符（其后不加空格）。
+    /// 上一个 token 是否是前缀运算符（其后通常不加空格）。
     prev_unary: bool,
     /// 上一个 token 是否位于泛型实参内部。
     prev_generic: bool,
@@ -310,6 +314,7 @@ fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool])
         out: String::new(),
         line_start: true,
         prev: None,
+        prev_text: "",
         expect_operand: true,
         prev_unary: false,
         prev_generic: false,
@@ -340,27 +345,65 @@ fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool])
             continue;
         }
         if kind == SyntaxKind::Comment {
-            if r.line_start {
-                r.write_indent(depth);
+            if should_split_legacy_double_minus(text, &r) {
+                r.write_token(
+                    SyntaxKind::Minus,
+                    "-",
+                    depth,
+                    in_generics[i],
+                    Some("-"),
+                    false,
+                );
+                r.write_token(
+                    SyntaxKind::Minus,
+                    "-",
+                    depth,
+                    in_generics[i],
+                    Some(&text[2..]),
+                    false,
+                );
+                let payload = &text[2..];
+                let payload_tokens = super::tokenize(payload);
+                for (payload_index, token) in payload_tokens.iter().enumerate() {
+                    if token.kind.is_trivia() && token.kind != SyntaxKind::Comment {
+                        continue;
+                    }
+                    if token.kind == SyntaxKind::Comment {
+                        r.write_comment(token.text, depth);
+                        continue;
+                    }
+                    let following = payload_tokens[payload_index + 1..]
+                        .iter()
+                        .find(|next| next.kind != SyntaxKind::Whitespace)
+                        .map(|next| next.text);
+                    let suppress_space = r.prev == Some(SyntaxKind::At)
+                        && token.kind == SyntaxKind::Ident
+                        && payload_tokens
+                            .get(payload_index + 1)
+                            .is_some_and(|next| next.kind == SyntaxKind::LParen);
+                    r.write_token(
+                        token.kind,
+                        token.text,
+                        depth,
+                        in_generics[i],
+                        following,
+                        suppress_space,
+                    );
+                }
             } else {
-                r.push_char(' ');
+                r.write_comment(text, depth);
             }
-            r.push_str(text.trim_end());
-            r.line_start = false;
             i += 1;
             continue;
         }
-        if r.line_start {
-            r.write_indent(depth);
-        } else if r.need_space(kind, in_generics[i])
-            && !(r.prev == Some(SyntaxKind::At)
-                && kind == SyntaxKind::Ident
-                && tokens.get(i + 1).map(|(k, _)| *k) == Some(SyntaxKind::LParen))
-        {
-            r.push_char(' ');
-        }
-        r.push_str(text);
-        r.after_token(kind, in_generics[i]);
+        let following = tokens[i + 1..]
+            .iter()
+            .find(|(kind, _)| *kind != SyntaxKind::Whitespace)
+            .map(|(_, text)| *text);
+        let suppress_space = r.prev == Some(SyntaxKind::At)
+            && kind == SyntaxKind::Ident
+            && tokens.get(i + 1).map(|(next, _)| *next) == Some(SyntaxKind::LParen);
+        r.write_token(kind, text, depth, in_generics[i], following, suppress_space);
         i += 1;
     }
     if r.out.is_empty() {
@@ -372,7 +415,7 @@ fn render(tokens: &[(SyntaxKind, &str)], depths: &[usize], in_generics: &[bool])
     r.out
 }
 
-impl Renderer {
+impl<'a> Renderer<'a> {
     fn newline(&mut self, count: usize) {
         while self.out.ends_with(' ') {
             self.out.pop();
@@ -388,6 +431,7 @@ impl Renderer {
         }
         self.line_start = true;
         self.prev = None;
+        self.prev_text = "";
         self.expect_operand = true;
     }
 
@@ -406,11 +450,57 @@ impl Renderer {
         self.out.push_str(s);
     }
 
-    fn need_space(&self, next: SyntaxKind, next_generic: bool) -> bool {
+    fn write_comment(&mut self, text: &str, depth: usize) {
+        if self.line_start {
+            self.write_indent(depth);
+        } else {
+            self.push_char(' ');
+        }
+        self.push_str(text.trim_end());
+        self.line_start = false;
+    }
+
+    fn write_token(
+        &mut self,
+        kind: SyntaxKind,
+        text: &'a str,
+        depth: usize,
+        generic: bool,
+        following_text: Option<&str>,
+        suppress_space: bool,
+    ) {
+        if self.line_start {
+            self.write_indent(depth);
+        } else if !suppress_space && self.need_space(kind, text, generic, following_text) {
+            self.push_char(' ');
+        }
+        self.push_str(text);
+        self.after_token(kind, text, generic);
+    }
+
+    fn need_space(
+        &self,
+        next: SyntaxKind,
+        next_text: &str,
+        next_generic: bool,
+        following_text: Option<&str>,
+    ) -> bool {
         let Some(prev) = self.prev else {
             return false;
         };
         use SyntaxKind::*;
+        if tokens_would_merge(self.prev_text, next_text)
+            || (prev == AmpMut && starts_ident_continue(next_text))
+            || (prev == IntLit
+                && next == Dot
+                && following_text.is_some_and(|text| {
+                    text.as_bytes()
+                        .first()
+                        .is_some_and(|byte| byte.is_ascii_digit())
+                }))
+        {
+            return true;
+        }
         // 泛型实参：dict<string, any> / Tensor<f32, [B], cpu>
         if next_generic && matches!(next, Less | Greater | Shr) {
             return false;
@@ -439,16 +529,17 @@ impl Renderer {
         if prev == Comma {
             return true;
         }
-        // 前缀运算符后不加空格（只对真正的一元用法成立）
+        // 前缀运算符后不加空格，除非会与下一个 token 合并。
         if self.prev_unary && matches!(prev, Minus | Bang | Amp | AmpMut) {
             return false;
         }
         true
     }
 
-    fn after_token(&mut self, kind: SyntaxKind, generic: bool) {
+    fn after_token(&mut self, kind: SyntaxKind, text: &'a str, generic: bool) {
         use SyntaxKind::*;
         self.prev_generic = generic;
+        self.prev_text = text;
         if generic && matches!(kind, Greater | Shr) {
             // 泛型实参收尾：后面不是操作数位置（`Tensor<f32, [B]> ! io` 的 `!` 属于 effect row）。
             self.expect_operand = false;
@@ -458,8 +549,6 @@ impl Renderer {
         // 发出该 token 之前是否处于操作数位置，决定它是不是前缀运算符。
         self.prev_unary = self.expect_operand && matches!(kind, Minus | Bang | Amp | AmpMut);
         self.prev = Some(kind);
-        let after_operand_pos = self.expect_operand;
-        let _ = after_operand_pos;
         self.expect_operand = matches!(
             kind,
             LParen
@@ -500,4 +589,28 @@ impl Renderer {
                 | DotDotDot
         );
     }
+}
+
+fn should_split_legacy_double_minus(text: &str, renderer: &Renderer<'_>) -> bool {
+    text.starts_with("--") && text.len() > 2 && !renderer.line_start && renderer.expect_operand
+}
+
+fn starts_ident_continue(text: &str) -> bool {
+    text.chars()
+        .next()
+        .is_some_and(|ch| ch == '_' || ch.is_alphanumeric())
+}
+
+fn tokens_would_merge(prev_text: &str, next_text: &str) -> bool {
+    const MERGED: [&str; 18] = [
+        "...", "..", "**", "->", "=>", "==", "!=", ">>", ">=", "<<", "<=", "|>", "::", ",,",
+        "&mut", "/*", "//", "--",
+    ];
+    MERGED.iter().any(|merged| {
+        merged.len() > prev_text.len()
+            && merged.as_bytes().starts_with(prev_text.as_bytes())
+            && merged
+                .get(prev_text.len()..)
+                .is_some_and(|suffix| next_text.as_bytes().starts_with(suffix.as_bytes()))
+    })
 }

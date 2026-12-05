@@ -1302,6 +1302,48 @@
       "reason": "R1-5 Fix Round 4 verifies real CLI output retains stable E2001 codes for both recoverable optional and required invalid type annotations.",
       "related_item": "Task R1-5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_double_minus_and_is_idempotent",
+      "category": "added",
+      "reason": "R1-6 regresses formatting compact double minus into a comment marker and verifies idempotence.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_comments_while_separating_inline_double_minus",
+      "category": "added",
+      "reason": "R1-6 verifies inline double minus is separated without dropping or rewriting adjacent comments.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_mutable_borrow_token_boundaries",
+      "category": "added",
+      "reason": "R1-6 regresses &mut and separated & mut losing the identifier boundary during formatting.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_separated_punctuation_tokens",
+      "category": "added",
+      "reason": "R1-6 verifies formatting cannot merge separated punctuation into floats, paths, ranges, or comment/operator tokens.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_line_and_block_comment_text",
+      "category": "added",
+      "reason": "R1-6 adds contract coverage that line and nested block comment text survives CST formatting.",
+      "related_item": "Task R1-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_compact_legacy_comments",
+      "category": "added",
+      "reason": "R1-6 preserves compact standalone and trailing legacy comments while still separating inline double minus in operand position.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
     }
   ]
 }

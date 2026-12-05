@@ -381,6 +381,10 @@
       "class": "Contract",
       "note": "Contract tests for cst_format."
     },
+    "tests/cst_format_v2.rs": {
+      "class": "Contract",
+      "note": "Contract tests for semantics-preserving v2 CST formatting and token boundaries."
+    },
     "tests/cst_hir_frontend_gaps.rs": {
       "class": "Regression",
       "note": "Regression tests for cst_hir_frontend_gaps."

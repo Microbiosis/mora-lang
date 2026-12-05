@@ -22,16 +22,20 @@ pub fn parse_into_green(src: &str) -> GreenNode {
 }
 
 /// Parses lossless source text and tags every green node with its source identity.
-pub fn parse_into_green_with_source_id(source_id: SourceId, src: &str) -> GreenNode {
-    let toks = tokenize(src);
+pub(crate) fn parse_into_green_with_source_id(source_id: SourceId, src: &str) -> GreenNode {
+    parse(source_id, tokenize(src))
+}
+
+/// Parses the shared scanner's trivia-preserving token stream into a green tree.
+pub fn parse(source_id: SourceId, toks: Vec<LosslessLexeme<'_>>) -> GreenNode {
     // 递归下降前哨：深嵌套 / 超长单行语句在进入递归之前拦下，直接返回
     // 整份源码的单个 Error token 树（to_text 仍逐字节无损）；诊断文本由
     // syntax::precheck_errors 给出，不依赖这里的 Error token。
     if super::precheck::recursion_hazard(&toks) {
-        return super::precheck::whole_source_tree(src).with_source_id(source_id);
+        let src: String = toks.iter().map(|token| token.text).collect();
+        return super::precheck::whole_source_tree(&src).with_source_id(source_id);
     }
     let mut parser = Parser {
-        src,
         toks,
         pos: 0,
         depth: 0,
@@ -46,8 +50,7 @@ pub fn parse_into_green_with_source_id(source_id: SourceId, src: &str) -> GreenN
 }
 
 struct Parser<'a> {
-    src: &'a str,
-    toks: Vec<LosslessLexeme>,
+    toks: Vec<LosslessLexeme<'a>>,
     pos: usize,
     /// 节点嵌套深度；为 0 时还没有任何根节点，trivia 无处可挂。
     depth: usize,
@@ -89,17 +92,14 @@ impl<'a> Parser<'a> {
     }
 
     fn text_at(&self, idx: usize) -> &'a str {
-        self.toks
-            .get(idx)
-            .map(|t| &self.src[t.start..t.end])
-            .unwrap_or("")
+        self.toks.get(idx).map(|token| token.text).unwrap_or("")
     }
 
     /// 仅跳过空白与注释；换行是语句分隔符，必须保留。
     fn flush_ws(&mut self) {
         while let Some(t) = self.toks.get(self.pos) {
             if t.kind.is_trivia() && t.kind != SyntaxKind::Newline {
-                self.builder.token(t.kind, &self.src[t.start..t.end]);
+                self.builder.token(t.kind, t.text.as_ref());
                 self.pos += 1;
             } else {
                 break;
@@ -111,7 +111,7 @@ impl<'a> Parser<'a> {
     fn flush_all(&mut self) {
         while let Some(t) = self.toks.get(self.pos) {
             if t.kind.is_trivia() {
-                self.builder.token(t.kind, &self.src[t.start..t.end]);
+                self.builder.token(t.kind, t.text.as_ref());
                 self.pos += 1;
             } else {
                 break;
@@ -127,7 +127,7 @@ impl<'a> Parser<'a> {
     fn bump(&mut self) {
         self.flush_ws();
         if let Some(t) = self.toks.get(self.pos) {
-            self.builder.token(t.kind, &self.src[t.start..t.end]);
+            self.builder.token(t.kind, t.text.as_ref());
             self.pos += 1;
         }
     }
@@ -139,7 +139,7 @@ impl<'a> Parser<'a> {
 
     fn bump_raw(&mut self) {
         if let Some(t) = self.toks.get(self.pos) {
-            self.builder.token(t.kind, &self.src[t.start..t.end]);
+            self.builder.token(t.kind, t.text.as_ref());
             self.pos += 1;
         }
     }
@@ -207,6 +207,14 @@ impl<'a> Parser<'a> {
     /// Records a missing required construct without consuming a block delimiter.
     fn empty_error_node(&mut self) {
         self.start(SyntaxKind::ErrorNode);
+        self.finish();
+    }
+
+    fn empty_error_node_with_message(&mut self, message: &str) {
+        self.builder
+            .start_node_with_message(SyntaxKind::ErrorNode, message);
+        self.depth += 1;
+        self.node_stack.push(SyntaxKind::ErrorNode);
         self.finish();
     }
 
@@ -976,12 +984,11 @@ impl<'a> Parser<'a> {
                         }
                     }
                     if !has_arrow {
-                        if self.at(stop) || self.at(SyntaxKind::Newline) || self.eof() {
-                            self.empty_error_node();
-                        } else {
-                            while !self.at_stmt_end() && !self.at(stop) {
-                                self.error_node();
-                            }
+                        self.empty_error_node_with_message(
+                            "expected '->' or '=>' after match arm pattern",
+                        );
+                        while !self.at_stmt_end() && !self.at(stop) {
+                            self.error_node();
                         }
                     }
                     if self.pos == before {

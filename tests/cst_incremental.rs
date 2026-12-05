@@ -6,8 +6,10 @@
 
 use std::sync::Arc;
 
+use mora::common::ids::SourceId;
 use mora::syntax::green::{GreenChild, GreenNode};
-use mora::syntax::{incremental_reparse, parse_green};
+use mora::syntax::parser::parse;
+use mora::syntax::{incremental_reparse, parse_green, tokenize};
 
 fn green_eq(a: &GreenNode, b: &GreenNode) -> bool {
     if a.kind() != b.kind()
@@ -177,4 +179,26 @@ fn top_level_statement<'a>(root: &'a GreenNode, text: &str) -> &'a Arc<GreenNode
             _ => None,
         })
         .expect("top-level statement")
+}
+
+#[test]
+fn incremental_reparse_preserves_nonzero_source_id() {
+    let source_id = SourceId::new(47);
+    let old_source = "let before = 0\nfor x in xs junk end\nlet after = 1\n";
+    let old = Arc::new(parse(source_id, tokenize(old_source)));
+    let at = old_source.find("junk").expect("malformed token");
+    let new_source = format!(
+        "{}junk3{}",
+        &old_source[..at],
+        &old_source[at + "junk".len()..]
+    );
+
+    let out = incremental_reparse(&old, old_source, &new_source, at, at + "junk".len());
+    let diagnostics = out.root.diagnostics();
+    assert!(!diagnostics.is_empty());
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.span.source_id() == source_id)
+    );
 }

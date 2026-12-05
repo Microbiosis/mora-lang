@@ -33,9 +33,9 @@ pub fn incremental_reparse(
     edit_end: usize,
 ) -> Reparse {
     let full = || Reparse {
-        root: Arc::new(super::parser::parse_into_green_with_source_id(
+        root: Arc::new(super::parser::parse(
             old.source_id(),
-            new_src,
+            super::lexer::tokenize(new_src),
         )),
         reused: 0,
         reparsed: 0,
@@ -107,9 +107,9 @@ pub fn incremental_reparse(
         }
     }
 
-    let middle = super::parser::parse_into_green_with_source_id(
+    let middle = super::parser::parse(
         old.source_id(),
-        &new_src[span_start..span_end_new],
+        super::lexer::tokenize(&new_src[span_start..span_end_new]),
     );
     let mut reparsed = 0usize;
     for child in middle.children() {

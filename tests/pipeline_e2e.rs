@@ -13,6 +13,7 @@
 
 use std::sync::Arc;
 
+use mora::common::ids::SourceId;
 use mora::mir::control::{OptLevel, verify_program};
 use mora::pipeline::{self, PipelineError};
 use mora::runtime::vm::{execute_program, run_main_task};
@@ -213,6 +214,29 @@ fn syntax_errors_are_classified() {
         "语法错误消息应带位置与原始 token: {}",
         error.message()
     );
+}
+
+#[test]
+fn pipeline_cst_diagnostics_keep_nonzero_source_id() {
+    let source_id = SourceId::new(53);
+    let diagnostics =
+        pipeline::syntax_diagnostics_with_source_id(source_id, "for x in xs junk end");
+    assert!(!diagnostics.is_empty());
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.span.source_id() == source_id)
+    );
+}
+
+#[test]
+fn pipeline_missing_arrow_message_is_contextual() {
+    let message = pipeline::syntax_errors("match value { 1 }").join("; ");
+    assert!(
+        message.contains("expected '->' or '=>' after match arm pattern"),
+        "missing-arrow diagnostic must be contextual: {message}"
+    );
+    assert!(!message.contains("Unexpected character ''"), "{message}");
 }
 
 /// 类型错误：归入 PipelineError::Typeck，且位置是 1 基行列。

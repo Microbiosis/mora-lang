@@ -17,6 +17,8 @@
 use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
+use crate::common::diagnostic::Diagnostic;
+use crate::common::ids::SourceId;
 use crate::error::{MoraError, MoraResult};
 use crate::hir::NodeIdGen;
 use crate::hir::parse_hir;
@@ -24,8 +26,6 @@ use crate::hir::program::HirProgram;
 use crate::hir::typed::TypedHirProgram;
 use crate::mir::control::lower::{lower_typed, lower_typed_with_dyn_globals};
 use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_program};
-use crate::syntax::SyntaxKind;
-use crate::syntax::red::SyntaxElement;
 use crate::typeck::TypeError;
 use crate::typeck::elaborate;
 use crate::typeck::modules::{VirtualModules, load_module_source};
@@ -133,53 +133,32 @@ impl std::fmt::Display for PipelineError {
 /// CST 解析器永不失败：无法识别的 token 落入 `ErrorNode` 并前进，保证源码完整可达。
 /// 管线在翻译 HIR 之前先把这个错误面显式报出来，避免「容错解析成功 = 程序合法」。
 fn collect_syntax_errors(source: &str, root: &crate::syntax::red::SyntaxNode) -> Vec<String> {
-    let mut errors = Vec::new();
-    let mut stack: Vec<Arc<crate::syntax::red::SyntaxNode>> = Vec::new();
-    for child in root.children() {
-        match child {
-            SyntaxElement::Node(node) => stack.push(node),
-            SyntaxElement::Token(token) => {
-                if token.kind() == SyntaxKind::ErrorNode {
-                    errors.push(unexpected_token_message(
-                        source,
-                        token.text(),
-                        token.offset(),
-                    ));
-                }
-            }
+    root.diagnostics()
+        .into_iter()
+        .map(|diagnostic| format_syntax_diagnostic(source, diagnostic))
+        .collect()
+}
+
+/// Returns source-aware CST diagnostics without lowering to HIR.
+pub fn syntax_diagnostics_with_source_id(source_id: SourceId, source: &str) -> Vec<Diagnostic> {
+    crate::syntax::parse_with_source_id(source_id, source).diagnostics()
+}
+
+fn format_syntax_diagnostic(source: &str, diagnostic: Diagnostic) -> String {
+    let span = diagnostic.span;
+    let message = match diagnostic.message.as_str() {
+        "unexpected token in CST" | "invalid token" => {
+            unexpected_token_message(source, &source[span.start()..span.end()], span.start())
         }
-    }
-    while let Some(node) = stack.pop() {
-        if node.kind() == SyntaxKind::ErrorNode {
-            errors.push(unexpected_token_message(
-                source,
-                &node.to_text(),
-                node.offset(),
-            ));
-            continue;
-        }
-        for child in node.children() {
-            match child {
-                SyntaxElement::Node(child) => stack.push(child),
-                SyntaxElement::Token(token) => {
-                    if token.kind() == SyntaxKind::ErrorNode {
-                        errors.push(unexpected_token_message(
-                            source,
-                            token.text(),
-                            token.offset(),
-                        ));
-                    }
-                }
-            }
-        }
-    }
-    errors
+        message => message.to_string(),
+    };
+    format!("{message} at {}", offset_position(source, span.start()))
 }
 
 /// 一条语法错误消息：与旧解析器同口径地带上原始 token 文本与 1 基行列。
 ///
 /// 文本必须原样保留（含不可见字符如 U+FEFF）：调用方/用户靠它定位真实字符。
-fn unexpected_token_message(source: &str, text: &str, offset: u32) -> String {
+fn unexpected_token_message(source: &str, text: &str, offset: usize) -> String {
     let mut shown: String = text.chars().take(20).collect();
     if text.chars().count() > 20 {
         shown.push_str("...");
@@ -191,8 +170,8 @@ fn unexpected_token_message(source: &str, text: &str, offset: u32) -> String {
 }
 
 /// 字节偏移 -> 1 基行列（与旧解析器的诊断口径一致）。
-fn offset_position(source: &str, offset: u32) -> String {
-    let bound = (offset as usize).min(source.len());
+fn offset_position(source: &str, offset: usize) -> String {
+    let bound = offset.min(source.len());
     let mut line = 1usize;
     let mut column = 1usize;
     for ch in source[..bound].chars() {
@@ -217,7 +196,8 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
     if !errors.is_empty() {
         return errors;
     }
-    let root = crate::syntax::parse(source);
+    let source_id = SourceId::fresh();
+    let root = crate::syntax::parse_with_source_id(source_id, source);
     errors.extend(collect_syntax_errors(source, &root));
     let mut ids = NodeIdGen::new();
     if let Err(hir_errors) = parse_hir(source, &mut ids) {
@@ -228,12 +208,19 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
 
 /// 解析源码为 HIR（语法错误 / 翻译缺口都归为 [`PipelineError::Syntax`]）。
 fn parse_source_to_hir(source: &str) -> Result<HirProgram, PipelineError> {
+    parse_source_to_hir_with_source_id(SourceId::fresh(), source)
+}
+
+fn parse_source_to_hir_with_source_id(
+    source_id: SourceId,
+    source: &str,
+) -> Result<HirProgram, PipelineError> {
     // 与 syntax_errors 同一前置闸：深嵌套不会进入递归下降，词法错误保留精确原因。
     let precheck = crate::syntax::precheck_errors(source);
     if !precheck.is_empty() {
         return Err(PipelineError::Syntax(precheck.join("; ")));
     }
-    let root = crate::syntax::parse(source);
+    let root = crate::syntax::parse_with_source_id(source_id, source);
     let syntax_errors = collect_syntax_errors(source, &root);
     if !syntax_errors.is_empty() {
         return Err(PipelineError::Syntax(syntax_errors.join("; ")));

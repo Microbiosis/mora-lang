@@ -36,7 +36,7 @@ struct AppliedEdit {
 
 struct RuleContext<'a> {
     source: &'a str,
-    tokens: &'a [LosslessLexeme],
+    tokens: &'a [LosslessLexeme<'a>],
     edits: &'a mut Vec<Edit>,
     covered: &'a mut [bool],
 }
@@ -309,13 +309,13 @@ fn significant_indices(tokens: &[LosslessLexeme], start: usize, end: usize) -> V
 }
 
 struct ParameterParser<'a> {
-    tokens: &'a [LosslessLexeme],
+    tokens: &'a [LosslessLexeme<'a>],
     indices: &'a [usize],
     position: usize,
 }
 
 impl<'a> ParameterParser<'a> {
-    fn parse(tokens: &'a [LosslessLexeme], indices: &'a [usize]) -> bool {
+    fn parse(tokens: &'a [LosslessLexeme<'a>], indices: &'a [usize]) -> bool {
         let mut parser = Self {
             tokens,
             indices,
@@ -417,13 +417,13 @@ fn valid_parameter_list(tokens: &[LosslessLexeme], open: usize, end: usize) -> b
 
 struct ExpressionParser<'a> {
     source: &'a str,
-    tokens: &'a [LosslessLexeme],
+    tokens: &'a [LosslessLexeme<'a>],
     indices: &'a [usize],
     position: usize,
 }
 
 impl<'a> ExpressionParser<'a> {
-    fn parse(source: &'a str, tokens: &'a [LosslessLexeme], indices: &'a [usize]) -> bool {
+    fn parse(source: &'a str, tokens: &'a [LosslessLexeme<'a>], indices: &'a [usize]) -> bool {
         let mut parser = Self {
             source,
             tokens,

@@ -665,6 +665,62 @@
       "reason": "R1-4 verifies incremental reparsing remains lossless and diagnostic while reusing unchanged sibling subtrees.",
       "related_item": "Task R1-4",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::parser_consumes_lossless_lexemes_and_public_parse_forwards_source_id",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 regresses the parser bypassing the shared lossless lexeme API and public parsing dropping source identity.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::match_missing_arrow_diagnostic_has_context_and_arm_end_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 regresses empty-character match-arm diagnostics by requiring contextual text and an arm-end anchor.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::select_missing_arrow_and_trailing_tokens_are_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 regresses malformed select arms missing arrows and trailing tokens being silently accepted or invisibly diagnosed.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::error_token_diagnostic_uses_exact_invalid_character_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 verifies SyntaxKind::Error diagnostics retain the exact invalid-character byte span and source identity.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_incremental.rs::incremental_reparse_preserves_nonzero_source_id",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 regresses incremental reparsing resetting diagnostics to SourceId zero.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/pipeline_e2e.rs::pipeline_cst_diagnostics_keep_nonzero_source_id",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 verifies pipeline CST diagnostics preserve the caller's nonzero source identity.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/pipeline_e2e.rs::pipeline_missing_arrow_message_is_contextual",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 regresses user-facing missing-arrow diagnostics rendering as an empty unexpected character.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_cst_diagnostics_keep_nonzero_source_id",
+      "category": "added",
+      "reason": "R1-4 Fix Round 1 verifies LSP document CST diagnostics preserve a nonzero source identity.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
     }
   ]
 }

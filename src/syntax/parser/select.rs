@@ -59,12 +59,11 @@ impl super::Parser<'_> {
                         }
                     }
                     if !has_arrow {
-                        if self.at(stop) || self.at(SyntaxKind::Newline) || self.eof() {
-                            self.empty_error_node();
-                        } else {
-                            while !self.at_stmt_end() && !self.at(stop) {
-                                self.error_node();
-                            }
+                        self.empty_error_node_with_message(
+                            "expected '->' or '=>' after select arm condition",
+                        );
+                        while !self.at_stmt_end() && !self.at(stop) {
+                            self.error_node();
                         }
                     }
                     if self.pos == before {

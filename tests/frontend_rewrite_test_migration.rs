@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_268;
+const EXPECTED_NEW_PASSED: u64 = 2_276;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 95);
+    assert_eq!(ledger.entries.len(), 103);
     assert!(
         ledger
             .entries
@@ -314,6 +314,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_v2.rs::match_arm_without_arrow_is_not_silently_accepted",
         "tests/cst_v2.rs::red_tree_diagnostics_use_absolute_offsets",
         "tests/cst_incremental.rs::malformed_statement_edit_reuses_unchanged_siblings",
+        "tests/cst_v2.rs::parser_consumes_lossless_lexemes_and_public_parse_forwards_source_id",
+        "tests/cst_v2.rs::match_missing_arrow_diagnostic_has_context_and_arm_end_span",
+        "tests/cst_v2.rs::select_missing_arrow_and_trailing_tokens_are_visible",
+        "tests/cst_v2.rs::error_token_diagnostic_uses_exact_invalid_character_span",
+        "tests/cst_incremental.rs::incremental_reparse_preserves_nonzero_source_id",
+        "tests/pipeline_e2e.rs::pipeline_cst_diagnostics_keep_nonzero_source_id",
+        "tests/pipeline_e2e.rs::pipeline_missing_arrow_message_is_contextual",
+        "tests/lsp_syntax_diagnostics.rs::lsp_cst_diagnostics_keep_nonzero_source_id",
     ];
     expected.sort();
     assert_eq!(actual, expected);

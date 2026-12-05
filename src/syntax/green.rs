@@ -61,6 +61,7 @@ pub struct GreenNode {
     text_len: u32,
     children: Vec<GreenChild>,
     source_id: SourceId,
+    message: Option<String>,
 }
 
 impl GreenNode {
@@ -71,11 +72,17 @@ impl GreenNode {
             text_len,
             children,
             source_id: SourceId::new(0),
+            message: None,
         }
     }
 
     pub(crate) fn with_source_id(mut self, source_id: SourceId) -> Self {
         self.source_id = source_id;
+        self
+    }
+
+    pub(crate) fn with_message(mut self, message: impl Into<String>) -> Self {
+        self.message = Some(message.into());
         self
     }
 
@@ -123,7 +130,7 @@ impl GreenNode {
                 diagnostics.push(Diagnostic::new(
                     "E1001",
                     Severity::Error,
-                    "unexpected token in CST",
+                    node.message.as_deref().unwrap_or("unexpected token in CST"),
                     SourceSpan::new(self.source_id, base, base + node.text_len as usize),
                 ));
                 continue;
@@ -209,7 +216,7 @@ impl Drop for GreenNode {
 /// 必须在 `finish` 时恰好留下一个根节点；未闭合的节点会触发明确 panic（构建器缺陷，
 /// 不是用户输入问题）。
 pub struct GreenNodeBuilder {
-    stack: Vec<(SyntaxKind, Vec<GreenChild>)>,
+    stack: Vec<(SyntaxKind, Vec<GreenChild>, Option<String>)>,
     finished: Option<GreenNode>,
     source_id: SourceId,
 }
@@ -235,27 +242,33 @@ impl GreenNodeBuilder {
     }
 
     pub fn start_node(&mut self, kind: SyntaxKind) {
-        self.stack.push((kind, Vec::new()));
+        self.stack.push((kind, Vec::new(), None));
+    }
+
+    pub(crate) fn start_node_with_message(&mut self, kind: SyntaxKind, message: impl Into<String>) {
+        self.stack.push((kind, Vec::new(), Some(message.into())));
     }
 
     pub fn token(&mut self, kind: SyntaxKind, text: &str) {
         let token = GreenChild::Token(GreenToken::new(kind, text));
         match self.stack.last_mut() {
-            Some((_, children)) => children.push(token),
+            Some((_, children, _)) => children.push(token),
             None => panic!("GreenNodeBuilder::token called before start_node"),
         }
     }
 
     pub fn finish_node(&mut self) {
-        let (kind, children) = self
+        let (kind, children, message) = self
             .stack
             .pop()
             .expect("GreenNodeBuilder::finish_node without matching start_node");
-        let node = GreenChild::Node(Arc::new(
-            GreenNode::new(kind, children).with_source_id(self.source_id),
-        ));
+        let mut node = GreenNode::new(kind, children).with_source_id(self.source_id);
+        if let Some(message) = message {
+            node = node.with_message(message);
+        }
+        let node = GreenChild::Node(Arc::new(node));
         match self.stack.last_mut() {
-            Some((_, parent_children)) => parent_children.push(node),
+            Some((_, parent_children, _)) => parent_children.push(node),
             None => {
                 let GreenChild::Node(root) = node else {
                     unreachable!()

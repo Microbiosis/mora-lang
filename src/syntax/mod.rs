@@ -33,7 +33,20 @@ pub fn parse_green(src: &str) -> GreenNode {
     parser::parse_into_green(src)
 }
 
+/// 把源码解析为带真实来源身份的结构化绿树。
+pub fn parse_green_with_source_id(source_id: crate::common::ids::SourceId, src: &str) -> GreenNode {
+    parser::parse(source_id, tokenize(src))
+}
+
 /// 把源码解析为红树根（按需构造子视图）。
 pub fn parse(src: &str) -> Arc<SyntaxNode> {
     SyntaxNode::new_root(parse_green(src))
+}
+
+/// 把源码解析为带真实来源身份的红树根。
+pub(crate) fn parse_with_source_id(
+    source_id: crate::common::ids::SourceId,
+    src: &str,
+) -> Arc<SyntaxNode> {
+    SyntaxNode::new_root(parse_green_with_source_id(source_id, src))
 }

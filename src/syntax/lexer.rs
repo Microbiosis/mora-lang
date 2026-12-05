@@ -251,13 +251,14 @@ pub struct Lexeme {
 
 /// A lossless token used by CST construction.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct LosslessLexeme {
+pub struct LosslessLexeme<'a> {
     pub kind: SyntaxKind,
     pub start: usize,
     pub end: usize,
+    pub text: &'a str,
 }
 
-impl LosslessLexeme {
+impl LosslessLexeme<'_> {
     pub fn text<'a>(&self, source: &'a str) -> &'a str {
         &source[self.start..self.end]
     }
@@ -279,12 +280,12 @@ pub struct LexicalError {
 }
 
 /// Returns every source byte as a token for lossless CST construction.
-pub fn tokenize(source: &str) -> Vec<LosslessLexeme> {
+pub fn tokenize(source: &str) -> Vec<LosslessLexeme<'_>> {
     tokenize_with_errors(source).0
 }
 
 /// Returns the lossless token stream and lexical diagnostics.
-pub fn tokenize_with_errors(source: &str) -> (Vec<LosslessLexeme>, Vec<LexicalError>) {
+pub fn tokenize_with_errors(source: &str) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
     let scanned = scan::scan(source, scan::ScanMode::LegacyLossless);
     let mut tokens = Vec::with_capacity(scanned.len());
     let mut errors = Vec::new();
@@ -299,6 +300,7 @@ pub fn tokenize_with_errors(source: &str) -> (Vec<LosslessLexeme>, Vec<LexicalEr
             kind: token.syntax_kind,
             start: token.start,
             end: token.end,
+            text: &source[token.start..token.end],
         });
     }
     (tokens, errors)

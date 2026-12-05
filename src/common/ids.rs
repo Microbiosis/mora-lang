@@ -9,6 +9,19 @@ impl SourceId {
         Self(raw)
     }
 
+    /// Allocates a process-local nonzero source identity for an in-memory source.
+    pub(crate) fn fresh() -> Self {
+        use std::sync::atomic::{AtomicU32, Ordering};
+
+        static NEXT: AtomicU32 = AtomicU32::new(1);
+        let raw = NEXT
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
+                Some(if current == u32::MAX { 1 } else { current + 1 })
+            })
+            .expect("source id atomic update must succeed");
+        Self(raw)
+    }
+
     pub fn get(self) -> u32 {
         self.0
     }

@@ -11,6 +11,7 @@
 use std::cell::Cell;
 use std::sync::Arc;
 
+use crate::common::ids::SourceId;
 use crate::hir::NodeIdGen;
 use crate::hir::program::HirProgram;
 use crate::hir::typed::AnalysisSnapshot;
@@ -54,8 +55,13 @@ pub struct CachedDocumentTree {
 impl CachedDocumentTree {
     /// 从源码一次性构建（didOpen，或没有旧树时的 didChange）。
     pub fn build(text: &str) -> Self {
+        Self::build_with_source_id(SourceId::fresh(), text)
+    }
+
+    /// Builds a document tree with the caller's stable source identity.
+    pub(crate) fn build_with_source_id(source_id: SourceId, text: &str) -> Self {
         PARSE_COUNT.with(|count| count.set(count.get() + 1));
-        let cst = Arc::new(crate::syntax::parse_green(text));
+        let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, text));
         Self::from_cst(cst, text)
     }
 

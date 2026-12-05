@@ -600,42 +600,72 @@ pub fn parse_change_params(params: &Value) -> Option<(String, i64, Vec<Value>)> 
     Some((uri, version, changes))
 }
 
+/// 消息位置中的列口径：前置闸按 Unicode scalar 计数，HIR 按字节偏移计数。
+#[derive(Clone, Copy)]
+enum ErrorPositionUnit {
+    UnicodeScalar,
+    Byte,
+}
+
 /// 把 CST / HIR 翻译阶段的语法错误消息转成一条 LSP Diagnostic。
 ///
-/// 同时接受前置闸的 `at line L, column C` 与 HIR 的 `at L:C` 两种位置后缀。
-fn parse_error_diagnostic(msg: &str) -> Diagnostic {
-    let (line_1, column_1) = error_position(msg).unwrap_or((1, 1));
+/// 同时接受前置闸的 `at line L, column C` 与 HIR 的 `at L:C` 两种位置后缀，
+/// 并统一映射为 LSP 的 UTF-16 列。
+fn parse_error_diagnostic(msg: &str, text: &str, positions: &LspPositionIndex) -> Diagnostic {
+    let (line_1, column_1, unit) = error_position(msg).unwrap_or((1, 1, ErrorPositionUnit::Byte));
+    let line_0 = line_1.saturating_sub(1);
+    let (start_byte, end_byte) = match unit {
+        ErrorPositionUnit::UnicodeScalar => (
+            positions.byte_at_scalar_column(text, line_0, column_1.saturating_sub(1)),
+            positions.byte_at_scalar_column(text, line_0, column_1),
+        ),
+        ErrorPositionUnit::Byte => {
+            let line_start = positions.line_start(line_0, text.len());
+            let start = line_start.saturating_add(column_1.saturating_sub(1));
+            let end = line_start.saturating_add(column_1);
+            (
+                start.min(text.len()),
+                end.min(text.len()).max(start.min(text.len())),
+            )
+        }
+    };
+    let (line, column) = positions.position(start_byte);
+    let (end_line, end_column) = positions.position(end_byte);
     Diagnostic {
-        line: line_1.saturating_sub(1),
-        column: column_1.saturating_sub(1),
-        end_line: line_1.saturating_sub(1),
-        end_column: column_1,
+        line,
+        column,
+        end_line,
+        end_column,
         severity: 1, // Error
         message: msg.to_string(),
         source: "mora-parser".to_string(),
     }
 }
 
-fn error_position(message: &str) -> Option<(usize, usize)> {
+fn error_position(message: &str) -> Option<(usize, usize, ErrorPositionUnit)> {
     if let Some(index) = message.find("at line ") {
         let rest = &message[index + "at line ".len()..];
         let line = leading_number(rest)?;
         let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         let rest = rest.strip_prefix(',')?.trim_start();
         let rest = rest.strip_prefix("column ")?;
-        return Some((line, leading_number(rest)?));
+        return Some((
+            line,
+            leading_number(rest)?,
+            ErrorPositionUnit::UnicodeScalar,
+        ));
     }
     if let Some(index) = message.rfind(" at ") {
         let rest = &message[index + " at ".len()..];
         let line = leading_number(rest)?;
         let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
         let column = leading_number(rest.strip_prefix(':')?)?;
-        return Some((line, column));
+        return Some((line, column, ErrorPositionUnit::Byte));
     }
     let line = ["line ", "第 "]
         .iter()
         .find_map(|marker| leading_number(&message[message.find(marker)? + marker.len()..]))?;
-    Some((line, 1))
+    Some((line, 1, ErrorPositionUnit::UnicodeScalar))
 }
 
 fn leading_number(text: &str) -> Option<usize> {
@@ -754,13 +784,30 @@ impl LspPositionIndex {
             .saturating_sub(1);
         (line, self.utf16_columns[byte])
     }
+
+    fn line_start(&self, line: usize, text_len: usize) -> usize {
+        self.line_starts.get(line).copied().unwrap_or(text_len)
+    }
+
+    fn byte_at_scalar_column(&self, text: &str, line: usize, column: usize) -> usize {
+        let mut byte = self.line_start(line, text.len());
+        for _ in 0..column {
+            match text[byte..].chars().next() {
+                Some('\n') | None => break,
+                Some(ch) => byte += ch.len_utf8(),
+            }
+        }
+        byte
+    }
 }
 
 /// 缓存树里的全部诊断：CST/语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
 fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
-    let positions = (!tree.cst_diagnostics.is_empty() || !tree.hir_diagnostics.is_empty())
-        .then(|| LspPositionIndex::new(text));
+    let positions = (!tree.cst_diagnostics.is_empty()
+        || !tree.hir_diagnostics.is_empty()
+        || !tree.syntax_errors.is_empty())
+    .then(|| LspPositionIndex::new(text));
     let cst_diagnostics: Vec<Diagnostic> = positions
         .as_ref()
         .map(|positions| {
@@ -774,7 +821,8 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
         .unwrap_or_default();
     out.extend(cst_diagnostics.iter().cloned());
     out.extend(tree.syntax_errors.iter().filter_map(|message| {
-        let diagnostic = parse_error_diagnostic(message);
+        let positions = positions.as_ref()?;
+        let diagnostic = parse_error_diagnostic(message, text, positions);
         (!cst_diagnostics
             .iter()
             .any(|cst| diagnostics_are_duplicates(cst, &diagnostic)))
@@ -859,6 +907,17 @@ mod tests {
         assert_eq!(diagnostic.line, 1);
         assert_eq!(diagnostic.column, 7);
         assert_eq!(diagnostic.end_line, 1);
+        assert_eq!(diagnostic.end_column, 15);
+    }
+
+    #[test]
+    fn hir_style_error_diagnostic_maps_byte_column_to_utf16() {
+        let text = "let 😀 = 1 as dyn\n";
+        let positions = LspPositionIndex::new(text);
+        let diagnostic = parse_error_diagnostic("as dyn 缺少 trait 名 at 1:17", text, &positions);
+        assert_eq!(diagnostic.line, 0);
+        assert_eq!(diagnostic.column, 14);
+        assert_eq!(diagnostic.end_line, 0);
         assert_eq!(diagnostic.end_column, 15);
     }
 

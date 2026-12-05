@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_323;
+const EXPECTED_NEW_PASSED: u64 = 2_325;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 150);
+    assert_eq!(ledger.entries.len(), 152);
     assert!(
         ledger
             .entries
@@ -369,6 +369,8 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_v2.rs::unclosed_multiline_field_tag_decorator_is_visible",
         "tests/lsp_syntax_diagnostics.rs::lsp_keeps_unterminated_string_precheck_diagnostic",
         "tests/lsp_syntax_diagnostics.rs::lsp_keeps_nesting_precheck_diagnostic",
+        "tests/lsp_syntax_diagnostics.rs::lsp_precheck_diagnostic_uses_utf16_columns_after_non_bmp",
+        "src/lsp/server.rs::tests::hir_style_error_diagnostic_maps_byte_column_to_utf16",
     ];
     expected.sort();
     assert_eq!(actual, expected);

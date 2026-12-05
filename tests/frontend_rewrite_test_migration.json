@@ -1050,6 +1050,20 @@
       "reason": "R1-4 Fix Round 3 regresses line-only LSP deduplication suppressing a precise nesting-limit precheck diagnostic.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_precheck_diagnostic_uses_utf16_columns_after_non_bmp",
+      "category": "added",
+      "reason": "R1-4 Fix Round 4 regresses precheck diagnostics publishing Unicode-scalar columns instead of LSP UTF-16 columns after a non-BMP character.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::tests::hir_style_error_diagnostic_maps_byte_column_to_utf16",
+      "category": "added",
+      "reason": "R1-4 Fix Round 4 regresses HIR-style syntax diagnostics publishing byte columns directly instead of mapping them to LSP UTF-16 columns after a non-BMP character.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
     }
   ]
 }

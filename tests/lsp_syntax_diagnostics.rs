@@ -340,3 +340,20 @@ fn lsp_keeps_nesting_precheck_diagnostic() {
         "{diagnostics:?}"
     );
 }
+
+#[test]
+fn lsp_precheck_diagnostic_uses_utf16_columns_after_non_bmp() {
+    let diagnostics = published_diagnostics("precheck_utf16", "let 😀 = \"x");
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("Unterminated string"))
+        })
+        .expect("published unterminated-string diagnostic");
+    let range = diagnostic.get("range").expect("diagnostic range");
+    assert_eq!(position(range.get("start").expect("range start")), (0, 9));
+    assert_eq!(position(range.get("end").expect("range end")), (0, 10));
+}

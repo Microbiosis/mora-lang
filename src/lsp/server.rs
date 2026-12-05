@@ -696,20 +696,33 @@ impl LspPositionIndex {
     }
 }
 
-/// 缓存树里的全部诊断：语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
+/// 缓存树里的全部诊断：CST/语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
 fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnostic> {
-    let mut out: Vec<Diagnostic> = tree
-        .syntax_errors
-        .iter()
-        .map(|message| parse_error_diagnostic(message))
-        .collect();
-    if !tree.hir_diagnostics.is_empty() {
-        let positions = LspPositionIndex::new(text);
-        out.extend(
-            tree.hir_diagnostics
+    let mut out = Vec::new();
+    let positions = (!tree.cst_diagnostics.is_empty() || !tree.hir_diagnostics.is_empty())
+        .then(|| LspPositionIndex::new(text));
+    let cst_lines: Vec<usize> = positions
+        .as_ref()
+        .map(|positions| {
+            tree.cst_diagnostics
                 .iter()
-                .map(|diagnostic| source_diagnostic(diagnostic, tree.cst.source_id(), &positions)),
-        );
+                .map(|diagnostic| positions.position(diagnostic.span.start()).0)
+                .collect()
+        })
+        .unwrap_or_default();
+    if let Some(positions) = &positions {
+        out.extend(tree.cst_diagnostics.iter().map(|diagnostic| {
+            source_diagnostic(diagnostic, tree.cst.source_id(), positions, "mora-parser")
+        }));
+    }
+    out.extend(tree.syntax_errors.iter().filter_map(|message| {
+        let diagnostic = parse_error_diagnostic(message);
+        (!cst_lines.contains(&diagnostic.line)).then_some(diagnostic)
+    }));
+    if let Some(positions) = &positions {
+        out.extend(tree.hir_diagnostics.iter().map(|diagnostic| {
+            source_diagnostic(diagnostic, tree.cst.source_id(), positions, "mora-hir")
+        }));
     }
     out.extend(tree.type_errors.iter().map(type_error_diagnostic));
     out
@@ -719,6 +732,7 @@ fn source_diagnostic(
     diagnostic: &crate::common::diagnostic::Diagnostic,
     source_id: crate::common::ids::SourceId,
     positions: &LspPositionIndex,
+    source: &str,
 ) -> Diagnostic {
     let span = diagnostic.span;
     let (start_position, end_position) = if span.source_id() == source_id {
@@ -739,7 +753,7 @@ fn source_diagnostic(
         end_column: end_position.1,
         severity: 1,
         message,
-        source: "mora-hir".to_string(),
+        source: source.to_string(),
     }
 }
 

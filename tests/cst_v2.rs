@@ -188,3 +188,178 @@ fn error_token_diagnostic_uses_exact_invalid_character_span() {
         source.find('§').expect("invalid character") + '§'.len_utf8()
     );
 }
+
+#[test]
+fn empty_match_arm_body_has_contextual_message_and_span() {
+    let source = "match value { 1 -> }";
+    let source_id = SourceId::new(59);
+    let cst = parse_source(source_id, source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message == "expected a match arm body after '->' or '=>'")
+        .expect("contextual empty match-arm body diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.source_id(), source_id);
+    assert_eq!(
+        diagnostic.span.start(),
+        source.find('}').expect("closing brace")
+    );
+    assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn empty_select_arm_body_has_contextual_message_and_span() {
+    let source = "select\n  case ch.recv() ->\nend";
+    let source_id = SourceId::new(61);
+    let cst = parse_source(source_id, source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message == "expected a select arm body after '->' or '=>'")
+        .expect("contextual empty select-arm body diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.source_id(), source_id);
+    assert_eq!(
+        diagnostic.span.start(),
+        source.find("\nend").expect("arm end")
+    );
+    assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn has_error_node_includes_invalid_tokens() {
+    let source = "let x: §";
+    let cst = parse_source(SourceId::new(67), source);
+
+    assert!(cst.has_error_node());
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001" && diagnostic.message == "invalid token"
+        })
+    );
+}
+
+#[test]
+fn malformed_impl_header_is_visible() {
+    let source = "impl Foo for Bar junk junk\nend";
+    let cst = parse_source(SourceId::new(71), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001" && diagnostic.message.contains("impl header")
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn for_without_in_is_visible() {
+    let source = "for x\n  print(1)\nend";
+    let cst = parse_source(SourceId::new(73), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected 'in' after for-loop binding"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn malformed_struct_field_is_visible() {
+    let source = "struct S\n  junk junk\nend";
+    let cst = parse_source(SourceId::new(79), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected ':' after struct field name"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn unclosed_generic_parameters_are_visible() {
+    for source in ["let x: foo<\n", "let x: foo<T\n"] {
+        let cst = parse_source(SourceId::new(83), source);
+        assert!(
+            cst.diagnostics().iter().any(|diagnostic| {
+                diagnostic.code == "E1001"
+                    && diagnostic.message == "expected '>' to close generic parameters"
+            }),
+            "{source}: {:?}",
+            cst.diagnostics()
+        );
+        assert_eq!(cst.text(), source);
+    }
+}
+
+#[test]
+fn invalid_effect_row_token_is_visible() {
+    let source = "task f(): int ! 123\nend\n";
+    let cst = parse_source(SourceId::new(89), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected an effect row label, 'pure', or '..r'"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn unclosed_field_tag_decorator_is_visible() {
+    let source = "struct S\n  x: int @tag(buffer=\"true\"\nend\n";
+    let cst = parse_source(SourceId::new(97), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected ')' to close @tag decorator"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn param_list_no_progress_recovery_is_visible() {
+    let source = "task f(+): int\nend\n";
+    let cst = parse_source(SourceId::new(101), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected a parameter name or pattern"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn enum_def_no_progress_recovery_is_visible() {
+    let source = "enum E\n  +\nend\n";
+    let cst = parse_source(SourceId::new(103), source);
+    assert!(
+        cst.diagnostics().iter().any(|diagnostic| {
+            diagnostic.code == "E1001"
+                && diagnostic.message == "expected an enum variant name or '@tag' decorator"
+        }),
+        "{:?}",
+        cst.diagnostics()
+    );
+    assert_eq!(cst.text(), source);
+}

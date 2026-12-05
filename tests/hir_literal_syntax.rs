@@ -112,7 +112,7 @@ fn every_repo_literal_decodes() {
                 continue;
             }
             total += 1;
-            let text = token.text(&source);
+            let text = token.text;
             if parse_literal(token.kind, text, span()).is_err() {
                 failed.push(format!("{}: {:?} {:?}", path.display(), token.kind, text));
             }

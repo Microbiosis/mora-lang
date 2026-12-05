@@ -15,6 +15,8 @@
     clippy::useless_conversion
 )]
 
+use std::sync::Arc;
+
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
 use crate::common::kernel_ir::{KernelParam, KernelParamType, KernelScalarType, KernelSharedArray};
@@ -33,6 +35,7 @@ use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::HirSpan;
 use crate::hir::type_syntax::TypeCtx;
 use crate::syntax::SyntaxKind;
+use crate::syntax::green::GreenNode;
 use crate::syntax::red::{SyntaxElement, SyntaxNode, SyntaxToken};
 
 /// HIR 表达式的递归深度上限。
@@ -304,6 +307,19 @@ pub fn parse_hir_with_source_id(
     source: &str,
     ids: &mut NodeIdGen,
 ) -> Result<HirProgram, Vec<HirLowerError>> {
+    let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+    parse_hir_from_cst(&cst, source, ids)
+}
+
+/// Lowers the supplied CST without retokenizing or rebuilding it.
+///
+/// The red-tree root shares the exact green-tree allocation, so pipeline and LSP
+/// consumers keep one CST identity from parsing through HIR construction.
+pub(crate) fn parse_hir_from_cst(
+    cst: &Arc<GreenNode>,
+    source: &str,
+    ids: &mut NodeIdGen,
+) -> Result<HirProgram, Vec<HirLowerError>> {
     let precheck = crate::syntax::precheck_errors(source);
     if !precheck.is_empty() {
         return Err(precheck
@@ -311,9 +327,18 @@ pub fn parse_hir_with_source_id(
             .map(|message| HirLowerError::new(None, message))
             .collect());
     }
-    let root = crate::syntax::parse_with_source_id(source_id, source);
+    let root = SyntaxNode::new_root_arc(Arc::clone(cst));
+    lower_hir_from_root(&root, source, ids)
+}
+
+fn lower_hir_from_root(
+    root: &Arc<SyntaxNode>,
+    source: &str,
+    ids: &mut NodeIdGen,
+) -> Result<HirProgram, Vec<HirLowerError>> {
+    let source_id = root.green().source_id();
     let mut lower = Lower::with_source_id(ids, source, source_id);
-    let stmts = lower.lower_stmt_list(&root);
+    let stmts = lower.lower_stmt_list(root);
     if lower.errors.is_empty() {
         let mut program = HirProgram::new(stmts);
         for diagnostic in lower.diagnostics {
@@ -466,5 +491,25 @@ mod tests {
                 .map(|hint| hint.to_type()),
             "U"
         ));
+    }
+
+    #[test]
+    fn hir_lowering_reuses_supplied_cst() {
+        let source_id = SourceId::new(113);
+        let cst = std::sync::Arc::new(crate::syntax::parse_green_with_source_id(
+            source_id,
+            "let y = 2",
+        ));
+        let mut ids = NodeIdGen::new();
+        let hir = parse_hir_from_cst(&cst, "let x = 1", &mut ids)
+            .expect("the supplied CST must lower without reparsing");
+        let HirStmtKind::Let { name, .. } = &hir.stmts[0].kind else {
+            panic!("fixture must lower to a let statement");
+        };
+        assert_eq!(name, "y");
+        assert!(
+            hir.walk()
+                .all(|node| node.span().source_span.source_id() == source_id)
+        );
     }
 }

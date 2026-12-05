@@ -259,10 +259,6 @@ pub struct LosslessLexeme<'a> {
 }
 
 impl LosslessLexeme<'_> {
-    pub fn text<'a>(&self, source: &'a str) -> &'a str {
-        &source[self.start..self.end]
-    }
-
     pub fn len(self) -> usize {
         self.end - self.start
     }

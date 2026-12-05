@@ -34,6 +34,7 @@ pub use clone::{CloneCtx, clone_expr, clone_stmt};
 pub use error::HirLowerError;
 pub use id::{NodeId, NodeIdGen, NodeIdRef};
 pub use literal_syntax::{is_literal_token, parse_literal};
+pub(crate) use lower::parse_hir_from_cst;
 pub use lower::{Lower, MAX_EXPR_NESTING, parse_hir, parse_hir_with_source_id};
 pub use node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,

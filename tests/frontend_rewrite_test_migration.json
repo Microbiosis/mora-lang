@@ -702,9 +702,9 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/pipeline_e2e.rs::pipeline_cst_diagnostics_keep_nonzero_source_id",
+      "test_name": "tests/pipeline_e2e.rs::cst_diagnostics_keep_nonzero_source_id",
       "category": "added",
-      "reason": "R1-4 Fix Round 1 verifies pipeline CST diagnostics preserve the caller's nonzero source identity.",
+      "reason": "R1-4 Fix Round 2 verifies public CST diagnostics preserve the caller's nonzero source identity without a test-only pipeline API.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
     },
@@ -832,6 +832,146 @@
       "category": "added",
       "reason": "R1-5 Fix Round 2 regresses batched HIR diagnostic span mapping with multiple diagnostics and Unicode before their source spans.",
       "related_item": "Task R1-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::empty_match_arm_body_has_contextual_message_and_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses empty match-arm bodies producing an empty unexpected-character diagnostic and pins the contextual message and zero-length span.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::empty_select_arm_body_has_contextual_message_and_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses empty select-arm bodies being consumed as unexpected tokens and pins the contextual message and span.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::has_error_node_includes_invalid_tokens",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses has_error_node returning false for SyntaxKind::Error tokens that still produce E1001 diagnostics.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::malformed_impl_header_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses malformed impl headers being accepted without an ErrorNode or diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::for_without_in_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses for loops missing the in keyword being accepted without a contextual E1001 diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::malformed_struct_field_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses malformed struct fields being silently retained as structural tokens instead of producing E1001.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::unclosed_generic_parameters_are_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses unclosed generic parameter lists reaching EOF without a missing-> diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::invalid_effect_row_token_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses invalid effect-row tokens being silently consumed into an EffectRowSpec.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::unclosed_field_tag_decorator_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses unbalanced @tag decorators consuming through EOF without a contextual diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::param_list_no_progress_recovery_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses the param_list no-progress fallback silently bumping an invalid parameter token.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::enum_def_no_progress_recovery_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses the enum_def no-progress fallback silently bumping an invalid variant token.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/pipeline_e2e.rs::pipeline_unexpected_token_messages_have_exactly_one_position",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 regresses duplicated at-line/column suffixes by asserting exact pipeline syntax messages.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/pipeline_e2e.rs::pipeline_empty_match_arm_body_message_is_exact",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 verifies the user-facing empty match-arm body diagnostic is contextual and positioned exactly once.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/pipeline_e2e.rs::malformed_recovery_families_are_pipeline_syntax_errors",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 verifies every hardened parser recovery family propagates a pipeline syntax error instead of successful type checking.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_publishes_structured_cst_diagnostic_for_missing_match_arrow",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 verifies didOpen publishes the structured CST missing-arrow E1001 diagnostic with an exact zero-length LSP range.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_publishes_structured_cst_diagnostic_for_invalid_token",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 verifies didOpen publishes the structured CST invalid-token E1001 diagnostic with an exact UTF-16 LSP range.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "common::ids::tests::source_id_allocator_exhaustion_is_fail_closed",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 verifies SourceId allocation reaches an explicit exhausted state instead of wrapping into reused identities.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "hir::lower::tests::hir_lowering_reuses_supplied_cst",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 proves HIR lowering consumes the supplied CST allocation and source identity rather than reparsing source text.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "lsp::document::tests::from_cst_reuses_supplied_tree_identity",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 proves the LSP cache retains the exact supplied CST Arc and lowers HIR from that tree.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "pipeline::tests::pipeline_hir_lowering_reuses_supplied_cst",
+      "category": "added",
+      "reason": "R1-4 Fix Round 2 proves pipeline HIR lowering consumes the supplied CST allocation and source identity rather than reparsing source text.",
+      "related_item": "Task R1-4",
       "added_kind": "regression_test"
     }
   ]

@@ -29,9 +29,8 @@ fn frame(json: &str) -> String {
     format!("Content-Length: {n}\r\n\r\n{json}")
 }
 
-/// 对单个文档跑一次完整的 LSP 会话，返回 `publishDiagnostics` 的诊断条数
-/// 与首条 message 前缀。
-fn open_document(tag: &str, text: &str) -> (usize, String, String) {
+/// 对单个文档跑一次完整的 LSP 会话，返回所有响应帧。
+fn run_document(tag: &str, text: &str) -> Vec<String> {
     let dir = temp_dir();
     let input = dir.join(format!("{tag}.bin"));
     let uri = format!("file:///tmp/{tag}.mora");
@@ -63,8 +62,13 @@ fn open_document(tag: &str, text: &str) -> (usize, String, String) {
     let _ = std::fs::remove_file(&input);
 
     let stdout = String::from_utf8_lossy(&out.stdout).to_string();
-    // 取 publishDiagnostics 那一帧
-    for f in split_frames(&stdout) {
+    split_frames(&stdout)
+}
+
+/// 对单个文档跑一次完整的 LSP 会话，返回 `publishDiagnostics` 的诊断条数
+/// 与首条 message 前缀。
+fn open_document(tag: &str, text: &str) -> (usize, String, String) {
+    for f in run_document(tag, text) {
         if let Some(rest) =
             f.strip_prefix(r#"{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics""#)
         {
@@ -88,7 +92,38 @@ fn open_document(tag: &str, text: &str) -> (usize, String, String) {
             return (n, src, msg);
         }
     }
-    panic!("没有收到 publishDiagnostics 通知。stdout:\n{stdout}");
+    panic!("没有收到 publishDiagnostics 通知");
+}
+
+fn published_diagnostics(tag: &str, text: &str) -> Vec<mora::flow::json::JsonValue> {
+    let body = run_document(tag, text)
+        .into_iter()
+        .find(|frame| {
+            frame.starts_with(r#"{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics""#)
+        })
+        .expect("publishDiagnostics notification");
+    let notification = mora::flow::json::JsonParser::new(&body)
+        .parse_value()
+        .expect("published diagnostic JSON");
+    notification
+        .get("params")
+        .and_then(|params| params.get("diagnostics"))
+        .and_then(mora::flow::json::JsonValue::as_array)
+        .expect("diagnostics array")
+        .clone()
+}
+
+fn position(value: &mora::flow::json::JsonValue) -> (usize, usize) {
+    (
+        value
+            .get("line")
+            .and_then(mora::flow::json::JsonValue::as_i64)
+            .unwrap_or(0) as usize,
+        value
+            .get("character")
+            .and_then(mora::flow::json::JsonValue::as_i64)
+            .unwrap_or(0) as usize,
+    )
 }
 
 fn split_frames(s: &str) -> Vec<String> {
@@ -197,4 +232,55 @@ fn lsp_cst_diagnostics_keep_nonzero_source_id() {
             .iter()
             .all(|diagnostic| diagnostic.span.source_id().get() != 0)
     );
+}
+
+#[test]
+fn lsp_publishes_structured_cst_diagnostic_for_missing_match_arrow() {
+    let diagnostics = published_diagnostics("cst_missing_arrow", "match value { 1 }");
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| {
+                    message.contains("E1001")
+                        && message.contains("expected '->' or '=>' after match arm pattern")
+                })
+        })
+        .expect("published CST missing-arrow diagnostic");
+    assert_eq!(
+        diagnostic
+            .get("source")
+            .and_then(mora::flow::json::JsonValue::as_str),
+        Some("mora-parser")
+    );
+    let range = diagnostic.get("range").expect("diagnostic range");
+    assert_eq!(position(range.get("start").expect("range start")), (0, 16));
+    assert_eq!(position(range.get("end").expect("range end")), (0, 16));
+}
+
+#[test]
+fn lsp_publishes_structured_cst_diagnostic_for_invalid_token() {
+    let diagnostics = published_diagnostics("cst_invalid_token", "let x: §\n");
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| {
+                    message.contains("E1001") && message.contains("invalid token")
+                })
+        })
+        .expect("published CST invalid-token diagnostic");
+    assert_eq!(
+        diagnostic
+            .get("source")
+            .and_then(mora::flow::json::JsonValue::as_str),
+        Some("mora-parser")
+    );
+    let range = diagnostic.get("range").expect("diagnostic range");
+    assert_eq!(position(range.get("start").expect("range start")), (0, 7));
+    assert_eq!(position(range.get("end").expect("range end")), (0, 8));
 }

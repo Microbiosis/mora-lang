@@ -1,6 +1,9 @@
 //! Neutral identities shared by frontend producers and consumers.
 
 /// Identifies a source text independently of its module or backing storage.
+///
+/// Manually constructed IDs share the allocator's numeric space. Callers that mix
+/// [`SourceId::new`] with [`SourceId::fresh`] must avoid choosing the same raw ID.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SourceId(u32);
 
@@ -10,20 +13,44 @@ impl SourceId {
     }
 
     /// Allocates a process-local nonzero source identity for an in-memory source.
+    ///
+    /// Panics after the numeric space is exhausted instead of wrapping and
+    /// silently reusing an identity.
     pub(crate) fn fresh() -> Self {
         use std::sync::atomic::{AtomicU32, Ordering};
 
         static NEXT: AtomicU32 = AtomicU32::new(1);
         let raw = NEXT
             .try_update(Ordering::Relaxed, Ordering::Relaxed, |current| {
-                Some(if current == u32::MAX { 1 } else { current + 1 })
+                advance_source_id(current)
             })
-            .expect("source id atomic update must succeed");
+            .expect("source id space exhausted");
         Self(raw)
     }
 
     pub fn get(self) -> u32 {
         self.0
+    }
+}
+
+fn advance_source_id(current: u32) -> Option<u32> {
+    match current {
+        0 => None,
+        u32::MAX => Some(0),
+        current => Some(current + 1),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::advance_source_id;
+
+    #[test]
+    fn source_id_allocator_exhaustion_is_fail_closed() {
+        assert_eq!(advance_source_id(1), Some(2));
+        assert_eq!(advance_source_id(u32::MAX - 1), Some(u32::MAX));
+        assert_eq!(advance_source_id(u32::MAX), Some(0));
+        assert_eq!(advance_source_id(0), None);
     }
 }
 

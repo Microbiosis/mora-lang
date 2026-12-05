@@ -20,12 +20,12 @@ use std::sync::Arc;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
 use crate::error::{MoraError, MoraResult};
-use crate::hir::NodeIdGen;
-use crate::hir::parse_hir_with_source_id;
 use crate::hir::program::HirProgram;
 use crate::hir::typed::TypedHirProgram;
+use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::mir::control::lower::{lower_typed, lower_typed_with_dyn_globals};
 use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_program};
+use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
 use crate::typeck::elaborate;
 use crate::typeck::modules::{VirtualModules, load_module_source};
@@ -132,23 +132,18 @@ impl std::fmt::Display for PipelineError {
 ///
 /// CST 解析器永不失败：无法识别的 token 落入 `ErrorNode` 并前进，保证源码完整可达。
 /// 管线在翻译 HIR 之前先把这个错误面显式报出来，避免「容错解析成功 = 程序合法」。
-fn collect_syntax_errors(source: &str, root: &crate::syntax::red::SyntaxNode) -> Vec<String> {
+fn collect_syntax_errors(source: &str, root: &GreenNode) -> Vec<String> {
     root.diagnostics()
         .into_iter()
         .map(|diagnostic| format_syntax_diagnostic(source, diagnostic))
         .collect()
 }
 
-/// Returns source-aware CST diagnostics without lowering to HIR.
-pub fn syntax_diagnostics_with_source_id(source_id: SourceId, source: &str) -> Vec<Diagnostic> {
-    crate::syntax::parse_with_source_id(source_id, source).diagnostics()
-}
-
 fn format_syntax_diagnostic(source: &str, diagnostic: Diagnostic) -> String {
     let span = diagnostic.span;
     let message = match diagnostic.message.as_str() {
         "unexpected token in CST" | "invalid token" => {
-            unexpected_token_message(source, &source[span.start()..span.end()], span.start())
+            unexpected_token_message(&source[span.start()..span.end()])
         }
         message => message.to_string(),
     };
@@ -158,15 +153,12 @@ fn format_syntax_diagnostic(source: &str, diagnostic: Diagnostic) -> String {
 /// 一条语法错误消息：与旧解析器同口径地带上原始 token 文本与 1 基行列。
 ///
 /// 文本必须原样保留（含不可见字符如 U+FEFF）：调用方/用户靠它定位真实字符。
-fn unexpected_token_message(source: &str, text: &str, offset: usize) -> String {
+fn unexpected_token_message(text: &str) -> String {
     let mut shown: String = text.chars().take(20).collect();
     if text.chars().count() > 20 {
         shown.push_str("...");
     }
-    format!(
-        "Unexpected character '{shown}' at {}",
-        offset_position(source, offset)
-    )
+    format!("Unexpected character '{shown}'")
 }
 
 /// 字节偏移 -> 1 基行列（与旧解析器的诊断口径一致）。
@@ -197,10 +189,13 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
         return errors;
     }
     let source_id = SourceId::fresh();
-    let root = crate::syntax::parse_with_source_id(source_id, source);
-    errors.extend(collect_syntax_errors(source, &root));
+    let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+    errors.extend(collect_syntax_errors(source, &cst));
+    if !errors.is_empty() {
+        return errors;
+    }
     let mut ids = NodeIdGen::new();
-    match parse_hir_with_source_id(source_id, source, &mut ids) {
+    match parse_hir_from_cst(&cst, source, &mut ids) {
         Err(hir_errors) => {
             errors.extend(hir_errors.into_iter().map(|error| error.to_string()));
         }
@@ -217,25 +212,26 @@ pub fn syntax_errors(source: &str) -> Vec<String> {
 
 /// 解析源码为 HIR（语法错误 / 翻译缺口都归为 [`PipelineError::Syntax`]）。
 fn parse_source_to_hir(source: &str) -> Result<HirProgram, PipelineError> {
-    parse_source_to_hir_with_source_id(SourceId::fresh(), source)
-}
-
-fn parse_source_to_hir_with_source_id(
-    source_id: SourceId,
-    source: &str,
-) -> Result<HirProgram, PipelineError> {
     // 与 syntax_errors 同一前置闸：深嵌套不会进入递归下降，词法错误保留精确原因。
     let precheck = crate::syntax::precheck_errors(source);
     if !precheck.is_empty() {
         return Err(PipelineError::Syntax(precheck.join("; ")));
     }
-    let root = crate::syntax::parse_with_source_id(source_id, source);
-    let syntax_errors = collect_syntax_errors(source, &root);
+    let source_id = SourceId::fresh();
+    let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+    parse_source_to_hir_with_cst(cst, source)
+}
+
+fn parse_source_to_hir_with_cst(
+    cst: Arc<GreenNode>,
+    source: &str,
+) -> Result<HirProgram, PipelineError> {
+    let syntax_errors = collect_syntax_errors(source, &cst);
     if !syntax_errors.is_empty() {
         return Err(PipelineError::Syntax(syntax_errors.join("; ")));
     }
     let mut ids = NodeIdGen::new();
-    let hir = parse_hir_with_source_id(source_id, source, &mut ids).map_err(|hir_errors| {
+    let hir = parse_hir_from_cst(&cst, source, &mut ids).map_err(|hir_errors| {
         PipelineError::Syntax(
             hir_errors
                 .into_iter()
@@ -402,4 +398,29 @@ pub fn compile_repl_chunk(
     opt: OptLevel,
 ) -> MoraResult<ControlProgram> {
     compile_eval_source(source, dyn_names, opt)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir::HirStmtKind;
+
+    #[test]
+    fn pipeline_hir_lowering_reuses_supplied_cst() {
+        let source_id = SourceId::new(107);
+        let cst = Arc::new(crate::syntax::parse_green_with_source_id(
+            source_id,
+            "let y = 2",
+        ));
+        let hir = parse_source_to_hir_with_cst(Arc::clone(&cst), "let x = 1")
+            .expect("the supplied CST must lower without reparsing");
+        let HirStmtKind::Let { name, .. } = &hir.stmts[0].kind else {
+            panic!("fixture must lower to a let statement");
+        };
+        assert_eq!(name, "y");
+        assert!(
+            hir.walk()
+                .all(|node| node.span().source_span.source_id() == source_id)
+        );
+    }
 }

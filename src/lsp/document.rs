@@ -13,9 +13,9 @@ use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
-use crate::hir::NodeIdGen;
 use crate::hir::program::HirProgram;
 use crate::hir::typed::AnalysisSnapshot;
+use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
 
@@ -51,7 +51,9 @@ pub struct CachedDocumentTree {
     pub type_errors: Vec<TypeError>,
     /// HIR 边界保留的结构化诊断；LSP 按原始 SourceSpan 映射行列。
     pub hir_diagnostics: Vec<Diagnostic>,
-    /// HIR 翻译 / CST 语法错误消息（管道层语法错误面）。
+    /// CST 恢复节点与无效 token 的结构化诊断。
+    pub cst_diagnostics: Vec<Diagnostic>,
+    /// HIR 翻译错误消息（管道层语法错误面）。
     pub syntax_errors: Vec<String>,
 }
 
@@ -82,17 +84,17 @@ impl CachedDocumentTree {
     /// 以既有 CST 为输入构建 HIR 与类型快照（全量解析路径）。
     fn from_cst(cst: Arc<GreenNode>, text: &str) -> Self {
         HIR_COUNT.with(|count| count.set(count.get() + 1));
+        let cst_diagnostics = cst.diagnostics();
         let mut ids = NodeIdGen::new();
         // 翻译失败时不给半成品 HIR：LSP 保留空程序（符号/类型通道降级为空），
-        // 语法错误仍按消息行号转成诊断（见 server::parse_error_diagnostic）。
-        let (hir, syntax_errors) =
-            match crate::hir::parse_hir_with_source_id(cst.source_id(), text, &mut ids) {
-                Ok(hir) => (hir, Vec::new()),
-                Err(errors) => (
-                    crate::hir::HirProgram::new(Vec::new()),
-                    errors.into_iter().map(|error| error.to_string()).collect(),
-                ),
-            };
+        // CST 诊断仍按结构化 SourceSpan 发布。
+        let (hir, syntax_errors) = match parse_hir_from_cst(&cst, text, &mut ids) {
+            Ok(hir) => (hir, Vec::new()),
+            Err(errors) => (
+                crate::hir::HirProgram::new(Vec::new()),
+                errors.into_iter().map(|error| error.to_string()).collect(),
+            ),
+        };
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
         let (snapshot, type_errors, hir_diagnostics) =
             crate::typeck::elaborate::analyze_for_lsp(&hir, None);
@@ -102,6 +104,7 @@ impl CachedDocumentTree {
             snapshot,
             type_errors,
             hir_diagnostics,
+            cst_diagnostics,
             syntax_errors,
         }
     }
@@ -169,5 +172,25 @@ mod tests {
             .collect();
         assert!(names.contains(&"ax"));
         assert!(!names.contains(&"a"));
+    }
+
+    #[test]
+    fn from_cst_reuses_supplied_tree_identity() {
+        let source_id = SourceId::new(109);
+        let cst = Arc::new(crate::syntax::parse_green_with_source_id(
+            source_id,
+            "let y = 2",
+        ));
+        let tree = CachedDocumentTree::from_cst(Arc::clone(&cst), "let x = 1");
+        assert!(Arc::ptr_eq(&tree.cst, &cst));
+        let crate::hir::HirStmtKind::Let { name, .. } = &tree.hir.stmts[0].kind else {
+            panic!("fixture must lower to a let statement");
+        };
+        assert_eq!(name, "y");
+        assert!(
+            tree.hir
+                .walk()
+                .all(|node| node.span().source_span.source_id() == source_id)
+        );
     }
 }

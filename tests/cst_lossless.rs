@@ -62,7 +62,7 @@ fn tokens_cover_the_source_contiguously() {
         offset = lexeme.end;
     }
     assert_eq!(offset, src.len(), "tokens must cover the whole source");
-    let joined: String = lexemes.iter().map(|l| l.text(src)).collect();
+    let joined: String = lexemes.iter().map(|l| l.text).collect();
     assert_eq!(joined, src);
 }
 

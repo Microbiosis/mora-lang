@@ -13,7 +13,9 @@ use super::green::{GreenNode, GreenNodeBuilder};
 use super::kind::SyntaxKind;
 use super::lexer::{LosslessLexeme, tokenize};
 
+mod decorators;
 mod lookahead;
+mod recovery;
 mod select;
 mod unpack;
 
@@ -195,29 +197,6 @@ impl<'a> Parser<'a> {
         )
     }
 
-    /// 容错落点：把当前 token 包进 ErrorNode 并前进，保证解析器总在推进。
-    fn error_node(&mut self) {
-        self.start(SyntaxKind::ErrorNode);
-        if !self.eof() {
-            self.bump_all();
-        }
-        self.finish();
-    }
-
-    /// Records a missing required construct without consuming a block delimiter.
-    fn empty_error_node(&mut self) {
-        self.start(SyntaxKind::ErrorNode);
-        self.finish();
-    }
-
-    fn empty_error_node_with_message(&mut self, message: &str) {
-        self.builder
-            .start_node_with_message(SyntaxKind::ErrorNode, message);
-        self.depth += 1;
-        self.node_stack.push(SyntaxKind::ErrorNode);
-        self.finish();
-    }
-
     // ── 顶层 ──────────────────────────────────────────────────────────
 
     fn source_file(&mut self) {
@@ -395,7 +374,7 @@ impl<'a> Parser<'a> {
                     let before = self.pos;
                     self.param();
                     if self.pos == before {
-                        self.bump_all();
+                        self.error_node_with_message("expected a parameter name or pattern");
                     }
                     self.finish();
                     self.flush_all();
@@ -411,7 +390,11 @@ impl<'a> Parser<'a> {
 
     fn param(&mut self) {
         self.flush_all();
-        self.bump_all(); // 名字（或 self / 模式）
+        match self.cur() {
+            Some(SyntaxKind::Ident | SyntaxKind::SelfKw) => self.bump_all(),
+            Some(SyntaxKind::LParen | SyntaxKind::LBracket) => self.pattern_ref(),
+            _ => return,
+        }
         if self.eat(SyntaxKind::Colon) {
             self.type_ref();
         }
@@ -442,29 +425,32 @@ impl<'a> Parser<'a> {
                 }
                 _ => {
                     self.start(SyntaxKind::FieldDef);
-                    let before = self.pos;
-                    while !self.at_stmt_end() && !self.at(SyntaxKind::Comma) {
-                        if self.at(SyntaxKind::Colon) {
-                            self.bump();
-                            self.type_ref();
-                            if self.eat(SyntaxKind::Assign) {
-                                // 默认值表达式里 `@tag(...)` 是字段元数据而不是矩阵乘：
-                                // 置位后 infix_op 在 `@ tag (` 处终止表达式，交给下面的
-                                // field_tag_decorators 消费。旧前端用同一标志位。
-                                let saved_default = self.in_struct_field_default;
-                                self.in_struct_field_default = true;
-                                self.expr(0);
-                                self.in_struct_field_default = saved_default;
-                            }
-                            // 字段装饰器（@tag(...)）属于本字段：整段 token 留在
-                            // FieldDef 内，HIR lowering 从中解出 tags。
-                            self.field_tag_decorators();
-                            break;
-                        }
+                    if self.at(SyntaxKind::Ident) {
                         self.bump();
+                    } else {
+                        self.error_node_with_message(
+                            "expected a struct field name or '@tag' decorator",
+                        );
+                        self.finish();
+                        continue;
                     }
-                    if self.pos == before {
+                    if self.at(SyntaxKind::Colon) {
                         self.bump();
+                        self.type_ref();
+                        if self.eat(SyntaxKind::Assign) {
+                            // 默认值表达式里 `@tag(...)` 是字段元数据而不是矩阵乘：
+                            // 置位后 infix_op 在 `@ tag (` 处终止表达式，交给下面的
+                            // field_tag_decorators 消费。旧前端用同一标志位。
+                            let saved_default = self.in_struct_field_default;
+                            self.in_struct_field_default = true;
+                            self.expr(0);
+                            self.in_struct_field_default = saved_default;
+                        }
+                        // 字段装饰器（@tag(...)）属于本字段：整段 token 留在
+                        // FieldDef 内，HIR lowering 从中解出 tags。
+                        self.field_tag_decorators();
+                    } else {
+                        self.error_node_with_message("expected ':' after struct field name");
                     }
                     self.finish();
                 }
@@ -472,45 +458,6 @@ impl<'a> Parser<'a> {
         }
         self.eat(SyntaxKind::EndKw);
         self.finish();
-    }
-
-    /// 当前位置是否是 `@tag(...)` 字段/变体装饰器的起点。
-    fn at_tag_decorator(&mut self) -> bool {
-        if !self.at(SyntaxKind::At) {
-            return false;
-        }
-        self.next_sig_same_line(self.pos + 1).is_some_and(|index| {
-            self.kind_at(index) == Some(SyntaxKind::Ident) && self.text_at(index) == "tag"
-        })
-    }
-
-    /// 结构体字段的 `@tag(...)` 装饰器：把整段 token 收进当前 FieldDef。
-    ///
-    /// 语法层只保证括号配平，键值语义由 HIR lowering 解出（与 旧前端 的
-    /// `parse_struct_field_tags` 同口径：键为标识符，值可省略（默认 true）。
-    fn field_tag_decorators(&mut self) {
-        while self.at(SyntaxKind::At) {
-            self.bump(); // @
-            if self.at(SyntaxKind::Ident) {
-                self.bump(); // tag
-            }
-            if self.at(SyntaxKind::LParen) {
-                let mut depth = 0i32;
-                while let Some(kind) = self.cur() {
-                    self.bump();
-                    match kind {
-                        SyntaxKind::LParen => depth += 1,
-                        SyntaxKind::RParen => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
-                        }
-                        _ => {}
-                    }
-                }
-            }
-        }
     }
 
     fn enum_def(&mut self) {
@@ -540,13 +487,17 @@ impl<'a> Parser<'a> {
                     } else if self.at_tag_decorator() {
                         self.field_tag_decorators();
                     } else {
-                        self.error_node();
+                        self.error_node_with_message(
+                            "expected an enum variant name or '@tag' decorator",
+                        );
                     }
                     if self.at(SyntaxKind::LParen) {
                         self.type_group(SyntaxKind::RParen);
                     }
                     if self.pos == before {
-                        self.bump();
+                        self.error_node_with_message(
+                            "expected an enum variant name or '@tag' decorator",
+                        );
                     }
                     self.finish();
                 }
@@ -615,7 +566,18 @@ impl<'a> Parser<'a> {
     fn impl_def(&mut self) {
         self.start(SyntaxKind::ImplDef);
         self.bump(); // impl
-        self.skip_header_to_block();
+        if self.impl_header_is_valid() {
+            self.skip_header_to_block();
+        } else {
+            self.start_with_message(
+                SyntaxKind::ErrorNode,
+                "malformed impl header: expected a type, optional 'for' type, and no trailing tokens",
+            );
+            while !self.at_stmt_end() {
+                self.bump();
+            }
+            self.finish();
+        }
         self.stmt_list(&[SyntaxKind::EndKw]);
         self.eat(SyntaxKind::EndKw);
         self.finish();
@@ -833,6 +795,8 @@ impl<'a> Parser<'a> {
             while !self.at_stmt_end() && !self.at(SyntaxKind::LBrace) {
                 self.error_node();
             }
+        } else {
+            self.empty_error_node_with_message("expected 'in' after for-loop binding");
         }
         self.loop_body();
         self.finish();
@@ -975,12 +939,21 @@ impl<'a> Parser<'a> {
                             // 终止——不能用位置比较（blank 前后会被 flush_ws 吃掉）。
                             self.flush_ws();
                             if self.cur().is_none_or(|kind| kind == stop) {
-                                self.empty_error_node();
+                                self.empty_error_node_with_message(
+                                    "expected a match arm body after '->' or '=>'",
+                                );
                             } else {
                                 self.stmt_list(&[stop]);
                             }
                         } else {
-                            self.expr(0);
+                            self.flush_ws();
+                            if self.cur().is_none_or(|kind| kind == stop) {
+                                self.empty_error_node_with_message(
+                                    "expected a match arm body after '->' or '=>'",
+                                );
+                            } else {
+                                self.expr(0);
+                            }
                         }
                     }
                     if !has_arrow {
@@ -1179,26 +1152,32 @@ impl<'a> Parser<'a> {
 
     /// effect row 的条目序列：标签 / `pure` / `..r`，逗号分隔。
     ///
-    /// 以 `stop`、换行或 `end` 为界；无法归类的 token 一并收进注解节点，
-    /// 交给 HIR lowering 报翻译错误，不让它漏回语句层。
+    /// 以 `stop`、换行或 `end` 为界；无法归类的 token 落入带上下文的
+    /// ErrorNode，不让它漏回语句层或成为静默接受的无结构 token。
     fn effect_row_items(&mut self, stop: SyntaxKind) {
         loop {
             if self.cur() == Some(stop) || self.at_stmt_end() {
                 break;
             }
-            if self.eat(SyntaxKind::Comma) {
-                continue;
-            }
-            if self.at(SyntaxKind::DotDot) || self.at(SyntaxKind::DotDotDot) {
-                self.bump();
-                if self.at(SyntaxKind::Ident) {
+            match self.cur() {
+                None => break,
+                Some(SyntaxKind::Comma) => self.bump(),
+                Some(SyntaxKind::Ident) => {
                     self.bump();
+                    self.eat(SyntaxKind::Comma);
                 }
-                // 行变量必须是最后一项。
-                break;
+                Some(SyntaxKind::DotDot | SyntaxKind::DotDotDot) => {
+                    self.bump();
+                    if self.at(SyntaxKind::Ident) {
+                        self.bump();
+                    } else {
+                        self.error_node_with_message("expected an effect row variable after '..'");
+                    }
+                    // 行变量必须是最后一项。
+                    break;
+                }
+                _ => self.error_node_with_message("expected an effect row label, 'pure', or '..r'"),
             }
-            self.bump();
-            self.eat(SyntaxKind::Comma);
         }
     }
 
@@ -1491,6 +1470,9 @@ impl<'a> Parser<'a> {
                 }
                 _ => self.bump(),
             }
+        }
+        if depth > 0 {
+            self.empty_error_node_with_message("expected '>' to close generic parameters");
         }
         self.finish();
     }

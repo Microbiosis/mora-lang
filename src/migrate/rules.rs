@@ -35,7 +35,6 @@ struct AppliedEdit {
 }
 
 struct RuleContext<'a> {
-    source: &'a str,
     tokens: &'a [LosslessLexeme<'a>],
     edits: &'a mut Vec<Edit>,
     covered: &'a mut [bool],
@@ -43,7 +42,7 @@ struct RuleContext<'a> {
 
 impl RuleContext<'_> {
     fn text(&self, index: usize) -> &str {
-        self.tokens[index].text(self.source)
+        self.tokens[index].text
     }
 
     fn mark(&mut self, start: usize, end: usize) {
@@ -142,7 +141,6 @@ pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
     let mut covered = vec![false; tokens.len()];
     for rule in RULES {
         rule(&mut RuleContext {
-            source,
             tokens: &tokens,
             edits: &mut edits,
             covered: &mut covered,
@@ -416,16 +414,14 @@ fn valid_parameter_list(tokens: &[LosslessLexeme], open: usize, end: usize) -> b
 }
 
 struct ExpressionParser<'a> {
-    source: &'a str,
     tokens: &'a [LosslessLexeme<'a>],
     indices: &'a [usize],
     position: usize,
 }
 
 impl<'a> ExpressionParser<'a> {
-    fn parse(source: &'a str, tokens: &'a [LosslessLexeme<'a>], indices: &'a [usize]) -> bool {
+    fn parse(tokens: &'a [LosslessLexeme<'a>], indices: &'a [usize]) -> bool {
         let mut parser = Self {
-            source,
             tokens,
             indices,
             position: 0,
@@ -798,7 +794,7 @@ impl<'a> ExpressionParser<'a> {
 
     fn text(&self) -> &'a str {
         let index = self.indices[self.position];
-        self.tokens[index].text(self.source)
+        self.tokens[index].text
     }
 
     fn eat(&mut self, kind: SyntaxKind) -> bool {
@@ -819,14 +815,9 @@ impl<'a> ExpressionParser<'a> {
     }
 }
 
-fn valid_expression_tokens(
-    source: &str,
-    tokens: &[LosslessLexeme],
-    start: usize,
-    end: usize,
-) -> bool {
+fn valid_expression_tokens(tokens: &[LosslessLexeme], start: usize, end: usize) -> bool {
     let indices = significant_indices(tokens, start, end);
-    ExpressionParser::parse(source, tokens, &indices)
+    ExpressionParser::parse(tokens, &indices)
 }
 
 fn valid_decoded_literal(text: &str) -> bool {
@@ -1025,7 +1016,7 @@ fn assign_rule(context: &mut RuleContext<'_>) {
             continue;
         }
         let line_end = context.line_end(equals + 1);
-        if !valid_expression_tokens(context.source, context.tokens, equals + 1, line_end) {
+        if !valid_expression_tokens(context.tokens, equals + 1, line_end) {
             continue;
         }
         context.edits.push(Edit {
@@ -1144,7 +1135,7 @@ fn valid_tag_argument(context: &RuleContext<'_>, start: usize, end: usize) -> bo
     argument.len() >= 3
         && context.tokens[argument[0]].kind == SyntaxKind::Ident
         && context.tokens[argument[1]].kind == SyntaxKind::Assign
-        && valid_expression_tokens(context.source, context.tokens, argument[2], end)
+        && valid_expression_tokens(context.tokens, argument[2], end)
 }
 
 fn label_rule(context: &mut RuleContext<'_>) {
@@ -1194,5 +1185,5 @@ fn valid_for_header(context: &RuleContext<'_>, for_token: usize, newline: usize)
     header.len() >= 3
         && context.tokens[header[0]].kind == SyntaxKind::Ident
         && context.tokens[header[1]].kind == SyntaxKind::InKw
-        && valid_expression_tokens(context.source, context.tokens, header[2], newline)
+        && valid_expression_tokens(context.tokens, header[2], newline)
 }

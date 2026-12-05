@@ -217,10 +217,10 @@ fn syntax_errors_are_classified() {
 }
 
 #[test]
-fn pipeline_cst_diagnostics_keep_nonzero_source_id() {
+fn cst_diagnostics_keep_nonzero_source_id() {
     let source_id = SourceId::new(53);
-    let diagnostics =
-        pipeline::syntax_diagnostics_with_source_id(source_id, "for x in xs junk end");
+    let cst = mora::syntax::parse_green_with_source_id(source_id, "for x in xs junk end");
+    let diagnostics = cst.diagnostics();
     assert!(!diagnostics.is_empty());
     assert!(
         diagnostics
@@ -237,6 +237,76 @@ fn pipeline_missing_arrow_message_is_contextual() {
         "missing-arrow diagnostic must be contextual: {message}"
     );
     assert!(!message.contains("Unexpected character ''"), "{message}");
+}
+
+#[test]
+fn pipeline_unexpected_token_messages_have_exactly_one_position() {
+    assert_eq!(
+        pipeline::syntax_errors("for x in xs junk junk2 end"),
+        vec![
+            "Unexpected character 'junk' at line 1, column 13".to_string(),
+            "Unexpected character 'junk2' at line 1, column 18".to_string(),
+        ]
+    );
+    assert_eq!(
+        pipeline::syntax_errors("let x: §\n"),
+        vec!["Unexpected character '§' at line 1, column 8".to_string()]
+    );
+}
+
+#[test]
+fn pipeline_empty_match_arm_body_message_is_exact() {
+    let errors = pipeline::syntax_errors("match value { 1 -> }");
+    assert!(
+        errors.iter().any(|message| {
+            message == "expected a match arm body after '->' or '=>' at line 1, column 20"
+        }),
+        "{errors:?}"
+    );
+    assert!(
+        errors
+            .iter()
+            .all(|message| !message.contains("Unexpected character ''"))
+    );
+}
+
+#[test]
+fn malformed_recovery_families_are_pipeline_syntax_errors() {
+    let cases = [
+        ("impl Foo for Bar junk junk\nend", "impl header"),
+        (
+            "for x\n  print(1)\nend",
+            "expected 'in' after for-loop binding",
+        ),
+        (
+            "struct S\n  junk junk\nend",
+            "expected ':' after struct field name",
+        ),
+        ("let x: foo<\n", "expected '>' to close generic parameters"),
+        ("let x: foo<T\n", "expected '>' to close generic parameters"),
+        ("task f(): int ! 123\nend\n", "expected an effect row label"),
+        (
+            "struct S\n  x: int @tag(buffer=\"true\"\nend\n",
+            "expected ')' to close @tag decorator",
+        ),
+        (
+            "task f(+): int\nend\n",
+            "expected a parameter name or pattern",
+        ),
+        (
+            "enum E\n  +\nend\n",
+            "expected an enum variant name or '@tag' decorator",
+        ),
+    ];
+    for (source, needle) in cases {
+        match pipeline::check_source(source, None) {
+            Err(PipelineError::Syntax(message)) => {
+                assert!(message.contains(needle), "{source}: {message}");
+            }
+            Err(other) => panic!("{source}: expected syntax error, got {other:?}"),
+            Ok(_) => panic!("{source}: malformed input was accepted"),
+        }
+    }
 }
 
 /// 类型错误：归入 PipelineError::Typeck，且位置是 1 基行列。

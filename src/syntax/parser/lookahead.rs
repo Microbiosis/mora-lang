@@ -260,4 +260,81 @@ impl super::Parser<'_> {
         }
         false
     }
+
+    /// `impl` 头部只接受声明泛型子句、trait/目标类型以及可选 `where` 子句。
+    /// 未闭合的泛型交给 `generic_params` 给出更具体的缺失 `>` 诊断。
+    pub(super) fn impl_header_is_valid(&self) -> bool {
+        let mut index = self.skip_header_trivia(self.pos);
+        if self.kind_at(index) == Some(SyntaxKind::Less) {
+            let Some(next) = self.angle_group_end(index) else {
+                return true;
+            };
+            index = self.skip_header_trivia(next);
+        }
+        if self.kind_at(index) != Some(SyntaxKind::Ident) {
+            return false;
+        }
+        index = self.skip_header_trivia(index + 1);
+        if self.kind_at(index) == Some(SyntaxKind::Less) {
+            let Some(next) = self.angle_group_end(index) else {
+                return true;
+            };
+            index = self.skip_header_trivia(next);
+        }
+        if self.kind_at(index) == Some(SyntaxKind::ForKw) {
+            index = self.skip_header_trivia(index + 1);
+            if self.kind_at(index) != Some(SyntaxKind::Ident) {
+                return false;
+            }
+            index = self.skip_header_trivia(index + 1);
+            if self.kind_at(index) == Some(SyntaxKind::Less) {
+                let Some(next) = self.angle_group_end(index) else {
+                    return true;
+                };
+                index = self.skip_header_trivia(next);
+            }
+        }
+        if self.kind_at(index) == Some(SyntaxKind::Ident) && self.text_at(index) == "where" {
+            return true;
+        }
+        matches!(
+            self.kind_at(index),
+            None | Some(SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace)
+        )
+    }
+
+    fn skip_header_trivia(&self, mut index: usize) -> usize {
+        while matches!(
+            self.kind_at(index),
+            Some(SyntaxKind::Whitespace | SyntaxKind::Comment)
+        ) {
+            index += 1;
+        }
+        index
+    }
+
+    fn angle_group_end(&self, mut index: usize) -> Option<usize> {
+        let mut depth = 0i32;
+        loop {
+            let kind = self.kind_at(index)?;
+            match kind {
+                SyntaxKind::Less => depth += 1,
+                SyntaxKind::Greater => {
+                    depth -= 1;
+                    if depth <= 0 {
+                        return Some(index + 1);
+                    }
+                }
+                SyntaxKind::Shr => {
+                    depth -= 2;
+                    if depth <= 0 {
+                        return Some(index + 1);
+                    }
+                }
+                SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace => return None,
+                _ => {}
+            }
+            index += 1;
+        }
+    }
 }

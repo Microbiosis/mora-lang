@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_292;
+const EXPECTED_NEW_PASSED: u64 = 2_312;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 119);
+    assert_eq!(ledger.entries.len(), 139);
     assert!(
         ledger
             .entries
@@ -319,7 +319,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_v2.rs::select_missing_arrow_and_trailing_tokens_are_visible",
         "tests/cst_v2.rs::error_token_diagnostic_uses_exact_invalid_character_span",
         "tests/cst_incremental.rs::incremental_reparse_preserves_nonzero_source_id",
-        "tests/pipeline_e2e.rs::pipeline_cst_diagnostics_keep_nonzero_source_id",
+        "tests/pipeline_e2e.rs::cst_diagnostics_keep_nonzero_source_id",
         "tests/pipeline_e2e.rs::pipeline_missing_arrow_message_is_contextual",
         "tests/lsp_syntax_diagnostics.rs::lsp_cst_diagnostics_keep_nonzero_source_id",
         "tests/hir_identity_v2.rs::hir_node_ids_are_unique_and_types_cannot_use_recovery_values",
@@ -338,6 +338,26 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/hir_identity_v2.rs::as_dyn_coercion_rejects_recovery_trait_names",
         "src/lsp/server.rs::tests::invalid_as_dyn_trait_diagnostic_is_published_with_source_range",
         "src/lsp/server.rs::tests::hir_diagnostic_span_mapping_handles_multiple_unicode_prefixes",
+        "tests/cst_v2.rs::empty_match_arm_body_has_contextual_message_and_span",
+        "tests/cst_v2.rs::empty_select_arm_body_has_contextual_message_and_span",
+        "tests/cst_v2.rs::has_error_node_includes_invalid_tokens",
+        "tests/cst_v2.rs::malformed_impl_header_is_visible",
+        "tests/cst_v2.rs::for_without_in_is_visible",
+        "tests/cst_v2.rs::malformed_struct_field_is_visible",
+        "tests/cst_v2.rs::unclosed_generic_parameters_are_visible",
+        "tests/cst_v2.rs::invalid_effect_row_token_is_visible",
+        "tests/cst_v2.rs::unclosed_field_tag_decorator_is_visible",
+        "tests/cst_v2.rs::param_list_no_progress_recovery_is_visible",
+        "tests/cst_v2.rs::enum_def_no_progress_recovery_is_visible",
+        "tests/pipeline_e2e.rs::pipeline_unexpected_token_messages_have_exactly_one_position",
+        "tests/pipeline_e2e.rs::pipeline_empty_match_arm_body_message_is_exact",
+        "tests/pipeline_e2e.rs::malformed_recovery_families_are_pipeline_syntax_errors",
+        "tests/lsp_syntax_diagnostics.rs::lsp_publishes_structured_cst_diagnostic_for_missing_match_arrow",
+        "tests/lsp_syntax_diagnostics.rs::lsp_publishes_structured_cst_diagnostic_for_invalid_token",
+        "common::ids::tests::source_id_allocator_exhaustion_is_fail_closed",
+        "hir::lower::tests::hir_lowering_reuses_supplied_cst",
+        "lsp::document::tests::from_cst_reuses_supplied_tree_identity",
+        "pipeline::tests::pipeline_hir_lowering_reuses_supplied_cst",
     ];
     expected.sort();
     assert_eq!(actual, expected);

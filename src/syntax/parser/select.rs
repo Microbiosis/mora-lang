@@ -55,7 +55,17 @@ impl super::Parser<'_> {
                             self.stmt_list(&[SyntaxKind::EndKw]);
                             self.eat(SyntaxKind::EndKw);
                         } else {
-                            self.expr(0);
+                            self.flush_ws();
+                            if self
+                                .cur()
+                                .is_none_or(|kind| kind == stop || kind == SyntaxKind::Newline)
+                            {
+                                self.empty_error_node_with_message(
+                                    "expected a select arm body after '->' or '=>'",
+                                );
+                            } else {
+                                self.expr(0);
+                            }
                         }
                     }
                     if !has_arrow {

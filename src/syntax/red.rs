@@ -157,7 +157,7 @@ impl SyntaxNode {
         self.to_text()
     }
 
-    /// Whether this subtree contains an explicit parser recovery node.
+    /// Whether this subtree contains parser recovery or an invalid token.
     pub fn has_error_node(&self) -> bool {
         self.green.has_error_node()
     }

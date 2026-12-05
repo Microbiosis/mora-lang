@@ -15,6 +15,8 @@ fn green_eq(a: &GreenNode, b: &GreenNode) -> bool {
     if a.kind() != b.kind()
         || a.text_len() != b.text_len()
         || a.children().len() != b.children().len()
+        || a.source_id() != b.source_id()
+        || a.diagnostics() != b.diagnostics()
     {
         return false;
     }
@@ -194,6 +196,11 @@ fn incremental_reparse_preserves_nonzero_source_id() {
     );
 
     let out = incremental_reparse(&old, old_source, &new_source, at, at + "junk".len());
+    assert_eq!(out.root.source_id(), source_id);
+    assert!(green_eq(
+        &out.root,
+        &parse(source_id, tokenize(&new_source))
+    ));
     let diagnostics = out.root.diagnostics();
     assert!(!diagnostics.is_empty());
     assert!(

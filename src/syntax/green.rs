@@ -86,7 +86,8 @@ impl GreenNode {
         self
     }
 
-    pub(crate) fn source_id(&self) -> SourceId {
+    /// The source identity shared by this tree and its HIR/diagnostic consumers.
+    pub fn source_id(&self) -> SourceId {
         self.source_id
     }
 
@@ -102,7 +103,7 @@ impl GreenNode {
         &self.children
     }
 
-    /// Whether this subtree contains an explicit parser recovery node.
+    /// Whether this subtree contains parser recovery or an invalid token.
     pub fn has_error_node(&self) -> bool {
         let mut stack = vec![self];
         while let Some(node) = stack.pop() {
@@ -110,8 +111,10 @@ impl GreenNode {
                 return true;
             }
             for child in &node.children {
-                if let GreenChild::Node(child) = child {
-                    stack.push(child);
+                match child {
+                    GreenChild::Token(token) if token.kind() == SyntaxKind::Error => return true,
+                    GreenChild::Node(child) => stack.push(child),
+                    _ => {}
                 }
             }
         }

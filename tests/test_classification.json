@@ -9,6 +9,10 @@
       "class": "Contract",
       "note": "Unit contract tests for cli/vendor.rs."
     },
+    "src/common/ids.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for fail-closed SourceId allocation."
+    },
     "src/common/kernel_bounds.rs": {
       "class": "Contract",
       "note": "Unit contract tests for common/kernel_bounds.rs."
@@ -96,6 +100,10 @@
     "src/mir/control/mod.rs": {
       "class": "Contract",
       "note": "Unit contract tests for mir/control/mod.rs."
+    },
+    "src/pipeline.rs": {
+      "class": "Contract",
+      "note": "Unit contract test proving pipeline HIR lowering reuses the supplied CST identity."
     },
     "src/runtime/builtins/exec.rs": {
       "class": "Contract",

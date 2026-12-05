@@ -36,7 +36,7 @@ fn significant_tokens(src: &str) -> Vec<(SyntaxKind, String)> {
     tokenize(src)
         .into_iter()
         .filter(|l| !matches!(l.kind, SyntaxKind::Whitespace | SyntaxKind::Newline))
-        .map(|l| (l.kind, l.text(src).to_string()))
+        .map(|l| (l.kind, l.text.to_string()))
         .collect()
 }
 

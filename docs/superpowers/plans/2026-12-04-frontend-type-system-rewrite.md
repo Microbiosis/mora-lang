@@ -537,11 +537,14 @@ git commit -m "feat: replace lexer with single v2 implementation"
 - Modify: `src/syntax/parser.rs`
 - Modify: `src/syntax/parser/**`
 - Modify: `src/syntax/{green,red,reparse}.rs`
+- Modify: `src/syntax/mod.rs`
+- Modify: `src/pipeline.rs`
+- Modify: `src/lsp/document.rs`
 - Test: `tests/cst_v2.rs`
 
 **Interfaces:**
-- Consumes: `Vec<Lexeme>` from R1-3.
-- Produces: `parse(source_id, lexemes) -> GreenNode`, `reparse(old, edit) -> GreenNode`.
+- Consumes: trivia-preserving `Vec<LosslessLexeme>` from the shared scanner; significant-token `Lexeme` remains the v2 parser/type API.
+- Produces: `parse(source_id, lexemes) -> GreenNode`, `reparse(old, edit) -> GreenNode`; production pipeline/LSP callers must pass a real `SourceId`.
 
 - [ ] **Step 1: Write failing parser invariants**
 
@@ -566,7 +569,7 @@ Expected: FAIL because the current `for` header skips junk tokens.
 
 - [ ] **Step 3: Implement fail-visible parsing**
 
-Every consumed token must belong to a CST node or an `ErrorNode`; no `bump`-to-delimiter loops without node creation; preserve source text exactly; add incremental reparse tests for unchanged sibling reuse.
+Every consumed token must belong to a CST node or an `ErrorNode`; no `bump`-to-delimiter loops without node creation; preserve source text exactly; add contextual recovery messages/anchors for missing constructs; propagate real `SourceId` through pipeline/LSP; add incremental reparse tests for unchanged sibling reuse and nonzero source IDs.
 
 - [ ] **Step 4: Verify**
 
@@ -579,7 +582,7 @@ Expected: PASS.
 - [ ] **Step 5: Commit**
 
 ```bash
-git add src/syntax/parser.rs src/syntax/parser src/syntax/green.rs src/syntax/red.rs src/syntax/reparse.rs tests/cst_v2.rs
+git add src/syntax/parser.rs src/syntax/parser src/syntax/green.rs src/syntax/red.rs src/syntax/reparse.rs src/syntax/mod.rs src/pipeline.rs src/lsp/document.rs tests/cst_v2.rs
 git commit -m "feat: make CST parsing lossless and fail-visible"
 ```
 

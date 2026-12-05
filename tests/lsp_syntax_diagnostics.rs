@@ -342,6 +342,42 @@ fn lsp_keeps_nesting_precheck_diagnostic() {
 }
 
 #[test]
+fn lsp_hir_diagnostic_range_covers_bmp_duplicate_tag() {
+    let source = "struct S\n  x: int @tag(é=1, é=2)\nend\n";
+    let diagnostics = published_diagnostics("hir_bmp_duplicate_tag", source);
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("@tag 的键"))
+        })
+        .unwrap_or_else(|| panic!("published duplicate-tag diagnostic: {diagnostics:?}"));
+    let range = diagnostic.get("range").expect("diagnostic range");
+    assert_eq!(position(range.get("start").expect("range start")), (1, 19));
+    assert_eq!(position(range.get("end").expect("range end")), (1, 20));
+}
+
+#[test]
+fn lsp_hir_diagnostic_range_covers_non_bmp_duplicate_tag() {
+    let source = "struct S\n  x: int @tag(𐐀=1, 𐐀=2)\nend\n";
+    let diagnostics = published_diagnostics("hir_non_bmp_duplicate_tag", source);
+    let diagnostic = diagnostics
+        .iter()
+        .find(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("@tag 的键"))
+        })
+        .unwrap_or_else(|| panic!("published duplicate-tag diagnostic: {diagnostics:?}"));
+    let range = diagnostic.get("range").expect("diagnostic range");
+    assert_eq!(position(range.get("start").expect("range start")), (1, 20));
+    assert_eq!(position(range.get("end").expect("range end")), (1, 22));
+}
+
+#[test]
 fn lsp_precheck_diagnostic_uses_utf16_columns_after_non_bmp() {
     let diagnostics = published_diagnostics("precheck_utf16", "let 😀 = \"x");
     let diagnostic = diagnostics

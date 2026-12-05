@@ -621,12 +621,10 @@ fn parse_error_diagnostic(msg: &str, text: &str, positions: &LspPositionIndex) -
         ),
         ErrorPositionUnit::Byte => {
             let line_start = positions.line_start(line_0, text.len());
-            let start = line_start.saturating_add(column_1.saturating_sub(1));
-            let end = line_start.saturating_add(column_1);
-            (
-                start.min(text.len()),
-                end.min(text.len()).max(start.min(text.len())),
-            )
+            let start = positions
+                .floor_char_boundary(text, line_start.saturating_add(column_1.saturating_sub(1)));
+            let end = positions.next_char_boundary(text, line_start.saturating_add(column_1));
+            (start, end.max(start))
         }
     };
     let (line, column) = positions.position(start_byte);
@@ -796,6 +794,22 @@ impl LspPositionIndex {
                 Some('\n') | None => break,
                 Some(ch) => byte += ch.len_utf8(),
             }
+        }
+        byte
+    }
+
+    fn floor_char_boundary(&self, text: &str, mut byte: usize) -> usize {
+        byte = byte.min(text.len());
+        while byte > 0 && !text.is_char_boundary(byte) {
+            byte -= 1;
+        }
+        byte
+    }
+
+    fn next_char_boundary(&self, text: &str, mut byte: usize) -> usize {
+        byte = byte.min(text.len());
+        while byte < text.len() && !text.is_char_boundary(byte) {
+            byte += 1;
         }
         byte
     }

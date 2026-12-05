@@ -1064,6 +1064,20 @@
       "reason": "R1-4 Fix Round 4 regresses HIR-style syntax diagnostics publishing byte columns directly instead of mapping them to LSP UTF-16 columns after a non-BMP character.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_hir_diagnostic_range_covers_bmp_duplicate_tag",
+      "category": "added",
+      "reason": "R1-4 I3 boundary follow-up regresses HIR diagnostic end offsets landing inside a BMP scalar and producing inverted LSP ranges.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_hir_diagnostic_range_covers_non_bmp_duplicate_tag",
+      "category": "added",
+      "reason": "R1-4 I3 boundary follow-up regresses HIR diagnostic end offsets landing inside a non-BMP scalar and producing inverted LSP ranges.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
     }
   ]
 }

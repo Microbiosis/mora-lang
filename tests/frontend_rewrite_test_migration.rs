@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_312;
+const EXPECTED_NEW_PASSED: u64 = 2_323;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 139);
+    assert_eq!(ledger.entries.len(), 150);
     assert!(
         ledger
             .entries
@@ -358,6 +358,17 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "hir::lower::tests::hir_lowering_reuses_supplied_cst",
         "lsp::document::tests::from_cst_reuses_supplied_tree_identity",
         "pipeline::tests::pipeline_hir_lowering_reuses_supplied_cst",
+        "tests/cst_v2.rs::assign_missing_target_has_contextual_message_and_span",
+        "tests/cst_v2.rs::assign_missing_equals_has_contextual_message_and_span",
+        "tests/cst_v2.rs::field_tag_decorator_requires_parentheses",
+        "tests/cst_v2.rs::malformed_impl_where_clause_is_visible",
+        "tests/cst_v2.rs::valid_impl_where_clause_is_accepted",
+        "tests/cst_v2.rs::effect_row_variable_rejects_trailing_tokens",
+        "tests/cst_v2.rs::overclosed_generic_parameters_are_visible",
+        "tests/cst_v2.rs::multiline_field_tag_decorator_is_valid",
+        "tests/cst_v2.rs::unclosed_multiline_field_tag_decorator_is_visible",
+        "tests/lsp_syntax_diagnostics.rs::lsp_keeps_unterminated_string_precheck_diagnostic",
+        "tests/lsp_syntax_diagnostics.rs::lsp_keeps_nesting_precheck_diagnostic",
     ];
     expected.sort();
     assert_eq!(actual, expected);

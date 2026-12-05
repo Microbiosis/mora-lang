@@ -295,12 +295,69 @@ impl super::Parser<'_> {
             }
         }
         if self.kind_at(index) == Some(SyntaxKind::Ident) && self.text_at(index) == "where" {
-            return true;
+            return self.where_clause_is_valid(index + 1);
         }
         matches!(
             self.kind_at(index),
             None | Some(SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace)
         )
+    }
+
+    fn where_clause_is_valid(&self, mut index: usize) -> bool {
+        loop {
+            index = self.skip_header_trivia(index);
+            let Some(type_end) = self.header_path_end(index) else {
+                return false;
+            };
+            index = self.skip_header_trivia(type_end);
+            if self.kind_at(index) != Some(SyntaxKind::Colon) {
+                return false;
+            }
+            index = self.skip_header_trivia(index + 1);
+            if self.kind_at(index) == Some(SyntaxKind::Question) {
+                index = self.skip_header_trivia(index + 1);
+            }
+            let Some(mut bound_end) = self.header_path_end(index) else {
+                return false;
+            };
+            loop {
+                index = self.skip_header_trivia(bound_end);
+                if self.kind_at(index) != Some(SyntaxKind::Plus) {
+                    break;
+                }
+                index = self.skip_header_trivia(index + 1);
+                let Some(next_end) = self.header_path_end(index) else {
+                    return false;
+                };
+                bound_end = next_end;
+            }
+            index = self.skip_header_trivia(bound_end);
+            match self.kind_at(index) {
+                Some(SyntaxKind::Comma) => index = self.skip_header_trivia(index + 1),
+                None | Some(SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace) => {
+                    return true;
+                }
+                _ => return false,
+            }
+        }
+    }
+
+    fn header_path_end(&self, mut index: usize) -> Option<usize> {
+        if self.kind_at(index) != Some(SyntaxKind::Ident) {
+            return None;
+        }
+        index = self.skip_header_trivia(index + 1);
+        while self.kind_at(index) == Some(SyntaxKind::ColonColon) {
+            index = self.skip_header_trivia(index + 1);
+            if self.kind_at(index) != Some(SyntaxKind::Ident) {
+                return None;
+            }
+            index = self.skip_header_trivia(index + 1);
+        }
+        if self.kind_at(index) == Some(SyntaxKind::Less) {
+            index = self.angle_group_end(index)?;
+        }
+        Some(index)
     }
 
     fn skip_header_trivia(&self, mut index: usize) -> usize {

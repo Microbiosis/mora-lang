@@ -602,31 +602,91 @@ pub fn parse_change_params(params: &Value) -> Option<(String, i64, Vec<Value>)> 
 
 /// 把 CST / HIR 翻译阶段的语法错误消息转成一条 LSP Diagnostic。
 ///
-/// 行号优先取消息里的 `at line N`（1-based → 0-based），退化到 `line N` / `第 N 行`；
-/// 列号一律 0（消息不带列号，编辑器会指向行首）。
+/// 同时接受前置闸的 `at line L, column C` 与 HIR 的 `at L:C` 两种位置后缀。
 fn parse_error_diagnostic(msg: &str) -> Diagnostic {
-    let line_1 = ["at line ", "line ", "第 "]
-        .iter()
-        .find_map(|marker| {
-            let i = msg.find(marker)? + marker.len();
-            let rest = &msg[i..];
-            let digits: String = rest.chars().take_while(|c| c.is_ascii_digit()).collect();
-            if digits.is_empty() {
-                None
-            } else {
-                digits.parse::<usize>().ok()
-            }
-        })
-        .unwrap_or(1);
+    let (line_1, column_1) = error_position(msg).unwrap_or((1, 1));
     Diagnostic {
         line: line_1.saturating_sub(1),
-        column: 0,
+        column: column_1.saturating_sub(1),
         end_line: line_1.saturating_sub(1),
-        end_column: 1,
+        end_column: column_1,
         severity: 1, // Error
         message: msg.to_string(),
         source: "mora-parser".to_string(),
     }
+}
+
+fn error_position(message: &str) -> Option<(usize, usize)> {
+    if let Some(index) = message.find("at line ") {
+        let rest = &message[index + "at line ".len()..];
+        let line = leading_number(rest)?;
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        let rest = rest.strip_prefix(',')?.trim_start();
+        let rest = rest.strip_prefix("column ")?;
+        return Some((line, leading_number(rest)?));
+    }
+    if let Some(index) = message.rfind(" at ") {
+        let rest = &message[index + " at ".len()..];
+        let line = leading_number(rest)?;
+        let rest = rest.trim_start_matches(|c: char| c.is_ascii_digit());
+        let column = leading_number(rest.strip_prefix(':')?)?;
+        return Some((line, column));
+    }
+    let line = ["line ", "第 "]
+        .iter()
+        .find_map(|marker| leading_number(&message[message.find(marker)? + marker.len()..]))?;
+    Some((line, 1))
+}
+
+fn leading_number(text: &str) -> Option<usize> {
+    let digits: String = text.chars().take_while(|c| c.is_ascii_digit()).collect();
+    (!digits.is_empty())
+        .then(|| digits.parse::<usize>().ok())
+        .flatten()
+}
+
+fn diagnostic_body(message: &str) -> &str {
+    let message = message.strip_prefix("E1001: ").unwrap_or(message);
+    if let Some(index) = message.rfind(" at line ") {
+        return &message[..index];
+    }
+    if let Some(index) = message.rfind(" at ") {
+        let suffix = &message[index + " at ".len()..];
+        let (line, column) = suffix.split_once(':').unwrap_or((suffix, ""));
+        if !line.is_empty()
+            && !column.is_empty()
+            && line.chars().all(|c| c.is_ascii_digit())
+            && column.chars().all(|c| c.is_ascii_digit())
+        {
+            return &message[..index];
+        }
+    }
+    message
+}
+
+fn diagnostics_are_duplicates(left: &Diagnostic, right: &Diagnostic) -> bool {
+    if left.line != right.line || left.column != right.column {
+        return false;
+    }
+    let left_body = diagnostic_body(&left.message);
+    let right_body = diagnostic_body(&right.message);
+    left_body == right_body
+        || (matches!(left_body, "unexpected token in CST" | "invalid token")
+            && has_compact_position_suffix(&right.message))
+}
+
+fn has_compact_position_suffix(message: &str) -> bool {
+    let Some(index) = message.rfind(" at ") else {
+        return false;
+    };
+    let suffix = &message[index + " at ".len()..];
+    let Some((line, column)) = suffix.split_once(':') else {
+        return false;
+    };
+    !line.is_empty()
+        && !column.is_empty()
+        && line.chars().all(|c| c.is_ascii_digit())
+        && column.chars().all(|c| c.is_ascii_digit())
 }
 
 /// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按列号给）。
@@ -701,23 +761,24 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
     let mut out = Vec::new();
     let positions = (!tree.cst_diagnostics.is_empty() || !tree.hir_diagnostics.is_empty())
         .then(|| LspPositionIndex::new(text));
-    let cst_lines: Vec<usize> = positions
+    let cst_diagnostics: Vec<Diagnostic> = positions
         .as_ref()
         .map(|positions| {
             tree.cst_diagnostics
                 .iter()
-                .map(|diagnostic| positions.position(diagnostic.span.start()).0)
+                .map(|diagnostic| {
+                    source_diagnostic(diagnostic, tree.cst.source_id(), positions, "mora-parser")
+                })
                 .collect()
         })
         .unwrap_or_default();
-    if let Some(positions) = &positions {
-        out.extend(tree.cst_diagnostics.iter().map(|diagnostic| {
-            source_diagnostic(diagnostic, tree.cst.source_id(), positions, "mora-parser")
-        }));
-    }
+    out.extend(cst_diagnostics.iter().cloned());
     out.extend(tree.syntax_errors.iter().filter_map(|message| {
         let diagnostic = parse_error_diagnostic(message);
-        (!cst_lines.contains(&diagnostic.line)).then_some(diagnostic)
+        (!cst_diagnostics
+            .iter()
+            .any(|cst| diagnostics_are_duplicates(cst, &diagnostic)))
+        .then_some(diagnostic)
     }));
     if let Some(positions) = &positions {
         out.extend(tree.hir_diagnostics.iter().map(|diagnostic| {

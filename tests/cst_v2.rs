@@ -363,3 +363,153 @@ fn enum_def_no_progress_recovery_is_visible() {
     );
     assert_eq!(cst.text(), source);
 }
+
+#[test]
+fn assign_missing_target_has_contextual_message_and_span() {
+    let source = "assign\n";
+    let source_id = SourceId::new(107);
+    let cst = parse_source(source_id, source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message == "expected an assignment target after 'assign'")
+        .expect("contextual missing assignment target diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.source_id(), source_id);
+    assert_eq!(diagnostic.span.start(), source.find('\n').unwrap());
+    assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn assign_missing_equals_has_contextual_message_and_span() {
+    let source = "assign x\n";
+    let source_id = SourceId::new(109);
+    let cst = parse_source(source_id, source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message == "expected '=' after assignment target")
+        .expect("contextual missing assignment equals diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.source_id(), source_id);
+    assert_eq!(diagnostic.span.start(), source.find('\n').unwrap());
+    assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn field_tag_decorator_requires_parentheses() {
+    for source in [
+        "struct S\n  x: int @tag\nend",
+        "struct S\n  x: int = 1 @tag\nend",
+    ] {
+        let cst = parse_source(SourceId::new(113), source);
+        let diagnostic = cst
+            .diagnostics()
+            .into_iter()
+            .find(|diagnostic| diagnostic.message == "expected '(' after '@tag' decorator")
+            .unwrap_or_else(|| panic!("{source}: {:?}", cst.diagnostics()));
+
+        assert_eq!(diagnostic.code, "E1001");
+        assert_eq!(
+            diagnostic.span.start(),
+            source.find("@tag").unwrap() + "@tag".len()
+        );
+        assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+        assert_eq!(cst.text(), source);
+    }
+}
+
+#[test]
+fn malformed_impl_where_clause_is_visible() {
+    let source = "impl Foo where junk junk\nend";
+    let cst = parse_source(SourceId::new(127), source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message.contains("malformed impl header"))
+        .expect("malformed impl where diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.start(), source.find("Foo").unwrap());
+    assert_eq!(diagnostic.span.end(), source.find('\n').unwrap());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn valid_impl_where_clause_is_accepted() {
+    let source = "impl Foo where T: Bar, U: Baz\nend";
+    let cst = parse_source(SourceId::new(131), source);
+
+    assert!(cst.diagnostics().is_empty(), "{:?}", cst.diagnostics());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn effect_row_variable_rejects_trailing_tokens() {
+    for source in [
+        "task f(): int ! ..r junk\nend",
+        "task f(): int ! {..r junk}\nend",
+    ] {
+        let cst = parse_source(SourceId::new(137), source);
+        let diagnostic = cst
+            .diagnostics()
+            .into_iter()
+            .find(|diagnostic| {
+                diagnostic.message == "expected a delimiter after effect row variable"
+            })
+            .unwrap_or_else(|| panic!("{source}: {:?}", cst.diagnostics()));
+
+        assert_eq!(diagnostic.code, "E1001");
+        assert_eq!(diagnostic.span.start(), source.find("junk").unwrap());
+        assert_eq!(
+            diagnostic.span.end(),
+            source.find("junk").unwrap() + "junk".len()
+        );
+        assert_eq!(cst.text(), source);
+    }
+}
+
+#[test]
+fn overclosed_generic_parameters_are_visible() {
+    for source in ["let x: foo<>>", "let x: foo<int>>", "let x: foo<int>>>"] {
+        let cst = parse_source(SourceId::new(139), source);
+        assert!(
+            cst.diagnostics().iter().any(|diagnostic| {
+                diagnostic.code == "E1001"
+                    && diagnostic.message == "unexpected '>' after generic parameters"
+            }),
+            "{source}: {:?}",
+            cst.diagnostics()
+        );
+        assert_eq!(cst.text(), source);
+    }
+}
+
+#[test]
+fn multiline_field_tag_decorator_is_valid() {
+    let source = "struct S\n  x: int @tag(\n    buffer=\"true\"\n  )\nend";
+    let cst = parse_source(SourceId::new(149), source);
+
+    assert!(cst.diagnostics().is_empty(), "{:?}", cst.diagnostics());
+    assert_eq!(cst.text(), source);
+}
+
+#[test]
+fn unclosed_multiline_field_tag_decorator_is_visible() {
+    let source = "struct S\n  x: int @tag(\n    buffer=\"true\"\n  end\n";
+    let cst = parse_source(SourceId::new(151), source);
+    let diagnostic = cst
+        .diagnostics()
+        .into_iter()
+        .find(|diagnostic| diagnostic.message == "expected ')' to close @tag decorator")
+        .expect("unclosed multiline decorator diagnostic");
+
+    assert_eq!(diagnostic.code, "E1001");
+    assert_eq!(diagnostic.span.start(), source.find("end").unwrap());
+    assert_eq!(diagnostic.span.end(), diagnostic.span.start());
+    assert_eq!(cst.text(), source);
+}

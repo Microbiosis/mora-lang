@@ -25,28 +25,35 @@ impl super::Parser<'_> {
             }
             self.bump(); // @
             self.bump(); // tag
-            if self.at(SyntaxKind::LParen) {
-                let mut depth = 0i32;
-                loop {
-                    if depth > 0 && self.at_stmt_end() {
-                        break;
-                    }
-                    let Some(kind) = self.cur() else { break };
-                    self.bump();
-                    match kind {
-                        SyntaxKind::LParen => depth += 1,
-                        SyntaxKind::RParen => {
-                            depth -= 1;
-                            if depth == 0 {
-                                break;
-                            }
+            if !self.at(SyntaxKind::LParen) {
+                if self.at_stmt_end() {
+                    self.empty_error_node_with_message("expected '(' after '@tag' decorator");
+                } else {
+                    self.error_node_with_message("expected '(' after '@tag' decorator");
+                }
+                continue;
+            }
+            let mut depth = 0i32;
+            while let Some(kind) = self.cur() {
+                if matches!(kind, SyntaxKind::EndKw | SyntaxKind::RBrace)
+                    || (depth == 0 && kind == SyntaxKind::Newline)
+                {
+                    break;
+                }
+                self.bump();
+                match kind {
+                    SyntaxKind::LParen => depth += 1,
+                    SyntaxKind::RParen => {
+                        depth -= 1;
+                        if depth == 0 {
+                            break;
                         }
-                        _ => {}
                     }
+                    _ => {}
                 }
-                if depth != 0 {
-                    self.empty_error_node_with_message("expected ')' to close @tag decorator");
-                }
+            }
+            if depth != 0 {
+                self.empty_error_node_with_message("expected ')' to close @tag decorator");
             }
         }
     }

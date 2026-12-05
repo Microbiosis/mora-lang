@@ -284,3 +284,59 @@ fn lsp_publishes_structured_cst_diagnostic_for_invalid_token() {
     assert_eq!(position(range.get("start").expect("range start")), (0, 7));
     assert_eq!(position(range.get("end").expect("range end")), (0, 8));
 }
+
+#[test]
+fn lsp_keeps_unterminated_string_precheck_diagnostic() {
+    let diagnostics = published_diagnostics(
+        "cst_and_unterminated_string",
+        "let x = \"unterminated\nlet = = =\n",
+    );
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("Unterminated string"))
+        }),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("E1001"))
+        }),
+        "{diagnostics:?}"
+    );
+}
+
+#[test]
+fn lsp_keeps_nesting_precheck_diagnostic() {
+    let source = format!(
+        "let x = {}1{}\nlet = = =\n",
+        "(".repeat(600),
+        ")".repeat(600)
+    );
+    let diagnostics = published_diagnostics("cst_and_nesting_limit", &source);
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| message.contains("source nesting too deep"))
+        }),
+        "{diagnostics:?}"
+    );
+    assert!(
+        diagnostics.iter().any(|diagnostic| {
+            diagnostic
+                .get("message")
+                .and_then(mora::flow::json::JsonValue::as_str)
+                .is_some_and(|message| {
+                    message.contains("E1001") && message.contains("invalid token")
+                })
+        }),
+        "{diagnostics:?}"
+    );
+}

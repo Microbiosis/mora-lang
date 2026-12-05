@@ -1173,7 +1173,17 @@ impl<'a> Parser<'a> {
                     } else {
                         self.error_node_with_message("expected an effect row variable after '..'");
                     }
-                    // 行变量必须是最后一项。
+                    // 行变量必须是最后一项；后续 token 不能漏回语句层。
+                    if self.cur() != Some(stop) && !self.at_stmt_end() {
+                        self.start_with_message(
+                            SyntaxKind::ErrorNode,
+                            "expected a delimiter after effect row variable",
+                        );
+                        while self.cur() != Some(stop) && !self.at_stmt_end() {
+                            self.bump();
+                        }
+                        self.finish();
+                    }
                     break;
                 }
                 _ => self.error_node_with_message("expected an effect row label, 'pure', or '..r'"),
@@ -1325,14 +1335,20 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::Ident) {
             self.bump();
             if !self.at(SyntaxKind::Assign) {
-                self.start(SyntaxKind::ErrorNode);
+                self.start_with_message(
+                    SyntaxKind::ErrorNode,
+                    "expected '=' after assignment target",
+                );
                 while !self.at_stmt_end() && !self.at(SyntaxKind::Assign) {
                     self.bump();
                 }
                 self.finish();
             }
         } else {
-            self.start(SyntaxKind::ErrorNode);
+            self.start_with_message(
+                SyntaxKind::ErrorNode,
+                "expected an assignment target after 'assign'",
+            );
             while !self.at_stmt_end() && !self.at(SyntaxKind::Assign) {
                 self.bump();
             }
@@ -1455,8 +1471,18 @@ impl<'a> Parser<'a> {
                 }
                 Some(SyntaxKind::Shr) => {
                     // 嵌套泛型 list<list<int>> 的收尾：一个 >> token 关闭两层。
-                    depth -= 2;
-                    self.bump();
+                    if depth < 2 {
+                        self.start_with_message(
+                            SyntaxKind::ErrorNode,
+                            "unexpected '>' after generic parameters",
+                        );
+                        self.bump();
+                        self.finish();
+                        depth = 0;
+                    } else {
+                        depth -= 2;
+                        self.bump();
+                    }
                 }
                 Some(SyntaxKind::Newline) => self.bump_all(),
                 Some(SyntaxKind::LBrace) => {
@@ -1470,6 +1496,14 @@ impl<'a> Parser<'a> {
                 }
                 _ => self.bump(),
             }
+        }
+        while matches!(self.cur(), Some(SyntaxKind::Greater | SyntaxKind::Shr)) {
+            self.start_with_message(
+                SyntaxKind::ErrorNode,
+                "unexpected '>' after generic parameters",
+            );
+            self.bump();
+            self.finish();
         }
         if depth > 0 {
             self.empty_error_node_with_message("expected '>' to close generic parameters");

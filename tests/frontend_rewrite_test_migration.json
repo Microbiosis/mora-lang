@@ -973,6 +973,83 @@
       "reason": "R1-4 Fix Round 2 proves pipeline HIR lowering consumes the supplied CST allocation and source identity rather than reparsing source text.",
       "related_item": "Task R1-4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::assign_missing_target_has_contextual_message_and_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses bare zero-length recovery for an assign statement without a target by requiring an exact contextual message and span.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::assign_missing_equals_has_contextual_message_and_span",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses bare zero-length recovery for an assign statement without '=' by requiring an exact contextual message and span.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::field_tag_decorator_requires_parentheses",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses silent acceptance of @tag decorators without a required parenthesis delimiter.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::malformed_impl_where_clause_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses impl headers that accepted arbitrary malformed where-clause remainders.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::valid_impl_where_clause_is_accepted",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 verifies structured impl where clauses remain valid after adding remainder validation.",
+      "related_item": "Task R1-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::effect_row_variable_rejects_trailing_tokens",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses tokens escaping an effect row after its row variable without parser recovery.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::overclosed_generic_parameters_are_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses negative generic angle depth being accepted until HIR type diagnosis instead of parser E1001 recovery.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::multiline_field_tag_decorator_is_valid",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 verifies newlines inside a parenthesized @tag decorator remain trivia rather than recovery boundaries.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_v2.rs::unclosed_multiline_field_tag_decorator_is_visible",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 verifies an unclosed multiline @tag decorator emits contextual E1001 recovery without consuming its block delimiter.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_keeps_unterminated_string_precheck_diagnostic",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses line-only LSP deduplication suppressing a precise unterminated-string precheck diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_syntax_diagnostics.rs::lsp_keeps_nesting_precheck_diagnostic",
+      "category": "added",
+      "reason": "R1-4 Fix Round 3 regresses line-only LSP deduplication suppressing a precise nesting-limit precheck diagnostic.",
+      "related_item": "Task R1-4",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -62,6 +62,8 @@ impl GateFixture {
             "src/syntax/parser/mod.rs",
             "src/one.rs",
             "src/two.rs",
+            "std/sample.mora",
+            "examples/sample.mora",
             "tests/gate.rs",
             "tests/cst_v2.rs",
             "tests/standalone.rs",
@@ -329,6 +331,80 @@ fn missing_required_file_fails_and_logs_failure() {
         "{}",
         combined_output(&output)
     );
+    assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
+}
+
+#[test]
+fn annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        "- Modify: `std/**/*.mora`, `examples/**/*.mora` (mechanical `--` → `//` comment migration only)",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write annotated fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+
+    assert!(
+        output.status.success(),
+        "annotated file entry failed: {}",
+        combined_output(&output)
+    );
+    assert!(fixture.log().contains("Result: PASS"), "{}", fixture.log());
+
+    std::fs::remove_file(fixture.worktree.join("examples/sample.mora"))
+        .expect("remove annotated required fixture file");
+    let output = fixture.run("R1-4", "clean", true);
+    let combined = combined_output(&output);
+
+    assert!(
+        !output.status.success(),
+        "missing annotated required path must fail"
+    );
+    assert!(combined.contains("examples/**/*.mora"), "{combined}");
+    assert!(
+        !combined.contains("Plan path must be worktree-relative: //"),
+        "annotation tokens must not be treated as paths: {combined}"
+    );
+}
+
+#[test]
+fn rooted_plan_path_fails_closed() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        r"- Modify: `C:\plan-gate-rooted.rs`",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write rooted-path fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+    let combined = combined_output(&output);
+
+    assert!(!output.status.success(), "rooted plan path must fail");
+    assert!(
+        combined.contains(r"Plan path must be worktree-relative: C:\plan-gate-rooted.rs"),
+        "{combined}"
+    );
+    assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
+}
+
+#[test]
+fn malformed_backtick_path_spec_fails_closed() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        "- Modify: `src/syntax/parser/**",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write malformed fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+    let combined = combined_output(&output);
+
+    assert!(
+        !output.status.success(),
+        "malformed backtick path spec must fail"
+    );
+    assert!(combined.contains("Unbalanced backtick"), "{combined}");
     assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
 }
 

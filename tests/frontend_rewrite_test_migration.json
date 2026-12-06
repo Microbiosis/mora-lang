@@ -1428,6 +1428,27 @@
       "reason": "R1-6 Fix Round 3 proves whole-document and range formatting read the cached v2 CST without rebuilding it.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths",
+      "category": "added",
+      "reason": "Task 65 regresses parenthetical backticked -- and // annotation tokens being parsed as rooted plan paths while preserving required-path checks.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::rooted_plan_path_fails_closed",
+      "category": "added",
+      "reason": "Task 65 preserves fail-closed rejection of genuinely rooted plan paths after annotation-aware parsing.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::malformed_backtick_path_spec_fails_closed",
+      "category": "added",
+      "reason": "Task 65 fails closed on unbalanced backtick path specs instead of treating malformed text as a missing path.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -1457,6 +1457,18 @@
       "class": "Characterization",
       "note": "Records the current f64 JSON number precision limit; not a language contract."
     },
+    "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths": {
+      "class": "Regression",
+      "note": "Task 65 regression for ignoring backticked tokens inside parenthetical Files annotations while still enforcing real paths."
+    },
+    "tests/plan_task_gate.rs::rooted_plan_path_fails_closed": {
+      "class": "Regression",
+      "note": "Task 65 regression preserving fail-closed rejection of genuinely rooted plan paths."
+    },
+    "tests/plan_task_gate.rs::malformed_backtick_path_spec_fails_closed": {
+      "class": "Regression",
+      "note": "Task 65 regression requiring malformed backtick path specs to fail closed."
+    },
     "tests/silent_arm_repo_census.rs::d381_call_dispatch_final_fallback_errors": {
       "class": "Contract",
       "note": "Final call dispatch fallback must return an explicit error."

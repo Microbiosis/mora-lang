@@ -186,6 +186,57 @@ function Get-TaskGateProfile {
     return 'post-R4-4'
 }
 
+function Get-PathSpecs {
+    param([string]$Payload)
+
+    $pathSpecs = New-Object 'System.Collections.Generic.List[string]'
+    $inBacktick = $false
+    $pathStart = -1
+    $parenthesisDepth = 0
+    $sawBacktick = $false
+    for ($index = 0; $index -lt $Payload.Length; $index++) {
+        $character = $Payload[$index]
+        if ($inBacktick) {
+            if ($character -eq '`') {
+                if ($parenthesisDepth -eq 0) {
+                    $pathSpecs.Add($Payload.Substring($pathStart + 1, $index - $pathStart - 1))
+                }
+                $inBacktick = $false
+            }
+            continue
+        }
+
+        if ($character -eq '`') {
+            $sawBacktick = $true
+            $inBacktick = $true
+            $pathStart = $index
+        }
+        elseif ($character -eq '(') {
+            $parenthesisDepth++
+        }
+        elseif ($character -eq ')') {
+            $parenthesisDepth--
+            if ($parenthesisDepth -lt 0) {
+                throw "Unbalanced parenthetical annotation in Files entry: $Payload"
+            }
+        }
+    }
+
+    if ($inBacktick) {
+        throw "Unbalanced backtick in Files entry: $Payload"
+    }
+    if ($parenthesisDepth -ne 0) {
+        throw "Unbalanced parenthetical annotation in Files entry: $Payload"
+    }
+    if ($pathSpecs.Count -eq 0) {
+        if ($sawBacktick) {
+            throw "Files entry has no path outside parenthetical annotations: $Payload"
+        }
+        return @($Payload)
+    }
+    return $pathSpecs.ToArray()
+}
+
 function Get-FileEntries {
     param([string]$Section)
 
@@ -208,12 +259,7 @@ function Get-FileEntries {
 
         $action = $Matches[1]
         $payload = $Matches[2].Trim()
-        $pathSpecs = @(
-            [regex]::Matches($payload, '`([^`]*)`') | ForEach-Object { $_.Groups[1].Value }
-        )
-        if ($pathSpecs.Count -eq 0) {
-            $pathSpecs = @($payload)
-        }
+        $pathSpecs = @(Get-PathSpecs $payload)
         foreach ($pathSpec in $pathSpecs) {
             foreach ($path in (Split-TopLevelCommas $pathSpec)) {
                 $entries.Add([pscustomobject]@{ Action = $action; Path = $path })

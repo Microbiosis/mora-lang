@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_377;
+const EXPECTED_NEW_PASSED: u64 = 2_380;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 204);
+    assert_eq!(ledger.entries.len(), 207);
     assert!(
         ledger
             .entries
@@ -393,6 +393,9 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/plan_task_gate.rs::post_r4_4_missing_doc_link_hygiene_fails_before_cargo",
         "tests/plan_task_gate.rs::full_mode_rejects_unignored_log_without_running_cargo",
         "tests/plan_task_gate.rs::full_mode_rechecks_cleanliness_after_pass_log",
+        "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths",
+        "tests/plan_task_gate.rs::rooted_plan_path_fails_closed",
+        "tests/plan_task_gate.rs::malformed_backtick_path_spec_fails_closed",
         "tests/hir_identity_v2.rs::secondary_type_grammar_rejects_recovery_and_missing_operands",
         "tests/hir_identity_v2.rs::numeric_parse_failures_are_e2001_instead_of_zero",
         "tests/hir_identity_v2.rs::generic_call_and_header_lists_reject_empty_comma_items",

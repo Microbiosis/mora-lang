@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_373;
+const EXPECTED_NEW_PASSED: u64 = 2_377;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 200);
+    assert_eq!(ledger.entries.len(), 204);
     assert!(
         ledger
             .entries
@@ -419,6 +419,10 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_format_token_recording.rs::default_format_path_does_not_build_token_records",
         "tests/defect_probe_gates.rs::format_then_run_parity_rejects_stdout_and_exit_drift",
         "tests/defect_probe_gates.rs::manifest_rejects_unknown_probe_commands",
+        "tests/cst_lsp_incremental.rs::full_document_formatting_uses_cached_v2_cst",
+        "tests/cst_lsp_incremental.rs::incremental_edit_updates_v2_formatter_cache",
+        "src/lsp/document.rs::formatter_cst_reuses_unchanged_subtrees",
+        "src/lsp/server.rs::formatting_requests_do_not_rebuild_formatter_cst",
     ];
     expected.sort();
     assert_eq!(actual, expected);

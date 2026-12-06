@@ -325,18 +325,18 @@ fn run_file(p: &Path) -> String {
 // D202：注释与空行不能被吞
 // ===================================================================
 
-/// 含 5 处 `--` 注释（文件头 / 行尾 / 独立行 / 块内 / 空注释）与 2 个空行的源码。
+/// 含 5 处 `//` 注释（文件头 / 行尾 / 独立行 / 块内 / 空注释）与 2 个空行的源码。
 const SAMPLE: &str = "\
--- 文件头注释
-let a = 1  -- 行尾注释
+// 文件头注释
+let a = 1  // 行尾注释
 
--- 独立注释行
+// 独立注释行
 for i in [1, 2]
-  -- 块内注释
-  let b = i * a  -- 块内行尾注释
+  // 块内注释
+  let b = i * a  // 块内行尾注释
   print(b)
 end
---
+//
 print(a)
 ";
 
@@ -357,26 +357,26 @@ fn d202_every_comment_survives_formatting() {
              修前：5 行 3 处注释 → 4 行 0 处注释。\n格式化结果:\n{f}"
         );
     }
-    // 注释条数不得减少（`--` 出现次数 = 注释条数）
+    // 注释条数不得减少（`//` 出现次数 = 注释条数）
     assert_eq!(
-        f.matches("--").count(),
-        SAMPLE.matches("--").count(),
-        "格式化后 `--` 的条数变了 —— 有注释被删或被复制。\n原文 {} 处 / 格式化后 {} 处:\n{f}",
-        SAMPLE.matches("--").count(),
-        f.matches("--").count()
+        f.matches("//").count(),
+        SAMPLE.matches("//").count(),
+        "格式化后 `//` 的条数变了 —— 有注释被删或被复制。\n原文 {} 处 / 格式化后 {} 处:\n{f}",
+        SAMPLE.matches("//").count(),
+        f.matches("//").count()
     );
 }
 
-/// **空注释** `--` 本身也必须留住（它不带正文，靠上面那条按内容匹配抓不到）。
+/// **空注释** `//` 本身也必须留住（它不带正文，靠上面那条按内容匹配抓不到）。
 #[test]
-fn d202_bare_double_dash_comment_survives() {
-    let src = "let a = 1\n--\nlet b = 2\nprint(a + b)\n";
+fn d202_bare_line_comment_survives() {
+    let src = "let a = 1\n//\nlet b = 2\nprint(a + b)\n";
     let _dir = WorkDir::new("bare");
     let f = fmt(&_dir, "bare", src);
     assert_eq!(
-        f.matches("--").count(),
-        src.matches("--").count(),
-        "空注释 `--` 被吞了:\n{f}"
+        f.matches("//").count(),
+        src.matches("//").count(),
+        "空注释 `//` 被吞了:\n{f}"
     );
 }
 
@@ -444,7 +444,7 @@ fn d202_formatting_still_produces_runnable_code() {
 /// 含中文**字符串字面量**的源码 —— 比注释更能说明后果：
 /// 字符串内容变了，程序的输出就变了。
 const SAMPLE_ZH: &str = "\
--- 中文注释：你好世界
+// 中文注释：你好世界
 let s = \"你好世界\"
 print(s)
 ";

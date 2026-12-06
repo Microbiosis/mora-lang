@@ -1437,6 +1437,22 @@
       "class": "Regression",
       "note": "Negative exec.parallel timeout must remain an explicit error."
     },
+    "src/lsp/document.rs::formatter_cst_reuses_unchanged_subtrees": {
+      "class": "Regression",
+      "note": "R1-6 Fix Round 3 proves incremental v2 formatter CST updates reuse unchanged subtrees."
+    },
+    "src/lsp/server.rs::formatting_requests_do_not_rebuild_formatter_cst": {
+      "class": "Regression",
+      "note": "R1-6 Fix Round 3 proves whole-document and range formatting read the cached v2 CST without rebuilding it."
+    },
+    "tests/cst_lsp_incremental.rs::full_document_formatting_uses_cached_v2_cst": {
+      "class": "Regression",
+      "note": "R1-6 Fix Round 3 regresses LSP formatting legacy double-minus comment classification and preserves v2 comments."
+    },
+    "tests/cst_lsp_incremental.rs::incremental_edit_updates_v2_formatter_cache": {
+      "class": "Regression",
+      "note": "R1-6 Fix Round 3 proves incremental document edits update the v2 formatter CST consumed by LSP formatting."
+    },
     "tests/lsp_transport_and_json.rs::d371_big_integers_lose_precision_because_number_is_f64": {
       "class": "Characterization",
       "note": "Records the current f64 JSON number precision limit; not a language contract."

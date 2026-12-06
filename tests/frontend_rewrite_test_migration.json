@@ -1400,6 +1400,34 @@
       "reason": "R1-6 Fix Round 2 keeps the probe manifest rejecting commands the harness cannot execute.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_lsp_incremental.rs::full_document_formatting_uses_cached_v2_cst",
+      "category": "added",
+      "reason": "R1-6 Fix Round 3 regresses LSP formatting legacy double-minus comment classification and preserves v2 comments.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_lsp_incremental.rs::incremental_edit_updates_v2_formatter_cache",
+      "category": "added",
+      "reason": "R1-6 Fix Round 3 proves incremental document edits update the v2 formatter CST consumed by LSP formatting.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/document.rs::formatter_cst_reuses_unchanged_subtrees",
+      "category": "added",
+      "reason": "R1-6 Fix Round 3 proves incremental v2 formatter CST updates reuse unchanged subtrees.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/server.rs::formatting_requests_do_not_rebuild_formatter_cst",
+      "category": "added",
+      "reason": "R1-6 Fix Round 3 proves whole-document and range formatting read the cached v2 CST without rebuilding it.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
     }
   ]
 }

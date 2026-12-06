@@ -49,6 +49,60 @@ fn bodies(raw: &str) -> Vec<String> {
     out
 }
 
+fn run_lsp(messages: &[String]) -> Vec<String> {
+    let initialize = frame(
+        r#"{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"processId":null,"rootUri":null,"capabilities":{}}}"#,
+    );
+    let initialized = frame(r#"{"jsonrpc":"2.0","method":"initialized","params":{}}"#);
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mora-lsp"))
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn mora-lsp");
+    let framed = messages
+        .iter()
+        .map(|message| frame(message))
+        .collect::<String>();
+    let input = format!("{initialize}{initialized}{framed}");
+    child
+        .stdin
+        .as_mut()
+        .expect("stdin")
+        .write_all(input.as_bytes())
+        .expect("write input");
+    drop(child.stdin.take());
+    let mut raw = String::new();
+    child
+        .stdout
+        .as_mut()
+        .expect("stdout")
+        .read_to_string(&mut raw)
+        .expect("read stdout");
+    let _ = child.wait();
+    bodies(&raw)
+}
+
+fn formatting_new_text(response: &str) -> String {
+    let value = mora::flow::json::JsonParser::new(response)
+        .parse_value()
+        .expect("formatting response JSON");
+    let edits = value
+        .get("result")
+        .and_then(mora::flow::json::JsonValue::as_array)
+        .expect("formatting result array");
+    assert_eq!(
+        edits.len(),
+        1,
+        "expected one whole-document edit: {response}"
+    );
+    edits[0]
+        .get("newText")
+        .and_then(mora::flow::json::JsonValue::as_str)
+        .expect("formatting newText")
+        .to_string()
+}
+
 #[test]
 fn incremental_sync_and_cached_cst_formatting() {
     let uri = "file:///tmp/c4_incremental.mora";
@@ -117,5 +171,50 @@ fn incremental_sync_and_cached_cst_formatting() {
     assert!(
         response.contains("let a = 207"),
         "formatting did not reflect the incrementally edited text:\n{response}"
+    );
+}
+
+#[test]
+fn full_document_formatting_uses_cached_v2_cst() {
+    let uri = "file:///tmp/c4_v2_formatting.mora";
+    let open = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{uri}","languageId":"mora","version":1,"text":{}}}}}}}"#,
+        json_string("// header\nlet x=--1 // keep\n")
+    );
+    let request = format!(
+        r#"{{"jsonrpc":"2.0","id":78,"method":"textDocument/formatting","params":{{"textDocument":{{"uri":"{uri}"}},"options":{{"tabSize":2,"insertSpaces":true}}}}}}"#
+    );
+    let all = run_lsp(&[open, request]);
+    let response = all
+        .iter()
+        .find(|body| body.contains("\"id\":78"))
+        .unwrap_or_else(|| panic!("missing formatting response 78:\n{all:#?}"));
+    assert_eq!(
+        formatting_new_text(response),
+        "// header\nlet x = - -1 // keep\n"
+    );
+}
+
+#[test]
+fn incremental_edit_updates_v2_formatter_cache() {
+    let uri = "file:///tmp/c4_v2_incremental.mora";
+    let open = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didOpen","params":{{"textDocument":{{"uri":"{uri}","languageId":"mora","version":1,"text":{}}}}}}}"#,
+        json_string("let x=--1\nlet keep=2\n")
+    );
+    let change = format!(
+        r#"{{"jsonrpc":"2.0","method":"textDocument/didChange","params":{{"textDocument":{{"uri":"{uri}","version":2}},"contentChanges":[{{"range":{{"start":{{"line":0,"character":8}},"end":{{"line":0,"character":9}}}},"text":"3"}}]}}}}"#
+    );
+    let request = format!(
+        r#"{{"jsonrpc":"2.0","id":79,"method":"textDocument/formatting","params":{{"textDocument":{{"uri":"{uri}"}},"options":{{"tabSize":2,"insertSpaces":true}}}}}}"#
+    );
+    let all = run_lsp(&[open, change, request]);
+    let response = all
+        .iter()
+        .find(|body| body.contains("\"id\":79"))
+        .unwrap_or_else(|| panic!("missing formatting response 79:\n{all:#?}"));
+    assert_eq!(
+        formatting_new_text(response),
+        "let x = - -3\nlet keep = 2\n"
     );
 }

@@ -1,12 +1,13 @@
 //! 打开文档的缓存前端树：CST + HIR + 只读分析快照。
 //!
 //! 三类请求数据只在 didOpen / didChange / didSave 时构建一次：
-//! - CST：格式化与语法错误面；didChange 走增量重解析（只重解析脏区间）；
+//! - 生产 CST：语法错误面与 HIR 来源；didChange 走 legacy 增量重解析；
+//! - 格式化 CST：v2 词法契约的独立缓存；didChange 同样只重解析脏区间；
 //! - HIR：定义 / 引用 / 折叠 / 语义高亮的符号来源；
 //! - AnalysisSnapshot：类型结论，来自 typeck::elaborate::analyze_for_lsp。
 //!
 //! 硬约束：**请求期不重新解析 / 不重新推断**。请求只读 CachedDocumentTree；
-//! 本模块的构建计数器用于测试断言（单请求期间三个计数都不增长）。
+//! 本模块的构建计数器用于测试断言（单请求期间所有计数都不增长）。
 
 use std::cell::Cell;
 use std::sync::Arc;
@@ -26,6 +27,8 @@ thread_local! {
     static HIR_COUNT: Cell<u64> = const { Cell::new(0) };
     /// 本线程的类型推断（elaborate）次数。
     static ELABORATE_COUNT: Cell<u64> = const { Cell::new(0) };
+    /// 本线程格式化专用 v2 CST 的构建次数（含 didChange 增量更新）。
+    static FORMATTER_CST_BUILD_COUNT: Cell<u64> = const { Cell::new(0) };
 }
 
 /// 当前线程三个构建阶段的累计调用次数：`(parse, hir, elaborate)`。
@@ -39,10 +42,22 @@ pub fn build_counts() -> (u64, u64, u64) {
         ELABORATE_COUNT.with(Cell::get),
     )
 }
+
+/// 当前线程格式化专用 v2 CST 的累计构建次数。
+///
+/// didOpen 全量构建与 didChange 增量更新都计入；格式化请求只读缓存，
+/// 因此该计数在请求前后必须保持不变。
+#[cfg(test)]
+pub(crate) fn formatter_cst_build_count() -> u64 {
+    FORMATTER_CST_BUILD_COUNT.with(Cell::get)
+}
+
 /// 一份打开文档的缓存前端树。
 pub struct CachedDocumentTree {
-    /// 无损 CST（语法树，含 trivia）；格式化与增量重解析的输入。
+    /// 生产 legacy 无损 CST（语法树，含 trivia）；HIR 与语法诊断的来源。
     pub cst: Arc<GreenNode>,
+    /// 格式化专用 v2 CST；`--` 为两个一元负号，注释只认 `//` 与 `/* */`。
+    pub formatter_cst: Arc<GreenNode>,
     /// 所有权 HIR（语句 + 表达式），符号遍历的唯一来源。
     pub hir: HirProgram,
     /// 类型检查结论快照（按源码位置索引）。
@@ -70,19 +85,36 @@ impl CachedDocumentTree {
         Self::from_cst(cst, text)
     }
 
-    /// didChange 重建：CST 只重解析脏区间（增量），HIR / 快照从新文本重建。
+    /// didChange 重建：生产 CST 与格式化 CST 都只重解析脏区间（增量），
+    /// HIR / 快照从新文本重建。
     ///
     /// 语义层没有增量算法：HIR 与类型推断都以整份新文本为输入。增量路径的意义是
-    /// 保住 CST 的 Arc 复用（格式化请求直接复用），而不是省掉 HIR 构建。
+    /// 保住两棵 CST 的 Arc 复用（格式化请求直接复用），而不是省掉 HIR 构建。
     pub fn rebuild(previous: &Self, old_text: &str, new_text: &str) -> Self {
         let (start, end) = common_affix_span(old_text, new_text);
         let cst =
             crate::syntax::incremental_reparse(&previous.cst, old_text, new_text, start, end).root;
-        Self::from_cst(cst, new_text)
+        let formatter_cst = crate::syntax::reparse::incremental_reparse_v2(
+            &previous.formatter_cst,
+            old_text,
+            new_text,
+            start,
+            end,
+        )
+        .root;
+        FORMATTER_CST_BUILD_COUNT.with(|count| count.set(count.get() + 1));
+        Self::from_csts(cst, formatter_cst, new_text)
     }
 
-    /// 以既有 CST 为输入构建 HIR 与类型快照（全量解析路径）。
+    /// 以既有生产 CST 为输入构建 HIR 与类型快照，并全量构建格式化 v2 CST。
     fn from_cst(cst: Arc<GreenNode>, text: &str) -> Self {
+        FORMATTER_CST_BUILD_COUNT.with(|count| count.set(count.get() + 1));
+        let formatter_cst = Arc::new(crate::syntax::parse_green_v2(text));
+        Self::from_csts(cst, formatter_cst, text)
+    }
+
+    /// 以两棵既有 CST 为输入构建 HIR 与类型快照。
+    fn from_csts(cst: Arc<GreenNode>, formatter_cst: Arc<GreenNode>, text: &str) -> Self {
         HIR_COUNT.with(|count| count.set(count.get() + 1));
         let cst_diagnostics = cst.diagnostics();
         let mut ids = NodeIdGen::new();
@@ -114,6 +146,7 @@ impl CachedDocumentTree {
         hir_diagnostics.extend(lowering_diagnostics);
         Self {
             cst,
+            formatter_cst,
             hir,
             snapshot,
             type_errors,
@@ -186,6 +219,49 @@ mod tests {
             .collect();
         assert!(names.contains(&"ax"));
         assert!(!names.contains(&"a"));
+    }
+
+    #[test]
+    fn formatter_cst_reuses_unchanged_subtrees() {
+        let old_text = "let x=--1\nlet keep=2\n";
+        let new_text = "let x=--3\nlet keep=2\n";
+        let first = CachedDocumentTree::build(old_text);
+        let before_rebuild = formatter_cst_build_count();
+        let second = CachedDocumentTree::rebuild(&first, old_text, new_text);
+
+        assert_eq!(formatter_cst_build_count(), before_rebuild + 1);
+        assert_eq!(second.formatter_cst.to_text(), new_text);
+        assert_eq!(
+            crate::syntax::format::format_cst(&second.formatter_cst),
+            "let x = - -3\nlet keep = 2\n"
+        );
+
+        let first_keep = first
+            .formatter_cst
+            .children()
+            .iter()
+            .find_map(|child| match child {
+                crate::syntax::green::GreenChild::Node(node) if node.to_text().contains("keep") => {
+                    Some(node)
+                }
+                _ => None,
+            })
+            .expect("unchanged keep statement");
+        let second_keep = second
+            .formatter_cst
+            .children()
+            .iter()
+            .find_map(|child| match child {
+                crate::syntax::green::GreenChild::Node(node) if node.to_text().contains("keep") => {
+                    Some(node)
+                }
+                _ => None,
+            })
+            .expect("unchanged keep statement");
+        assert!(
+            Arc::ptr_eq(first_keep, second_keep),
+            "incremental v2 formatting update must reuse unchanged subtrees"
+        );
     }
 
     #[test]

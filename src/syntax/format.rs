@@ -92,6 +92,16 @@ pub fn format_range(
     end_byte: usize,
 ) -> Option<(usize, usize, String)> {
     let root = super::parse_v2(src);
+    format_range_cst(root.green(), src, start_byte, end_byte)
+}
+
+/// 从已有 v2 CST 格式化区间；LSP 请求期复用文档缓存，不重新解析源码。
+pub(crate) fn format_range_cst(
+    root: &GreenNode,
+    src: &str,
+    start_byte: usize,
+    end_byte: usize,
+) -> Option<(usize, usize, String)> {
     let (start_byte, end_byte) = if start_byte <= end_byte {
         (start_byte, end_byte)
     } else {
@@ -106,21 +116,31 @@ pub fn format_range(
     let children = root.children();
     let mut first: Option<usize> = None;
     let mut last: Option<usize> = None;
+    let mut offset = 0usize;
     for (idx, child) in children.iter().enumerate() {
-        let (cs, ce) = child.text_range();
-        if (ce as usize) > start_byte && (cs as usize) < end_byte.max(start_byte + 1) {
+        let child_start = offset;
+        let child_end = offset + child.text_len() as usize;
+        if child_end > start_byte && child_start < end_byte.max(start_byte + 1) {
             first.get_or_insert(idx);
             last = Some(idx);
         }
+        offset = child_end;
     }
     let (s, e) = match (first, last) {
         (Some(f), Some(l)) => {
-            let s = children[f].text_range().0 as usize;
+            let s = children[..f]
+                .iter()
+                .map(|child| child.text_len() as usize)
+                .sum::<usize>();
             // 跨度尾部吸收到下一个根级子节点之前，从而带上行尾注释与空行。
-            let e = children
-                .get(l + 1)
-                .map(|child| child.text_range().0 as usize)
-                .unwrap_or(src.len());
+            let e = if l + 1 < children.len() {
+                children[..=l]
+                    .iter()
+                    .map(|child| child.text_len() as usize)
+                    .sum::<usize>()
+            } else {
+                src.len()
+            };
             (s, e)
         }
         _ => return None,
@@ -128,9 +148,11 @@ pub fn format_range(
     if s >= e || s >= src.len() {
         return None;
     }
+    let (first, last) = (first.expect("first child"), last.expect("last child"));
+    let subtree = GreenNode::new(SyntaxKind::SourceFile, children[first..=last].to_vec());
     let mut replaced = String::new();
-    let indent = " ".repeat(depth_of(&root, s as u32) * INDENT);
-    for (i, line) in format_subtree(&src[s..e]).lines().enumerate() {
+    let indent = " ".repeat(depth_of(root, s as u32) * INDENT);
+    for (i, line) in format_cst(&subtree).lines().enumerate() {
         if i > 0 {
             replaced.push('\n');
         }
@@ -142,32 +164,32 @@ pub fn format_range(
     }
     Some((s, e, replaced))
 }
-fn format_subtree(src: &str) -> String {
-    let root = super::parse_green_v2(src);
-    let (tokens, depths, in_generics) = prepare(&root);
-    render(&tokens, &depths, &in_generics, None)
-}
 
-fn depth_of(root: &std::sync::Arc<super::red::SyntaxNode>, start: u32) -> usize {
-    let mut cur = (**root).clone();
+fn depth_of(root: &GreenNode, start: u32) -> usize {
+    let mut current = root;
+    let mut base = 0usize;
     let mut depth = 0usize;
     loop {
         let mut next = None;
-        for child in cur.children() {
-            if let super::red::SyntaxElement::Node(n) = child {
-                let (cs, ce) = n.text_range();
-                if cs <= start && start < ce {
-                    next = Some((*n).clone());
-                    break;
+        let mut offset = base;
+        for child in current.children() {
+            let child_start = offset;
+            let child_end = offset + child.text_len() as usize;
+            if child_start <= start as usize && (start as usize) < child_end {
+                if let GreenChild::Node(node) = child {
+                    if is_block_kind(node.kind()) {
+                        depth += 1;
+                    }
+                    next = Some((node.as_ref(), child_start));
                 }
+                break;
             }
+            offset = child_end;
         }
         match next {
-            Some(n) => {
-                if is_block_kind(n.kind()) {
-                    depth += 1;
-                }
-                cur = n;
+            Some((node, child_base)) => {
+                current = node;
+                base = child_base;
             }
             None => return depth,
         }

@@ -11,6 +11,7 @@ use std::sync::Arc;
 
 use super::green::{GreenChild, GreenNode};
 use super::kind::SyntaxKind;
+use super::lexer::{self, LosslessLexeme};
 
 /// 增量重解析结果。
 pub struct Reparse {
@@ -32,11 +33,40 @@ pub fn incremental_reparse(
     edit_start: usize,
     edit_end: usize,
 ) -> Reparse {
+    incremental_reparse_with(old, old_src, new_src, edit_start, edit_end, lexer::tokenize)
+}
+
+/// 以 v2 词法契约增量重解析；仅供格式化器等前端工具使用。
+pub(crate) fn incremental_reparse_v2(
+    old: &Arc<GreenNode>,
+    old_src: &str,
+    new_src: &str,
+    edit_start: usize,
+    edit_end: usize,
+) -> Reparse {
+    incremental_reparse_with(
+        old,
+        old_src,
+        new_src,
+        edit_start,
+        edit_end,
+        lexer::tokenize_v2,
+    )
+}
+
+fn incremental_reparse_with<F>(
+    old: &Arc<GreenNode>,
+    old_src: &str,
+    new_src: &str,
+    edit_start: usize,
+    edit_end: usize,
+    tokenize: F,
+) -> Reparse
+where
+    F: for<'a> Fn(&'a str) -> Vec<LosslessLexeme<'a>>,
+{
     let full = || Reparse {
-        root: Arc::new(super::parser::parse(
-            old.source_id(),
-            super::lexer::tokenize(new_src),
-        )),
+        root: Arc::new(super::parser::parse(old.source_id(), tokenize(new_src))),
         reused: 0,
         reparsed: 0,
     };
@@ -109,7 +139,7 @@ pub fn incremental_reparse(
 
     let middle = super::parser::parse(
         old.source_id(),
-        super::lexer::tokenize(&new_src[span_start..span_end_new]),
+        tokenize(&new_src[span_start..span_end_new]),
     );
     let mut reparsed = 0usize;
     for child in middle.children() {

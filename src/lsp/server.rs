@@ -1190,6 +1190,56 @@ mod tests {
     }
 
     #[test]
+    fn formatting_requests_do_not_rebuild_formatter_cst() {
+        let uri = "file:///tmp/c4_v2_no_reparse.mora";
+        let docs = std::collections::HashMap::from([(
+            uri.to_string(),
+            DocumentState::for_test(uri, "let x=--1 // keep\n"),
+        )]);
+        let document = obj(vec![("uri", str_value(uri))]);
+        let before = crate::lsp::document::formatter_cst_build_count();
+
+        let whole_document = crate::lsp::providers::formatting(
+            &docs,
+            &obj(vec![("textDocument", document.clone())]),
+            false,
+        );
+        let whole_edits = whole_document.as_array().expect("formatting edits");
+        assert_eq!(whole_edits.len(), 1);
+        assert_eq!(
+            whole_edits[0].get("newText").and_then(Value::as_str),
+            Some("let x = - -1 // keep\n")
+        );
+
+        let range = obj(vec![
+            (
+                "start",
+                obj(vec![("line", num(0.0)), ("character", num(0.0))]),
+            ),
+            (
+                "end",
+                obj(vec![("line", num(0.0)), ("character", num(100.0))]),
+            ),
+        ]);
+        let ranged = crate::lsp::providers::formatting(
+            &docs,
+            &obj(vec![("textDocument", document), ("range", range)]),
+            true,
+        );
+        let range_edits = ranged.as_array().expect("range formatting edits");
+        assert_eq!(range_edits.len(), 1);
+        assert_eq!(
+            range_edits[0].get("newText").and_then(Value::as_str),
+            Some("let x = - -1 // keep")
+        );
+        assert_eq!(
+            crate::lsp::document::formatter_cst_build_count(),
+            before,
+            "formatting must read the cached v2 CST without rebuilding it"
+        );
+    }
+
+    #[test]
     fn handle_notification_without_id_no_panic() {
         // v0.34: 没有 id 的 JSON-RPC notification 不应 panic
         let mut server = Server::new();

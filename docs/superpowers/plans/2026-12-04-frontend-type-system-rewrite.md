@@ -643,11 +643,14 @@ git commit -m "feat: harden owned HIR identity and type syntax"
 ### Task R1-6: Make formatting semantics-preserving
 
 > **Plan amendment (user-approved 2026-12-06):** The mechanical migration of legacy `--` line comments to `//` in `std/**/*.mora` and `examples/**/*.mora` is moved from R4-3 into this task. R1-6 makes the formatter consume v2 CST, where `--` is two unary minus tokens, so the comment-only corpus migration is a prerequisite for a green full suite. All other corpus migration remains R4-3 work.
+>
+> **LSP formatter amendment (user-approved 2026-12-06):** R1-6 also owns the formatter-specific v2 CST cache used by full-document LSP formatting. Modify only the LSP formatting provider/document formatter path, preserve the no-request-reparse invariant, and leave production parse/execute selection plus general LSP analysis snapshots to R5-2 and R4-2 respectively.
 
 **Files:**
 - Modify: `src/syntax/format.rs`
+- Modify: `src/lsp/providers/formatting.rs`, `src/lsp/document.rs` (formatter-specific v2 CST cache only)
 - Modify: `std/**/*.mora`, `examples/**/*.mora` (mechanical `--` → `//` comment migration only)
-- Test: `tests/cst_format_v2.rs`
+- Test: `tests/cst_format_v2.rs`, LSP formatter regression coverage
 
 **Interfaces:**
 - Consumes: v2 CST.
@@ -682,6 +685,10 @@ Format only from CST token structure; insert whitespace to prevent token merging
 
 Mechanically migrate every legacy `--` line comment in `std/**/*.mora` and `examples/**/*.mora` to `//`. Do not change code semantics. Verify no legacy `--` comment lines remain in those trees.
 
+- [ ] **Step 4a: Make LSP formatting consume the cached v2 CST**
+
+Cache the formatter-specific v2 CST in the LSP document and update it incrementally with document edits. Full-document formatting must use that cache and must not reparse on the formatting request. Add a regression proving `let x=--1` formats as `let x = - -1` through LSP while `//` comments remain comments. Do not change production parse/execute selection or implement the general R4-2 analysis snapshot.
+
 - [ ] **Step 5: Verify full corpus idempotence and probe stdout/exit parity**
 
 ```bash
@@ -694,7 +701,7 @@ Expected: PASS.
 - [ ] **Step 6: Commit**
 
 ```bash
-git add src/syntax/format.rs tests/cst_format_v2.rs std examples
+git add src/syntax/format.rs src/lsp/providers/formatting.rs src/lsp/document.rs tests/cst_format_v2.rs std examples
 git commit -m "fix: make formatter semantics-preserving"
 ```
 

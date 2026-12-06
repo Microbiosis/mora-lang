@@ -27,8 +27,8 @@ pub fn formatting(docs: &HashMap<String, DocumentState>, params: &Value, range: 
     let text = &doc.text;
 
     if !range {
-        // C4：优先复用 didChange 期间增量维护的 CST，避免整份重解析。
-        let formatted = crate::syntax::format::format_cst(&doc.tree.cst);
+        // C4：复用 didChange 期间增量维护的格式化专用 v2 CST，避免请求期重解析。
+        let formatted = crate::syntax::format::format_cst(&doc.tree.formatter_cst);
         let end = byte_to_position(text, text.len());
         return single_edit((0, 0), end, formatted);
     }
@@ -56,8 +56,12 @@ pub fn formatting(docs: &HashMap<String, DocumentState>, params: &Value, range: 
     } else {
         (end_byte, start_byte)
     };
-    let Some((s, e, replacement)) = crate::syntax::format::format_range(text, start_byte, end_byte)
-    else {
+    let Some((s, e, replacement)) = crate::syntax::format::format_range_cst(
+        &doc.tree.formatter_cst,
+        text,
+        start_byte,
+        end_byte,
+    ) else {
         return Value::Array(vec![]);
     };
     single_edit(

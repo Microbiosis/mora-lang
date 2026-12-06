@@ -10,8 +10,10 @@ mod check;
 mod env;
 mod generalize;
 mod infer;
+#[cfg(test)]
+mod tests;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 use std::fmt;
 
 use crate::common::Span;
@@ -128,8 +130,6 @@ pub struct Checker<'arena> {
     expr_depth: usize,
     /// Caller-supplied `Meta` ids mapped onto checker-internal metavariables.
     foreign_metas: HashMap<TypeVarId, TypeVarId>,
-    /// Type ids this checker interned itself; anything else is caller-supplied.
-    interned: HashSet<TypeId>,
 }
 
 impl<'arena> Checker<'arena> {
@@ -146,7 +146,6 @@ impl<'arena> Checker<'arena> {
             return_targets: Vec::new(),
             expr_depth: 0,
             foreign_metas: HashMap::new(),
-            interned: HashSet::new(),
         }
     }
 
@@ -470,21 +469,10 @@ impl<'arena> Checker<'arena> {
         }
     }
 
-    /// Whether this checker interned `id` itself.
-    ///
-    /// Ids the checker produced already live in its own metavariable space;
-    /// every other id in the shared arena came from the caller and must cross
-    /// the import boundary before it can be used in a rule.
-    pub(super) fn owns_type_id(&self, id: TypeId) -> bool {
-        self.interned.contains(&id)
-    }
-
     pub(super) fn intern_success(&mut self, ty: Type, span: Span) -> Result<TypeId, CoreError> {
         let resolved = self.apply(&ty);
         Self::validate_success_type(&resolved, span)?;
-        let id = self.arena.intern(resolved);
-        self.interned.insert(id);
-        Ok(id)
+        Ok(self.arena.intern(resolved))
     }
 
     /// Free type variables of the environment as currently known.

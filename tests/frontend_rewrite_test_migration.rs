@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_412;
+const EXPECTED_NEW_PASSED: u64 = 2_413;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 239);
+    assert_eq!(ledger.entries.len(), 240);
     assert!(
         ledger
             .entries
@@ -458,6 +458,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/bidirectional_typeck.rs::trailing_let_without_initializer_yields_nil",
         "tests/bidirectional_typeck.rs::trailing_let_without_initializer_rejects_a_non_nullable_expected_type",
         "src/typeck/core/generalize.rs::tests::environment_free_variables_follow_the_substitution",
+        "src/typeck/core/tests.rs::public_check_imports_preinterned_ids_even_after_internal_inference",
     ];
     expected.sort();
     assert_eq!(actual, expected);

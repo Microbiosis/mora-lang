@@ -16,6 +16,11 @@ use super::generalize::generalize_scheme;
 use super::{BranchSide, Checker, CoreError, FnSignature};
 
 impl Checker<'_> {
+    /// Infer an expression and return its structural arena identity.
+    ///
+    /// The returned [`TypeId`] does not carry checker provenance. Passing it to
+    /// [`Self::check`] imports it as caller-supplied; internal expected-type
+    /// flow stays inside the checker through [`Self::check_expr`].
     pub fn infer(&mut self, expr: &HirExpr) -> Result<TypeId, CoreError> {
         let ty = self.infer_expr(expr)?;
         self.intern_success(ty, expr.span.span)

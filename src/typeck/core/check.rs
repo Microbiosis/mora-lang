@@ -8,15 +8,16 @@ use crate::typeck::hir_hm::literal_type;
 use super::{BranchSide, Checker, CoreError};
 
 impl Checker<'_> {
+    /// Check an expression against a caller-supplied arena type.
+    ///
+    /// `TypeId` records structural arena identity, not checker provenance: the
+    /// same id may have been interned by the caller before an internally
+    /// inferred type hash-consed to it. Every public expected type therefore
+    /// crosses the foreign import boundary. Checker-internal bidirectional flow
+    /// uses [`Self::check_expr`] with an already-internal `Type` instead.
     pub fn check(&mut self, expr: &HirExpr, expected: TypeId) -> Result<TypeId, CoreError> {
         let expected_ty = self.arena.resolve(expected).clone();
-        // Only ids this checker produced are already in its metavariable space;
-        // a caller-supplied id crosses the boundary and must be imported.
-        let expected_ty = if self.owns_type_id(expected) {
-            expected_ty
-        } else {
-            self.import_foreign_type(&expected_ty)
-        };
+        let expected_ty = self.import_foreign_type(&expected_ty);
         Self::validate_success_type(&expected_ty, expr.span.span)?;
         let checked = self.check_expr(expr, &expected_ty)?;
         self.intern_success(checked, expr.span.span)
@@ -33,6 +34,11 @@ impl Checker<'_> {
         self.intern_success(last, span)
     }
 
+    /// Check with an expected type already in the checker's internal meta space.
+    ///
+    /// This is the internal bidirectional entry point. Public callers must use
+    /// [`Self::check`], which imports arena ids because structural interning
+    /// cannot prove where a type originated.
     pub(super) fn check_expr(
         &mut self,
         expr: &HirExpr,

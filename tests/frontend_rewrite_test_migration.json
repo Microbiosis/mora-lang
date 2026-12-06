@@ -1635,8 +1635,8 @@
     {
       "test_name": "tests/bidirectional_typeck.rs::foreign_metavariable_ids_cannot_alias_internal_metas",
       "category": "added",
-      "reason": "R2-1 Fix Round 1 regresses a caller-supplied metavariable id aliasing a checker-internal metavariable.",
-      "related_item": "Task R2-1 Fix Round 1",
+      "reason": "R2-1 Fix Round 2 regresses public check trusting a structurally collided arena id instead of reimporting it with caller provenance.",
+      "related_item": "Task R2-1 Fix Round 2",
       "added_kind": "regression_test"
     },
     {
@@ -1672,6 +1672,13 @@
       "category": "added",
       "reason": "R2-1 Fix Round 1 regresses generalization reading raw environment bindings instead of the substitution-aware free-variable set.",
       "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/typeck/core/tests.rs::public_check_imports_preinterned_ids_even_after_internal_inference",
+      "category": "added",
+      "reason": "R2-1 Fix Round 2 proves a pre-interned List(Meta(0)) reimported by public check cannot solve the checker-internal metavariable that hash-consed to the same arena id.",
+      "related_item": "Task R2-1 Fix Round 2",
       "added_kind": "regression_test"
     }
   ]

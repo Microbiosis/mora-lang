@@ -537,23 +537,34 @@ fn if_without_else_uses_the_authoritative_nil_join() {
 
 #[test]
 fn foreign_metavariable_ids_cannot_alias_internal_metas() {
+    let foreign_list = Type::List(Box::new(Type::TypeVar(TypeVarId::Meta(0))));
     let mut arena = TypeArena::new();
-    let string_id = arena.intern(Type::String);
+    let preinterned = arena.intern(foreign_list.clone());
+    let string_list = arena.intern(Type::List(Box::new(Type::String)));
     let mut builder = HirBuilder::new();
     let empty = builder.expr(HirExprKind::List(Vec::new()));
     let foreign = builder.variable("x");
     let element = int_literal(&mut builder, 1);
     let int_list = builder.expr(HirExprKind::List(vec![element]));
     let mut checker = Checker::new(&mut arena);
-    checker.define("x".to_string(), Type::TypeVar(TypeVarId::Meta(0)));
 
     let list_ty = checker.infer(&empty).expect("empty list must infer");
+    assert_eq!(
+        list_ty, preinterned,
+        "arena interning must collide structurally"
+    );
+    checker.define("x".to_string(), foreign_list);
     checker
-        .check(&foreign, string_id)
-        .expect("a caller metavariable must accept a concrete expected type");
-    checker
-        .check(&int_list, list_ty)
-        .expect("the internal element metavariable must stay independent of the caller's Meta(0)");
+        .check(&foreign, string_list)
+        .expect("the imported caller metavariable must accept a string list");
+    let error = checker
+        .check(&int_list, preinterned)
+        .expect_err("public check must reimport the preinterned id with caller provenance");
+
+    assert!(
+        matches!(error.kind, CoreErrorKind::TypeError(_)),
+        "{error:?}"
+    );
 }
 
 // ---------------------------------------------------------------------------

@@ -189,6 +189,10 @@
       "class": "Contract",
       "note": "Unit contract test for the substitution-aware environment free-variable computation shared by public and internal generalization."
     },
+    "src/typeck/core/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract test proving public TypeId imports remain separate from checker-internal metavariable provenance."
+    },
     "src/typeck/ext_methods/tests.rs": {
       "class": "Contract",
       "note": "Unit contract tests for typeck/ext_methods/tests.rs."

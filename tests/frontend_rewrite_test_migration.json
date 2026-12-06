@@ -1512,6 +1512,83 @@
       "reason": "Task 65 Fix Round 1 restricts comma-list splitting to the top level so quoted path commas remain literal.",
       "related_item": "Task 65",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::nil_checks_against_optional_int",
+      "category": "added",
+      "reason": "R2-1 verifies nil checks against the existing optional union representation using real HIR and TypeArena.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::identity_inference_yields_forall",
+      "category": "added",
+      "reason": "R2-1 verifies identity closure inference generalizes its fresh parameter into a ForAll arrow.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::expected_type_flows_into_literals",
+      "category": "added",
+      "reason": "R2-1 verifies checking a literal against an expected metavariable binds the expected type.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::expected_type_flows_into_collections",
+      "category": "added",
+      "reason": "R2-1 verifies expected list element types flow into every collection element.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::expected_type_flows_into_branches",
+      "category": "added",
+      "reason": "R2-1 verifies one expected type is pushed into both if branches.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::expected_type_flows_into_calls",
+      "category": "added",
+      "reason": "R2-1 verifies an expected call result constrains the callee return metavariable.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::let_binding_is_polymorphic",
+      "category": "added",
+      "reason": "R2-1 verifies a let-bound identity instantiates independently at int and string call sites.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::generalization_quantifies_only_unbound_rigid_variables",
+      "category": "added",
+      "reason": "R2-1 verifies rigid generalization excludes environment-bound rigids and leaves inference metavariables untouched.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::infer_allocates_fresh_metavariables_for_empty_collections",
+      "category": "added",
+      "reason": "R2-1 verifies independent empty collection inferences allocate distinct fresh element metavariables.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::unsupported_hir_fails_closed",
+      "category": "added",
+      "reason": "R2-1 verifies unsupported real HIR returns an error instead of an invented type.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::recovery_types_never_escape_as_successful_conclusions",
+      "category": "added",
+      "reason": "R2-1 verifies nested Unknown and Error recovery values are rejected at the checker boundary.",
+      "related_item": "Task R2-1",
+      "added_kind": "new_coverage"
     }
   ]
 }

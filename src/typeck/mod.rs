@@ -13,6 +13,8 @@
 //! - **名义与服务类型契约**：泛型 `struct`（含默认值与编译期 `@tag` 元数据）、带载荷 `enum`、源码级 `trait`/`impl`/`dyn Trait`、具名/默认参数、同构 `list<T>`/`dict<K, V>`、不变 `channel<T>` 与协变 `task_handle<T>`/`result<T, E>`。
 
 pub mod builtin_methods;
+/// 面向 owned HIR 的双向类型检查核心与 HM 泛化。
+pub mod core;
 /// 唯一检查/装配入口：HIR + 虚拟模块 -> TypedHirProgram / AnalysisSnapshot。
 pub mod elaborate;
 pub mod ext_methods;

@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_389;
+const EXPECTED_NEW_PASSED: u64 = 2_400;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 216);
+    assert_eq!(ledger.entries.len(), 227);
     assert!(
         ledger
             .entries
@@ -435,6 +435,17 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cst_lsp_incremental.rs::incremental_edit_updates_v2_formatter_cache",
         "src/lsp/document.rs::formatter_cst_reuses_unchanged_subtrees",
         "src/lsp/server.rs::formatting_requests_do_not_rebuild_formatter_cst",
+        "tests/bidirectional_typeck.rs::nil_checks_against_optional_int",
+        "tests/bidirectional_typeck.rs::identity_inference_yields_forall",
+        "tests/bidirectional_typeck.rs::expected_type_flows_into_literals",
+        "tests/bidirectional_typeck.rs::expected_type_flows_into_collections",
+        "tests/bidirectional_typeck.rs::expected_type_flows_into_branches",
+        "tests/bidirectional_typeck.rs::expected_type_flows_into_calls",
+        "tests/bidirectional_typeck.rs::let_binding_is_polymorphic",
+        "tests/bidirectional_typeck.rs::generalization_quantifies_only_unbound_rigid_variables",
+        "tests/bidirectional_typeck.rs::infer_allocates_fresh_metavariables_for_empty_collections",
+        "tests/bidirectional_typeck.rs::unsupported_hir_fails_closed",
+        "tests/bidirectional_typeck.rs::recovery_types_never_escape_as_successful_conclusions",
     ];
     expected.sort();
     assert_eq!(actual, expected);

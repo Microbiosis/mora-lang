@@ -277,6 +277,10 @@
       "class": "Contract",
       "note": "Contract tests for b3_cross_module_nominal."
     },
+    "tests/bidirectional_typeck.rs": {
+      "class": "Contract",
+      "note": "Contract tests for real-HIR bidirectional checking, expected-type flow, HM generalization, and fail-closed recovery boundaries."
+    },
     "tests/binding_visibility_census.rs": {
       "class": "Contract",
       "note": "Contract tests for binding_visibility_census."

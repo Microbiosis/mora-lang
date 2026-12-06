@@ -1,26 +1,36 @@
 //! Checking rules that push an expected type into real owned HIR.
 
+use crate::common::Span;
 use crate::common::types::{Type, TypeId};
 use crate::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use crate::typeck::hir_hm::literal_type;
 
-use super::{Checker, CoreError};
+use super::{BranchSide, Checker, CoreError};
 
 impl Checker<'_> {
     pub fn check(&mut self, expr: &HirExpr, expected: TypeId) -> Result<TypeId, CoreError> {
         let expected_ty = self.arena.resolve(expected).clone();
+        // Only ids this checker produced are already in its metavariable space;
+        // a caller-supplied id crosses the boundary and must be imported.
+        let expected_ty = if self.owns_type_id(expected) {
+            expected_ty
+        } else {
+            self.import_foreign_type(&expected_ty)
+        };
         Self::validate_success_type(&expected_ty, expr.span.span)?;
         let checked = self.check_expr(expr, &expected_ty)?;
-        self.intern_success(checked)
+        self.intern_success(checked, expr.span.span)
     }
 
     pub fn check_program(&mut self, program: &HirProgram) -> Result<TypeId, CoreError> {
         self.predeclare_program(program)?;
         let mut last = Type::Nil;
+        let mut span = Span::default();
         for stmt in &program.stmts {
+            span = stmt.span.span;
             last = self.infer_stmt(stmt)?;
         }
-        self.intern_success(last)
+        self.intern_success(last, span)
     }
 
     pub(super) fn check_expr(
@@ -98,10 +108,10 @@ impl Checker<'_> {
             } => {
                 let cond_ty = self.infer_expr(cond)?;
                 self.constrain_subtype(cond_ty, Type::Bool, cond.span.span)?;
-                self.check_stmt(then_branch, expected)?;
+                self.check_branch(cond, then_branch, BranchSide::Then, expected)?;
                 match else_branch {
                     Some(branch) => {
-                        self.check_stmt(branch, expected)?;
+                        self.check_branch(cond, branch, BranchSide::Else, expected)?;
                     }
                     None => self.constrain_subtype(Type::Nil, expected.clone(), expr.span.span)?,
                 }
@@ -131,6 +141,27 @@ impl Checker<'_> {
         }
     }
 
+    /// Check one `if` branch under the condition's `nil` narrowing.
+    pub(super) fn check_branch(
+        &mut self,
+        cond: &HirExpr,
+        branch: &HirStmt,
+        side: BranchSide,
+        expected: &Type,
+    ) -> Result<Type, CoreError> {
+        let narrowed = self.narrowed_bindings(cond, branch, side);
+        if narrowed.is_empty() {
+            return self.check_stmt(branch, expected);
+        }
+        self.env.push_scope();
+        for (name, ty) in narrowed {
+            self.env.define(name, ty);
+        }
+        let result = self.check_stmt(branch, expected);
+        self.env.pop_scope();
+        result
+    }
+
     pub(super) fn check_stmt(
         &mut self,
         stmt: &HirStmt,
@@ -152,10 +183,10 @@ impl Checker<'_> {
                 self.env.pop_scope();
                 result
             }
-            HirStmtKind::Let { .. } => {
-                self.infer_let(stmt, Some(expected))?;
-                Ok(expected.clone())
-            }
+            // A `let` statement evaluates to its initializer value (or `nil` when
+            // there is no initializer), so the block value is that type — never
+            // the expected type by fiat. `infer_let` constrains it to `expected`.
+            HirStmtKind::Let { .. } => self.infer_let(stmt, Some(expected)),
             HirStmtKind::Expr(expr) => self.check_expr(expr, expected),
             HirStmtKind::Export { decl, .. } => self.check_stmt(decl, expected),
             HirStmtKind::FnDef { .. } => {

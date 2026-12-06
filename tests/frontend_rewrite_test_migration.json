@@ -1589,6 +1589,90 @@
       "reason": "R2-1 verifies nested Unknown and Error recovery values are rejected at the checker boundary.",
       "related_item": "Task R2-1",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::any_annotation_is_rejected_instead_of_disabling_checking",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses an explicit any annotation escaping the fail-closed success boundary.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::any_from_checker_define_cannot_escape_as_a_conclusion",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses a caller-supplied any binding becoming a successful conclusion.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::numeric_constraint_over_any_operands_fails_closed",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses the numeric solver manufacturing a conclusion from any operands.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::if_then_branch_narrows_nil_from_the_condition",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses the then branch of x != nil losing the authoritative nil narrowing.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::if_else_branch_narrows_nil_from_the_condition",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses the else branch of x == nil losing the authoritative nil narrowing.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::if_without_else_uses_the_authoritative_nil_join",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses the local flattened if join replacing the authoritative no-else union.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::foreign_metavariable_ids_cannot_alias_internal_metas",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses a caller-supplied metavariable id aliasing a checker-internal metavariable.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::recovery_type_error_carries_the_expression_span",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses success-boundary diagnostics reporting a default span instead of the expression span.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::trailing_let_block_value_is_the_initializer_value_type",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 pins the trailing let block value to the initializer value type rather than the expected type.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::trailing_let_without_initializer_yields_nil",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 pins an uninitialized trailing let to the nil value Control lowering produces.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::trailing_let_without_initializer_rejects_a_non_nullable_expected_type",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses an uninitialized trailing let being typed as a non-nullable expected type.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/typeck/core/generalize.rs::tests::environment_free_variables_follow_the_substitution",
+      "category": "added",
+      "reason": "R2-1 Fix Round 1 regresses generalization reading raw environment bindings instead of the substitution-aware free-variable set.",
+      "related_item": "Task R2-1 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -178,7 +178,7 @@ impl Inferencer {
             return if is_unknown_like(&then_ty) {
                 Type::Unknown
             } else {
-                Type::Union(vec![then_ty, Type::Nil])
+                join_branch_with_nil(then_ty)
             };
         };
         let mut else_narrowed: Vec<(String, Type)> = Vec::new();
@@ -212,27 +212,18 @@ impl Inferencer {
         {
             return Type::Unknown;
         }
-        // 以下分支规则与 hm/infer.rs::infer_if 一致：先做数值提升与单向子类型
-        // 判定，剩余情形用 Subtype(else, then) 约束统一。
-        if matches!(
-            (&then_ty, &else_ty),
-            (Type::Int, Type::Float) | (Type::Float, Type::Int)
-        ) {
-            Type::Float
-        } else if !matches!(&then_ty, Type::TypeVar(_))
-            && !matches!(&else_ty, Type::TypeVar(_))
-            && !else_ty.subtype_of(&then_ty)
-            && then_ty.subtype_of(&else_ty)
-        {
-            else_ty
-        } else {
-            self.constrain_subtype(
-                else_ty,
-                then_ty.clone(),
-                else_stmt.span.span,
-                Some("if 两个分支的类型必须一致".to_string()),
-            );
-            then_ty
+        // 合并判定与 nil 收窄都在 branch 模块（单一事实源），双向核心复用同一份。
+        match decide_branch_join(&then_ty, &else_ty) {
+            BranchJoin::Promote(ty) | BranchJoin::Widen(ty) => ty,
+            BranchJoin::ConstrainElseToThen => {
+                self.constrain_subtype(
+                    else_ty,
+                    then_ty.clone(),
+                    else_stmt.span.span,
+                    Some("if 两个分支的类型必须一致".to_string()),
+                );
+                then_ty
+            }
         }
     }
 
@@ -976,73 +967,40 @@ impl Inferencer {
 
     /// == / !=：返回 bool，并对两侧产生旧 HM 同口径的约束。
     pub(crate) fn infer_equality(&mut self, left: Type, right: Type, span: Span) -> Type {
-        let scalar = matches!(&left, Type::Scalar(_)) || matches!(&right, Type::Scalar(_));
-        if scalar {
-            let constraint = BinaryConstraint {
-                left: Box::new(left),
-                right: Box::new(right),
-                result: None,
-                allow_string: false,
-            };
-            self.defer_numeric(SpannedConstraint::new(
-                Constraint::Numeric(constraint),
-                span,
-            ));
-            return Type::Bool;
-        }
-        let equality_compatible = left.compatible_with(&right)
-            || match (&left, &right) {
-                (Type::Union(members), other) => {
-                    members.iter().any(|member| member.compatible_with(other))
+        // 判定规则在 branch 模块（单一事实源），双向核心复用同一份。
+        match decide_equality(&left, &right) {
+            EqualityRule::Numeric => {
+                let constraint = BinaryConstraint {
+                    left: Box::new(left),
+                    right: Box::new(right),
+                    result: None,
+                    allow_string: false,
+                };
+                self.defer_numeric(SpannedConstraint::new(
+                    Constraint::Numeric(constraint),
+                    span,
+                ));
+                Type::Bool
+            }
+            EqualityRule::Dynamic => Type::Bool,
+            EqualityRule::Unify => {
+                if self.solve(SpannedConstraint::new(
+                    Constraint::Eq(Box::new(left), Box::new(right)),
+                    span,
+                )) {
+                    Type::Bool
+                } else {
+                    Type::Unknown
                 }
-                (other, Type::Union(members)) => {
-                    members.iter().any(|member| other.compatible_with(member))
-                }
-                _ => false,
-            };
-        if !equality_compatible {
-            self.push_hm_error(HmTypeError::UnificationFailure {
-                expected: left.name(),
-                got: right.name(),
-                span: Some(span),
-            });
-            return Type::Unknown;
-        }
-        if is_numeric(&left) && is_numeric(&right) {
-            return Type::Bool;
-        }
-        // Equality against a union member is a valid dynamic predicate. It does
-        // not require every union member to unify with the other operand.
-        if matches!(&left, Type::Union(_)) || matches!(&right, Type::Union(_)) {
-            return Type::Bool;
-        }
-        let left_meta = is_meta(&left);
-        let right_meta = is_meta(&right);
-        if (matches!(&left, Type::Nil) && right_meta) || (matches!(&right, Type::Nil) && left_meta)
-        {
-            // x == nil 的开放元变量不因比较而收窄成 Nil。
-            return Type::Bool;
-        }
-        if (is_numeric(&left) && right_meta) || (is_numeric(&right) && left_meta) {
-            let constraint = BinaryConstraint {
-                left: Box::new(left),
-                right: Box::new(right),
-                result: None,
-                allow_string: false,
-            };
-            self.defer_numeric(SpannedConstraint::new(
-                Constraint::Numeric(constraint),
-                span,
-            ));
-            return Type::Bool;
-        }
-        if self.solve(SpannedConstraint::new(
-            Constraint::Eq(Box::new(left), Box::new(right)),
-            span,
-        )) {
-            Type::Bool
-        } else {
-            Type::Unknown
+            }
+            EqualityRule::Incompatible => {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: left.name(),
+                    got: right.name(),
+                    span: Some(span),
+                });
+                Type::Unknown
+            }
         }
     }
 
@@ -1400,85 +1358,4 @@ impl Inferencer {
     // ------------------------------------------------------------------
     // 构造族 4：方法调用分派 / 闭包
     // ------------------------------------------------------------------
-}
-
-fn collect_non_nil_vars(expr: &HirExpr, out: &mut Vec<String>) {
-    match &expr.kind {
-        HirExprKind::Binary {
-            left,
-            op: BinaryOp::NotEqual,
-            right,
-        } => {
-            if let (HirExprKind::Variable(name), HirExprKind::Literal(Literal::Nil(_)))
-            | (HirExprKind::Literal(Literal::Nil(_)), HirExprKind::Variable(name)) =
-                (&left.kind, &right.kind)
-            {
-                out.push(name.clone());
-            }
-        }
-        HirExprKind::And { left, right } => {
-            collect_non_nil_vars(left, out);
-            collect_non_nil_vars(right, out);
-        }
-        _ => {}
-    }
-}
-
-fn collect_eq_nil_vars(expr: &HirExpr, out: &mut Vec<String>) {
-    if let HirExprKind::Binary {
-        left,
-        op: BinaryOp::Equal,
-        right,
-    } = &expr.kind
-        && let (HirExprKind::Variable(name), HirExprKind::Literal(Literal::Nil(_)))
-        | (HirExprKind::Literal(Literal::Nil(_)), HirExprKind::Variable(name)) =
-            (&left.kind, &right.kind)
-    {
-        out.push(name.clone());
-    }
-}
-
-fn strip_nil_from_union(ty: &Type) -> Option<Type> {
-    let Type::Union(members) = ty else {
-        return None;
-    };
-    let remaining: Vec<Type> = members
-        .iter()
-        .filter(|m| !matches!(m, Type::Nil))
-        .cloned()
-        .collect();
-    if remaining.is_empty() || remaining.len() == members.len() {
-        return None;
-    }
-    if remaining.len() == 1 {
-        Some(remaining.into_iter().next().expect("1 member"))
-    } else {
-        Some(Type::Union(remaining))
-    }
-}
-
-fn stmt_assigns_var(root: &HirStmt, var: &str) -> bool {
-    let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Stmt(root)];
-    let mut expr_children = Vec::new();
-    let mut stmt_children = Vec::new();
-    while let Some(node) = stack.pop() {
-        match node {
-            HirChildRef::Stmt(stmt) => {
-                if let HirStmtKind::Assign { target, .. } = &stmt.kind
-                    && target == var
-                {
-                    return true;
-                }
-                stmt_children.clear();
-                children_of_stmt(stmt, &mut stmt_children);
-                stack.append(&mut stmt_children);
-            }
-            HirChildRef::Expr(expr) => {
-                expr_children.clear();
-                children_of_expr(expr, &mut expr_children);
-                stack.append(&mut expr_children);
-            }
-        }
-    }
-    false
 }

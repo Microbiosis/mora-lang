@@ -1,7 +1,7 @@
 //! Contract tests for the real-HIR bidirectional type checker core.
 
-use mora::common::types::{EffectRow, Type, TypeArena, TypeVarId};
-use mora::common::{Literal, Span};
+use mora::common::types::{EffectRow, Type, TypeArena, TypeHint, TypeVarId};
+use mora::common::{BinaryOp, Literal, Span};
 use mora::hir::{
     HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirSpan, HirStmt, HirStmtKind,
     MacroScopeSet, NodeIdGen,
@@ -20,18 +20,26 @@ impl HirBuilder {
     }
 
     fn expr(&mut self, kind: HirExprKind) -> HirExpr {
+        self.expr_at(Span::new(1, 1), kind)
+    }
+
+    fn expr_at(&mut self, span: Span, kind: HirExprKind) -> HirExpr {
         HirExpr::new(
             self.ids.alloc(),
-            HirSpan::new(Span::new(1, 1)),
+            HirSpan::new(span),
             MacroScopeSet::empty(),
             kind,
         )
     }
 
     fn stmt(&mut self, kind: HirStmtKind) -> HirStmt {
+        self.stmt_at(Span::new(1, 1), kind)
+    }
+
+    fn stmt_at(&mut self, span: Span, kind: HirStmtKind) -> HirStmt {
         HirStmt::new(
             self.ids.alloc(),
-            HirSpan::new(Span::new(1, 1)),
+            HirSpan::new(span),
             MacroScopeSet::empty(),
             kind,
         )
@@ -350,4 +358,295 @@ fn recovery_types_never_escape_as_successful_conclusions() {
             "{error:?}"
         );
     }
+}
+
+// ---------------------------------------------------------------------------
+// F1 — `Type::Any` must never become a successful core conclusion.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn any_annotation_is_rejected_instead_of_disabling_checking() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let value = int_literal(&mut builder, 1);
+    let binding = builder.stmt(HirStmtKind::Let {
+        name: "x".to_string(),
+        type_hint: Some(TypeHint(Type::Any)),
+        value: Some(value),
+        init_body: None,
+    });
+    let program = HirProgram::new(vec![binding]);
+    let mut checker = Checker::new(&mut arena);
+
+    let error = checker
+        .check_program(&program)
+        .expect_err("an explicit `any` annotation must not silently disable checking");
+
+    assert!(
+        matches!(&error.kind, CoreErrorKind::AnyNotAllowed(_)),
+        "{error:?}"
+    );
+}
+
+#[test]
+fn any_from_checker_define_cannot_escape_as_a_conclusion() {
+    for foreign in [Type::Any, Type::List(Box::new(Type::Any))] {
+        let mut arena = TypeArena::new();
+        let mut builder = HirBuilder::new();
+        let variable = builder.variable("x");
+        let mut checker = Checker::new(&mut arena);
+        checker.define("x".to_string(), foreign.clone());
+
+        let error = checker
+            .infer(&variable)
+            .expect_err("`any` must never be a successful conclusion");
+
+        assert!(
+            matches!(&error.kind, CoreErrorKind::AnyNotAllowed(_)),
+            "{foreign:?} produced {error:?}"
+        );
+    }
+}
+
+#[test]
+fn numeric_constraint_over_any_operands_fails_closed() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let left = builder.variable("x");
+    let right = builder.variable("y");
+    let sum = builder.expr(HirExprKind::Binary {
+        left: Box::new(left),
+        op: BinaryOp::Add,
+        right: Box::new(right),
+    });
+    let mut checker = Checker::new(&mut arena);
+    checker.define("x".to_string(), Type::Any);
+    checker.define("y".to_string(), Type::Any);
+
+    let error = checker
+        .infer(&sum)
+        .expect_err("the numeric solver must not manufacture a conclusion from `any`");
+
+    assert!(
+        matches!(&error.kind, CoreErrorKind::AnyNotAllowed(_)),
+        "{error:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// F2 — `if` join and nil narrowing reuse the authoritative rule.
+// ---------------------------------------------------------------------------
+
+fn nil_literal(builder: &mut HirBuilder) -> HirExpr {
+    builder.literal(Literal::Nil(Span::new(1, 1)))
+}
+
+#[test]
+fn if_then_branch_narrows_nil_from_the_condition() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let scrutinee = builder.variable("x");
+    let nil = nil_literal(&mut builder);
+    let cond = builder.expr(HirExprKind::Binary {
+        left: Box::new(scrutinee),
+        op: BinaryOp::NotEqual,
+        right: Box::new(nil),
+    });
+    let then_value = builder.variable("x");
+    let then_branch = builder.stmt(HirStmtKind::Expr(then_value));
+    let else_value = int_literal(&mut builder, 0);
+    let else_branch = builder.stmt(HirStmtKind::Expr(else_value));
+    let branch = builder.expr(HirExprKind::If {
+        cond: Box::new(cond),
+        then_branch: Box::new(then_branch),
+        else_branch: Some(Box::new(else_branch)),
+    });
+    let mut checker = Checker::new(&mut arena);
+    checker.define("x".to_string(), Type::Union(vec![Type::Int, Type::Nil]));
+
+    let actual = checker.infer(&branch).expect("a narrowed `if` must check");
+
+    assert_eq!(checker.resolve(actual), &Type::Int);
+}
+
+#[test]
+fn if_else_branch_narrows_nil_from_the_condition() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let scrutinee = builder.variable("x");
+    let nil = nil_literal(&mut builder);
+    let cond = builder.expr(HirExprKind::Binary {
+        left: Box::new(scrutinee),
+        op: BinaryOp::Equal,
+        right: Box::new(nil),
+    });
+    let then_value = int_literal(&mut builder, 0);
+    let then_branch = builder.stmt(HirStmtKind::Expr(then_value));
+    let else_value = builder.variable("x");
+    let else_branch = builder.stmt(HirStmtKind::Expr(else_value));
+    let branch = builder.expr(HirExprKind::If {
+        cond: Box::new(cond),
+        then_branch: Box::new(then_branch),
+        else_branch: Some(Box::new(else_branch)),
+    });
+    let mut checker = Checker::new(&mut arena);
+    checker.define("x".to_string(), Type::Union(vec![Type::Int, Type::Nil]));
+
+    let actual = checker.infer(&branch).expect("a narrowed `if` must check");
+
+    assert_eq!(checker.resolve(actual), &Type::Int);
+}
+
+#[test]
+fn if_without_else_uses_the_authoritative_nil_join() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let scrutinee = builder.variable("x");
+    let nil = nil_literal(&mut builder);
+    let cond = builder.expr(HirExprKind::Binary {
+        left: Box::new(scrutinee),
+        op: BinaryOp::NotEqual,
+        right: Box::new(nil),
+    });
+    let then_value = builder.variable("x");
+    let then_branch = builder.stmt(HirStmtKind::Expr(then_value));
+    let branch = builder.expr(HirExprKind::If {
+        cond: Box::new(cond),
+        then_branch: Box::new(then_branch),
+        else_branch: None,
+    });
+    let mut checker = Checker::new(&mut arena);
+    checker.define(
+        "x".to_string(),
+        Type::Union(vec![Type::Int, Type::String, Type::Nil]),
+    );
+
+    let actual = checker
+        .infer(&branch)
+        .expect("a no-else `if` must join with nil");
+
+    assert_eq!(
+        checker.resolve(actual),
+        &Type::Union(vec![Type::Union(vec![Type::Int, Type::String]), Type::Nil])
+    );
+}
+
+// ---------------------------------------------------------------------------
+// F3 — caller-supplied metavariable ids cannot alias internal metas.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn foreign_metavariable_ids_cannot_alias_internal_metas() {
+    let mut arena = TypeArena::new();
+    let string_id = arena.intern(Type::String);
+    let mut builder = HirBuilder::new();
+    let empty = builder.expr(HirExprKind::List(Vec::new()));
+    let foreign = builder.variable("x");
+    let element = int_literal(&mut builder, 1);
+    let int_list = builder.expr(HirExprKind::List(vec![element]));
+    let mut checker = Checker::new(&mut arena);
+    checker.define("x".to_string(), Type::TypeVar(TypeVarId::Meta(0)));
+
+    let list_ty = checker.infer(&empty).expect("empty list must infer");
+    checker
+        .check(&foreign, string_id)
+        .expect("a caller metavariable must accept a concrete expected type");
+    checker
+        .check(&int_list, list_ty)
+        .expect("the internal element metavariable must stay independent of the caller's Meta(0)");
+}
+
+// ---------------------------------------------------------------------------
+// F5 — success-boundary diagnostics keep the real span.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn recovery_type_error_carries_the_expression_span() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let span = Span::new(7, 3);
+    let variable = builder.expr_at(span, HirExprKind::Variable("x".to_string()));
+    let mut checker = Checker::new(&mut arena);
+    checker.define("x".to_string(), Type::Error);
+
+    let error = checker
+        .infer(&variable)
+        .expect_err("a recovery type must not become a successful conclusion");
+
+    assert_eq!(error.span, span, "{error:?}");
+    assert!(
+        matches!(&error.kind, CoreErrorKind::MalformedHir(_)),
+        "{error:?}"
+    );
+}
+
+// ---------------------------------------------------------------------------
+// F6 — a trailing `let` statement yields its initializer value.
+// ---------------------------------------------------------------------------
+
+#[test]
+fn trailing_let_block_value_is_the_initializer_value_type() {
+    let mut arena = TypeArena::new();
+    let expected = arena.intern(Type::Union(vec![Type::Int, Type::Nil]));
+    let mut builder = HirBuilder::new();
+    let value = int_literal(&mut builder, 1);
+    let binding = builder.stmt(HirStmtKind::Let {
+        name: "x".to_string(),
+        type_hint: Some(TypeHint(Type::Int)),
+        value: Some(value),
+        init_body: None,
+    });
+    let block = builder.expr(HirExprKind::Block(Box::new(binding)));
+    let mut checker = Checker::new(&mut arena);
+
+    let actual = checker
+        .check(&block, expected)
+        .expect("an annotated trailing let must check against a nullable expected type");
+
+    assert_eq!(checker.resolve(actual), &Type::Int);
+}
+
+#[test]
+fn trailing_let_without_initializer_yields_nil() {
+    let mut arena = TypeArena::new();
+    let expected = arena.intern(Type::Union(vec![Type::Int, Type::Nil]));
+    let mut builder = HirBuilder::new();
+    let binding = builder.stmt(HirStmtKind::Let {
+        name: "x".to_string(),
+        type_hint: Some(TypeHint(Type::Int)),
+        value: None,
+        init_body: None,
+    });
+    let block = builder.expr(HirExprKind::Block(Box::new(binding)));
+    let mut checker = Checker::new(&mut arena);
+
+    let actual = checker
+        .check(&block, expected)
+        .expect("a trailing let without initializer must check against a nullable type");
+
+    assert_eq!(checker.resolve(actual), &Type::Nil);
+}
+
+#[test]
+fn trailing_let_without_initializer_rejects_a_non_nullable_expected_type() {
+    let mut arena = TypeArena::new();
+    let expected = arena.intern(Type::Int);
+    let mut builder = HirBuilder::new();
+    let binding = builder.stmt(HirStmtKind::Let {
+        name: "x".to_string(),
+        type_hint: Some(TypeHint(Type::Int)),
+        value: None,
+        init_body: None,
+    });
+    let block = builder.expr(HirExprKind::Block(Box::new(binding)));
+    let mut checker = Checker::new(&mut arena);
+
+    let error = checker
+        .check(&block, expected)
+        .expect_err("an uninitialized trailing let evaluates to nil, so it cannot be an int");
+
+    assert!(
+        matches!(&error.kind, CoreErrorKind::TypeError(_)),
+        "{error:?}"
+    );
 }

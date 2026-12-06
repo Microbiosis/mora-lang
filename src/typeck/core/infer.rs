@@ -3,19 +3,22 @@
 use crate::common::types::{EffectRow, GenericParamKind, Type, TypeId, TypeVarId};
 use crate::common::{BinaryOp, Span};
 use crate::hir::{HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirStmt, HirStmtKind};
-use crate::typeck::hir_hm::{is_generalizable_value, literal_type};
+use crate::typeck::hir_hm::{
+    BranchJoin, EqualityRule, decide_branch_join, decide_equality, is_generalizable_value,
+    join_branch_with_nil, literal_type,
+};
 use crate::typeck::solver::error::TypeError as SolverTypeError;
 use crate::typeck::solver::unify::{
     BinaryConstraint, Constraint, SpannedConstraint, solve_spanned,
 };
 
 use super::generalize::generalize_scheme;
-use super::{Checker, CoreError, FnSignature};
+use super::{BranchSide, Checker, CoreError, FnSignature};
 
 impl Checker<'_> {
     pub fn infer(&mut self, expr: &HirExpr) -> Result<TypeId, CoreError> {
         let ty = self.infer_expr(expr)?;
-        self.intern_success(ty)
+        self.intern_success(ty, expr.span.span)
     }
 
     pub(super) fn infer_expr(&mut self, expr: &HirExpr) -> Result<Type, CoreError> {
@@ -104,12 +107,41 @@ impl Checker<'_> {
     ) -> Result<Type, CoreError> {
         let cond_ty = self.infer_expr(cond)?;
         self.constrain_subtype(cond_ty, Type::Bool, cond.span.span)?;
-        let then_ty = self.infer_stmt(then_branch)?;
-        let else_ty = match else_branch {
-            Some(branch) => self.infer_stmt(branch)?,
-            None => Type::Nil,
+        let then_ty = self.infer_branch(cond, then_branch, BranchSide::Then)?;
+        let Some(branch) = else_branch else {
+            return Ok(join_branch_with_nil(self.apply(&then_ty)));
         };
-        Ok(join_types(self.apply(&then_ty), self.apply(&else_ty)))
+        let else_ty = self.infer_branch(cond, branch, BranchSide::Else)?;
+        let then_ty = self.apply(&then_ty);
+        let else_ty = self.apply(&else_ty);
+        // 分支合并与 nil 收窄复用 hir_hm 的权威规则（branch 模块，单一事实源）。
+        match decide_branch_join(&then_ty, &else_ty) {
+            BranchJoin::Promote(ty) | BranchJoin::Widen(ty) => Ok(ty),
+            BranchJoin::ConstrainElseToThen => {
+                self.constrain_subtype(else_ty, then_ty.clone(), branch.span.span)?;
+                Ok(self.apply(&then_ty))
+            }
+        }
+    }
+
+    /// Infer one `if` branch under the condition's `nil` narrowing.
+    fn infer_branch(
+        &mut self,
+        cond: &HirExpr,
+        branch: &HirStmt,
+        side: BranchSide,
+    ) -> Result<Type, CoreError> {
+        let narrowed = self.narrowed_bindings(cond, branch, side);
+        if narrowed.is_empty() {
+            return self.infer_stmt(branch);
+        }
+        self.env.push_scope();
+        for (name, ty) in narrowed {
+            self.env.define(name, ty);
+        }
+        let result = self.infer_stmt(branch);
+        self.env.pop_scope();
+        result
     }
 
     fn infer_logic(&mut self, left: &HirExpr, right: &HirExpr) -> Result<Type, CoreError> {
@@ -128,12 +160,14 @@ impl Checker<'_> {
         span: Span,
     ) -> Result<Type, CoreError> {
         let left_ty = self.infer_expr(left)?;
+        let left_ty = self.apply(&left_ty);
         let right_ty = self.infer_expr(right)?;
+        let right_ty = self.apply(&right_ty);
+        // 操作数必须先过成功边界：`any` 会让数值/相等约束静默通过。
+        Self::validate_success_type(&left_ty, left.span.span)?;
+        Self::validate_success_type(&right_ty, right.span.span)?;
         match op {
-            BinaryOp::Equal | BinaryOp::NotEqual => {
-                self.constrain_eq(left_ty, right_ty, span)?;
-                Ok(Type::Bool)
-            }
+            BinaryOp::Equal | BinaryOp::NotEqual => self.infer_equality(left_ty, right_ty, span),
             BinaryOp::Greater | BinaryOp::Less | BinaryOp::GreaterEqual | BinaryOp::LessEqual => {
                 self.constrain_eq(left_ty, right_ty, span)?;
                 Ok(Type::Bool)
@@ -168,6 +202,29 @@ impl Checker<'_> {
                     .map_err(|error| CoreError::type_error(error, span))?;
                 Ok(self.apply(&result))
             }
+        }
+    }
+
+    /// `==` / `!=` uses the authoritative rule shared with `hir_hm`.
+    fn infer_equality(&mut self, left: Type, right: Type, span: Span) -> Result<Type, CoreError> {
+        match decide_equality(&left, &right) {
+            EqualityRule::Numeric => {
+                self.constrain_numeric(left, right, false, span)?;
+                Ok(Type::Bool)
+            }
+            EqualityRule::Dynamic => Ok(Type::Bool),
+            EqualityRule::Unify => {
+                self.constrain_eq(left, right, span)?;
+                Ok(Type::Bool)
+            }
+            EqualityRule::Incompatible => Err(CoreError::type_error(
+                SolverTypeError::UnificationFailure {
+                    expected: left.name(),
+                    got: right.name(),
+                    span: Some(span),
+                },
+                span,
+            )),
         }
     }
 
@@ -277,7 +334,7 @@ impl Checker<'_> {
         let mut param_types = Vec::with_capacity(params.len());
         for param in params {
             let ty = match &param.type_hint {
-                Some(hint) => Self::annotation_type(hint, span)?,
+                Some(hint) => self.annotation_type(hint, span)?,
                 None => self.fresh_meta(),
             };
             param_types.push(ty);
@@ -348,6 +405,12 @@ impl Checker<'_> {
         result
     }
 
+    /// Infer a `let` statement and return the value the statement evaluates to.
+    ///
+    /// Control lowering evaluates a `let` statement to its initializer register
+    /// (`mir::control::lower::stmt`), and to `nil` when there is no initializer.
+    /// The statement value therefore follows the initializer, not the expected
+    /// type; the binding type is the annotation when one is present.
     pub(super) fn infer_let(
         &mut self,
         stmt: &HirStmt,
@@ -371,37 +434,49 @@ impl Checker<'_> {
                 "let initialization blocks are not supported by the bidirectional core",
             ));
         }
-        let annotation = type_hint
-            .as_ref()
-            .map(|hint| Self::annotation_type(hint, stmt.span.span))
-            .transpose()?;
+        let annotation = match type_hint {
+            Some(hint) => Some(self.annotation_type(hint, stmt.span.span)?),
+            None => None,
+        };
         let value_ty = match (value, annotation.as_ref(), expected) {
-            (Some(expr), Some(ty), _) | (Some(expr), None, Some(ty)) => {
+            (Some(expr), Some(ty), _) => {
+                self.check_expr(expr, ty)?;
+                ty.clone()
+            }
+            (Some(expr), None, Some(ty)) => {
                 self.check_expr(expr, ty)?;
                 ty.clone()
             }
             (Some(expr), None, None) => self.infer_expr(expr)?,
-            (None, Some(ty), _) | (None, None, Some(ty)) => ty.clone(),
-            (None, None, None) => Type::Nil,
+            (None, _, _) => Type::Nil,
         };
-        if let (Some(annotation), Some(expected)) = (annotation.as_ref(), expected) {
-            self.constrain_subtype(annotation.clone(), expected.clone(), stmt.span.span)?;
-        }
-        let resolved = self.apply(&value_ty);
+        let binding_ty = match annotation.as_ref() {
+            Some(ty) => ty.clone(),
+            None => value_ty.clone(),
+        };
+        let value_ty = self.apply(&value_ty);
+        let resolved_binding = self.apply(&binding_ty);
         let scheme = if value.as_ref().is_some_and(is_generalizable_value) {
             let free = self.env_free_vars_excluding(None);
-            generalize_scheme(&resolved, &free)
+            generalize_scheme(&resolved_binding, &free)
         } else {
-            resolved
+            resolved_binding
         };
-        self.env.define(name.clone(), scheme.clone());
-        Ok(scheme)
+        self.env.define(name.clone(), scheme);
+        if let Some(expected) = expected {
+            self.constrain_subtype(value_ty.clone(), expected.clone(), stmt.span.span)?;
+        }
+        Ok(value_ty)
     }
 
     pub(super) fn predeclare_program(&mut self, program: &HirProgram) -> Result<(), CoreError> {
         if program.has_diagnostics() {
+            let span = program
+                .stmts
+                .first()
+                .map_or_else(Span::default, |stmt| stmt.span.span);
             return Err(CoreError::malformed(
-                Span::default(),
+                span,
                 "HirProgram contains production diagnostics",
             ));
         }
@@ -459,13 +534,13 @@ impl Checker<'_> {
         let mut param_types = Vec::with_capacity(params.len());
         for param in params {
             let ty = match &param.type_hint {
-                Some(hint) => Self::annotation_type(hint, stmt.span.span)?,
+                Some(hint) => self.annotation_type(hint, stmt.span.span)?,
                 None => self.fresh_meta(),
             };
             param_types.push(ty);
         }
         let ret = match return_type {
-            Some(hint) => Self::annotation_type(hint, stmt.span.span)?,
+            Some(hint) => self.annotation_type(hint, stmt.span.span)?,
             None => self.fresh_meta(),
         };
         let effect_row = effect_annotation.clone().unwrap_or(EffectRow::Empty);
@@ -517,24 +592,4 @@ impl Checker<'_> {
         self.env.define(name.clone(), scheme.clone());
         Ok(scheme)
     }
-}
-
-fn join_types(left: Type, right: Type) -> Type {
-    if left == right {
-        return left;
-    }
-    let mut members = Vec::new();
-    for ty in [left, right] {
-        match ty {
-            Type::Union(inner) => members.extend(inner),
-            other => members.push(other),
-        }
-    }
-    let mut unique = Vec::new();
-    for member in members {
-        if !unique.contains(&member) {
-            unique.push(member);
-        }
-    }
-    Type::Union(unique)
 }

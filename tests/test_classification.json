@@ -185,6 +185,10 @@
       "class": "Contract",
       "note": "Unit contract tests for typeck/builtin_methods/tests.rs."
     },
+    "src/typeck/core/generalize.rs": {
+      "class": "Contract",
+      "note": "Unit contract test for the substitution-aware environment free-variable computation shared by public and internal generalization."
+    },
     "src/typeck/ext_methods/tests.rs": {
       "class": "Contract",
       "note": "Unit contract tests for typeck/ext_methods/tests.rs."

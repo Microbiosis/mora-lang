@@ -369,6 +369,7 @@ struct Inferencer {
 }
 
 mod api;
+mod branch;
 mod diagnostics;
 mod effect_row;
 mod env;
@@ -382,6 +383,7 @@ mod stmt;
 mod tests;
 mod type_util;
 
+pub(crate) use branch::*;
 pub(crate) use diagnostics::externalize_hm_error;
 pub(crate) use effect_row::*;
 pub(crate) use type_util::*;

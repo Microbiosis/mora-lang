@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_400;
+const EXPECTED_NEW_PASSED: u64 = 2_412;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 227);
+    assert_eq!(ledger.entries.len(), 239);
     assert!(
         ledger
             .entries
@@ -446,6 +446,18 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/bidirectional_typeck.rs::infer_allocates_fresh_metavariables_for_empty_collections",
         "tests/bidirectional_typeck.rs::unsupported_hir_fails_closed",
         "tests/bidirectional_typeck.rs::recovery_types_never_escape_as_successful_conclusions",
+        "tests/bidirectional_typeck.rs::any_annotation_is_rejected_instead_of_disabling_checking",
+        "tests/bidirectional_typeck.rs::any_from_checker_define_cannot_escape_as_a_conclusion",
+        "tests/bidirectional_typeck.rs::numeric_constraint_over_any_operands_fails_closed",
+        "tests/bidirectional_typeck.rs::if_then_branch_narrows_nil_from_the_condition",
+        "tests/bidirectional_typeck.rs::if_else_branch_narrows_nil_from_the_condition",
+        "tests/bidirectional_typeck.rs::if_without_else_uses_the_authoritative_nil_join",
+        "tests/bidirectional_typeck.rs::foreign_metavariable_ids_cannot_alias_internal_metas",
+        "tests/bidirectional_typeck.rs::recovery_type_error_carries_the_expression_span",
+        "tests/bidirectional_typeck.rs::trailing_let_block_value_is_the_initializer_value_type",
+        "tests/bidirectional_typeck.rs::trailing_let_without_initializer_yields_nil",
+        "tests/bidirectional_typeck.rs::trailing_let_without_initializer_rejects_a_non_nullable_expected_type",
+        "src/typeck/core/generalize.rs::tests::environment_free_variables_follow_the_substitution",
     ];
     expected.sort();
     assert_eq!(actual, expected);

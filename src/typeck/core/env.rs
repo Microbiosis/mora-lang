@@ -1,7 +1,7 @@
 //! Lexical type environments for the bidirectional core.
 
 use crate::common::types::{Type, TypeVarId};
-use crate::typeck::solver::env::TypeEnv;
+use crate::typeck::solver::env::{TypeEnv, collect_type_vars};
 
 /// A stack of lexical type scopes.
 ///
@@ -41,10 +41,24 @@ impl Env {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
     }
 
-    pub(super) fn free_variables(&self) -> Vec<TypeVarId> {
+    /// Free type variables of every visible binding.
+    ///
+    /// `apply` is the substitution the caller wants the bindings read through;
+    /// this is the single environment free-variable computation, so public
+    /// generalization and the internal scheme rule can never disagree about
+    /// which variables the environment still binds. `excluded` drops one name
+    /// (used when a function generalizes over its own provisional signature).
+    pub(super) fn free_variables_with(
+        &self,
+        excluded: Option<&str>,
+        apply: &dyn Fn(&Type) -> Type,
+    ) -> Vec<TypeVarId> {
         let mut vars = Vec::new();
-        for scope in &self.scopes {
-            vars.extend(scope.free_variables());
+        for (name, ty) in self.all_bindings() {
+            if excluded.is_some_and(|excluded| excluded == name.as_str()) {
+                continue;
+            }
+            vars.extend(collect_type_vars(&apply(&ty)));
         }
         vars.sort();
         vars.dedup();

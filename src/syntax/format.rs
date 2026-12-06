@@ -40,18 +40,35 @@ pub struct FormattedDocument {
     pub tokens: Vec<FormattedToken>,
 }
 
-/// 整份文档格式化。
+/// 整份文档格式化：以 v2 词法契约（`//`/`/* */` 注释，`--` 为两个一元负号）
+/// 构建 CST 后渲染。生产 parse/execute 管线不受影响（R5-2 切换）。
 pub fn format_document(src: &str) -> String {
-    format_cst(&super::parse_green(src))
+    format_cst(&super::parse_green_v2(src))
 }
 
 /// 从已有的绿树格式化（LSP 复用缓存 CST，避免重复解析）。
+///
+/// 本路径只渲染文本：不构造 [`FormattedDocument`]，也不为任何 token
+/// 分配逐 token 的 `String` 记录。需要精确 `(kind, text, start, end)`
+/// 断言的测试走 [`format_cst_with_tokens`]。
 pub fn format_cst(root: &GreenNode) -> String {
-    format_cst_with_tokens(root).text
+    let (tokens, depths, in_generics) = prepare(root);
+    render(&tokens, &depths, &in_generics, None)
 }
 
 /// 从已有的绿树格式化，并返回渲染器直接记录的 token 序列。
 pub fn format_cst_with_tokens(root: &GreenNode) -> FormattedDocument {
+    let (tokens, depths, in_generics) = prepare(root);
+    let mut recorded = Vec::new();
+    let text = render(&tokens, &depths, &in_generics, Some(&mut recorded));
+    FormattedDocument {
+        text,
+        tokens: recorded,
+    }
+}
+
+/// 计算渲染所需的 token 流、缩进深度与泛型上下文，并核对三者同长。
+fn prepare(root: &GreenNode) -> (Vec<(SyntaxKind, &str)>, Vec<usize>, Vec<bool>) {
     let mut depths = Vec::new();
     let mut in_generics = Vec::new();
     assign_depths(root, 0, &mut depths, &mut in_generics, false);
@@ -62,7 +79,7 @@ pub fn format_cst_with_tokens(root: &GreenNode) -> FormattedDocument {
         in_generics.len(),
         "token/generic stream mismatch"
     );
-    render(&tokens, &depths, &in_generics)
+    (tokens, depths, in_generics)
 }
 
 /// 区间格式化：返回 (起止字节, 替换文本)。
@@ -74,7 +91,7 @@ pub fn format_range(
     start_byte: usize,
     end_byte: usize,
 ) -> Option<(usize, usize, String)> {
-    let root = super::parse(src);
+    let root = super::parse_v2(src);
     let (start_byte, end_byte) = if start_byte <= end_byte {
         (start_byte, end_byte)
     } else {
@@ -126,12 +143,9 @@ pub fn format_range(
     Some((s, e, replaced))
 }
 fn format_subtree(src: &str) -> String {
-    let root = super::parse_green(src);
-    let mut depths = Vec::new();
-    let mut in_generics = Vec::new();
-    assign_depths(&root, 0, &mut depths, &mut in_generics, false);
-    let tokens: Vec<(SyntaxKind, &str)> = collect_tokens(&root);
-    render(&tokens, &depths, &in_generics).text
+    let root = super::parse_green_v2(src);
+    let (tokens, depths, in_generics) = prepare(&root);
+    render(&tokens, &depths, &in_generics, None)
 }
 
 fn depth_of(root: &std::sync::Arc<super::red::SyntaxNode>, start: u32) -> usize {
@@ -320,7 +334,9 @@ fn count_tokens(node: &GreenNode) -> usize {
 
 struct Renderer<'a> {
     out: String,
-    tokens: Vec<FormattedToken>,
+    /// 逐 token `(kind, text, start, end)` 的可选记录槽；文本渲染路径为 `None`，
+    /// 因此不构造 [`FormattedDocument`]，也不产生任何逐 token 分配。
+    record: Option<&'a mut Vec<FormattedToken>>,
     line_start: bool,
     prev: Option<SyntaxKind>,
     prev_text: &'a str,
@@ -336,10 +352,11 @@ fn render(
     tokens: &[(SyntaxKind, &str)],
     depths: &[usize],
     in_generics: &[bool],
-) -> FormattedDocument {
+    record: Option<&mut Vec<FormattedToken>>,
+) -> String {
     let mut r = Renderer {
         out: String::new(),
-        tokens: Vec::new(),
+        record,
         line_start: true,
         prev: None,
         prev_text: "",
@@ -388,18 +405,12 @@ fn render(
         i += 1;
     }
     if r.out.is_empty() {
-        return FormattedDocument {
-            text: String::new(),
-            tokens: r.tokens,
-        };
+        return String::new();
     }
     if !r.out.ends_with('\n') {
         r.out.push('\n');
     }
-    FormattedDocument {
-        text: r.out,
-        tokens: r.tokens,
-    }
+    r.out
 }
 
 impl<'a> Renderer<'a> {
@@ -441,8 +452,20 @@ impl<'a> Renderer<'a> {
             self.push_char(' ');
         }
         let start = self.out.len();
-        self.push_str(text);
-        self.record_token(SyntaxKind::Comment, text, start);
+        // 注释是唯一可能携带行尾空白的原始文本（结构空白由渲染器生成）：
+        // 逐行裁掉行尾空白，保证产物不含 trailing whitespace，同时保留
+        // 注释正文与续行前导缩进。
+        if text.lines().any(|line| line != line.trim_end()) {
+            for (index, line) in text.split('\n').enumerate() {
+                if index > 0 {
+                    self.out.push('\n');
+                }
+                self.out.push_str(line.trim_end());
+            }
+        } else {
+            self.push_str(text);
+        }
+        self.record_token(SyntaxKind::Comment, start);
         self.line_start = false;
     }
 
@@ -462,19 +485,23 @@ impl<'a> Renderer<'a> {
         }
         let start = self.out.len();
         self.push_str(text);
-        self.record_token(kind, text, start);
+        self.record_token(kind, start);
         self.after_token(kind, text, generic);
     }
 
-    fn record_token(&mut self, kind: SyntaxKind, text: &str, start: usize) {
+    /// 记录刚写入输出的 token；文本与边界取自实际渲染结果（注释可能被裁行尾空白）。
+    fn record_token(&mut self, kind: SyntaxKind, start: usize) {
         if matches!(kind, SyntaxKind::Whitespace | SyntaxKind::Newline) {
             return;
         }
-        self.tokens.push(FormattedToken {
+        let Some(record) = self.record.as_mut() else {
+            return;
+        };
+        record.push(FormattedToken {
             kind,
-            text: text.to_string(),
+            text: self.out[start..].to_string(),
             start,
-            end: start + text.len(),
+            end: self.out.len(),
         });
     }
 

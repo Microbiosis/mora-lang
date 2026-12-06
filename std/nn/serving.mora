@@ -1,10 +1,10 @@
--- Mora Pure Standard Library: `std/nn/serving`
--- Continuous-Batching LLM Serving Engine written 100% in pure Mora:
--- - Powered by Go-style `spawn` + `channel` worker scheduling
--- - Backed by `KVPageAllocator` with RadixAttention prefix caching (`attach_prefix` / `cache_prefix`)
--- - OpenAI-compatible HTTP API (`/v1/chat/completions` with both JSON & real-time SSE token streaming,
---   `/v1/models`, `/health`, `/metrics`) via `std/net/http` + `std/trace` (`trace_http_middleware`)
--- - Native Model Context Protocol (MCP) server exposing LLM completion & telemetry tools via `std/mcp`
+// Mora Pure Standard Library: `std/nn/serving`
+// Continuous-Batching LLM Serving Engine written 100% in pure Mora:
+// - Powered by Go-style `spawn` + `channel` worker scheduling
+// - Backed by `KVPageAllocator` with RadixAttention prefix caching (`attach_prefix` / `cache_prefix`)
+// - OpenAI-compatible HTTP API (`/v1/chat/completions` with both JSON & real-time SSE token streaming,
+//   `/v1/models`, `/health`, `/metrics`) via `std/net/http` + `std/trace` (`trace_http_middleware`)
+// - Native Model Context Protocol (MCP) server exposing LLM completion & telemetry tools via `std/mcp`
 
 import "std/nn/layers"
 import "std/nn/tokenizer"
@@ -37,7 +37,7 @@ export struct ServingEngine
   worker_handle: task_handle<nil>
 end
 
--- Extract concatenated chat prompt text from OpenAI `messages: [{"role":..., "content":...}]` or `prompt`.
+// Extract concatenated chat prompt text from OpenAI `messages: [{"role":..., "content":...}]` or `prompt`.
 export task extract_prompt_text(body_obj: dict<string, any>): string
   let raw_prompt = body_obj.get("prompt")
   if raw_prompt != nil then
@@ -61,7 +61,7 @@ export task extract_prompt_text(body_obj: dict<string, any>): string
   return out
 end
 
--- Start a background continuous-batching scheduler fiber backed by `channel` + `KVPageAllocator`.
+// Start a background continuous-batching scheduler fiber backed by `channel` + `KVPageAllocator`.
 export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm"): ServingEngine
   let req_ch: channel<GenerationRequest | nil> = channel(64)
   let id_ch: channel<int> = channel(1)
@@ -70,9 +70,9 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
   let init_stats: dict<string, int> = { "requests_served": 0, "tokens_generated": 0, "prefix_hit_tokens": 0}
   stats_ch.send(init_stats)
 
-  -- Spawn cooperative continuous-batching worker fiber processing queued requests with RadixAttention!
-  -- Telemetry counters are maintained as plain locals: `dict.get` is statically
-  -- `V | nil`, and feeding that union straight into arithmetic is a type error.
+  // Spawn cooperative continuous-batching worker fiber processing queued requests with RadixAttention!
+  // Telemetry counters are maintained as plain locals: `dict.get` is statically
+  // `V | nil`, and feeding that union straight into arithmetic is a type error.
   let served = 0
   let tokens = 0
   let prefix = 0
@@ -87,7 +87,7 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
       let hit_tokens = kv.match_prefix(prompt_ids)
       let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
 
-      -- Stream token deltas one by one over the per-request channel!
+      // Stream token deltas one by one over the per-request channel!
       let idx = 0
       while idx < gen_ids.len()
         let tid = gen_ids[idx]
@@ -95,8 +95,8 @@ export task create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_alloca
         r.reply_ch.send(TokenDelta(token_id = tid, text = piece, done = false, prefix_hit_tokens = hit_tokens))
         assign idx = idx + 1
       end
-      -- Update aggregate engine telemetry atomically BEFORE signaling `done = true`
-      -- so immediate post-completion `/metrics` queries observe exact counts without races.
+      // Update aggregate engine telemetry atomically BEFORE signaling `done = true`
+      // so immediate post-completion `/metrics` queries observe exact counts without races.
       assign served = served + 1
       assign tokens = tokens + gen_ids.len()
       assign prefix = prefix + hit_tokens
@@ -126,7 +126,7 @@ export impl ServingEngine
     return st.set("prefix_cache_hits", kv_st["prefix_cache_hits"]).set("prefix_cached_pages", kv_st["prefix_cached_pages"]).set("used_pages", kv_st["used_pages"]).set("free_pages", kv_st["free_pages"])
   end
 
-  -- Enqueue a generation request and return a streaming `channel` of `TokenDelta`s.
+  // Enqueue a generation request and return a streaming `channel` of `TokenDelta`s.
   task submit_stream(self, prompt_text: string, max_tokens: int = 8): channel<TokenDelta>
     let rid = self.alloc_req_id()
     let reply_ch: channel<TokenDelta> = channel(max_tokens + 4)
@@ -135,7 +135,7 @@ export impl ServingEngine
     return reply_ch
   end
 
-  -- Blocking convenience wrapper returning full generated text & prefix hit telemetry.
+  // Blocking convenience wrapper returning full generated text & prefix hit telemetry.
   task generate_text(self, prompt_text: string, max_tokens: int = 8): dict<string, any>
     let ch = self.submit_stream(prompt_text, max_tokens)
     let full = ""
@@ -168,8 +168,8 @@ task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tc
   if err != nil then
     return json_response(400, { "error": "Invalid JSON body: " + str(err)})
   end
-  -- parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）；这是显式动态逃逸的落点，
-  -- 与 std/mcp 的 decode_mcp_http_response 同一口径。
+  // parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）；这是显式动态逃逸的落点，
+  // 与 std/mcp 的 decode_mcp_http_response 同一口径。
   let body_obj: any = parsed.get("ok")
   let prompt_text = extract_prompt_text(body_obj)
   let raw_max = body_obj.get("max_tokens")
@@ -216,11 +216,11 @@ task handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tc
   return json_response(200, out)
 end
 
--- Build an OpenAI-compatible `http.Router` with `std/trace` latency middleware attached:
--- - `POST /v1/chat/completions` (`stream: true` -> live SSE deltas + `[DONE]`; `stream: false` -> JSON)
--- - `GET  /v1/models`
--- - `GET  /metrics`
--- - `GET  /health`
+// Build an OpenAI-compatible `http.Router` with `std/trace` latency middleware attached:
+// - `POST /v1/chat/completions` (`stream: true` -> live SSE deltas + `[DONE]`; `stream: false` -> JSON)
+// - `GET  /v1/models`
+// - `GET  /metrics`
+// - `GET  /health`
 export task build_http_router(engine: ServingEngine): Router
   let r = router()
   assign r = r.use_middleware(trace_http_middleware())
@@ -248,7 +248,7 @@ export task build_http_router(engine: ServingEngine): Router
   return r
 end
 
--- Build a native MCP server (`std/mcp`) exposing `generate_completion` & `serving_stats` tools.
+// Build a native MCP server (`std/mcp`) exposing `generate_completion` & `serving_stats` tools.
 export task build_mcp_server(engine: ServingEngine): McpServer
   let srv = server("mora-llm-serving", "0.112.0")
   let gen_props: dict<string, any> = {}

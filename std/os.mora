@@ -1,11 +1,11 @@
--- Pure-Mora standard library: Sandboxed OS & Path Capability Surface (`std/os`)
---
--- Exposes first-class sandbox-verified `checked_path` capabilities backed by the
--- runtime's `FsContext` / `FsPolicy` (`Unrestricted` or `Confined`), isolated
--- per-runtime `virtual_cwd` (zero global `chdir` races), environment lookups,
--- host platform metadata.
---
--- 进程执行不在本库：那是领域能力，见 `std/proc`（基础库不许依赖上层库）。
+// Pure-Mora standard library: Sandboxed OS & Path Capability Surface (`std/os`)
+//
+// Exposes first-class sandbox-verified `checked_path` capabilities backed by the
+// runtime's `FsContext` / `FsPolicy` (`Unrestricted` or `Confined`), isolated
+// per-runtime `virtual_cwd` (zero global `chdir` races), environment lookups,
+// host platform metadata.
+//
+// 进程执行不在本库：那是领域能力，见 `std/proc`（基础库不许依赖上层库）。
 
 export task check_path(raw: string): checked_path ! io
   return file.check_path(raw)

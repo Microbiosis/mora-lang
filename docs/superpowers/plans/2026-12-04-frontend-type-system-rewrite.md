@@ -642,8 +642,11 @@ git commit -m "feat: harden owned HIR identity and type syntax"
 
 ### Task R1-6: Make formatting semantics-preserving
 
+> **Plan amendment (user-approved 2026-12-06):** The mechanical migration of legacy `--` line comments to `//` in `std/**/*.mora` and `examples/**/*.mora` is moved from R4-3 into this task. R1-6 makes the formatter consume v2 CST, where `--` is two unary minus tokens, so the comment-only corpus migration is a prerequisite for a green full suite. All other corpus migration remains R4-3 work.
+
 **Files:**
 - Modify: `src/syntax/format.rs`
+- Modify: `std/**/*.mora`, `examples/**/*.mora` (mechanical `--` → `//` comment migration only)
 - Test: `tests/cst_format_v2.rs`
 
 **Interfaces:**
@@ -675,18 +678,23 @@ Expected: FAIL because current fmt emits `--1`.
 
 Format only from CST token structure; insert whitespace to prevent token merging; preserve comments; never retokenize formatted text as a semantic check.
 
-- [ ] **Step 4: Verify full corpus idempotence and probe stdout/exit parity**
+- [ ] **Step 4: Migrate legacy line comments required by the v2 formatter**
+
+Mechanically migrate every legacy `--` line comment in `std/**/*.mora` and `examples/**/*.mora` to `//`. Do not change code semantics. Verify no legacy `--` comment lines remain in those trees.
+
+- [ ] **Step 5: Verify full corpus idempotence and probe stdout/exit parity**
 
 ```bash
 cargo test --test cst_format_v2 --test cst_format
+cargo test --all-targets -j 1 --no-fail-fast
 ```
 
 Expected: PASS.
 
-- [ ] **Step 5: Commit**
+- [ ] **Step 6: Commit**
 
 ```bash
-git add src/syntax/format.rs tests/cst_format_v2.rs
+git add src/syntax/format.rs tests/cst_format_v2.rs std examples
 git commit -m "fix: make formatter semantics-preserving"
 ```
 
@@ -1480,7 +1488,7 @@ Expected: FAIL on old syntax.
 
 - [ ] **Step 3: Implement and run the mechanical migrator**
 
-Migrate `task`→`fn`, `import/export`→`mod/use/pub`, `assign`→`place = expr`, `@tag`→`#[tag]`, comments, blocks and labels; then fix residual semantics with compiler diagnostics.
+Migrate `task`→`fn`, `import/export`→`mod/use/pub`, `assign`→`place = expr`, `@tag`→`#[tag]`, blocks and labels; then fix residual semantics with compiler diagnostics. The mechanical `--` → `//` comment migration for `std/` and `examples/` was already completed in R1-6 per the approved R1-6 amendment; do not duplicate it here.
 
 - [ ] **Step 4: Verify stdout/exit parity and full corpus**
 

@@ -1,8 +1,8 @@
--- Pure-Mora standard library: Compute & Service Trace Profiler (`std/trace`)
---
--- Unified nanosecond tracing interface covering `ComputeDag.run_profiled()`,
--- GPU `kernel` launches, KV-cache allocations, distributed `ProcessGroup`
--- collectives, and live HTTP/MCP service handlers with Chrome Trace Event JSON export.
+// Pure-Mora standard library: Compute & Service Trace Profiler (`std/trace`)
+//
+// Unified nanosecond tracing interface covering `ComputeDag.run_profiled()`,
+// GPU `kernel` launches, KV-cache allocations, distributed `ProcessGroup`
+// collectives, and live HTTP/MCP service handlers with Chrome Trace Event JSON export.
 
 export task trace_start(): nil
   let p = profiler()

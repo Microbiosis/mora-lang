@@ -1,6 +1,6 @@
--- Pure-Mora HTTP/1.1 + Router + Chunked + Keep-Alive + SSE Standard Library (`std/net/http`)
--- Built directly on Mora's Wave 2 async TCP primitives (`tcp_listen`, `tcp_connect`,
--- `tcp_listener`, `tcp_stream`, `spawn`, `context`) with zero Rust HTTP runtime coupling.
+// Pure-Mora HTTP/1.1 + Router + Chunked + Keep-Alive + SSE Standard Library (`std/net/http`)
+// Built directly on Mora's Wave 2 async TCP primitives (`tcp_listen`, `tcp_connect`,
+// `tcp_listener`, `tcp_stream`, `spawn`, `context`) with zero Rust HTTP runtime coupling.
 
 export struct HttpRequest
   method: string = "GET"
@@ -387,7 +387,7 @@ task read_chunked_body(stream: tcp_stream | tls_stream, max_body_bytes: int, ctx
       return ChunkedResult(body = "", body_bytes = b"", too_large = false, error = "invalid chunk size")
     end
     if chunk_size == 0 then
-      -- Consume optional trailing headers until blank CRLF line
+      // Consume optional trailing headers until blank CRLF line
       while true
         let trailer = stream.read_line(4096, ctx).trim()
         if trailer == "" then
@@ -402,7 +402,7 @@ task read_chunked_body(stream: tcp_stream | tls_stream, max_body_bytes: int, ctx
     let data = read_exact_bytes(stream, chunk_size, ctx)
     assign total = total + data.len()
     assign chunks = chunks.push(data)
-    -- Consume trailing CRLF after chunk payload
+    // Consume trailing CRLF after chunk payload
     let _crlf = stream.read_line(64, ctx)
   end
   let raw = bytes_concat(chunks)
@@ -615,7 +615,7 @@ export task serve_listener(listener: tcp_listener | tls_listener, handler: any, 
           break
         end
       else
-        -- Handler took raw stream ownership (e.g. SSE streaming)
+        // Handler took raw stream ownership (e.g. SSE streaming)
         break
       end
     end

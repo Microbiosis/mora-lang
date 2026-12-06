@@ -1,18 +1,18 @@
--- Mora Pure Standard Library: `std/nn/gguf`
--- Complete GGUF v2/v3 binary model checkpoint encoder/decoder implemented in pure Mora
--- over first-class zero-copy `bytes` buffers and `file.read_bytes_range` / `file.write_bytes`.
---
--- Supports:
--- - Magic `"GGUF"`, version 2 & 3, configurable alignment (`general.alignment`, default 32B)
--- - All 13 official `gguf_type` KV metadata types (`UINT8=0`..`FLOAT64=12`, including `ARRAY`)
--- - Hardware unquantized `ggml_type`s (`F32=0`, `F16=1`, `I8=24`, `I16=25`, `I32=26`, `I64=27`, `F64=28`, `BF16=30`)
--- - GGML block-quantized LLM formats `Q8_0` (`ggml_type=8`) & `Q4_0` (`ggml_type=2`) with dequantization to `f32`
--- - Automatic GGML reversed-dimension ↔ Mora row-major shape conversion
--- - Lazy header-only `inspect(path)` and single-tensor range `load_tensor(path, name, device?)`
+// Mora Pure Standard Library: `std/nn/gguf`
+// Complete GGUF v2/v3 binary model checkpoint encoder/decoder implemented in pure Mora
+// over first-class zero-copy `bytes` buffers and `file.read_bytes_range` / `file.write_bytes`.
+//
+// Supports:
+// - Magic `"GGUF"`, version 2 & 3, configurable alignment (`general.alignment`, default 32B)
+// - All 13 official `gguf_type` KV metadata types (`UINT8=0`..`FLOAT64=12`, including `ARRAY`)
+// - Hardware unquantized `ggml_type`s (`F32=0`, `F16=1`, `I8=24`, `I16=25`, `I32=26`, `I64=27`, `F64=28`, `BF16=30`)
+// - GGML block-quantized LLM formats `Q8_0` (`ggml_type=8`) & `Q4_0` (`ggml_type=2`) with dequantization to `f32`
+// - Automatic GGML reversed-dimension ↔ Mora row-major shape conversion
+// - Lazy header-only `inspect(path)` and single-tensor range `load_tensor(path, name, device?)`
 
 export let GGUF_DEFAULT_ALIGNMENT: int = 32
 
--- Official GGUF metadata value type tags (`gguf_type`)
+// Official GGUF metadata value type tags (`gguf_type`)
 export let GGUF_TYPE_UINT8: int = 0
 export let GGUF_TYPE_INT8: int = 1
 export let GGUF_TYPE_UINT16: int = 2
@@ -27,7 +27,7 @@ export let GGUF_TYPE_UINT64: int = 10
 export let GGUF_TYPE_INT64: int = 11
 export let GGUF_TYPE_FLOAT64: int = 12
 
--- Official GGML tensor type IDs (`ggml_type`)
+// Official GGML tensor type IDs (`ggml_type`)
 export let GGML_TYPE_F32: int = 0
 export let GGML_TYPE_F16: int = 1
 export let GGML_TYPE_Q4_0: int = 2
@@ -78,7 +78,7 @@ struct ReadResult
   error: string
 end
 
--- Typed metadata constructors for full 13-type GGUF v3 metadata control
+// Typed metadata constructors for full 13-type GGUF v3 metadata control
 export task meta_u8(v: int): GgufMetaValue
   return GgufMetaValue(value_type = GGUF_TYPE_UINT8, value = v, elem_type = -1)
 end
@@ -189,7 +189,7 @@ task reverse_int_list(xs: list<int>): list<int>
   return out
 end
 
--- Little-endian primitive encoders over first-class `bytes`
+// Little-endian primitive encoders over first-class `bytes`
 task enc_u8(v: int): bytes
   return b"".push(v & 255)
 end
@@ -227,7 +227,7 @@ task enc_gguf_string(s: string): bytes
   return enc_u64(raw.len()).concat(raw)
 end
 
--- Little-endian primitive decoders with bounds checking
+// Little-endian primitive decoders with bounds checking
 task read_scalar_int(buf: bytes, pos: int, width: int, dt: string): ReadResult
   let total = buf.len()
   if pos + width > total then
@@ -377,7 +377,7 @@ task normalize_meta_entry(raw: any): result<GgufMetaValue, string>
   return Err("gguf: unsupported metadata value of Mora type '" + ty + "'")
 end
 
--- Dequantize GGML `Q8_0` blocks (each 34 bytes = [f16 scale (2B), 32 x i8 quants (32B)]) into Tensor<f32>.
+// Dequantize GGML `Q8_0` blocks (each 34 bytes = [f16 scale (2B), 32 x i8 quants (32B)]) into Tensor<f32>.
 export task dequantize_q8_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string>
   let numel = 1
   for d in shape
@@ -408,8 +408,8 @@ export task dequantize_q8_0(raw: bytes, shape: list<int>, device: string = "cpu"
   return Ok(flat.reshape(shape).into_dyn())
 end
 
--- Dequantize GGML `Q4_0` blocks (each 18 bytes = [f16 scale (2B), 16B packed low/high nibbles]) into Tensor<f32>.
--- GGML Q4_0 layout: first 16 values = (byte & 0x0F) - 8; next 16 values = (byte >> 4) - 8.
+// Dequantize GGML `Q4_0` blocks (each 18 bytes = [f16 scale (2B), 16B packed low/high nibbles]) into Tensor<f32>.
+// GGML Q4_0 layout: first 16 values = (byte & 0x0F) - 8; next 16 values = (byte >> 4) - 8.
 export task dequantize_q4_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string>
   let numel = 1
   for d in shape
@@ -450,7 +450,7 @@ export task dequantize_q4_0(raw: bytes, shape: list<int>, device: string = "cpu"
   return Ok(flat.reshape(shape).into_dyn())
 end
 
--- Quantize a float tensor (numel % 32 == 0) into raw GGML `Q8_0` block `bytes`.
+// Quantize a float tensor (numel % 32 == 0) into raw GGML `Q8_0` block `bytes`.
 export task quantize_q8_0(t: DynTensor): result<bytes, string>
   let numel = t.numel()
   if numel % 32 != 0 then
@@ -501,12 +501,12 @@ task decode_tensor_payload(raw: bytes, name: string, dims: list<int>, ggml_type:
   return Ok(Tensor ::from_bytes(raw, dims, mora_dt, device).into_dyn())
 end
 
--- Parse GGUF v2/v3 header from a `bytes` buffer (header prefix or complete file).
+// Parse GGUF v2/v3 header from a `bytes` buffer (header prefix or complete file).
 export task gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string>
   if raw_buf.len() < 24 then
     return Err("gguf: buffer shorter than 24-byte GGUF header")
   end
-  -- Verify ASCII magic "GGUF"
+  // Verify ASCII magic "GGUF"
   if raw_buf[0 .. 4] != b"GGUF" then
     return Err("gguf: invalid magic header (expected 'GGUF')")
   end
@@ -589,7 +589,7 @@ export task gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string>
     if nbytes < 0 then
       return Err("gguf: unsupported or misaligned ggml_type " + str(tid) + " for tensor '" + name + "'")
     end
-    -- Reverse GGML inner-first dims into Mora row-major shape
+    // Reverse GGML inner-first dims into Mora row-major shape
     let mora_shape = reverse_int_list(ggml_dims)
     let info = GgufTensorInfo(name = name, dims = mora_shape, ggml_type = tid, type_name = ggml_type_name(tid), offset = rel_off, nbytes = nbytes)
     assign tensors = tensors.set(name, info)
@@ -601,7 +601,7 @@ export task gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string>
   return Ok(GgufHeader(version = version, tensor_count = tensor_count, kv_count = kv_count, alignment = alignment, data_offset = data_offset, metadata = meta, metadata_types = meta_types, tensors = tensors))
 end
 
--- Encode tensors + metadata into a compliant GGUF v3 binary `bytes` buffer.
+// Encode tensors + metadata into a compliant GGUF v3 binary `bytes` buffer.
 export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<bytes, string>
   if alignment <= 0 or(alignment % 8) != 0 then
     return Err("gguf: alignment must be a positive multiple of 8")
@@ -617,7 +617,7 @@ export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string,
 
   let parts: list<bytes> = [b"GGUF", enc_u32(3), enc_u64(tensor_names.len()), enc_u64(meta_keys.len())]
 
-  -- Write KV metadata section
+  // Write KV metadata section
   for raw_k in meta_keys
     let k = str(raw_k)
     let mv: GgufMetaValue = normalize_meta_entry(eff_meta.get(k))?
@@ -627,7 +627,7 @@ export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string,
     assign parts = parts.push(payload_chunk)
   end
 
-  -- Prepare tensor payloads and write tensor info directory
+  // Prepare tensor payloads and write tensor info directory
   let payload_chunks: list<bytes> = []
   let rel_offset = 0
   for raw_name in tensor_names
@@ -672,7 +672,7 @@ export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string,
   return Ok(bytes_concat(final_parts))
 end
 
--- Decode an in-memory GGUF `bytes` buffer into tensors on `device` (default `"cpu"`).
+// Decode an in-memory GGUF `bytes` buffer into tensors on `device` (default `"cpu"`).
 export task gguf_decode(raw_buf: bytes, device: string = "cpu"): result<GgufFile, string>
   let hdr: GgufHeader = gguf_inspect_bytes(raw_buf)?
   let out_tensors: dict<string, DynTensor> = {}
@@ -695,15 +695,15 @@ export task gguf_decode(raw_buf: bytes, device: string = "cpu"): result<GgufFile
   return Ok(GgufFile(header = hdr, metadata = hdr.metadata, tensors = out_tensors))
 end
 
--- Save tensors + metadata as a GGUF v3 checkpoint file on disk.
+// Save tensors + metadata as a GGUF v3 checkpoint file on disk.
 export task gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<int, string>
   let buf: bytes = gguf_encode(tensors, metadata, alignment)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
 end
 
--- Lazily inspect a `.gguf` file header from disk using exponentially growing prefix range reads
--- (reads ONLY the metadata/tensor-directory prefix, never the bulk tensor weight blob!).
+// Lazily inspect a `.gguf` file header from disk using exponentially growing prefix range reads
+// (reads ONLY the metadata/tensor-directory prefix, never the bulk tensor weight blob!).
 export task gguf_inspect(path: string): result<GgufHeader, string>
   if ! file.exists(path) then
     return Err("gguf: file not found: " + path)
@@ -729,7 +729,7 @@ export task gguf_inspect(path: string): result<GgufHeader, string>
   return Err("gguf: failed to inspect header")
 end
 
--- Lazily load a SINGLE named tensor from a `.gguf` file on disk via exact range I/O.
+// Lazily load a SINGLE named tensor from a `.gguf` file on disk via exact range I/O.
 export task gguf_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
   let hdr: GgufHeader = gguf_inspect(path)?
   let info = hdr.tensors.get(name)
@@ -744,7 +744,7 @@ export task gguf_load_tensor(path: string, name: string, device: string = "cpu")
   end
 end
 
--- Load an entire `.gguf` checkpoint from disk onto `device` (default `"cpu"`).
+// Load an entire `.gguf` checkpoint from disk onto `device` (default `"cpu"`).
 export task gguf_load(path: string, device: string = "cpu"): result<GgufFile, string>
   if ! file.exists(path) then
     return Err("gguf: file not found: " + path)
@@ -753,7 +753,7 @@ export task gguf_load(path: string, device: string = "cpu"): result<GgufFile, st
   return gguf_decode(buf, device)
 end
 
--- Short aliases for single-module callers (`import "std/nn/gguf"`).
+// Short aliases for single-module callers (`import "std/nn/gguf"`).
 export task inspect_bytes(buf: bytes): result<GgufHeader, string>
   return gguf_inspect_bytes(buf)
 end

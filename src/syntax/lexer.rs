@@ -282,7 +282,29 @@ pub fn tokenize(source: &str) -> Vec<LosslessLexeme<'_>> {
 
 /// Returns the lossless token stream and lexical diagnostics.
 pub fn tokenize_with_errors(source: &str) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
-    let scanned = scan::scan(source, scan::ScanMode::LegacyLossless);
+    project(source, scan::scan(source, scan::ScanMode::LegacyLossless))
+}
+
+/// Returns every source byte as a token under the v2 lexical contract.
+///
+/// Comments are `//` and `/* */` only; `--` is two unary minus tokens.
+/// Crate-internal: the formatter builds its CST through
+/// [`super::parse_green_v2`], which is the single public v2 entry point.
+pub(crate) fn tokenize_v2(source: &str) -> Vec<LosslessLexeme<'_>> {
+    tokenize_v2_with_errors(source).0
+}
+
+/// Returns the v2-contract lossless token stream and lexical diagnostics.
+pub(crate) fn tokenize_v2_with_errors(
+    source: &str,
+) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
+    project(source, scan::scan(source, scan::ScanMode::V2Lossless))
+}
+
+fn project(
+    source: &str,
+    scanned: Vec<scan::ScannedToken>,
+) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
     let mut tokens = Vec::with_capacity(scanned.len());
     let mut errors = Vec::new();
     for token in scanned {

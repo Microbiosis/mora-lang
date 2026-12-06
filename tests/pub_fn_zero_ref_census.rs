@@ -139,8 +139,8 @@ fn pub_fn_census() -> BTreeMap<String, (String, usize)> {
     out
 }
 
-/// **普查规模**：`pub fn` 总数落在 `[250, 730]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
-/// 树架构 Stage C/C1 新增无损 CST 基座，R1-1 增加中立前端契约后）。
+/// **普查规模**：`pub fn` 总数落在 `[250, 745]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
+/// 树架构 Stage C/C1 新增无损 CST 基座，R1-1 增加中立前端契约，R1-6 增加唯一公开的 v2 CST 入口后）。
 ///
 /// 低于下界说明抽样的源码树变了；高于上界说明**新增了大量 public API**，
 /// 应重新做一次「零引用」分类。
@@ -169,9 +169,15 @@ fn d386_pub_fn_census_scale_is_stable() {
     // source-aware HirSpan anchors, and diagnostic-free TypedHirProgram construction.
     // These entry points are wired through HIR lowering, pipeline/LSP, or contract tests;
     // the measured census is now 736, so the upper bound moves to 740.
+    // R1-6 adds exactly one public name: `syntax::parse_green_v2`. The formatter consumes
+    // the v2 lexical contract (`//` + `/* */` comments, `--` = two unary minus), and the
+    // formatter contract tests are separate crates that must observe the very CST
+    // `format_document` consumes, so this single entry point cannot be `pub(crate)`.
+    // Its companions (`tokenize_v2`, `tokenize_v2_with_errors`, `parse_v2`) are
+    // crate-internal and are therefore not counted. Measured census: 741.
     assert!(
-        (250..=740).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 740] —— 源码树结构变了？",
+        (250..=745).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 745] —— 源码树结构变了？",
         c.len()
     );
 }

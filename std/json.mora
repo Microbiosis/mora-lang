@@ -1,6 +1,6 @@
--- Pure-Mora Standard Library: `std/json`
--- High-level RFC 8259 JSON encoding, decoding, and compile-time `@tag(json=...)`
--- schema-aware struct serialization over Mora's unified bounded `flow::json` core.
+// Pure-Mora Standard Library: `std/json`
+// High-level RFC 8259 JSON encoding, decoding, and compile-time `@tag(json=...)`
+// schema-aware struct serialization over Mora's unified bounded `flow::json` core.
 
 export task json_parse(text: string): any
   return json.parse(text)
@@ -15,9 +15,9 @@ export task json_decode_object(text: string): dict<string, any>
   return parsed
 end
 
--- Encode a field-value dict using compile-time `Struct::tags()` `@tag(json=...)` metadata.
--- Supports wire field renaming (`@tag(json="user_id")`), field skip (`@tag(json="-")`),
--- and omit-empty (`@tag(json="bio,omitempty")`).
+// Encode a field-value dict using compile-time `Struct::tags()` `@tag(json=...)` metadata.
+// Supports wire field renaming (`@tag(json="user_id")`), field skip (`@tag(json="-")`),
+// and omit-empty (`@tag(json="bio,omitempty")`).
 export task json_encode_tagged(fields: dict<string, any>, tags: dict<string, dict<string, string>>): string
   let wire: dict<string, any> = {}
   let ks = fields.keys()
@@ -60,7 +60,7 @@ export task json_encode_tagged(fields: dict<string, any>, tags: dict<string, dic
   return json.stringify(wire)
 end
 
--- Decode a JSON object string into logical struct field names using `Struct::tags()` `@tag(json=...)`.
+// Decode a JSON object string into logical struct field names using `Struct::tags()` `@tag(json=...)`.
 export task json_decode_tagged(text: string, tags: dict<string, dict<string, string>>): dict<string, any>
   let raw: dict<string, any> = json.parse(text)
   let out: dict<string, any> = {}

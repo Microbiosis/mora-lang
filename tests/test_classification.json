@@ -381,6 +381,10 @@
       "class": "Contract",
       "note": "Contract tests for cst_format."
     },
+    "tests/cst_format_token_recording.rs": {
+      "class": "Contract",
+      "note": "Contract guard proving the default format path allocates no per-token records and that token recording stays opt-in."
+    },
     "tests/cst_format_v2.rs": {
       "class": "Contract",
       "note": "Contract tests for semantics-preserving v2 CST formatting and token boundaries."

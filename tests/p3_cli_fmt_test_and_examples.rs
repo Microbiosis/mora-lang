@@ -29,7 +29,7 @@ fn p3_mora_fmt_cli_check_inplace_stdout_stdin_and_idempotence() {
     let target = sub.join("sample.mora");
 
     let messy = "\
--- header comment
+// header comment
 struct Config
 name:string @tag(desc=\"cfg\")
 limit:int=10
@@ -44,7 +44,7 @@ end
 
 let xs:list<int> = [1,2,-3]
 if xs.len()>0 then
-print(xs[0]+(-1))  -- inline note
+print(xs[0]+(-1))  // inline note
 else
 print(0)
 end
@@ -88,7 +88,7 @@ end
     );
     assert!(formatted_stdout.contains("name: string @tag(desc = \"cfg\")"));
     assert!(formatted_stdout.contains("let xs: list<int> = [1, 2, -3]"));
-    assert!(formatted_stdout.contains("  print(xs[0] + (-1)) -- inline note"));
+    assert!(formatted_stdout.contains("  print(xs[0] + (-1)) // inline note"));
     assert!(formatted_stdout.contains("\nelse\n  print(0)\nend\n"));
     assert!(formatted_stdout.contains("  task label(self): string\n  task greet(self): string\n    return \"hi:\" + self.label()\n  end\nend\n"));
 

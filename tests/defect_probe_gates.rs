@@ -178,7 +178,7 @@ impl ProbeEntry {
             ],
         )?;
         let command = required_string(object, "command")?;
-        if !matches!(command.as_str(), "run" | "check" | "fmt") {
+        if !matches!(command.as_str(), "run" | "check" | "fmt" | "fmt_run") {
             return Err(format!("unknown command {command:?}"));
         }
         let timeout_ms = match object.get("timeout_ms") {
@@ -808,9 +808,70 @@ fn execute(entry: &ProbeEntry) -> ProbeResult<CommandOutput> {
         "fmt" => {
             command.args(["fmt", "--stdout"]).arg(&entry.path);
         }
+        "fmt_run" => return execute_format_then_run(entry),
         _ => unreachable!("command validated during manifest load"),
     }
     execute_command(command, &entry.id, entry.timeout_ms)
+}
+
+/// Formats the probe with `mora fmt --stdout`, then executes both the original
+/// and the formatted program and requires identical stdout and exit status.
+///
+/// The returned output is the formatted program's run, so the manifest's
+/// `exit_code` / `stdout_contains` assertions still describe real observable
+/// behavior rather than a shape-only formatting result.
+fn execute_format_then_run(entry: &ProbeEntry) -> ProbeResult<CommandOutput> {
+    let mut format_command = Command::new(env!("CARGO_BIN_EXE_mora"));
+    format_command.current_dir(env!("CARGO_MANIFEST_DIR"));
+    format_command.args(["fmt", "--stdout"]).arg(&entry.path);
+    let formatted = execute_command(format_command, &entry.id, entry.timeout_ms)?;
+    if formatted.exit_code != Some(0) {
+        return Err(format!(
+            "{}: fmt --stdout must succeed before the parity run\nstdout:\n{}\nstderr:\n{}",
+            entry.id, formatted.stdout, formatted.stderr
+        )
+        .into());
+    }
+
+    let directory = TempDir::new("defect_probe_fmt_run_");
+    let formatted_path = directory.file("formatted.mora");
+    std::fs::write(&formatted_path, &formatted.stdout)
+        .map_err(|error| format!("{}: write formatted fixture: {error}", entry.id))?;
+
+    let original = run_source(Path::new(&entry.path), &entry.id, entry.timeout_ms)?;
+    let reformatted = run_source(&formatted_path, &entry.id, entry.timeout_ms)?;
+    assert_format_run_parity(&entry.id, &original, &reformatted)?;
+    Ok(reformatted)
+}
+
+fn run_source(path: &Path, id: &str, timeout_ms: u64) -> ProbeResult<CommandOutput> {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_mora"));
+    command.current_dir(env!("CARGO_MANIFEST_DIR"));
+    command.arg("run").arg(path);
+    execute_command(command, id, timeout_ms)
+}
+
+fn assert_format_run_parity(
+    id: &str,
+    original: &CommandOutput,
+    formatted: &CommandOutput,
+) -> ProbeResult<()> {
+    if original.exit_code != formatted.exit_code {
+        return Err(format!(
+            "{id}: formatting changed the exit status\noriginal: {:?}\nformatted: {:?}\n\
+             original stdout:\n{}\nformatted stdout:\n{}",
+            original.exit_code, formatted.exit_code, original.stdout, formatted.stdout
+        )
+        .into());
+    }
+    if original.stdout != formatted.stdout {
+        return Err(format!(
+            "{id}: formatting changed stdout\noriginal:\n{}\nformatted:\n{}",
+            original.stdout, formatted.stdout
+        )
+        .into());
+    }
+    Ok(())
 }
 
 fn execute_command(command: Command, id: &str, timeout_ms: u64) -> ProbeResult<CommandOutput> {
@@ -1307,6 +1368,56 @@ fn platform_gate_matches_current_target() {
     assert_eq!(Platform::Windows.supports(), cfg!(windows));
     assert_eq!(Platform::Linux.supports(), cfg!(target_os = "linux"));
     assert_eq!(Platform::MacOS.supports(), cfg!(target_os = "macos"));
+}
+
+#[test]
+fn format_then_run_parity_rejects_stdout_and_exit_drift() {
+    let original = CommandOutput {
+        exit_code: Some(0),
+        stdout: "fmt-run-parity\n2\n".to_string(),
+        stderr: String::new(),
+    };
+    let matching = CommandOutput {
+        exit_code: Some(0),
+        stdout: "fmt-run-parity\n2\n".to_string(),
+        stderr: String::new(),
+    };
+    assert!(
+        assert_format_run_parity("v3_45_fmt_output_roundtrip", &original, &matching).is_ok(),
+        "identical stdout and exit status must satisfy the parity guard"
+    );
+
+    let stdout_drift = CommandOutput {
+        exit_code: Some(0),
+        stdout: "fmt-run-parity\n3\n".to_string(),
+        stderr: String::new(),
+    };
+    let error = assert_format_run_parity("v3_45_fmt_output_roundtrip", &original, &stdout_drift)
+        .expect_err("stdout drift must fail the parity guard");
+    assert!(error.to_string().contains("stdout"), "{error}");
+
+    let exit_drift = CommandOutput {
+        exit_code: Some(2),
+        stdout: "fmt-run-parity\n2\n".to_string(),
+        stderr: String::new(),
+    };
+    let error = assert_format_run_parity("v3_45_fmt_output_roundtrip", &original, &exit_drift)
+        .expect_err("exit status drift must fail the parity guard");
+    assert!(error.to_string().contains("exit status"), "{error}");
+}
+
+#[test]
+fn manifest_rejects_unknown_probe_commands() {
+    let directory = TempDir::new("defect_probe_manifest_command_");
+    let path = directory.path().join("manifest.json");
+    std::fs::write(
+        &path,
+        r#"{"schema_version":1,"probes":[{"id":"bad-command","path":"tests/fixtures/defect_probes/p3_fmt.mora","classification":"Contract","platform":"any","command":"fmt-then-run","expect":"success","exit_code":0,"diagnostic_code":null,"span":null}]}"#,
+    )
+    .expect("write invalid manifest");
+    let error = ProbeManifest::load(path.to_str().expect("manifest path"))
+        .expect_err("unknown probe command must be rejected");
+    assert!(error.to_string().contains("unknown command"), "{error}");
 }
 
 #[test]

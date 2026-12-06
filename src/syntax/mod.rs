@@ -33,6 +33,23 @@ pub fn parse_green(src: &str) -> GreenNode {
     parser::parse_into_green(src)
 }
 
+/// 以 v2 词法契约构建结构化绿树（仅格式化器等前端工具入口）。
+///
+/// 注释只认 `//` 与 `/* */`，`--` 是两个一元负号 token；关键字分类沿用
+/// 当前解析器消费的表。生产 parse/execute 管线的切换属于 R5-2，本入口
+/// 不改变 `parse_green` / `parse` 的行为。
+///
+/// 这是 v2 契约唯一的公开入口：格式化器契约测试（`tests/cst_format*.rs`，
+/// 独立 crate）必须能观察 `format_document` 实际消费的同一棵 v2 CST，
+/// 因此无法降为 `pub(crate)`；`tokenize_v2` / `tokenize_v2_with_errors` /
+/// `parse_v2` 都只在 crate 内部使用，保持 `pub(crate)`。
+pub fn parse_green_v2(src: &str) -> GreenNode {
+    parser::parse(
+        crate::common::ids::SourceId::new(0),
+        lexer::tokenize_v2(src),
+    )
+}
+
 /// 把源码解析为带真实来源身份的结构化绿树。
 pub fn parse_green_with_source_id(source_id: crate::common::ids::SourceId, src: &str) -> GreenNode {
     parser::parse(source_id, tokenize(src))
@@ -41,4 +58,9 @@ pub fn parse_green_with_source_id(source_id: crate::common::ids::SourceId, src: 
 /// 把源码解析为红树根（按需构造子视图）。
 pub fn parse(src: &str) -> Arc<SyntaxNode> {
     SyntaxNode::new_root(parse_green(src))
+}
+
+/// 以 v2 词法契约解析红树根（仅格式化器区间入口；生产管线切换属于 R5-2）。
+pub(crate) fn parse_v2(src: &str) -> Arc<SyntaxNode> {
+    SyntaxNode::new_root(parse_green_v2(src))
 }

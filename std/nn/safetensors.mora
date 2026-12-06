@@ -1,7 +1,7 @@
--- Mora Pure Standard Library: `std/nn/safetensors`
--- Full Hugging Face Safetensors binary weight serialization/deserialization specification
--- implemented in pure Mora over first-class zero-copy `bytes` buffers and
--- `CheckedPath`-confined range I/O (`file.read_bytes_range` / `file.write_bytes`).
+// Mora Pure Standard Library: `std/nn/safetensors`
+// Full Hugging Face Safetensors binary weight serialization/deserialization specification
+// implemented in pure Mora over first-class zero-copy `bytes` buffers and
+// `CheckedPath`-confined range I/O (`file.read_bytes_range` / `file.write_bytes`).
 
 export let MAX_HEADER_SIZE: int = 100000000
 
@@ -224,7 +224,7 @@ task parse_and_validate_header(header_bytes: bytes, header_len: int, trailing_da
     end
   end
 
-  -- Strict security verification: non-overlapping, contiguous, zero-hole byte coverage
+  // Strict security verification: non-overlapping, contiguous, zero-hole byte coverage
   let sorted = sort_ranges_by_start(info_list)
   let cursor = 0
   for ti in sorted
@@ -243,7 +243,7 @@ task parse_and_validate_header(header_bytes: bytes, header_len: int, trailing_da
   return Ok(SafetensorsHeader(header_len = header_len, data_offset = 8 + header_len, metadata = meta, tensors = infos))
 end
 
--- Serialize a dict<string, DynTensor> (+ optional string metadata) into a compliant Safetensors `bytes` buffer.
+// Serialize a dict<string, DynTensor> (+ optional string metadata) into a compliant Safetensors `bytes` buffer.
 export task safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string>
   let names = tensors.keys().sort()
   let hdr_obj: dict<string, any> = {}
@@ -279,7 +279,7 @@ export task safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<
 
   let hdr_json = json.stringify(hdr_obj)
   let raw_len = hdr_json.byte_len()
-  -- Pad JSON header with ASCII spaces (0x20) so 8 + header_len is 8-byte aligned
+  // Pad JSON header with ASCII spaces (0x20) so 8 + header_len is 8-byte aligned
   let rem = raw_len % 8
   let pad = if rem == 0 then 0 else 8 - rem end
   let padded_hdr = if pad > 0 then(hdr_json + spaces_str(pad)).to_bytes() else hdr_json.to_bytes() end
@@ -296,7 +296,7 @@ export task safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<
   return Ok(bytes_concat(all_parts))
 end
 
--- Inspect ONLY the header metadata from an in-memory `bytes` buffer (no tensor deserialization).
+// Inspect ONLY the header metadata from an in-memory `bytes` buffer (no tensor deserialization).
 export task safetensors_inspect_bytes(raw_buf: bytes): result<SafetensorsHeader, string>
   let total = raw_buf.len()
   if total < 8 then
@@ -314,7 +314,7 @@ export task safetensors_inspect_bytes(raw_buf: bytes): result<SafetensorsHeader,
   return parse_and_validate_header(hdr_bytes, header_len, trailing)
 end
 
--- Decode an in-memory `bytes` Safetensors buffer into tensors on `device` (default `"cpu"`).
+// Decode an in-memory `bytes` Safetensors buffer into tensors on `device` (default `"cpu"`).
 export task safetensors_decode(raw_buf: bytes, device: string = "cpu"): result<SafetensorsFile, string>
   let hdr: SafetensorsHeader = safetensors_inspect_bytes(raw_buf)?
   let out_tensors: dict<string, DynTensor> = {}
@@ -331,14 +331,14 @@ export task safetensors_decode(raw_buf: bytes, device: string = "cpu"): result<S
   return Ok(SafetensorsFile(metadata = hdr.metadata, headers = hdr.tensors, tensors = out_tensors))
 end
 
--- Save tensors directly to disk using CheckedPath-confined binary I/O; returns total bytes written.
+// Save tensors directly to disk using CheckedPath-confined binary I/O; returns total bytes written.
 export task safetensors_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<int, string>
   let buf: bytes = safetensors_encode(tensors, metadata)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
 end
 
--- Lazily inspect a `.safetensors` file header from disk (reads ONLY 8 + header_len bytes).
+// Lazily inspect a `.safetensors` file header from disk (reads ONLY 8 + header_len bytes).
 export task safetensors_inspect(path: string): result<SafetensorsHeader, string>
   if ! file.exists(path) then
     return Err("safetensors: file not found: " + path)
@@ -360,7 +360,7 @@ export task safetensors_inspect(path: string): result<SafetensorsHeader, string>
   return parse_and_validate_header(hdr_bytes, header_len, trailing)
 end
 
--- Lazily load a SINGLE named tensor from disk (reads ONLY header + that tensor's byte slice!).
+// Lazily load a SINGLE named tensor from disk (reads ONLY header + that tensor's byte slice!).
 export task safetensors_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
   let hdr: SafetensorsHeader = safetensors_inspect(path)?
   let info = hdr.tensors.get(name)
@@ -376,7 +376,7 @@ export task safetensors_load_tensor(path: string, name: string, device: string =
   end
 end
 
--- Load an entire `.safetensors` checkpoint from disk onto `device` (default `"cpu"`).
+// Load an entire `.safetensors` checkpoint from disk onto `device` (default `"cpu"`).
 export task safetensors_load(path: string, device: string = "cpu"): result<SafetensorsFile, string>
   if ! file.exists(path) then
     return Err("safetensors: file not found: " + path)
@@ -385,7 +385,7 @@ export task safetensors_load(path: string, device: string = "cpu"): result<Safet
   return safetensors_decode(buf, device)
 end
 
--- Short aliases for single-module callers (`import "std/nn/safetensors"`).
+// Short aliases for single-module callers (`import "std/nn/safetensors"`).
 export task encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string>
   return safetensors_encode(tensors, metadata)
 end

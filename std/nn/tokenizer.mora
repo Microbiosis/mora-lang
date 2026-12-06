@@ -1,10 +1,10 @@
--- Mora Pure Standard Library: `std/nn/tokenizer`
--- Byte-level BPE (Byte-Pair Encoding) Tokenizer implemented 100% in pure Mora:
--- - Lossless 256-byte base alphabet encoded as canonical hex byte tokens (`b00`..`bff`)
---   concatenated via `"+"` during BPE merges so every UTF-8 string round-trips 100% losslessly
--- - `train_bpe(corpus, num_merges)`: trains real frequency-ranked BPE merge rules in pure Mora
--- - `encode(text, add_bos?, add_eos?)` & `decode(ids, skip_special?)`
--- - Direct `from_gguf_metadata(meta)` & `to_gguf_metadata()` integration with `std/nn/gguf`
+// Mora Pure Standard Library: `std/nn/tokenizer`
+// Byte-level BPE (Byte-Pair Encoding) Tokenizer implemented 100% in pure Mora:
+// - Lossless 256-byte base alphabet encoded as canonical hex byte tokens (`b00`..`bff`)
+//   concatenated via `"+"` during BPE merges so every UTF-8 string round-trips 100% losslessly
+// - `train_bpe(corpus, num_merges)`: trains real frequency-ranked BPE merge rules in pure Mora
+// - `encode(text, add_bos?, add_eos?)` & `decode(ids, skip_special?)`
+// - Direct `from_gguf_metadata(meta)` & `to_gguf_metadata()` integration with `std/nn/gguf`
 
 import "std/nn/gguf"
 
@@ -50,7 +50,7 @@ task parse_hex_nibble(ch: string): int
   return -1
 end
 
--- Canonical hex token representation for a single byte `0..255`, e.g. 65 -> "b41".
+// Canonical hex token representation for a single byte `0..255`, e.g. 65 -> "b41".
 export task byte_token_name(b: int): string
   let hi = (b >> 4) & 15
   let lo = b & 15
@@ -64,7 +64,7 @@ task unwrap_int(v: any, fallback: int): int
   return int(v)
 end
 
--- Decode a single hex-byte token (`"b41"`) or merged token (`"b41+b42"`) into raw `bytes`.
+// Decode a single hex-byte token (`"b41"`) or merged token (`"b41+b42"`) into raw `bytes`.
 task token_to_bytes(tok: string): bytes
   let out: bytes = b""
   let parts = tok.split("+")
@@ -77,7 +77,7 @@ task token_to_bytes(tok: string): bytes
       assign out = out.push((hi << 4) | lo)
       nil
     else
-      -- Plain UTF-8 token (e.g. from external GGUF vocabularies)
+      // Plain UTF-8 token (e.g. from external GGUF vocabularies)
       assign out = out.concat(part.to_bytes())
       nil
     end
@@ -85,7 +85,7 @@ task token_to_bytes(tok: string): bytes
   return out
 end
 
--- Construct the base 259-token lossless byte-level tokenizer (256 bytes + <bos>, <eos>, <unk>).
+// Construct the base 259-token lossless byte-level tokenizer (256 bytes + <bos>, <eos>, <unk>).
 export task byte_level_base_tokenizer(): Tokenizer
   let vocab: list<string> = []
   let t2i: dict<string, int> = {}
@@ -107,7 +107,7 @@ export task byte_level_base_tokenizer(): Tokenizer
   return Tokenizer(vocab = vocab, token_to_id = t2i, merges = merges, merge_ranks = ranks, bos_id = 256, eos_id = 257, unk_id = 258)
 end
 
--- Construct a `Tokenizer` from explicit vocab list and `"left right"` BPE merge strings.
+// Construct a `Tokenizer` from explicit vocab list and `"left right"` BPE merge strings.
 export task from_vocab_and_merges(vocab: list<string>, merge_lines: list<string>, bos_id: int = 256, eos_id: int = 257, unk_id: int = 258): Tokenizer
   let t2i: dict<string, int> = {}
   let i = 0
@@ -139,7 +139,7 @@ export task from_vocab_and_merges(vocab: list<string>, merge_lines: list<string>
   return Tokenizer(vocab = vocab, token_to_id = t2i, merges = merges, merge_ranks = ranks, bos_id = bos_id, eos_id = eos_id, unk_id = unk_id)
 end
 
--- Train a real frequency-ranked byte-level BPE tokenizer from `corpus` with up to `num_merges` merges.
+// Train a real frequency-ranked byte-level BPE tokenizer from `corpus` with up to `num_merges` merges.
 export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
   let base = byte_level_base_tokenizer()
   let vocab = base.vocab
@@ -147,7 +147,7 @@ export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
   let merges: list<BpeMerge> = []
   let ranks: dict<string, int> = {}
 
-  -- Convert every corpus document into initial byte-token sequences
+  // Convert every corpus document into initial byte-token sequences
   let seqs: list<list<string>> = []
   for doc in corpus
     let doc_blen = doc.byte_len()
@@ -194,7 +194,7 @@ export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
       assign vocab = vocab.push(merged)
       assign t2i = t2i.set(merged, nid)
     end
-    -- Apply merge across all sequences
+    // Apply merge across all sequences
     let next_seqs: list<list<string>> = []
     for seq in seqs
       let out: list<string> = []
@@ -217,7 +217,7 @@ export task train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer
   return Tokenizer(vocab = vocab, token_to_id = t2i, merges = merges, merge_ranks = ranks, bos_id = 256, eos_id = 257, unk_id = 258)
 end
 
--- Load a BPE `Tokenizer` from GGUF metadata dictionary (`tokenizer.ggml.tokens` & `tokenizer.ggml.merges`).
+// Load a BPE `Tokenizer` from GGUF metadata dictionary (`tokenizer.ggml.tokens` & `tokenizer.ggml.merges`).
 export task from_gguf_metadata(meta: dict<string, any>): Tokenizer
   let raw_tokens = meta.get("tokenizer.ggml.tokens")
   let raw_merges = meta.get("tokenizer.ggml.merges")
@@ -252,7 +252,7 @@ export impl Tokenizer
     return self.vocab.len()
   end
 
-  -- Export GGUF-standard `tokenizer.ggml.*` metadata entries compatible with `std/nn/gguf`.
+  // Export GGUF-standard `tokenizer.ggml.*` metadata entries compatible with `std/nn/gguf`.
   task to_gguf_metadata(self): dict<string, any>
     let m: dict<string, any> = {}
     let merge_strs: list<any> = []
@@ -272,7 +272,7 @@ export impl Tokenizer
     return m
   end
 
-  -- Encode arbitrary UTF-8 `text` into BPE token IDs using greedy lowest-rank pair merges.
+  // Encode arbitrary UTF-8 `text` into BPE token IDs using greedy lowest-rank pair merges.
   task encode(self, text: string, add_bos: bool = false, add_eos: bool = false): list<int>
     let ids: list<int> = []
     if add_bos then
@@ -288,14 +288,14 @@ export impl Tokenizer
         if self.token_to_id.get(bname) != nil then
           assign syms = syms.push(bname)
         else
-          -- External plain-UTF8 GGUF vocabulary fallback
+          // External plain-UTF8 GGUF vocabulary fallback
           let single = b"".push(b).to_utf8_lossy()
           assign syms = syms.push(single)
         end
         assign bi = bi + 1
       end
 
-      -- Iteratively merge lowest-rank adjacent BPE pair
+      // Iteratively merge lowest-rank adjacent BPE pair
       while syms.len() >= 2
         let best_rank = 1000000000
         let best_idx = -1
@@ -339,7 +339,7 @@ export impl Tokenizer
     return ids
   end
 
-  -- Losslessly decode token IDs back into a UTF-8 string (RFC 3629 replacement on partial streaming bytes).
+  // Losslessly decode token IDs back into a UTF-8 string (RFC 3629 replacement on partial streaming bytes).
   task decode(self, ids: list<int>, skip_special: bool = true): string
     let out_bytes: bytes = b""
     for tid in ids

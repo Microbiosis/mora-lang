@@ -1,17 +1,17 @@
--- HM Type Inference Demo — Mora v0.110.0
--- Unified Span-tracked Hindley-Milner type inference runs automatically
--- before execution and via `mora --check examples/hm_basic_demo.mora`.
---
--- Run:  cargo run -- examples/hm_basic_demo.mora
---
--- Key v0.110.0 static type semantics:
---   * Unsuffixed integer literals (`42`) infer as exact 64-bit `int`;
---     floating-point literals (`3.14159`) infer as `float`.
---   * Lists and dictionaries are homogeneous (`list<T>`, `dict<K, V>`).
+// HM Type Inference Demo — Mora v0.110.0
+// Unified Span-tracked Hindley-Milner type inference runs automatically
+// before execution and via `mora --check examples/hm_basic_demo.mora`.
+//
+// Run:  cargo run -- examples/hm_basic_demo.mora
+//
+// Key v0.110.0 static type semantics:
+//   * Unsuffixed integer literals (`42`) infer as exact 64-bit `int`;
+//     floating-point literals (`3.14159`) infer as `float`.
+//   * Lists and dictionaries are homogeneous (`list<T>`, `dict<K, V>`).
 
--- ===================================================================
--- Example 1: Basic Literal Inference
--- ===================================================================
+// ===================================================================
+// Example 1: Basic Literal Inference
+// ===================================================================
 
 let x = 42
 let pi = 3.14159
@@ -19,68 +19,68 @@ let greeting = "Hello, HM!"
 let is_active = true
 let empty = nil
 
-print("x =", x) -- inferred as int
-print("pi =", pi) -- inferred as float
-print("greeting =", greeting) -- inferred as string
-print("is_active =", is_active) -- inferred as bool
+print("x =", x) // inferred as int
+print("pi =", pi) // inferred as float
+print("greeting =", greeting) // inferred as string
+print("is_active =", is_active) // inferred as bool
 
--- ===================================================================
--- Example 2: Binary Operations with Constraint Checking
--- ===================================================================
+// ===================================================================
+// Example 2: Binary Operations with Constraint Checking
+// ===================================================================
 
-let sum = x + 10 -- int + int -> int (OK)
-let difference = x - 5 -- int - int -> int (OK)
-let product = x * 2 -- int * int -> int (OK)
+let sum = x + 10 // int + int -> int (OK)
+let difference = x - 5 // int - int -> int (OK)
+let product = x * 2 // int * int -> int (OK)
 
--- print(sum / 2)         -- Would infer: float / int -> ERROR!
+// print(sum / 2)         -- Would infer: float / int -> ERROR!
 
--- Comparison operators return bool
-let is_greater = x > 10 -- returns bool
-let equals_ten = (x == 10) -- returns bool
+// Comparison operators return bool
+let is_greater = x > 10 // returns bool
+let equals_ten = (x == 10) // returns bool
 
 print("sum =", sum)
 print("difference =", difference)
 print("product =", product)
 print("is_greater =", is_greater)
 
--- ===================================================================
--- Example 3: Closure Type Inference
--- ===================================================================
+// ===================================================================
+// Example 3: Closure Type Inference
+// ===================================================================
 
--- Simple closure: num -> num + 1
+// Simple closure: num -> num + 1
 let add_one = fn(n) n + 1 end
 
--- Apply the closure
+// Apply the closure
 let result1 = add_one(x)
-print("add_one(42) =", result1) -- should be 43
+print("add_one(42) =", result1) // should be 43
 
--- Double function
+// Double function
 let double = fn(n) n * 2 end
 print("double(21) =", double(21))
 
--- Triple parameter closure
+// Triple parameter closure
 let add_three = fn(a, b, c) a + b + c end
 print("add_three(10, 15, 20) =", add_three(10, 15, 20))
 
--- ===================================================================
--- Example 4: Higher-Order Functions & Polymorphism
--- ===================================================================
+// ===================================================================
+// Example 4: Higher-Order Functions & Polymorphism
+// ===================================================================
 
--- Identity function - gets polymorphic type via let-generalization
+// Identity function - gets polymorphic type via let-generalization
 let identity = fn(x) x end
 
-print("identity(42) =", identity(42)) -- infers arg is int
-print("identity(pi) =", identity(pi)) -- infers arg is float
+print("identity(42) =", identity(42)) // infers arg is int
+print("identity(pi) =", identity(pi)) // infers arg is float
 
--- Apply a function twice: higher-order function takes a closure as an argument
+// Apply a function twice: higher-order function takes a closure as an argument
 let apply_twice = fn(f, x) f(f(x)) end
 
 print("apply_twice(add_one)(10) =", apply_twice(add_one, 10))
--- Should output 12 (10 + 1 + 1)
+// Should output 12 (10 + 1 + 1)
 
--- ===================================================================
--- Example 5: Multi-line Expression Bodies
--- ===================================================================
+// ===================================================================
+// Example 5: Multi-line Expression Bodies
+// ===================================================================
 
 let compute = fn(x)
 let y = x * 2
@@ -89,38 +89,38 @@ let w = z * z
 return w
 end
 
-print("compute(4) =", compute(4)) -- ((4*2)+3)^2 = 11^2 = 121
+print("compute(4) =", compute(4)) // ((4*2)+3)^2 = 11^2 = 121
 
--- ===================================================================
--- Example 6: List Construction (Basic Test)
--- ===================================================================
+// ===================================================================
+// Example 6: List Construction (Basic Test)
+// ===================================================================
 
-let numbers = [1, 2, 3, 4, 5] -- Should infer list<int>
-let floats = [1.1, 2.2, 3.3] -- Should infer list<float>
+let numbers = [1, 2, 3, 4, 5] // Should infer list<int>
+let floats = [1.1, 2.2, 3.3] // Should infer list<float>
 
 print("numbers =", numbers)
 print("floats =", floats)
 
--- ===================================================================
--- Example 7: Dictionary Construction (Basic Test)
--- ===================================================================
+// ===================================================================
+// Example 7: Dictionary Construction (Basic Test)
+// ===================================================================
 
--- Mora dictionaries are homogeneous: all values must share one type.
+// Mora dictionaries are homogeneous: all values must share one type.
 let simple_dict = { key: "value"}
 let int_dict = { a: 1, b: 2, c: 3}
 
 print("simple_dict =", simple_dict)
 print("int_dict =", int_dict)
 
--- ===================================================================
--- Example 8: String Concatenation & Formatting
--- ===================================================================
+// ===================================================================
+// Example 8: String Concatenation & Formatting
+// ===================================================================
 
 print("x is " + str(x) + ", sum is " + str(sum) + ", and add_one(42) is " + str(result1))
 
--- ===================================================================
--- Verification
--- ===================================================================
+// ===================================================================
+// Verification
+// ===================================================================
 
 print("All basic type inference tests ran successfully.")
 print("Run more examples in: examples/hm_inference_examples.md")

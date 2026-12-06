@@ -1,6 +1,6 @@
--- Pure-Mora Async TLS 1.2/1.3 Standard Library (`std/net/tls`)
--- Built directly on Mora's zero-dependency native OS TLS primitives (`tls_listen`, `tls_connect`,
--- `tls_listener`, `tls_stream`) backed by Windows Schannel / Unix OpenSSL-LibreSSL.
+// Pure-Mora Async TLS 1.2/1.3 Standard Library (`std/net/tls`)
+// Built directly on Mora's zero-dependency native OS TLS primitives (`tls_listen`, `tls_connect`,
+// `tls_listener`, `tls_stream`) backed by Windows Schannel / Unix OpenSSL-LibreSSL.
 
 export struct TlsServerConfig
   cert_pem: string = ""

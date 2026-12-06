@@ -1,6 +1,6 @@
--- Mora Pure Standard Library: `std/testing` (Deterministic Property-Based Testing & Assertions in Mora)
--- Replaces external property-testing frameworks with a zero-dependency pure-Mora generator
--- and property verification runner powered by Mora's deterministic ambient PRNG (`random.*`).
+// Mora Pure Standard Library: `std/testing` (Deterministic Property-Based Testing & Assertions in Mora)
+// Replaces external property-testing frameworks with a zero-dependency pure-Mora generator
+// and property verification runner powered by Mora's deterministic ambient PRNG (`random.*`).
 
 export struct PropSummary
   name: string = ""

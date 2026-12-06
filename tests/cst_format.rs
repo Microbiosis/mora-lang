@@ -8,7 +8,7 @@
 
 use mora::syntax::format::{format_cst_with_tokens, format_document, format_range};
 use mora::syntax::green::{GreenChild, GreenNode};
-use mora::syntax::{SyntaxKind, parse_green};
+use mora::syntax::{SyntaxKind, parse_green_v2};
 
 fn repo_mora_files() -> Vec<std::path::PathBuf> {
     fn walk(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
@@ -112,9 +112,9 @@ fn formatting_preserves_the_token_stream() {
     let files = repo_mora_files();
     for path in files {
         let src = std::fs::read_to_string(&path).expect("read");
-        let rendered = format_cst_with_tokens(&parse_green(&src));
+        let rendered = format_cst_with_tokens(&parse_green_v2(&src));
         assert_eq!(rendered.text, format_document(&src));
-        assert_rendered_tokens_match_source(&significant_tokens(&parse_green(&src)), &rendered);
+        assert_rendered_tokens_match_source(&significant_tokens(&parse_green_v2(&src)), &rendered);
     }
 }
 
@@ -140,11 +140,11 @@ fn blank_runs_collapse_to_one_line() {
 
 #[test]
 fn comments_survive_with_block_indentation() {
-    let src = "task f(): int\n-- keep me\nreturn 1\nend\n";
+    let src = "task f(): int\n// keep me\nreturn 1\nend\n";
     let out = format_document(src);
-    assert!(out.contains("-- keep me"), "comment dropped: {out}");
+    assert!(out.contains("// keep me"), "comment dropped: {out}");
     assert!(
-        out.lines().any(|l| l == "  -- keep me"),
+        out.lines().any(|l| l == "  // keep me"),
         "comment not re-indented:\n{out}"
     );
 }

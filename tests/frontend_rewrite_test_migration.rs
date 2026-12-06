@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_368;
+const EXPECTED_NEW_PASSED: u64 = 2_373;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 195);
+    assert_eq!(ledger.entries.len(), 200);
     assert!(
         ledger
             .entries
@@ -406,14 +406,19 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/core_architecture_guard.rs::hir_lower_error_public_shape_matches_source_and_contract",
         "tests/hir_identity_v2.rs::cli_invalid_type_annotations_keep_e2001_in_optional_and_required_positions",
         "tests/cst_format_v2.rs::formatter_preserves_double_minus_and_is_idempotent",
-        "tests/cst_format_v2.rs::formatter_preserves_comments_while_separating_inline_double_minus",
+        "tests/cst_format_v2.rs::formatter_keeps_v2_comments_and_separates_double_minus",
         "tests/cst_format_v2.rs::formatter_preserves_mutable_borrow_token_boundaries",
         "tests/cst_format_v2.rs::formatter_preserves_separated_punctuation_tokens",
         "tests/cst_format_v2.rs::formatter_preserves_line_and_block_comment_text",
-        "tests/cst_format_v2.rs::formatter_preserves_compact_legacy_comments",
+        "tests/cst_format_v2.rs::formatter_preserves_compact_v2_comments",
         "tests/cst_format_v2.rs::formatter_does_not_reinterpret_comment_tokens_from_cst",
         "tests/cst_format_v2.rs::formatter_preserves_exact_token_text_and_boundaries",
         "tests/cst_format_v2.rs::formatter_output_preserves_stdout_and_exit_status",
+        "tests/cst_format_v2.rs::formatter_drops_trailing_whitespace_from_line_comments",
+        "tests/cst_format_v2.rs::formatter_drops_blank_line_indentation_inside_block_comments",
+        "tests/cst_format_token_recording.rs::default_format_path_does_not_build_token_records",
+        "tests/defect_probe_gates.rs::format_then_run_parity_rejects_stdout_and_exit_drift",
+        "tests/defect_probe_gates.rs::manifest_rejects_unknown_probe_commands",
     ];
     expected.sort();
     assert_eq!(actual, expected);

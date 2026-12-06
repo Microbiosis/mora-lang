@@ -1,8 +1,8 @@
--- Pure-Mora Model Context Protocol (MCP) Standard Library (`std/mcp`)
--- Implements JSON-RPC 2.0 MCP server (initialize, ping, notifications/initialized,
--- tools/list, tools/call with JSON Schema validation, resources/list, resources/read,
--- prompts/list, prompts/get) over HTTP+SSE (`std/net/http`) and Stdio NDJSON transports,
--- plus automatic `Struct::schema()` -> JSON Schema binding.
+// Pure-Mora Model Context Protocol (MCP) Standard Library (`std/mcp`)
+// Implements JSON-RPC 2.0 MCP server (initialize, ping, notifications/initialized,
+// tools/list, tools/call with JSON Schema validation, resources/list, resources/read,
+// prompts/list, prompts/get) over HTTP+SSE (`std/net/http`) and Stdio NDJSON transports,
+// plus automatic `Struct::schema()` -> JSON Schema binding.
 
 import "std/net/http"
 
@@ -89,8 +89,8 @@ export task mora_type_to_json_schema(mora_ty: string): dict<string, any>
   return out
 end
 
--- Convert a nominal Mora struct's `MyStruct::schema()` metadata (including `@tag(json=..., desc=..., optional=...)`
--- and default field flags) into a standard MCP JSON Schema object.
+// Convert a nominal Mora struct's `MyStruct::schema()` metadata (including `@tag(json=..., desc=..., optional=...)`
+// and default field flags) into a standard MCP JSON Schema object.
 export task schema_from_struct(struct_schema: dict<string, any>): dict<string, any>
   let sname = struct_schema.get("name")
   let fields = struct_schema.get("fields")
@@ -278,9 +278,9 @@ task decode_mcp_http_response(resp: HttpClientResponse): result<dict<string, any
   if perr != nil then
     return Err("invalid JSON in MCP response: " + str(perr))
   end
-  -- parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）。下面的 type_of 检查是运行期
-  -- 动态判定，编译期看不到收窄；先显式落到 any（语言显式动态逃逸）再投影成 dict，
-  -- 与同文件 format_tool_value 的 let d: dict<string, any> = val 同一口径。
+  // parsed.get("ok") 的静态类型是 any|nil（缺键时 nil）。下面的 type_of 检查是运行期
+  // 动态判定，编译期看不到收窄；先显式落到 any（语言显式动态逃逸）再投影成 dict，
+  // 与同文件 format_tool_value 的 let d: dict<string, any> = val 同一口径。
   let body_val: any = parsed.get("ok")
   if type_of(body_val) != "dict" then
     return Err("invalid MCP response: expected JSON object, got " + type_of(body_val))
@@ -486,7 +486,7 @@ export impl McpServer
     return rpc_err(id, -32601, "Method not found: " + str(method))
   end
 
-  -- Stdio NDJSON line-delimited JSON-RPC 2.0 transport helpers
+  // Stdio NDJSON line-delimited JSON-RPC 2.0 transport helpers
   task handle_stdio_line(self, line: string): string
     let trimmed = line.trim()
     if trimmed == "" then

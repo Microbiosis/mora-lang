@@ -1311,9 +1311,9 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/cst_format_v2.rs::formatter_preserves_comments_while_separating_inline_double_minus",
+      "test_name": "tests/cst_format_v2.rs::formatter_keeps_v2_comments_and_separates_double_minus",
       "category": "added",
-      "reason": "R1-6 verifies inline double minus is separated without dropping or rewriting adjacent comments.",
+      "reason": "R1-6 Fix Round 2 verifies v2 `//` comments survive while `--` is separated into two unary minus tokens.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
     },
@@ -1339,9 +1339,9 @@
       "added_kind": "new_coverage"
     },
     {
-      "test_name": "tests/cst_format_v2.rs::formatter_preserves_compact_legacy_comments",
+      "test_name": "tests/cst_format_v2.rs::formatter_preserves_compact_v2_comments",
       "category": "added",
-      "reason": "R1-6 Fix Round 1 preserves compact standalone, trailing, and operand-position legacy comment tokens without reinterpreting them as code.",
+      "reason": "R1-6 Fix Round 2 preserves compact standalone and trailing v2 `//` comments while separating `--` into two unary minus tokens.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
     },
@@ -1363,6 +1363,41 @@
       "test_name": "tests/cst_format_v2.rs::formatter_output_preserves_stdout_and_exit_status",
       "category": "added",
       "reason": "R1-6 Fix Round 1 invokes formatting and compares original versus formatted stdout and exit status.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_drops_trailing_whitespace_from_line_comments",
+      "category": "added",
+      "reason": "R1-6 Fix Round 2 regresses line comments that end in spaces producing trailing whitespace in formatted output.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_v2.rs::formatter_drops_blank_line_indentation_inside_block_comments",
+      "category": "added",
+      "reason": "R1-6 Fix Round 2 regresses blank lines inside block comments keeping indentation-only trailing whitespace.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cst_format_token_recording.rs::default_format_path_does_not_build_token_records",
+      "category": "added",
+      "reason": "R1-6 Fix Round 2 proves with a counting allocator that the default format path allocates no per-token records.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::format_then_run_parity_rejects_stdout_and_exit_drift",
+      "category": "added",
+      "reason": "R1-6 Fix Round 2 proves the fmt_run parity guard rejects stdout and exit-status drift instead of always passing.",
+      "related_item": "Task R1-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::manifest_rejects_unknown_probe_commands",
+      "category": "added",
+      "reason": "R1-6 Fix Round 2 keeps the probe manifest rejecting commands the harness cannot execute.",
       "related_item": "Task R1-6",
       "added_kind": "regression_test"
     }

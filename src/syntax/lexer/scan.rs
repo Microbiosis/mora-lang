@@ -8,7 +8,14 @@ use crate::syntax::kind::SyntaxKind;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScanMode {
+    /// Significant-token v2 lexing (`lex`): v2 keyword kinds, trivia omitted.
     V2,
+    /// Lossless projection of the v2 lexical contract for CST construction:
+    /// `//` and `/* */` are the only comments and `--` is two unary minus
+    /// tokens, while keyword classification stays on the table the resilient
+    /// parser consumes until the production cutover.
+    V2Lossless,
+    /// Lossless projection that still accepts the removed `--` line comment.
     LegacyLossless,
 }
 
@@ -199,7 +206,7 @@ impl<'a> Scanner<'a> {
                 let kind = keywords::keyword(text).unwrap_or(TokenKind::Identifier);
                 self.emit_with_syntax_kind(kind, SyntaxKind::Ident, start, None);
             }
-            ScanMode::LegacyLossless => {
+            ScanMode::V2Lossless | ScanMode::LegacyLossless => {
                 let kind = keywords::legacy_keyword(text).unwrap_or(SyntaxKind::Ident);
                 self.emit_with_syntax_kind(TokenKind::Identifier, kind, start, None);
             }

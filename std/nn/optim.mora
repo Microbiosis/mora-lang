@@ -1,13 +1,13 @@
--- Mora Pure Standard Library: `std/nn/optim`
--- Training primitives written 100% in pure Mora over `DynTensor` + `unpack`:
--- - `cross_entropy_loss`: differentiable sequence language-modeling loss
--- - `cosine_lr_schedule`: linear warmup + cosine learning-rate decay
--- - `clip_grad_norm`: global L2 gradient norm clipping across parameter lists
--- - `SGD`: stochastic gradient descent with momentum and weight decay
--- - `AdamW`: decoupled weight-decay adaptive moment optimizer with bias correction
--- - `sync_grads_async`: overlapped gradient reduction via `ProcessGroup.all_reduce_async`
+// Mora Pure Standard Library: `std/nn/optim`
+// Training primitives written 100% in pure Mora over `DynTensor` + `unpack`:
+// - `cross_entropy_loss`: differentiable sequence language-modeling loss
+// - `cosine_lr_schedule`: linear warmup + cosine learning-rate decay
+// - `clip_grad_norm`: global L2 gradient norm clipping across parameter lists
+// - `SGD`: stochastic gradient descent with momentum and weight decay
+// - `AdamW`: decoupled weight-decay adaptive moment optimizer with bias correction
+// - `sync_grads_async`: overlapped gradient reduction via `ProcessGroup.all_reduce_async`
 
--- Differentiable cross-entropy loss between `[seq_len, vocab_size]` logits and `target_ids`.
+// Differentiable cross-entropy loss between `[seq_len, vocab_size]` logits and `target_ids`.
 export task cross_entropy_loss(logits: DynTensor, target_ids: list<int>): float
   unpack logits as l: Tensor<D, [S, V], Dev> in
     let log_probs = l.log_softmax()
@@ -24,7 +24,7 @@ export task cross_entropy_loss(logits: DynTensor, target_ids: list<int>): float
   end
 end
 
--- Linear warmup (`0..warmup_steps`) followed by cosine decay (`warmup_steps..total_steps`) to `min_lr`.
+// Linear warmup (`0..warmup_steps`) followed by cosine decay (`warmup_steps..total_steps`) to `min_lr`.
 export task cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, max_lr: float, min_lr: float = 0.0): float
   if step <= 0 then
     if warmup_steps > 0 then
@@ -47,7 +47,7 @@ export task cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, m
   return min_lr + 0.5 * (max_lr - min_lr) * (1.0 + cos_val)
 end
 
--- Global L2 norm clipping across a list of gradient tensors.
+// Global L2 norm clipping across a list of gradient tensors.
 export task clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTensor>
   if max_norm <= 0.0 or grads.len() == 0 then
     return grads
@@ -74,8 +74,8 @@ export task clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTen
   return out
 end
 
--- Launch non-blocking overlapped gradient AllReduce across all parameter gradients using
--- `ProcessGroup.all_reduce_async(g, op)` and join all `task_handle<DynTensor>`s.
+// Launch non-blocking overlapped gradient AllReduce across all parameter gradients using
+// `ProcessGroup.all_reduce_async(g, op)` and join all `task_handle<DynTensor>`s.
 export task sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean"): list<DynTensor>
   let handles: list<task_handle<DynTensor>> = []
   for g in grads
@@ -89,7 +89,7 @@ export task sync_grads_async(pg: process_group, grads: list<DynTensor>, op: stri
   return synced
 end
 
--- SGD optimizer with optional momentum & weight decay.
+// SGD optimizer with optional momentum & weight decay.
 export struct SGD
   lr: float = 0.01
   momentum: float = 0.0
@@ -139,7 +139,7 @@ export impl SGD
   end
 end
 
--- AdamW optimizer (decoupled weight decay + bias-corrected first & second moments).
+// AdamW optimizer (decoupled weight decay + bias-corrected first & second moments).
 export struct AdamW
   lr: float = 0.001
   beta1: float = 0.9
@@ -208,10 +208,10 @@ export impl AdamW
   end
 end
 
--- P6-2: Compiled joint forward+backward training step backed by a fused multi-output ComputeDag.
--- Traces `loss_fn(params, extra_inputs...)` once into a fused `[loss, grad_p0, ...]` compute graph,
--- optionally applying cost-guided activation checkpointing (`vram_budget_bytes > 0`), and composes
--- cleanly with `AdamW`, `clip_grad_norm`, and `ProcessGroup.all_reduce_async`.
+// P6-2: Compiled joint forward+backward training step backed by a fused multi-output ComputeDag.
+// Traces `loss_fn(params, extra_inputs...)` once into a fused `[loss, grad_p0, ...]` compute graph,
+// optionally applying cost-guided activation checkpointing (`vram_budget_bytes > 0`), and composes
+// cleanly with `AdamW`, `clip_grad_norm`, and `ProcessGroup.all_reduce_async`.
 export struct CompiledStepGrads
   loss: DynTensor
   grads: list<DynTensor>

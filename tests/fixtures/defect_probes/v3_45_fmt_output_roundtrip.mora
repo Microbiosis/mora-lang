@@ -1,3 +1,6 @@
-// v3-45: v3_38 经 `mora fmt --stdout` 的真实输出，验证它是否还能编译
-let x = - -1
-print(x)
+// v3-45: `mora fmt --stdout` 的产物必须与原程序产生相同的 stdout 与退出码
+let seed=- -1
+/* 块注释同样必须原样保留 */
+let doubled=seed+seed
+print("fmt-run-parity")
+print(doubled)

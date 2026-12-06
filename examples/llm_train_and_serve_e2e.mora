@@ -1,15 +1,15 @@
--- Flagship End-to-End LLM Stack in Pure Mora (`v0.112.0` Phase P5-5)
---
--- Demonstrates a complete, zero-external-dependency LLM lifecycle written 100% in Mora:
---   1. Byte-level BPE Tokenizer training + lossless UTF-8 encoding (`std/nn/tokenizer`)
---   2. Mini Llama/Qwen CausalLM (RoPE + RMSNorm + GQA + SwiGLU) trained via PyTree
---      `value_and_grad` + `clip_grad_norm` + `cosine_lr_schedule` + `AdamW` (`std/nn/layers`, `std/nn/optim`)
---   3. In-memory Safetensors & GGUF v3 (weights + BPE metadata) checkpoint round-trip parity
---   4. Live OpenAI HTTP + real-time SSE streaming (`/v1/chat/completions`), RadixAttention KV
---      prefix reuse (`/metrics`), MCP tools (`std/mcp`), and `std/trace` latency telemetry
---
--- Run:   mora examples/llm_train_and_serve_e2e.mora
--- Check: mora --check examples/llm_train_and_serve_e2e.mora
+// Flagship End-to-End LLM Stack in Pure Mora (`v0.112.0` Phase P5-5)
+//
+// Demonstrates a complete, zero-external-dependency LLM lifecycle written 100% in Mora:
+//   1. Byte-level BPE Tokenizer training + lossless UTF-8 encoding (`std/nn/tokenizer`)
+//   2. Mini Llama/Qwen CausalLM (RoPE + RMSNorm + GQA + SwiGLU) trained via PyTree
+//      `value_and_grad` + `clip_grad_norm` + `cosine_lr_schedule` + `AdamW` (`std/nn/layers`, `std/nn/optim`)
+//   3. In-memory Safetensors & GGUF v3 (weights + BPE metadata) checkpoint round-trip parity
+//   4. Live OpenAI HTTP + real-time SSE streaming (`/v1/chat/completions`), RadixAttention KV
+//      prefix reuse (`/metrics`), MCP tools (`std/mcp`), and `std/trace` latency telemetry
+//
+// Run:   mora examples/llm_train_and_serve_e2e.mora
+// Check: mora --check examples/llm_train_and_serve_e2e.mora
 
 import "std/nn/layers"
 import "std/nn/optim"
@@ -121,12 +121,12 @@ let srv_h = spawn router_app.serve_listener(listener, 4)
 let health = get(addr, "/health")
 assert_eq(health.status, 200)
 
--- Turn 1 (JSON): warms RadixAttention with shared system prompt
+// Turn 1 (JSON): warms RadixAttention with shared system prompt
 let r1_body = "{\"model\":\"mora-e2e-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are Mora AI engine.\"},{\"role\":\"user\",\"content\":\"Hello\"}],\"max_tokens\":4,\"stream\":false}"
 let c1 = post(addr, "/v1/chat/completions", r1_body)
 assert_eq(c1.status, 200)
 
--- Turn 2 (SSE stream): shares exact system prompt prefix -> RadixAttention cache hit!
+// Turn 2 (SSE stream): shares exact system prompt prefix -> RadixAttention cache hit!
 let r2_body = "{\"model\":\"mora-e2e-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are Mora AI engine.\"},{\"role\":\"user\",\"content\":\"Stream\"}],\"max_tokens\":4,\"stream\":true}"
 let sse = open_sse_post(addr, "/v1/chat/completions", r2_body)
 let chunks = 0

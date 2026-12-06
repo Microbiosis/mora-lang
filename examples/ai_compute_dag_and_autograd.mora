@@ -1,7 +1,7 @@
--- AI Compute DAG, Autograd (`grad` / `jvp`), and KV-Cache Demo — Mora v0.110.1
---
--- Run:   mora examples/ai_compute_dag_and_autograd.mora
--- Check: mora --check examples/ai_compute_dag_and_autograd.mora
+// AI Compute DAG, Autograd (`grad` / `jvp`), and KV-Cache Demo — Mora v0.110.1
+//
+// Run:   mora examples/ai_compute_dag_and_autograd.mora
+// Check: mora --check examples/ai_compute_dag_and_autograd.mora
 
 print("=== 1. Hardware Device Discovery & Telemetry ===")
 let devs: list<string> = Tensor ::devices()

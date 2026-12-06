@@ -1,9 +1,9 @@
--- Pure-Mora standard library: Sandboxed Async File & Buffered Stream I/O (`std/io`)
---
--- Builds on first-class `checked_path` capabilities, first-class zero-copy `bytes`,
--- and the native `AsyncIoReactor` blocking pool. Provides text/lines/binary helpers,
--- streaming chunked file reader/writer handles (`BufReader` / `BufWriter` / `ByteBufWriter`),
--- and non-blocking async `spawn`-backed I/O tasks (`read_text_async` / `write_text_async`).
+// Pure-Mora standard library: Sandboxed Async File & Buffered Stream I/O (`std/io`)
+//
+// Builds on first-class `checked_path` capabilities, first-class zero-copy `bytes`,
+// and the native `AsyncIoReactor` blocking pool. Provides text/lines/binary helpers,
+// streaming chunked file reader/writer handles (`BufReader` / `BufWriter` / `ByteBufWriter`),
+// and non-blocking async `spawn`-backed I/O tasks (`read_text_async` / `write_text_async`).
 
 export task open_path(raw: string): checked_path ! io
   return file.check_path(raw)

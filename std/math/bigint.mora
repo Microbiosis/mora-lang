@@ -1,9 +1,9 @@
--- Mora Pure Standard Library: `std/math/bigint` (Wave 4 / Zero-Dependency Pure-Mora Implementation)
--- Arbitrary-precision signed integer arithmetic implemented 100% in Mora using
--- normalized little-endian base-10^9 limbs (`0 <= limb < 1_000_000_000`).
--- Since `(10^9 - 1) * (10^9 - 1) + (10^9 - 1) < 10^18 < i64::MAX (~9.22e18)`,
--- all limb-level additions, subtractions, multiplications, and short divisions
--- are exact in 64-bit `int` without overflow.
+// Mora Pure Standard Library: `std/math/bigint` (Wave 4 / Zero-Dependency Pure-Mora Implementation)
+// Arbitrary-precision signed integer arithmetic implemented 100% in Mora using
+// normalized little-endian base-10^9 limbs (`0 <= limb < 1_000_000_000`).
+// Since `(10^9 - 1) * (10^9 - 1) + (10^9 - 1) < 10^18 < i64::MAX (~9.22e18)`,
+// all limb-level additions, subtractions, multiplications, and short divisions
+// are exact in 64-bit `int` without overflow.
 
 export let BIGINT_BASE = 1000000000
 
@@ -27,7 +27,7 @@ export struct BigIntDivRem
   r: BigInt
 end
 
--- Internal helper: strip trailing zero limbs (most-significant zeros in little-endian order).
+// Internal helper: strip trailing zero limbs (most-significant zeros in little-endian order).
 export task bigint_normalize_limbs(raw: list<int>): list<int>
   let n = len(raw)
   let keep = n
@@ -64,7 +64,7 @@ export task bigint_from_int(val: int): BigInt
     return bigint_zero()
   end
   let sign = if val < 0 then -1 else 1 end
-  -- Handle i64::MIN (-9223372036854775808) without negating overflow
+  // Handle i64::MIN (-9223372036854775808) without negating overflow
   if val == -9223372036854775807 - 1 then
     return BigInt(sign = -1, limbs = [854775808, 223372036, 9])
   end
@@ -110,7 +110,7 @@ export task bigint_neg(a: BigInt): BigInt
   return BigInt(sign = -a.sign, limbs = a.limbs)
 end
 
--- Compare unsigned limb magnitudes: returns -1 if a < b, 0 if a == b, 1 if a > b.
+// Compare unsigned limb magnitudes: returns -1 if a < b, 0 if a == b, 1 if a > b.
 export task bigint_cmp_limbs(a: list<int>, b: list<int>): int
   let la = len(a)
   let lb = len(b)
@@ -171,7 +171,7 @@ export task bigint_ge(a: BigInt, b: BigInt): bool
   return bigint_cmp(a, b) >= 0
 end
 
--- Add unsigned limb magnitudes.
+// Add unsigned limb magnitudes.
 export task bigint_add_limbs(a: list<int>, b: list<int>): list<int>
   let la = len(a)
   let lb = len(b)
@@ -190,7 +190,7 @@ export task bigint_add_limbs(a: list<int>, b: list<int>): list<int>
   return bigint_normalize_limbs(out)
 end
 
--- Subtract unsigned limb magnitudes where `a >= b`.
+// Subtract unsigned limb magnitudes where `a >= b`.
 export task bigint_sub_limbs(a: list<int>, b: list<int>): list<int>
   let la = len(a)
   let lb = len(b)
@@ -237,7 +237,7 @@ export task bigint_sub(a: BigInt, b: BigInt): BigInt
   return bigint_add(a, bigint_neg(b))
 end
 
--- Multiply unsigned limbs by a single small integer `0 <= m < BIGINT_BASE`.
+// Multiply unsigned limbs by a single small integer `0 <= m < BIGINT_BASE`.
 export task bigint_mul_limbs_small(a: list<int>, m: int): list<int>
   if m == 0 or len(a) == 0 then
     let empty: list<int> = []
@@ -260,7 +260,7 @@ export task bigint_mul_limbs_small(a: list<int>, m: int): list<int>
   return bigint_normalize_limbs(out)
 end
 
--- Add a single small integer `0 <= addend < BIGINT_BASE` to unsigned limbs.
+// Add a single small integer `0 <= addend < BIGINT_BASE` to unsigned limbs.
 export task bigint_add_limbs_small(a: list<int>, addend: int): list<int>
   if addend == 0 then
     return a
@@ -282,7 +282,7 @@ export task bigint_add_limbs_small(a: list<int>, addend: int): list<int>
   return bigint_normalize_limbs(out)
 end
 
--- Multiply two unsigned limb arrays (`O(N * M)` schoolbook with 64-bit accumulators).
+// Multiply two unsigned limb arrays (`O(N * M)` schoolbook with 64-bit accumulators).
 export task bigint_mul_limbs(a: list<int>, b: list<int>): list<int>
   let la = len(a)
   let lb = len(b)
@@ -325,7 +325,7 @@ export task bigint_mul(a: BigInt, b: BigInt): BigInt
   return bigint_from_parts(sign, bigint_mul_limbs(a.limbs, b.limbs))
 end
 
--- Divide unsigned limbs by a small integer `1 <= d < BIGINT_BASE`.
+// Divide unsigned limbs by a small integer `1 <= d < BIGINT_BASE`.
 export task bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem
   let la = len(a)
   if la == 0 then
@@ -350,8 +350,8 @@ export task bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem
   return LimbSmallDivRem(q = bigint_normalize_limbs(q), r = rem)
 end
 
--- Unsigned multi-limb division `a / b` (`b != []`).
--- Uses exact limb-wise shift + binary search over `[0, BIGINT_BASE - 1]` ($\le 30$ steps per limb).
+// Unsigned multi-limb division `a / b` (`b != []`).
+// Uses exact limb-wise shift + binary search over `[0, BIGINT_BASE - 1]` ($\le 30$ steps per limb).
 export task bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem
   let cmp = bigint_cmp_limbs(a, b)
   if cmp < 0 then
@@ -412,7 +412,7 @@ export task bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem
   return LimbDivRem(q = bigint_normalize_limbs(q), r = bigint_normalize_limbs(rem))
 end
 
--- Truncating division and remainder `(q, r)` such that `q * rhs + r == self` and `r` has the sign of `self`.
+// Truncating division and remainder `(q, r)` such that `q * rhs + r == self` and `r` has the sign of `self`.
 export task bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string>
   if bigint_is_zero(b) then
     return Err("division by zero")
@@ -665,7 +665,7 @@ export task bigint_to_f64_lossy(a: BigInt): float
   if bigint_is_zero(a) then
     return 0.0
   end
-  -- 10^308 overflows IEEE-754 f64 (> 35 base-10^9 limbs)
+  // 10^308 overflows IEEE-754 f64 (> 35 base-10^9 limbs)
   if len(a.limbs) > 35 then
     return if a.sign < 0 then -math.INF else math.INF end
   end

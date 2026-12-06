@@ -1,10 +1,10 @@
--- Pure-Mora ML Weight Formats (`std/nn/safetensors` & `std/nn/gguf`) — Mora v0.110.1
---
--- Demonstrates zero-dependency in-memory binary checkpoint encoding, header inspection,
--- bit-exact multi-DType (`f32`/`f16`/`bf16`) round-trips, and GGUF Q8_0 quantization.
---
--- Run:   mora examples/ml_weights_safetensors_gguf.mora
--- Check: mora --check examples/ml_weights_safetensors_gguf.mora
+// Pure-Mora ML Weight Formats (`std/nn/safetensors` & `std/nn/gguf`) — Mora v0.110.1
+//
+// Demonstrates zero-dependency in-memory binary checkpoint encoding, header inspection,
+// bit-exact multi-DType (`f32`/`f16`/`bf16`) round-trips, and GGUF Q8_0 quantization.
+//
+// Run:   mora examples/ml_weights_safetensors_gguf.mora
+// Check: mora --check examples/ml_weights_safetensors_gguf.mora
 
 import "std/nn/safetensors"
 import "std/nn/gguf"

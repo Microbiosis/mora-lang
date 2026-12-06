@@ -62,6 +62,7 @@ impl GateFixture {
             "src/syntax/parser/mod.rs",
             "src/one.rs",
             "src/two.rs",
+            "src/comma,name.rs",
             "std/sample.mora",
             "examples/sample.mora",
             "tests/gate.rs",
@@ -406,6 +407,225 @@ fn malformed_backtick_path_spec_fails_closed() {
     );
     assert!(combined.contains("Unbalanced backtick"), "{combined}");
     assert!(fixture.log().contains("Result: FAIL"), "{}", fixture.log());
+}
+
+#[test]
+fn mixed_backticked_and_unbackticked_paths_are_all_required() {
+    for payload in [
+        "`std/sample.mora`, examples/sample.mora",
+        "std/sample.mora, `examples/sample.mora`",
+    ] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write mixed-path fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        assert!(
+            output.status.success(),
+            "mixed path list failed: {payload}\n{}",
+            combined_output(&output)
+        );
+
+        std::fs::remove_file(fixture.worktree.join("examples/sample.mora"))
+            .expect("remove mixed-list required fixture file");
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "missing unbackticked path must fail: {payload}"
+        );
+        assert!(combined.contains("examples/sample.mora"), "{combined}");
+    }
+}
+
+#[test]
+fn mixed_path_list_rejects_rooted_unbackticked_path() {
+    for payload in [
+        r"`src/one.rs`, C:\plan-gate-rooted.rs",
+        r"C:\plan-gate-rooted.rs, `src/one.rs`",
+    ] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write rooted mixed-path fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "rooted path in mixed list must fail: {payload}"
+        );
+        assert!(
+            combined.contains(r"Plan path must be worktree-relative: C:\plan-gate-rooted.rs"),
+            "{combined}"
+        );
+    }
+}
+
+#[test]
+fn mixed_path_list_rejects_empty_top_level_items() {
+    for payload in [
+        "`src/one.rs`,, src/two.rs",
+        "`src/one.rs`,",
+        "`src/one.rs`, ,src/two.rs",
+    ] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write empty-item fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "empty top-level item must fail: {payload}"
+        );
+        assert!(combined.contains("Empty path"), "{combined}");
+    }
+}
+
+#[test]
+fn empty_path_specs_fail_closed() {
+    for payload in ["", "``", "` `"] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write empty-spec fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "empty path spec must fail: {payload:?}"
+        );
+        assert!(combined.contains("Empty path"), "{combined}");
+    }
+}
+
+#[test]
+fn unbalanced_parenthetical_annotations_fail_closed() {
+    for payload in [
+        "src/one.rs (see docs",
+        "src/one.rs )",
+        "`src/one.rs` (outer (inner)",
+    ] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write unbalanced-annotation fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "unbalanced annotation must fail: {payload}"
+        );
+        assert!(
+            combined.contains("Unbalanced parenthetical annotation"),
+            "{combined}"
+        );
+    }
+}
+
+#[test]
+fn annotation_only_payload_fails_structurally() {
+    for payload in ["(annotation only)", "(`annotation only`)"] {
+        let fixture = GateFixture::new();
+        let plan = PLAN.replace(
+            "- Modify: `src/syntax/parser/**`",
+            &format!("- Modify: {payload}"),
+        );
+        std::fs::write(&fixture.plan_path, plan).expect("write annotation-only fixture plan");
+
+        let output = fixture.run("R1-4", "clean", true);
+        let combined = combined_output(&output);
+        assert!(
+            !output.status.success(),
+            "annotation-only payload must fail: {payload}"
+        );
+        assert!(
+            combined.contains("no path outside parenthetical annotations"),
+            "{combined}"
+        );
+        assert!(
+            !combined.contains("Missing required plan paths"),
+            "{combined}"
+        );
+    }
+}
+
+#[test]
+fn unbackticked_path_with_backticked_annotation_is_preserved() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        "- Modify: src/one.rs (see `docs/mora-spec.md`)",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write unbackticked annotated fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+    assert!(
+        output.status.success(),
+        "unbackticked annotated path failed: {}",
+        combined_output(&output)
+    );
+
+    std::fs::remove_file(fixture.worktree.join("src/one.rs"))
+        .expect("remove unbackticked annotated fixture file");
+    let output = fixture.run("R1-4", "clean", true);
+    let combined = combined_output(&output);
+    assert!(
+        !output.status.success(),
+        "missing unbackticked annotated path must fail"
+    );
+    assert!(combined.contains("src/one.rs"), "{combined}");
+}
+
+#[test]
+fn nested_annotations_ignore_backticks_and_commas() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        "- Modify: src/one.rs (outer (inner `token,with,commas`))",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write nested-annotation fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+
+    assert!(
+        output.status.success(),
+        "nested annotation failed: {}",
+        combined_output(&output)
+    );
+}
+
+#[test]
+fn commas_inside_backticked_paths_are_not_list_separators() {
+    let fixture = GateFixture::new();
+    let plan = PLAN.replace(
+        "- Modify: `src/syntax/parser/**`",
+        "- Modify: `src/comma,name.rs`",
+    );
+    std::fs::write(&fixture.plan_path, plan).expect("write quoted-comma fixture plan");
+
+    let output = fixture.run("R1-4", "clean", true);
+
+    assert!(
+        output.status.success(),
+        "comma inside backticked path failed: {}",
+        combined_output(&output)
+    );
 }
 
 #[test]

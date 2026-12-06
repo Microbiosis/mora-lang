@@ -139,8 +139,8 @@ git commit -m "test: stabilize Windows junction security probe"
 **Files:**
 - Create: `tests/fixtures/defect_probes/manifest.json`
 - Create: `tests/defect_probe_gates.rs`
-- Create: `tests/fixtures/defect_probes/v3_53_to_int_saturation.mora`（补录遗漏：isolated worktree 初始为 68/70）
-- Create: `tests/fixtures/defect_probes/v3_54_to_float_precision.mora`（补录遗漏：isolated worktree 初始为 68/70）
+- Create: `tests/fixtures/defect_probes/v3_53_to_int_saturation.mora` (补录遗漏：isolated worktree 初始为 68/70)
+- Create: `tests/fixtures/defect_probes/v3_54_to_float_precision.mora` (补录遗漏：isolated worktree 初始为 68/70)
 - Modify: `tests/test_classification.json`
 
 **Interfaces:**
@@ -650,7 +650,7 @@ git commit -m "feat: harden owned HIR identity and type syntax"
 - Modify: `src/syntax/format.rs`
 - Modify: `src/lsp/providers/formatting.rs`, `src/lsp/document.rs` (formatter-specific v2 CST cache only)
 - Modify: `std/**/*.mora`, `examples/**/*.mora` (mechanical `--` → `//` comment migration only)
-- Test: `tests/cst_format_v2.rs`, LSP formatter regression coverage
+- Test: `tests/cst_format_v2.rs` (LSP formatter regression coverage)
 
 **Interfaces:**
 - Consumes: v2 CST.

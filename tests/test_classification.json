@@ -1469,6 +1469,42 @@
       "class": "Regression",
       "note": "Task 65 regression requiring malformed backtick path specs to fail closed."
     },
+    "tests/plan_task_gate.rs::mixed_backticked_and_unbackticked_paths_are_all_required": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression proving mixed path lists retain and require every entry."
+    },
+    "tests/plan_task_gate.rs::mixed_path_list_rejects_rooted_unbackticked_path": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression preventing rooted unbackticked paths from escaping mixed-list validation."
+    },
+    "tests/plan_task_gate.rs::mixed_path_list_rejects_empty_top_level_items": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression rejecting empty top-level comma items in mixed path lists."
+    },
+    "tests/plan_task_gate.rs::empty_path_specs_fail_closed": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression preserving structural rejection of empty path specs."
+    },
+    "tests/plan_task_gate.rs::unbalanced_parenthetical_annotations_fail_closed": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression rejecting unbalanced parenthetical annotations."
+    },
+    "tests/plan_task_gate.rs::annotation_only_payload_fails_structurally": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression rejecting annotation-only payloads before path existence checks."
+    },
+    "tests/plan_task_gate.rs::unbackticked_path_with_backticked_annotation_is_preserved": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression preserving unbackticked paths alongside backticked annotations."
+    },
+    "tests/plan_task_gate.rs::nested_annotations_ignore_backticks_and_commas": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression covering nested annotations with backticks and commas."
+    },
+    "tests/plan_task_gate.rs::commas_inside_backticked_paths_are_not_list_separators": {
+      "class": "Regression",
+      "note": "Task 65 Fix Round 1 regression preserving literal commas inside backticked paths."
+    },
     "tests/silent_arm_repo_census.rs::d381_call_dispatch_final_fallback_errors": {
       "class": "Contract",
       "note": "Final call dispatch fallback must return an explicit error."

@@ -190,34 +190,74 @@ function Get-PathSpecs {
     param([string]$Payload)
 
     $pathSpecs = New-Object 'System.Collections.Generic.List[string]'
+    $current = New-Object System.Text.StringBuilder
     $inBacktick = $false
-    $pathStart = -1
     $parenthesisDepth = 0
-    $sawBacktick = $false
+    $braceDepth = 0
+    $sawAnnotation = $false
     for ($index = 0; $index -lt $Payload.Length; $index++) {
         $character = $Payload[$index]
         if ($inBacktick) {
             if ($character -eq '`') {
-                if ($parenthesisDepth -eq 0) {
-                    $pathSpecs.Add($Payload.Substring($pathStart + 1, $index - $pathStart - 1))
-                }
                 $inBacktick = $false
+                continue
+            }
+            if ($parenthesisDepth -eq 0) {
+                [void]$current.Append($character)
+                if ($character -eq '{') {
+                    $braceDepth++
+                }
+                elseif ($character -eq '}') {
+                    $braceDepth--
+                    if ($braceDepth -lt 0) {
+                        throw "Unbalanced brace pattern: $Payload"
+                    }
+                }
+            }
+            continue
+        }
+
+        if ($parenthesisDepth -gt 0) {
+            if ($character -eq '`') {
+                $inBacktick = $true
+            }
+            elseif ($character -eq '(') {
+                $parenthesisDepth++
+            }
+            elseif ($character -eq ')') {
+                $parenthesisDepth--
             }
             continue
         }
 
         if ($character -eq '`') {
-            $sawBacktick = $true
             $inBacktick = $true
-            $pathStart = $index
         }
         elseif ($character -eq '(') {
-            $parenthesisDepth++
+            $parenthesisDepth = 1
+            $sawAnnotation = $true
         }
         elseif ($character -eq ')') {
-            $parenthesisDepth--
-            if ($parenthesisDepth -lt 0) {
-                throw "Unbalanced parenthetical annotation in Files entry: $Payload"
+            throw "Unbalanced parenthetical annotation in Files entry: $Payload"
+        }
+        elseif ($character -eq ',' -and $braceDepth -eq 0) {
+            $pathSpec = $current.ToString().Trim()
+            if ([string]::IsNullOrWhiteSpace($pathSpec)) {
+                throw "Empty path in pattern: $Payload"
+            }
+            $pathSpecs.Add($pathSpec)
+            [void]$current.Clear()
+        }
+        else {
+            [void]$current.Append($character)
+            if ($character -eq '{') {
+                $braceDepth++
+            }
+            elseif ($character -eq '}') {
+                $braceDepth--
+                if ($braceDepth -lt 0) {
+                    throw "Unbalanced brace pattern: $Payload"
+                }
             }
         }
     }
@@ -228,12 +268,18 @@ function Get-PathSpecs {
     if ($parenthesisDepth -ne 0) {
         throw "Unbalanced parenthetical annotation in Files entry: $Payload"
     }
-    if ($pathSpecs.Count -eq 0) {
-        if ($sawBacktick) {
+    if ($braceDepth -ne 0) {
+        throw "Unbalanced brace pattern: $Payload"
+    }
+
+    $pathSpec = $current.ToString().Trim()
+    if ([string]::IsNullOrWhiteSpace($pathSpec)) {
+        if ($sawAnnotation -and $pathSpecs.Count -eq 0) {
             throw "Files entry has no path outside parenthetical annotations: $Payload"
         }
-        return @($Payload)
+        throw "Empty path in pattern: $Payload"
     }
+    $pathSpecs.Add($pathSpec)
     return $pathSpecs.ToArray()
 }
 
@@ -261,9 +307,7 @@ function Get-FileEntries {
         $payload = $Matches[2].Trim()
         $pathSpecs = @(Get-PathSpecs $payload)
         foreach ($pathSpec in $pathSpecs) {
-            foreach ($path in (Split-TopLevelCommas $pathSpec)) {
-                $entries.Add([pscustomobject]@{ Action = $action; Path = $path })
-            }
+            $entries.Add([pscustomobject]@{ Action = $action; Path = $pathSpec })
         }
     }
     if (-not $inFiles) {

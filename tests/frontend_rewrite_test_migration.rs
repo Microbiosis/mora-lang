@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_380;
+const EXPECTED_NEW_PASSED: u64 = 2_389;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 207);
+    assert_eq!(ledger.entries.len(), 216);
     assert!(
         ledger
             .entries
@@ -396,6 +396,15 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths",
         "tests/plan_task_gate.rs::rooted_plan_path_fails_closed",
         "tests/plan_task_gate.rs::malformed_backtick_path_spec_fails_closed",
+        "tests/plan_task_gate.rs::mixed_backticked_and_unbackticked_paths_are_all_required",
+        "tests/plan_task_gate.rs::mixed_path_list_rejects_rooted_unbackticked_path",
+        "tests/plan_task_gate.rs::mixed_path_list_rejects_empty_top_level_items",
+        "tests/plan_task_gate.rs::empty_path_specs_fail_closed",
+        "tests/plan_task_gate.rs::unbalanced_parenthetical_annotations_fail_closed",
+        "tests/plan_task_gate.rs::annotation_only_payload_fails_structurally",
+        "tests/plan_task_gate.rs::unbackticked_path_with_backticked_annotation_is_preserved",
+        "tests/plan_task_gate.rs::nested_annotations_ignore_backticks_and_commas",
+        "tests/plan_task_gate.rs::commas_inside_backticked_paths_are_not_list_separators",
         "tests/hir_identity_v2.rs::secondary_type_grammar_rejects_recovery_and_missing_operands",
         "tests/hir_identity_v2.rs::numeric_parse_failures_are_e2001_instead_of_zero",
         "tests/hir_identity_v2.rs::generic_call_and_header_lists_reject_empty_comma_items",

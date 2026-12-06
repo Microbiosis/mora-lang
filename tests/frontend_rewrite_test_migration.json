@@ -1449,6 +1449,69 @@
       "reason": "Task 65 fails closed on unbalanced backtick path specs instead of treating malformed text as a missing path.",
       "related_item": "Task 65",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::mixed_backticked_and_unbackticked_paths_are_all_required",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses mixed path lists dropping unbackticked entries and proves every ordered mix remains required.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::mixed_path_list_rejects_rooted_unbackticked_path",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses rooted unbackticked paths escaping validation when mixed with backticked paths.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::mixed_path_list_rejects_empty_top_level_items",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses empty top-level comma items being silently discarded from mixed path lists.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::empty_path_specs_fail_closed",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 preserves structural rejection of empty payloads and empty backticked path specs.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::unbalanced_parenthetical_annotations_fail_closed",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses unmatched opening and closing parentheses in Files annotations.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::annotation_only_payload_fails_structurally",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses annotation-only payloads being treated as literal missing paths instead of structural errors.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::unbackticked_path_with_backticked_annotation_is_preserved",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 regresses valid unbackticked paths being rejected when their parenthetical annotation contains backticks.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::nested_annotations_ignore_backticks_and_commas",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 verifies nested parenthetical annotations ignore backticked tokens and commas without losing the real path.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/plan_task_gate.rs::commas_inside_backticked_paths_are_not_list_separators",
+      "category": "added",
+      "reason": "Task 65 Fix Round 1 restricts comma-list splitting to the top level so quoted path commas remain literal.",
+      "related_item": "Task 65",
+      "added_kind": "regression_test"
     }
   ]
 }

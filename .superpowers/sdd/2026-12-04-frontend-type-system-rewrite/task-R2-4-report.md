@@ -452,3 +452,9 @@ PASS
 ### Concerns
 
 - None for Fix Round 4.
+
+## Final Acceptance Verdict
+
+Verdict: **APPROVE**. R2-4 acceptance is approved with no open Critical or Important findings. R2-3 is separately accepted. Full-suite baseline: 288 summaries; 2487 passed; 0 failed; 2 ignored.
+
+The full-mode gate requires an empty `git status --porcelain`; this verdict is therefore committed before the gate runs. Gate and cleanup results are appended afterward.

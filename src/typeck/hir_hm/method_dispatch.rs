@@ -371,6 +371,9 @@ impl Inferencer {
                             receiver: receiver.clone(),
                             trait_name: trait_name.clone(),
                             method: method.to_string(),
+                            surface: crate::common::results::TraitDispatchSurface::for_receiver(
+                                receiver,
+                            ),
                         },
                     ));
                     ResultMethodResolution {
@@ -1261,7 +1264,17 @@ impl Inferencer {
             };
             return Some(MethodResolution::External(merged));
         }
-        let receiver_key = receiver_target_key(receiver);
+        let static_trait = match receiver {
+            Type::Trait { name, .. }
+            | Type::TraitObject {
+                trait_name: name, ..
+            } => Some(name.as_str()),
+            _ => None,
+        };
+        let receiver_key = static_trait
+            .is_none()
+            .then(|| receiver_target_key(receiver))
+            .flatten();
         if let Some(receiver_key) = &receiver_key
             && let Some(signature) = crate::common::method_dispatch::select_target_method(
                 receiver_key,
@@ -1273,12 +1286,9 @@ impl Inferencer {
         {
             return Some(MethodResolution::Registered(Box::new(signature)));
         }
-        let trait_roots = match receiver {
-            Type::Trait { name, .. }
-            | Type::TraitObject {
-                trait_name: name, ..
-            } => vec![name.clone()],
-            _ => {
+        let trait_roots = match static_trait {
+            Some(trait_name) => vec![trait_name.to_string()],
+            None => {
                 let mut roots: Vec<String> = self
                     .impl_trait_pairs
                     .iter()
@@ -1290,40 +1300,72 @@ impl Inferencer {
                 roots
             }
         };
-        let dispatch = crate::common::method_dispatch::resolve_trait_method(
-            &trait_roots,
-            |trait_name| {
-                self.trait_parents
-                    .get(trait_name)
-                    .cloned()
-                    .unwrap_or_default()
-            },
-            |trait_name| {
-                receiver_key.as_deref().and_then(|receiver_key| {
-                    crate::common::method_dispatch::select_target_method(
-                        receiver_key,
-                        self.trait_impl_methods
-                            .iter()
-                            .filter(|signature| {
-                                signature.has_self
-                                    && signature.name == method
-                                    && signature.trait_name.as_deref() == Some(trait_name)
-                            })
-                            .map(|signature| (signature.target_key.as_str(), signature.clone())),
-                    )
-                })
-            },
-            |trait_name| {
-                self.trait_method_sigs
-                    .iter()
-                    .find(|signature| {
+        let dispatch = if static_trait.is_some() {
+            crate::common::method_dispatch::resolve_trait_object_method(
+                &trait_roots,
+                |trait_name| {
+                    self.trait_parents
+                        .get(trait_name)
+                        .cloned()
+                        .unwrap_or_default()
+                },
+                |trait_name| {
+                    self.trait_method_sigs.iter().any(|signature| {
                         signature.has_self
                             && signature.name == method
                             && signature.trait_name.as_deref() == Some(trait_name)
                     })
-                    .cloned()
-            },
-        );
+                },
+                |_| None::<MethodSignature>,
+                |trait_name| {
+                    self.trait_method_sigs
+                        .iter()
+                        .find(|signature| {
+                            signature.has_self
+                                && signature.name == method
+                                && signature.trait_name.as_deref() == Some(trait_name)
+                        })
+                        .cloned()
+                },
+            )
+        } else {
+            crate::common::method_dispatch::resolve_trait_method(
+                &trait_roots,
+                |trait_name| {
+                    self.trait_parents
+                        .get(trait_name)
+                        .cloned()
+                        .unwrap_or_default()
+                },
+                |trait_name| {
+                    receiver_key.as_deref().and_then(|receiver_key| {
+                        crate::common::method_dispatch::select_target_method(
+                            receiver_key,
+                            self.trait_impl_methods
+                                .iter()
+                                .filter(|signature| {
+                                    signature.has_self
+                                        && signature.name == method
+                                        && signature.trait_name.as_deref() == Some(trait_name)
+                                })
+                                .map(|signature| {
+                                    (signature.target_key.as_str(), signature.clone())
+                                }),
+                        )
+                    })
+                },
+                |trait_name| {
+                    self.trait_method_sigs
+                        .iter()
+                        .find(|signature| {
+                            signature.has_self
+                                && signature.name == method
+                                && signature.trait_name.as_deref() == Some(trait_name)
+                        })
+                        .cloned()
+                },
+            )
+        };
         match dispatch {
             crate::common::method_dispatch::TraitMethodDispatch::Explicit {
                 method: signature,

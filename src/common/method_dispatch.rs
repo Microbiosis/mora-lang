@@ -91,6 +91,54 @@ pub(crate) fn resolve_trait_method<T>(
     }
 }
 
+/// Resolve a method through a static trait contract, as used by `dyn Trait`.
+///
+/// The most-derived trait that declares the method owns the call. Only that
+/// trait's explicit impl may override its default; an explicit impl of a
+/// supertrait must not replace a more-derived trait's declaration. Concrete
+/// receivers keep using [`resolve_trait_method`], where explicit impl methods
+/// precede defaults across all implemented traits.
+pub(crate) fn resolve_trait_object_method<T>(
+    roots: &[String],
+    mut parents: impl FnMut(&str) -> Vec<String>,
+    mut declares: impl FnMut(&str) -> bool,
+    mut explicit: impl FnMut(&str) -> Option<T>,
+    mut default: impl FnMut(&str) -> Option<T>,
+) -> TraitMethodDispatch<T> {
+    let order = trait_dispatch_order(roots, &mut parents);
+    let declarations: Vec<(String, ())> = order
+        .iter()
+        .filter(|trait_name| declares(trait_name))
+        .map(|trait_name| (trait_name.clone(), ()))
+        .collect();
+    if declarations.is_empty() {
+        return TraitMethodDispatch::Missing;
+    }
+    let selected = select_most_derived(declarations, TraitMethodKind::Default, &mut parents);
+    match selected {
+        TraitMethodDispatch::Default { trait_name, .. } => {
+            if let Some(explicit_method) = explicit(&trait_name) {
+                TraitMethodDispatch::Explicit {
+                    trait_name,
+                    method: explicit_method,
+                }
+            } else if let Some(default_method) = default(&trait_name) {
+                TraitMethodDispatch::Default {
+                    trait_name,
+                    method: default_method,
+                }
+            } else {
+                TraitMethodDispatch::Missing
+            }
+        }
+        TraitMethodDispatch::Ambiguous { traits } => TraitMethodDispatch::Ambiguous { traits },
+        TraitMethodDispatch::Missing => TraitMethodDispatch::Missing,
+        TraitMethodDispatch::Explicit { .. } => {
+            unreachable!("trait declaration selection cannot produce an explicit impl")
+        }
+    }
+}
+
 #[derive(Clone, Copy)]
 enum TraitMethodKind {
     Explicit,

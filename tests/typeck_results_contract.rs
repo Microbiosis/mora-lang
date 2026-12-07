@@ -4,7 +4,8 @@ use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use mora::common::results::{
-    CastKind, ConstantValue, MethodOwner, MethodReturnKey, ProducerEvidence, TypeckResults,
+    CastKind, ConstantValue, MethodOwner, MethodReturnKey, ProducerEvidence, TraitDispatchSurface,
+    TypeckResults,
 };
 use mora::common::span::SourceSpan;
 use mora::common::types::{DimExpr, EffectRow, ShapeType, Type, TypeVarId};
@@ -654,6 +655,7 @@ fn real_producers_populate_every_required_conclusion_table() {
         .expect("trait resolution evidence");
     assert_eq!(trait_resolution.trait_name, "Describe");
     assert_eq!(trait_resolution.method, "describe");
+    assert_eq!(trait_resolution.surface, TraitDispatchSurface::Concrete);
 
     let cast = results
         .cast_conclusion(nodes["cast"])

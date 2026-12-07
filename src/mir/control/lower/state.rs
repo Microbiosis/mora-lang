@@ -232,10 +232,7 @@ impl<'a> ProgramLowerer<'a> {
                             format!("trait '{trait_name}' method '{method}'"),
                         )
                     })?;
-                if trait_resolution.trait_name != *trait_name
-                    || trait_resolution.method != method
-                    || trait_resolution.receiver != resolution.receiver
-                {
+                if !trait_resolution.matches_method_resolution(resolution, trait_name) {
                     return Err(inconsistent_conclusion(
                         call,
                         "trait_resolutions",

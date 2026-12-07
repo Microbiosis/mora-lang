@@ -1469,6 +1469,30 @@
       "class": "Regression",
       "note": "Negative exec.parallel timeout must remain an explicit error."
     },
+    "tests/numeric_cast_result.rs::supertrait_dispatch_prefers_the_most_derived_default": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 3 regression for deterministic most-derived trait-default dispatch and checked/runtime agreement."
+    },
+    "tests/numeric_cast_result.rs::independent_trait_dispatch_is_an_explicit_ambiguity": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 3 regression rejecting independent trait methods as an explicit ambiguity."
+    },
+    "tests/numeric_cast_result.rs::number_builtin_conversion_keywords_are_validated": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 3 regression applying builtin scalar keyword validation to number union receivers."
+    },
+    "tests/numeric_cast_result.rs::number_builtin_target_keyword_flattens_to_the_runtime_slot": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 3 regression preserving validated number target keywords through lowering and runtime dispatch."
+    },
+    "tests/numeric_cast_result.rs::number_user_trait_dispatch_precedes_builtin_fallback": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 3 regression preserving user-owned number trait dispatch before builtin fallback."
+    },
+    "tests/numeric_cast_result.rs::dyn_child_dispatch_uses_static_child_contract": {
+      "class": "Regression",
+      "note": "R2-4 Fix Round 4 regression aligning dyn Child checked dispatch, lowering evidence, and runtime values."
+    },
     "src/lsp/document.rs::formatter_cst_reuses_unchanged_subtrees": {
       "class": "Regression",
       "note": "R1-6 Fix Round 3 proves incremental v2 formatter CST updates reuse unchanged subtrees."

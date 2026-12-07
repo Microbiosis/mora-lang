@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
-use mora::common::results::{CastConclusion, CastKind, MethodOwner};
+use mora::common::results::{CastConclusion, CastKind, MethodOwner, TraitDispatchSurface};
 use mora::common::types::Type;
 use mora::common::{CastPlan, DType, ScalarValue};
 use mora::error::MoraError;
@@ -459,6 +459,65 @@ converted
 "#;
     assert_eq!(binding_type(explicit, "converted"), Type::Int);
     assert_eq!(run(explicit), Value::Int(43));
+}
+
+#[test]
+fn dyn_child_dispatch_uses_static_child_contract() {
+    let source = r#"
+trait Parent
+  task to_int(self): string
+    return "parent"
+  end
+end
+trait Child: Parent
+  task to_int(self): int
+    return 42
+  end
+end
+impl Parent for int
+  task to_int(self): string
+    return "explicit-parent"
+  end
+end
+impl Child for int
+end
+let child = 7 as dyn Child
+let converted = child.to_int()
+converted
+"#;
+    let program = typed(source);
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_int") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("dyn Child method call");
+    let resolution = program
+        .results()
+        .method_resolution(call_id)
+        .expect("dyn Child method resolution");
+    assert_eq!(resolution.owner, MethodOwner::Trait("Child".to_string()));
+    let trait_resolution = program
+        .results()
+        .trait_resolution(call_id)
+        .expect("dyn Child trait resolution");
+    assert_eq!(trait_resolution.trait_name, "Child");
+    assert_eq!(
+        trait_resolution.surface,
+        TraitDispatchSurface::StaticTrait {
+            contract_trait: "Child".to_string(),
+        }
+    );
+    assert!(program.results().cast_conclusion(call_id).is_none());
+    assert_eq!(program.results().expr_type(call_id), Some(&Type::Int));
+    assert_eq!(binding_type(source, "converted"), Type::Int);
+    assert_eq!(run(source), Value::Int(42));
 }
 
 #[test]

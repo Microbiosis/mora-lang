@@ -42,12 +42,47 @@ pub struct MethodResolution {
     pub member: MethodMember,
 }
 
+/// Receiver surface that produced a trait method resolution.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum TraitDispatchSurface {
+    Concrete,
+    StaticTrait { contract_trait: String },
+}
+
+impl TraitDispatchSurface {
+    pub(crate) fn for_receiver(receiver: &Type) -> Self {
+        match receiver {
+            Type::Trait { name, .. }
+            | Type::TraitObject {
+                trait_name: name, ..
+            } => Self::StaticTrait {
+                contract_trait: name.clone(),
+            },
+            _ => Self::Concrete,
+        }
+    }
+}
+
 /// Trait implementation evidence for a resolved method call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraitResolution {
     pub receiver: Type,
     pub trait_name: String,
     pub method: String,
+    pub surface: TraitDispatchSurface,
+}
+
+impl TraitResolution {
+    pub(crate) fn matches_method_resolution(
+        &self,
+        resolution: &MethodResolution,
+        trait_name: &str,
+    ) -> bool {
+        self.trait_name == trait_name
+            && self.method == resolution.method
+            && self.receiver == resolution.receiver
+            && self.surface == TraitDispatchSurface::for_receiver(&resolution.receiver)
+    }
 }
 
 /// Stable declaration key for an inferred or declared method return type.

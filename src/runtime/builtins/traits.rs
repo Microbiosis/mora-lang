@@ -77,7 +77,7 @@ pub(crate) fn resolve_trait_method_call(
     };
     let roots = vec![trait_name.clone()];
     let search_chain = crate::common::method_dispatch::trait_dispatch_order(&roots, &mut parents);
-    let has_self = |trait_name: &str| {
+    let method_has_self = |trait_name: &str| {
         core.registry
             .trait_registry
             .get(trait_name)
@@ -87,11 +87,11 @@ pub(crate) fn resolve_trait_method_call(
                     .find(|candidate| candidate.name == method)
             })
             .map(|candidate| candidate.has_self)
-            .unwrap_or(true)
     };
-    let dispatch = crate::common::method_dispatch::resolve_trait_method(
+    let dispatch = crate::common::method_dispatch::resolve_trait_object_method(
         &roots,
         &mut parents,
+        |trait_name| method_has_self(trait_name).is_some(),
         |trait_name| {
             lookup_trait_impl(core, trait_name, &for_type, method)
                 .map(|(task, has_self)| (task, has_self, true))
@@ -105,7 +105,7 @@ pub(crate) fn resolve_trait_method_call(
                     );
                     core.environment
                         .get(&key)
-                        .map(|task| (task, has_self(trait_name), false))
+                        .map(|task| (task, method_has_self(trait_name).unwrap_or(true), false))
                 })
         },
         |trait_name| {
@@ -118,7 +118,7 @@ pub(crate) fn resolve_trait_method_call(
                     let key = default_impl_method_key(trait_name, &trait_generics, method);
                     core.environment
                         .get(&key)
-                        .map(|task| (task, has_self(trait_name), false))
+                        .map(|task| (task, method_has_self(trait_name).unwrap_or(true), false))
                 })
         },
     );

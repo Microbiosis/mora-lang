@@ -2191,6 +2191,13 @@
       "reason": "R2-4 Fix Round 3 preserves user trait method evidence and runtime dispatch for number union receivers before builtin fallback.",
       "related_item": "Task R2-4 Fix Round 3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::dyn_child_dispatch_uses_static_child_contract",
+      "category": "added",
+      "reason": "R2-4 Fix Round 4 aligns dyn Child static-contract dispatch across checked owner/type evidence, lowering surface evidence, and runtime values.",
+      "related_item": "Task R2-4 Fix Round 4",
+      "added_kind": "regression_test"
     }
   ]
 }

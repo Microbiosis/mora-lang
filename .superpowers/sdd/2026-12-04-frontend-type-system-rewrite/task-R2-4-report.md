@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE. R2-4 and Fix Rounds 1–3 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`; Fix Round 2 retains `target/r2-4-fix-round-2-red.log` with 19 passes and 4 expected failures before implementation; Fix Round 3 retains `target/r2-4-fix-round-3-red.log` with 23 passes and 5 expected failures before implementation.
+DONE. R2-4 and Fix Rounds 1–4 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`; Fix Round 2 retains `target/r2-4-fix-round-2-red.log` with 19 passes and 4 expected failures before implementation; Fix Round 3 retains `target/r2-4-fix-round-3-red.log` with 23 passes and 5 expected failures before implementation; Fix Round 4 retains `target/r2-4-fix-round-4-red.log` with the exact `dyn Child` counterexample failing before implementation.
 
 Original resume base HEAD: `e08f8854bb512300cbca90fb19a773b58cb7adc5`
 
@@ -102,16 +102,16 @@ Guard-driven failures observed during resume were fixed and rerun:
 
 ## A10 accounting
 
-All R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` is classified as Contract. Fix Round 1 adds ten regression tests and strengthens the existing parity test; Fix Round 3 adds five regression tests.
+All R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` remains classified as Contract for its contract tests, with explicit per-test Regression overrides for defect counterexamples. Fix Round 1 adds ten regression tests and strengthens the existing parity test; Fix Round 3 adds five regression tests; Fix Round 4 adds one regression test and classifies the five Round 3 counterexamples explicitly.
 
 ```text
 baseline_passed = 2173
 removed = 0
-added = 313
-new_passed = 2173 - 0 + 313 = 2486
+added = 314
+new_passed = 2173 - 0 + 314 = 2487
 ```
 
-`tests/frontend_rewrite_test_migration.rs` expects 313 ledger entries and 2486 passed tests. The A10 ledger and classification guards pass.
+`tests/frontend_rewrite_test_migration.rs` expects 314 ledger entries and 2487 passed tests. The A10 ledger and classification guards pass.
 
 ## Verification
 
@@ -374,3 +374,81 @@ PASS
 ### Concerns
 
 - None for Fix Round 3.
+
+## Fix Round 4 — Trait-Object Dispatch and Regression Classification
+
+### Scope
+
+Implemented only the R2-4 Fix Round 4 review findings and their regression. No R2-5 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+Base HEAD: `2042e6090fe45e064a2ec62935dfbf0dd3014f72`
+
+### Root fixes
+
+1. **One static trait-contract dispatch rule**: `src/common/method_dispatch.rs` now owns `resolve_trait_object_method`. The most-derived trait that declares a method owns the call; only that trait's explicit impl may override its default. An explicit supertrait impl therefore cannot replace a more-derived trait declaration. Concrete receivers continue to use the existing explicit-before-default resolver, preserving scalar, supertrait, ambiguity, `number`, builtin-fallback, u64, total-float, RNE, L3001, spurious-plan, and parity behavior.
+2. **Typechecking and runtime share the rule**: static `Trait`/`TraitObject` receivers use the new resolver during typechecking, and runtime trait-object dispatch uses the same resolver with the wrapped concrete type. Required methods are recognized from trait declarations before explicit/default lookup, while unknown methods remain runtime-resolved.
+3. **Lowering validates the dispatch surface**: `TraitResolution` now records `TraitDispatchSurface`. Typechecking marks static trait contracts, and lowering validates that evidence through `TraitResolution::matches_method_resolution` before emitting the runtime method call.
+4. **Classification metadata**: the five Round 3 defect counterexamples and the new Round 4 regression now have explicit `Regression` overrides in `tests/test_classification.json`; the file-level Contract classification remains for the actual contract tests.
+5. **Architecture budgets preserved**: evidence matching lives in `src/common/results.rs`, keeping `src/mir/control/lower/state.rs` within the 2000-line budget. Runtime trait dispatch reuses one method-metadata lookup, keeping `src/runtime/builtins/traits.rs` within its non-growth baseline.
+
+### New regression
+
+`tests/numeric_cast_result.rs::dyn_child_dispatch_uses_static_child_contract` reproduces the exact `Parent`/`Child`/`impl Parent for int`/`impl Child for int`/`dyn Child` counterexample. It asserts `MethodOwner::Trait("Child")`, `TraitDispatchSurface::StaticTrait { contract_trait: "Child" }`, checked `int` evidence, and runtime `Int(42)`.
+
+### TDD and focused evidence
+
+```text
+target/r2-4-fix-round-4-red.log
+1 test; 0 passed; 1 failed; 0 ignored
+Checked type: int
+Runtime before fix: String("explicit-parent")
+Expected runtime: Int(42)
+
+target/r2-4-fix-round-4-focused.log
+10 targets; 117 passed; 0 failed; 0 ignored
+
+cargo test --test core_architecture_guard -- --test-threads=1
+8 passed; 0 failed; 0 ignored
+```
+
+An intermediate full-suite run exposed the state-file budget and runtime non-growth guards; both were fixed without allow-list entries. A second intermediate run exposed unknown-method behavior on unregistered `dyn` contracts; the shared resolver now returns `Missing` when no trait declares the method, preserving the existing runtime-dispatch tests.
+
+### A10 accounting
+
+The new passed test is registered as an `added` regression test. The ledger now contains 314 entries and the expected passed count is 2487.
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 314
+new_passed = 2173 - 0 + 314 = 2487
+```
+
+`tests/frontend_rewrite_test_migration.rs` expects 314 ledger entries and 2487 passed tests. The A10 ledger and classification guards pass.
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast -- --test-threads=1
+log: target/r2-4-fix-round-4-all-targets.log
+exit: 0
+summaries: 288
+passed: 2487
+failed: 0
+ignored: 2
+expected_passed: 2487
+A10: confirmed
+
+git diff --check
+PASS
+```
+
+### Concerns
+
+- None for Fix Round 4.

@@ -394,6 +394,231 @@ fn builtin_scalar_conversions_remain_available_without_user_traits() {
 }
 
 #[test]
+fn supertrait_dispatch_prefers_the_most_derived_default() {
+    let source = r#"
+trait Parent
+  task to_int(self): string
+    return "parent"
+  end
+end
+trait Child: Parent
+  task to_int(self): int
+    return 42
+  end
+end
+impl Child for int
+end
+let converted = 7.to_int()
+converted
+"#;
+    let program = typed(source);
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_int") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("supertrait default call");
+    let resolution = program
+        .results()
+        .method_resolution(call_id)
+        .expect("supertrait method resolution");
+    assert_eq!(resolution.owner, MethodOwner::Trait("Child".to_string()));
+    assert_eq!(
+        program
+            .results()
+            .trait_resolution(call_id)
+            .map(|r| r.trait_name.as_str()),
+        Some("Child")
+    );
+    assert!(program.results().cast_conclusion(call_id).is_none());
+    assert_eq!(binding_type(source, "converted"), Type::Int);
+    assert_eq!(run(source), Value::Int(42));
+
+    let explicit = r#"
+trait Parent
+  task to_int(self): string
+    return "parent"
+  end
+end
+trait Child: Parent
+  task to_int(self): int
+end
+impl Child for int
+  task to_int(self): int
+    return 43
+  end
+end
+let converted = 7.to_int()
+converted
+"#;
+    assert_eq!(binding_type(explicit, "converted"), Type::Int);
+    assert_eq!(run(explicit), Value::Int(43));
+}
+
+#[test]
+fn independent_trait_dispatch_is_an_explicit_ambiguity() {
+    for source in [
+        r#"
+trait A
+  task to_int(self): int
+    return 1
+  end
+end
+trait B
+  task to_int(self): string
+    return "b"
+  end
+end
+impl A for int
+end
+impl B for int
+end
+7.to_int()
+"#,
+        r#"
+trait A
+  task to_int(self): int
+end
+trait B
+  task to_int(self): string
+end
+impl A for int
+  task to_int(self): int
+    return 1
+  end
+end
+impl B for int
+  task to_int(self): string
+    return "b"
+  end
+end
+7.to_int()
+"#,
+    ] {
+        let errors = elaborate(source).expect_err("independent trait methods must be ambiguous");
+        let message = format!("{errors:?}");
+        assert!(message.contains("ambiguous"), "{message}");
+        assert!(message.contains('A'), "{message}");
+        assert!(message.contains('B'), "{message}");
+    }
+}
+
+#[test]
+fn number_builtin_conversion_keywords_are_validated() {
+    for source in [
+        "task f(x: number)\n  return x.to_int(bogus=1)\nend\n",
+        "task f(x: number)\n  return x.to_float(target=1)\nend\n",
+        "task f(x: number)\n  return x.to_dtype(bogus=\"f16\")\nend\n",
+        "task f(x: number)\n  return x.to_dtype(dtype=\"f16\")\nend\n",
+        "task f(x: number)\n  return x.to_dtype(\"f16\", target=\"f32\")\nend\n",
+        "task f(x: number)\n  return x.to_dtype(target=\"f16\", target=\"f32\")\nend\n",
+        "task f(x: number)\n  return x.to_dtype()\nend\n",
+        "task f(x: number)\n  return x.to_dtype(\"f16\", \"f32\")\nend\n",
+        "task f(x: number)\n  return x.to_int(1)\nend\n",
+        "task f(x: number)\n  return x.to_float(1)\nend\n",
+    ] {
+        assert!(
+            elaborate(source).is_err(),
+            "invalid number builtin arguments must fail statically: {source}"
+        );
+    }
+}
+
+#[test]
+fn number_builtin_target_keyword_flattens_to_the_runtime_slot() {
+    let source = r#"
+task convert(x: number): f16
+  return x.to_dtype(target="f16")
+end
+let from_int = convert(1)
+let from_float = convert(1.5)
+[from_int, from_float]
+"#;
+    assert_eq!(
+        run(source),
+        Value::List(
+            vec![
+                Value::Scalar(ScalarValue::F16(0x3c00)),
+                Value::Scalar(ScalarValue::F16(0x3e00)),
+            ]
+            .into()
+        )
+    );
+    assert_eq!(
+        run(
+            "task convert(x: number)\n  let target = \"f16\"\n  return x.to(target=target)\nend\nconvert(1)\n"
+        ),
+        Value::Scalar(ScalarValue::F16(0x3c00))
+    );
+    assert_eq!(
+        run(
+            "task convert(x: number)\n  return x.to_dtype(target=\"f16\").to_int()\nend\nconvert(1)\n"
+        ),
+        Value::Int(1)
+    );
+}
+
+#[test]
+fn number_user_trait_dispatch_precedes_builtin_fallback() {
+    let source = r#"
+trait Convert
+  task to_int(self): string
+    return "user"
+  end
+end
+impl Convert for number
+end
+task convert(x: number): string
+  return x.to_int()
+end
+[convert(1), convert(1.5)]
+"#;
+    let program = typed(source);
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_int") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("number trait call");
+    let resolution = program
+        .results()
+        .method_resolution(call_id)
+        .expect("number trait method resolution");
+    assert_eq!(resolution.owner, MethodOwner::Trait("Convert".to_string()));
+    assert_eq!(
+        program
+            .results()
+            .trait_resolution(call_id)
+            .map(|r| r.trait_name.as_str()),
+        Some("Convert")
+    );
+    assert!(program.results().cast_conclusion(call_id).is_none());
+    assert_eq!(program.results().expr_type(call_id), Some(&Type::String));
+    assert_eq!(
+        run(source),
+        Value::List(
+            vec![
+                Value::String("user".to_string()),
+                Value::String("user".to_string()),
+            ]
+            .into()
+        )
+    );
+}
+
+#[test]
 fn total_float_widening_preserves_runtime_non_finite_values() {
     let nan = run("let x = 0.0f16 / 0.0f16\nx as float\n");
     assert!(

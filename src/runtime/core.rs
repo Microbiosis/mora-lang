@@ -12,7 +12,7 @@
 //!    [`CoreRuntime::fork_for_fiber`] O(1) 隔离出新纤程并重置独立 `AutogradContext`。
 //! 4. `environment: Environment`：显式收窄为动态 `eval()` / REPL / 模块导出的符号边界。
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
 use std::sync::Arc;
 
@@ -98,7 +98,7 @@ pub struct TypeMetadataRegistry {
     /// Trait `impl Trait for TargetType` methods `(trait_name, target_type, method_name) -> (Value, has_self)`.
     pub(crate) trait_impls: TraitImplMethodMap,
     /// Registered `(trait_name, target_type)` impl pairs (supports empty default-only impls).
-    pub(crate) trait_impl_pairs: HashSet<(String, String)>,
+    pub(crate) trait_impl_pairs: BTreeSet<(String, String)>,
     /// Trait default method implementations `(trait_name, method_name) -> (Value, has_self)`.
     pub(crate) trait_defaults: HashMap<(String, String), (Value, bool)>,
     /// Precompiled & verified SSA `ControlProgram` modules embedded by `mora build` (`MORABC02`).

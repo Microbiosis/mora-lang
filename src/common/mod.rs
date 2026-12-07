@@ -9,6 +9,7 @@ pub mod ids;
 pub mod kernel_bounds;
 pub mod kernel_ir;
 pub mod lock;
+pub(crate) mod method_dispatch;
 pub mod nominal_registry;
 pub mod numeric_cast;
 pub mod omega;

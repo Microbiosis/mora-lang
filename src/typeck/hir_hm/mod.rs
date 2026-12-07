@@ -235,7 +235,7 @@ impl CallableKind {
 ///
 /// 方法体推断结束后只回填 `ret`（与旧 HM `infer_impl_def` 回填返回类型的
 /// 口径一致）；形参保持声明形态。
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, PartialEq)]
 struct MethodSignature {
     /// 方法名。
     name: String,
@@ -271,6 +271,8 @@ enum MethodResolution {
     Registered(Box<MethodSignature>),
     /// 来自已落地的纯函数方法表（builtin / ext / net / trait 表）：只有返回类型。
     External(Type),
+    /// 多个互不继承的 trait 同时提供该方法，必须显式消歧。
+    Ambiguous(Vec<String>),
 }
 
 /// 推断器：HIR 遍历 + 约束产生，类型算法全部委托给复用的 HMInference。

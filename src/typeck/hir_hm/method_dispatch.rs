@@ -8,6 +8,13 @@ fn cast_kind_for_method(method: &str) -> Option<CastKind> {
     CastKind::from_method(method)
 }
 
+fn union_method_label(signature: &MethodSignature) -> String {
+    match &signature.trait_name {
+        Some(trait_name) => format!("{trait_name}::{}", signature.target_key),
+        None => format!("inherent::{}", signature.target_key),
+    }
+}
+
 impl Inferencer {
     /// random 模块方法：未知方法或元数不符是编译期错误；返回签名声明的结果类型。
     pub(crate) fn infer_random_method_call(
@@ -387,6 +394,7 @@ impl Inferencer {
                 owner: crate::common::results::MethodOwner::External,
                 member: crate::common::results::MethodMember::Method,
             },
+            MethodResolution::Ambiguous(_) => return,
         };
         self.recorded_method_resolutions.push((call_id, conclusion));
     }
@@ -688,6 +696,18 @@ impl Inferencer {
             _ => {}
         }
         match self.resolve_method(&resolved_receiver, method) {
+            Some(MethodResolution::Ambiguous(traits)) => {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "unambiguous method dispatch".to_string(),
+                    got: format!(
+                        "ambiguous method '{method}' on '{}': applicable traits {}",
+                        resolved_receiver.name(),
+                        traits.join(", ")
+                    ),
+                    span: Some(span),
+                });
+                Type::Unknown
+            }
             Some(resolution) => {
                 self.record_dispatch_resolution(call_id, &resolved_receiver, method, &resolution);
                 match resolution {
@@ -701,9 +721,10 @@ impl Inferencer {
                     MethodResolution::External(ret) => {
                         // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
                         // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
-                        let scalar_numeric = resolved_receiver
-                            .as_dtype()
-                            .is_some_and(|dtype| dtype.is_int() || dtype.is_float());
+                        let scalar_numeric =
+                            crate::common::numeric_cast::is_numeric_scalar_receiver(
+                                &resolved_receiver,
+                            );
                         let scalar_dtype_method =
                             scalar_numeric && matches!(method, "to_dtype" | "to");
                         let scalar_conversion_method = scalar_numeric
@@ -757,6 +778,7 @@ impl Inferencer {
                             applied
                         }
                     }
+                    MethodResolution::Ambiguous(_) => Type::Unknown,
                 }
             }
             None => {
@@ -1179,6 +1201,7 @@ impl Inferencer {
         }
         if let Type::Union(members) = receiver {
             let mut returns: Vec<Type> = Vec::new();
+            let mut registered: Option<MethodSignature> = None;
             let mut saw_member = false;
             for member in members {
                 match member {
@@ -1186,23 +1209,47 @@ impl Inferencer {
                     _ => {}
                 }
                 saw_member = true;
-                // 并集接收者上的方法必须每个成员都可用（旧 HM 的并集分派口径）；
-                // 成员返回类型不同时合并成 `T1 | T2 | …`（与旧 dispatch 的并集
-                // 签名合并一致），而不是把整个方法分派判为未解析。
+                // Every concrete union member must resolve to the same user method.
+                // Identical signatures (notably `impl Trait for number`) preserve
+                // full argument checking; differing owners are explicit ambiguity.
                 let resolution = self.resolve_method(member, method)?;
                 match resolution {
                     MethodResolution::External(ret) => {
+                        if registered.is_some() {
+                            return Some(MethodResolution::Ambiguous(vec!["union".to_string()]));
+                        }
                         if !returns.contains(&ret) {
                             returns.push(ret);
                         }
                     }
-                    // 注册方法带完整签名，Union 合并无法保持签名形态：按未解析处理。
-                    MethodResolution::Registered(_) => return None,
+                    MethodResolution::Registered(signature) => {
+                        if !returns.is_empty() {
+                            return Some(MethodResolution::Ambiguous(vec!["union".to_string()]));
+                        }
+                        if let Some(existing) = &registered
+                            && existing != signature.as_ref()
+                        {
+                            let mut traits = vec![
+                                union_method_label(existing),
+                                union_method_label(signature.as_ref()),
+                            ];
+                            traits.sort();
+                            traits.dedup();
+                            return Some(MethodResolution::Ambiguous(traits));
+                        }
+                        registered.get_or_insert(*signature);
+                    }
+                    MethodResolution::Ambiguous(traits) => {
+                        return Some(MethodResolution::Ambiguous(traits));
+                    }
                 }
             }
             if !saw_member {
                 // 并集成员全是 any / unknown / nil：按动态值处理。
                 return Some(MethodResolution::External(Type::Any));
+            }
+            if let Some(signature) = registered {
+                return Some(MethodResolution::Registered(Box::new(signature)));
             }
             if returns.is_empty() {
                 return None;
@@ -1214,40 +1261,82 @@ impl Inferencer {
             };
             return Some(MethodResolution::External(merged));
         }
-        if let Some(signature) = self.inherent_methods.iter().find(|signature| {
-            signature.has_self
-                && signature.name == method
-                && receiver_matches_target_key(receiver, &signature.target_key)
-        }) {
-            return Some(MethodResolution::Registered(Box::new(signature.clone())));
+        let receiver_key = receiver_target_key(receiver);
+        if let Some(receiver_key) = &receiver_key
+            && let Some(signature) = crate::common::method_dispatch::select_target_method(
+                receiver_key,
+                self.inherent_methods
+                    .iter()
+                    .filter(|signature| signature.has_self && signature.name == method)
+                    .map(|signature| (signature.target_key.as_str(), signature.clone())),
+            )
+        {
+            return Some(MethodResolution::Registered(Box::new(signature)));
         }
-        if let Some(signature) = self.trait_impl_methods.iter().find(|signature| {
-            signature.has_self
-                && signature.name == method
-                && receiver_matches_target_key(receiver, &signature.target_key)
-        }) {
-            return Some(MethodResolution::Registered(Box::new(signature.clone())));
-        }
-        for signature in &self.trait_method_sigs {
-            if !signature.has_self || signature.name != method {
-                continue;
+        let trait_roots = match receiver {
+            Type::Trait { name, .. }
+            | Type::TraitObject {
+                trait_name: name, ..
+            } => vec![name.clone()],
+            _ => {
+                let mut roots: Vec<String> = self
+                    .impl_trait_pairs
+                    .iter()
+                    .filter(|(_, target)| receiver_matches_target_key(receiver, target))
+                    .map(|(implemented, _)| implemented.clone())
+                    .collect();
+                roots.sort();
+                roots.dedup();
+                roots
             }
-            let Some(trait_name) = signature.trait_name.as_deref() else {
-                continue;
-            };
-            let matched = match receiver {
-                Type::Trait { name, .. }
-                | Type::TraitObject {
-                    trait_name: name, ..
-                } => self.trait_chain_contains(name, trait_name),
-                _ => self.impl_trait_pairs.iter().any(|(implemented, target)| {
-                    receiver_matches_target_key(receiver, target)
-                        && self.trait_chain_contains(implemented, trait_name)
-                }),
-            };
-            if matched {
-                return Some(MethodResolution::Registered(Box::new(signature.clone())));
+        };
+        let dispatch = crate::common::method_dispatch::resolve_trait_method(
+            &trait_roots,
+            |trait_name| {
+                self.trait_parents
+                    .get(trait_name)
+                    .cloned()
+                    .unwrap_or_default()
+            },
+            |trait_name| {
+                receiver_key.as_deref().and_then(|receiver_key| {
+                    crate::common::method_dispatch::select_target_method(
+                        receiver_key,
+                        self.trait_impl_methods
+                            .iter()
+                            .filter(|signature| {
+                                signature.has_self
+                                    && signature.name == method
+                                    && signature.trait_name.as_deref() == Some(trait_name)
+                            })
+                            .map(|signature| (signature.target_key.as_str(), signature.clone())),
+                    )
+                })
+            },
+            |trait_name| {
+                self.trait_method_sigs
+                    .iter()
+                    .find(|signature| {
+                        signature.has_self
+                            && signature.name == method
+                            && signature.trait_name.as_deref() == Some(trait_name)
+                    })
+                    .cloned()
+            },
+        );
+        match dispatch {
+            crate::common::method_dispatch::TraitMethodDispatch::Explicit {
+                method: signature,
+                ..
             }
+            | crate::common::method_dispatch::TraitMethodDispatch::Default {
+                method: signature,
+                ..
+            } => return Some(MethodResolution::Registered(Box::new(signature))),
+            crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { traits } => {
+                return Some(MethodResolution::Ambiguous(traits));
+            }
+            crate::common::method_dispatch::TraitMethodDispatch::Missing => {}
         }
         if let Some(ret) = self.trait_table.resolve_for_receiver(receiver, method) {
             return Some(MethodResolution::External(ret));

@@ -83,6 +83,7 @@ fn lower_expr_chain(
             receiver_ty: Option<Type>,
             member: Option<MethodMember>,
             numeric_plan: Option<crate::common::CastPlan>,
+            builtin_numeric_conversion: bool,
         },
         StartShortCircuit {
             right: &'a HirExpr,
@@ -162,6 +163,12 @@ fn lower_expr_chain(
                     .results
                     .cast_conclusion(call.id())
                     .and_then(|cast| cast.plan),
+                builtin_numeric_conversion: resolution.is_some_and(|resolved| {
+                    resolved.owner == crate::common::results::MethodOwner::External
+                        && crate::common::numeric_cast::is_numeric_scalar_receiver(
+                            &resolved.receiver,
+                        )
+                }),
             });
             for (_, value) in named_args.iter().rev() {
                 tasks.push(ChainTask::Eval(value));
@@ -304,6 +311,7 @@ fn lower_expr_chain(
                 receiver_ty,
                 member,
                 numeric_plan,
+                builtin_numeric_conversion,
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
@@ -320,6 +328,7 @@ fn lower_expr_chain(
                     stack,
                     method,
                     numeric_plan,
+                    builtin_numeric_conversion,
                     &mut arg_regs,
                     &mut named_args,
                 );
@@ -1172,6 +1181,7 @@ fn normalize_numeric_conversion_args(
     stack: &mut ScopeStack,
     method: &str,
     numeric_plan: Option<crate::common::CastPlan>,
+    builtin_numeric_conversion: bool,
     arg_regs: &mut Vec<VReg>,
     named_args: &mut Vec<(SymId, VReg)>,
 ) {
@@ -1188,7 +1198,7 @@ fn normalize_numeric_conversion_args(
         named_args.clear();
         return;
     }
-    if numeric_plan.is_some()
+    if builtin_numeric_conversion
         && matches!(method, "to_dtype" | "to")
         && arg_regs.is_empty()
         && named_args.len() == 1
@@ -1250,10 +1260,15 @@ fn lower_call(
             .results
             .cast_conclusion(call.id())
             .and_then(|cast| cast.plan);
+        let builtin_numeric_conversion = resolution.owner
+            == crate::common::results::MethodOwner::External
+            && crate::common::numeric_cast::is_numeric_scalar_receiver(&resolution.receiver)
+            && matches!(method.as_str(), "to_dtype" | "to" | "to_int" | "to_float");
         normalize_numeric_conversion_args(
             stack,
             method,
             numeric_plan,
+            builtin_numeric_conversion,
             &mut arg_regs,
             &mut named_regs,
         );

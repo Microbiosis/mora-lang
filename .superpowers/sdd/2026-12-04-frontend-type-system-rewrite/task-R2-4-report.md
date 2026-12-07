@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE. R2-4 and Fix Rounds 1–2 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`; Fix Round 2 retains `target/r2-4-fix-round-2-red.log` with 19 passes and 4 expected failures before implementation.
+DONE. R2-4 and Fix Rounds 1–3 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`; Fix Round 2 retains `target/r2-4-fix-round-2-red.log` with 19 passes and 4 expected failures before implementation; Fix Round 3 retains `target/r2-4-fix-round-3-red.log` with 23 passes and 5 expected failures before implementation.
 
 Original resume base HEAD: `e08f8854bb512300cbca90fb19a773b58cb7adc5`
 
@@ -102,16 +102,16 @@ Guard-driven failures observed during resume were fixed and rerun:
 
 ## A10 accounting
 
-All eighteen R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` is classified as Contract. Fix Round 1 adds ten regression tests and strengthens the existing parity test.
+All R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` is classified as Contract. Fix Round 1 adds ten regression tests and strengthens the existing parity test; Fix Round 3 adds five regression tests.
 
 ```text
 baseline_passed = 2173
 removed = 0
-added = 303
-new_passed = 2173 - 0 + 303 = 2476
+added = 313
+new_passed = 2173 - 0 + 313 = 2486
 ```
 
-`tests/frontend_rewrite_test_migration.rs` expects 303 ledger entries and 2476 passed tests. The A10 ledger and classification guards pass.
+`tests/frontend_rewrite_test_migration.rs` expects 313 ledger entries and 2486 passed tests. The A10 ledger and classification guards pass.
 
 ## Verification
 
@@ -289,3 +289,88 @@ PASS
 ### Concerns
 
 - None for Fix Round 2.
+
+## Fix Round 3 — Deterministic Scalar Dispatch and `number` Keywords
+
+### Scope
+
+Implemented only the two R2-4 Fix Round 3 review findings and their regressions. No R2-5 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+Base HEAD: `d098f295d2043bec097b927de537f9a5c8b4b54a`
+
+### Root fixes
+
+1. **One authoritative user-trait dispatch order**: `src/common/method_dispatch.rs` now owns the resolver used by both typechecking and runtime. Explicit impl methods precede trait defaults; within each group, a most-derived trait precedes its supertraits; independent applicable traits produce an explicit ambiguity diagnostic instead of depending on `HashSet` or registration order. Target selection is also deterministic: exact target spelling, then case-insensitive spelling, then generic `number` for `int`/`float`.
+2. **Runtime and lowering follow checked evidence**: runtime trait-impl pairs use a `BTreeSet`, concrete and trait-object runtime lookup call the shared resolver, and ambiguity is a runtime error rather than a builtin fallback. Typechecking records the selected trait owner and lowering continues to require matching trait/member evidence.
+3. **`number` union builtin validation and flattening**: `common::numeric_cast::is_numeric_scalar_receiver` recognizes concrete scalars and all-numeric unions. Typechecking applies the same keyword-name, duplicate, positional/keyword collision, and arity checks to `number` as to `int`/`float`. Union casts keep `plan: None` because the concrete source dtype is selected by the runtime value; lowering recognizes the checked builtin owner and flattens the validated `target` keyword into the positional runtime slot in both direct and chained lowering.
+4. **Union user methods remain user-owned**: identical registered signatures across union members (notably `impl Trait for number`) retain full signature checking and trait evidence. Differing union member resolutions are explicit ambiguity, and user trait methods still precede builtin fallback.
+
+### New Contract regressions
+
+`tests/numeric_cast_result.rs` remains classified as Contract and adds five tests:
+
+1. `supertrait_dispatch_prefers_the_most_derived_default`
+2. `independent_trait_dispatch_is_an_explicit_ambiguity`
+3. `number_builtin_conversion_keywords_are_validated`
+4. `number_builtin_target_keyword_flattens_to_the_runtime_slot`
+5. `number_user_trait_dispatch_precedes_builtin_fallback`
+
+The supertrait and union-user tests assert checked owner/type evidence as well as runtime values. The ambiguity test covers both trait defaults and explicit impl methods. The number tests cover bogus/duplicate/colliding keywords, missing/extra positional arguments, static and runtime-selected targets, chained lowering, and both `int`/`float` runtime sources.
+
+### TDD and focused evidence
+
+```text
+target/r2-4-fix-round-3-red.log
+28 tests; 23 passed; 5 failed; 0 ignored
+Failures: supertrait default owner, independent-trait ambiguity, number keyword
+validation, number target flattening, and number user-trait resolution evidence.
+
+target/r2-4-fix-round-3-focused.log
+4 targets; 43 passed; 0 failed; 0 ignored
+
+target/r2-4-fix-round-3-relevant.log
+10 targets; 191 passed; 0 failed; 0 ignored
+
+cargo test --test core_architecture_guard -- --test-threads=1
+8 passed; 0 failed; 0 ignored
+```
+
+### A10 accounting
+
+All five new passed tests are registered as `added` regression tests. The ledger now contains 313 entries and the expected passed count is 2486.
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 313
+new_passed = 2173 - 0 + 313 = 2486
+```
+
+`tests/frontend_rewrite_test_migration.rs` expects 313 ledger entries and 2486 passed tests. The A10 ledger and classification guards pass.
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast -- --test-threads=1
+log: target/r2-4-fix-round-3-all-targets.log
+exit: 0
+summaries: 288
+passed: 2486
+failed: 0
+ignored: 2
+expected_passed: 2486
+A10: confirmed
+
+git diff --check
+PASS
+```
+
+### Concerns
+
+- None for Fix Round 3.

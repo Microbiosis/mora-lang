@@ -2156,6 +2156,41 @@
       "reason": "R2-4 Fix Round 2 preserves builtin scalar conversion types and runtime behavior when no user trait default applies.",
       "related_item": "Task R2-4 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::supertrait_dispatch_prefers_the_most_derived_default",
+      "category": "added",
+      "reason": "R2-4 Fix Round 3 verifies the shared resolver selects a Child default before its Parent supertrait and that checked type, lowering evidence, and runtime value agree.",
+      "related_item": "Task R2-4 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::independent_trait_dispatch_is_an_explicit_ambiguity",
+      "category": "added",
+      "reason": "R2-4 Fix Round 3 rejects independent trait methods with an explicit ambiguity diagnostic for both defaults and explicit impls.",
+      "related_item": "Task R2-4 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::number_builtin_conversion_keywords_are_validated",
+      "category": "added",
+      "reason": "R2-4 Fix Round 3 applies builtin scalar keyword-name, duplicate, collision, and arity validation to number union receivers.",
+      "related_item": "Task R2-4 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::number_builtin_target_keyword_flattens_to_the_runtime_slot",
+      "category": "added",
+      "reason": "R2-4 Fix Round 3 flattens valid number target keywords into runtime positional slots, including chained lowering and runtime-selected int/float sources.",
+      "related_item": "Task R2-4 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::number_user_trait_dispatch_precedes_builtin_fallback",
+      "category": "added",
+      "reason": "R2-4 Fix Round 3 preserves user trait method evidence and runtime dispatch for number union receivers before builtin fallback.",
+      "related_item": "Task R2-4 Fix Round 3",
+      "added_kind": "regression_test"
     }
   ]
 }

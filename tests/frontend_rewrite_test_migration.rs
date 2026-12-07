@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_481;
+const EXPECTED_NEW_PASSED: u64 = 2_486;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 308);
+    assert_eq!(ledger.entries.len(), 313);
     assert!(
         ledger
             .entries
@@ -527,6 +527,11 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/numeric_cast_result.rs::builtin_scalar_conversion_named_arguments_are_validated",
         "tests/numeric_cast_result.rs::spurious_cast_plan_on_scalar_trait_default_fails_closed",
         "tests/numeric_cast_result.rs::builtin_scalar_conversions_remain_available_without_user_traits",
+        "tests/numeric_cast_result.rs::supertrait_dispatch_prefers_the_most_derived_default",
+        "tests/numeric_cast_result.rs::independent_trait_dispatch_is_an_explicit_ambiguity",
+        "tests/numeric_cast_result.rs::number_builtin_conversion_keywords_are_validated",
+        "tests/numeric_cast_result.rs::number_builtin_target_keyword_flattens_to_the_runtime_slot",
+        "tests/numeric_cast_result.rs::number_user_trait_dispatch_precedes_builtin_fallback",
     ];
     expected.sort();
     assert_eq!(actual, expected);

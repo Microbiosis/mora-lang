@@ -170,11 +170,7 @@ pub(crate) fn receiver_target_key(ty: &Type) -> Option<String> {
 
 /// 目标键匹配：忽略大小写；注册键 number 同时接受 int/float 接收者。
 fn target_key_matches(registered: &str, actual: &str) -> bool {
-    if registered == actual || registered.eq_ignore_ascii_case(actual) {
-        return true;
-    }
-    registered.eq_ignore_ascii_case("number")
-        && (actual.eq_ignore_ascii_case("int") || actual.eq_ignore_ascii_case("float"))
+    crate::common::method_dispatch::target_key_matches(registered, actual)
 }
 
 /// 接收者类型是否命中已登记的方法目标键。

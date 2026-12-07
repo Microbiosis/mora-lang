@@ -77,6 +77,18 @@ fn numeric_dtype(ty: &Type) -> Option<DType> {
         .filter(|dtype| dtype.is_int() || dtype.is_float())
 }
 
+/// Whether a receiver is a concrete numeric scalar or an all-numeric union such
+/// as `number` (`int | float`). Unions intentionally have no single CastPlan
+/// source dtype; their runtime value selects the concrete plan.
+pub(crate) fn is_numeric_scalar_receiver(ty: &Type) -> bool {
+    match ty {
+        Type::Union(members) => {
+            !members.is_empty() && members.iter().all(is_numeric_scalar_receiver)
+        }
+        _ => numeric_dtype(ty).is_some(),
+    }
+}
+
 /// Resolve the approved scalar matrix into a static plan.
 pub(crate) fn as_plan(source: &Type, target: &Type) -> Result<CastPlan, CastPlanError> {
     let source = numeric_dtype(source).ok_or_else(|| {

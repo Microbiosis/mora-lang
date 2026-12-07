@@ -253,10 +253,8 @@ impl<'a> ProgramLowerer<'a> {
                 }
             }
         }
-        let numeric_method = resolution
-            .receiver
-            .as_dtype()
-            .is_some_and(|dtype| dtype.is_int() || dtype.is_float());
+        let numeric_method =
+            crate::common::numeric_cast::is_numeric_scalar_receiver(&resolution.receiver);
         if let Some(cast) = self.results.cast_conclusion(call.id()) {
             if resolution.member != MethodMember::Method {
                 return Err(inconsistent_conclusion(

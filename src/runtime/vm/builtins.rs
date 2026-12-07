@@ -1695,7 +1695,7 @@ pub(crate) fn dispatch_method<'a>(
 ) -> MoraResult<CallAction> {
     {
         let recv_ref = receiver.value();
-        if let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method) {
+        if let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method)? {
             let mut all_slots = Vec::with_capacity(usize::from(has_self) + args.len());
             if has_self {
                 all_slots.push(receiver.into_slot());
@@ -1794,7 +1794,7 @@ fn dispatch_owned_method(
                     crate::value::tensor::TensorMethodDispatch::UnknownMethod(t_back, e) => {
                         let recv_back = Value::Tensor(t_back);
                         if let Some((func, all_args)) =
-                            resolve_concrete_impl_method(core, &recv_back, method, &args)
+                            resolve_concrete_impl_method(core, &recv_back, method, &args)?
                         {
                             return resolve_value_call_named(func, all_args, named_args, core);
                         }
@@ -1804,7 +1804,7 @@ fn dispatch_owned_method(
             }
             let recv_back = Value::Tensor(t);
             if let Some((func, all_args)) =
-                resolve_concrete_impl_method(core, &recv_back, method, &args)
+                resolve_concrete_impl_method(core, &recv_back, method, &args)?
             {
                 return resolve_value_call_named(func, all_args, named_args, core);
             }
@@ -1918,7 +1918,7 @@ fn dispatch_owned_method(
             }
             // 2. Inherent `impl Struct` or trait `impl Trait for Struct` method
             if let Some((func, all_args)) =
-                resolve_concrete_impl_method(core, &receiver, method, &args)
+                resolve_concrete_impl_method(core, &receiver, method, &args)?
             {
                 return resolve_value_call_named(func, all_args, named_args, core);
             }
@@ -2020,7 +2020,7 @@ fn dispatch_owned_method(
             ..
         } => {
             if let Some((func, all_args)) =
-                resolve_concrete_impl_method(core, &receiver, method, &args)
+                resolve_concrete_impl_method(core, &receiver, method, &args)?
             {
                 return resolve_value_call_named(func, all_args, named_args, core);
             }
@@ -2119,7 +2119,7 @@ fn dispatch_owned_method(
             Ok(v) => return Ok(CallAction::Done(v)),
             Err(e) => {
                 if let Some((func, all_args)) =
-                    resolve_concrete_impl_method(core, &receiver, method, &args)
+                    resolve_concrete_impl_method(core, &receiver, method, &args)?
                 {
                     return resolve_value_call_named(func, all_args, named_args, core);
                 }
@@ -2130,7 +2130,8 @@ fn dispatch_owned_method(
 
     // If keyword args were passed to a user impl method on a built-in type, dispatch it now.
     if !named_args.is_empty()
-        && let Some((func, all_args)) = resolve_concrete_impl_method(core, &receiver, method, &args)
+        && let Some((func, all_args)) =
+            resolve_concrete_impl_method(core, &receiver, method, &args)?
     {
         return resolve_value_call_named(func, all_args, named_args, core);
     }

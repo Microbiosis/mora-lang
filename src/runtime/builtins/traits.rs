@@ -3,7 +3,7 @@
 //! - `resolve_trait_method_call`: dyn dispatch，沿 trait 继承链找 impl 调用
 //! - `resolve_concrete_impl_method`: 具体类型上的 inherent / trait impl 方法查找
 //! - `construct_trait_instance_core`: `Trait::new("ForType")` 构造 trait instance
-//! - `collect_required_methods` / `collect_parent_traits`: trait 继承链辅助
+//! - `collect_required_methods`: trait 继承链辅助
 
 use crate::common::Span;
 use crate::common::trait_info::{TraitInfo, default_impl_method_key, impl_method_key};
@@ -29,29 +29,6 @@ pub(crate) fn collect_required_methods<'a>(
         }
     }
     methods
-}
-
-/// 沿 trait 继承链 BFS 收集所有候选 trait 名
-pub(crate) fn collect_parent_traits(
-    registry: &std::collections::HashMap<String, TraitInfo>,
-    trait_name: &str,
-) -> Vec<String> {
-    let mut result = vec![trait_name.to_string()];
-    let mut visited = std::collections::HashSet::new();
-    visited.insert(trait_name.to_string());
-    let mut queue = std::collections::VecDeque::new();
-    queue.push_back(trait_name.to_string());
-    while let Some(current) = queue.pop_front() {
-        if let Some(info) = registry.get(&current) {
-            for parent in &info.parents {
-                if visited.insert(parent.clone()) {
-                    result.push(parent.clone());
-                    queue.push_back(parent.clone());
-                }
-            }
-        }
-    }
-    result
 }
 
 /// Result of resolving a trait method dispatch: either an immediate `Value` (`Nil`) or `(callee, args)`.
@@ -91,99 +68,95 @@ pub(crate) fn resolve_trait_method_call(
         }
     };
 
-    let search_chain = collect_parent_traits(&core.registry.trait_registry, &trait_name);
-    for tname in &search_chain {
-        let tname_str: &str = tname;
-        let has_self = core
-            .registry
+    let mut parents = |trait_name: &str| {
+        core.registry
             .trait_registry
-            .get(tname_str)
-            .and_then(|info| info.methods.iter().find(|m| m.name == method))
-            .map(|m| m.has_self)
-            .unwrap_or(true);
-
-        // Stage 3C: Check compiled source-level `impl Trait for Type` registry first (case-insensitive for built-in names like String/string, plus `number` matching int/float).
-        let lookup_impl = |ty_key: &str| -> Option<(Value, bool)> {
-            core.registry
-                .trait_impls
-                .get(&(
-                    tname_str.to_string(),
-                    ty_key.to_string(),
-                    method.to_string(),
-                ))
-                .cloned()
+            .get(trait_name)
+            .map(|info| info.parents.clone())
+            .unwrap_or_default()
+    };
+    let roots = vec![trait_name.clone()];
+    let search_chain = crate::common::method_dispatch::trait_dispatch_order(&roots, &mut parents);
+    let has_self = |trait_name: &str| {
+        core.registry
+            .trait_registry
+            .get(trait_name)
+            .and_then(|info| {
+                info.methods
+                    .iter()
+                    .find(|candidate| candidate.name == method)
+            })
+            .map(|candidate| candidate.has_self)
+            .unwrap_or(true)
+    };
+    let dispatch = crate::common::method_dispatch::resolve_trait_method(
+        &roots,
+        &mut parents,
+        |trait_name| {
+            lookup_trait_impl(core, trait_name, &for_type, method)
+                .map(|(task, has_self)| (task, has_self, true))
                 .or_else(|| {
-                    let lower = ty_key.to_lowercase();
-                    core.registry
-                        .trait_impls
-                        .iter()
-                        .find(|((tr, tgt, m), _)| {
-                            tr == tname_str
-                                && m == method
-                                && (tgt.eq_ignore_ascii_case(&lower)
-                                    || (tgt.eq_ignore_ascii_case("number")
-                                        && matches!(lower.as_str(), "int" | "float")))
-                        })
-                        .map(|(_, v)| v.clone())
+                    let key = impl_method_key(
+                        trait_name,
+                        &trait_generics,
+                        &for_type,
+                        &for_generics,
+                        method,
+                    );
+                    core.environment
+                        .get(&key)
+                        .map(|task| (task, has_self(trait_name), false))
                 })
-        };
-
-        if let Some((task, impl_has_self)) = lookup_impl(&for_type) {
-            let mut all_args = if impl_has_self {
-                vec![underlying_data.clone()]
-            } else {
-                Vec::new()
-            };
-            all_args.extend(args);
-            return Ok(TraitMethodTarget::Call(task, all_args));
+        },
+        |trait_name| {
+            core.registry
+                .trait_defaults
+                .get(&(trait_name.to_string(), method.to_string()))
+                .cloned()
+                .map(|(task, has_self)| (task, has_self, true))
+                .or_else(|| {
+                    let key = default_impl_method_key(trait_name, &trait_generics, method);
+                    core.environment
+                        .get(&key)
+                        .map(|task| (task, has_self(trait_name), false))
+                })
+        },
+    );
+    let (task, method_has_self, use_underlying) = match dispatch {
+        crate::common::method_dispatch::TraitMethodDispatch::Explicit {
+            method: target, ..
         }
-
-        let impl_name =
-            impl_method_key(tname_str, &trait_generics, &for_type, &for_generics, method);
-        if let Some(task) = core.environment.get(&impl_name) {
-            let mut all_args = if has_self {
-                vec![receiver.clone()]
-            } else {
-                Vec::new()
-            };
-            all_args.extend(args);
-            return Ok(TraitMethodTarget::Call(task, all_args));
+        | crate::common::method_dispatch::TraitMethodDispatch::Default { method: target, .. } => {
+            target
         }
-
-        if let Some((task, def_has_self)) = core
-            .registry
-            .trait_defaults
-            .get(&(tname_str.to_string(), method.to_string()))
-            .cloned()
-        {
-            let mut all_args = if def_has_self {
-                vec![underlying_data.clone()]
-            } else {
-                Vec::new()
-            };
-            all_args.extend(args);
-            return Ok(TraitMethodTarget::Call(task, all_args));
+        crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { traits } => {
+            return Err(MoraError::Runtime(format!(
+                "ambiguous method '{method}' on trait object '{}': applicable traits {}",
+                trait_name,
+                traits.join(", ")
+            )));
         }
-
-        let default_name = default_impl_method_key(tname_str, &trait_generics, method);
-        if let Some(task) = core.environment.get(&default_name) {
-            let mut all_args = if has_self {
-                vec![receiver.clone()]
-            } else {
-                Vec::new()
-            };
-            all_args.extend(args);
-            return Ok(TraitMethodTarget::Call(task, all_args));
+        crate::common::method_dispatch::TraitMethodDispatch::Missing => {
+            return Err(MoraError::Runtime(format!(
+                "trait dispatch at line {}: no impl for type '{}' method '{}' (searched: {})",
+                call_site.line,
+                for_type,
+                method,
+                search_chain.join(" → "),
+            )));
         }
-    }
-
-    Err(MoraError::Runtime(format!(
-        "trait dispatch at line {}: no impl for type '{}' method '{}' (searched: {})",
-        call_site.line,
-        for_type,
-        method,
-        search_chain.join(" → "),
-    )))
+    };
+    let mut all_args = if method_has_self {
+        vec![if use_underlying {
+            underlying_data.clone()
+        } else {
+            receiver.clone()
+        }]
+    } else {
+        Vec::new()
+    };
+    all_args.extend(args);
+    Ok(TraitMethodTarget::Call(task, all_args))
 }
 
 /// Pure lookup returning `(callee_fn, has_self)` for an inherent or trait `impl` method on `receiver`
@@ -193,69 +166,82 @@ pub(crate) fn lookup_concrete_impl_callee(
     core: &crate::runtime::CoreRuntime,
     receiver: &Value,
     method: &str,
-) -> Option<(Value, bool)> {
+) -> MoraResult<Option<(Value, bool)>> {
     let type_key = crate::flow::dynamic_type_name(receiver);
-    let lower_key = type_key.to_lowercase();
 
-    let target_matches = |tgt: &str| -> bool {
-        tgt == type_key
-            || tgt.eq_ignore_ascii_case(&lower_key)
-            || (tgt.eq_ignore_ascii_case("number") && matches!(lower_key.as_str(), "int" | "float"))
-    };
+    let target_matches =
+        |tgt: &str| crate::common::method_dispatch::target_key_matches(tgt, &type_key);
 
-    // 1. Inherent `impl TargetType` methods
-    let inherent = core
-        .registry
-        .inherent_methods
-        .get(&(type_key.clone(), method.to_string()))
-        .cloned()
-        .or_else(|| {
-            core.registry
-                .inherent_methods
-                .iter()
-                .find(|((tgt, m), _)| m == method && target_matches(tgt))
-                .map(|(_, v)| v.clone())
-        });
-    if inherent.is_some() {
-        return inherent;
+    // 1. Inherent `impl TargetType` methods.
+    let inherent = crate::common::method_dispatch::select_target_method(
+        &type_key,
+        core.registry
+            .inherent_methods
+            .iter()
+            .filter(|((target, candidate), _)| candidate == method && target_matches(target))
+            .map(|((target, _), value)| (target.as_str(), value.clone())),
+    );
+    if let Some(inherent) = inherent {
+        return Ok(Some(inherent));
     }
 
-    // 2. Trait `impl Trait for TargetType` methods
-    let trait_direct = core
+    // 2–3. User trait methods use the same explicit-before-default and
+    // most-derived-before-supertrait order as type checking.
+    let roots: Vec<String> = core
         .registry
-        .trait_impls
+        .trait_impl_pairs
         .iter()
-        .find(|((_, tgt, m), _)| m == method && target_matches(tgt))
-        .map(|(_, v)| v.clone());
-    if trait_direct.is_some() {
-        return trait_direct;
-    }
-
-    // 3. Default method on any trait implemented by `TargetType` (or its parent traits)
-    let mut implemented_traits: Vec<String> = Vec::new();
-    for (tr, tgt) in core.registry.trait_impl_pairs.iter() {
-        if target_matches(tgt) && !implemented_traits.contains(tr) {
-            implemented_traits.push(tr.clone());
-        }
-    }
-    for (tr, tgt, _) in core.registry.trait_impls.keys() {
-        if target_matches(tgt) && !implemented_traits.contains(tr) {
-            implemented_traits.push(tr.clone());
-        }
-    }
-    for tr in implemented_traits {
-        for anc in collect_parent_traits(&core.registry.trait_registry, &tr) {
-            if let Some(entry) = core
-                .registry
+        .filter(|(_, target)| target_matches(target))
+        .map(|(trait_name, _)| trait_name.clone())
+        .collect();
+    let dispatch = crate::common::method_dispatch::resolve_trait_method(
+        &roots,
+        |trait_name| {
+            core.registry
+                .trait_registry
+                .get(trait_name)
+                .map(|info| info.parents.clone())
+                .unwrap_or_default()
+        },
+        |trait_name| lookup_trait_impl(core, trait_name, &type_key, method),
+        |trait_name| {
+            core.registry
                 .trait_defaults
-                .get(&(anc, method.to_string()))
+                .get(&(trait_name.to_string(), method.to_string()))
                 .cloned()
-            {
-                return Some(entry);
-            }
+        },
+    );
+    match dispatch {
+        crate::common::method_dispatch::TraitMethodDispatch::Explicit { method: value, .. }
+        | crate::common::method_dispatch::TraitMethodDispatch::Default { method: value, .. } => {
+            Ok(Some(value))
         }
+        crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { traits } => {
+            Err(MoraError::Runtime(format!(
+                "ambiguous method '{method}' on '{type_key}': applicable traits {}",
+                traits.join(", ")
+            )))
+        }
+        crate::common::method_dispatch::TraitMethodDispatch::Missing => Ok(None),
     }
-    None
+}
+
+fn lookup_trait_impl(
+    core: &crate::runtime::CoreRuntime,
+    trait_name: &str,
+    type_key: &str,
+    method: &str,
+) -> Option<(Value, bool)> {
+    crate::common::method_dispatch::select_target_method(
+        type_key,
+        core.registry
+            .trait_impls
+            .iter()
+            .filter(|((registered_trait, _, candidate), _)| {
+                registered_trait == trait_name && candidate == method
+            })
+            .map(|((_, target, _), value)| (target.as_str(), value.clone())),
+    )
 }
 
 /// Pure lookup for inherent or trait `impl` method on a concrete (unboxed) receiver value.
@@ -264,14 +250,16 @@ pub(crate) fn resolve_concrete_impl_method(
     receiver: &Value,
     method: &str,
     args: &[Value],
-) -> Option<(Value, Vec<Value>)> {
-    let (func, has_self) = lookup_concrete_impl_callee(core, receiver, method)?;
+) -> MoraResult<Option<(Value, Vec<Value>)>> {
+    let Some((func, has_self)) = lookup_concrete_impl_callee(core, receiver, method)? else {
+        return Ok(None);
+    };
     let mut all_args = Vec::with_capacity(usize::from(has_self) + args.len());
     if has_self {
         all_args.push(receiver.clone());
     }
     all_args.extend_from_slice(args);
-    Some((func, all_args))
+    Ok(Some((func, all_args)))
 }
 
 /// Pure helper constructing a `TraitObject` instance for `Trait::new("ForType")`.

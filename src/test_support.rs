@@ -92,6 +92,17 @@ pub fn set_lowering_cast_plan(
     typed.results_mut().set_cast_plan_for_test(node, plan);
 }
 
+/// Attach a cast conclusion to an arbitrary expression for fail-closed lowering tests.
+pub fn set_lowering_cast_conclusion(
+    typed: &mut crate::hir::TypedHirProgram,
+    node: crate::hir::NodeIdRef,
+    cast: crate::common::results::CastConclusion,
+) {
+    typed
+        .results_mut()
+        .insert_cast_conclusion_for_test(node, cast);
+}
+
 /// Drop exactly one `method_effect_rows` declaration key.
 ///
 /// Table-wide clearing removes the trait-default declaration row together with

@@ -446,7 +446,7 @@ fn lower_expr_single(
             Ok(FlowState::Active(
                 stack
                     .current_mut()
-                    .emit_const(constant_to_const(&conclusion.value)),
+                    .emit_const(constant_to_const(&conclusion.value)?),
             ))
         }
 
@@ -556,7 +556,7 @@ fn lower_expr_single(
                 }
                 let value = stack
                     .current_mut()
-                    .emit_const(constant_to_const(&constant.value));
+                    .emit_const(constant_to_const(&constant.value)?);
                 let dst = if plan.is_checked() {
                     let dst = stack.current_mut().alloc_reg();
                     stack.current_mut().emit(ControlInst::Call {
@@ -593,7 +593,7 @@ fn lower_expr_single(
             let method = if checked {
                 "__checked_numeric_cast"
             } else {
-                "to_dtype"
+                "__total_numeric_cast"
             };
             let dst = stack.current_mut().alloc_reg();
             stack.current_mut().emit(ControlInst::MethodCall {

@@ -4,10 +4,13 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
+use mora::common::results::{CastConclusion, CastKind};
 use mora::common::types::Type;
-use mora::common::{CastPlan, ScalarValue};
+use mora::common::{CastPlan, DType, ScalarValue};
 use mora::error::MoraError;
-use mora::hir::{HirChildRef, HirProgram, NodeIdGen, TypedHirProgram, parse_hir};
+use mora::hir::{
+    HirCallee, HirChildRef, HirExprKind, HirProgram, NodeIdGen, TypedHirProgram, parse_hir,
+};
 use mora::mir::control::{OptLevel, lower_typed, verify_program};
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
@@ -191,6 +194,126 @@ fn constant_folding_to_ok_preserves_result_type() {
 }
 
 #[test]
+fn u64_constant_folding_preserves_full_payload() {
+    for (source, expected) in [
+        ("9223372036854775808.0", 9_223_372_036_854_775_808),
+        ("18446744073709549568.0", 18_446_744_073_709_549_568),
+    ] {
+        let folded = run(&format!("let x = {source} as u64\nx\n"));
+        assert_eq!(
+            ok_payload(&folded),
+            &Value::Scalar(ScalarValue::U64(expected))
+        );
+
+        let runtime = run(&format!("let x = {source}\nx as u64\n"));
+        assert_eq!(
+            ok_payload(&runtime),
+            &Value::Scalar(ScalarValue::U64(expected))
+        );
+    }
+    assert_eq!(
+        binding_type("let x = 9223372036854775808.0 as u64\nx\n", "x").name(),
+        "result<u64, CastError>"
+    );
+}
+
+#[test]
+fn user_defined_conversion_methods_keep_authoritative_dispatch() {
+    let source = r#"
+impl int
+  task to(self, value: string): string
+    return "user:" + value
+  end
+  task to_dtype(self, dtype: string): string
+    return "user_dtype:" + dtype
+  end
+end
+let a = 7.to("i32")
+let b = 7.to_dtype(dtype="f16")
+[a, b]
+"#;
+    assert_eq!(
+        run(source),
+        Value::List(
+            vec![
+                Value::String("user:i32".to_string()),
+                Value::String("user_dtype:f16".to_string()),
+            ]
+            .into()
+        )
+    );
+}
+
+#[test]
+fn user_defined_conversion_named_arguments_are_validated() {
+    assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(bogus=\"i32\")\n").is_err());
+    assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(\"i32\", value=\"f16\")\n").is_err());
+}
+
+#[test]
+fn total_float_widening_preserves_runtime_non_finite_values() {
+    let nan = run("let x = 0.0f16 / 0.0f16\nx as float\n");
+    assert!(
+        matches!(nan, Value::Float(value) if value.is_nan()),
+        "{nan:?}"
+    );
+    let infinity = run("let x = 1.0f16 / 0.0f16\nx as float\n");
+    assert_eq!(infinity, Value::Float(f64::INFINITY));
+}
+
+#[test]
+fn total_float_widening_preserves_constant_non_finite_values() {
+    let nan = run("let x = (0.0f16 / 0.0f16) as float\nx\n");
+    assert!(
+        matches!(nan, Value::Float(value) if value.is_nan()),
+        "{nan:?}"
+    );
+    let infinity = run("let x = (1.0f16 / 0.0f16) as float\nx\n");
+    assert_eq!(infinity, Value::Float(f64::INFINITY));
+}
+
+#[test]
+fn rne_overflow_is_source_independent_at_float_boundaries() {
+    #[derive(Clone, Copy)]
+    enum Expected {
+        Scalar(ScalarValue),
+        Overflow,
+    }
+
+    for (dtype, integer, expected) in [
+        ("fp8", "448", Expected::Scalar(ScalarValue::FP8E4M3(0x7e))),
+        ("fp8", "449", Expected::Scalar(ScalarValue::FP8E4M3(0x7e))),
+        ("fp8", "464", Expected::Scalar(ScalarValue::FP8E4M3(0x7e))),
+        ("fp8", "465", Expected::Overflow),
+        ("fp8", "479", Expected::Overflow),
+        ("fp8", "480", Expected::Overflow),
+        ("f16", "65504", Expected::Scalar(ScalarValue::F16(0x7bff))),
+        ("f16", "65505", Expected::Scalar(ScalarValue::F16(0x7bff))),
+        ("f16", "65519", Expected::Scalar(ScalarValue::F16(0x7bff))),
+        ("f16", "65520", Expected::Overflow),
+        (
+            "fp8_e5m2",
+            "57345",
+            Expected::Scalar(ScalarValue::FP8E5M2(0x7b)),
+        ),
+        ("fp8_e5m2", "61440", Expected::Overflow),
+    ] {
+        for source in [integer.to_string(), format!("{integer}.0")] {
+            let program = format!("let x = {source}\nx.to_dtype(\"{dtype}\")\n");
+            match expected {
+                Expected::Scalar(value) => {
+                    assert_eq!(run(&program), Value::Scalar(value), "{program}")
+                }
+                Expected::Overflow => assert!(
+                    run_error(&program).to_string().contains("Overflow"),
+                    "{program}"
+                ),
+            }
+        }
+    }
+}
+
+#[test]
 fn to_dtype_and_to_use_round_to_nearest_even() {
     assert_eq!(
         run("let x = 1.00048828125\nx.to_dtype(\"f16\")\n"),
@@ -226,7 +349,7 @@ fn to_dtype_and_to_use_round_to_nearest_even() {
     );
 
     for source in [
-        "let x = 449\nx.to_dtype(\"fp8\")\n",
+        "let x = 480\nx.to_dtype(\"fp8\")\n",
         "let x = 1e19\nx.to_dtype(\"f16\")\n",
         "let x = 0.0 / 0.0\nx.to(\"f16\")\n",
         "let x = 1.0 / 0.0\nx.to_dtype(\"f16\")\n",
@@ -294,6 +417,27 @@ fn to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001() {
 }
 
 #[test]
+fn l3001_method_results_are_untrusted() {
+    let method_lints = lints(
+        "impl int\n  task next(self): int\n    return self + 1\n  end\nend\n1.next().to_int()\n",
+    );
+    assert_eq!(method_lints.len(), 1, "{method_lints:?}");
+}
+
+#[test]
+fn l3001_pattern_bindings_shadow_outer_trust() {
+    let match_lints = lints(
+        "let x = 1.9\nmatch (1, 2) with\n  (x, y) when x.to_int() > 0 -> x.to_int()\n  _ -> 0\nend\nx.to_int()\n",
+    );
+    assert_eq!(match_lints.len(), 2, "{match_lints:?}");
+
+    let unpack_lints = lints(
+        "let x = 1.9\nlet y = 2.9\nlet t = Tensor::ones([1], \"f32\")\nlet _ = unpack t as x: Tensor<D, [N], Dev> in\n  y.to_int()\nelse\n  x.to_int()\nend\n",
+    );
+    assert!(unpack_lints.is_empty(), "{unpack_lints:?}");
+}
+
+#[test]
 fn missing_cast_conclusion_fails_closed_in_lowering() {
     let mut program = typed("let x = 1.9\nx as int\n");
     mora::test_support::clear_lowering_conclusion(&mut program, "cast_conclusions");
@@ -340,13 +484,120 @@ fn missing_cast_conclusion_fails_closed_in_lowering() {
 }
 
 #[test]
+fn spurious_cast_conclusion_on_user_method_fails_closed() {
+    let mut program = typed(
+        "impl int\n  task to(self, dtype: string): f16\n    return 1.0f16\n  end\nend\n7.to(\"i32\")\n",
+    );
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("user-defined to method call");
+    let target = program
+        .results()
+        .expr_type(call_id)
+        .cloned()
+        .expect("method result type");
+    let target_dtype = target.as_dtype().expect("numeric method result dtype");
+    mora::test_support::set_lowering_cast_conclusion(
+        &mut program,
+        call_id,
+        CastConclusion {
+            source: Type::Int,
+            target,
+            kind: CastKind::ToDType,
+            plan: Some(CastPlan::ToDType {
+                source: DType::I64,
+                target: Some(target_dtype),
+            }),
+        },
+    );
+    let error = lower_typed(&program, program.results())
+        .expect_err("user-defined method must not accept a numeric cast plan");
+    assert_eq!(error.kind_name(), "other");
+    assert!(error.message().contains("method resolution"), "{error}");
+}
+
+#[test]
+fn spurious_cast_conclusion_on_non_cast_expression_fails_closed() {
+    let mut program = typed("task identity(x: float): float\n  return x\nend\nidentity(1.9)\n");
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::Call { callee: HirCallee::Name(name), .. } if name == "identity") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("ordinary function call");
+    mora::test_support::set_lowering_cast_conclusion(
+        &mut program,
+        call_id,
+        CastConclusion {
+            source: Type::Float,
+            target: Type::Float,
+            kind: CastKind::ToFloat,
+            plan: Some(CastPlan::ToFloat { source: DType::F64 }),
+        },
+    );
+    let error = lower_typed(&program, program.results())
+        .expect_err("ordinary function call must not accept a cast conclusion");
+    assert_eq!(error.kind_name(), "other");
+    assert!(error.message().contains("cast_conclusions"), "{error}");
+
+    let mut program = typed("1.9\n");
+    let literal_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(
+                    expr.kind,
+                    HirExprKind::Literal(mora::common::Literal::Float(_, _))
+                ) =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("float literal");
+    mora::test_support::set_lowering_cast_conclusion(
+        &mut program,
+        literal_id,
+        CastConclusion {
+            source: Type::Float,
+            target: Type::Float,
+            kind: CastKind::ToFloat,
+            plan: Some(CastPlan::ToFloat { source: DType::F64 }),
+        },
+    );
+    let error = lower_typed(&program, program.results())
+        .expect_err("non-cast literal must not accept a cast conclusion");
+    assert_eq!(error.kind_name(), "other");
+    assert!(error.message().contains("cast_conclusions"), "{error}");
+}
+
+#[test]
 fn vm_aot_and_optimizer_preserve_cast_parity() {
+    // Native JIT compiles tensor DAG kernels only; scalar casts execute in the
+    // ControlProgram VM. Optimizer levels and MORABC02 AOT are therefore the
+    // independent scalar parity tiers, with the JIT switch confirming no hidden tier.
     let source = r#"
 let a = 1.9
 let b = 0.0 - 1.9
 let c = 1e19
 let d = 9007199254740993
-let out = [a as int, b as int, c as int, d as float]
+let out = str(a as int) + "|" + str(b as int) + "|" + str(c as int) + "|" + str(d as float) + "|" + str(9223372036854775808.0 as u64) + "|" + str((0.0f16 / 0.0f16) as float)
 out
 "#;
     let mut outputs = Vec::new();
@@ -366,6 +617,11 @@ out
     );
     assert!(outputs[0].contains("result::Ok(1)"), "{}", outputs[0]);
     assert!(outputs[0].contains("result::Ok(-1)"), "{}", outputs[0]);
+    assert!(
+        outputs[0].contains("result::Ok(9223372036854775808)"),
+        "{}",
+        outputs[0]
+    );
     assert!(outputs[0].contains("CastError::Overflow"), "{}", outputs[0]);
     assert!(
         outputs[0].contains("CastError::NotRepresentable"),

@@ -2,9 +2,11 @@
 
 ## Status
 
-DONE_WITH_CONCERNS. R2-4 is implemented and the complete serialized all-target suite is green. The only concern is evidence provenance: the timed-out implementer left the test-first partial diff but did not retain an authentic pre-implementation red log, so the resume could not reproduce that historical red phase without discarding work.
+DONE. R2-4 and Fix Round 1 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`, resolving the earlier evidence-provenance concern.
 
-Resume base HEAD: `e08f8854bb512300cbca90fb19a773b58cb7adc5`
+Original resume base HEAD: `e08f8854bb512300cbca90fb19a773b58cb7adc5`
+
+Fix Round 1 base HEAD: `7680db4642f5fb58d0aa06e2de9898a0ad9464a0`
 
 ## Scope
 
@@ -100,16 +102,16 @@ Guard-driven failures observed during resume were fixed and rerun:
 
 ## A10 accounting
 
-All eight R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` is classified as Contract.
+All eighteen R2-4 passed tests are registered as `added`; `tests/numeric_cast_result.rs` is classified as Contract. Fix Round 1 adds ten regression tests and strengthens the existing parity test.
 
 ```text
 baseline_passed = 2173
 removed = 0
-added = 293
-new_passed = 2173 - 0 + 293 = 2466
+added = 303
+new_passed = 2173 - 0 + 303 = 2476
 ```
 
-`tests/frontend_rewrite_test_migration.rs` expects 293 ledger entries and 2466 passed tests. The A10 ledger and classification guards pass.
+`tests/frontend_rewrite_test_migration.rs` expects 303 ledger entries and 2476 passed tests. The A10 ledger and classification guards pass.
 
 ## Verification
 
@@ -145,4 +147,63 @@ PASS
 
 ## Concerns
 
-- The original implementer did not retain an authentic pre-implementation red log. The inherited test-first diff and all post-resume verification evidence are preserved, but the historical red phase cannot be independently replayed without reverting the inherited work.
+- None for Fix Round 1. The earlier missing-red-log concern is resolved by `target/r2-4-fix-round-1-red.log`, which records 18 focused tests with 7 passes and 11 expected failures before implementation.
+
+## Fix Round 1 — Numeric Cast Review Findings
+
+### Scope
+
+Implemented only the six R2-4 review fixes and strengthened parity evidence. No R2-5 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+### Root fixes
+
+1. **Full `u64` constants**: `ConstantValue::TypedInt` now carries `i128`, folding preserves the complete unsigned payload, and lowering emits `ScalarValue::U64` without saturating through `i64`.
+2. **Authoritative conversion dispatch**: removed the name-based scalar `to`/`to_dtype` shortcut. Inherent/trait resolution now precedes built-ins, named arguments are validated against the resolved signature, and runtime concrete impl dispatch precedes numeric built-ins.
+3. **Total float widening**: unchecked `as` uses a dedicated total runtime primitive, preserving NaN and infinity for low-precision float → `float` in both constant and runtime paths.
+4. **Unified RNE overflow**: integer and float sources share the same post-quantization domain check. Table-driven f16/fp8 tests cover max-finite, round-down, midpoint, and overflow boundaries; E4M3FN ties at 464 to the even max-finite value and overflows only above it.
+5. **L3001 trust**: method results are untrusted unless an explicit trusted conversion rule applies. Match pattern bindings are installed before guards/bodies, unpack bindings shadow outer names in their lexical body, and outer trust is restored in else branches.
+6. **Fail-closed lowering**: cast conclusions must match the expression form and method resolution/member evidence. User-defined methods, ordinary calls, fields, and non-cast expressions cannot carry numeric cast plans; builtin signature evidence and plan kind are cross-checked before rewriting.
+
+### Parity evidence
+
+Scalar casts remain VM-only: `runtime/native_jit.rs` compiles tensor `FusedElementwise`/GEMM kernels, while `runtime/vm/mod.rs` documents a single `ControlProgram` VM execution kernel. The strengthened `vm_aot_and_optimizer_preserve_cast_parity` test therefore verifies optimizer levels None/Basic/Aggressive plus MORABC02 AOT, includes full-width `u64` and non-finite total widening, and confirms the native-JIT kill switch does not introduce a hidden scalar tier.
+
+### TDD and focused evidence
+
+```text
+target/r2-4-fix-round-1-red.log
+18 tests; 7 passed; 11 failed; 0 ignored
+All 11 failures corresponded to the review findings or strengthened parity probe.
+
+target/r2-4-fix-round-1-focused.log
+18 passed; 0 failed; 0 ignored
+
+target/r2-4-fix-round-1-relevant.log
+17 targets; 225 passed; 0 failed; 0 ignored
+
+target/r2-4-fix-round-1-guards.log
+5 targets; 37 passed; 0 failed; 0 ignored
+```
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-4-fix-round-1-all-targets.log
+exit: 0
+summaries: 288
+passed: 2476
+failed: 0
+ignored: 2
+expected_passed: 2476
+A10: confirmed
+
+git diff --check
+PASS
+```

@@ -7,7 +7,8 @@ use crate::common::results::{CastKind, ConstantValue, TypeckResults};
 use crate::common::types::Type;
 use crate::common::{CastError, CastPlan, DType, NumericValue, apply_cast_plan};
 use crate::hir::{
-    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdRef,
+    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirPattern, HirProgram, HirStmt, HirStmtKind,
+    NodeIdRef,
 };
 
 pub use crate::common::{CastError as NumericCastError, CastPlan as NumericCastPlan};
@@ -112,7 +113,7 @@ fn literal_constant(literal: &crate::common::Literal) -> Option<ConstantValue> {
         crate::common::Literal::Int(value, _) => ConstantValue::Int(*value),
         crate::common::Literal::Float(value, _) => ConstantValue::Float(*value),
         crate::common::Literal::TypedInt(value, dtype, _) => {
-            ConstantValue::TypedInt(*value, *dtype)
+            ConstantValue::TypedInt(i128::from(*value), *dtype)
         }
         crate::common::Literal::TypedFloat(value, dtype, _) => {
             ConstantValue::TypedFloat(*value, *dtype)
@@ -136,7 +137,7 @@ fn constant_numeric(value: &ConstantValue) -> Option<NumericValue> {
         ConstantValue::TypedInt(value, DType::U64) => {
             u64::try_from(*value).ok().map(NumericValue::UInt)
         }
-        ConstantValue::TypedInt(value, _) => Some(NumericValue::Int(*value)),
+        ConstantValue::TypedInt(value, _) => i64::try_from(*value).ok().map(NumericValue::Int),
         ConstantValue::Float(value) | ConstantValue::TypedFloat(value, _) => {
             Some(NumericValue::Float(*value))
         }
@@ -167,12 +168,12 @@ fn constant_from_numeric(value: NumericValue, target: DType) -> ConstantValue {
     match (value, target) {
         (NumericValue::Int(value), DType::I64) => ConstantValue::Int(value),
         (NumericValue::UInt(value), DType::U64) => {
-            ConstantValue::TypedInt(value as i64, DType::U64)
+            ConstantValue::TypedInt(i128::from(value), DType::U64)
         }
-        (NumericValue::Int(value), dtype) => ConstantValue::TypedInt(value, dtype),
+        (NumericValue::Int(value), dtype) => ConstantValue::TypedInt(i128::from(value), dtype),
         (NumericValue::Float(value), DType::F64) => ConstantValue::Float(value),
         (NumericValue::Float(value), dtype) => ConstantValue::TypedFloat(value, dtype),
-        (NumericValue::UInt(value), dtype) => ConstantValue::TypedInt(value as i64, dtype),
+        (NumericValue::UInt(value), dtype) => ConstantValue::TypedInt(i128::from(value), dtype),
     }
 }
 
@@ -405,7 +406,13 @@ fn walk_expr(
                     expr.span.source_span,
                 ));
             }
-            return expr_trusted(expr, trusted);
+            let trusted_conversion = results.cast_conclusion(expr.id()).is_some_and(|cast| {
+                matches!(
+                    cast.kind,
+                    CastKind::ToInt | CastKind::ToFloat | CastKind::ToDType
+                )
+            });
+            return trusted_conversion && receiver_trusted;
         }
         HirExprKind::Call {
             callee,
@@ -441,10 +448,11 @@ fn walk_expr(
         HirExprKind::Match { scrutinee, arms } => {
             walk_expr(scrutinee, results, trusted, diagnostics);
             for arm in arms {
-                if let Some(guard) = &arm.guard {
-                    walk_expr(guard, results, trusted, diagnostics);
-                }
                 let mut local = trusted.clone();
+                install_pattern_bindings(&arm.pattern, &mut local);
+                if let Some(guard) = &arm.guard {
+                    walk_expr(guard, results, &mut local, diagnostics);
+                }
                 walk_stmt(&arm.body, results, &mut local, diagnostics);
             }
             return false;
@@ -470,6 +478,9 @@ fn walk_expr(
                 walk_expr(&binding.scrutinee, results, trusted, diagnostics);
             }
             let mut local = trusted.clone();
+            for binding in bindings {
+                local.insert(binding.var.clone(), false);
+            }
             walk_stmt(body, results, &mut local, diagnostics);
             if let Some(else_branch) = else_branch {
                 walk_stmt(else_branch, results, trusted, diagnostics);
@@ -571,6 +582,48 @@ fn walk_expr(
     expr_trusted(expr, trusted)
 }
 
+fn install_pattern_bindings(pattern: &HirPattern, trusted: &mut HashMap<String, bool>) {
+    match pattern {
+        HirPattern::Variable(name) => {
+            trusted.insert(name.clone(), false);
+        }
+        HirPattern::Tuple(patterns) => {
+            for pattern in patterns {
+                install_pattern_bindings(pattern, trusted);
+            }
+        }
+        HirPattern::List { head, tail } => {
+            install_pattern_bindings(head, trusted);
+            install_pattern_bindings(tail, trusted);
+        }
+        HirPattern::ListVec { elements, rest } => {
+            for element in elements {
+                install_pattern_bindings(element, trusted);
+            }
+            if let Some(rest) = rest {
+                install_pattern_bindings(rest, trusted);
+            }
+        }
+        HirPattern::Dict { required, .. } => {
+            for (_, pattern) in required {
+                install_pattern_bindings(pattern, trusted);
+            }
+        }
+        HirPattern::TypeAscription { pattern, .. } => install_pattern_bindings(pattern, trusted),
+        HirPattern::Variant { fields, .. } => {
+            for field in fields {
+                install_pattern_bindings(field, trusted);
+            }
+        }
+        HirPattern::Struct { fields, .. } => {
+            for (_, field) in fields {
+                install_pattern_bindings(field, trusted);
+            }
+        }
+        HirPattern::Wildcard | HirPattern::Literal(_) => {}
+    }
+}
+
 fn expr_trusted(expr: &HirExpr, trusted: &HashMap<String, bool>) -> bool {
     match &expr.kind {
         HirExprKind::Literal(literal) => literal_constant(literal).is_some(),
@@ -585,7 +638,7 @@ fn expr_trusted(expr: &HirExpr, trusted: &HashMap<String, bool>) -> bool {
             ..
         } => args.first().is_some_and(|arg| expr_trusted(arg, trusted)),
         HirExprKind::Call { .. } => false,
-        HirExprKind::MethodCall { receiver, .. } => expr_trusted(receiver, trusted),
+        HirExprKind::MethodCall { .. } => false,
         HirExprKind::Try { expr } => expr_trusted(expr, trusted),
         _ => false,
     }

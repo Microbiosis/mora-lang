@@ -100,7 +100,7 @@ pub enum ConstantValue {
     Char(char),
     Int(i64),
     Float(f64),
-    TypedInt(i64, DType),
+    TypedInt(i128, DType),
     TypedFloat(f64, DType),
     Bool(bool),
     Nil,
@@ -532,5 +532,9 @@ impl<K: Eq + Hash> TypeckResults<K> {
             .get_mut(&id)
             .expect("cast conclusion exists for fail-closed test");
         cast.plan = Some(plan);
+    }
+
+    pub(crate) fn insert_cast_conclusion_for_test(&mut self, id: K, cast: CastConclusion) {
+        let _ = self.insert_cast_conclusion(id, cast);
     }
 }

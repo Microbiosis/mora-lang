@@ -598,33 +598,6 @@ impl Inferencer {
         if matches!(&resolved_receiver, Type::MemoryPool) {
             self.check_memory_pool_method_quota(receiver, method, args, span);
         }
-        // Scalar `to_dtype`/`to` refine the argument-dependent signature to the
-        // statically named target dtype; dynamic strings remain `any`.
-        if resolved_receiver
-            .as_dtype()
-            .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
-            && matches!(method, "to_dtype" | "to")
-        {
-            self.check_dispatch_method_call(
-                &resolved_receiver,
-                method,
-                &arg_types,
-                &arg_spans,
-                span,
-            );
-            self.recorded_method_resolutions.push((
-                call_id,
-                ResultMethodResolution {
-                    receiver: resolved_receiver.clone(),
-                    method: method.to_string(),
-                    owner: crate::common::results::MethodOwner::External,
-                    member: crate::common::results::MethodMember::Method,
-                },
-            ));
-            return crate::typeck::rules::numeric::dtype_method_result(
-                crate::typeck::rules::numeric::static_dtype_arg(args, named_args),
-            );
-        }
         // Check 4（资源安全）：梯度跟踪张量与视图/别名源不得原地修改。
         if matches!(method, "fill_" | "add_" | "mul_") {
             if self.expr_produces_grad_tensor(receiver) {
@@ -728,14 +701,31 @@ impl Inferencer {
                     MethodResolution::External(ret) => {
                         // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
                         // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
+                        let scalar_dtype_method = resolved_receiver
+                            .as_dtype()
+                            .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
+                            && matches!(method, "to_dtype" | "to");
+                        let mut dispatch_arg_types = arg_types.clone();
+                        let mut dispatch_arg_spans = arg_spans.clone();
+                        if scalar_dtype_method {
+                            dispatch_arg_types
+                                .extend(named_arg_types.iter().map(|(_, ty, _)| ty.clone()));
+                            dispatch_arg_spans
+                                .extend(named_arg_types.iter().map(|(_, _, span)| *span));
+                        }
                         if self.check_dispatch_method_call(
                             &resolved_receiver,
                             method,
-                            &arg_types,
-                            &arg_spans,
+                            &dispatch_arg_types,
+                            &dispatch_arg_spans,
                             span,
                         ) {
                             return Type::Unknown;
+                        }
+                        if scalar_dtype_method {
+                            return crate::typeck::rules::numeric::dtype_method_result(
+                                crate::typeck::rules::numeric::static_dtype_arg(args, named_args),
+                            );
                         }
                         let applied = self.hm.subst.apply(&ret);
                         if is_unknown_like(&applied) {
@@ -1263,16 +1253,26 @@ impl Inferencer {
                 &mapping,
             );
         }
-        // 命名实参：按形参名对齐；未知名字或与位置实参重复时保持沉默。
+        // 命名实参按已解析的固有/trait 签名对齐；未知名字和重复槽位是静态错误。
         for (name, ty, span) in named_arg_types {
             let Some(index) = signature
                 .param_names
                 .iter()
                 .position(|candidate| candidate == name)
             else {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("known keyword argument for {}", signature.name),
+                    got: format!("unknown keyword argument '{name}'"),
+                    span: Some(*span),
+                });
                 continue;
             };
             if index < arg_types.len() {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("one value per parameter for {}", signature.name),
+                    got: format!("duplicate value for parameter '{name}'"),
+                    span: Some(*span),
+                });
                 continue;
             }
             self.constrain_method_argument(index, ty, *span, &signature.params[index], &mapping);

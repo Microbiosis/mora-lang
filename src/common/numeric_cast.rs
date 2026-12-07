@@ -244,9 +244,22 @@ pub(crate) fn apply_cast_plan(
     plan: CastPlan,
 ) -> Result<NumericValue, CastError> {
     match plan {
-        CastPlan::As { target, .. } => {
-            // Total matrix entries are still routed through the exact primitive;
-            // the checker guarantees that no failure is reachable for this pair.
+        CastPlan::As {
+            source,
+            target,
+            checked,
+        } => {
+            if !checked && source == target {
+                return Ok(value);
+            }
+            if !checked && source.is_float() && target == DType::F64 {
+                return Ok(NumericValue::Float(match value {
+                    NumericValue::Float(value) => value,
+                    _ => {
+                        return Err(CastError::NotRepresentable);
+                    }
+                }));
+            }
             convert_exact(value, target)
         }
         CastPlan::ToInt { .. } => convert_float_or_int_to_int(value, DType::I64),
@@ -399,14 +412,14 @@ fn quantize(value: NumericValue, target: DType) -> Result<NumericValue, CastErro
         if !value.is_finite() {
             return Err(CastError::NonFinite);
         }
-        let Some((_, _, max_exponent)) = float_format(target) else {
+        if float_format(target).is_none() {
             return Err(CastError::NotRepresentable);
-        };
-        if value.abs() > 2.0_f64.powi(max_exponent + 1) {
+        }
+        if quantization_overflows(value, target) {
             return Err(CastError::Overflow);
         }
         let quantized = target.quantize_f64(value);
-        if !quantized.is_finite() {
+        if !quantized.is_finite() || quantized.abs() > float_max(target) {
             return Err(CastError::Overflow);
         }
         return Ok(NumericValue::Float(quantized));
@@ -426,9 +439,6 @@ fn quantize_int_to_float(value: NumericValue, target: DType) -> Result<NumericVa
     let Some((precision, _, _)) = float_format(target) else {
         return Err(CastError::NotRepresentable);
     };
-    if value as u128 > float_max(target) as u128 {
-        return Err(CastError::Overflow);
-    }
     let bit_length = 64 - value.leading_zeros();
     let rounded = if bit_length <= precision {
         u128::from(value)
@@ -442,15 +452,34 @@ fn quantize_int_to_float(value: NumericValue, target: DType) -> Result<NumericVa
         }
         (u128::from(quotient)) << shift
     };
-    if rounded > float_max(target) as u128 {
+    let converted = rounded as f64;
+    if !converted.is_finite() || converted.abs() > float_max(target) {
         return Err(CastError::Overflow);
     }
-    let converted = rounded as f64;
     Ok(NumericValue::Float(if negative {
         -converted
     } else {
         converted
     }))
+}
+
+/// Whether RNE quantization of a finite magnitude exceeds the target domain.
+///
+/// IEEE formats with infinity overflow at the midpoint because the maximum
+/// finite significand is odd and ties select the even successor. E4M3FN has no
+/// infinity; its midpoint ties back to the even maximum-finite significand,
+/// so only magnitudes strictly above that midpoint overflow.
+fn quantization_overflows(value: f64, dtype: DType) -> bool {
+    let magnitude = value.abs();
+    match dtype {
+        DType::F64 => false,
+        DType::F32 => magnitude >= f32::MAX as f64 + 2.0_f64.powi(103),
+        DType::BF16 => magnitude >= f32::MAX as f64 + 2.0_f64.powi(119),
+        DType::F16 => magnitude >= 65_520.0,
+        DType::FP8E4M3 => magnitude > 464.0,
+        DType::FP8E5M2 => magnitude >= 61_440.0,
+        _ => false,
+    }
 }
 
 fn float_max(dtype: DType) -> f64 {

@@ -2051,6 +2051,76 @@
       "reason": "R2-4 compares representative checked casts across optimizer levels, MORABC02 AOT execution, and native-JIT-enabled/disabled runtime settings.",
       "related_item": "Task R2-4",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::u64_constant_folding_preserves_full_payload",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 preserves u64 payloads above i64::MAX through constant folding, lowering, and runtime adaptation.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::user_defined_conversion_methods_keep_authoritative_dispatch",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 proves inherent methods named to/to_dtype override builtin conversion candidates at type-check and runtime dispatch.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::user_defined_conversion_named_arguments_are_validated",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 rejects unknown and duplicate named arguments against the resolved user method signature.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::total_float_widening_preserves_runtime_non_finite_values",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 keeps runtime low-precision float widening total for NaN and infinity.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::total_float_widening_preserves_constant_non_finite_values",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 keeps constant low-precision float widening total for NaN and infinity.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::rne_overflow_is_source_independent_at_float_boundaries",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 table-checks identical RNE f16/fp8 overflow boundaries for integer and float sources.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::l3001_method_results_are_untrusted",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 treats method-call results as untrusted unless an explicit trusted conversion rule applies.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::l3001_pattern_bindings_shadow_outer_trust",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 installs match and unpack bindings into lexical trust environments with correct shadowing.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::spurious_cast_conclusion_on_user_method_fails_closed",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 rejects cast plans attached to user-defined methods before lowering can rewrite dispatch.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::spurious_cast_conclusion_on_non_cast_expression_fails_closed",
+      "category": "added",
+      "reason": "R2-4 Fix Round 1 rejects cast conclusions attached to ordinary calls and other non-cast expressions.",
+      "related_item": "Task R2-4 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

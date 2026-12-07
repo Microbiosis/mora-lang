@@ -351,7 +351,7 @@ fn constant_value(literal: &crate::common::Literal) -> ConstantValue {
         crate::common::Literal::Int(value, _) => ConstantValue::Int(*value),
         crate::common::Literal::Float(value, _) => ConstantValue::Float(*value),
         crate::common::Literal::TypedInt(value, dtype, _) => {
-            ConstantValue::TypedInt(*value, *dtype)
+            ConstantValue::TypedInt(i128::from(*value), *dtype)
         }
         crate::common::Literal::TypedFloat(value, dtype, _) => {
             ConstantValue::TypedFloat(*value, *dtype)

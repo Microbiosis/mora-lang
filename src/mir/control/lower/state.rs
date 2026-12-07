@@ -134,7 +134,7 @@ impl<'a> ProgramLowerer<'a> {
         }
 
         if let Some(cast) = self.results.cast_conclusion(id) {
-            self.validate_cast_conclusion(expr, cast)?;
+            self.validate_cast_attachment(expr, cast)?;
         }
         if let Type::Tensor { .. } = ty {
             self.validate_tensor_witness(expr, ty)?;
@@ -253,18 +253,32 @@ impl<'a> ProgramLowerer<'a> {
                 }
             }
         }
-        if resolution.owner == MethodOwner::External
-            && resolution
-                .receiver
-                .as_dtype()
-                .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
-            && let Some(kind) = CastKind::from_method(method)
-        {
-            let cast = self.results.cast_conclusion(call.id()).ok_or_else(|| {
-                missing_conclusion(
+        let numeric_method = resolution
+            .receiver
+            .as_dtype()
+            .is_some_and(|dtype| dtype.is_int() || dtype.is_float());
+        if let Some(cast) = self.results.cast_conclusion(call.id()) {
+            if resolution.member != MethodMember::Method {
+                return Err(inconsistent_conclusion(
                     call,
                     "cast_conclusions",
-                    format!("numeric method '{method}'"),
+                    "cast conclusion is attached to a field or non-method member",
+                ));
+            }
+            if resolution.owner != MethodOwner::External {
+                return Err(inconsistent_conclusion(
+                    call,
+                    "cast_conclusions",
+                    format!(
+                        "user-defined method resolution for '{method}' must not carry a cast conclusion"
+                    ),
+                ));
+            }
+            let kind = CastKind::from_method(method).ok_or_else(|| {
+                inconsistent_conclusion(
+                    call,
+                    "cast_conclusions",
+                    format!("method '{method}' is not a cast candidate"),
                 )
             })?;
             if cast.kind != kind {
@@ -274,7 +288,23 @@ impl<'a> ProgramLowerer<'a> {
                     format!("expected {kind:?} cast, found {:?}", cast.kind),
                 ));
             }
+            if crate::typeck::methods::method_call_spec(&resolution.receiver, method).is_none() {
+                return Err(inconsistent_conclusion(
+                    call,
+                    "method_resolutions",
+                    format!("cast method '{method}' has no builtin signature evidence"),
+                ));
+            }
             self.validate_cast_conclusion(call, cast)?;
+        } else if numeric_method
+            && resolution.owner == MethodOwner::External
+            && CastKind::from_method(method).is_some()
+        {
+            return Err(missing_conclusion(
+                call,
+                "cast_conclusions",
+                format!("numeric method '{method}'"),
+            ));
         }
         Ok(())
     }
@@ -426,6 +456,75 @@ impl<'a> ProgramLowerer<'a> {
             ));
         }
         Ok(())
+    }
+
+    fn validate_cast_attachment(
+        &self,
+        expr: &HirExpr,
+        cast: &crate::common::results::CastConclusion,
+    ) -> MoraResult<()> {
+        match &expr.kind {
+            HirExprKind::NumericCast { .. } | HirExprKind::DynTrait { .. } => {
+                self.validate_cast_conclusion(expr, cast)
+            }
+            HirExprKind::MethodCall { .. }
+            | HirExprKind::Call {
+                callee: HirCallee::Method(_, _),
+                ..
+            } => self.validate_cast_conclusion(expr, cast),
+            HirExprKind::Call {
+                callee: HirCallee::Name(name),
+                args,
+                named_args,
+            } => {
+                let expected = match name.as_str() {
+                    "int" => CastKind::ToInt,
+                    "float" => CastKind::ToFloat,
+                    _ => {
+                        return Err(inconsistent_conclusion(
+                            expr,
+                            "cast_conclusions",
+                            format!(
+                                "ordinary function call '{name}' must not carry a cast conclusion"
+                            ),
+                        ));
+                    }
+                };
+                if cast.kind != expected {
+                    return Err(inconsistent_conclusion(
+                        expr,
+                        "cast_conclusions",
+                        format!("expected {expected:?} cast, found {:?}", cast.kind),
+                    ));
+                }
+                if self.global_by_name.contains_key(name)
+                    || self.functions.iter().any(|function| {
+                        function
+                            .name
+                            .is_some_and(|symbol| self.symbols.resolve(symbol) == name)
+                    })
+                {
+                    return Err(inconsistent_conclusion(
+                        expr,
+                        "cast_conclusions",
+                        format!("user-defined function '{name}' must not carry a cast conclusion"),
+                    ));
+                }
+                if args.len() != 1 || !named_args.is_empty() {
+                    return Err(inconsistent_conclusion(
+                        expr,
+                        "cast_conclusions",
+                        format!("builtin cast '{name}' must have exactly one positional argument"),
+                    ));
+                }
+                self.validate_cast_conclusion(expr, cast)
+            }
+            _ => Err(inconsistent_conclusion(
+                expr,
+                "cast_conclusions",
+                "cast conclusion is attached to a non-cast expression",
+            )),
+        }
     }
 
     fn validate_tensor_witness(&self, expr: &HirExpr, ty: &Type) -> MoraResult<()> {
@@ -1587,28 +1686,57 @@ pub(super) fn module_object_by_name(name: &str) -> Option<crate::value::BuiltinK
 }
 
 /// Emit a control constant from the checked literal conclusion.
-pub(super) fn constant_to_const(value: &ConstantValue) -> ControlConst {
-    match value {
+pub(super) fn constant_to_const(value: &ConstantValue) -> MoraResult<ControlConst> {
+    Ok(match value {
         ConstantValue::String(value) => ControlConst::String(value.clone()),
         ConstantValue::Bytes(value) => ControlConst::Bytes(value.clone()),
         ConstantValue::Char(value) => ControlConst::Char(*value),
         ConstantValue::Int(value) => ControlConst::Int(*value),
         ConstantValue::TypedInt(value, dtype) => {
-            match crate::common::ScalarValue::from_i64_checked(*value, *dtype) {
-                Ok(value) => ControlConst::Scalar(value),
-                Err(_) => ControlConst::Int(dtype.quantize_i64(*value)),
+            if *dtype == crate::common::DType::I64 {
+                ControlConst::Int(i64::try_from(*value).map_err(|_| {
+                    MoraError::Other(format!(
+                        "internal error: checked int constant {value} does not fit i64"
+                    ))
+                })?)
+            } else if *dtype == crate::common::DType::U64 {
+                ControlConst::Scalar(crate::common::ScalarValue::U64(
+                    u64::try_from(*value).map_err(|_| {
+                        MoraError::Other(format!(
+                            "internal error: checked u64 constant {value} is out of range"
+                        ))
+                    })?,
+                ))
+            } else {
+                ControlConst::Scalar(crate::common::ScalarValue::from_i64_checked(
+                    i64::try_from(*value).map_err(|_| {
+                        MoraError::Other(format!(
+                            "internal error: checked {dtype} constant {value} does not fit i64"
+                        ))
+                    })?,
+                    *dtype,
+                )?)
             }
         }
         ConstantValue::Float(value) => ControlConst::Float(*value),
         ConstantValue::TypedFloat(value, dtype) => {
-            match crate::common::ScalarValue::from_f64_quantized(*value, *dtype) {
-                Some(value) => ControlConst::Scalar(value),
-                None => ControlConst::Float(dtype.quantize_f64(*value)),
+            if *dtype == crate::common::DType::F64 {
+                ControlConst::Float(*value)
+            } else {
+                ControlConst::Scalar(
+                    crate::common::ScalarValue::from_f64_quantized(*value, *dtype).ok_or_else(
+                        || {
+                            MoraError::Other(format!(
+                                "internal error: checked {dtype} constant cannot be encoded"
+                            ))
+                        },
+                    )?,
+                )
             }
         }
         ConstantValue::Bool(value) => ControlConst::Bool(*value),
         ConstantValue::Nil => ControlConst::Nil,
-    }
+    })
 }
 
 fn constant_value_matches_literal(value: &ConstantValue, literal: &crate::common::Literal) -> bool {
@@ -1621,7 +1749,7 @@ fn constant_value_matches_literal(value: &ConstantValue, literal: &crate::common
         (ConstantValue::Int(left), Literal::Int(right, _)) => left == right,
         (ConstantValue::Float(left), Literal::Float(right, _)) => left == right,
         (ConstantValue::TypedInt(left, left_dtype), Literal::TypedInt(right, right_dtype, _)) => {
-            left == right && left_dtype == right_dtype
+            *left == i128::from(*right) && left_dtype == right_dtype
         }
         (
             ConstantValue::TypedFloat(left, left_dtype),

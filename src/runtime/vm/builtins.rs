@@ -1695,11 +1695,7 @@ pub(crate) fn dispatch_method<'a>(
 ) -> MoraResult<CallAction> {
     {
         let recv_ref = receiver.value();
-        if matches!(
-            recv_ref,
-            Value::StructInstance { .. } | Value::EnumVariant { .. }
-        ) && let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method)
-        {
+        if let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method) {
             let mut all_slots = Vec::with_capacity(usize::from(has_self) + args.len());
             if has_self {
                 all_slots.push(receiver.into_slot());

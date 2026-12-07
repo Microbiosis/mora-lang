@@ -592,6 +592,40 @@ impl Value {
                 })();
                 Some(result)
             }
+            "__total_numeric_cast" => {
+                if args.len() != 1 {
+                    return Some(Err(MoraError::Runtime(
+                        "total numeric cast expects one dtype argument".to_string(),
+                    )));
+                }
+                let Some(Value::String(name)) = args.first() else {
+                    return Some(Err(MoraError::Runtime(
+                        "total numeric cast requires a dtype string".to_string(),
+                    )));
+                };
+                let target = match DType::from_name(name) {
+                    Some(target) => target,
+                    None => {
+                        return Some(Err(MoraError::Runtime(format!(
+                            "total numeric cast: unknown dtype '{name}'"
+                        ))));
+                    }
+                };
+                let result = (|| {
+                    let (source, value) = self.numeric_input()?;
+                    let output = apply_cast_plan(
+                        value,
+                        CastPlan::As {
+                            source,
+                            target,
+                            checked: false,
+                        },
+                    )
+                    .map_err(|error| MoraError::Runtime(format!("numeric cast: {error}")))?;
+                    Ok(Value::from_numeric(output, target))
+                })();
+                Some(result)
+            }
             "__checked_numeric_cast" => {
                 if args.len() != 1 {
                     return Some(Err(MoraError::Runtime(

@@ -924,7 +924,7 @@
     },
     "tests/numeric_cast_result.rs": {
       "class": "Contract",
-      "note": "Contract tests for checked numeric as results, constant folding, RNE quantization, L3001 reachability warnings, fail-closed lowering, and VM/AOT/optimizer parity."
+      "note": "Contract tests for checked numeric as results, full-width u64 constants, authoritative conversion dispatch, total non-finite widening, source-independent RNE overflow, L3001 lexical trust, fail-closed lowering, and VM/AOT/optimizer parity."
     },
     "tests/numeric_tower.rs": {
       "class": "Contract",

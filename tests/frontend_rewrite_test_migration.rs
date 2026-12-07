@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_466;
+const EXPECTED_NEW_PASSED: u64 = 2_476;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 293);
+    assert_eq!(ledger.entries.len(), 303);
     assert!(
         ledger
             .entries
@@ -512,6 +512,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/numeric_cast_result.rs::to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001",
         "tests/numeric_cast_result.rs::missing_cast_conclusion_fails_closed_in_lowering",
         "tests/numeric_cast_result.rs::vm_aot_and_optimizer_preserve_cast_parity",
+        "tests/numeric_cast_result.rs::u64_constant_folding_preserves_full_payload",
+        "tests/numeric_cast_result.rs::user_defined_conversion_methods_keep_authoritative_dispatch",
+        "tests/numeric_cast_result.rs::user_defined_conversion_named_arguments_are_validated",
+        "tests/numeric_cast_result.rs::total_float_widening_preserves_runtime_non_finite_values",
+        "tests/numeric_cast_result.rs::total_float_widening_preserves_constant_non_finite_values",
+        "tests/numeric_cast_result.rs::rne_overflow_is_source_independent_at_float_boundaries",
+        "tests/numeric_cast_result.rs::l3001_method_results_are_untrusted",
+        "tests/numeric_cast_result.rs::l3001_pattern_bindings_shadow_outer_trust",
+        "tests/numeric_cast_result.rs::spurious_cast_conclusion_on_user_method_fails_closed",
+        "tests/numeric_cast_result.rs::spurious_cast_conclusion_on_non_cast_expression_fails_closed",
     ];
     expected.sort();
     assert_eq!(actual, expected);

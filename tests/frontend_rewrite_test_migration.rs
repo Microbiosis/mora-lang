@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_430;
+const EXPECTED_NEW_PASSED: u64 = 2_437;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 257);
+    assert_eq!(ledger.entries.len(), 264);
     assert!(
         ledger
             .entries
@@ -476,6 +476,13 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/typeck_results_contract.rs::effect_rows_resolve_every_receiver_form_and_closure_scope",
         "tests/typeck_results_contract.rs::builtin_free_function_casts_require_builtin_bindings",
         "tests/typeck_results_contract.rs::lsp_completion_filters_unpresentable_binding_types",
+        "tests/effect_row_receiver_environments.rs::top_level_bindings_and_exports_feed_expression_effect_rows",
+        "tests/effect_row_receiver_environments.rs::non_iife_closure_inside_handle_has_its_own_ambient_set",
+        "tests/effect_row_receiver_environments.rs::unannotated_closure_parameter_shadows_outer_receiver",
+        "tests/effect_row_receiver_environments.rs::self_shadowing_let_initializer_uses_the_previous_binding",
+        "tests/effect_row_receiver_environments.rs::chained_unannotated_returns_and_closure_captures_use_inferred_receivers",
+        "tests/effect_row_receiver_environments.rs::builtin_net_and_ext_method_chains_use_dispatch_return_types",
+        "tests/effect_row_receiver_environments.rs::trait_object_self_and_unannotated_function_returns_feed_chains",
     ];
     expected.sort();
     assert_eq!(actual, expected);

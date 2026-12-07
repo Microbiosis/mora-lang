@@ -263,14 +263,15 @@ impl Inferencer {
         // 递归失去不动点，缺方法则应在编译期就给出具体诊断。
         self.check_trait_hierarchy(program);
         self.check_impl_trait_completeness(program);
-        self.check_impl_trait_effect_contracts();
         for stmt in &program.stmts {
             let _ = self.infer_stmt(stmt);
         }
         // 推断边界：延迟的数值约束在这里按三遍口径统一求解。
         self.flush_numerics();
-        // 效果行已由不动点算好；程序边界的未处理效果在类型推断之后统一报出
-        // （与旧 HM 的 infer_program 一致：先收集体行，再查边界）。
+        // 最终效果行必须使用推断器已求解的表达式/绑定结论；方法接收者返回类型
+        // 由此与真实 infer_method_call 分派保持一致，并据此检查注解和程序边界。
+        self.refresh_effect_rows(program);
+        self.check_impl_trait_effect_contracts();
         self.check_program_effect_boundary(program);
     }
 

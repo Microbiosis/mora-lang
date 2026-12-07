@@ -1799,6 +1799,55 @@
       "reason": "R2-2 Fix Round 2 proves completion uses the same recursive fail-closed presentability filter as return-type projection.",
       "related_item": "Task R2-2 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::top_level_bindings_and_exports_feed_expression_effect_rows",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses top-level let/export let receiver environments against program-boundary effect checking.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::non_iife_closure_inside_handle_has_its_own_ambient_set",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses ambient handler isolation across non-IIFE closure boundaries.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::unannotated_closure_parameter_shadows_outer_receiver",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses lexical shadowing by unannotated closure parameters.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::self_shadowing_let_initializer_uses_the_previous_binding",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses pre-binding initializer evaluation for self-shadowing let statements.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::chained_unannotated_returns_and_closure_captures_use_inferred_receivers",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses chained unannotated method returns and lexical closure captures.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::builtin_net_and_ext_method_chains_use_dispatch_return_types",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses builtin, net and ext method-chain receiver return resolution.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_receiver_environments.rs::trait_object_self_and_unannotated_function_returns_feed_chains",
+      "category": "added",
+      "reason": "R2-2 Fix Round 3 regresses dyn Trait dispatch, Self substitution and unannotated function returns in effect-receiver chains.",
+      "related_item": "Task R2-2 Fix Round 3",
+      "added_kind": "regression_test"
     }
   ]
 }

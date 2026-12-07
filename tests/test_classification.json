@@ -505,6 +505,10 @@
       "class": "Contract",
       "note": "Contract tests for e2e."
     },
+    "tests/effect_row_receiver_environments.rs": {
+      "class": "Regression",
+      "note": "Regressions for R2-2 Fix Round 3 effect-row binding environments, closure scoping, initializer order and inferred method receivers."
+    },
     "tests/effect_row_spec.rs": {
       "class": "Contract",
       "note": "Contract tests for effect_row_spec."

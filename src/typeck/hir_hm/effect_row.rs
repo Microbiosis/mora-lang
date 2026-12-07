@@ -21,8 +21,9 @@ impl Inferencer {
 
     /// 计算全程序 FnDef（含嵌套定义）的效果行不动点，登记到本推断器。
     ///
-    /// 导入模块的已推断行作为初始表：跨模块调用的效果由此传播。注解声明的
-    /// 检查也在这里完成（体推断行必须被闭注解接受），诊断并入 errors。
+    /// 导入模块的已推断行作为初始表：跨模块调用的效果由此传播。第一遍只提供
+    /// 声明层事实，供函数签名与推断期查询使用；注解诊断在推断完成后用已求解的
+    /// 表达式/绑定类型重算，避免把声明层的不完整接收者信息固化成错误。
     pub(crate) fn compute_effect_rows(&mut self, program: &HirProgram) {
         self.effect_receiver_tables = collect_effect_receiver_tables(program);
         let analysis = precompute_fn_effect_rows(
@@ -34,7 +35,56 @@ impl Inferencer {
         self.method_effect_rows = analysis.impl_rows;
         self.method_dispatch_rows = analysis.dispatch_rows;
         self.expr_effect_rows = analysis.expr_rows;
+    }
+
+    /// 用最终 HM 结论重算效果行。
+    ///
+    /// 方法/自由调用的接收者与返回类型直接取推断器实际记录的表达式结论，因而
+    /// builtin/net/ext、trait object、`Self` 代换和未注解返回都沿用同一条方法
+    /// 分派/签名应用路径，不在效果分析里重建第二套返回类型规则。
+    pub(crate) fn refresh_effect_rows(&mut self, program: &HirProgram) {
+        self.effect_receiver_tables.expr_types = self
+            .recorded_exprs
+            .iter()
+            .map(|(id, ty)| (*id, self.hm.subst.apply(ty)))
+            .collect();
+        self.effect_receiver_tables.binding_types = self
+            .recorded_bindings
+            .iter()
+            .map(|(id, ty)| (*id, self.hm.subst.apply(ty)))
+            .collect();
+        let analysis = precompute_fn_effect_rows(
+            program,
+            &self.imported_effect_rows,
+            &self.effect_receiver_tables,
+        );
+        self.effect_rows = analysis.fn_rows;
+        self.method_effect_rows = analysis.impl_rows;
+        self.method_dispatch_rows = analysis.dispatch_rows;
+        self.expr_effect_rows = analysis.expr_rows;
         self.errors.extend(analysis.errors);
+        self.refresh_fn_effect_bindings(program);
+    }
+
+    /// 函数绑定里的箭头行与最终不动点同步，但不重新泛化或改变参数/返回类型。
+    fn refresh_fn_effect_bindings(&mut self, program: &HirProgram) {
+        for def in collect_effect_defs(program) {
+            let Some(row) = self.effect_rows.get(def.name).cloned() else {
+                continue;
+            };
+            if let Some(signature) = self.fn_signatures.get_mut(def.name) {
+                signature.effect_row = row.clone();
+            }
+            if let Some(binding) = self
+                .scopes
+                .first_mut()
+                .and_then(|scope| scope.get_mut(def.name))
+                && let Some(updated) =
+                    replace_arrow_effect_rows(&binding.ty, &row, def.params.len().max(1))
+            {
+                binding.ty = updated;
+            }
+        }
     }
 
     /// 程序边界的效果行检查：顶层语句的残差行不得含非 ambient 标签。
@@ -48,24 +98,15 @@ impl Inferencer {
             let tables = self.row_tables();
             let mut locals: HashMap<String, Type> = HashMap::new();
             for stmt in &program.stmts {
+                let target = top_level_decl(stmt);
                 let implicit: Vec<(String, Type)> = locals
                     .iter()
                     .map(|(name, ty)| (name.clone(), ty.clone()))
                     .collect();
                 let mut ambient: HashSet<String> = HashSet::new();
-                let row = effect_row_only(stmt, &mut ambient, &tables, &implicit);
-                let target = match &stmt.kind {
-                    HirStmtKind::Export { decl, .. } => decl.as_ref(),
-                    _ => stmt,
-                };
-                if let HirStmtKind::Let {
-                    name,
-                    type_hint,
-                    value,
-                    ..
-                } = &target.kind
-                {
-                    match let_receiver_type(type_hint.as_ref(), value.as_ref(), &locals, &tables) {
+                let row = effect_row_only(target, &mut ambient, &tables, &implicit);
+                if let HirStmtKind::Let { name, .. } = &target.kind {
+                    match let_binding_type(target, &locals, &tables) {
                         Some(ty) => {
                             locals.insert(name.clone(), ty);
                         }
@@ -118,7 +159,12 @@ pub(crate) struct RowTables<'a> {
 pub(crate) struct EffectReceiverTables {
     fn_returns: HashMap<String, Type>,
     method_returns: HashMap<(String, String), Type>,
+    trait_returns: HashMap<(String, String), Type>,
     struct_fields: HashMap<String, HashMap<String, Type>>,
+    /// 推断器实际记录的表达式类型；存在即权威，包括开放/未知类型。
+    expr_types: HashMap<NodeIdRef, Type>,
+    /// `let` 语句 id → 推断后的绑定类型，供词法环境按求值顺序绑定。
+    binding_types: HashMap<NodeIdRef, Type>,
 }
 
 /// HIR 侧效果行不动点结果。
@@ -186,15 +232,21 @@ pub(crate) enum RowTask<'a> {
     },
     /// 退出一个词法块：恢复进入前的「变量名 → 接收者类型」表。
     RestoreLocals(HashMap<String, Type>),
+    /// 初始值与初始化块求值后，按新绑定更新词法环境。
+    BindLet {
+        name: String,
+        ty: Option<Type>,
+    },
     /// 进入闭包体：绑定形参，并按是否立即调用决定是否隔离效果行。
     ClosureBody {
         body: &'a HirStmt,
         params: &'a [HirParam],
         isolate: bool,
     },
-    /// 退出非立即调用的闭包体，恢复外层效果行。
+    /// 退出非立即调用的闭包体，恢复外层效果行与 handler ambient 集。
     FinishClosure {
         saved: EffectRow,
+        saved_ambient: HashSet<String>,
     },
 }
 
@@ -248,19 +300,40 @@ pub(crate) fn effect_row_of_body(
     while let Some(task) = stack.pop() {
         match task {
             RowTask::RestoreLocals(saved) => locals = saved,
-            RowTask::FinishClosure { saved } => cur = saved,
+            RowTask::BindLet { name, ty } => match ty {
+                Some(ty) => {
+                    locals.insert(name, ty);
+                }
+                None => {
+                    locals.remove(&name);
+                }
+            },
+            RowTask::FinishClosure {
+                saved,
+                saved_ambient,
+            } => {
+                cur = saved;
+                *ambient = saved_ambient;
+            }
             RowTask::ClosureBody {
                 body,
                 params,
                 isolate,
             } => {
                 let saved_locals = locals.clone();
+                for param in params {
+                    locals.remove(&param.name);
+                }
                 for (name, ty) in param_receiver_types(params) {
                     locals.insert(name, ty);
                 }
                 if isolate {
                     let saved = std::mem::take(&mut cur);
-                    stack.push(RowTask::FinishClosure { saved });
+                    let saved_ambient = std::mem::take(ambient);
+                    stack.push(RowTask::FinishClosure {
+                        saved,
+                        saved_ambient,
+                    });
                 }
                 stack.push(RowTask::RestoreLocals(saved_locals));
                 stack.push(RowTask::Stmt(body));
@@ -294,18 +367,15 @@ pub(crate) fn effect_row_of_body(
                 }
                 HirStmtKind::Let {
                     name,
-                    type_hint,
                     value,
                     init_body,
+                    ..
                 } => {
-                    match let_receiver_type(type_hint.as_ref(), value.as_ref(), &locals, tables) {
-                        Some(ty) => {
-                            locals.insert(name.clone(), ty);
-                        }
-                        None => {
-                            locals.remove(name);
-                        }
-                    }
+                    let ty = let_binding_type(stmt, &locals, tables);
+                    stack.push(RowTask::BindLet {
+                        name: name.clone(),
+                        ty,
+                    });
                     if let Some(body) = init_body {
                         stack.push(RowTask::Stmt(body));
                     }
@@ -496,18 +566,27 @@ fn record_expr_effect_rows(
     let mut sink = |expr: &HirExpr, row: EffectRow| {
         rows.entry(expr.id()).or_insert(row);
     };
+    let mut locals: HashMap<String, Type> = HashMap::new();
     for stmt in &program.stmts {
-        if matches!(
-            stmt.kind,
-            HirStmtKind::FnDef { .. }
-                | HirStmtKind::ImplDef { .. }
-                | HirStmtKind::TraitDef { .. }
-                | HirStmtKind::KernelDef { .. }
-                | HirStmtKind::MacroDef { .. }
-        ) {
+        let target = top_level_decl(stmt);
+        if is_effect_definition_container(target) {
             continue;
         }
-        let _ = effect_row_of_body(stmt, &mut HashSet::new(), tables, &[], &mut sink);
+        let implicit: Vec<(String, Type)> = locals
+            .iter()
+            .map(|(name, ty)| (name.clone(), ty.clone()))
+            .collect();
+        let _ = effect_row_of_body(target, &mut HashSet::new(), tables, &implicit, &mut sink);
+        if let HirStmtKind::Let { name, .. } = &target.kind {
+            match let_binding_type(target, &locals, tables) {
+                Some(ty) => {
+                    locals.insert(name.clone(), ty);
+                }
+                None => {
+                    locals.remove(name);
+                }
+            }
+        }
     }
     // 隐式局部表与不动点轮次完全一致：FnDef 使用形参注解，方法体再叠加 self。
     for def in defs {
@@ -520,6 +599,42 @@ fn record_expr_effect_rows(
         let _ = effect_row_of_body(def.body, &mut HashSet::new(), tables, &implicit, &mut sink);
     }
     rows
+}
+
+fn top_level_decl(stmt: &HirStmt) -> &HirStmt {
+    match &stmt.kind {
+        HirStmtKind::Export { decl, .. } => decl.as_ref(),
+        _ => stmt,
+    }
+}
+
+fn is_effect_definition_container(stmt: &HirStmt) -> bool {
+    matches!(
+        stmt.kind,
+        HirStmtKind::FnDef { .. }
+            | HirStmtKind::ImplDef { .. }
+            | HirStmtKind::TraitDef { .. }
+            | HirStmtKind::KernelDef { .. }
+            | HirStmtKind::MacroDef { .. }
+    )
+}
+
+/// `let` 的接收者类型：优先最终推断结论，否则用声明层事实。
+fn let_binding_type(
+    stmt: &HirStmt,
+    locals: &HashMap<String, Type>,
+    tables: &RowTables<'_>,
+) -> Option<Type> {
+    if let Some(ty) = tables.receivers.binding_types.get(&stmt.id()) {
+        return Some(ty.clone());
+    }
+    let HirStmtKind::Let {
+        type_hint, value, ..
+    } = &stmt.kind
+    else {
+        return None;
+    };
+    let_receiver_type(type_hint.as_ref(), value.as_ref(), locals, tables)
 }
 
 /// `let` 绑定的接收者类型：注解 → 表达式声明类型 → 变量别名。
@@ -545,6 +660,9 @@ fn receiver_type_for_expr(
     locals: &HashMap<String, Type>,
     tables: &RowTables<'_>,
 ) -> Option<Type> {
+    if let Some(ty) = tables.receivers.expr_types.get(&expr.id()) {
+        return Some(ty.clone());
+    }
     match &expr.kind {
         HirExprKind::Variable(name) => locals.get(name).cloned(),
         HirExprKind::Field { object, field } => {
@@ -593,19 +711,27 @@ fn receiver_type_for_expr(
         HirExprKind::MethodCall {
             receiver, method, ..
         } => {
-            if method == "check_path" {
-                return Some(Type::CheckedPath);
-            }
-            if matches!(method.as_str(), "read_bytes" | "read_bytes_range") {
-                return None;
-            }
             let receiver_ty = receiver_type_for_expr(receiver, locals, tables)?;
-            let key = tracked_receiver_key(&receiver_ty)?;
-            tables
-                .receivers
-                .method_returns
-                .get(&(key.to_ascii_lowercase(), method.to_ascii_lowercase()))
-                .cloned()
+            if let Some(key) = tracked_receiver_key(&receiver_ty)
+                && let Some(ty) = tables
+                    .receivers
+                    .method_returns
+                    .get(&(key.to_ascii_lowercase(), method.to_ascii_lowercase()))
+            {
+                return Some(ty.clone());
+            }
+            match &receiver_ty {
+                Type::Trait { name, .. }
+                | Type::TraitObject {
+                    trait_name: name, ..
+                } => tables
+                    .receivers
+                    .trait_returns
+                    .get(&(name.to_ascii_lowercase(), method.to_ascii_lowercase()))
+                    .cloned(),
+                _ => crate::typeck::methods::method_signature(&receiver_ty, method)
+                    .map(|signature| signature.return_type),
+            }
         }
         _ => None,
     }
@@ -632,6 +758,16 @@ pub(crate) fn param_receiver_types(params: &[HirParam]) -> Vec<(String, Type)> {
                 .map(|hint| (param.name.clone(), hint.to_type().clone()))
         })
         .collect()
+}
+
+/// 闭包词法环境：所有形参先遮蔽外层同名绑定，再插入可解析的注解类型。
+pub(crate) fn closure_receiver_types(
+    mut implicit: Vec<(String, Type)>,
+    params: &[HirParam],
+) -> Vec<(String, Type)> {
+    implicit.retain(|(name, _)| !params.iter().any(|param| param.name == *name));
+    implicit.extend(param_receiver_types(params));
+    implicit
 }
 
 /// 内建自由调用的 ambient 效果（类型检查与结论投影共用）。
@@ -964,13 +1100,20 @@ pub(crate) fn build_dispatch_rows(
     impl_trait_pairs: &[(String, String)],
 ) -> HashMap<(String, String), EffectRow> {
     let mut rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    for ((_trait, target, method), row) in impl_rows {
+    for ((trait_name, target, method), row) in impl_rows {
         let method = method.to_ascii_lowercase();
         merge_dispatch_row(
             &mut rows,
             (target.to_ascii_lowercase(), method.clone()),
             row,
         );
+        if !trait_name.is_empty() {
+            merge_dispatch_row(
+                &mut rows,
+                (trait_name.to_ascii_lowercase(), method.clone()),
+                row,
+            );
+        }
         if target.eq_ignore_ascii_case("number") {
             for numeric in ["int", "float"] {
                 merge_dispatch_row(&mut rows, (numeric.to_string(), method.clone()), row);
@@ -1128,12 +1271,24 @@ fn collect_effect_receiver_tables(program: &HirProgram) -> EffectReceiverTables 
                 .collect();
             tables.struct_fields.insert(name.clone(), fields);
         }
-        HirStmtKind::TraitDef { name, methods, .. } => {
+        HirStmtKind::TraitDef {
+            name,
+            type_params,
+            methods,
+            ..
+        } => {
+            let self_ty = Type::TraitObject {
+                trait_name: name.clone(),
+                generics: type_params
+                    .iter()
+                    .map(|param| Type::TypeVar(TypeVarId::Rigid(param.clone())))
+                    .collect(),
+            };
             for method in methods {
                 if let Some(hint) = &method.return_type {
                     trait_returns.insert(
                         (name.to_ascii_lowercase(), method.name.to_ascii_lowercase()),
-                        hint.to_type().clone(),
+                        HMInference::substitute_self_type(hint.to_type(), &self_ty),
                     );
                 }
             }
@@ -1144,17 +1299,26 @@ fn collect_effect_receiver_tables(program: &HirProgram) -> EffectReceiverTables 
         let HirStmtKind::ImplDef {
             trait_name,
             target_type,
+            target_generics,
             methods,
             ..
         } = &stmt.kind
         else {
             return;
         };
+        let self_ty = Type::Concrete {
+            name: target_type.clone(),
+            generics: target_generics
+                .iter()
+                .map(|hint| hint.to_type().clone())
+                .collect(),
+            traits: Vec::new(),
+        };
         for method in methods {
             let ty = method
                 .return_type
                 .as_ref()
-                .map(|hint| hint.to_type().clone())
+                .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
                 .or_else(|| {
                     trait_name.as_ref().and_then(|trait_name| {
                         trait_returns
@@ -1176,6 +1340,7 @@ fn collect_effect_receiver_tables(program: &HirProgram) -> EffectReceiverTables 
             }
         }
     });
+    tables.trait_returns = trait_returns;
     tables
 }
 
@@ -1245,6 +1410,24 @@ pub(crate) fn check_body_row_against_annotation(
             span: Some(span),
         },
     )))
+}
+
+/// 替换函数方案参数层箭头的效果行，保留返回函数自身的效果行。
+fn replace_arrow_effect_rows(ty: &Type, row: &EffectRow, layers: usize) -> Option<Type> {
+    match ty {
+        Type::ForAll(vars, inner) => replace_arrow_effect_rows(inner, row, layers)
+            .map(|inner| Type::ForAll(vars.clone(), Box::new(inner))),
+        Type::Arrow(input, output, _) if layers > 0 => {
+            let output = if layers == 1 {
+                (**output).clone()
+            } else {
+                replace_arrow_effect_rows(output, row, layers - 1)
+                    .unwrap_or_else(|| (**output).clone())
+            };
+            Some(Type::Arrow(input.clone(), Box::new(output), row.clone()))
+        }
+        _ => None,
+    }
 }
 
 /// 效果行并集：具名标签保序去重；未知行只在全空时保留（与 witness 管线同口径）。

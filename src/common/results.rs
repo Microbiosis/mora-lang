@@ -26,12 +26,20 @@ pub enum MethodOwner {
     External,
 }
 
-/// A method call resolution produced by the checker's dispatch chain.
+/// Checked member selected by the checker's dispatch chain.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum MethodMember {
+    Method,
+    Field,
+}
+
+/// A method-call or field resolution produced by the checker's dispatch chain.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MethodResolution {
     pub receiver: Type,
     pub method: String,
     pub owner: MethodOwner,
+    pub member: MethodMember,
 }
 
 /// Trait implementation evidence for a resolved method call.
@@ -289,7 +297,7 @@ typeck_result_tables! {
         method_return_types: MethodReturnKey => Type
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_return_type(", 1);
         method_effect_rows: (String, String, String) => EffectRow
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 1);
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 3);
     }
     registries {
         struct_defs: NominalRegistry<StructTypeDef>
@@ -350,6 +358,10 @@ impl<K: Eq + Hash> TypeckResults<K> {
         self.expr_effects.get(&id)
     }
 
+    /// Impl methods and inherited trait-default projections use
+    /// `(trait_or_empty, target, method)`; trait-default declarations use
+    /// `(trait, trait, method)` so lowering can require the declaration row.
+    /// Imported declarations use the same keys as their exported module conclusions.
     pub(crate) fn insert_method_effect_row(
         &mut self,
         key: (String, String, String),
@@ -481,5 +493,14 @@ impl<K: Eq + Hash> TypeckResults<K> {
             "method_effect_rows" => self.method_effect_rows.clear(),
             _ => panic!("unknown TypeckResults table '{table}'"),
         }
+    }
+
+    /// Test-support-only mutation hook that drops exactly one declaration row.
+    ///
+    /// Table-wide clearing cannot isolate the trait-default projection from the
+    /// trait-default declaration row, so fail-closed probes for an inherited
+    /// default method need key-level removal.
+    pub(crate) fn clear_method_effect_row_for_test(&mut self, key: &(String, String, String)) {
+        self.method_effect_rows.remove(key);
     }
 }

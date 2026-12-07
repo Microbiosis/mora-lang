@@ -8,7 +8,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::common::Span;
-use crate::common::results::{CastKind, ConstantValue, MethodOwner};
+use crate::common::results::{CastKind, ConstantValue, MethodMember, MethodOwner};
 use crate::common::types::{Type, TypeHint};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
@@ -92,12 +92,18 @@ impl<'a> ProgramLowerer<'a> {
         match &expr.kind {
             HirExprKind::MethodCall {
                 receiver, method, ..
-            } => self.validate_method_resolution(expr, Some(receiver), method)?,
+            } => self.validate_method_resolution(expr, Some(receiver), method, None)?,
             HirExprKind::Call {
                 callee: HirCallee::Method(_, method),
                 args,
                 ..
-            } => self.validate_method_resolution(expr, args.first(), method)?,
+            } => self.validate_method_resolution(expr, args.first(), method, None)?,
+            HirExprKind::Field { object, field } => self.validate_method_resolution(
+                expr,
+                Some(object),
+                field,
+                Some(MethodMember::Field),
+            )?,
             HirExprKind::DynTrait {
                 expr: _inner,
                 trait_name,
@@ -121,6 +127,7 @@ impl<'a> ProgramLowerer<'a> {
             HirExprKind::MethodCall { .. }
                 | HirExprKind::Perform { .. }
                 | HirExprKind::Handle { .. }
+                | HirExprKind::Spawn { .. }
         ) {
             self.results
                 .expr_effect(id)
@@ -134,6 +141,7 @@ impl<'a> ProgramLowerer<'a> {
         call: &HirExpr,
         receiver: Option<&HirExpr>,
         method: &str,
+        expected_member: Option<MethodMember>,
     ) -> MoraResult<()> {
         let receiver_ty = receiver
             .map(|receiver| {
@@ -144,7 +152,11 @@ impl<'a> ProgramLowerer<'a> {
             .transpose()?;
         let resolution = match self.results.method_resolution(call.id()) {
             Some(resolution) => resolution,
-            None if receiver_ty.is_some_and(|ty| !method_resolution_required(ty)) => return Ok(()),
+            None if expected_member.is_none()
+                && receiver_ty.is_some_and(|ty| !method_resolution_required(ty)) =>
+            {
+                return Ok(());
+            }
             None => {
                 return Err(missing_conclusion(
                     call,
@@ -160,6 +172,18 @@ impl<'a> ProgramLowerer<'a> {
                 format!(
                     "HIR method '{method}' does not match resolved method '{}'",
                     resolution.method
+                ),
+            ));
+        }
+        if let Some(expected_member) = expected_member
+            && resolution.member != expected_member
+        {
+            return Err(inconsistent_conclusion(
+                call,
+                "method_resolutions",
+                format!(
+                    "HIR member '{method}' expects {expected_member:?}, checker resolved {:?}",
+                    resolution.member
                 ),
             ));
         }
@@ -219,13 +243,47 @@ impl<'a> ProgramLowerer<'a> {
         match target {
             HirSpawnTarget::MethodCall {
                 receiver, method, ..
-            } => self.validate_method_resolution(spawn, Some(receiver), method)?,
+            } => {
+                self.validate_method_resolution(spawn, Some(receiver), method, None)?;
+                self.validate_spawn_method_effect_row(spawn, method)?;
+            }
             HirSpawnTarget::Call {
                 callee: HirCallee::Method(_, method),
                 args,
                 ..
-            } => self.validate_method_resolution(spawn, args.first(), method)?,
+            } => {
+                self.validate_method_resolution(spawn, args.first(), method, None)?;
+                self.validate_spawn_method_effect_row(spawn, method)?;
+            }
             HirSpawnTarget::Call { .. } | HirSpawnTarget::Expr(_) => {}
+        }
+        Ok(())
+    }
+
+    fn validate_spawn_method_effect_row(&self, spawn: &HirExpr, method: &str) -> MoraResult<()> {
+        let Some(resolution) = self.results.method_resolution(spawn.id()) else {
+            return Ok(());
+        };
+        let target = match &resolution.receiver {
+            Type::Concrete { name, .. } => name,
+            _ => return Ok(()),
+        };
+        let trait_name = match &resolution.owner {
+            MethodOwner::Inherent => None,
+            MethodOwner::Trait(trait_name) => Some(trait_name.as_str()),
+            MethodOwner::External => return Ok(()),
+        };
+        let key = (
+            trait_name.unwrap_or_default().to_string(),
+            target.clone(),
+            method.to_string(),
+        );
+        if self.results.method_effect_row(&key).is_none() {
+            return Err(missing_conclusion(
+                spawn,
+                "method_effect_rows",
+                format!("spawned method '{target}::{method}'"),
+            ));
         }
         Ok(())
     }
@@ -388,6 +446,27 @@ impl<'a> ProgramLowerer<'a> {
             };
             return Err(MoraError::Other(format!(
                 "internal error: lowering requires `method_effect_rows` conclusion for declaration `{declaration}` at line {} column {}",
+                span.line + 1,
+                span.column + 1
+            )));
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_trait_default_effect_row(
+        &self,
+        trait_name: &str,
+        method: &str,
+        span: Span,
+    ) -> MoraResult<()> {
+        let key = (
+            trait_name.to_string(),
+            trait_name.to_string(),
+            method.to_string(),
+        );
+        if self.results.method_effect_row(&key).is_none() {
+            return Err(MoraError::Other(format!(
+                "internal error: lowering requires `method_effect_rows` conclusion for trait default `trait {trait_name}::{method}` at line {} column {}",
                 span.line + 1,
                 span.column + 1
             )));

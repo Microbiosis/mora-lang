@@ -376,12 +376,14 @@ impl Inferencer {
                         receiver: receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Trait(trait_name.clone()),
+                        member: crate::common::results::MethodMember::Method,
                     }
                 } else {
                     ResultMethodResolution {
                         receiver: receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Inherent,
+                        member: crate::common::results::MethodMember::Method,
                     }
                 }
             }
@@ -389,9 +391,27 @@ impl Inferencer {
                 receiver: receiver.clone(),
                 method: method.to_string(),
                 owner: crate::common::results::MethodOwner::External,
+                member: crate::common::results::MethodMember::Method,
             },
         };
         self.recorded_method_resolutions.push((call_id, conclusion));
+    }
+
+    pub(crate) fn record_field_resolution(
+        &mut self,
+        field_id: NodeIdRef,
+        receiver: &Type,
+        field: &str,
+    ) {
+        self.recorded_method_resolutions.push((
+            field_id,
+            ResultMethodResolution {
+                receiver: receiver.clone(),
+                method: field.to_string(),
+                owner: crate::common::results::MethodOwner::External,
+                member: crate::common::results::MethodMember::Field,
+            },
+        ));
     }
 
     /// 方法调用：推断接收者与全部实参 → 查表 → 对实参施加约束 → 返回类型。
@@ -543,6 +563,7 @@ impl Inferencer {
                     receiver: resolved_receiver.clone(),
                     method: method.to_string(),
                     owner: crate::common::results::MethodOwner::External,
+                    member: crate::common::results::MethodMember::Method,
                 },
             ));
             return self.infer_gpu_kernel_method(
@@ -607,6 +628,7 @@ impl Inferencer {
                         receiver: resolved_receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::External,
+                        member: crate::common::results::MethodMember::Method,
                     },
                 ));
                 return result;
@@ -626,6 +648,7 @@ impl Inferencer {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
+                            member: crate::common::results::MethodMember::Method,
                         },
                     ));
                     return result;
@@ -639,6 +662,7 @@ impl Inferencer {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
+                            member: crate::common::results::MethodMember::Method,
                         },
                     ));
                     return result;
@@ -699,8 +723,8 @@ impl Inferencer {
                     return Type::Unknown;
                 }
                 // 2) 名义 struct 实例的运行期成员：字段（0 实参读值 / 带实参按可调用
-                //    字段调用）与内建反射/参数状态（运行期 Value::StructInstance 分支
-                //    的顺序：字段 → impl → 内建）。
+                //    字段调用）与内建反射/参数状态。方法调用优先匹配已登记的 impl；
+                //    纯字段访问由 HIR Field / ProjectField 表达，不经过方法分派。
                 if let Some(field_ty) = self.struct_field_type(&resolved_receiver, method) {
                     self.recorded_method_resolutions.push((
                         call_id,
@@ -708,6 +732,7 @@ impl Inferencer {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
+                            member: crate::common::results::MethodMember::Field,
                         },
                     ));
                     if args.is_empty() && named_args.is_empty() {
@@ -762,6 +787,7 @@ impl Inferencer {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
+                            member: crate::common::results::MethodMember::Method,
                         },
                     ));
                     return ty;

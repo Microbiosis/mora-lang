@@ -38,12 +38,12 @@ No R2-4 numeric `as` semantics or later-task implementation was added.
 | Conclusion | Lowering consumer | Required where | Fail-closed check |
 |---|---|---|---|
 | `expr_types` | `ProgramLowerer::validate_expr` | Every lowered expression node | Missing type is an internal error with node/span context. |
-| `method_resolutions` | Method-call validation and `push_method_call` | Statically closed receiver method sets | Missing resolution, method-name mismatch, or incompatible receiver is rejected. Explicit dynamic receiver boundaries retain runtime dispatch. |
+| `method_resolutions` | Method-call validation and `push_method_call` | Statically closed receiver method sets | Missing resolution, method-name mismatch, incompatible receiver, or contradictory member/owner evidence is rejected. `MethodMember` selects `ProjectField` versus `MethodCall`; explicit dynamic receiver boundaries retain runtime dispatch. |
 | `trait_resolutions` | Trait-owner method validation | `MethodOwner::Trait` | Missing evidence or trait/method/receiver mismatch is rejected. |
 | `cast_conclusions` | Cast validation and `DynTrait` lowering | Every `DynTrait`; method/free-function casts when recorded | `DynTrait` requires `CastKind::DynTrait`; source/target must match checked expression types; the checked target drives `MakeDynTrait`. |
 | `tensor_witnesses` | Tensor expression validation | Every expression whose checked type is `Type::Tensor` | Missing witness or dtype/shape/device mismatch is rejected. |
-| `expr_effects` | Method/perform/handle validation | `MethodCall`, `Perform`, `Handle` | Missing row is rejected with node context. |
-| `method_effect_rows` | `ImplDef` method lowering | Every impl method body | Missing row reports the full declaration key and source span. |
+| `expr_effects` | Method/perform/handle/spawn validation | `MethodCall`, `Perform`, `Handle`, `Spawn` | Missing row is rejected with node context. |
+| `method_effect_rows` | `ImplDef` method lowering, spawn-target validation, trait-default lowering | Every impl method body, spawned declared method, and trait default body; imported declarations use the same keys | Missing row reports the full declaration key or spawn node; trait-default declarations are required before their bodies lower. |
 | `constant_conclusions` | Literal validation and emission | Every literal expression | Missing value/type conclusion or literal mismatch is rejected; emission uses the conclusion value. |
 
 ### Dynamic dispatch boundary
@@ -90,16 +90,16 @@ After implementation, the target passed 10/10. The tests also exposed and guided
 
 ## A10 accounting
 
-All ten new passed tests are registered as `added`; the new file is classified as Contract.
+All seventeen R2-3 passed tests (ten original plus seven Fix Round 1) are registered as `added`; the new file is classified as Contract.
 
 ```text
 baseline_passed = 2173
 removed = 0
-added = 274
-new_passed = 2173 - 0 + 274 = 2447
+added = 281
+new_passed = 2173 - 0 + 281 = 2454
 ```
 
-`tests/frontend_rewrite_test_migration.rs` expects 274 ledger entries and 2447 passed tests.
+`tests/frontend_rewrite_test_migration.rs` expects 281 ledger entries and 2454 passed tests.
 
 ## Verification
 
@@ -155,3 +155,73 @@ The first complete all-target run found one existing CLI expectation that treate
 - Current HIR has no dedicated numeric `as` expression node. `DynTrait` casts therefore fail closed when their conclusion is absent; method/free-function cast conclusions are validated whenever the checker records them. Numeric `as` result semantics and conversion lint remain R2-4.
 - Pattern literals have no `NodeId` and no pattern-conclusion table in the current neutral contract; expression literal lowering is conclusion-driven, while pattern compilation retains its existing syntactic matching representation.
 - No push, merge, or main-checkout modification was performed.
+
+## Fix Round 1
+
+### H1 — resolution evidence selects field projection versus method call
+
+`MethodResolution` now carries both `MethodOwner` and `MethodMember` through the neutral contract. The checker records field syntax as `MethodMember::Field` and registered method dispatch as `MethodMember::Method`; lowering validates the member, receiver, method name, owner, and trait evidence before selecting `ProjectField` or `MethodCall`. Runtime nominal dispatch checks concrete impl methods before its callable-field fallback, so a field/method name collision cannot change checked method-call behavior.
+
+Evidence: `field_and_method_name_collision_uses_checked_member_resolution` asserts the checked `string` result, inherent owner/method member, separate field resolution, both SSA opcodes, verification, and runtime `String("method")`.
+
+### H2 — spawn targets require expression and method effect conclusions
+
+`Spawn` is now part of `validate_expr`'s effect-conclusion requirement. `validate_spawn_target` validates method/trait resolution and requires the spawned declaration's `method_effect_rows` entry at the spawn node.
+
+The first complete suite exposed the root cause behind the focused green result: exported std methods such as `Router::serve_listener` had effect rows in imported `ImplMethodTypeSig`s, but those rows never reached the importing program's neutral `TypeckResults`. Fix Round 1 propagates exported inherent/trait-default rows through `ImportedModuleSymbols`, seeds method-dispatch effect analysis with them, and merges them into `TypeckResults` without treating imported declarations as local impl-contract definitions.
+
+Evidence: `clearing_spawn_expression_effect_row_fails_closed`, `clearing_spawned_method_effect_row_fails_at_the_spawn_node`, and `imported_method_effect_rows_feed_spawn_lowering`. The last test splits the trait default and inherent method across two virtual modules, asserts the declaration and cross-module implementation keys, and verifies lowering. The previously failing live HTTP/SSE examples now pass.
+
+### H3 — trait default bodies require exported effect rows
+
+Trait-default rows are emitted under `(trait, trait, method)` and projected to visible implementing targets under `(trait, target, method)`. `TraitDef` lowering calls `require_trait_default_effect_row` before lowering a default body. The producer census now records three real `insert_method_effect_row` callsites in `env.rs` (local/imported rows, default declarations, and default projections).
+
+Evidence: `clearing_trait_default_method_effect_row_fails_closed` and `spawn_uses_trait_default_method_effect_row`; `producer_census_covers_every_table_with_real_callsite_evidence` passes. The public-function census was reclassified for the two wired test-support entry points `elaborate_lenient` and `clear_lowering_method_effect_row`; its upper bound moves from 745 to 750 with measured count 747.
+
+### M1 — conformance matrix executes lowering
+
+`Stage::Lower` is `Asserted`, not skipped. Every fixture now goes through `elaborate_lenient`, production `lower_typed`, and `verify_program`, with structured assertions for a Main entry, nonempty functions/blocks, and reported SSA function/block counts. Lowering regressions therefore fail the matrix.
+
+Evidence: `conformance_matrix_parse_lower_and_type_coverage` passes after the red run retained in `target/r2-3-fix-round-1-red.log`.
+
+### SSA equivalence evidence
+
+`tests/fixtures/r2_3_ssa_equivalence.mora` exercises a nominal struct, inherent method, closure, branch, call, and field projection. The checked-in `.morac` golden was independently rebuilt with the preserved pre-change binary at `target/r2-3-pre-change-target/debug/mora.exe`; both files have SHA-256 `b4de4f500e18431a8de9b6fd3b93caafb7387489478b03baa14b348d0e020958`. `pre_change_control_program_golden_matches_current_lowering` rebuilds current bytecode, compares the complete `MORABC02` bytes, and compares runtime stdout/stderr.
+
+### Fix Round 1 red evidence
+
+The original H1–H3/M1 red run is retained at `target/r2-3-fix-round-1-red.log`. A follow-up red run in the same log proves the imported-row root cause: `imported_method_effect_rows_feed_spawn_lowering` initially failed because `("", "Router", "serve")` was absent from `TypeckResults`.
+
+### Fix Round 1 verification
+
+```text
+cargo test --test lowering_typed_results --test conformance_matrix --test typeck_results_contract --test frontend_rewrite_test_migration
+41 passed; 0 failed; 0 ignored
+
+cargo test --test p3_cli_fmt_test_and_examples p3_all_examples_typecheck_and_run_cleanly
+1 passed; 0 failed; 0 ignored
+
+cargo test --test p5_std_nn_llm_and_perf_cli p5_4a_serving_http_sse_radix_attention_and_mcp
+1 passed; 0 failed; 0 ignored
+
+cargo test --test p6_bytes_and_byte_scan p6_http_multibyte_utf8_and_binary_bytes_response_roundtrip
+1 passed; 0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-3-fix-round-1-all-targets.log
+summaries: 287
+passed: 2454
+failed: 0
+ignored: 2
+expected_passed: 2454
+A10: confirmed (2173 - 0 + 281 = 2454)
+
+git diff --check
+PASS
+```

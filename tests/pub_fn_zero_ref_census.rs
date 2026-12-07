@@ -175,9 +175,13 @@ fn d386_pub_fn_census_scale_is_stable() {
     // `format_document` consumes, so this single entry point cannot be `pub(crate)`.
     // Its companions (`tokenize_v2`, `tokenize_v2_with_errors`, `parse_v2`) are
     // crate-internal and are therefore not counted. Measured census: 741.
+    // R2-3 Fix Round 1 adds two test-support entry points: `elaborate_lenient`
+    // for the conformance matrix's real lowering stage and
+    // `clear_lowering_method_effect_row` for key-level fail-closed probes.
+    // Both are wired through contract tests; measured census: 747.
     assert!(
-        (250..=745).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 745] —— 源码树结构变了？",
+        (250..=750).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 750] —— 源码树结构变了？",
         c.len()
     );
 }

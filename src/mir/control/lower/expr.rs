@@ -5,6 +5,7 @@
 //! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 保持旧语义。
 
 use crate::common::BinaryOp;
+use crate::common::results::MethodMember;
 use crate::common::types::Type;
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
@@ -80,6 +81,7 @@ fn lower_expr_chain(
             arg_count: usize,
             named_keys: Vec<&'a str>,
             receiver_ty: Option<Type>,
+            member: Option<MethodMember>,
         },
         StartShortCircuit {
             right: &'a HirExpr,
@@ -125,12 +127,11 @@ fn lower_expr_chain(
         named_args: &'a [(String, HirExpr)],
     ) -> MoraResult<()> {
         let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
-        let resolution = if matches!(call.kind, HirExprKind::MethodCall { .. }) {
-            prog.results.method_resolution(call.id())
-        } else {
-            None
-        };
-        if let Some(Type::BuiltinModule(module)) = resolution.map(|resolved| &resolved.receiver) {
+        let field_syntax = matches!(call.kind, HirExprKind::Field { .. });
+        let resolution = prog.results.method_resolution(call.id());
+        if !field_syntax
+            && let Some(Type::BuiltinModule(module)) = resolution.map(|resolved| &resolved.receiver)
+        {
             let kind = module_object_by_name(module).ok_or_else(|| {
                 MoraError::Other(format!(
                     "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
@@ -155,6 +156,7 @@ fn lower_expr_chain(
                 arg_count: args.len(),
                 named_keys,
                 receiver_ty: resolution.map(|resolved| resolved.receiver.clone()),
+                member: resolution.map(|resolved| resolved.member),
             });
             for (_, value) in named_args.iter().rev() {
                 tasks.push(ChainTask::Eval(value));
@@ -295,6 +297,7 @@ fn lower_expr_chain(
                 arg_count,
                 named_keys,
                 receiver_ty,
+                member,
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
@@ -312,7 +315,8 @@ fn lower_expr_chain(
                     Some(Type::Concrete { name, .. }) => Some(name),
                     _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
                 };
-                if arg_regs.is_empty()
+                if member == Some(MethodMember::Field)
+                    && arg_regs.is_empty()
                     && named_args.is_empty()
                     && let Some(sname) = resolved_struct
                     && let Some(fmap) = prog.struct_fields.get(&sname)
@@ -1122,7 +1126,8 @@ fn lower_call(
             Type::Concrete { name, .. } => Some(name.clone()),
             _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
         };
-        if arg_regs.is_empty()
+        if resolution.member == MethodMember::Field
+            && arg_regs.is_empty()
             && named_regs.is_empty()
             && let Some(sname) = resolved_struct
             && let Some(fmap) = prog.struct_fields.get(&sname)

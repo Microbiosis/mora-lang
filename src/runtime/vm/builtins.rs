@@ -1695,31 +1695,26 @@ pub(crate) fn dispatch_method<'a>(
 ) -> MoraResult<CallAction> {
     {
         let recv_ref = receiver.value();
-        let is_direct_struct_field = args.is_empty()
-            && named_args.is_empty()
-            && matches!(recv_ref, Value::StructInstance { fields, def, .. } if fields.get_by_name(def, method).is_some());
-        if !is_direct_struct_field {
-            if matches!(
-                recv_ref,
-                Value::StructInstance { .. } | Value::EnumVariant { .. }
-            ) && let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method)
-            {
-                let mut all_slots = Vec::with_capacity(usize::from(has_self) + args.len());
-                if has_self {
-                    all_slots.push(receiver.into_slot());
-                }
-                all_slots.extend(args);
-                return resolve_value_call_slots_named(func, all_slots, named_args, core);
+        if matches!(
+            recv_ref,
+            Value::StructInstance { .. } | Value::EnumVariant { .. }
+        ) && let Some((func, has_self)) = lookup_concrete_impl_callee(core, recv_ref, method)
+        {
+            let mut all_slots = Vec::with_capacity(usize::from(has_self) + args.len());
+            if has_self {
+                all_slots.push(receiver.into_slot());
             }
-            if let Some(res) = eval_borrowing_method_slots(
-                recv_ref,
-                method,
-                &args,
-                named_args.len(),
-                &core.session.autograd,
-            ) {
-                return res.map(|slot| CallAction::Done(slot.take_value()));
-            }
+            all_slots.extend(args);
+            return resolve_value_call_slots_named(func, all_slots, named_args, core);
+        }
+        if let Some(res) = eval_borrowing_method_slots(
+            recv_ref,
+            method,
+            &args,
+            named_args.len(),
+            &core.session.autograd,
+        ) {
+            return res.map(|slot| CallAction::Done(slot.take_value()));
         }
     }
     let recv_val = receiver.into_owned();

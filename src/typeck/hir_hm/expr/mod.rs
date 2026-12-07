@@ -56,7 +56,7 @@ impl Inferencer {
             HirExprKind::Dict(entries) => self.infer_dict(entries),
             HirExprKind::Tuple(items) => self.infer_tuple(items),
             HirExprKind::Index { object, index } => self.infer_index(object, index),
-            HirExprKind::Field { object, field } => self.infer_field(object, field),
+            HirExprKind::Field { object, field } => self.infer_field(expr.id(), object, field),
             // 构造族 4：方法调用分派与闭包体推断。
             HirExprKind::MethodCall {
                 receiver,
@@ -1282,9 +1282,15 @@ impl Inferencer {
     ///
     /// 静态已知的 struct 查字段表；静态已知的非 struct 与未知字段直接报错。
     /// `any` / `Unknown` / 类型变量 / trait object 等动态接收者保持运行期解析。
-    pub(crate) fn infer_field(&mut self, object: &HirExpr, field: &str) -> Type {
+    pub(crate) fn infer_field(
+        &mut self,
+        field_id: crate::hir::id::NodeIdRef,
+        object: &HirExpr,
+        field: &str,
+    ) -> Type {
         let object_ty = self.infer_expr(object);
         let resolved = self.hm.subst.apply(&object_ty);
+        self.record_field_resolution(field_id, &resolved, field);
         // `any` 接收者是动态值：字段访问结论同样是动态值（与 `resolve_method`
         // 对 any 接收者返回 any 同口径）。退化成 Unknown 会让 `req.method + "…"`
         // 这类「动态值参与字符串拼接」的合法写法触发「操作数类型未知」误报

@@ -324,6 +324,9 @@ struct Inferencer {
     effect_rows: HashMap<String, EffectRow>,
     /// 导入模块已推断出的效果行，作为不动点初始表（跨模块调用由此传播）。
     imported_effect_rows: HashMap<String, EffectRow>,
+    /// 导入模块的方法效果行：只作为分派初始表与中立结论使用，不参与本模块
+    /// impl/trait 契约诊断，避免把导出声明误当成本模块定义。
+    imported_method_effect_rows: HashMap<(String, String, String), EffectRow>,
     /// 本模块固有 impl 方法签名（按声明顺序，先出现者优先）。
     inherent_methods: Vec<MethodSignature>,
     /// 本模块 trait impl 方法签名（按声明顺序）。
@@ -341,6 +344,8 @@ struct Inferencer {
     /// impl 方法 → 效果行（键 (trait 名或空串, 目标类型, 方法)），供预扫描填签名
     /// 的效果行与 import 投影。
     method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// trait 默认方法 → 效果行（键 (trait 名, 方法名)）；收尾时并入中立结论表。
+    trait_default_effect_rows: HashMap<(String, String), EffectRow>,
     /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。效果行树行走与
     /// 闭包体行走用它合并被调方法的效果。
     method_dispatch_rows: HashMap<(String, String), EffectRow>,

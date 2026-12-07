@@ -29,6 +29,7 @@ impl Inferencer {
             return_targets: Vec::new(),
             effect_rows: HashMap::new(),
             imported_effect_rows: HashMap::new(),
+            imported_method_effect_rows: HashMap::new(),
             inherent_methods: Vec::new(),
             trait_impl_methods: Vec::new(),
             trait_method_sigs: Vec::new(),
@@ -36,6 +37,7 @@ impl Inferencer {
             trait_table: TraitMethodTable::new(),
             trait_parents: HashMap::new(),
             method_effect_rows: HashMap::new(),
+            trait_default_effect_rows: HashMap::new(),
             method_dispatch_rows: HashMap::new(),
             nominal_names: HashSet::new(),
             effect_receiver_tables: EffectReceiverTables::default(),
@@ -65,6 +67,7 @@ impl Inferencer {
     pub(crate) fn with_imports(imported: &ImportedModuleSymbols) -> Self {
         let mut inferencer = Self::new();
         inferencer.imported_effect_rows = imported.fn_effect_rows.clone();
+        inferencer.imported_method_effect_rows = imported.method_effect_rows.clone();
         // effect 签名与 enum 变体表随 import 注入：Perform 的结果类型、Try 的
         // 名义 Result/Option 解包需要被导入模块的声明。
         for (label, signature) in &imported.effect_signatures {
@@ -299,8 +302,36 @@ impl Inferencer {
                 let _ = results.insert_method_return_type(key, ty);
             }
         }
-        for (key, row) in &self.method_effect_rows {
+        for (key, row) in self
+            .imported_method_effect_rows
+            .iter()
+            .chain(self.method_effect_rows.iter())
+        {
             let _ = results.insert_method_effect_row(key.clone(), row.clone());
+        }
+        for ((trait_name, method), row) in &self.trait_default_effect_rows {
+            let _ = results.insert_method_effect_row(
+                (trait_name.clone(), trait_name.clone(), method.clone()),
+                row.clone(),
+            );
+            for (implemented, target) in &self.impl_trait_pairs {
+                if !implemented.eq_ignore_ascii_case(trait_name)
+                    || self.trait_impl_methods.iter().any(|signature| {
+                        signature
+                            .trait_name
+                            .as_deref()
+                            .is_some_and(|implemented| implemented.eq_ignore_ascii_case(trait_name))
+                            && signature.target_key.eq_ignore_ascii_case(target)
+                            && signature.name == *method
+                    })
+                {
+                    continue;
+                }
+                let _ = results.insert_method_effect_row(
+                    (trait_name.clone(), target.clone(), method.clone()),
+                    row.clone(),
+                );
+            }
         }
         for (id, row) in &self.expr_effect_rows {
             let _ = results.insert_expr_effect(*id, row.clone());

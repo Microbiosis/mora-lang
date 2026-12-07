@@ -52,6 +52,10 @@ pub struct ImportedModuleSymbols {
     pub fn_param_specs: HashMap<String, FnParamSpec>,
     pub fn_arities: HashMap<String, usize>,
     pub fn_effect_rows: HashMap<String, EffectRow>,
+    /// 已导出 impl 方法与 trait 默认方法的效果行，键为
+    /// `(trait 名或空串, 目标类型名, 方法名)`；trait 默认声明使用
+    /// `(trait, trait, method)`，并投影到可见的实现类型。
+    pub method_effect_rows: HashMap<(String, String, String), EffectRow>,
     /// 导出的类型别名名（标注校验用：别名是可写标注名）。
     pub type_alias_names: HashSet<String>,
 }
@@ -69,6 +73,7 @@ impl ImportedModuleSymbols {
         self.fn_param_specs.extend(other.fn_param_specs);
         self.fn_arities.extend(other.fn_arities);
         self.fn_effect_rows.extend(other.fn_effect_rows);
+        self.method_effect_rows.extend(other.method_effect_rows);
         self.type_alias_names.extend(other.type_alias_names);
     }
 
@@ -108,8 +113,47 @@ impl ImportedModuleSymbols {
                 .iter()
                 .map(|(k, v)| (k.clone(), v.clone())),
         );
+        self.method_effect_rows.extend(
+            other
+                .method_effect_rows
+                .iter()
+                .map(|(k, v)| (k.clone(), v.clone())),
+        );
         self.type_alias_names
             .extend(other.type_alias_names.iter().cloned());
+    }
+
+    /// Project exported trait-default rows onto every visible implementing target.
+    ///
+    /// This runs after nested imports have been merged so a trait and its impl may
+    /// live in different modules. An explicit impl method always overrides the
+    /// default projection for the same key.
+    fn project_trait_default_effect_rows(&mut self) {
+        let trait_defaults: Vec<((String, String, String), EffectRow)> = self
+            .method_effect_rows
+            .iter()
+            .filter(|((trait_name, target, _), _)| {
+                !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+            })
+            .map(|(key, row)| (key.clone(), row.clone()))
+            .collect();
+        for ((trait_name, _, method), row) in trait_defaults {
+            for (implemented, target) in &self.trait_impl_pairs {
+                if !implemented.eq_ignore_ascii_case(&trait_name)
+                    || self.trait_impl_methods.contains_key(&(
+                        implemented.clone(),
+                        target.clone(),
+                        method.clone(),
+                    ))
+                {
+                    continue;
+                }
+                self.method_effect_rows.insert(
+                    (implemented.clone(), target.clone(), method.clone()),
+                    row.clone(),
+                );
+            }
+        }
     }
 
     pub fn apply_to_hm(&self, hm: &mut crate::typeck::solver::HMInference) {
@@ -337,6 +381,7 @@ fn collect_imported_symbols_cached<P: ModuleProducer>(
         }
         active_stack.remove(&canon);
     }
+    out.symbols.project_trait_default_effect_rows();
     // 跨模块同名名义类型：合并阶段已记录冲突，这里统一转成类型错误。
     report_nominal_collisions(&out.symbols, errors);
     out
@@ -422,6 +467,16 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
             }
             ModuleDeclKind::Trait { def } => {
                 if decl.exported {
+                    for method in &def.methods {
+                        if method.has_default
+                            && let Some(row) = &method.effect_row
+                        {
+                            symbols.method_effect_rows.insert(
+                                (def.name.clone(), def.name.clone(), method.name.clone()),
+                                row.clone(),
+                            );
+                        }
+                    }
                     symbols.trait_defs.insert(decl.name, def);
                 }
             }
@@ -439,6 +494,14 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                     continue;
                 }
                 for method in methods {
+                    symbols.method_effect_rows.insert(
+                        (
+                            trait_name.clone().unwrap_or_default(),
+                            target_type.clone(),
+                            method.name.clone(),
+                        ),
+                        method.effect_row.clone(),
+                    );
                     match &trait_name {
                         Some(trait_name) => {
                             symbols.trait_impl_methods.insert(

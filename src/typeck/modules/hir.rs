@@ -384,7 +384,15 @@ fn project_module(
                                     .unwrap_or(Type::Any),
                                 has_self: method.has_self,
                                 has_default: method.default_body.is_some(),
-                                effect_row: method.effect_annotation.clone(),
+                                effect_row: inferred
+                                    .results
+                                    .method_effect_row(&(
+                                        name.clone(),
+                                        name.clone(),
+                                        method.name.clone(),
+                                    ))
+                                    .cloned()
+                                    .or_else(|| method.effect_annotation.clone()),
                             })
                             .collect(),
                     },

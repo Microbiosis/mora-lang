@@ -78,6 +78,53 @@ pub fn clear_lowering_conclusion(typed: &mut crate::hir::TypedHirProgram, table:
     typed.results_mut().clear_table_for_test(table);
 }
 
+/// Drop exactly one `method_effect_rows` declaration key.
+///
+/// Table-wide clearing removes the trait-default declaration row together with
+/// its projections, so a probe that must isolate one declaration needs key-level
+/// removal. Test-only; the production contract stays read-only.
+pub fn clear_lowering_method_effect_row(
+    typed: &mut crate::hir::TypedHirProgram,
+    key: (String, String, String),
+) {
+    typed.results_mut().clear_method_effect_row_for_test(&key);
+}
+
+/// Lenient elaboration for stage-isolated lowering tests.
+///
+/// Production [`crate::typeck::elaborate::elaborate`] rejects any diagnostic. The
+/// conformance matrix keeps its transitional elaborate assertion (type-coverage
+/// only, diagnostics not asserted) and still needs a `TypedHirProgram` so the
+/// lower stage can run the real `lower_typed`. Missing expression types are
+/// filled with `Type::Error` and elaboration-owned tables are populated by their
+/// single owner — the same bridge `pipeline::lenient_lower` uses.
+///
+/// Test-only: the production pipeline never lowers a program with diagnostics.
+pub fn elaborate_lenient(
+    program: crate::hir::HirProgram,
+) -> crate::error::MoraResult<crate::hir::TypedHirProgram> {
+    let mut output = crate::typeck::hir_hm::infer_program_with_modules(&program, None);
+    for (id, _span) in crate::hir::typed::expression_nodes(&program) {
+        if output.results.expr_type(id).is_none() {
+            let _ = output
+                .results
+                .insert_expr_type(id, crate::common::types::Type::Error);
+        }
+    }
+    crate::typeck::elaborate::populate_result_tables(&program, &mut output);
+    crate::hir::TypedHirProgram::elaborate_with_imports(
+        program,
+        output.results,
+        output.imported_infos,
+    )
+    .map_err(|missing| {
+        crate::error::MoraError::Other(format!(
+            "测试宽松降低：{} 个表达式节点仍缺类型结论",
+            missing.len()
+        ))
+    })
+}
+
 /// 同一进程内的**单调计数**。
 ///
 /// 纳秒时间戳已经足够唯一，但两台机器的时钟可能相同、且 `SystemTime` 在
@@ -387,26 +434,7 @@ pub mod pipeline {
                     .join("; "),
             )
         })?;
-        let mut output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
-        for (id, _span) in crate::hir::typed::expression_nodes(&hir) {
-            if output.results.expr_type(id).is_none() {
-                let _ = output
-                    .results
-                    .insert_expr_type(id, crate::common::types::Type::Error);
-            }
-        }
-        crate::typeck::elaborate::populate_result_tables(&hir, &mut output);
-        let typed = crate::hir::TypedHirProgram::elaborate_with_imports(
-            hir,
-            output.results,
-            output.imported_infos,
-        )
-        .map_err(|missing| {
-            MoraError::Other(format!(
-                "测试宽松降低：{} 个表达式节点仍缺类型结论",
-                missing.len()
-            ))
-        })?;
+        let typed = super::elaborate_lenient(hir)?;
         let mut control = crate::mir::control::lower_typed(&typed, typed.results())?;
         crate::mir::control::optimize_program(&mut control, opt);
         crate::mir::control::verify_program(&control)?;

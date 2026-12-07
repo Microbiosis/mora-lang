@@ -740,7 +740,7 @@
     },
     "tests/lowering_typed_results.rs": {
       "class": "Contract",
-      "note": "Contract tests for explicit TypeckResults consumption, fail-closed lowering, and conclusion-driven runtime equivalence."
+      "note": "Contract tests for explicit TypeckResults member/effect evidence, imported method effect propagation, fail-closed lowering, runtime dispatch, and pre-change ControlProgram equivalence."
     },
     "tests/lsp_completion_trigger_honesty.rs": {
       "class": "Contract",

@@ -1,14 +1,17 @@
 //! Contract tests for conclusion-driven HIR → ControlProgram lowering.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
+use std::path::Path;
+use std::process::Command;
 use std::sync::Arc;
 
 use mora::common::types::{Type, TypeHint};
 use mora::common::{Literal, Span};
 use mora::hir::id::NodeIdRef;
 use mora::hir::{
-    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirParam, HirProgram, HirSpan, HirStmt,
-    HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet, NodeIdGen, TypedHirProgram,
+    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirParam, HirProgram, HirSpan, HirSpawnTarget,
+    HirStmt, HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet, NodeIdGen,
+    TypedHirProgram,
 };
 use mora::mir::control::{ControlInst, lower_typed, verify_program};
 use mora::runtime::vm::execute_program;
@@ -106,15 +109,8 @@ fn method_fixture(method: &str) -> (HirProgram, BTreeMap<&'static str, NodeIdRef
     let mut nodes = BTreeMap::new();
     let mut statements = vec![point_struct(&mut ids)];
 
-    let self_value = variable(&mut ids, "self");
-    let field = expr(
-        &mut ids,
-        HirExprKind::Field {
-            object: Box::new(self_value),
-            field: "x".to_string(),
-        },
-    );
-    let body = stmt(&mut ids, HirStmtKind::Return(Some(field)));
+    let result = int_lit(&mut ids, 7);
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(result)));
     statements.push(stmt(
         &mut ids,
         HirStmtKind::ImplDef {
@@ -155,6 +151,217 @@ fn method_fixture(method: &str) -> (HirProgram, BTreeMap<&'static str, NodeIdRef
     let answer = variable(&mut ids, "answer");
     statements.push(stmt(&mut ids, HirStmtKind::Expr(answer)));
     (HirProgram::new(statements), nodes)
+}
+
+fn collision_fixture() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
+    let mut ids = NodeIdGen::new();
+    let mut nodes = BTreeMap::new();
+    let mut statements = vec![stmt(
+        &mut ids,
+        HirStmtKind::StructDef {
+            name: "Collision".to_string(),
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            fields: vec![HirStructField {
+                name: "get".to_string(),
+                type_hint: TypeHint(Type::Int),
+                default: None,
+                tags: Vec::new(),
+            }],
+        },
+    )];
+    let result = string_lit(&mut ids, "method");
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(result)));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Collision".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "get".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(TypeHint(Type::String)),
+                effect_annotation: None,
+                body: Box::new(body),
+                has_self: true,
+            }],
+        },
+    ));
+    let field_value = int_lit(&mut ids, 7);
+    let constructor = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("Collision::new".to_string()),
+            args: Vec::new(),
+            named_args: vec![("get".to_string(), field_value)],
+        },
+    );
+    statements.push(let_stmt(&mut ids, "collision", constructor));
+    let object = variable(&mut ids, "collision");
+    let field = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(object),
+            field: "get".to_string(),
+        },
+    );
+    nodes.insert("field", field.id());
+    statements.push(let_stmt(&mut ids, "field_value", field));
+    let receiver = variable(&mut ids, "collision");
+    let method = expr(
+        &mut ids,
+        HirExprKind::MethodCall {
+            receiver: Box::new(receiver),
+            method: "get".to_string(),
+            args: Vec::new(),
+            named_args: Vec::new(),
+        },
+    );
+    nodes.insert("method", method.id());
+    statements.push(let_stmt(&mut ids, "answer", method));
+    let answer = variable(&mut ids, "answer");
+    statements.push(stmt(&mut ids, HirStmtKind::Expr(answer)));
+    (HirProgram::new(statements), nodes)
+}
+
+fn spawn_fixture() -> (HirProgram, NodeIdRef) {
+    let mut ids = NodeIdGen::new();
+    let mut statements = vec![point_struct(&mut ids)];
+    let point = point_constructor(&mut ids);
+    statements.push(let_stmt(&mut ids, "p", point));
+    let receiver = variable(&mut ids, "p");
+    let spawn = expr(
+        &mut ids,
+        HirExprKind::Spawn {
+            target: HirSpawnTarget::MethodCall {
+                receiver: Box::new(receiver),
+                method: "get".to_string(),
+                args: Vec::new(),
+                named_args: Vec::new(),
+            },
+        },
+    );
+    let spawn_id = spawn.id();
+    statements.push(stmt(&mut ids, HirStmtKind::Expr(spawn)));
+    let self_value = variable(&mut ids, "self");
+    let field = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(self_value),
+            field: "x".to_string(),
+        },
+    );
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(field)));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "get".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(TypeHint(Type::Int)),
+                effect_annotation: None,
+                body: Box::new(body),
+                has_self: true,
+            }],
+        },
+    ));
+    (HirProgram::new(statements), spawn_id)
+}
+
+fn trait_default_fixture() -> HirProgram {
+    let mut ids = NodeIdGen::new();
+    let result = string_lit(&mut ids, "default");
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(result)));
+    HirProgram::new(vec![stmt(
+        &mut ids,
+        HirStmtKind::TraitDef {
+            name: "Describe".to_string(),
+            type_params: Vec::new(),
+            parents: Vec::new(),
+            methods: vec![HirTraitMethod {
+                name: "describe".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(TypeHint(Type::String)),
+                effect_annotation: None,
+                default_body: Some(Box::new(body)),
+                has_self: true,
+            }],
+        },
+    )])
+}
+
+fn trait_default_spawn_fixture() -> (HirProgram, NodeIdRef) {
+    let mut ids = NodeIdGen::new();
+    let mut statements = vec![point_struct(&mut ids)];
+    let result = string_lit(&mut ids, "default");
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(result)));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::TraitDef {
+            name: "Describe".to_string(),
+            type_params: Vec::new(),
+            parents: Vec::new(),
+            methods: vec![HirTraitMethod {
+                name: "describe".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(TypeHint(Type::String)),
+                effect_annotation: None,
+                default_body: Some(Box::new(body)),
+                has_self: true,
+            }],
+        },
+    ));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: Some("Describe".to_string()),
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: Vec::new(),
+        },
+    ));
+    let point = point_constructor(&mut ids);
+    statements.push(let_stmt(&mut ids, "p", point));
+    let receiver = variable(&mut ids, "p");
+    let spawn = expr(
+        &mut ids,
+        HirExprKind::Spawn {
+            target: HirSpawnTarget::MethodCall {
+                receiver: Box::new(receiver),
+                method: "describe".to_string(),
+                args: Vec::new(),
+                named_args: Vec::new(),
+            },
+        },
+    );
+    let spawn_id = spawn.id();
+    statements.push(stmt(&mut ids, HirStmtKind::Expr(spawn)));
+    (HirProgram::new(statements), spawn_id)
 }
 
 fn elaborate_with_cleared(program: HirProgram, clear_table: Option<&str>) -> TypedHirProgram {
@@ -455,4 +662,282 @@ fn valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent() {
         execute_program(Arc::new(dynamic), &mut dynamic_runtime).expect("dynamic run");
     assert_eq!(format!("{direct_value:?}"), format!("{dynamic_value:?}"));
     assert!(!format!("{dyn_control:?}").is_empty());
+}
+
+#[test]
+fn field_and_method_name_collision_uses_checked_member_resolution() {
+    let (program, nodes) = collision_fixture();
+    let typed = elaborate(program, None).expect("collision fixture must elaborate");
+    assert_eq!(
+        typed.results().expr_type(nodes["method"]),
+        Some(&Type::String)
+    );
+    let resolution = typed
+        .results()
+        .method_resolution(nodes["method"])
+        .expect("method resolution");
+    assert_eq!(resolution.method, "get");
+    assert_eq!(
+        resolution.owner,
+        mora::common::results::MethodOwner::Inherent
+    );
+    assert_eq!(
+        resolution.member,
+        mora::common::results::MethodMember::Method
+    );
+    let field_resolution = typed
+        .results()
+        .method_resolution(nodes["field"])
+        .expect("field resolution");
+    assert_eq!(
+        field_resolution.member,
+        mora::common::results::MethodMember::Field
+    );
+
+    let control = lower_typed(&typed, typed.results()).expect("collision fixture must lower");
+    verify_program(&control).expect("collision ControlProgram must verify");
+    let has_field = control.functions.iter().any(|function| {
+        function.blocks.iter().any(|block| {
+            block.insts.iter().any(|inst| {
+                matches!(inst, ControlInst::ProjectField { field, .. } if control.symbols.resolve(*field) == "get")
+            })
+        })
+    });
+    let has_method = control.functions.iter().any(|function| {
+        function.blocks.iter().any(|block| {
+            block.insts.iter().any(|inst| {
+                matches!(inst, ControlInst::MethodCall { method, .. } if control.symbols.resolve(*method) == "get")
+            })
+        })
+    });
+    assert!(has_field, "field syntax must lower as a field projection");
+    assert!(has_method, "method syntax must lower as a method call");
+
+    let mut runtime = mora::test_support::pipeline::runtime();
+    let (value, _) =
+        execute_program(Arc::new(control), &mut runtime).expect("collision fixture must run");
+    assert_eq!(format!("{value:?}"), "String(\"method\")");
+}
+
+#[test]
+fn clearing_spawn_expression_effect_row_fails_closed() {
+    let (program, spawn) = spawn_fixture();
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(output.results.expr_effect(spawn).is_some());
+    let typed = elaborate_with_cleared(program, Some("expr_effects"));
+    let error =
+        lower_typed(&typed, typed.results()).expect_err("spawn effect row must be required");
+    assert_internal_conclusion_error(&error, "expr_effects", spawn);
+}
+
+#[test]
+fn clearing_spawned_method_effect_row_fails_at_the_spawn_node() {
+    let (program, spawn) = spawn_fixture();
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(
+        output
+            .results
+            .method_effect_row(&(String::new(), "Point".to_string(), "get".to_string()))
+            .is_some()
+    );
+    let typed = elaborate_with_cleared(program, Some("method_effect_rows"));
+    let error = lower_typed(&typed, typed.results())
+        .expect_err("spawned method effect row must be required");
+    assert_eq!(error.kind_name(), "other");
+    let message = error.message();
+    assert!(message.contains("method_effect_rows"), "{message}");
+    assert!(
+        message.contains(&format!("node #{}", spawn.get())),
+        "{message}"
+    );
+}
+
+#[test]
+fn clearing_trait_default_method_effect_row_fails_closed() {
+    let program = trait_default_fixture();
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(
+        output
+            .results
+            .method_effect_row(&(
+                "Describe".to_string(),
+                "Describe".to_string(),
+                "describe".to_string(),
+            ))
+            .is_some()
+    );
+    let typed = elaborate_with_cleared(program, Some("method_effect_rows"));
+    let error = lower_typed(&typed, typed.results())
+        .expect_err("trait default method effect row must be required");
+    assert_eq!(error.kind_name(), "other");
+    let message = error.message();
+    assert!(message.contains("method_effect_rows"), "{message}");
+    assert!(message.contains("trait Describe::describe"), "{message}");
+}
+
+#[test]
+fn spawn_uses_trait_default_method_effect_row() {
+    let (program, _) = trait_default_spawn_fixture();
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(
+        output
+            .results
+            .method_effect_row(&(
+                "Describe".to_string(),
+                "Describe".to_string(),
+                "describe".to_string(),
+            ))
+            .is_some()
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row(&(
+                "Describe".to_string(),
+                "Point".to_string(),
+                "describe".to_string(),
+            ))
+            .is_some()
+    );
+
+    let typed = elaborate(program, None).expect("trait-default spawn fixture must elaborate");
+    let control = lower_typed(&typed, typed.results()).expect("trait-default spawn must lower");
+    verify_program(&control).expect("trait-default spawn ControlProgram must verify");
+
+    // 只清掉「继承投影」这一条键：trait 默认方法体自身的声明行仍在，所以 TraitDef
+    // 降级不受影响，缺失结论必须精确落在 spawn 节点上。`NodeId` 来自进程级计数器，
+    // 所以节点 id 必须取自本次构建的 fixture。
+    let (program, spawn) = trait_default_spawn_fixture();
+    let mut typed = elaborate(program, None).expect("trait-default spawn fixture must elaborate");
+    mora::test_support::clear_lowering_method_effect_row(
+        &mut typed,
+        (
+            "Describe".to_string(),
+            "Point".to_string(),
+            "describe".to_string(),
+        ),
+    );
+    let error = lower_typed(&typed, typed.results())
+        .expect_err("inherited trait-default spawn effect row must be required");
+    assert_internal_conclusion_error(&error, "method_effect_rows", spawn);
+}
+
+#[test]
+fn imported_method_effect_rows_feed_spawn_lowering() {
+    let modules = HashMap::from([
+        (
+            "virtual/describe".to_string(),
+            r#"
+export trait Describe
+  task describe(self): int
+    return 1
+  end
+end
+"#
+            .to_string(),
+        ),
+        (
+            "virtual/router".to_string(),
+            r#"
+import "virtual/describe"
+
+export struct Router
+end
+
+export impl Router
+  task serve(self): int
+    return 1
+  end
+end
+
+export impl Describe for Router
+end
+"#
+            .to_string(),
+        ),
+    ]);
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+import "virtual/router"
+let router = Router()
+let server = spawn router.serve()
+let description = spawn router.describe()
+[server, description]
+"#,
+        &mut ids,
+    )
+    .expect("parse imported-method spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    for key in [
+        (String::new(), "Router".to_string(), "serve".to_string()),
+        (
+            "Describe".to_string(),
+            "Describe".to_string(),
+            "describe".to_string(),
+        ),
+        (
+            "Describe".to_string(),
+            "Router".to_string(),
+            "describe".to_string(),
+        ),
+    ] {
+        assert!(
+            output.results.method_effect_row(&key).is_some(),
+            "imported method effect row {key:?} must reach TypeckResults"
+        );
+    }
+
+    let typed =
+        TypedHirProgram::elaborate_with_imports(program, output.results, output.imported_infos)
+            .expect("imported-method spawn fixture must elaborate");
+    let control = lower_typed(&typed, typed.results()).expect("imported-method spawns must lower");
+    verify_program(&control).expect("imported-method spawn ControlProgram must verify");
+}
+
+#[test]
+fn pre_change_control_program_golden_matches_current_lowering() {
+    let directory = mora::test_support::TempDir::new("r2_3_ssa_equivalence");
+    let source_path = directory.path().join("equivalence.mora");
+    let current_path = directory.path().join("current.morac");
+    std::fs::write(
+        &source_path,
+        include_str!("fixtures/r2_3_ssa_equivalence.mora"),
+    )
+    .expect("write equivalence source");
+    let build = Command::new(env!("CARGO_BIN_EXE_mora"))
+        .args(["build", "--bytecode"])
+        .arg(&source_path)
+        .arg("-o")
+        .arg(&current_path)
+        .output()
+        .expect("build current ControlProgram bytecode");
+    assert!(
+        build.status.success(),
+        "current bytecode build failed: {}",
+        String::from_utf8_lossy(&build.stderr)
+    );
+    let current = std::fs::read(&current_path).expect("read current bytecode");
+    let golden: &[u8] = include_bytes!("fixtures/r2_3_ssa_equivalence.morac");
+    assert_eq!(&current[..8], b"MORABC02");
+    assert_eq!(
+        current, golden,
+        "post-change SSA must match pre-change golden"
+    );
+
+    let golden_run = Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg(
+            Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/r2_3_ssa_equivalence.morac"),
+        )
+        .output()
+        .expect("run pre-change golden bytecode");
+    let current_run = Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg(&current_path)
+        .output()
+        .expect("run current bytecode");
+    assert!(golden_run.status.success());
+    assert!(current_run.status.success());
+    assert_eq!(golden_run.stdout, current_run.stdout);
+    assert_eq!(golden_run.stderr, current_run.stderr);
 }

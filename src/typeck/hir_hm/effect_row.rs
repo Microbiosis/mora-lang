@@ -29,10 +29,12 @@ impl Inferencer {
         let analysis = precompute_fn_effect_rows(
             program,
             &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
             &self.effect_receiver_tables,
         );
         self.effect_rows = analysis.fn_rows;
         self.method_effect_rows = analysis.impl_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
         self.method_dispatch_rows = analysis.dispatch_rows;
         self.expr_effect_rows = analysis.expr_rows;
     }
@@ -56,10 +58,12 @@ impl Inferencer {
         let analysis = precompute_fn_effect_rows(
             program,
             &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
             &self.effect_receiver_tables,
         );
         self.effect_rows = analysis.fn_rows;
         self.method_effect_rows = analysis.impl_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
         self.method_dispatch_rows = analysis.dispatch_rows;
         self.expr_effect_rows = analysis.expr_rows;
         self.errors.extend(analysis.errors);
@@ -174,6 +178,8 @@ pub(crate) struct EffectAnalysis {
     fn_rows: HashMap<String, EffectRow>,
     /// impl 方法体最终行：键 (trait 名或空串, 目标类型, 方法名)。
     impl_rows: HashMap<(String, String, String), EffectRow>,
+    /// trait 默认方法体最终行：键 (trait 名, 方法名)。
+    trait_default_rows: HashMap<(String, String), EffectRow>,
     /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。
     dispatch_rows: HashMap<(String, String), EffectRow>,
     /// 每个表达式节点的直接效果贡献（与 fn/impl 行同一遍推导）。
@@ -919,6 +925,7 @@ pub(crate) fn tracked_receiver_key(ty: &Type) -> Option<String> {
 pub(crate) fn precompute_fn_effect_rows(
     program: &HirProgram,
     seed: &HashMap<String, EffectRow>,
+    imported_method_rows: &HashMap<(String, String, String), EffectRow>,
     receivers: &EffectReceiverTables,
 ) -> EffectAnalysis {
     let defs = collect_effect_defs(program);
@@ -928,7 +935,8 @@ pub(crate) fn precompute_fn_effect_rows(
     let mut fn_table: HashMap<String, EffectRow> = seed.clone();
     let mut impl_rows: HashMap<(String, String, String), EffectRow> = HashMap::new();
     let mut trait_default_rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    let mut dispatch_rows: HashMap<(String, String), EffectRow> = HashMap::new();
+    let imported_dispatch_rows = build_dispatch_rows(imported_method_rows, &HashMap::new(), &[]);
+    let mut dispatch_rows = imported_dispatch_rows.clone();
     const MAX_ROUNDS: usize = 64;
     for _round in 0..MAX_ROUNDS {
         let mut updates: Vec<RowUpdate> = Vec::new();
@@ -992,7 +1000,11 @@ pub(crate) fn precompute_fn_effect_rows(
                 }
             }
         }
-        let next_dispatch = build_dispatch_rows(&impl_rows, &trait_default_rows, &impl_trait_pairs);
+        let mut next_dispatch =
+            build_dispatch_rows(&impl_rows, &trait_default_rows, &impl_trait_pairs);
+        for (key, row) in &imported_dispatch_rows {
+            merge_dispatch_row(&mut next_dispatch, key.clone(), row);
+        }
         if next_dispatch != dispatch_rows {
             dispatch_rows = next_dispatch;
             changed = true;
@@ -1058,6 +1070,7 @@ pub(crate) fn precompute_fn_effect_rows(
     EffectAnalysis {
         fn_rows,
         impl_rows,
+        trait_default_rows,
         dispatch_rows,
         expr_rows,
         errors,

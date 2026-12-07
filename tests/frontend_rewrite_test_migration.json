@@ -1918,6 +1918,55 @@
       "reason": "R2-3 preserves valid cast/tensor lowering and equivalent dynamic-global entrypoint behavior.",
       "related_item": "Task R2-3",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::field_and_method_name_collision_uses_checked_member_resolution",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 regresses field/method name collisions by checking member evidence, SSA opcode selection, and runtime result type.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::clearing_spawn_expression_effect_row_fails_closed",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 requires an expression effect conclusion for every lowered spawn.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::clearing_spawned_method_effect_row_fails_at_the_spawn_node",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 requires the spawned method declaration effect row and reports the spawn node when it is absent.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::clearing_trait_default_method_effect_row_fails_closed",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 exports trait-default effect rows through TypeckResults and fails closed before lowering a default body without one.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::spawn_uses_trait_default_method_effect_row",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 projects trait-default effect rows to implementing targets and requires them when lowering a spawned default-method call.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::imported_method_effect_rows_feed_spawn_lowering",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 propagates exported inherent and cross-module trait-default method effect rows through imports so spawned imported methods lower with complete evidence.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::pre_change_control_program_golden_matches_current_lowering",
+      "category": "added",
+      "reason": "R2-3 Fix Round 1 compares current deterministic MORABC02 SSA bytes and runtime output against a pre-change verified ControlProgram golden.",
+      "related_item": "Task R2-3",
+      "added_kind": "new_coverage"
     }
   ]
 }

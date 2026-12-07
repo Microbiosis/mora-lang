@@ -6,9 +6,11 @@
 //! - CST：parse_green(source).to_text() == source（无损）；
 //! - HIR：parse_hir 为已定稿签名，Ok 即零翻译错误；
 //! - elaborate：过渡推断器 hir_hm::infer_program 之后每个 HIR 表达式节点都有
-//!   类型结论（锁死的 elaborate/elaborate_for_lsp 入口尚未实现，故本层标记为过渡断言）；
-//! - lower / VM / LSP：当前矩阵不依赖过渡入口 旧前端 的编译执行能力，跳过并在
-//!   报告里列出原因；对应链段落成后在同一 fixture 上追加断言。
+//!   类型结论（本层不判诊断为零，故标记为过渡断言；fixture 的类型修正属于 R4-3）；
+//! - lower：每个 fixture 都经生产 `lower_typed` 降低为 `ControlProgram`，并由
+//!   `verify_program` 校验 CFG/SSA 不变量；类型结论经测试专用宽松装配桥提供，
+//!   lowering 一旦退化本层立即失败；
+//! - VM / LSP：当前矩阵不依赖过渡入口 旧前端 的编译执行能力，跳过并在报告里列出原因。
 //!
 //! 此外每个 fixture 还断言「真的覆盖了该范式的主要构造」：HIR 构造计数下限 +
 //! 源码关键记号必须出现，防止 fixture 退化成一段语法同义反复。
@@ -19,6 +21,7 @@ use std::path::{Path, PathBuf};
 use mora::hir::node::HirExprKind;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{HirStmtKind, NodeIdGen, expression_nodes, parse_hir};
+use mora::mir::control::{FunctionKind, lower_typed, verify_program};
 use mora::syntax::parse_green;
 use mora::typeck::hir_hm::infer_program;
 
@@ -63,9 +66,7 @@ fn stage_state(stage: Stage) -> StageState {
         Stage::Cst => StageState::Asserted,
         Stage::Hir => StageState::Asserted,
         Stage::Elaborate => StageState::AssertedTransitional,
-        Stage::Lower => StageState::Skipped(
-            "lower_typed(&TypedHirProgram, &TypeckResults) 尚未实现；当前 lower 入口吃见证树",
-        ),
+        Stage::Lower => StageState::Asserted,
         Stage::Vm => StageState::Skipped(
             "矩阵不依赖迁移期 旧前端 编译执行入口；堆帧 VM 由 runtime 测试套件覆盖",
         ),
@@ -300,6 +301,11 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
         "范式矩阵固定 10 个 fixture（当前 {} 个）",
         FIXTURES.len()
     );
+    assert_eq!(
+        stage_state(Stage::Lower),
+        StageState::Asserted,
+        "lower 层必须由 conformance matrix 实际执行并校验"
+    );
 
     for fixture in FIXTURES {
         let path = dir.join(format!("{fixture}.mora"));
@@ -405,11 +411,66 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
             }
         }
 
+        // ---- lower 层：结论驱动的 HIR -> ControlProgram，并校验结构化 SSA 结果 ----
+        //
+        // elaborate 层是过渡断言（只判类型覆盖，不判诊断为零），所以这里经由测试专用的
+        // 宽松装配桥拿到 `TypedHirProgram`：`lower_typed` / `verify_program` 本身是生产
+        // 实现，lowering 一旦退化本层立即失败。fixture 源码不做任何为了让 lowering 通过
+        // 而做的删改（范式语料迁移属于 R4-3）。
+        match stage_state(Stage::Lower) {
+            StageState::Asserted | StageState::AssertedTransitional => {}
+            StageState::Skipped(reason) => {
+                failures.push(format!("{fixture}: lower 层被跳过: {reason}"));
+                continue;
+            }
+        }
+        let typed = match mora::test_support::elaborate_lenient(program) {
+            Ok(typed) => typed,
+            Err(error) => {
+                failures.push(format!("{fixture}: 宽松装配失败: {error}"));
+                continue;
+            }
+        };
+        let control = match lower_typed(&typed, typed.results()) {
+            Ok(control) => control,
+            Err(error) => {
+                failures.push(format!("{fixture}: lower_typed 失败: {error}"));
+                continue;
+            }
+        };
+        if let Err(error) = verify_program(&control) {
+            failures.push(format!("{fixture}: ControlProgram 校验失败: {error}"));
+            continue;
+        }
+        let entry = control.func(control.entry);
+        let function_count = control.functions.len();
+        let block_count: usize = control
+            .functions
+            .iter()
+            .map(|function| function.blocks.len())
+            .sum();
+        if entry.kind != FunctionKind::Main
+            || entry.blocks.is_empty()
+            || control
+                .functions
+                .iter()
+                .any(|function| function.blocks.is_empty())
+        {
+            failures.push(format!(
+                "{fixture}: lower 结果缺少 Main 入口或函数基本块: entry={:?}, functions={function_count}, blocks={block_count}",
+                entry.kind
+            ));
+            continue;
+        }
+        asserted_stages += 1;
+
         report.push(format!(
-            "{fixture}: 表达式 {}，类型结论 {}，构造 {:?}",
+            "{fixture}: 表达式 {}，类型结论 {}，构造 {:?}，SSA 函数 {}，基本块 {}",
             nodes.len(),
             nodes.len(),
-            counts
+            counts,
+            function_count,
+            block_count
         ));
     }
 
@@ -441,14 +502,14 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
     );
 
     assert!(
-        asserted_stages >= FIXTURES.len() * 3,
-        "每枚 fixture 至少要有 CST / HIR / elaborate 三层断言，当前 {asserted_stages} 次"
-    );
-    assert!(
         failures.is_empty(),
         "范式矩阵失败 {} 项：\n{}",
         failures.len(),
         failures.join("\n")
+    );
+    assert!(
+        asserted_stages >= FIXTURES.len() * 4,
+        "每枚 fixture 至少要有 CST / HIR / elaborate / lower 四层断言，当前 {asserted_stages} 次"
     );
 }
 

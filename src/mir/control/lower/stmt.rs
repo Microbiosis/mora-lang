@@ -421,6 +421,7 @@ pub(super) fn lower_stmt(
             let mut compiled_methods = Vec::with_capacity(methods.len());
             for m in methods {
                 let default_fn = if let Some(body_stmt) = &m.default_body {
+                    prog.require_trait_default_effect_row(name, &m.name, stmt.span.span)?;
                     let (df_id, _) = stack.lower_child_fn_with_params(
                         prog,
                         None,

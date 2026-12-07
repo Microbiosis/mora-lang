@@ -333,6 +333,9 @@ fn type_has_unpresentable_part(ty: &Type) -> bool {
             generics.iter().any(type_has_unpresentable_part)
                 || traits.iter().any(type_has_unpresentable_part)
         }
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            generics.iter().any(type_has_unpresentable_part)
+        }
         Type::Tensor { dtype, .. } => type_has_unpresentable_part(dtype),
         _ => false,
     }
@@ -437,8 +440,29 @@ mod tests {
         results.insert_fn_return_type("error_fn".to_string(), Type::Error);
         results.insert_fn_return_type("meta_fn".to_string(), Type::TypeVar(TypeVarId::Meta(7)));
         results.insert_fn_return_type("nested_fn".to_string(), Type::List(Box::new(Type::Any)));
+        results.insert_fn_return_type(
+            "trait_any_fn".to_string(),
+            Type::Trait {
+                name: "Container".to_string(),
+                generics: vec![Type::Any],
+            },
+        );
+        results.insert_fn_return_type(
+            "trait_object_meta_fn".to_string(),
+            Type::TraitObject {
+                trait_name: "Container".to_string(),
+                generics: vec![Type::TypeVar(TypeVarId::Meta(9))],
+            },
+        );
         results.insert_fn_return_type("real_fn".to_string(), Type::Int);
         results.insert_fn_return_type("channel_fn".to_string(), Type::Channel(Box::new(Type::Int)));
+        results.insert_fn_return_type(
+            "trait_real_fn".to_string(),
+            Type::TraitObject {
+                trait_name: "Container".to_string(),
+                generics: vec![Type::Int],
+            },
+        );
 
         let snapshot = AnalysisSnapshot::from_results(&program, &results);
         assert!(
@@ -449,7 +473,16 @@ mod tests {
         assert!(snapshot.fn_return_type("error_fn").is_none());
         assert!(snapshot.fn_return_type("meta_fn").is_none());
         assert!(snapshot.fn_return_type("nested_fn").is_none());
+        assert!(snapshot.fn_return_type("trait_any_fn").is_none());
+        assert!(snapshot.fn_return_type("trait_object_meta_fn").is_none());
         assert_eq!(snapshot.fn_return_type("real_fn"), Some(&Type::Int));
+        assert_eq!(
+            snapshot.fn_return_type("trait_real_fn"),
+            Some(&Type::TraitObject {
+                trait_name: "Container".to_string(),
+                generics: vec![Type::Int],
+            })
+        );
         assert_eq!(
             snapshot.fn_return_type("channel_fn"),
             Some(&Type::Channel(Box::new(Type::Int)))

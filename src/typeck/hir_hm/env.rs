@@ -12,6 +12,7 @@ impl Inferencer {
             enum_layouts: HashMap::new(),
             effect_signatures: HashMap::new(),
             callable_decls: HashSet::new(),
+            builtin_value_names: HashSet::new(),
             expr_depth: 0,
             depth_error_reported: false,
             recorded_exprs: Vec::new(),
@@ -37,6 +38,7 @@ impl Inferencer {
             method_effect_rows: HashMap::new(),
             method_dispatch_rows: HashMap::new(),
             nominal_names: HashSet::new(),
+            effect_receiver_tables: EffectReceiverTables::default(),
             active_const_params: HashSet::new(),
             grad_tracked_tensors: HashSet::new(),
             view_aliased_tensors: HashSet::new(),
@@ -364,12 +366,16 @@ impl Inferencer {
     }
 
     pub(crate) fn bind_current(&mut self, name: String, binding: Binding) {
+        if self.scopes.len() == 1 {
+            self.builtin_value_names.remove(&name);
+        }
         if let Some(scope) = self.scopes.last_mut() {
             scope.insert(name, binding);
         }
     }
 
     pub(crate) fn bind_base(&mut self, name: String, binding: Binding) {
+        self.builtin_value_names.remove(&name);
         if let Some(scope) = self.scopes.first_mut() {
             scope.insert(name, binding);
         }
@@ -377,6 +383,23 @@ impl Inferencer {
 
     pub(crate) fn lookup(&self, name: &str) -> Option<&Binding> {
         self.scopes.iter().rev().find_map(|scope| scope.get(name))
+    }
+
+    /// 当前名字是否仍解析到根作用域里的内建签名绑定。
+    pub(crate) fn is_builtin_value_binding(&self, name: &str) -> bool {
+        if !self.builtin_value_names.contains(name)
+            || !self
+                .scopes
+                .first()
+                .is_some_and(|scope| scope.contains_key(name))
+        {
+            return false;
+        }
+        self.scopes
+            .iter()
+            .rev()
+            .position(|scope| scope.contains_key(name))
+            == Some(self.scopes.len() - 1)
     }
 
     // ------------------------------------------------------------------
@@ -425,6 +448,7 @@ impl Inferencer {
             fn_rows: &self.effect_rows,
             dispatch_rows: &self.method_dispatch_rows,
             nominal_names: &self.nominal_names,
+            receivers: &self.effect_receiver_tables,
         }
     }
 }

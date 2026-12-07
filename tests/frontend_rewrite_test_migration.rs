@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_426;
+const EXPECTED_NEW_PASSED: u64 = 2_430;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 253);
+    assert_eq!(ledger.entries.len(), 257);
     assert!(
         ledger
             .entries
@@ -472,6 +472,10 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/typeck_results_contract.rs::cast_conclusions_require_resolution_evidence",
         "tests/typeck_results_contract.rs::lsp_projection_fails_closed_for_recovery_conclusions",
         "hir::typed::tests::lsp_projection_fails_closed_for_recovery_and_open_conclusions",
+        "tests/typeck_results_contract.rs::return_contract_filter_rejects_nested_recovery_and_metavariables",
+        "tests/typeck_results_contract.rs::effect_rows_resolve_every_receiver_form_and_closure_scope",
+        "tests/typeck_results_contract.rs::builtin_free_function_casts_require_builtin_bindings",
+        "tests/typeck_results_contract.rs::lsp_completion_filters_unpresentable_binding_types",
     ];
     expected.sort();
     assert_eq!(actual, expected);

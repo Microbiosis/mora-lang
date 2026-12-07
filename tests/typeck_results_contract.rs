@@ -1,14 +1,15 @@
 //! Contract tests for the neutral typed-result boundary and its real producers.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
 use mora::common::results::{
     CastKind, ConstantValue, MethodOwner, MethodReturnKey, ProducerEvidence, TypeckResults,
 };
 use mora::common::span::SourceSpan;
-use mora::common::types::{DimExpr, EffectRow, ShapeType, Type};
+use mora::common::types::{DimExpr, EffectRow, ShapeType, Type, TypeVarId};
 use mora::common::{DType, Device, Literal, Span};
+use mora::flow::json::JsonValue;
 use mora::hir::id::NodeIdRef;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{
@@ -16,6 +17,8 @@ use mora::hir::{
     HirProgram, HirSpan, HirStmt, HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet,
     NodeIdGen, TypedHirProgram, expression_count, expression_nodes,
 };
+use mora::lsp::providers::completion_v3;
+use mora::lsp::server::DocumentState;
 use mora::typeck::elaborate::{analyze_for_lsp, elaborate};
 use mora::typeck::hir_hm::infer_program;
 
@@ -359,6 +362,24 @@ fn point_struct(ids: &mut NodeIdGen) -> HirStmt {
                 default: None,
                 tags: Vec::new(),
             }],
+        },
+    )
+}
+
+fn named_type(name: &str) -> Type {
+    Type::Concrete {
+        name: name.to_string(),
+        generics: Vec::new(),
+        traits: Vec::new(),
+    }
+}
+
+fn perform(ids: &mut NodeIdGen, effect: &str) -> HirExpr {
+    expr(
+        ids,
+        HirExprKind::Perform {
+            effect: effect.to_string(),
+            args: Vec::new(),
         },
     )
 }
@@ -714,7 +735,46 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
             right: Box::new(right),
         },
     );
-    let body = stmt(&mut ids, HirStmtKind::Return(Some(product)));
+    let bind_product = stmt(
+        &mut ids,
+        HirStmtKind::Let {
+            name: "x".to_string(),
+            type_hint: None,
+            value: Some(product),
+            init_body: None,
+        },
+    );
+    let constrained_k = variable(&mut ids, "k");
+    let constrain_k = stmt(
+        &mut ids,
+        HirStmtKind::Let {
+            name: "n".to_string(),
+            type_hint: Some(mora::common::types::TypeHint(Type::Int)),
+            value: Some(constrained_k),
+            init_body: None,
+        },
+    );
+    let constrained_product = variable(&mut ids, "x");
+    let constrain_product = stmt(
+        &mut ids,
+        HirStmtKind::Let {
+            name: "y".to_string(),
+            type_hint: Some(mora::common::types::TypeHint(Type::Int)),
+            value: Some(constrained_product),
+            init_body: None,
+        },
+    );
+    let returned = variable(&mut ids, "x");
+    let return_product = stmt(&mut ids, HirStmtKind::Return(Some(returned)));
+    let body = stmt(
+        &mut ids,
+        HirStmtKind::Block(vec![
+            bind_product,
+            constrain_k,
+            constrain_product,
+            return_product,
+        ]),
+    );
     statements.push(fn_def(
         &mut ids,
         "scaled",
@@ -791,34 +851,98 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
     let typed = elaborate(program, None).expect("numeric program must elaborate");
     let results = typed.results();
 
+    assert_eq!(
+        results.fn_return_type("scaled"),
+        Some(&Type::Int),
+        "the deferred numeric return must survive final substitution as a concrete type"
+    );
+    assert_eq!(
+        results.method_return_type(&MethodReturnKey {
+            target: "Point".to_string(),
+            method: "times".to_string(),
+            trait_name: None,
+        }),
+        Some(&Type::Int),
+        "the deferred numeric method return must survive final substitution as a concrete type"
+    );
     for (name, ty) in results.fn_return_types() {
         assert!(
             !matches!(
                 ty,
-                Type::Any
-                    | Type::Unknown
-                    | Type::Error
-                    | Type::TypeVar(mora::common::types::TypeVarId::Meta(_))
+                Type::Any | Type::Unknown | Type::Error | Type::TypeVar(TypeVarId::Meta(_))
             ),
             "fn_return_types must not expose unresolved or recovery conclusions: {name} -> {ty:?}"
         );
     }
-    if let Some(ty) = results.method_return_type(&MethodReturnKey {
-        target: "Point".to_string(),
-        method: "times".to_string(),
-        trait_name: None,
-    }) {
+}
+
+/// I-1 Round 2: usability is recursive and is applied after final substitution.
+#[test]
+fn return_contract_filter_rejects_nested_recovery_and_metavariables() {
+    let mut ids = NodeIdGen::new();
+    let cases = [
+        ("any_fn", Type::List(Box::new(Type::Any))),
+        (
+            "meta_fn",
+            Type::Tuple(vec![
+                Box::new(Type::Int),
+                Box::new(Type::TypeVar(TypeVarId::Meta(77))),
+            ]),
+        ),
+    ];
+    let mut statements = Vec::new();
+    for (name, ty) in cases {
+        let body = stmt(&mut ids, HirStmtKind::Block(Vec::new()));
+        statements.push(fn_def(&mut ids, name, Vec::new(), Some(ty), body));
+    }
+
+    let mut statements = statements;
+    statements.push(point_struct(&mut ids));
+    let method_body = stmt(&mut ids, HirStmtKind::Block(Vec::new()));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "nested".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(mora::common::types::TypeHint(Type::Result_(
+                    Box::new(Type::Int),
+                    Box::new(Type::Unknown),
+                ))),
+                effect_annotation: None,
+                body: Box::new(method_body),
+                has_self: true,
+            }],
+        },
+    ));
+
+    let output = infer_program(&HirProgram::new(statements));
+    for name in ["any_fn", "meta_fn"] {
         assert!(
-            !matches!(
-                ty,
-                Type::Any
-                    | Type::Unknown
-                    | Type::Error
-                    | Type::TypeVar(mora::common::types::TypeVarId::Meta(_))
-            ),
-            "method_return_types must not expose a mid-inference snapshot: {ty:?}"
+            output.results.fn_return_type(name).is_none(),
+            "nested recovery/open conclusions must be filtered: {name}"
         );
     }
+    assert!(
+        output
+            .results
+            .method_return_type(&MethodReturnKey {
+                target: "Point".to_string(),
+                method: "nested".to_string(),
+                trait_name: None,
+            })
+            .is_none(),
+        "nested method recovery/open conclusions must be filtered"
+    );
 }
 
 /// I-2: per-node effect conclusions must agree with the function and method rows.
@@ -949,6 +1073,361 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
     }
 }
 
+/// I-2 Round 2: every receiver form and lexical closure scope uses the same rule.
+#[test]
+fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
+    let mut ids = NodeIdGen::new();
+    let mut nodes = BTreeMap::new();
+    let leaf = named_type("Leaf");
+    let box_ty = named_type("Box");
+
+    let mut statements = vec![
+        stmt(
+            &mut ids,
+            HirStmtKind::StructDef {
+                name: "Leaf".to_string(),
+                type_params: Vec::new(),
+                const_params: Vec::new(),
+                param_kinds: Vec::new(),
+                fields: vec![HirStructField {
+                    name: "x".to_string(),
+                    type_hint: mora::common::types::TypeHint(Type::Int),
+                    default: None,
+                    tags: Vec::new(),
+                }],
+            },
+        ),
+        stmt(
+            &mut ids,
+            HirStmtKind::StructDef {
+                name: "Box".to_string(),
+                type_params: Vec::new(),
+                const_params: Vec::new(),
+                param_kinds: Vec::new(),
+                fields: vec![HirStructField {
+                    name: "leaf".to_string(),
+                    type_hint: mora::common::types::TypeHint(leaf.clone()),
+                    default: None,
+                    tags: Vec::new(),
+                }],
+            },
+        ),
+    ];
+
+    let touch_effect = perform(&mut ids, "Eff");
+    let touch_body = stmt(&mut ids, HirStmtKind::Return(Some(touch_effect)));
+    let touch_receiver = variable(&mut ids, "self");
+    let self_touch = method_call(&mut ids, touch_receiver, "touch");
+    nodes.insert("leaf_self_call", self_touch.id());
+    let leaf_call_body = stmt(&mut ids, HirStmtKind::Return(Some(self_touch)));
+    let leaf_impl = stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Leaf".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![
+                HirImplMethod {
+                    name: "touch".to_string(),
+                    type_params: Vec::new(),
+                    param_kinds: Vec::new(),
+                    params: vec![param("self", None)],
+                    return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                    effect_annotation: None,
+                    body: Box::new(touch_body),
+                    has_self: true,
+                },
+                HirImplMethod {
+                    name: "call".to_string(),
+                    type_params: Vec::new(),
+                    param_kinds: Vec::new(),
+                    params: vec![param("self", None)],
+                    return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                    effect_annotation: None,
+                    body: Box::new(leaf_call_body),
+                    has_self: true,
+                },
+            ],
+        },
+    );
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::Export {
+            names: vec!["Leaf".to_string()],
+            decl: Box::new(leaf_impl),
+        },
+    ));
+
+    let box_self = variable(&mut ids, "self");
+    let field_receiver = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(box_self),
+            field: "leaf".to_string(),
+        },
+    );
+    let box_call = method_call(&mut ids, field_receiver, "touch");
+    nodes.insert("box_field_call", box_call.id());
+    let box_call_body = stmt(&mut ids, HirStmtKind::Return(Some(box_call)));
+    let box_impl = stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Box".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "call".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                effect_annotation: None,
+                body: Box::new(box_call_body),
+                has_self: true,
+            }],
+        },
+    );
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::Export {
+            names: vec!["Box".to_string()],
+            decl: Box::new(box_impl),
+        },
+    ));
+
+    let trait_touch_effect = perform(&mut ids, "Eff");
+    let trait_touch_body = stmt(&mut ids, HirStmtKind::Return(Some(trait_touch_effect)));
+    let trait_touch_receiver = variable(&mut ids, "self");
+    let trait_self_touch = method_call(&mut ids, trait_touch_receiver, "touch");
+    nodes.insert("trait_self_call", trait_self_touch.id());
+    let trait_call_body = stmt(&mut ids, HirStmtKind::Return(Some(trait_self_touch)));
+    let trait_def = stmt(
+        &mut ids,
+        HirStmtKind::TraitDef {
+            name: "Touch".to_string(),
+            type_params: Vec::new(),
+            parents: Vec::new(),
+            methods: vec![
+                HirTraitMethod {
+                    name: "touch".to_string(),
+                    type_params: Vec::new(),
+                    param_kinds: Vec::new(),
+                    params: vec![param("self", None)],
+                    return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                    effect_annotation: None,
+                    default_body: Some(Box::new(trait_touch_body)),
+                    has_self: true,
+                },
+                HirTraitMethod {
+                    name: "call".to_string(),
+                    type_params: Vec::new(),
+                    param_kinds: Vec::new(),
+                    params: vec![param("self", None)],
+                    return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                    effect_annotation: None,
+                    default_body: Some(Box::new(trait_call_body)),
+                    has_self: true,
+                },
+            ],
+        },
+    );
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::Export {
+            names: vec!["Touch".to_string()],
+            decl: Box::new(trait_def),
+        },
+    ));
+
+    let leaf_value = int_lit(&mut ids, 1);
+    let make_leaf_value = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("Leaf".to_string()),
+            args: Vec::new(),
+            named_args: vec![("x".to_string(), leaf_value)],
+        },
+    );
+    let make_body = stmt(&mut ids, HirStmtKind::Return(Some(make_leaf_value)));
+    statements.push(fn_def(
+        &mut ids,
+        "make_leaf",
+        Vec::new(),
+        Some(leaf.clone()),
+        make_body,
+    ));
+
+    let field_object = variable(&mut ids, "b");
+    let field_value = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(field_object),
+            field: "leaf".to_string(),
+        },
+    );
+    let field_call = method_call(&mut ids, field_value, "touch");
+    nodes.insert("field_call", field_call.id());
+    let field_body = stmt(&mut ids, HirStmtKind::Return(Some(field_call)));
+    statements.push(fn_def(
+        &mut ids,
+        "field_receiver",
+        vec![param("b", Some(box_ty))],
+        Some(Type::Int),
+        field_body,
+    ));
+
+    let index_object = variable(&mut ids, "xs");
+    let index_value = int_lit(&mut ids, 0);
+    let indexed_leaf = expr(
+        &mut ids,
+        HirExprKind::Index {
+            object: Box::new(index_object),
+            index: Box::new(index_value),
+        },
+    );
+    let index_call = method_call(&mut ids, indexed_leaf, "touch");
+    nodes.insert("index_call", index_call.id());
+    let index_body = stmt(&mut ids, HirStmtKind::Return(Some(index_call)));
+    statements.push(fn_def(
+        &mut ids,
+        "index_receiver",
+        vec![param("xs", Some(Type::List(Box::new(leaf.clone()))))],
+        Some(Type::Int),
+        index_body,
+    ));
+
+    let made_leaf = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("make_leaf".to_string()),
+            args: Vec::new(),
+            named_args: Vec::new(),
+        },
+    );
+    let call_result = method_call(&mut ids, made_leaf, "touch");
+    nodes.insert("call_result", call_result.id());
+    let call_body = stmt(&mut ids, HirStmtKind::Return(Some(call_result)));
+    statements.push(fn_def(
+        &mut ids,
+        "call_receiver",
+        Vec::new(),
+        Some(Type::Int),
+        call_body,
+    ));
+
+    let typed_receiver = variable(&mut ids, "l");
+    let typed_call = method_call(&mut ids, typed_receiver, "touch");
+    nodes.insert("typed_call", typed_call.id());
+    let typed_body = stmt(&mut ids, HirStmtKind::Return(Some(typed_call)));
+    statements.push(fn_def(
+        &mut ids,
+        "typed_receiver",
+        vec![param("l", Some(leaf.clone()))],
+        Some(Type::Int),
+        typed_body,
+    ));
+
+    let closure_receiver = variable(&mut ids, "x");
+    let closure_call = method_call(&mut ids, closure_receiver, "touch");
+    nodes.insert("closure_call", closure_call.id());
+    let closure_body = stmt(&mut ids, HirStmtKind::Return(Some(closure_call)));
+    let closure = expr(
+        &mut ids,
+        HirExprKind::Closure {
+            type_params: Vec::new(),
+            params: vec![param("x", Some(leaf))],
+            body: Box::new(closure_body),
+        },
+    );
+    nodes.insert("closure_def", closure.id());
+    let closure_let = let_stmt(&mut ids, "f", closure);
+    let one = int_lit(&mut ids, 1);
+    let closure_return = stmt(&mut ids, HirStmtKind::Return(Some(one)));
+    let closure_scope_body = stmt(
+        &mut ids,
+        HirStmtKind::Block(vec![closure_let, closure_return]),
+    );
+    statements.push(fn_def(
+        &mut ids,
+        "closure_scope",
+        vec![param("l", Some(named_type("Leaf")))],
+        Some(Type::Int),
+        closure_scope_body,
+    ));
+
+    let output = infer_program(&HirProgram::new(statements));
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let expected = BTreeSet::from(["Eff".to_string()]);
+    for name in [
+        "field_receiver",
+        "index_receiver",
+        "call_receiver",
+        "typed_receiver",
+    ] {
+        assert_eq!(
+            row_labels(
+                output
+                    .fn_effect_rows
+                    .get(name)
+                    .unwrap_or_else(|| panic!("{name} effect row"))
+            ),
+            expected,
+            "function effect row for {name}"
+        );
+    }
+    for (target, method) in [("Leaf", "call"), ("Box", "call")] {
+        assert_eq!(
+            row_labels(
+                output
+                    .method_effect_rows
+                    .get(&(String::new(), target.to_string(), method.to_string()))
+                    .unwrap_or_else(|| panic!("{target}::{method} effect row"))
+            ),
+            expected,
+            "method effect row for {target}::{method}"
+        );
+    }
+    for node in [
+        "leaf_self_call",
+        "box_field_call",
+        "trait_self_call",
+        "field_call",
+        "index_call",
+        "call_result",
+        "typed_call",
+        "closure_call",
+    ] {
+        assert_eq!(
+            row_labels(
+                output
+                    .results
+                    .expr_effect(nodes[node])
+                    .unwrap_or_else(|| panic!("{node} direct effect row"))
+            ),
+            expected,
+            "direct effect row for {node}"
+        );
+    }
+    assert_eq!(
+        output.fn_effect_rows.get("closure_scope"),
+        Some(&EffectRow::Empty),
+        "a non-IIFE closure body must not leak into its enclosing function row"
+    );
+    assert_eq!(
+        output.results.expr_effect(nodes["closure_def"]),
+        Some(&EffectRow::Empty),
+        "the closure definition node itself is pure"
+    );
+}
+
 /// I-3: cast conclusions need real resolution evidence; user-defined names must not
 /// produce cast conclusions.
 #[test]
@@ -1022,6 +1501,109 @@ fn cast_conclusions_require_resolution_evidence() {
     );
 }
 
+/// I-3 Round 2: free-function builtin casts are recorded only for builtin bindings.
+#[test]
+fn builtin_free_function_casts_require_builtin_bindings() {
+    let mut ids = NodeIdGen::new();
+    let int_argument = expr(
+        &mut ids,
+        HirExprKind::Literal(Literal::Float(1.9, Span::new(0, 0))),
+    );
+    let int_call = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("int".to_string()),
+            args: vec![int_argument],
+            named_args: Vec::new(),
+        },
+    );
+    let int_id = int_call.id();
+    let float_argument = int_lit(&mut ids, 1);
+    let float_call = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("float".to_string()),
+            args: vec![float_argument],
+            named_args: Vec::new(),
+        },
+    );
+    let float_id = float_call.id();
+    let program = HirProgram::new(vec![
+        let_stmt(&mut ids, "i", int_call),
+        let_stmt(&mut ids, "f", float_call),
+    ]);
+    let typed = elaborate(program, None).expect("builtin cast program must elaborate");
+    let int_cast = typed
+        .results()
+        .cast_conclusion(int_id)
+        .expect("builtin int(x) must record a cast conclusion");
+    assert_eq!(int_cast.kind, CastKind::ToInt);
+    assert_eq!(int_cast.source, Type::Float);
+    assert_eq!(int_cast.target, Type::Int);
+    let float_cast = typed
+        .results()
+        .cast_conclusion(float_id)
+        .expect("builtin float(x) must record a cast conclusion");
+    assert_eq!(float_cast.kind, CastKind::ToFloat);
+    assert_eq!(float_cast.source, Type::Int);
+    assert_eq!(float_cast.target, Type::Float);
+
+    let mut ids = NodeIdGen::new();
+    let int_return = variable(&mut ids, "s");
+    let int_body = stmt(&mut ids, HirStmtKind::Return(Some(int_return)));
+    let float_return = variable(&mut ids, "x");
+    let float_body = stmt(&mut ids, HirStmtKind::Return(Some(float_return)));
+    let user_int_argument = string_lit(&mut ids, "12");
+    let user_int_call = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("int".to_string()),
+            args: vec![user_int_argument],
+            named_args: Vec::new(),
+        },
+    );
+    let user_int_id = user_int_call.id();
+    let user_float_argument = int_lit(&mut ids, 12);
+    let user_float_call = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("float".to_string()),
+            args: vec![user_float_argument],
+            named_args: Vec::new(),
+        },
+    );
+    let user_float_id = user_float_call.id();
+    let program = HirProgram::new(vec![
+        fn_def(
+            &mut ids,
+            "int",
+            vec![param("s", Some(Type::String))],
+            Some(Type::String),
+            int_body,
+        ),
+        fn_def(
+            &mut ids,
+            "float",
+            vec![param("x", Some(Type::Int))],
+            Some(Type::Int),
+            float_body,
+        ),
+        let_stmt(&mut ids, "i", user_int_call),
+        let_stmt(&mut ids, "f", user_float_call),
+    ]);
+    let typed = elaborate(program, None).expect("user cast-name program must elaborate");
+    assert_eq!(typed.results().fn_return_type("int"), Some(&Type::String));
+    assert_eq!(typed.results().fn_return_type("float"), Some(&Type::Int));
+    assert!(
+        typed.results().cast_conclusion(user_int_id).is_none(),
+        "a user-defined int function must not produce a builtin cast conclusion"
+    );
+    assert!(
+        typed.results().cast_conclusion(user_float_id).is_none(),
+        "a user-defined float function must not produce a builtin cast conclusion"
+    );
+}
+
 /// I-5: the user-facing LSP projection must not surface recovery conclusions.
 #[test]
 fn lsp_projection_fails_closed_for_recovery_conclusions() {
@@ -1039,6 +1621,33 @@ fn lsp_projection_fails_closed_for_recovery_conclusions() {
     assert!(
         snapshot.fn_return_type("opaque").is_none(),
         "unresolved conclusions must not reach user-facing completion text"
+    );
+}
+
+/// I-5 Round 2: completion must use the same recursive fail-closed filter.
+#[test]
+fn lsp_completion_filters_unpresentable_binding_types() {
+    let uri = "file:///r2-2-completion.mora";
+    let doc = DocumentState::for_test(uri, "let opaque: any = 1\n");
+    let docs = HashMap::from([(uri.to_string(), doc)]);
+    let params = JsonValue::Object(BTreeMap::from([(
+        "textDocument".to_string(),
+        JsonValue::Object(BTreeMap::from([(
+            "uri".to_string(),
+            JsonValue::String_(uri.to_string()),
+        )])),
+    )]));
+    let completions = completion_v3(&docs, &params);
+    let item = completions
+        .as_array()
+        .expect("completion array")
+        .iter()
+        .find(|item| item.get("label").and_then(JsonValue::as_str) == Some("opaque"))
+        .expect("opaque completion");
+    assert_eq!(
+        item.get("detail").and_then(JsonValue::as_str),
+        Some("variable"),
+        "an Any binding must not be formatted into completion detail"
     );
 }
 

@@ -140,7 +140,7 @@ impl Inferencer {
                 .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
                 .unwrap_or_else(|| self.hm.fresh_type_var());
             table_entries.push((method.name.clone(), dispatch_ret.clone()));
-            if method.return_type.is_some() && Self::usable_contract_type(&dispatch_ret) {
+            if method.return_type.is_some() {
                 self.recorded_method_returns.push((
                     MethodReturnKey {
                         target: name.clone(),
@@ -217,10 +217,7 @@ impl Inferencer {
     }
 
     pub(super) fn usable_contract_type(ty: &Type) -> bool {
-        !matches!(
-            ty,
-            Type::Any | Type::Unknown | Type::TypeVar(TypeVarId::Meta(_))
-        )
+        crate::hir::typed::is_user_presentable(ty)
     }
 
     /// 把 trait 签名里的 `Self`（预扫描后表现为 TraitObject）替换成具体实现类型。
@@ -496,9 +493,7 @@ impl Inferencer {
                 None
             };
             let declared_ret = explicit_ret.or(inherited_ret);
-            if let Some(ret) = &declared_ret
-                && Self::usable_contract_type(ret)
-            {
+            if let Some(ret) = &declared_ret {
                 self.recorded_method_returns.push((
                     MethodReturnKey {
                         target: target_key.clone(),

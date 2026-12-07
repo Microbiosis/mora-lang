@@ -290,6 +290,8 @@ struct Inferencer {
     effect_signatures: HashMap<String, EffectSignature>,
     /// 顶层 `kernel` / `macro` 声明名（只做名字可见性绑定，不参与顶层绑定投影）。
     callable_decls: HashSet<String>,
+    /// 仍由内建签名表拥有的值名；用户声明或内层遮蔽会取消该身份。
+    builtin_value_names: HashSet<String>,
     /// 当前表达式递归深度（上限 `hir::MAX_EXPR_NESTING`，与 HIR 翻译同一口径）。
     expr_depth: usize,
     /// 深度超限诊断只报一次（避免每层都产生诊断）。
@@ -344,6 +346,8 @@ struct Inferencer {
     method_dispatch_rows: HashMap<(String, String), EffectRow>,
     /// 程序内名义类型名（识别 `let 绑定 = 构造(...)` 的接收者类型）。
     nominal_names: HashSet<String>,
+    /// 效果行接收者解析所需的声明类型事实。
+    effect_receiver_tables: EffectReceiverTables,
     /// 当前可调用体里的维度泛型参数（impl/task 的 const 泛型、形状符号名）。
     /// 张量形状表达式里的 `B` / `S` 在 HIR 上是变量表达式，只有这里登记过才能
     /// 翻成 `DimExpr::Symbolic`；同时这些名字在体作用域里按 int 值绑定。

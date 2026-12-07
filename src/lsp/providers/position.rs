@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::common::types::{Type, TypeVarId};
+use crate::common::types::Type;
 use crate::flow::json::JsonValue;
+use crate::hir::typed::is_user_presentable;
 
 /// 入站 position / range 的唯一收口：i64 → usize 的非负转换。
 ///
@@ -77,8 +78,10 @@ pub(crate) fn make_completion(label: &str, kind: f64, detail: Option<&str>) -> J
 
 /// 把已推出的类型格式化成悬停 / 补全里展示的文本；未解析的类型返回 None。
 pub(crate) fn format_type(ty: &Type) -> Option<String> {
+    if !is_user_presentable(ty) {
+        return None;
+    }
     match ty {
-        Type::Error | Type::Unknown | Type::TypeVar(TypeVarId::Meta(_)) => None,
         Type::ForAll(vars, inner) if vars.is_empty() => format_type(inner),
         other => Some(other.name()),
     }

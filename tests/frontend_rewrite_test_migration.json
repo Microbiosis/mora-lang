@@ -1771,6 +1771,34 @@
       "reason": "R2-2 Fix Round 1 unit coverage for the fail-closed LSP projection of recovery, dynamic and unresolved conclusions.",
       "related_item": "Task R2-2 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::return_contract_filter_rejects_nested_recovery_and_metavariables",
+      "category": "added",
+      "reason": "R2-2 Fix Round 2 proves return-contract filtering rejects nested Any, Unknown and metavariables in both function and method tables.",
+      "related_item": "Task R2-2 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::effect_rows_resolve_every_receiver_form_and_closure_scope",
+      "category": "added",
+      "reason": "R2-2 Fix Round 2 regresses effect-row agreement for method, field, index and call receivers, exported impl/trait declarations, typed parameters and non-IIFE closures.",
+      "related_item": "Task R2-2 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::builtin_free_function_casts_require_builtin_bindings",
+      "category": "added",
+      "reason": "R2-2 Fix Round 2 proves builtin int/float casts are recorded only while their registered builtin bindings are unshadowed.",
+      "related_item": "Task R2-2 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::lsp_completion_filters_unpresentable_binding_types",
+      "category": "added",
+      "reason": "R2-2 Fix Round 2 proves completion uses the same recursive fail-closed presentability filter as return-type projection.",
+      "related_item": "Task R2-2 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

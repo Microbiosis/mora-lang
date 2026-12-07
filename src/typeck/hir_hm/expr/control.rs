@@ -407,8 +407,10 @@ impl Inferencer {
                 }
                 EffectRow::Empty
             }
-            HirExprKind::Closure { body, .. } => {
-                effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &[])
+            HirExprKind::Closure { params, body, .. } => {
+                let mut implicit = self.effect_locals();
+                implicit.extend(param_receiver_types(params));
+                effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit)
             }
             _ => {
                 let ty = self.infer_expr(expr);
@@ -660,7 +662,9 @@ impl Inferencer {
             body,
             &dim_params,
         );
-        let row = effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &[]);
+        let mut implicit = self.effect_locals();
+        implicit.extend(param_receiver_types(params));
+        let row = effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit);
         let arrow = self
             .hm
             .subst

@@ -469,7 +469,7 @@ impl Inferencer {
             "float" => CastKind::ToFloat,
             _ => return,
         };
-        if self.lookup(name).is_some() {
+        if !self.is_builtin_value_binding(name) {
             return;
         }
         if crate::typeck::methods::lookup_builtin(name).is_none() {

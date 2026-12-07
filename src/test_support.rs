@@ -78,6 +78,20 @@ pub fn clear_lowering_conclusion(typed: &mut crate::hir::TypedHirProgram, table:
     typed.results_mut().clear_table_for_test(table);
 }
 
+/// Remove only numeric plans to prove lowering fails closed without re-deriving them.
+pub fn clear_lowering_cast_plans(typed: &mut crate::hir::TypedHirProgram) {
+    typed.results_mut().clear_cast_plans_for_test();
+}
+
+/// Replace one numeric plan for fail-closed consistency tests.
+pub fn set_lowering_cast_plan(
+    typed: &mut crate::hir::TypedHirProgram,
+    node: crate::hir::NodeIdRef,
+    plan: crate::common::CastPlan,
+) {
+    typed.results_mut().set_cast_plan_for_test(node, plan);
+}
+
 /// Drop exactly one `method_effect_rows` declaration key.
 ///
 /// Table-wide clearing removes the trait-default declaration row together with

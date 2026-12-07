@@ -331,6 +331,10 @@ fn rebuild_expr(src: &HirExpr, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirExp
             trait_name: trait_name.clone(),
             generics: generics.clone(),
         },
+        HirExprKind::NumericCast { target, .. } => HirExprKind::NumericCast {
+            expr: kids.expr_box(),
+            target: target.clone(),
+        },
         HirExprKind::TensorSlice { axes, .. } => {
             let target = kids.expr_box();
             let rebuilt: Vec<HirSliceAxis> = axes

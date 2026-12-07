@@ -28,6 +28,8 @@ pub mod model;
 /// 跨模块 import 解析的共享核心 + HIR producer + 虚拟模块表。
 pub mod modules;
 pub mod net_methods;
+/// Domain-owned static rules.
+pub mod rules;
 /// HM 求解器内核（unify / generalize / env / error / row / omega / HMInference 公共部分）。
 pub mod solver;
 pub mod tensor_rules;

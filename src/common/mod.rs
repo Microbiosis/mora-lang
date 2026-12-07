@@ -10,6 +10,7 @@ pub mod kernel_bounds;
 pub mod kernel_ir;
 pub mod lock;
 pub mod nominal_registry;
+pub mod numeric_cast;
 pub mod omega;
 pub mod results;
 pub mod source;
@@ -24,6 +25,8 @@ pub use dtype::{
     f64_to_bf16_bits, f64_to_f16_bits, f64_to_fp8_e4m3_bits, f64_to_fp8_e5m2_bits,
     fp8_e4m3_bits_to_f64, fp8_e5m2_bits_to_f64, pack_i4_nibble, unpack_i4_nibble,
 };
+pub use numeric_cast::{CastError, CastPlan};
+pub(crate) use numeric_cast::{NumericValue, apply_cast_plan};
 
 /// Legacy point-only source position for pre-cutover pipeline code.
 ///

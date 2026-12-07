@@ -49,6 +49,7 @@ pub fn is_known_type(name: &str) -> bool {
             | "task"
             | "closure"
             | "result"
+            | "casterror"
             | "atom"
             | "compose"
             | "partial"

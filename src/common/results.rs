@@ -61,11 +61,25 @@ pub struct MethodReturnKey {
 /// Explicit conversion forms currently represented by HIR method/coercion nodes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CastKind {
+    As,
     ToInt,
     ToFloat,
     ToDType,
     ToDevice,
     DynTrait,
+}
+
+impl CastKind {
+    /// Candidate conversion methods. Callers must still require dispatch evidence.
+    pub(crate) fn from_method(method: &str) -> Option<Self> {
+        match method {
+            "to_int" => Some(Self::ToInt),
+            "to_float" => Some(Self::ToFloat),
+            "to_dtype" | "to" => Some(Self::ToDType),
+            "to_device" => Some(Self::ToDevice),
+            _ => None,
+        }
+    }
 }
 
 /// A checked explicit conversion conclusion.
@@ -74,6 +88,8 @@ pub struct CastConclusion {
     pub source: Type,
     pub target: Type,
     pub kind: CastKind,
+    /// Numeric conversions always carry a resolved plan. Non-numeric casts use `None`.
+    pub plan: Option<crate::common::CastPlan>,
 }
 
 /// Source-level constant value without a source position.
@@ -281,7 +297,7 @@ typeck_result_tables! {
         cast_conclusions: CastConclusion
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_cast_conclusion(", 1);
         constant_conclusions: ConstantConclusion
-            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_constant_conclusion(", 1);
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_constant_conclusion(", 2);
         tensor_witnesses: TensorWitness
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_tensor_witness(", 1);
         macro_provenance: MacroProvenance
@@ -502,5 +518,19 @@ impl<K: Eq + Hash> TypeckResults<K> {
     /// default method need key-level removal.
     pub(crate) fn clear_method_effect_row_for_test(&mut self, key: &(String, String, String)) {
         self.method_effect_rows.remove(key);
+    }
+
+    pub(crate) fn clear_cast_plans_for_test(&mut self) {
+        for cast in self.cast_conclusions.values_mut() {
+            cast.plan = None;
+        }
+    }
+
+    pub(crate) fn set_cast_plan_for_test(&mut self, id: K, plan: crate::common::CastPlan) {
+        let cast = self
+            .cast_conclusions
+            .get_mut(&id)
+            .expect("cast conclusion exists for fail-closed test");
+        cast.plan = Some(plan);
     }
 }

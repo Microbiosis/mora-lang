@@ -83,6 +83,8 @@ pub enum Type {
     RandomModule,
     /// v0.06.2: 类型化错误处理 Result<T, E>
     Result_(Box<Type>, Box<Type>),
+    /// Checked numeric conversion failure.
+    CastError,
     /// v0.83: 元组类型
     Tuple(Vec<Box<Type>>),
     /// v0.08: dyn trait 类型（名称）

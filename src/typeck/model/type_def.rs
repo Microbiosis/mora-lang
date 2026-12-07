@@ -74,6 +74,7 @@ impl Type {
             Type::Builtin => "builtin".to_string(),
             Type::RandomModule => "random".to_string(),
             Type::Result_(ok, err) => format!("result<{}, {}>", ok.name(), err.name()),
+            Type::CastError => "CastError".to_string(),
             // v0.83: Tuple 类型
             Type::Tuple(types) => {
                 let parts: Vec<String> = types.iter().map(|t| t.name()).collect();
@@ -223,6 +224,7 @@ impl Type {
             "list" => Type::List(Box::new(Type::Union(vec![]))),
             "dict" => Type::Dict(Box::new(Type::Union(vec![])), Box::new(Type::Union(vec![]))),
             "result" => Type::Result_(Box::new(Type::Union(vec![])), Box::new(Type::Union(vec![]))),
+            "casterror" => Type::CastError,
             "channel" => Type::Channel(Box::new(Type::Union(vec![]))),
             "task_handle" | "taskhandle" => Type::TaskHandle(Box::new(Type::Union(vec![]))),
             "context" => Type::Context,
@@ -373,6 +375,9 @@ impl Type {
                 | "vulkan"
                 | "task"
                 | "closure"
+                | "result"
+                | "CastError"
+                | "casterror"
                 | "any"
         )
     }

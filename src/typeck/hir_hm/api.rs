@@ -7,6 +7,8 @@ use super::*;
 pub struct HirInferOutput {
     pub results: TypeckResults,
     pub errors: Vec<TypeError>,
+    /// Non-blocking diagnostics produced by domain rules such as L3001.
+    pub diagnostics: Vec<Diagnostic>,
     /// 顶层声明的绑定名到已应用替换的类型（import 预扫描据此投影符号）。
     pub top_bindings: Vec<(String, Type)>,
     /// FnDef 名 → 效果行（HIR 侧不动点推断结果，供 import 投影与测试读取）。
@@ -80,5 +82,8 @@ pub fn infer_module(program: &HirProgram, imported: &ImportedModuleSymbols) -> H
 fn run_inference(program: &HirProgram, imported: &ImportedModuleSymbols) -> HirInferOutput {
     let mut inferencer = Inferencer::with_imports(imported);
     inferencer.run(program);
-    inferencer.finish()
+    let mut output = inferencer.finish();
+    output.diagnostics =
+        crate::typeck::rules::numeric::lint_untrusted_conversions(program, &output.results);
+    output
 }

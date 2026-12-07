@@ -58,7 +58,7 @@ pub fn elaborate_imported(
 
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
 fn finish_elaborate(
-    hir: HirProgram,
+    mut hir: HirProgram,
     mut output: crate::typeck::hir_hm::HirInferOutput,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     populate_result_tables(&hir, &mut output);
@@ -69,6 +69,9 @@ fn finish_elaborate(
     errors.extend(validate_annotations(&hir, &output.known_named_types));
     if !errors.is_empty() {
         return Err(errors);
+    }
+    for diagnostic in output.diagnostics {
+        hir.push_diagnostic(diagnostic);
     }
     match TypedHirProgram::elaborate_with_imports(hir, output.results, output.imported_infos) {
         Ok(typed) => Ok(typed),
@@ -120,7 +123,9 @@ pub fn analyze_for_lsp(
     let mut errors = output.errors;
     errors.extend(validate_annotations(hir, &output.known_named_types));
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
-    (snapshot, errors, hir.diagnostics().to_vec())
+    let mut diagnostics = hir.diagnostics().to_vec();
+    diagnostics.extend(output.diagnostics);
+    (snapshot, errors, diagnostics)
 }
 
 /// 诊断计数辅助：elaborate 前先判断「有没有诊断」，供 CLI 选择错误通道。
@@ -174,6 +179,33 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                             ty,
                         },
                     );
+                }
+                if let HirExprKind::NumericCast { expr: source, .. } = &expr.kind
+                    && let Some(cast) = results.cast_conclusion(expr.id())
+                    && let Some(plan) = cast.plan
+                    && let Some(value) = crate::typeck::rules::numeric::constant_value(source)
+                {
+                    let ty = results
+                        .expr_type(expr.id())
+                        .cloned()
+                        .unwrap_or(Type::Unknown);
+                    match crate::typeck::rules::numeric::fold_constant(plan, &value) {
+                        Ok(value) => {
+                            let _ = results.insert_constant_conclusion(
+                                expr.id(),
+                                ConstantConclusion { value, ty },
+                            );
+                        }
+                        Err(error) => {
+                            output.errors.push(TypeError::new(
+                                expr.span.span.line + 1,
+                                format!(
+                                    "constant numeric cast failed with CastError::{error} at column {}",
+                                    expr.span.span.column + 1
+                                ),
+                            ));
+                        }
+                    }
                 }
             }
             HirChildRef::Stmt(stmt) => {

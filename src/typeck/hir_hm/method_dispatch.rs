@@ -5,13 +5,7 @@ use super::*;
 /// 显式转换方法名 → 转换种类。名字本身只是候选，是否成立由
 /// `Inferencer::record_method_cast` 的解析证据门禁决定。
 fn cast_kind_for_method(method: &str) -> Option<CastKind> {
-    match method {
-        "to_int" => Some(CastKind::ToInt),
-        "to_float" => Some(CastKind::ToFloat),
-        "to_dtype" => Some(CastKind::ToDType),
-        "to_device" => Some(CastKind::ToDevice),
-        _ => None,
-    }
+    CastKind::from_method(method)
 }
 
 impl Inferencer {
@@ -432,7 +426,7 @@ impl Inferencer {
     ) -> Type {
         let result =
             self.infer_method_call_inner(call_id, receiver, method, args, named_args, span);
-        self.record_method_cast(call_id, method, &result);
+        self.record_method_cast(call_id, receiver, method, args, named_args, &result);
         result
     }
 
@@ -441,7 +435,15 @@ impl Inferencer {
     /// 两道门禁缺一不可：调用点必须真的命中**内建**分派（`MethodOwner::External`，
     /// 用户声明的固有/trait 方法不算），并且方法签名表登记了该接收者上的这个内建
     /// 方法。只按方法名判定会把用户自己写的 `to_int` 误报成转换结论。
-    fn record_method_cast(&mut self, call_id: NodeIdRef, method: &str, result: &Type) {
+    fn record_method_cast(
+        &mut self,
+        call_id: NodeIdRef,
+        _receiver: &HirExpr,
+        method: &str,
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        result: &Type,
+    ) {
         let Some(kind) = cast_kind_for_method(method) else {
             return;
         };
@@ -460,12 +462,22 @@ impl Inferencer {
         if crate::typeck::methods::method_call_spec(&resolution.receiver, method).is_none() {
             return;
         }
+        let plan = crate::typeck::rules::numeric::method_plan(
+            kind,
+            &resolution.receiver,
+            result,
+            args,
+            named_args,
+        )
+        .ok()
+        .flatten();
         self.recorded_casts.push((
             call_id,
             CastConclusion {
                 source: resolution.receiver,
                 target: result.clone(),
                 kind,
+                plan,
             },
         ));
     }
@@ -501,12 +513,16 @@ impl Inferencer {
         let Some(source) = self.lookup_recorded_expr_type(argument.id()) else {
             return;
         };
+        let plan = crate::typeck::rules::numeric::method_plan(kind, &source, result, &[], &[])
+            .ok()
+            .flatten();
         self.recorded_casts.push((
             call_id,
             CastConclusion {
                 source,
                 target: result.clone(),
                 kind,
+                plan,
             },
         ));
     }
@@ -527,6 +543,7 @@ impl Inferencer {
                 source,
                 target: result.clone(),
                 kind: CastKind::DynTrait,
+                plan: None,
             },
         ));
     }
@@ -580,6 +597,33 @@ impl Inferencer {
         // memory_pool 静态配额检查（旧 HM 同口径，字面量可判时拒绝超配额分配）。
         if matches!(&resolved_receiver, Type::MemoryPool) {
             self.check_memory_pool_method_quota(receiver, method, args, span);
+        }
+        // Scalar `to_dtype`/`to` refine the argument-dependent signature to the
+        // statically named target dtype; dynamic strings remain `any`.
+        if resolved_receiver
+            .as_dtype()
+            .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
+            && matches!(method, "to_dtype" | "to")
+        {
+            self.check_dispatch_method_call(
+                &resolved_receiver,
+                method,
+                &arg_types,
+                &arg_spans,
+                span,
+            );
+            self.recorded_method_resolutions.push((
+                call_id,
+                ResultMethodResolution {
+                    receiver: resolved_receiver.clone(),
+                    method: method.to_string(),
+                    owner: crate::common::results::MethodOwner::External,
+                    member: crate::common::results::MethodMember::Method,
+                },
+            ));
+            return crate::typeck::rules::numeric::dtype_method_result(
+                crate::typeck::rules::numeric::static_dtype_arg(args, named_args),
+            );
         }
         // Check 4（资源安全）：梯度跟踪张量与视图/别名源不得原地修改。
         if matches!(method, "fill_" | "add_" | "mul_") {

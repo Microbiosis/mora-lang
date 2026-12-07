@@ -561,6 +561,7 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "char" => Type::Char,
             "bool" => Type::Bool,
             "nil" => Type::Nil,
+            "casterror" => Type::CastError,
             "context" => Type::Context,
             "tcp_listener" | "tcplistener" => Type::TcpListener,
             "tcp_stream" | "tcpstream" => Type::TcpStream,

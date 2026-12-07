@@ -120,7 +120,9 @@ pub fn children_of_expr<'a>(expr: &'a HirExpr, out: &mut Vec<HirChildRef<'a>>) {
                 out.push(HirChildRef::Expr(value));
             }
         }
-        HirExprKind::DynTrait { expr, .. } | HirExprKind::Try { expr } => {
+        HirExprKind::DynTrait { expr, .. }
+        | HirExprKind::NumericCast { expr, .. }
+        | HirExprKind::Try { expr } => {
             out.push(HirChildRef::Expr(expr));
         }
         HirExprKind::TensorSlice { target, axes } => {

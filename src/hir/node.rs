@@ -312,6 +312,11 @@ pub enum HirExprKind {
         trait_name: String,
         generics: Vec<TypeHint>,
     },
+    /// Explicit numeric `as` conversion; the checker resolves its scalar plan.
+    NumericCast {
+        expr: Box<HirExpr>,
+        target: TypeHint,
+    },
     TensorSlice {
         target: Box<HirExpr>,
         axes: Vec<HirSliceAxis>,
@@ -694,7 +699,9 @@ impl HirExpr {
                     out.push(Work::Expr(value));
                 }
             }
-            HirExprKind::DynTrait { expr, .. } | HirExprKind::Try { expr } => {
+            HirExprKind::DynTrait { expr, .. }
+            | HirExprKind::NumericCast { expr, .. }
+            | HirExprKind::Try { expr } => {
                 out.push(Work::Expr(*expr));
             }
             HirExprKind::TensorSlice { target, axes } => {

@@ -85,6 +85,7 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
+use crate::common::diagnostic::Diagnostic;
 use crate::common::results::{
     CastConclusion, CastKind, MethodOwner, MethodResolution as ResultMethodResolution,
     MethodReturnKey, TraitResolution,

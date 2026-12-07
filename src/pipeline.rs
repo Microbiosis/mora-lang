@@ -382,7 +382,7 @@ pub fn compile_eval_source(
     dyn_names: &[String],
     opt: OptLevel,
 ) -> MoraResult<ControlProgram> {
-    let hir = parse_source_to_hir(source).map_err(PipelineError::into_mora)?;
+    let mut hir = parse_source_to_hir(source).map_err(PipelineError::into_mora)?;
     let mut imported = crate::typeck::modules::ImportedModuleSymbols::default();
     for name in dyn_names {
         imported
@@ -394,6 +394,9 @@ pub fn compile_eval_source(
         return Err(MoraError::from_type_errors(&output.errors));
     }
     crate::typeck::elaborate::populate_result_tables(&hir, &mut output);
+    for diagnostic in output.diagnostics {
+        hir.push_diagnostic(diagnostic);
+    }
     let typed = TypedHirProgram::elaborate_with_imports(hir, output.results, Vec::new()).map_err(
         |missing| {
             MoraError::Other(format!(

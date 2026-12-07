@@ -922,6 +922,10 @@
       "class": "Contract",
       "note": "Contract tests for numeric_tower_div_mod."
     },
+    "tests/numeric_cast_result.rs": {
+      "class": "Contract",
+      "note": "Contract tests for checked numeric as results, constant folding, RNE quantization, L3001 reachability warnings, fail-closed lowering, and VM/AOT/optimizer parity."
+    },
     "tests/numeric_tower.rs": {
       "class": "Contract",
       "note": "Contract tests for numeric_tower."

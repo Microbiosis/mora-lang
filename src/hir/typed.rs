@@ -7,7 +7,7 @@
 //! - `AnalysisSnapshot` 是给 LSP 的只读投影：按源码位置索引的类型结论，与编译器主流程解耦。
 
 use crate::common::Span;
-use crate::common::diagnostic::Diagnostic;
+use crate::common::diagnostic::{Diagnostic, Severity};
 use crate::common::types::Type;
 use crate::hir::id::NodeIdRef;
 use crate::hir::program::HirProgram;
@@ -137,7 +137,11 @@ impl TypedHirProgram {
         results: TypeckResults,
         imported: Vec<ImportedModuleInfo>,
     ) -> Result<Self, TypedHirError> {
-        if program.has_diagnostics() {
+        if program
+            .diagnostics()
+            .iter()
+            .any(|diagnostic| diagnostic.severity == Severity::Error)
+        {
             return Err(TypedHirError::Diagnostics(program.diagnostics().to_vec()));
         }
         let mut missing = Vec::new();

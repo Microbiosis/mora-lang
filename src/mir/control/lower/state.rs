@@ -109,6 +109,27 @@ impl<'a> ProgramLowerer<'a> {
                 trait_name,
                 generics,
             } => self.validate_dyn_trait_cast(expr, trait_name, generics)?,
+            HirExprKind::NumericCast { target, .. } => {
+                let cast = self
+                    .results
+                    .cast_conclusion(expr.id())
+                    .ok_or_else(|| missing_conclusion(expr, "cast_conclusions", "numeric cast"))?;
+                if cast.kind != CastKind::As {
+                    return Err(inconsistent_conclusion(
+                        expr,
+                        "cast_conclusions",
+                        format!("expected As cast, found {:?}", cast.kind),
+                    ));
+                }
+                self.validate_cast_conclusion(expr, cast)?;
+                if target.to_type().as_dtype() != cast.plan.and_then(|plan| plan.target()) {
+                    return Err(inconsistent_conclusion(
+                        expr,
+                        "cast_conclusions",
+                        "numeric CastPlan target does not match the HIR target type",
+                    ));
+                }
+            }
             _ => {}
         }
 
@@ -232,6 +253,29 @@ impl<'a> ProgramLowerer<'a> {
                 }
             }
         }
+        if resolution.owner == MethodOwner::External
+            && resolution
+                .receiver
+                .as_dtype()
+                .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
+            && let Some(kind) = CastKind::from_method(method)
+        {
+            let cast = self.results.cast_conclusion(call.id()).ok_or_else(|| {
+                missing_conclusion(
+                    call,
+                    "cast_conclusions",
+                    format!("numeric method '{method}'"),
+                )
+            })?;
+            if cast.kind != kind {
+                return Err(inconsistent_conclusion(
+                    call,
+                    "cast_conclusions",
+                    format!("expected {kind:?} cast, found {:?}", cast.kind),
+                ));
+            }
+            self.validate_cast_conclusion(call, cast)?;
+        }
         Ok(())
     }
 
@@ -348,10 +392,15 @@ impl<'a> ProgramLowerer<'a> {
                 ),
             ));
         }
+        crate::common::numeric_cast::validate_plan(cast).map_err(|message| {
+            inconsistent_conclusion(call, "cast_conclusions", message.to_string())
+        })?;
         let source_expr = match &call.kind {
             HirExprKind::MethodCall { receiver, .. } => Some(receiver.as_ref()),
             HirExprKind::Call { args, .. } => args.first(),
-            HirExprKind::DynTrait { expr, .. } => Some(expr.as_ref()),
+            HirExprKind::DynTrait { expr, .. } | HirExprKind::NumericCast { expr, .. } => {
+                Some(expr.as_ref())
+            }
             _ => None,
         };
         let Some(source_expr) = source_expr else {

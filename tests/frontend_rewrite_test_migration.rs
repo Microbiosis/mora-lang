@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_458;
+const EXPECTED_NEW_PASSED: u64 = 2_466;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 285);
+    assert_eq!(ledger.entries.len(), 293);
     assert!(
         ledger
             .entries
@@ -504,6 +504,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lowering_typed_results.rs::imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods",
         "tests/lowering_typed_results.rs::imported_method_effect_rows_feed_spawn_lowering",
         "tests/lowering_typed_results.rs::pre_change_control_program_golden_matches_current_lowering",
+        "tests/numeric_cast_result.rs::checked_cast_has_result_type_and_constants_fail_statically",
+        "tests/numeric_cast_result.rs::scalar_matrix_distinguishes_total_and_checked_conversions",
+        "tests/numeric_cast_result.rs::float_to_int_truncates_and_reports_all_cast_errors",
+        "tests/numeric_cast_result.rs::constant_folding_to_ok_preserves_result_type",
+        "tests/numeric_cast_result.rs::to_dtype_and_to_use_round_to_nearest_even",
+        "tests/numeric_cast_result.rs::to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001",
+        "tests/numeric_cast_result.rs::missing_cast_conclusion_fails_closed_in_lowering",
+        "tests/numeric_cast_result.rs::vm_aot_and_optimizer_preserve_cast_parity",
     ];
     expected.sort();
     assert_eq!(actual, expected);

@@ -2,6 +2,8 @@
 //! 分块持久化列表（`list`）与外部宿主对象契约（`HostObject`）。
 
 use crate::common::sync::Mutex;
+use crate::common::{CastError, CastPlan, DType, NumericValue, ScalarValue, apply_cast_plan};
+use crate::error::{MoraError, MoraResult};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -513,6 +515,194 @@ impl MergeStrategy {
 }
 
 impl Value {
+    /// Apply the runtime representation of a checked numeric conversion method.
+    /// Semantic rules remain in `common::numeric_cast`; this adapter only maps
+    /// between Mora values and the exact numeric payload used by those rules.
+    pub(crate) fn numeric_conversion(
+        &self,
+        method: &str,
+        args: &[Value],
+    ) -> Option<MoraResult<Value>> {
+        match method {
+            "dtype" => {
+                let dtype = match self {
+                    Value::Int(_) => DType::I64,
+                    Value::Float(_) => DType::F64,
+                    Value::Scalar(scalar) => scalar.dtype(),
+                    other => {
+                        return Some(Err(MoraError::Runtime(format!(
+                            "dtype expects a number, got {}",
+                            crate::flow::type_name(other)
+                        ))));
+                    }
+                };
+                Some(Ok(Value::String(dtype.short_name().to_string())))
+            }
+            "to_dtype" | "to" => {
+                if args.len() != 1 {
+                    return Some(Err(MoraError::Runtime(format!(
+                        "{method}(dtype) requires 1 argument, got {}",
+                        args.len()
+                    ))));
+                }
+                let Some(Value::String(name)) = args.first() else {
+                    return Some(Err(MoraError::Runtime(format!(
+                        "{method}(dtype) requires a dtype string argument"
+                    ))));
+                };
+                let target = match DType::from_name(name) {
+                    Some(target) => target,
+                    None => {
+                        return Some(Err(MoraError::Runtime(format!(
+                            "{method}: unknown dtype '{name}'"
+                        ))));
+                    }
+                };
+                let result = (|| {
+                    let (source, value) = self.numeric_input()?;
+                    let output = apply_cast_plan(
+                        value,
+                        CastPlan::ToDType {
+                            source,
+                            target: Some(target),
+                        },
+                    )
+                    .map_err(|error| MoraError::Runtime(format!("{method}: {error}")))?;
+                    Ok(Value::from_numeric(output, target))
+                })();
+                Some(result)
+            }
+            "to_float" | "to_int" => {
+                if !args.is_empty() {
+                    return Some(Err(MoraError::Runtime(format!(
+                        "{method} expects 0 arguments"
+                    ))));
+                }
+                let result = (|| {
+                    let (source, value) = self.numeric_input()?;
+                    let plan = if method == "to_float" {
+                        CastPlan::ToFloat { source }
+                    } else {
+                        CastPlan::ToInt { source }
+                    };
+                    let target = plan.target().expect("numeric method plan has a target");
+                    let output = apply_cast_plan(value, plan)
+                        .map_err(|error| MoraError::Runtime(format!("{method}: {error}")))?;
+                    Ok(Value::from_numeric(output, target))
+                })();
+                Some(result)
+            }
+            "__checked_numeric_cast" => {
+                if args.len() != 1 {
+                    return Some(Err(MoraError::Runtime(
+                        "checked numeric cast expects one dtype argument".to_string(),
+                    )));
+                }
+                let Some(Value::String(name)) = args.first() else {
+                    return Some(Err(MoraError::Runtime(
+                        "checked numeric cast requires a dtype string".to_string(),
+                    )));
+                };
+                let target = match DType::from_name(name) {
+                    Some(target) => target,
+                    None => {
+                        return Some(Err(MoraError::Runtime(format!(
+                            "checked numeric cast: unknown dtype '{name}'"
+                        ))));
+                    }
+                };
+                let result = (|| {
+                    let (source, value) = self.numeric_input()?;
+                    Ok(
+                        match apply_cast_plan(
+                            value,
+                            CastPlan::As {
+                                source,
+                                target,
+                                checked: true,
+                            },
+                        ) {
+                            Ok(output) => Value::result_ok(Value::from_numeric(output, target)),
+                            Err(error) => Value::result_err(Value::cast_error(error)),
+                        },
+                    )
+                })();
+                Some(result)
+            }
+            _ => None,
+        }
+    }
+
+    fn numeric_input(&self) -> MoraResult<(DType, NumericValue)> {
+        match self {
+            Value::Int(value) => Ok((DType::I64, NumericValue::Int(*value))),
+            Value::Float(value) => Ok((DType::F64, NumericValue::Float(*value))),
+            Value::Scalar(scalar) => {
+                let dtype = scalar.dtype();
+                let value = if dtype.is_float() {
+                    NumericValue::Float(scalar.as_f64())
+                } else if dtype == DType::U64 {
+                    NumericValue::UInt(match scalar {
+                        ScalarValue::U64(value) => *value,
+                        _ => unreachable!("dtype/value mismatch"),
+                    })
+                } else {
+                    NumericValue::Int(scalar.as_i64().ok_or_else(|| {
+                        MoraError::Runtime("integer scalar is out of range".to_string())
+                    })?)
+                };
+                Ok((dtype, value))
+            }
+            other => Err(MoraError::Runtime(format!(
+                "numeric conversion expects a number, got {}",
+                crate::flow::type_name(other)
+            ))),
+        }
+    }
+
+    fn from_numeric(value: NumericValue, target: DType) -> Value {
+        match value {
+            NumericValue::Int(value) if target == DType::I64 => Value::Int(value),
+            NumericValue::Int(value) => Value::Scalar(
+                ScalarValue::from_i64_checked(value, target)
+                    .expect("checked numeric conversion produced an in-range integer"),
+            ),
+            NumericValue::UInt(value) => Value::Scalar(ScalarValue::U64(value)),
+            NumericValue::Float(value) if target == DType::F64 => Value::Float(value),
+            NumericValue::Float(value) => Value::Scalar(
+                ScalarValue::from_f64_quantized(value, target)
+                    .expect("checked numeric conversion produced a representable float"),
+            ),
+        }
+    }
+
+    fn result_ok(value: Value) -> Value {
+        Value::EnumVariant {
+            enum_name: "result".to_string(),
+            variant: "Ok".to_string(),
+            payload: vec![value],
+            const_args: Vec::new(),
+        }
+    }
+
+    fn result_err(error: Value) -> Value {
+        Value::EnumVariant {
+            enum_name: "result".to_string(),
+            variant: "Err".to_string(),
+            payload: vec![error],
+            const_args: Vec::new(),
+        }
+    }
+
+    fn cast_error(error: CastError) -> Value {
+        Value::EnumVariant {
+            enum_name: "CastError".to_string(),
+            variant: error.variant_name().to_string(),
+            payload: Vec::new(),
+            const_args: Vec::new(),
+        }
+    }
+
     /// 返回值可用的方法名列表（`methods_of(value)` builtin 用）。
     /// 内禀属性贴近数据定义（Lua 5.4 元表同源思想），dispatch 不再跨模块
     /// 查方法表。

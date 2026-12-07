@@ -547,8 +547,11 @@ fn as_dyn_cst_and_hir() {
     assert_eq!(generics.len(), 1);
     assert_eq!(generics[0].to_type(), &mora::common::types::Type::Int);
 
-    // 非 dyn 的 as 转换在旧管线里没有语义（witness 层忽略），这里保持同一口径。
-    assert!(is_var(let_value(&program, 2), "v"), "as int 不改变表达式");
+    let HirExprKind::NumericCast { expr, target } = &let_value(&program, 2).kind else {
+        panic!("数值 as 必须保留为显式 NumericCast");
+    };
+    assert!(is_var(expr, "v"));
+    assert_eq!(target.to_type(), &mora::common::types::Type::Int);
 }
 
 #[test]

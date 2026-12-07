@@ -1995,6 +1995,62 @@
       "reason": "R2-3 Fix Round 3 projects imported supertrait default effect rows onto root-local implementors after finalization, preserves explicit override rows, and verifies spawned lowering plus parent-default runtime dispatch.",
       "related_item": "Task R2-3 Fix Round 3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::checked_cast_has_result_type_and_constants_fail_statically",
+      "category": "added",
+      "reason": "R2-4 verifies checked numeric as has a Result type and invalid constants fail during elaboration.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::scalar_matrix_distinguishes_total_and_checked_conversions",
+      "category": "added",
+      "reason": "R2-4 pins the approved scalar matrix for identity, widening, integer-range, and low-precision checked casts.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::float_to_int_truncates_and_reports_all_cast_errors",
+      "category": "added",
+      "reason": "R2-4 verifies float-to-int truncation toward zero and Overflow, NonFinite, and NotRepresentable Result errors.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::constant_folding_to_ok_preserves_result_type",
+      "category": "added",
+      "reason": "R2-4 proves valid constant casts fold to Ok while retaining result<int, CastError> through lowering and execution.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::to_dtype_and_to_use_round_to_nearest_even",
+      "category": "added",
+      "reason": "R2-4 verifies explicit to_dtype/to quantization uses round-to-nearest-even and rejects non-finite or overflowing inputs.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001",
+      "category": "added",
+      "reason": "R2-4 verifies pure conversion result types, runtime MoraError failures, and non-blocking L3001 warnings on untrusted reachability.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::missing_cast_conclusion_fails_closed_in_lowering",
+      "category": "added",
+      "reason": "R2-4 requires cast conclusions and consistent CastPlans for numeric as and builtin numeric methods during lowering.",
+      "related_item": "Task R2-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::vm_aot_and_optimizer_preserve_cast_parity",
+      "category": "added",
+      "reason": "R2-4 compares representative checked casts across optimizer levels, MORABC02 AOT execution, and native-JIT-enabled/disabled runtime settings.",
+      "related_item": "Task R2-4",
+      "added_kind": "new_coverage"
     }
   ]
 }

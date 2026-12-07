@@ -1,6 +1,6 @@
 //! v0.110.0: 数值方法辅助函数，委托给 `math.*` builtin。
 
-use crate::error::{MoraError, MoraResult};
+use crate::error::MoraResult;
 use crate::value::Value;
 
 /// 数值方法链（x.abs() / x.sqrt() / x.sin() 等）。
@@ -25,66 +25,8 @@ pub(super) fn call_method_numeric(
     args: &[Value],
     is_int: bool,
 ) -> MoraResult<Value> {
-    // ── 类型转换方法（不走 math.*）──
-    match method {
-        "dtype" => {
-            let dt = match recv {
-                Value::Int(_) => crate::common::DType::I64,
-                Value::Float(_) => crate::common::DType::F64,
-                Value::Scalar(s) => s.dtype(),
-                _ => unreachable!(),
-            };
-            return Ok(Value::String(dt.short_name().to_string()));
-        }
-        "to_dtype" | "to" => {
-            let Some(Value::String(name)) = args.first() else {
-                return Err(MoraError::Runtime(format!(
-                    "{method}(dtype) requires a dtype string argument"
-                )));
-            };
-            let target_dt = crate::common::DType::from_name(name)
-                .ok_or_else(|| MoraError::Runtime(format!("{method}: unknown dtype '{name}'")))?;
-            let val_f64 = match recv {
-                Value::Int(n) => *n as f64,
-                Value::Float(f) => *f,
-                Value::Scalar(s) => s.as_f64(),
-                _ => 0.0,
-            };
-            return Ok(crate::value::tensor::scalar_value_for_dtype(
-                val_f64, target_dt,
-            ));
-        }
-        "to_float" => match recv {
-            Value::Int(n) => return Ok(Value::Float(*n as f64)),
-            Value::Float(_) => return Ok(recv.clone()),
-            Value::Scalar(s) => return Ok(Value::Float(s.as_f64())),
-            _ => {}
-        },
-        "to_int" => match recv {
-            Value::Float(f) => {
-                if f.is_nan() || f.is_infinite() {
-                    return Err(MoraError::Runtime(
-                        "to_int: NaN/Inf cannot convert to int".to_string(),
-                    ));
-                }
-                return Ok(Value::Int(*f as i64));
-            }
-            Value::Int(_) => return Ok(recv.clone()),
-            Value::Scalar(s) => {
-                if let Some(n) = s.as_i64() {
-                    return Ok(Value::Int(n));
-                }
-                let f = s.as_f64();
-                if f.is_nan() || f.is_infinite() {
-                    return Err(MoraError::Runtime(
-                        "to_int: NaN/Inf cannot convert to int".to_string(),
-                    ));
-                }
-                return Ok(Value::Int(f as i64));
-            }
-            _ => {}
-        },
-        _ => {}
+    if let Some(result) = recv.numeric_conversion(method, args) {
+        return result;
     }
     // ── 其他方法委托给 math.* builtin ──
     // 构造 args = [recv, ..args]

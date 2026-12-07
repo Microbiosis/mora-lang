@@ -82,6 +82,7 @@ fn lower_expr_chain(
             named_keys: Vec<&'a str>,
             receiver_ty: Option<Type>,
             member: Option<MethodMember>,
+            numeric_plan: Option<crate::common::CastPlan>,
         },
         StartShortCircuit {
             right: &'a HirExpr,
@@ -157,6 +158,10 @@ fn lower_expr_chain(
                 named_keys,
                 receiver_ty: resolution.map(|resolved| resolved.receiver.clone()),
                 member: resolution.map(|resolved| resolved.member),
+                numeric_plan: prog
+                    .results
+                    .cast_conclusion(call.id())
+                    .and_then(|cast| cast.plan),
             });
             for (_, value) in named_args.iter().rev() {
                 tasks.push(ChainTask::Eval(value));
@@ -298,18 +303,32 @@ fn lower_expr_chain(
                 named_keys,
                 receiver_ty,
                 member,
+                numeric_plan,
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
-                let named_args: Vec<(SymId, VReg)> = named_keys
+                let mut named_args: Vec<(SymId, VReg)> = named_keys
                     .into_iter()
                     .zip(named_vals)
                     .map(|(k, r)| (prog.intern(k), r))
                     .collect();
                 let start = vals.len() - arg_count;
-                let arg_regs: Vec<VReg> = vals.drain(start..).collect();
+                let mut arg_regs: Vec<VReg> = vals.drain(start..).collect();
                 let recv_reg = vals.pop().expect("method receiver reg present");
                 let dst = stack.current_mut().alloc_reg();
+                if let Some(crate::common::CastPlan::ToDType {
+                    target: Some(target),
+                    ..
+                }) = numeric_plan
+                {
+                    arg_regs = vec![
+                        stack
+                            .current_mut()
+                            .emit_const(ControlConst::String(target.short_name().to_string())),
+                    ];
+                    named_args.clear();
+                }
+                let method = numeric_method_name(numeric_plan, method);
                 let method_sym = prog.intern(method);
                 let resolved_struct = match receiver_ty {
                     Some(Type::Concrete { name, .. }) => Some(name),
@@ -509,6 +528,80 @@ fn lower_expr_single(
                 src,
                 trait_name: tsym,
                 generics: gen_strs,
+            });
+            Ok(FlowState::Active(dst))
+        }
+
+        HirExprKind::NumericCast { expr: inner, .. } => {
+            let src = match lower_expr(stack, prog, inner, false)? {
+                FlowState::Active(reg) => reg,
+                FlowState::Terminated => return Ok(FlowState::Terminated),
+            };
+            let cast = prog
+                .results
+                .cast_conclusion(expr.id())
+                .ok_or_else(|| missing_conclusion(expr, "cast_conclusions", "numeric cast"))?;
+            let plan = cast
+                .plan
+                .ok_or_else(|| missing_conclusion(expr, "cast_conclusions", "numeric CastPlan"))?;
+            if let Some(constant) = prog.results.constant_conclusion(expr.id()) {
+                let expected_ty = prog.results.expr_type(expr.id()).ok_or_else(|| {
+                    missing_conclusion(expr, "expr_types", "folded numeric cast type")
+                })?;
+                if &constant.ty != expected_ty {
+                    return Err(MoraError::Other(format!(
+                        "internal error: folded numeric cast type mismatch at node #{}",
+                        expr.id().get()
+                    )));
+                }
+                let value = stack
+                    .current_mut()
+                    .emit_const(constant_to_const(&constant.value));
+                let dst = if plan.is_checked() {
+                    let dst = stack.current_mut().alloc_reg();
+                    stack.current_mut().emit(ControlInst::Call {
+                        dst,
+                        target: CalleeTarget::Builtin(BuiltinFnId::Ok),
+                        args: vec![value],
+                        named_args: Vec::new(),
+                    });
+                    dst
+                } else {
+                    value
+                };
+                return Ok(FlowState::Active(dst));
+            }
+            let crate::common::CastPlan::As {
+                source,
+                target,
+                checked,
+            } = plan
+            else {
+                return Err(MoraError::Other(format!(
+                    "internal error: numeric 'as' node #{} has a non-As CastPlan",
+                    expr.id().get()
+                )));
+            };
+            if source == target && !checked {
+                let dst = stack.current_mut().alloc_reg();
+                stack.current_mut().emit(ControlInst::Copy(dst, src));
+                return Ok(FlowState::Active(dst));
+            }
+            let target_name = stack
+                .current_mut()
+                .emit_const(ControlConst::String(target.short_name().to_string()));
+            let method = if checked {
+                "__checked_numeric_cast"
+            } else {
+                "to_dtype"
+            };
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::MethodCall {
+                dst,
+                receiver: src,
+                method: prog.intern(method),
+                args: vec![target_name],
+                named_args: Vec::new(),
             });
             Ok(FlowState::Active(dst))
         }
@@ -1068,6 +1161,15 @@ pub(super) fn lower_select(
     Ok(FlowState::Active(dst))
 }
 
+fn numeric_method_name(plan: Option<crate::common::CastPlan>, fallback: &str) -> &str {
+    match plan {
+        Some(crate::common::CastPlan::ToInt { .. }) => "to_int",
+        Some(crate::common::CastPlan::ToFloat { .. }) => "to_float",
+        Some(crate::common::CastPlan::ToDType { .. }) => "to_dtype",
+        _ => fallback,
+    }
+}
+
 fn field_projection_layout(
     prog: &ProgramLowerer<'_>,
     resolved_struct: Option<&str>,
@@ -1116,6 +1218,23 @@ fn lower_call(
             missing_conclusion(call, "method_resolutions", format!("method '{method}'"))
         })?;
         let dst = stack.current_mut().alloc_reg();
+        let numeric_plan = prog
+            .results
+            .cast_conclusion(call.id())
+            .and_then(|cast| cast.plan);
+        let method = numeric_method_name(numeric_plan, method);
+        if let Some(crate::common::CastPlan::ToDType {
+            target: Some(target),
+            ..
+        }) = numeric_plan
+        {
+            arg_regs = vec![
+                stack
+                    .current_mut()
+                    .emit_const(ControlConst::String(target.short_name().to_string())),
+            ];
+            named_regs.clear();
+        }
         let method_sym = prog.intern(method);
         if let Type::BuiltinModule(module) = &resolution.receiver {
             let kind = module_object_by_name(module).ok_or_else(|| {

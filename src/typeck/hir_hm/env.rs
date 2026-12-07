@@ -4,7 +4,7 @@ use super::*;
 
 impl Inferencer {
     pub(crate) fn new() -> Self {
-        Self {
+        let mut inferencer = Self {
             hm: HMInference::new(),
             scopes: vec![HashMap::new()],
             struct_layouts: HashMap::new(),
@@ -60,7 +60,21 @@ impl Inferencer {
             active_unpack_skolems: Vec::new(),
             active_dtype_vars: HashSet::new(),
             errors: Vec::new(),
-        }
+        };
+        inferencer.enum_layouts.insert(
+            "CastError".to_string(),
+            EnumLayout {
+                type_params: Vec::new(),
+                const_params: Vec::new(),
+                param_kinds: Vec::new(),
+                variants: vec![
+                    ("NotRepresentable".to_string(), Vec::new()),
+                    ("Overflow".to_string(), Vec::new()),
+                    ("NonFinite".to_string(), Vec::new()),
+                ],
+            },
+        );
+        inferencer
     }
 
     /// 新建推断器并把 import 预扫描得到的符号注入 env。
@@ -362,6 +376,7 @@ impl Inferencer {
                 source: self.hm.subst.apply(&raw.source),
                 target: self.hm.subst.apply(&raw.target),
                 kind: raw.kind,
+                plan: raw.plan,
             };
             let _ = results.insert_cast_conclusion(id, conclusion);
         }
@@ -389,6 +404,7 @@ impl Inferencer {
         HirInferOutput {
             results,
             errors: self.errors,
+            diagnostics: Vec::new(),
             top_bindings,
             fn_effect_rows: self.effect_rows,
             method_effect_rows: self.method_effect_rows,

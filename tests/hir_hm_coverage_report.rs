@@ -38,6 +38,7 @@ fn kinds_of(kind: &HirExprKind) -> &'static str {
         HirExprKind::Handle { .. } => "Handle",
         HirExprKind::Block(_) => "Block",
         HirExprKind::DynTrait { .. } => "DynTrait",
+        HirExprKind::NumericCast { .. } => "NumericCast",
         HirExprKind::Pipe { .. } => "Pipe",
         HirExprKind::Quasiquote { .. } => "Quasiquote",
         HirExprKind::Unpack { .. } => "Unpack",

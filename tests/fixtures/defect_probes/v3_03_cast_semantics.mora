@@ -1,8 +1,12 @@
--- v3-03: 同一个 as 在 Float 上饱和、在 Int 上截断
+// v3-03: checked numeric casts return Result and never saturate or wrap.
 let big = 1.0 * 1000000000.0 * 10000000000.0
+let negative_float = 0.0 - 1.9
+let negative_int = 0i - 1i
+let positive_float = 1.9
+let wide_int = 4294967296i
 print("1e19 as int =", big as int)
-print("-1.9 as int =", (0.0 - 1.9) as int)
-print("-1 as u32 =", (0i - 1i) as u32)
-print("-1.9 as u32 =", (0.0 - 1.9) as u32)
-print("1.9 as u32 =", 1.9 as u32)
-print("4294967296 as u32 =", 4294967296i as u32)
+print("-1.9 as int =", negative_float as int)
+print("-1 as u32 =", negative_int as u32)
+print("-1.9 as u32 =", negative_float as u32)
+print("1.9 as u32 =", positive_float as u32)
+print("4294967296 as u32 =", wide_int as u32)

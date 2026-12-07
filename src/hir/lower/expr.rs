@@ -179,7 +179,7 @@ impl<'a> Lower<'a> {
                     index += 1;
                     current = self.try_expr(current);
                 }
-                // 后缀 `as dyn Trait`：trait object 强制转换（HIR DynTrait）。
+                // 后缀 `as Type`：数值转换或 trait object 强制转换。
                 SyntaxElement::Token(token) if token.kind() == SyntaxKind::AsKw => {
                     index += 1;
                     let Some(SyntaxElement::Node(type_node)) = elements.get(index) else {
@@ -282,10 +282,8 @@ impl<'a> Lower<'a> {
         )
     }
 
-    /// `expr as Type` 后缀。
-    ///
-    /// 旧管线只给 `as dyn Trait` 语义（值包装成 trait object）；其余类型转换在
-    /// witness 层被忽略，这里保持同一口径：非 dyn 目标不改变表达式。
+    /// `expr as Type` 后缀。数值目标保留为显式 HIR 节点，交由类型规则解析；
+    /// 非数值且非 dyn 的目标保持既有范围外行为。
     pub(super) fn lower_as_coercion(
         &mut self,
         type_node: &SyntaxNode,
@@ -293,6 +291,23 @@ impl<'a> Lower<'a> {
     ) -> Option<HirExpr> {
         let tokens = significant_tokens(type_node);
         if tokens.first().map(|token| token.kind()) != Some(SyntaxKind::DynKw) {
+            let target = self.lower_type(type_node);
+            if target
+                .to_type()
+                .as_dtype()
+                .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
+            {
+                let span = expr.span;
+                return Some(HirExpr::new(
+                    self.ids.alloc(),
+                    span,
+                    MacroScopeSet::empty(),
+                    HirExprKind::NumericCast {
+                        expr: Box::new(expr),
+                        target,
+                    },
+                ));
+            }
             return Some(expr);
         }
         let Some(name_token) = tokens.get(1) else {

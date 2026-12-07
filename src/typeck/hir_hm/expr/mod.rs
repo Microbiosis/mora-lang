@@ -100,6 +100,37 @@ impl Inferencer {
                 k_param,
             } => self.infer_handle(effect, body, handler, k_param, expr.span.span),
             HirExprKind::Try { expr: inner } => self.infer_try(inner, expr.span.span),
+            HirExprKind::NumericCast {
+                expr: inner,
+                target,
+            } => {
+                let source = self.infer_expr(inner);
+                let target_ty = self.hm.resolve_type_aliases(target.to_type());
+                match crate::typeck::rules::numeric::as_plan(&source, &target_ty) {
+                    Ok(plan) => {
+                        let ty = crate::typeck::rules::numeric::result_type(plan);
+                        self.recorded_casts.push((
+                            expr.id(),
+                            CastConclusion {
+                                source,
+                                target: ty.clone(),
+                                kind: CastKind::As,
+                                plan: Some(plan),
+                            },
+                        ));
+                        ty
+                    }
+                    Err(message) => {
+                        self.push_hm_error(HmTypeError::UnificationFailure {
+                            expected: "checked numeric conversion permitted by the scalar matrix"
+                                .to_string(),
+                            got: message.to_string(),
+                            span: Some(expr.span.span),
+                        });
+                        Type::Error
+                    }
+                }
+            }
             HirExprKind::DynTrait {
                 expr: inner,
                 trait_name,

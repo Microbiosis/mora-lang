@@ -5,6 +5,7 @@
 //! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 保持旧语义。
 
 use crate::common::BinaryOp;
+use crate::common::types::Type;
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirSelectArm, HirSliceAxis,
@@ -18,14 +19,14 @@ use crate::mir::control::ir::{
 
 use super::pattern::compile_pattern;
 use super::state::{
-    ChildBody, FlowState, ProgramLowerer, ScopeStack, VarBinding, literal_to_const,
-    module_object_by_name, scan_max_handler_arg, uses_identifier,
+    ChildBody, FlowState, ProgramLowerer, ScopeStack, VarBinding, constant_to_const,
+    missing_conclusion, module_object_by_name, scan_max_handler_arg, uses_identifier,
 };
 
 /// 依据返回值类型做统一调度：链式构造走迭代实现，其余逐变体降低。
 pub(super) fn lower_expr(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     expr: &HirExpr,
     in_tail: bool,
 ) -> MoraResult<FlowState> {
@@ -54,7 +55,7 @@ pub(super) fn lower_expr(
 /// 任意深度的运算符或一元链都不会溢出 OS 线程栈。
 fn lower_expr_chain(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     root: &HirExpr,
 ) -> MoraResult<FlowState> {
     use crate::value::BuiltinKind;
@@ -78,6 +79,7 @@ fn lower_expr_chain(
             method: &'a str,
             arg_count: usize,
             named_keys: Vec<&'a str>,
+            receiver_ty: Option<Type>,
         },
         StartShortCircuit {
             right: &'a HirExpr,
@@ -115,44 +117,54 @@ fn lower_expr_chain(
     /// 把语法糖方法调用（模块对象或普通方法）压入迭代任务栈。
     fn push_method_call<'a>(
         tasks: &mut Vec<ChainTask<'a>>,
-        stack: &mut ScopeStack,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
+        call: &HirExpr,
         receiver: &'a HirExpr,
         method: &'a str,
         args: &'a [HirExpr],
         named_args: &'a [(String, HirExpr)],
-    ) {
+    ) -> MoraResult<()> {
         let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
-        if let HirExprKind::Variable(mod_name) = &receiver.kind
-            && stack.resolve_binding(prog, mod_name, false).is_none()
-            && let Some(kind) = module_object_by_name(mod_name)
-        {
+        let resolution = if matches!(call.kind, HirExprKind::MethodCall { .. }) {
+            prog.results.method_resolution(call.id())
+        } else {
+            None
+        };
+        if let Some(Type::BuiltinModule(module)) = resolution.map(|resolved| &resolved.receiver) {
+            let kind = module_object_by_name(module).ok_or_else(|| {
+                MoraError::Other(format!(
+                    "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
+                    call.id().get()
+                ))
+            })?;
             tasks.push(ChainTask::EmitModuleCall {
                 kind,
                 method,
                 arg_count: args.len(),
                 named_keys,
             });
-            for (_, v) in named_args.iter().rev() {
-                tasks.push(ChainTask::Eval(v));
+            for (_, value) in named_args.iter().rev() {
+                tasks.push(ChainTask::Eval(value));
             }
-            for a in args.iter().rev() {
-                tasks.push(ChainTask::Eval(a));
+            for arg in args.iter().rev() {
+                tasks.push(ChainTask::Eval(arg));
             }
         } else {
             tasks.push(ChainTask::EmitMethodCall {
                 method,
                 arg_count: args.len(),
                 named_keys,
+                receiver_ty: resolution.map(|resolved| resolved.receiver.clone()),
             });
-            for (_, v) in named_args.iter().rev() {
-                tasks.push(ChainTask::Eval(v));
+            for (_, value) in named_args.iter().rev() {
+                tasks.push(ChainTask::Eval(value));
             }
-            for a in args.iter().rev() {
-                tasks.push(ChainTask::Eval(a));
+            for arg in args.iter().rev() {
+                tasks.push(ChainTask::Eval(arg));
             }
             tasks.push(ChainTask::Eval(receiver));
         }
+        Ok(())
     }
 
     let mut tasks = vec![ChainTask::Eval(root)];
@@ -160,69 +172,74 @@ fn lower_expr_chain(
 
     while let Some(task) = tasks.pop() {
         match task {
-            ChainTask::Eval(expr) => match &expr.kind {
-                HirExprKind::Call {
-                    callee: HirCallee::Builtin(HirBuiltinOp::Neg),
-                    args,
-                    named_args,
-                } if args.len() == 1 && named_args.is_empty() => {
-                    tasks.push(ChainTask::EmitUnary { op: UnaryOp::Neg });
-                    tasks.push(ChainTask::Eval(&args[0]));
-                }
-                HirExprKind::Call {
-                    callee: HirCallee::Builtin(HirBuiltinOp::Not),
-                    args,
-                    named_args,
-                } if args.len() == 1 && named_args.is_empty() => {
-                    tasks.push(ChainTask::EmitUnary { op: UnaryOp::Not });
-                    tasks.push(ChainTask::Eval(&args[0]));
-                }
-                HirExprKind::Binary { left, op, right } => {
-                    tasks.push(ChainTask::EmitBinary { op: *op });
-                    tasks.push(ChainTask::Eval(right));
-                    tasks.push(ChainTask::Eval(left));
-                }
-                HirExprKind::Pipe { left, right } => {
-                    tasks.push(ChainTask::EmitPipe);
-                    tasks.push(ChainTask::Eval(right));
-                    tasks.push(ChainTask::Eval(left));
-                }
-                HirExprKind::Or { left, right } => {
-                    tasks.push(ChainTask::StartShortCircuit {
-                        right,
-                        is_or: true,
-                        prev_vals_len: vals.len(),
-                    });
-                    tasks.push(ChainTask::Eval(left));
-                }
-                HirExprKind::And { left, right } => {
-                    tasks.push(ChainTask::StartShortCircuit {
-                        right,
-                        is_or: false,
-                        prev_vals_len: vals.len(),
-                    });
-                    tasks.push(ChainTask::Eval(left));
-                }
-                HirExprKind::MethodCall {
-                    receiver,
-                    method,
-                    args,
-                    named_args,
-                } => {
-                    push_method_call(&mut tasks, stack, prog, receiver, method, args, named_args);
-                }
-                HirExprKind::Field { object, field } => {
-                    push_method_call(&mut tasks, stack, prog, object, field, &[], &[]);
-                }
-                _ => match lower_expr_single(stack, prog, expr, false)? {
-                    FlowState::Active(r) => vals.push(r),
-                    FlowState::Terminated => {
-                        if !unwind_terminated(&mut tasks, &mut vals, stack) {
-                            return Ok(FlowState::Terminated);
-                        }
+            ChainTask::Eval(expr) => {
+                prog.validate_expr(expr)?;
+                match &expr.kind {
+                    HirExprKind::Call {
+                        callee: HirCallee::Builtin(HirBuiltinOp::Neg),
+                        args,
+                        named_args,
+                    } if args.len() == 1 && named_args.is_empty() => {
+                        tasks.push(ChainTask::EmitUnary { op: UnaryOp::Neg });
+                        tasks.push(ChainTask::Eval(&args[0]));
                     }
-                },
-            },
+                    HirExprKind::Call {
+                        callee: HirCallee::Builtin(HirBuiltinOp::Not),
+                        args,
+                        named_args,
+                    } if args.len() == 1 && named_args.is_empty() => {
+                        tasks.push(ChainTask::EmitUnary { op: UnaryOp::Not });
+                        tasks.push(ChainTask::Eval(&args[0]));
+                    }
+                    HirExprKind::Binary { left, op, right } => {
+                        tasks.push(ChainTask::EmitBinary { op: *op });
+                        tasks.push(ChainTask::Eval(right));
+                        tasks.push(ChainTask::Eval(left));
+                    }
+                    HirExprKind::Pipe { left, right } => {
+                        tasks.push(ChainTask::EmitPipe);
+                        tasks.push(ChainTask::Eval(right));
+                        tasks.push(ChainTask::Eval(left));
+                    }
+                    HirExprKind::Or { left, right } => {
+                        tasks.push(ChainTask::StartShortCircuit {
+                            right,
+                            is_or: true,
+                            prev_vals_len: vals.len(),
+                        });
+                        tasks.push(ChainTask::Eval(left));
+                    }
+                    HirExprKind::And { left, right } => {
+                        tasks.push(ChainTask::StartShortCircuit {
+                            right,
+                            is_or: false,
+                            prev_vals_len: vals.len(),
+                        });
+                        tasks.push(ChainTask::Eval(left));
+                    }
+                    HirExprKind::MethodCall {
+                        receiver,
+                        method,
+                        args,
+                        named_args,
+                    } => {
+                        push_method_call(
+                            &mut tasks, prog, expr, receiver, method, args, named_args,
+                        )?;
+                    }
+                    HirExprKind::Field { object, field } => {
+                        push_method_call(&mut tasks, prog, expr, object, field, &[], &[])?;
+                    }
+                    _ => match lower_expr_single(stack, prog, expr, false)? {
+                        FlowState::Active(r) => vals.push(r),
+                        FlowState::Terminated => {
+                            if !unwind_terminated(&mut tasks, &mut vals, stack) {
+                                return Ok(FlowState::Terminated);
+                            }
+                        }
+                    },
+                }
+            }
             ChainTask::EmitUnary { op } => {
                 let src = vals.pop().expect("unary arg reg present");
                 let dst = stack.current_mut().alloc_reg();
@@ -277,6 +294,7 @@ fn lower_expr_chain(
                 method,
                 arg_count,
                 named_keys,
+                receiver_ty,
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
@@ -290,9 +308,13 @@ fn lower_expr_chain(
                 let recv_reg = vals.pop().expect("method receiver reg present");
                 let dst = stack.current_mut().alloc_reg();
                 let method_sym = prog.intern(method);
+                let resolved_struct = match receiver_ty {
+                    Some(Type::Concrete { name, .. }) => Some(name),
+                    _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
+                };
                 if arg_regs.is_empty()
                     && named_args.is_empty()
-                    && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
+                    && let Some(sname) = resolved_struct
                     && let Some(fmap) = prog.struct_fields.get(&sname)
                     && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
                 {
@@ -385,14 +407,23 @@ fn lower_expr_chain(
 /// 逐变体降低单个表达式（链式构造已在 lower_expr 分流，不在此处理）。
 fn lower_expr_single(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     expr: &HirExpr,
     in_tail: bool,
 ) -> MoraResult<FlowState> {
+    prog.validate_expr(expr)?;
     match &expr.kind {
-        HirExprKind::Literal(lit) => Ok(FlowState::Active(
-            stack.current_mut().emit_const(literal_to_const(lit)),
-        )),
+        HirExprKind::Literal(_) => {
+            let conclusion = prog
+                .results
+                .constant_conclusion(expr.id())
+                .ok_or_else(|| missing_conclusion(expr, "constant_conclusions", "literal value"))?;
+            Ok(FlowState::Active(
+                stack
+                    .current_mut()
+                    .emit_const(constant_to_const(&conclusion.value)),
+            ))
+        }
 
         HirExprKind::Variable(name) => Ok(FlowState::Active(stack.emit_read_var(prog, name))),
 
@@ -445,21 +476,28 @@ fn lower_expr_single(
             Ok(FlowState::Active(dst))
         }
 
-        HirExprKind::DynTrait {
-            expr: inner,
-            trait_name,
-            generics,
-        } => {
+        HirExprKind::DynTrait { expr: inner, .. } => {
             let src = match lower_expr(stack, prog, inner, false)? {
                 FlowState::Active(r) => r,
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             };
+            let cast = prog
+                .results
+                .cast_conclusion(expr.id())
+                .ok_or_else(|| missing_conclusion(expr, "cast_conclusions", "dyn trait cast"))?;
+            let Type::TraitObject {
+                trait_name,
+                generics,
+            } = &cast.target
+            else {
+                return Err(MoraError::Other(format!(
+                    "internal error: lowering expected a trait-object cast target at node #{}",
+                    expr.id().get()
+                )));
+            };
             let dst = stack.current_mut().alloc_reg();
             let tsym = prog.intern(trait_name);
-            let gen_strs = generics
-                .iter()
-                .map(|g| g.to_type().name().to_string())
-                .collect();
+            let gen_strs = generics.iter().map(|ty| ty.name().to_string()).collect();
             stack.current_mut().emit(ControlInst::MakeDynTrait {
                 dst,
                 src,
@@ -513,7 +551,7 @@ fn lower_expr_single(
             callee,
             args,
             named_args,
-        } => lower_call(stack, prog, callee, args, named_args, in_tail),
+        } => lower_call(stack, prog, expr, callee, args, named_args, in_tail),
 
         HirExprKind::Closure { params, body, .. } => {
             let (fn_id, captures) = stack.lower_child_fn_with_params(
@@ -715,7 +753,7 @@ fn lower_expr_single(
 
         HirExprKind::Block(stmt) => super::stmt::lower_stmt(stack, prog, stmt, in_tail),
 
-        HirExprKind::Spawn { target } => lower_spawn(stack, prog, target),
+        HirExprKind::Spawn { target } => lower_spawn(stack, prog, expr, target),
 
         HirExprKind::Tuple(_) => Err(MoraError::Parse(
             "元组表达式没有运行时表示，无法降低到 ControlProgram".to_string(),
@@ -724,7 +762,7 @@ fn lower_expr_single(
 }
 
 /// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
-fn dict_key_symbol(prog: &mut ProgramLowerer, key: &HirExpr) -> MoraResult<SymId> {
+fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> MoraResult<SymId> {
     match &key.kind {
         HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),
         HirExprKind::Variable(name) => Ok(prog.intern(name)),
@@ -743,7 +781,7 @@ enum ResolvedCallee {
 
 fn resolve_callee_target(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     callee: &HirCallee,
 ) -> MoraResult<Option<ResolvedCallee>> {
     match callee {
@@ -797,9 +835,11 @@ fn resolve_callee_target(
 
 fn lower_spawn(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
+    spawn: &HirExpr,
     target: &HirSpawnTarget,
 ) -> MoraResult<FlowState> {
+    prog.validate_spawn_target(spawn, target)?;
     let compiled_target = match target {
         HirSpawnTarget::MethodCall {
             receiver,
@@ -915,7 +955,7 @@ fn lower_spawn(
 
 pub(super) fn lower_select(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     arms: &[HirSelectArm],
 ) -> MoraResult<FlowState> {
     let mut compiled_arms = Vec::with_capacity(arms.len());
@@ -1024,7 +1064,8 @@ pub(super) fn lower_select(
 
 fn lower_call(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
+    call: &HirExpr,
     callee: &HirCallee,
     args: &[HirExpr],
     named_args: &[(String, HirExpr)],
@@ -1056,11 +1097,34 @@ fn lower_call(
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             }
         }
+        let resolution = prog.results.method_resolution(call.id()).ok_or_else(|| {
+            missing_conclusion(call, "method_resolutions", format!("method '{method}'"))
+        })?;
         let dst = stack.current_mut().alloc_reg();
         let method_sym = prog.intern(method);
+        if let Type::BuiltinModule(module) = &resolution.receiver {
+            let kind = module_object_by_name(module).ok_or_else(|| {
+                MoraError::Other(format!(
+                    "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
+                    call.id().get()
+                ))
+            })?;
+            stack.current_mut().emit(ControlInst::ModuleCall {
+                dst,
+                module: kind,
+                method: method_sym,
+                args: arg_regs,
+                named_args: named_regs,
+            });
+            return Ok(FlowState::Active(dst));
+        }
+        let resolved_struct = match &resolution.receiver {
+            Type::Concrete { name, .. } => Some(name.clone()),
+            _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
+        };
         if arg_regs.is_empty()
             && named_regs.is_empty()
-            && let Some(sname) = stack.current_mut().reg_struct_ty.get(&recv_reg).cloned()
+            && let Some(sname) = resolved_struct
             && let Some(fmap) = prog.struct_fields.get(&sname)
             && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
         {
@@ -1075,19 +1139,10 @@ fn lower_call(
                 field: method_sym,
                 slot: Some(slot_idx),
             });
-        } else if (method == "new" || method == "from_dict")
-            && let HirCallee::Method(obj, _) = callee
-            && prog.struct_fields.contains_key(obj)
-        {
-            stack.current_mut().reg_struct_ty.insert(dst, obj.clone());
-            stack.current_mut().emit(ControlInst::MethodCall {
-                dst,
-                receiver: recv_reg,
-                method: method_sym,
-                args: arg_regs,
-                named_args: named_regs,
-            });
         } else {
+            if let Some(Type::Concrete { name, .. }) = prog.results.expr_type(call.id()) {
+                stack.current_mut().reg_struct_ty.insert(dst, name.clone());
+            }
             stack.current_mut().emit(ControlInst::MethodCall {
                 dst,
                 receiver: recv_reg,
@@ -1309,7 +1364,7 @@ fn lower_call(
 
 fn lower_if(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     cond: &HirExpr,
     then_branch: &HirStmt,
     else_branch: Option<&HirStmt>,
@@ -1381,7 +1436,7 @@ fn lower_if(
 
 fn lower_match(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     scrutinee: &HirExpr,
     arms: &[HirMatchArm],
     in_tail: bool,

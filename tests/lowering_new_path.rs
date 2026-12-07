@@ -9,27 +9,21 @@
 
 use std::sync::Arc;
 
-use mora::hir::{NodeIdGen, TypedHirProgram, parse_hir};
+use mora::hir::{NodeIdGen, parse_hir};
 use mora::mir::control::ControlProgram;
 use mora::mir::control::lower::lower_typed;
 use mora::mir::control::verify_program;
 use mora::runtime::vm::execute_program;
-use mora::typeck::hir_hm::infer_program;
 
 /// 只走新路径把源码降低为 ControlProgram 并静态校验。
 fn lower_new_path(src: &str) -> Result<ControlProgram, String> {
     let mut ids = NodeIdGen::new();
     let program = parse_hir(src, &mut ids)
         .map_err(|parse_errors| format!("HIR 翻译错误: {parse_errors:?}"))?;
-    let output = infer_program(&program);
-    let typed = TypedHirProgram::elaborate(program, output.results).map_err(|missing| {
-        format!(
-            "elaborate 失败：{} 个表达式节点缺少类型结论（首个 {:?}）",
-            missing.len(),
-            missing.missing_types().first().map(|m| m.id)
-        )
-    })?;
-    let program = lower_typed(&typed).map_err(|e| format!("lower_typed 失败: {e}"))?;
+    let typed = mora::typeck::elaborate::elaborate(program, None)
+        .map_err(|errors| format!("elaborate 失败：{errors:?}"))?;
+    let program =
+        lower_typed(&typed, typed.results()).map_err(|e| format!("lower_typed 失败: {e}"))?;
     verify_program(&program).map_err(|e| format!("verify_program 失败: {e}"))?;
     Ok(program)
 }

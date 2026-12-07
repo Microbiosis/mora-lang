@@ -63,9 +63,9 @@ fn stage_state(stage: Stage) -> StageState {
         Stage::Cst => StageState::Asserted,
         Stage::Hir => StageState::Asserted,
         Stage::Elaborate => StageState::AssertedTransitional,
-        Stage::Lower => {
-            StageState::Skipped("lower_typed(&TypedHirProgram) 尚未实现；当前 lower 入口吃 见证树")
-        }
+        Stage::Lower => StageState::Skipped(
+            "lower_typed(&TypedHirProgram, &TypeckResults) 尚未实现；当前 lower 入口吃见证树",
+        ),
         Stage::Vm => StageState::Skipped(
             "矩阵不依赖迁移期 旧前端 编译执行入口；堆帧 VM 由 runtime 测试套件覆盖",
         ),

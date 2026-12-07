@@ -252,7 +252,7 @@ const LOCKED_SIGNATURES: &[&str] = &[
     "impl std::error::Error for HirLowerError",
     "pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;",
     "pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;",
-    "pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;",
+    "pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram>;",
     "pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }",
     "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;",
 ];
@@ -329,7 +329,7 @@ const PLANNED_APIS: &[PlannedApi] = &[
     },
     PlannedApi {
         name: "lower_typed",
-        target_file: "src/mir/control/lower/typed/mod.rs",
+        target_file: "src/mir/control/lower/mod.rs",
         status: ApiStatus::PresentFinal,
         code_probe: "pub fn lower_typed(",
     },

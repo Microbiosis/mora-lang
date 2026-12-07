@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_437;
+const EXPECTED_NEW_PASSED: u64 = 2_447;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 264);
+    assert_eq!(ledger.entries.len(), 274);
     assert!(
         ledger
             .entries
@@ -483,6 +483,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/effect_row_receiver_environments.rs::chained_unannotated_returns_and_closure_captures_use_inferred_receivers",
         "tests/effect_row_receiver_environments.rs::builtin_net_and_ext_method_chains_use_dispatch_return_types",
         "tests/effect_row_receiver_environments.rs::trait_object_self_and_unannotated_function_returns_feed_chains",
+        "tests/lowering_typed_results.rs::resolved_method_call_uses_resolution_evidence_and_preserves_behavior",
+        "tests/lowering_typed_results.rs::clearing_method_resolutions_fails_closed_without_name_fallback",
+        "tests/lowering_typed_results.rs::module_method_name_does_not_replace_a_missing_resolution",
+        "tests/lowering_typed_results.rs::missing_trait_resolution_fails_closed",
+        "tests/lowering_typed_results.rs::missing_dyn_trait_cast_conclusion_fails_closed",
+        "tests/lowering_typed_results.rs::missing_tensor_witness_fails_closed",
+        "tests/lowering_typed_results.rs::missing_expression_effect_row_fails_closed",
+        "tests/lowering_typed_results.rs::missing_constant_conclusion_fails_closed",
+        "tests/lowering_typed_results.rs::missing_method_effect_row_reports_the_declaration",
+        "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent",
     ];
     expected.sort();
     assert_eq!(actual, expected);

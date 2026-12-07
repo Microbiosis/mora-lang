@@ -337,7 +337,7 @@ pub struct HirLowerError { pub span: Option<Span>, pub message: String }
 // 不在本阶段锁死签名内（src/ 不出现其实现）。
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
-pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>; // 纯单向，零解析器/std 重入！与过渡期吃 &[MirWitness] 的 lower_program 区分
+pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram>; // 纯单向，零解析器/std 重入！与过渡期吃 &[MirWitness] 的 lower_program 区分
 pub fn compile_source(
     source: &str,
     modules: Option<&VirtualModules>,

@@ -320,7 +320,7 @@ fn compile_imports(
             }
             PipelineError::Typeck(errors)
         })?;
-        let mut control = lower_typed(&typed).map_err(|error| {
+        let mut control = lower_typed(&typed, typed.results()).map_err(|error| {
             PipelineError::Other(error.with_prefix(&format!("in imported module '{path}': ")))
         })?;
         optimize_program(&mut control, opt);
@@ -341,7 +341,7 @@ pub fn compile_source_with_diagnostics(
     let mut visited: HashSet<String> = HashSet::new();
     compile_imports(&hir, modules, opt, &mut visited, &mut module_sink)?;
     let typed = elaborate::elaborate(hir, modules).map_err(PipelineError::Typeck)?;
-    let mut control = lower_typed(&typed).map_err(PipelineError::Other)?;
+    let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Other)?;
     optimize_program(&mut control, opt);
     verify_program(&control).map_err(PipelineError::Other)?;
     Ok(CompiledProgram {
@@ -389,10 +389,11 @@ pub fn compile_eval_source(
             .env_bindings
             .push((name.clone(), crate::common::types::Type::Any));
     }
-    let output = crate::typeck::hir_hm::infer_module(&hir, &imported);
+    let mut output = crate::typeck::hir_hm::infer_module(&hir, &imported);
     if !output.errors.is_empty() {
         return Err(MoraError::from_type_errors(&output.errors));
     }
+    crate::typeck::elaborate::populate_result_tables(&hir, &mut output);
     let typed = TypedHirProgram::elaborate_with_imports(hir, output.results, Vec::new()).map_err(
         |missing| {
             MoraError::Other(format!(
@@ -401,7 +402,7 @@ pub fn compile_eval_source(
             ))
         },
     )?;
-    let mut control = lower_typed_with_dyn_globals(&typed, dyn_names)?;
+    let mut control = lower_typed_with_dyn_globals(&typed, typed.results(), dyn_names)?;
     // 增量片段（REPL / eval）执行后，宿主会把每个全局槽复制回会话环境 ——
     // Perceus 因此不得把 `<main>` 私有全局的所有权移出槽位。
     control.preserve_globals_at_exit = true;

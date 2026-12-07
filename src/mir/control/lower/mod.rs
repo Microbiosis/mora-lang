@@ -22,7 +22,7 @@ pub(super) mod stmt;
 pub(super) mod unpack;
 
 use crate::error::MoraResult;
-use crate::hir::TypedHirProgram;
+use crate::hir::{TypeckResults, TypedHirProgram};
 use crate::mir::control::ir::{ControlProgram, ControlTerminator, FunctionKind, verify_program};
 
 use state::{FlowState, FuncScope, ProgramLowerer, ScopeStack};
@@ -31,8 +31,8 @@ use state::{FlowState, FuncScope, ProgramLowerer, ScopeStack};
 ///
 /// 顶层语句序列按尾位降低：最后一条语句的值成为 main 的返回值，与旧
 /// 序列降低的 in_tail = true 语义一致。
-pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram> {
-    lower_typed_inner(typed, &[])
+pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram> {
+    lower_typed_inner(typed, results, &[])
 }
 
 /// 带动态全局名的降低入口（REPL / `eval` 使用）。
@@ -42,14 +42,19 @@ pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram> {
 /// 其余语义与 [`lower_typed`] 完全一致（同一构造器、同一校验）。
 pub fn lower_typed_with_dyn_globals(
     typed: &TypedHirProgram,
+    results: &TypeckResults,
     dyn_names: &[String],
 ) -> MoraResult<ControlProgram> {
-    lower_typed_inner(typed, dyn_names)
+    lower_typed_inner(typed, results, dyn_names)
 }
 
-fn lower_typed_inner(typed: &TypedHirProgram, dyn_names: &[String]) -> MoraResult<ControlProgram> {
+fn lower_typed_inner(
+    typed: &TypedHirProgram,
+    results: &TypeckResults,
+    dyn_names: &[String],
+) -> MoraResult<ControlProgram> {
     let program = typed.program();
-    let mut prog = ProgramLowerer::new_with_dyn_globals(dyn_names);
+    let mut prog = ProgramLowerer::new_with_dyn_globals(dyn_names, results);
     prog.load_imported_meta(typed.imported());
     let main_id = prog.reserve_fn();
     let main_sym = prog.intern("<main>");

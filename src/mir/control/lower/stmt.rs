@@ -18,7 +18,7 @@ use super::state::{
 /// 一组语句（模块体 / 块体）的降低：最后一条语句处在尾位时允许尾调用。
 pub(super) fn lower_stmt_list(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     stmts: &[HirStmt],
     in_tail: bool,
 ) -> MoraResult<FlowState> {
@@ -29,7 +29,7 @@ pub(super) fn lower_stmt_list(
 /// 同 lower_stmt_list，但输入是语句引用切片（parallel 合成顺序段使用）。
 pub(super) fn lower_stmt_refs(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     stmts: &[&HirStmt],
     in_tail: bool,
 ) -> MoraResult<FlowState> {
@@ -54,7 +54,7 @@ pub(super) fn lower_stmt_refs(
 /// 逐变体降低单条语句，返回该语句的值（声明类语句为 Nil）。
 pub(super) fn lower_stmt(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     stmt: &HirStmt,
     in_tail: bool,
 ) -> MoraResult<FlowState> {
@@ -498,6 +498,12 @@ pub(super) fn lower_stmt(
             }
             let mut compiled_methods = Vec::with_capacity(methods.len());
             for m in methods {
+                prog.require_method_effect_row(
+                    trait_name.as_deref(),
+                    target_type,
+                    &m.name,
+                    stmt.span.span,
+                )?;
                 let label = match trait_name {
                     Some(tr) => format!("impl<{tr} for {target_type}>::{}", m.name),
                     None => format!("impl<{target_type}>::{}", m.name),
@@ -757,7 +763,7 @@ pub(super) fn lower_stmt(
 
 fn lower_fn_def(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     name: &str,
     params: &[HirParam],
     body: &HirStmt,
@@ -829,7 +835,7 @@ fn lower_fn_def(
 
 fn lower_while(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     cond: &HirExpr,
     body: &HirStmt,
 ) -> MoraResult<FlowState> {
@@ -890,7 +896,7 @@ fn lower_while(
 
 fn lower_for_loop(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     var: &str,
     iterable: &HirExpr,
     body: &HirStmt,
@@ -992,7 +998,7 @@ fn lower_for_loop(
 
 fn lower_parallel(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     body: &HirStmt,
 ) -> MoraResult<FlowState> {
     if !stmt_has_worker(body) {

@@ -137,7 +137,7 @@ pub fn expression_count(hir: &HirProgram) -> usize {
 ///
 /// Solver-owned tables (expression/binding/return types, method dispatch, method
 /// effects, and compiled kernels) are already written by `hir_hm::Inferencer`.
-fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOutput) {
+pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOutput) {
     let results = &mut output.results;
     for node in program.walk() {
         match node {

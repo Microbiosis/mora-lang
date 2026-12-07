@@ -46,7 +46,7 @@ fn emit_guard(
 
 fn emit_tensor_method0(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     receiver: VReg,
     method: &str,
 ) -> VReg {
@@ -72,7 +72,7 @@ fn emit_eq(stack: &mut ScopeStack, lhs: VReg, rhs: VReg) -> VReg {
 
 fn bind_unpack_local(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     name: &str,
     val_reg: VReg,
     in_loop: bool,
@@ -97,7 +97,7 @@ struct DimEvalCtx<'a> {
 
 fn eval_dim_expr(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     dim: &DimExpr,
     ctx: &DimEvalCtx<'_>,
 ) -> MoraResult<VReg> {
@@ -158,7 +158,7 @@ fn eval_dim_expr(
 
 pub(super) fn lower_unpack(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     bindings: &[HirUnpackBinding],
     body: &HirStmt,
     else_branch: Option<&HirStmt>,

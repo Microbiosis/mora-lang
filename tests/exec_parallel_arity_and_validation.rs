@@ -59,6 +59,7 @@
 //! | `exec.parallel(["echo a"], nil)` | 放行（与缺参同义 = 全部并发）|
 //! | `exec.parallel([])` | `[]`（**不传**可选参数 ⇒ 合法）|
 
+use mora::pipeline::{self, PipelineError};
 use mora::test_support::TempDir;
 use std::process::Command;
 
@@ -259,10 +260,19 @@ fn d337_result_shape_and_errors_unchanged() {
         );
     }
 
-    // 未知方法
-    let (code, got) = ev("print(exec.run(\"echo a\"))\n");
-    assert_eq!(code, 1, "未知方法应报错; 实得 exit={code} out={got}");
-    assert!(got.contains("unknown method"), "应报未知方法; 实得: {got}");
+    // 未知模块方法没有分派结论；lowering 必须 fail closed，不能按名字猜成运行期调用。
+    let source = "print(exec.run(\"echo a\"))\n";
+    let (code, got) = ev(source);
+    assert_eq!(
+        code, 2,
+        "缺失方法结论应在编译期失败; 实得 exit={code} out={got}"
+    );
+    let error = pipeline::compile_source_with_diagnostics(source, None, Default::default())
+        .expect_err("missing method resolution must fail closed");
+    assert!(
+        matches!(&error, PipelineError::Other(message) if message.message().contains("method_resolutions")),
+        "应报告缺失的方法分派结论; 实得: {error:?}"
+    );
 
     // 成功路径的 dict 字段集合
     let (code, got) = ev("print(exec.parallel([\"echo a\"]))\n");

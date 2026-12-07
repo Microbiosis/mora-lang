@@ -7,12 +7,13 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::common::Literal;
-use crate::common::types::TypeHint;
-use crate::error::MoraResult;
+use crate::common::Span;
+use crate::common::results::{CastKind, ConstantValue, MethodOwner};
+use crate::common::types::{Type, TypeHint};
+use crate::error::{MoraError, MoraResult};
 use crate::hir::{
-    HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirStmt, HirStmtKind, children_of_expr,
-    children_of_stmt,
+    HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpawnTarget, HirStmt, HirStmtKind,
+    TypeckResults, children_of_expr, children_of_stmt,
 };
 use crate::mir::control::ir::{
     BasicBlock, BlockId, BuiltinFnId, CaptureSource, ControlConst, ControlFunction, ControlInst,
@@ -36,7 +37,8 @@ pub(super) struct LoopTargets {
 }
 
 /// 模块级降低状态，由 main 与全部嵌套函数共享。
-pub(super) struct ProgramLowerer {
+pub(super) struct ProgramLowerer<'a> {
+    pub(super) results: &'a TypeckResults,
     pub(super) symbols: SymbolTable,
     pub(super) functions: Vec<ControlFunction>,
     pub(super) globals: Vec<GlobalMeta>,
@@ -56,10 +58,11 @@ pub(super) struct ProgramLowerer {
     pub(super) global_struct_ty: HashMap<GlobalSlot, String>,
 }
 
-impl ProgramLowerer {
+impl<'a> ProgramLowerer<'a> {
     /// 构造降低器：`dyn_names` 是运行期按动态名解析的绑定名集合（REPL / eval）。
-    pub(super) fn new_with_dyn_globals(dyn_names: &[String]) -> Self {
+    pub(super) fn new_with_dyn_globals(dyn_names: &[String], results: &'a TypeckResults) -> Self {
         Self {
+            results,
             symbols: SymbolTable::new(),
             functions: Vec::new(),
             globals: Vec::new(),
@@ -72,6 +75,324 @@ impl ProgramLowerer {
             task_return_type: HashMap::new(),
             global_struct_ty: HashMap::new(),
         }
+    }
+
+    /// Validate every conclusion that lowering needs for one expression node.
+    ///
+    /// Validation is intentionally performed at the lowering boundary rather than
+    /// reconstructed from syntax. A missing or contradictory conclusion is a
+    /// compiler internal error and never authorizes a name-based fallback.
+    pub(super) fn validate_expr(&self, expr: &HirExpr) -> MoraResult<()> {
+        let id = expr.id();
+        let ty = self
+            .results
+            .expr_type(id)
+            .ok_or_else(|| missing_conclusion(expr, "expr_types", "expression type"))?;
+
+        match &expr.kind {
+            HirExprKind::MethodCall {
+                receiver, method, ..
+            } => self.validate_method_resolution(expr, Some(receiver), method)?,
+            HirExprKind::Call {
+                callee: HirCallee::Method(_, method),
+                args,
+                ..
+            } => self.validate_method_resolution(expr, args.first(), method)?,
+            HirExprKind::DynTrait {
+                expr: _inner,
+                trait_name,
+                generics,
+            } => self.validate_dyn_trait_cast(expr, trait_name, generics)?,
+            _ => {}
+        }
+
+        if let Some(cast) = self.results.cast_conclusion(id) {
+            self.validate_cast_conclusion(expr, cast)?;
+        }
+        if let Type::Tensor { .. } = ty {
+            self.validate_tensor_witness(expr, ty)?;
+        }
+        if let HirExprKind::Literal(literal) = &expr.kind {
+            self.validate_constant_conclusion(expr, literal, ty)?;
+        }
+
+        if matches!(
+            expr.kind,
+            HirExprKind::MethodCall { .. }
+                | HirExprKind::Perform { .. }
+                | HirExprKind::Handle { .. }
+        ) {
+            self.results
+                .expr_effect(id)
+                .ok_or_else(|| missing_conclusion(expr, "expr_effects", "expression effect row"))?;
+        }
+        Ok(())
+    }
+
+    fn validate_method_resolution(
+        &self,
+        call: &HirExpr,
+        receiver: Option<&HirExpr>,
+        method: &str,
+    ) -> MoraResult<()> {
+        let receiver_ty = receiver
+            .map(|receiver| {
+                self.results.expr_type(receiver.id()).ok_or_else(|| {
+                    missing_conclusion(receiver, "expr_types", "method receiver type")
+                })
+            })
+            .transpose()?;
+        let resolution = match self.results.method_resolution(call.id()) {
+            Some(resolution) => resolution,
+            None if receiver_ty.is_some_and(|ty| !method_resolution_required(ty)) => return Ok(()),
+            None => {
+                return Err(missing_conclusion(
+                    call,
+                    "method_resolutions",
+                    format!("method '{method}'"),
+                ));
+            }
+        };
+        if resolution.method != method {
+            return Err(inconsistent_conclusion(
+                call,
+                "method_resolutions",
+                format!(
+                    "HIR method '{method}' does not match resolved method '{}'",
+                    resolution.method
+                ),
+            ));
+        }
+        if let Some(receiver_ty) = receiver_ty
+            && !type_conclusion_consistent(&resolution.receiver, receiver_ty)
+        {
+            return Err(inconsistent_conclusion(
+                call,
+                "method_resolutions",
+                format!(
+                    "resolved receiver '{}' does not match checked receiver '{}'",
+                    resolution.receiver.name(),
+                    receiver_ty.name()
+                ),
+            ));
+        }
+
+        match &resolution.owner {
+            MethodOwner::Trait(trait_name) => {
+                let trait_resolution =
+                    self.results.trait_resolution(call.id()).ok_or_else(|| {
+                        missing_conclusion(
+                            call,
+                            "trait_resolutions",
+                            format!("trait '{trait_name}' method '{method}'"),
+                        )
+                    })?;
+                if trait_resolution.trait_name != *trait_name
+                    || trait_resolution.method != method
+                    || trait_resolution.receiver != resolution.receiver
+                {
+                    return Err(inconsistent_conclusion(
+                        call,
+                        "trait_resolutions",
+                        format!("trait evidence does not match method resolution '{method}'"),
+                    ));
+                }
+            }
+            MethodOwner::Inherent | MethodOwner::External => {
+                if self.results.trait_resolution(call.id()).is_some() {
+                    return Err(inconsistent_conclusion(
+                        call,
+                        "trait_resolutions",
+                        format!("non-trait method '{method}' has trait evidence"),
+                    ));
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn validate_spawn_target(
+        &self,
+        spawn: &HirExpr,
+        target: &HirSpawnTarget,
+    ) -> MoraResult<()> {
+        match target {
+            HirSpawnTarget::MethodCall {
+                receiver, method, ..
+            } => self.validate_method_resolution(spawn, Some(receiver), method)?,
+            HirSpawnTarget::Call {
+                callee: HirCallee::Method(_, method),
+                args,
+                ..
+            } => self.validate_method_resolution(spawn, args.first(), method)?,
+            HirSpawnTarget::Call { .. } | HirSpawnTarget::Expr(_) => {}
+        }
+        Ok(())
+    }
+
+    fn validate_dyn_trait_cast(
+        &self,
+        call: &HirExpr,
+        trait_name: &str,
+        generics: &[crate::common::types::TypeHint],
+    ) -> MoraResult<()> {
+        let cast = self.results.cast_conclusion(call.id()).ok_or_else(|| {
+            missing_conclusion(call, "cast_conclusions", format!("dyn {trait_name}"))
+        })?;
+        if cast.kind != CastKind::DynTrait {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                format!("expected DynTrait cast, found {:?}", cast.kind),
+            ));
+        }
+        self.validate_cast_conclusion(call, cast)?;
+        let Type::TraitObject {
+            trait_name: checked_trait,
+            generics: checked_generics,
+        } = &cast.target
+        else {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                "dyn cast target is not a trait object",
+            ));
+        };
+        let expected_generics: Vec<Type> =
+            generics.iter().map(|hint| hint.to_type().clone()).collect();
+        if checked_trait != trait_name || checked_generics != &expected_generics {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                format!("dyn cast target does not match HIR trait '{trait_name}'"),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_cast_conclusion(
+        &self,
+        call: &HirExpr,
+        cast: &crate::common::results::CastConclusion,
+    ) -> MoraResult<()> {
+        let target = self
+            .results
+            .expr_type(call.id())
+            .ok_or_else(|| missing_conclusion(call, "expr_types", "cast target type"))?;
+        if &cast.target != target {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                format!(
+                    "checked target '{}' does not match expression type '{}'",
+                    cast.target.name(),
+                    target.name()
+                ),
+            ));
+        }
+        let source_expr = match &call.kind {
+            HirExprKind::MethodCall { receiver, .. } => Some(receiver.as_ref()),
+            HirExprKind::Call { args, .. } => args.first(),
+            HirExprKind::DynTrait { expr, .. } => Some(expr.as_ref()),
+            _ => None,
+        };
+        let Some(source_expr) = source_expr else {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                "cast conclusion is attached to an unsupported expression form",
+            ));
+        };
+        let source = self
+            .results
+            .expr_type(source_expr.id())
+            .ok_or_else(|| missing_conclusion(source_expr, "expr_types", "cast source type"))?;
+        if &cast.source != source {
+            return Err(inconsistent_conclusion(
+                call,
+                "cast_conclusions",
+                format!(
+                    "checked source '{}' does not match source expression type '{}'",
+                    cast.source.name(),
+                    source.name()
+                ),
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_tensor_witness(&self, expr: &HirExpr, ty: &Type) -> MoraResult<()> {
+        let witness = self
+            .results
+            .tensor_witness(expr.id())
+            .ok_or_else(|| missing_conclusion(expr, "tensor_witnesses", "tensor metadata"))?;
+        let Type::Tensor {
+            dtype,
+            shape,
+            device,
+        } = ty
+        else {
+            return Err(inconsistent_conclusion(
+                expr,
+                "tensor_witnesses",
+                "witness exists for a non-tensor expression",
+            ));
+        };
+        if &witness.dtype != dtype.as_ref() || &witness.shape != shape || &witness.device != device
+        {
+            return Err(inconsistent_conclusion(
+                expr,
+                "tensor_witnesses",
+                "witness metadata does not match the checked tensor type",
+            ));
+        }
+        Ok(())
+    }
+
+    fn validate_constant_conclusion(
+        &self,
+        expr: &HirExpr,
+        literal: &crate::common::Literal,
+        ty: &Type,
+    ) -> MoraResult<()> {
+        let conclusion = self
+            .results
+            .constant_conclusion(expr.id())
+            .ok_or_else(|| missing_conclusion(expr, "constant_conclusions", "literal value"))?;
+        if &conclusion.ty != ty || !constant_value_matches_literal(&conclusion.value, literal) {
+            return Err(inconsistent_conclusion(
+                expr,
+                "constant_conclusions",
+                "literal value or type does not match the checked conclusion",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(super) fn require_method_effect_row(
+        &self,
+        trait_name: Option<&str>,
+        target: &str,
+        method: &str,
+        span: Span,
+    ) -> MoraResult<()> {
+        let key = (
+            trait_name.unwrap_or_default().to_string(),
+            target.to_string(),
+            method.to_string(),
+        );
+        if self.results.method_effect_row(&key).is_none() {
+            let declaration = match trait_name {
+                Some(trait_name) => format!("impl<{trait_name} for {target}>::{method}"),
+                None => format!("impl<{target}>::{method}"),
+            };
+            return Err(MoraError::Other(format!(
+                "internal error: lowering requires `method_effect_rows` conclusion for declaration `{declaration}` at line {} column {}",
+                span.line + 1,
+                span.column + 1
+            )));
+        }
+        Ok(())
     }
 
     /// 从 TypedHirProgram 携带的 import 元信息装载结构体布局与 task 返回类型。
@@ -407,7 +728,7 @@ impl FuncScope {
         kind: FunctionKind,
         name_sym: Option<SymId>,
         params: &[String],
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
     ) -> Self {
         let mut scope = Self {
             fn_id,
@@ -513,7 +834,11 @@ impl FuncScope {
     }
 
     /// 在非 Main 函数作用域里绑定 let name = ...。
-    pub(super) fn bind_let_local(&mut self, name: &str, prog: &mut ProgramLowerer) -> LocalSlot {
+    pub(super) fn bind_let_local(
+        &mut self,
+        name: &str,
+        prog: &mut ProgramLowerer<'_>,
+    ) -> LocalSlot {
         // 内层词法作用域（match 臂 / for 体）：若顶层函数作用域已声明，
         // 循环/分支内的重 let 直接重绑该变量，除非直线路径上它已被更早闭包捕获。
         if let Some(&slot) = self.local_scopes[0].get(name) {
@@ -534,7 +859,11 @@ impl FuncScope {
         slot
     }
 
-    pub(super) fn bind_block_local(&mut self, name: &str, prog: &mut ProgramLowerer) -> LocalSlot {
+    pub(super) fn bind_block_local(
+        &mut self,
+        name: &str,
+        prog: &mut ProgramLowerer<'_>,
+    ) -> LocalSlot {
         let sym = prog.intern(name);
         let slot = self.alloc_local_slot(sym);
         if let Some(top) = self.local_scopes.last_mut() {
@@ -619,7 +948,7 @@ impl ScopeStack {
 
     pub(super) fn resolve_binding(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         name: &str,
         mark_mutated: bool,
     ) -> Option<VarBinding> {
@@ -630,7 +959,7 @@ impl ScopeStack {
     }
 
     /// 解析变量读取，并回退到内建值（print/str/math/...）或动态全局。
-    pub(super) fn emit_read_var(&mut self, prog: &mut ProgramLowerer, name: &str) -> VReg {
+    pub(super) fn emit_read_var(&mut self, prog: &mut ProgramLowerer<'_>, name: &str) -> VReg {
         if let Some(binding) = self.resolve_binding(prog, name, false) {
             return emit_load_binding(self.current_mut(), prog, binding);
         }
@@ -653,7 +982,7 @@ impl ScopeStack {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lower_child_fn_with_params(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         existing_fn_id: Option<FnId>,
         kind: FunctionKind,
         name: Option<&str>,
@@ -680,7 +1009,7 @@ impl ScopeStack {
     /// 以一组语句（而非单条 HIR 语句节点）作为嵌套函数体。
     pub(super) fn lower_child_fn_over_stmts(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         kind: FunctionKind,
         name: Option<&str>,
         params: &[HirParam],
@@ -705,7 +1034,7 @@ impl ScopeStack {
     /// 以单个表达式作为嵌套函数体（struct 字段默认值等）。
     pub(super) fn lower_child_fn_with_expr_body(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         kind: FunctionKind,
         name: Option<&str>,
         expr: &HirExpr,
@@ -729,7 +1058,7 @@ impl ScopeStack {
     #[allow(clippy::too_many_arguments)]
     fn lower_child_fn_impl(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         existing_fn_id: Option<FnId>,
         kind: FunctionKind,
         name: Option<&str>,
@@ -781,7 +1110,7 @@ impl ScopeStack {
         }
 
         let emit_default_prologue =
-            |stack: &mut ScopeStack, prog: &mut ProgramLowerer| -> MoraResult<bool> {
+            |stack: &mut ScopeStack, prog: &mut ProgramLowerer<'_>| -> MoraResult<bool> {
                 // 从 self（LocalSlot(0)）绑定 const 泛型参数为真实局部量。
                 if has_self && !const_params.is_empty() {
                     let r_self = stack.current_mut().alloc_reg();
@@ -886,7 +1215,7 @@ impl ScopeStack {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lower_child_fn(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         existing_fn_id: Option<FnId>,
         kind: FunctionKind,
         name: Option<&str>,
@@ -919,7 +1248,7 @@ impl ScopeStack {
     #[allow(clippy::too_many_arguments)]
     pub(super) fn lower_child_fn_with_params_and_consts(
         &mut self,
-        prog: &mut ProgramLowerer,
+        prog: &mut ProgramLowerer<'_>,
         existing_fn_id: Option<FnId>,
         kind: FunctionKind,
         name: Option<&str>,
@@ -949,7 +1278,7 @@ impl ScopeStack {
 
 fn lower_child_body(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     body: &ChildBody<'_>,
 ) -> MoraResult<FlowState> {
     match body {
@@ -961,7 +1290,7 @@ fn lower_child_body(
 
 /// 在 scope 内解析自由变量 name：局部、已有 upvalue、祖先函数帧、模块全局、动态全局。
 fn resolve_var_binding(
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     scopes_above: &mut [FuncScope],
     scope: &mut FuncScope,
     name: &str,
@@ -991,7 +1320,7 @@ fn resolve_var_binding(
 
 /// 从 scopes_above 把 name 捕获进 scope，为中间层闭包穿起 upvalue 链。
 fn try_capture_from_chain(
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     scopes_above: &mut [FuncScope],
     scope: &mut FuncScope,
     name: &str,
@@ -1058,7 +1387,7 @@ fn try_capture_from_chain(
 
 pub(super) fn emit_load_binding(
     scope: &mut FuncScope,
-    prog: &ProgramLowerer,
+    prog: &ProgramLowerer<'_>,
     binding: VarBinding,
 ) -> VReg {
     let dst = scope.alloc_reg();
@@ -1083,7 +1412,7 @@ pub(super) fn emit_load_binding(
 
 pub(super) fn emit_store_binding(
     scope: &mut FuncScope,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     binding: VarBinding,
     val: VReg,
 ) {
@@ -1129,29 +1458,208 @@ pub(super) fn module_object_by_name(name: &str) -> Option<crate::value::BuiltinK
         .map(|(_, kind)| *kind)
 }
 
-/// 字面量转控制常量。
-pub(super) fn literal_to_const(lit: &Literal) -> ControlConst {
-    match lit {
-        Literal::String(s, _) => ControlConst::String(s.clone()),
-        Literal::Bytes(b, _) => ControlConst::Bytes(b.clone()),
-        Literal::Char(c, _) => ControlConst::Char(*c),
-        Literal::Int(i, _) => ControlConst::Int(*i),
-        Literal::TypedInt(i, dt, _) => {
-            match crate::common::ScalarValue::from_i64_checked(*i, *dt) {
-                Ok(s) => ControlConst::Scalar(s),
-                Err(_) => ControlConst::Int(dt.quantize_i64(*i)),
+/// Emit a control constant from the checked literal conclusion.
+pub(super) fn constant_to_const(value: &ConstantValue) -> ControlConst {
+    match value {
+        ConstantValue::String(value) => ControlConst::String(value.clone()),
+        ConstantValue::Bytes(value) => ControlConst::Bytes(value.clone()),
+        ConstantValue::Char(value) => ControlConst::Char(*value),
+        ConstantValue::Int(value) => ControlConst::Int(*value),
+        ConstantValue::TypedInt(value, dtype) => {
+            match crate::common::ScalarValue::from_i64_checked(*value, *dtype) {
+                Ok(value) => ControlConst::Scalar(value),
+                Err(_) => ControlConst::Int(dtype.quantize_i64(*value)),
             }
         }
-        Literal::Float(f, _) => ControlConst::Float(*f),
-        Literal::TypedFloat(f, dt, _) => {
-            match crate::common::ScalarValue::from_f64_quantized(*f, *dt) {
-                Some(s) => ControlConst::Scalar(s),
-                None => ControlConst::Float(dt.quantize_f64(*f)),
+        ConstantValue::Float(value) => ControlConst::Float(*value),
+        ConstantValue::TypedFloat(value, dtype) => {
+            match crate::common::ScalarValue::from_f64_quantized(*value, *dtype) {
+                Some(value) => ControlConst::Scalar(value),
+                None => ControlConst::Float(dtype.quantize_f64(*value)),
             }
         }
-        Literal::Bool(b, _) => ControlConst::Bool(*b),
-        Literal::Nil(_) => ControlConst::Nil,
+        ConstantValue::Bool(value) => ControlConst::Bool(*value),
+        ConstantValue::Nil => ControlConst::Nil,
     }
+}
+
+fn constant_value_matches_literal(value: &ConstantValue, literal: &crate::common::Literal) -> bool {
+    use crate::common::Literal;
+
+    match (value, literal) {
+        (ConstantValue::String(left), Literal::String(right, _)) => left == right,
+        (ConstantValue::Bytes(left), Literal::Bytes(right, _)) => left == right,
+        (ConstantValue::Char(left), Literal::Char(right, _)) => left == right,
+        (ConstantValue::Int(left), Literal::Int(right, _)) => left == right,
+        (ConstantValue::Float(left), Literal::Float(right, _)) => left == right,
+        (ConstantValue::TypedInt(left, left_dtype), Literal::TypedInt(right, right_dtype, _)) => {
+            left == right && left_dtype == right_dtype
+        }
+        (
+            ConstantValue::TypedFloat(left, left_dtype),
+            Literal::TypedFloat(right, right_dtype, _),
+        ) => left == right && left_dtype == right_dtype,
+        (ConstantValue::Bool(left), Literal::Bool(right, _)) => left == right,
+        (ConstantValue::Nil, Literal::Nil(_)) => true,
+        _ => false,
+    }
+}
+
+fn type_conclusion_consistent(resolved: &Type, checked: &Type) -> bool {
+    if resolved == checked {
+        return true;
+    }
+    match (resolved, checked) {
+        (
+            Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),
+            _,
+        ) => true,
+        (Type::List(left), Type::List(right))
+        | (Type::Channel(left), Type::Channel(right))
+        | (Type::TaskHandle(left), Type::TaskHandle(right)) => {
+            type_conclusion_consistent(left, right)
+        }
+        (Type::Cons(left_head, left_tail), Type::Cons(right_head, right_tail)) => {
+            type_conclusion_consistent(left_head, right_head)
+                && type_conclusion_consistent(left_tail, right_tail)
+        }
+        (Type::Dict(left_key, left_value), Type::Dict(right_key, right_value))
+        | (Type::Result_(left_key, left_value), Type::Result_(right_key, right_value)) => {
+            type_conclusion_consistent(left_key, right_key)
+                && type_conclusion_consistent(left_value, right_value)
+        }
+        (Type::Tuple(left), Type::Tuple(right)) => {
+            left.len() == right.len()
+                && left
+                    .iter()
+                    .zip(right)
+                    .all(|(left, right)| type_conclusion_consistent(left, right))
+        }
+        (
+            Type::Trait {
+                name: left_name,
+                generics: left_generics,
+            },
+            Type::Trait {
+                name: right_name,
+                generics: right_generics,
+            },
+        )
+        | (
+            Type::TraitObject {
+                trait_name: left_name,
+                generics: left_generics,
+            },
+            Type::TraitObject {
+                trait_name: right_name,
+                generics: right_generics,
+            },
+        ) => {
+            left_name == right_name
+                && left_generics.len() == right_generics.len()
+                && left_generics
+                    .iter()
+                    .zip(right_generics)
+                    .all(|(left, right)| type_conclusion_consistent(left, right))
+        }
+        (
+            Type::Concrete {
+                name: left_name,
+                generics: left_generics,
+                traits: left_traits,
+            },
+            Type::Concrete {
+                name: right_name,
+                generics: right_generics,
+                traits: right_traits,
+            },
+        ) => {
+            left_name == right_name
+                && left_generics.len() == right_generics.len()
+                && left_generics
+                    .iter()
+                    .zip(right_generics)
+                    .all(|(left, right)| type_conclusion_consistent(left, right))
+                && left_traits.len() == right_traits.len()
+                && left_traits
+                    .iter()
+                    .zip(right_traits)
+                    .all(|(left, right)| type_conclusion_consistent(left, right))
+        }
+        (Type::Union(left), Type::Union(right)) => {
+            left.iter().any(|left| {
+                right
+                    .iter()
+                    .any(|right| type_conclusion_consistent(left, right))
+            }) || right.iter().any(|right| {
+                left.iter()
+                    .any(|left| type_conclusion_consistent(left, right))
+            })
+        }
+        (
+            Type::Tensor {
+                dtype: left_dtype,
+                shape: left_shape,
+                device: left_device,
+            },
+            Type::Tensor {
+                dtype: right_dtype,
+                shape: right_shape,
+                device: right_device,
+            },
+        ) => {
+            type_conclusion_consistent(left_dtype, right_dtype)
+                && left_shape == right_shape
+                && left_device == right_device
+        }
+        _ => false,
+    }
+}
+
+fn method_resolution_required(ty: &Type) -> bool {
+    match ty {
+        Type::Any
+        | Type::Unknown
+        | Type::Error
+        | Type::TypeVar(_)
+        | Type::Int
+        | Type::Float
+        | Type::Bool
+        | Type::Nil
+        | Type::Char
+        | Type::Scalar(_)
+        | Type::TraitObject { .. }
+        | Type::Dict(_, _)
+        | Type::DynTensor => false,
+        Type::Union(items) => items.iter().all(method_resolution_required),
+        _ => true,
+    }
+}
+
+pub(super) fn missing_conclusion(
+    expr: &HirExpr,
+    table: &str,
+    detail: impl std::fmt::Display,
+) -> MoraError {
+    MoraError::Other(format!(
+        "internal error: lowering requires `{table}` conclusion for node #{} at line {} column {}: {detail}",
+        expr.id().get(),
+        expr.span.span.line + 1,
+        expr.span.span.column + 1
+    ))
+}
+
+fn inconsistent_conclusion(
+    expr: &HirExpr,
+    table: &str,
+    detail: impl std::fmt::Display,
+) -> MoraError {
+    MoraError::Other(format!(
+        "internal error: lowering found inconsistent `{table}` conclusion for node #{} at line {} column {}: {detail}",
+        expr.id().get(),
+        expr.span.span.line + 1,
+        expr.span.span.column + 1
+    ))
 }
 
 /// 判断函数体中是否出现 target 标识符。

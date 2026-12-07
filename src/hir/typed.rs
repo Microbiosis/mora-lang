@@ -165,6 +165,11 @@ impl TypedHirProgram {
         &self.results
     }
 
+    /// Crate-internal mutation hook used only by explicit test support.
+    pub(crate) fn results_mut(&mut self) -> &mut TypeckResults {
+        &mut self.results
+    }
+
     /// 导入模块的 lowering 元信息（由 elaborate 阶段填充）。
     pub fn imported(&self) -> &[ImportedModuleInfo] {
         &self.imported

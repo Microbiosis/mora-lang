@@ -70,6 +70,14 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Clear one neutral conclusion table for fail-closed lowering tests.
+///
+/// The production `TypeckResults` API remains read-only to consumers; this
+/// explicit test-support hook is the only integration-test mutation entrypoint.
+pub fn clear_lowering_conclusion(typed: &mut crate::hir::TypedHirProgram, table: &str) {
+    typed.results_mut().clear_table_for_test(table);
+}
+
 /// 同一进程内的**单调计数**。
 ///
 /// 纳秒时间戳已经足够唯一，但两台机器的时钟可能相同、且 `SystemTime` 在
@@ -379,16 +387,18 @@ pub mod pipeline {
                     .join("; "),
             )
         })?;
-        let output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
-        let mut results = output.results;
+        let mut output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
         for (id, _span) in crate::hir::typed::expression_nodes(&hir) {
-            if results.expr_type(id).is_none() {
-                let _ = results.insert_expr_type(id, crate::common::types::Type::Error);
+            if output.results.expr_type(id).is_none() {
+                let _ = output
+                    .results
+                    .insert_expr_type(id, crate::common::types::Type::Error);
             }
         }
+        crate::typeck::elaborate::populate_result_tables(&hir, &mut output);
         let typed = crate::hir::TypedHirProgram::elaborate_with_imports(
             hir,
-            results,
+            output.results,
             output.imported_infos,
         )
         .map_err(|missing| {
@@ -397,7 +407,7 @@ pub mod pipeline {
                 missing.len()
             ))
         })?;
-        let mut control = crate::mir::control::lower_typed(&typed)?;
+        let mut control = crate::mir::control::lower_typed(&typed, typed.results())?;
         crate::mir::control::optimize_program(&mut control, opt);
         crate::mir::control::verify_program(&control)?;
         Ok(control)

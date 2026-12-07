@@ -1848,6 +1848,76 @@
       "reason": "R2-2 Fix Round 3 regresses dyn Trait dispatch, Self substitution and unannotated function returns in effect-receiver chains.",
       "related_item": "Task R2-2 Fix Round 3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::resolved_method_call_uses_resolution_evidence_and_preserves_behavior",
+      "category": "added",
+      "reason": "R2-3 proves resolved method calls lower from dispatch evidence and preserve runtime behavior.",
+      "related_item": "Task R2-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::clearing_method_resolutions_fails_closed_without_name_fallback",
+      "category": "added",
+      "reason": "R2-3 requires method resolution evidence and rejects name-based fallback.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::module_method_name_does_not_replace_a_missing_resolution",
+      "category": "added",
+      "reason": "R2-3 prevents a builtin-looking method name from substituting for missing resolution evidence.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_trait_resolution_fails_closed",
+      "category": "added",
+      "reason": "R2-3 fails closed when a trait-owned method lacks trait resolution evidence.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_dyn_trait_cast_conclusion_fails_closed",
+      "category": "added",
+      "reason": "R2-3 fails closed when an explicit dyn-trait cast lacks its checked cast conclusion.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_tensor_witness_fails_closed",
+      "category": "added",
+      "reason": "R2-3 fails closed when a tensor expression lacks its metadata witness.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_expression_effect_row_fails_closed",
+      "category": "added",
+      "reason": "R2-3 fails closed when a method expression lacks its checked effect row.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_constant_conclusion_fails_closed",
+      "category": "added",
+      "reason": "R2-3 fails closed instead of re-deriving a literal when its constant conclusion is absent.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::missing_method_effect_row_reports_the_declaration",
+      "category": "added",
+      "reason": "R2-3 fails closed with declaration context when an impl method effect row is absent.",
+      "related_item": "Task R2-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent",
+      "category": "added",
+      "reason": "R2-3 preserves valid cast/tensor lowering and equivalent dynamic-global entrypoint behavior.",
+      "related_item": "Task R2-3",
+      "added_kind": "new_coverage"
     }
   ]
 }

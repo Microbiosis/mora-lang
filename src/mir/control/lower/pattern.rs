@@ -9,7 +9,7 @@ use super::state::{ProgramLowerer, ScopeStack};
 /// 把模式递归编译为 CompiledPattern，模式变量绑定进当前词法作用域的局部槽。
 pub(super) fn compile_pattern(
     stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer,
+    prog: &mut ProgramLowerer<'_>,
     pat: &HirPattern,
 ) -> CompiledPattern {
     match pat {

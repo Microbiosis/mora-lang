@@ -465,4 +465,21 @@ impl<K: Eq + Hash> TypeckResults<K> {
     pub fn kernel_count(&self) -> usize {
         self.compiled_kernels.len()
     }
+
+    /// Test-support-only mutation hook for fail-closed lowering probes.
+    ///
+    /// Production consumers keep the neutral contract read-only; integration
+    /// tests reach this crate-private hook through `test_support`.
+    pub(crate) fn clear_table_for_test(&mut self, table: &str) {
+        match table {
+            "method_resolutions" => self.method_resolutions.clear(),
+            "trait_resolutions" => self.trait_resolutions.clear(),
+            "cast_conclusions" => self.cast_conclusions.clear(),
+            "constant_conclusions" => self.constant_conclusions.clear(),
+            "tensor_witnesses" => self.tensor_witnesses.clear(),
+            "expr_effects" => self.expr_effects.clear(),
+            "method_effect_rows" => self.method_effect_rows.clear(),
+            _ => panic!("unknown TypeckResults table '{table}'"),
+        }
+    }
 }

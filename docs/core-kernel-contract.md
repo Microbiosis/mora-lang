@@ -51,7 +51,7 @@ CURRENT_PHASE = cutover
 | 2 | 容错解析 | Lexeme -> Red-Green CST | src/syntax/parser.rs / green.rs / red.rs | 已落地（全仓零 ErrorNode、无损往返） |
 | 3 | HIR 构造 | CST -> HirProgram（NodeId + HirSpan + MacroScope） | src/hir/lower/（mod / stmt / expr / type_ref）+ error.rs / clone.rs / span.rs / scope.rs | 已定稿：parse_hir 返回 Result<HirProgram, Vec<HirLowerError>>；宏展开阶段见 ADR docs/decisions/macro-expansion-phase.md |
 | 4 | elaborate（类型精化） | HirProgram + VirtualModules -> TypedHirProgram / AnalysisSnapshot | src/typeck/elaborate.rs（实现：hir_hm 目录） | 已落地（C2a） |
-| 5 | lower（单向降级） | TypedHirProgram -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地（C1）：纯单向降出 |
+| 5 | lower（单向降级） | TypedHirProgram + TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地（C1）：只消费结构化结论，缺失即 fail closed |
 | 6 | SSA 验证与优化 | ControlProgram -> ControlProgram | src/mir/control/ir/（verify_program）/ opt.rs（optimize_program） | 已落地 |
 | 7 | VM 执行 | ControlProgram -> Value | src/runtime/vm/{engine,builtins,continuation}.rs | 已落地（O(1) 尾调用 + 多发定界续延） |
 
@@ -76,7 +76,7 @@ impl fmt::Display for HirLowerError
 impl std::error::Error for HirLowerError
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
-pub fn lower_typed(typed: &TypedHirProgram) -> MoraResult<ControlProgram>;
+pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram>;
 pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }
 pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;
 ~~~
@@ -95,7 +95,7 @@ pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLe
 | HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（公开字段 span / message；私有 diagnostic: Option<Diagnostic>；公开方法 new / diagnostic / external_position；实现 Display / Error） |
 | elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（hir_hm::infer_program_with_modules -> TypedHirProgram） |
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
-| lower_typed | src/mir/control/lower/typed/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致） |
+| lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致；显式消费 TypeckResults） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
 | compile_source | src/pipeline.rs | 已定稿：compile_source（三类错误通道：语法/类型/其它） |
 

@@ -137,19 +137,30 @@ impl ImportedModuleSymbols {
             })
             .map(|(key, row)| (key.clone(), row.clone()))
             .collect();
+        let trait_parents: HashMap<String, Vec<String>> = self
+            .trait_defs
+            .iter()
+            .map(|(name, def)| (name.clone(), def.parents.clone()))
+            .collect();
         for ((trait_name, _, method), row) in trait_defaults {
             for (implemented, target) in &self.trait_impl_pairs {
-                if !implemented.eq_ignore_ascii_case(&trait_name)
-                    || self.trait_impl_methods.contains_key(&(
-                        implemented.clone(),
-                        target.clone(),
-                        method.clone(),
-                    ))
-                {
+                if !crate::typeck::solver::trait_chain_contains(
+                    &trait_parents,
+                    implemented,
+                    &trait_name,
+                ) || self.trait_impl_methods.contains_key(&(
+                    implemented.clone(),
+                    target.clone(),
+                    method.clone(),
+                )) || self.trait_impl_methods.contains_key(&(
+                    trait_name.clone(),
+                    target.clone(),
+                    method.clone(),
+                )) {
                     continue;
                 }
                 self.method_effect_rows.insert(
-                    (implemented.clone(), target.clone(), method.clone()),
+                    (trait_name.clone(), target.clone(), method.clone()),
                     row.clone(),
                 );
             }

@@ -225,3 +225,64 @@ A10: confirmed (2173 - 0 + 281 = 2454)
 git diff --check
 PASS
 ```
+
+## Fix Round 2
+
+### H1 — dynamic field evidence survives erased receivers
+
+Both method-lowering paths previously required a static struct layout before emitting `ProjectField`; otherwise checked `MethodMember::Field` evidence fell through to `MethodCall`. The chain path could also recover a static slot from register provenance even when the checked receiver was `Any`, defeating erasure.
+
+Lowering now selects `ProjectField` directly from checked `MethodMember::Field` evidence for zero-argument field reads. `slot: Some` is derived only from a checked nominal receiver and its declared layout; dynamic or erased receivers emit `slot: None`. Callable fields with arguments remain method calls, and no method-name heuristic is used.
+
+Evidence: `dynamic_any_field_collision_projects_field_without_static_slot` asserts an `Any` receiver with `MethodMember::Field`, requires `ProjectField { slot: None }`, verifies the program, and executes the colliding field read as `Int(7)` rather than the inherent method result.
+
+### Important — supertrait default effect rows are projected through implementors
+
+Trait-default effect projection previously matched only direct implementors. A shared cycle-safe `trait_chain_contains` helper now drives both method resolution and effect-row projection. Local finalization and imported-symbol projection walk the full supertrait chain and insert the declaring trait key, such as `("Parent", "Point", "describe")`, while preserving explicit impl-method overrides.
+
+Evidence:
+
+- `spawn_uses_supertrait_default_method_effect_row` checks both the declaration and projected rows, lowers and verifies `spawn p.describe()`, and returns `String("parent")` at runtime.
+- `imported_supertrait_default_method_effect_rows_feed_spawn_lowering` checks imported `Child: Parent` metadata, the `Child for Point` pair, the projected `Parent` row in imported symbols and `TypeckResults`, and successful spawned-method lowering.
+
+### A10 and producer census
+
+Three Contract regressions were added in `tests/lowering_typed_results.rs`; the file classification note now includes dynamic fields and direct/supertrait import projection.
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 284
+new_passed = 2173 - 0 + 284 = 2457
+```
+
+`tests/frontend_rewrite_test_migration.rs` now expects 284 ledger entries and 2457 passed tests. The producer census is unchanged: no result table was added, and `method_effect_rows` still has the same three real `insert_method_effect_row` callsites in `env.rs`; `producer_census_covers_every_table_with_real_callsite_evidence` passes.
+
+### Fix Round 2 red evidence
+
+`target/r2-3-fix-round-2-red.log` retains the pre-fix run: 17 passed, 3 failed, 0 ignored. The failures were exactly the missing dynamic `ProjectField { slot: None }` and the missing local/imported `("Parent", "Point", "describe")` rows.
+
+### Fix Round 2 verification
+
+```text
+cargo test --test lowering_typed_results --test frontend_rewrite_test_migration --test test_classification --test typeck_results_contract --test hir_hm_family4 --test lowering_new_path --test conformance_matrix
+93 passed; 0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-3-fix-round-2-all-targets.log
+summaries: 287
+passed: 2457
+failed: 0
+ignored: 2
+expected_passed: 2457
+A10: confirmed (2173 - 0 + 284 = 2457)
+
+git diff --check
+PASS
+```

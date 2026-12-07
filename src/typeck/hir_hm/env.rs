@@ -315,16 +315,18 @@ impl Inferencer {
                 row.clone(),
             );
             for (implemented, target) in &self.impl_trait_pairs {
-                if !implemented.eq_ignore_ascii_case(trait_name)
-                    || self.trait_impl_methods.iter().any(|signature| {
-                        signature
-                            .trait_name
-                            .as_deref()
-                            .is_some_and(|implemented| implemented.eq_ignore_ascii_case(trait_name))
-                            && signature.target_key.eq_ignore_ascii_case(target)
-                            && signature.name == *method
-                    })
-                {
+                if !crate::typeck::solver::trait_chain_contains(
+                    &self.trait_parents,
+                    implemented,
+                    trait_name,
+                ) || self.trait_impl_methods.iter().any(|signature| {
+                    signature.target_key.eq_ignore_ascii_case(target)
+                        && signature.name == *method
+                        && signature.trait_name.as_deref().is_some_and(|owner| {
+                            owner.eq_ignore_ascii_case(implemented)
+                                || owner.eq_ignore_ascii_case(trait_name)
+                        })
+                }) {
                     continue;
                 }
                 let _ = results.insert_method_effect_row(

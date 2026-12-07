@@ -1246,10 +1246,9 @@ type ProjLoadCandidate = (VReg, usize, Vec<usize>);
 /// P6-1 Perceus/FBIP: coalesce sibling nominal `ControlInst::ProjectField` reads of a dead local
 /// or `<main>`-private global struct slot so they share a single load register.
 ///
-/// Because `lower.rs` statically emits `ProjectField` exclusively for proven nominal struct fields,
-/// coalescing redundant loads lets Phase A upgrade the single remaining load to `MoveLocal` /
-/// `MoveGlobal`, and at runtime each `ProjectField` extracts its own distinct field from the
-/// uniquely-owned `StructInstance` in $O(1)$ regardless of field projection order.
+/// Coalescing redundant loads lets Phase A upgrade the single remaining load to `MoveLocal` /
+/// `MoveGlobal`. Static slots and checked dynamic field evidence both retain their `ProjectField`
+/// form, so runtime field extraction remains $O(1)$ regardless of field projection order.
 fn coalesce_struct_projection_loads(
     func: &mut ControlFunction,
     is_main: bool,

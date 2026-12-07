@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_454;
+const EXPECTED_NEW_PASSED: u64 = 2_457;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 281);
+    assert_eq!(ledger.entries.len(), 284);
     assert!(
         ledger
             .entries
@@ -494,10 +494,13 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lowering_typed_results.rs::missing_method_effect_row_reports_the_declaration",
         "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent",
         "tests/lowering_typed_results.rs::field_and_method_name_collision_uses_checked_member_resolution",
+        "tests/lowering_typed_results.rs::dynamic_any_field_collision_projects_field_without_static_slot",
         "tests/lowering_typed_results.rs::clearing_spawn_expression_effect_row_fails_closed",
         "tests/lowering_typed_results.rs::clearing_spawned_method_effect_row_fails_at_the_spawn_node",
         "tests/lowering_typed_results.rs::clearing_trait_default_method_effect_row_fails_closed",
         "tests/lowering_typed_results.rs::spawn_uses_trait_default_method_effect_row",
+        "tests/lowering_typed_results.rs::spawn_uses_supertrait_default_method_effect_row",
+        "tests/lowering_typed_results.rs::imported_supertrait_default_method_effect_rows_feed_spawn_lowering",
         "tests/lowering_typed_results.rs::imported_method_effect_rows_feed_spawn_lowering",
         "tests/lowering_typed_results.rs::pre_change_control_program_golden_matches_current_lowering",
     ];

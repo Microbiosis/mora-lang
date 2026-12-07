@@ -57,6 +57,36 @@ pub struct TraitTypeDef {
     pub methods: Vec<TraitMethodTypeSig>,
 }
 
+/// Returns whether `wanted` is `start` or reachable through its supertrait chain.
+///
+/// The visited set keeps malformed cyclic hierarchies bounded; hierarchy diagnostics
+/// remain the responsibility of the checker.
+pub(crate) fn trait_chain_contains(
+    parents: &HashMap<String, Vec<String>>,
+    start: &str,
+    wanted: &str,
+) -> bool {
+    fn visit(
+        parents: &HashMap<String, Vec<String>>,
+        current: &str,
+        wanted: &str,
+        seen: &mut HashSet<String>,
+    ) -> bool {
+        if current.eq_ignore_ascii_case(wanted) {
+            return true;
+        }
+        if !seen.insert(current.to_ascii_lowercase()) {
+            return false;
+        }
+        parents.get(current).is_some_and(|next| {
+            next.iter()
+                .any(|parent| visit(parents, parent, wanted, seen))
+        })
+    }
+
+    visit(parents, start, wanted, &mut HashSet::new())
+}
+
 /// Wave 3 Stage 3C: Compiled inherent or trait `impl` method signature (excluding `self` in `params`).
 #[derive(Debug, Clone)]
 pub struct ImplMethodTypeSig {

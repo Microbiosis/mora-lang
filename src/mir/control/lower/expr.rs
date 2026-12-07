@@ -313,25 +313,27 @@ fn lower_expr_chain(
                 let method_sym = prog.intern(method);
                 let resolved_struct = match receiver_ty {
                     Some(Type::Concrete { name, .. }) => Some(name),
-                    _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
+                    _ => None,
                 };
+                let field_layout =
+                    field_projection_layout(prog, resolved_struct.as_deref(), method);
                 if member == Some(MethodMember::Field)
                     && arg_regs.is_empty()
                     && named_args.is_empty()
-                    && let Some(sname) = resolved_struct
-                    && let Some(fmap) = prog.struct_fields.get(&sname)
-                    && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
                 {
-                    if let Some(nested) = nested_opt
-                        && prog.struct_fields.contains_key(&nested)
+                    if let Some((_, Some(nested))) = &field_layout
+                        && prog.struct_fields.contains_key(nested)
                     {
-                        stack.current_mut().reg_struct_ty.insert(dst, nested);
+                        stack
+                            .current_mut()
+                            .reg_struct_ty
+                            .insert(dst, nested.clone());
                     }
                     stack.current_mut().emit(ControlInst::ProjectField {
                         dst,
                         receiver: recv_reg,
                         field: method_sym,
-                        slot: Some(slot_idx),
+                        slot: field_layout.map(|(slot, _)| slot),
                     });
                 } else {
                     stack.current_mut().emit(ControlInst::MethodCall {
@@ -1066,6 +1068,15 @@ pub(super) fn lower_select(
     Ok(FlowState::Active(dst))
 }
 
+fn field_projection_layout(
+    prog: &ProgramLowerer<'_>,
+    resolved_struct: Option<&str>,
+    method: &str,
+) -> Option<(u32, Option<String>)> {
+    let struct_name = resolved_struct?;
+    prog.struct_fields.get(struct_name)?.get(method).cloned()
+}
+
 fn lower_call(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
@@ -1123,26 +1134,25 @@ fn lower_call(
             return Ok(FlowState::Active(dst));
         }
         let resolved_struct = match &resolution.receiver {
-            Type::Concrete { name, .. } => Some(name.clone()),
-            _ => stack.current_mut().reg_struct_ty.get(&recv_reg).cloned(),
+            Type::Concrete { name, .. } => Some(name.as_str()),
+            _ => None,
         };
-        if resolution.member == MethodMember::Field
-            && arg_regs.is_empty()
-            && named_regs.is_empty()
-            && let Some(sname) = resolved_struct
-            && let Some(fmap) = prog.struct_fields.get(&sname)
-            && let Some((slot_idx, nested_opt)) = fmap.get(method).cloned()
+        let field_layout = field_projection_layout(prog, resolved_struct, method);
+        if resolution.member == MethodMember::Field && arg_regs.is_empty() && named_regs.is_empty()
         {
-            if let Some(nested) = nested_opt
-                && prog.struct_fields.contains_key(&nested)
+            if let Some((_, Some(nested))) = &field_layout
+                && prog.struct_fields.contains_key(nested)
             {
-                stack.current_mut().reg_struct_ty.insert(dst, nested);
+                stack
+                    .current_mut()
+                    .reg_struct_ty
+                    .insert(dst, nested.clone());
             }
             stack.current_mut().emit(ControlInst::ProjectField {
                 dst,
                 receiver: recv_reg,
                 field: method_sym,
-                slot: Some(slot_idx),
+                slot: field_layout.map(|(slot, _)| slot),
             });
         } else {
             if let Some(Type::Concrete { name, .. }) = prog.results.expr_type(call.id()) {

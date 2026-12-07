@@ -720,6 +720,69 @@ fn field_and_method_name_collision_uses_checked_member_resolution() {
 }
 
 #[test]
+fn dynamic_any_field_collision_projects_field_without_static_slot() {
+    let (program, _) = collision_fixture();
+    let mut ids = NodeIdGen::new();
+    let mut statements = program.stmts;
+    let collision = variable(&mut ids, "collision");
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::Let {
+            name: "x".to_string(),
+            type_hint: Some(TypeHint(Type::Any)),
+            value: Some(collision),
+            init_body: None,
+        },
+    ));
+    let object = variable(&mut ids, "x");
+    let field = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(object),
+            field: "get".to_string(),
+        },
+    );
+    let field_id = field.id();
+    statements.push(let_stmt(&mut ids, "dynamic_value", field));
+    let dynamic_value = variable(&mut ids, "dynamic_value");
+    statements.push(stmt(&mut ids, HirStmtKind::Expr(dynamic_value)));
+
+    let typed =
+        elaborate(HirProgram::new(statements), None).expect("dynamic collision must elaborate");
+    let resolution = typed
+        .results()
+        .method_resolution(field_id)
+        .expect("dynamic field resolution");
+    assert_eq!(resolution.receiver, Type::Any);
+    assert_eq!(
+        resolution.member,
+        mora::common::results::MethodMember::Field
+    );
+
+    let control = lower_typed(&typed, typed.results()).expect("dynamic collision must lower");
+    verify_program(&control).expect("dynamic collision ControlProgram must verify");
+    assert!(
+        control.functions.iter().any(|function| {
+            function.blocks.iter().any(|block| {
+                block.insts.iter().any(|inst| {
+                    matches!(
+                        inst,
+                        ControlInst::ProjectField { field, slot: None, .. }
+                            if control.symbols.resolve(*field) == "get"
+                    )
+                })
+            })
+        }),
+        "dynamic field evidence must lower as ProjectField with slot None"
+    );
+
+    let mut runtime = mora::test_support::pipeline::runtime();
+    let (value, _) =
+        execute_program(Arc::new(control), &mut runtime).expect("dynamic collision must run");
+    assert_eq!(format!("{value:?}"), "Int(7)");
+}
+
+#[test]
 fn clearing_spawn_expression_effect_row_fails_closed() {
     let (program, spawn) = spawn_fixture();
     let output = mora::typeck::hir_hm::infer_program(&program);
@@ -820,6 +883,155 @@ fn spawn_uses_trait_default_method_effect_row() {
     let error = lower_typed(&typed, typed.results())
         .expect_err("inherited trait-default spawn effect row must be required");
     assert_internal_conclusion_error(&error, "method_effect_rows", spawn);
+}
+
+#[test]
+fn spawn_uses_supertrait_default_method_effect_row() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+trait Parent
+  task describe(self): string
+    return "parent"
+  end
+end
+trait Child: Parent
+end
+struct Point
+end
+impl Child for Point
+end
+let p = Point()
+let h = spawn p.describe()
+h.join()
+"#,
+        &mut ids,
+    )
+    .expect("parse supertrait-default spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    for key in [
+        (
+            "Parent".to_string(),
+            "Parent".to_string(),
+            "describe".to_string(),
+        ),
+        (
+            "Parent".to_string(),
+            "Point".to_string(),
+            "describe".to_string(),
+        ),
+    ] {
+        assert!(
+            output.results.method_effect_row(&key).is_some(),
+            "supertrait default effect row {key:?} must be projected"
+        );
+    }
+
+    let typed = elaborate(program, None).expect("supertrait-default spawn fixture must elaborate");
+    let control =
+        lower_typed(&typed, typed.results()).expect("supertrait-default spawn must lower");
+    verify_program(&control).expect("supertrait-default spawn ControlProgram must verify");
+    let mut runtime = mora::test_support::pipeline::runtime();
+    let (value, _) = execute_program(Arc::new(control), &mut runtime)
+        .expect("supertrait-default spawn must run");
+    assert_eq!(format!("{value:?}"), "String(\"parent\")");
+}
+
+#[test]
+fn imported_supertrait_default_method_effect_rows_feed_spawn_lowering() {
+    let modules = HashMap::from([
+        (
+            "virtual/parent".to_string(),
+            r#"
+export trait Parent
+  task describe(self): string
+    return "parent"
+  end
+end
+"#
+            .to_string(),
+        ),
+        (
+            "virtual/child".to_string(),
+            r#"
+import "virtual/parent"
+
+export trait Child: Parent
+end
+
+export struct Point
+end
+
+export impl Child for Point
+end
+"#
+            .to_string(),
+        ),
+    ]);
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+import "virtual/child"
+let p = Point()
+let h = spawn p.describe()
+h.join()
+"#,
+        &mut ids,
+    )
+    .expect("parse imported supertrait-default spawn fixture");
+    let (symbols, errors) =
+        mora::typeck::modules::hir::collect_imported_symbols_hir(&program, Some(&modules));
+    assert!(errors.is_empty(), "import pre-scan failed: {errors:?}");
+    assert_eq!(
+        symbols
+            .trait_defs
+            .get("Child")
+            .map(|def| def.parents.clone()),
+        Some(vec!["Parent".to_string()]),
+        "imported Child must retain its Parent supertrait"
+    );
+    assert!(
+        symbols
+            .trait_impl_pairs
+            .contains(&("Child".to_string(), "Point".to_string())),
+        "imported Child impl pair must be visible"
+    );
+    assert!(
+        symbols.method_effect_rows.contains_key(&(
+            "Parent".to_string(),
+            "Point".to_string(),
+            "describe".to_string(),
+        )),
+        "import pre-scan must project the Parent default row to Point: {:?}",
+        symbols.method_effect_rows
+    );
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    for key in [
+        (
+            "Parent".to_string(),
+            "Parent".to_string(),
+            "describe".to_string(),
+        ),
+        (
+            "Parent".to_string(),
+            "Point".to_string(),
+            "describe".to_string(),
+        ),
+    ] {
+        assert!(
+            output.results.method_effect_row(&key).is_some(),
+            "imported supertrait default effect row {key:?} must be projected"
+        );
+    }
+
+    let typed =
+        TypedHirProgram::elaborate_with_imports(program, output.results, output.imported_infos)
+            .expect("imported supertrait-default spawn fixture must elaborate");
+    let control =
+        lower_typed(&typed, typed.results()).expect("imported supertrait-default spawn must lower");
+    verify_program(&control).expect("imported supertrait-default spawn ControlProgram must verify");
 }
 
 #[test]

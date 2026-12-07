@@ -1062,33 +1062,7 @@ impl Inferencer {
 
     /// 接收者 trait（或 impl 的 trait）是否就是目标 trait，或经 supertrait 链可达。
     pub(crate) fn trait_chain_contains(&self, start: &str, wanted: &str) -> bool {
-        let mut seen: HashSet<String> = HashSet::new();
-        self.trait_chain_contains_guarded(start, wanted, &mut seen)
-    }
-
-    /// supertrait 链上溯的带访问集版本。
-    ///
-    /// 环会在 `check_trait_hierarchy` 报诊断，但推断仍要继续跑完其余语句；
-    /// 这里用访问集保证环不会让本查询不终止（同一套数据，两处都按「有环也要
-    /// 有界」处理）。
-    pub(crate) fn trait_chain_contains_guarded(
-        &self,
-        start: &str,
-        wanted: &str,
-        seen: &mut HashSet<String>,
-    ) -> bool {
-        if start.eq_ignore_ascii_case(wanted) {
-            return true;
-        }
-        if !seen.insert(start.to_ascii_lowercase()) {
-            return false;
-        }
-        let Some(parents) = self.trait_parents.get(start) else {
-            return false;
-        };
-        parents
-            .iter()
-            .any(|parent| self.trait_chain_contains_guarded(parent, wanted, seen))
+        crate::typeck::solver::trait_chain_contains(&self.trait_parents, start, wanted)
     }
 
     /// 方法查表链（唯一实现）。

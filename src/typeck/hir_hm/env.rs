@@ -309,7 +309,20 @@ impl Inferencer {
         {
             let _ = results.insert_method_effect_row(key.clone(), row.clone());
         }
-        for ((trait_name, method), row) in &self.trait_default_effect_rows {
+        // Import pre-scan cannot see root-local impls. Project both imported and
+        // local default declarations only after the complete impl set is known.
+        let imported_trait_defaults = self
+            .imported_method_effect_rows
+            .iter()
+            .filter(|((trait_name, target, _), _)| {
+                !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+            })
+            .map(|((trait_name, _, method), row)| (trait_name, method, row));
+        let local_trait_defaults = self
+            .trait_default_effect_rows
+            .iter()
+            .map(|((trait_name, method), row)| (trait_name, method, row));
+        for (trait_name, method, row) in imported_trait_defaults.chain(local_trait_defaults) {
             let _ = results.insert_method_effect_row(
                 (trait_name.clone(), trait_name.clone(), method.clone()),
                 row.clone(),

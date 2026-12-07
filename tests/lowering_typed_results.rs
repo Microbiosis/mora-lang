@@ -13,7 +13,7 @@ use mora::hir::{
     HirStmt, HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet, NodeIdGen,
     TypedHirProgram,
 };
-use mora::mir::control::{ControlInst, lower_typed, verify_program};
+use mora::mir::control::{ControlInst, OptLevel, lower_typed, verify_program};
 use mora::runtime::vm::execute_program;
 use mora::typeck::elaborate::elaborate;
 
@@ -1032,6 +1032,133 @@ h.join()
     let control =
         lower_typed(&typed, typed.results()).expect("imported supertrait-default spawn must lower");
     verify_program(&control).expect("imported supertrait-default spawn ControlProgram must verify");
+}
+
+#[test]
+fn imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods()
+ {
+    let modules = HashMap::from([
+        (
+            "virtual/parent".to_string(),
+            r#"
+export trait Parent
+  task describe(self): string ! async
+    return "parent"
+  end
+end
+"#
+            .to_string(),
+        ),
+        (
+            "virtual/child".to_string(),
+            r#"
+import "virtual/parent"
+
+export trait Child: Parent
+end
+"#
+            .to_string(),
+        ),
+    ]);
+    let source = r#"
+import "virtual/child"
+
+struct Point
+end
+
+impl Child for Point
+end
+
+struct Override
+end
+
+impl Child for Override
+  task describe(self): string ! pure
+    return "override"
+  end
+end
+
+let p = Point()
+let h = spawn p.describe()
+h.join()
+"#;
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(source, &mut ids)
+        .expect("parse imported supertrait default with local implementors");
+    let (symbols, errors) =
+        mora::typeck::modules::hir::collect_imported_symbols_hir(&program, Some(&modules));
+    assert!(errors.is_empty(), "import pre-scan failed: {errors:?}");
+    assert_eq!(
+        symbols
+            .trait_defs
+            .get("Child")
+            .map(|def| def.parents.clone()),
+        Some(vec!["Parent".to_string()]),
+        "imported Child must retain its Parent supertrait"
+    );
+    assert!(
+        !symbols
+            .trait_impl_pairs
+            .contains(&("Child".to_string(), "Point".to_string())),
+        "the local Child/Point impl must not be visible during import pre-scan"
+    );
+
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let default_key = (
+        "Parent".to_string(),
+        "Point".to_string(),
+        "describe".to_string(),
+    );
+    let default_row = output
+        .results
+        .method_effect_row(&default_key)
+        .unwrap_or_else(|| {
+            panic!("imported supertrait default row {default_key:?} must be projected")
+        });
+    assert_eq!(default_row.labels(), vec!["async".to_string()]);
+
+    let override_key = (
+        "Child".to_string(),
+        "Override".to_string(),
+        "describe".to_string(),
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row(&override_key)
+            .is_some_and(|row| row.labels().is_empty()),
+        "the explicit local override must retain its own pure effect row"
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row(&(
+                "Parent".to_string(),
+                "Override".to_string(),
+                "describe".to_string(),
+            ))
+            .is_none(),
+        "the imported default must not overwrite an explicit local override"
+    );
+
+    let typed = elaborate(program, Some(&modules))
+        .expect("imported supertrait default with local implementors must elaborate");
+    assert!(
+        typed.results().method_effect_row(&default_key).is_some(),
+        "elaboration must retain the projected imported default row"
+    );
+    let control = lower_typed(&typed, typed.results())
+        .expect("imported supertrait default with local implementors must lower");
+    verify_program(&control).expect("imported local-implementor ControlProgram must verify");
+
+    let compiled = mora::pipeline::compile_source(source, Some(&modules), OptLevel::default())
+        .expect("imported supertrait default with local implementors must compile");
+    let (entry, modules) = compiled.into_runtime_parts();
+    let mut runtime = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let (value, _) = execute_program(Arc::new(entry), &mut runtime)
+        .expect("imported supertrait default spawn must run");
+    assert_eq!(format!("{value:?}"), "String(\"parent\")");
 }
 
 #[test]

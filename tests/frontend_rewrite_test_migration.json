@@ -1988,6 +1988,13 @@
       "reason": "R2-3 Fix Round 2 verifies imported supertrait metadata and Parent default effect-row projection reach TypeckResults and spawned-method lowering.",
       "related_item": "Task R2-3 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods",
+      "category": "added",
+      "reason": "R2-3 Fix Round 3 projects imported supertrait default effect rows onto root-local implementors after finalization, preserves explicit override rows, and verifies spawned lowering plus parent-default runtime dispatch.",
+      "related_item": "Task R2-3 Fix Round 3",
+      "added_kind": "regression_test"
     }
   ]
 }

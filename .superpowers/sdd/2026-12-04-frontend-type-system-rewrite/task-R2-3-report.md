@@ -286,3 +286,61 @@ A10: confirmed (2173 - 0 + 284 = 2457)
 git diff --check
 PASS
 ```
+
+## Fix Round 3
+
+### Important — imported defaults project after local impls are known
+
+Import pre-scan copied exported default rows but could not project them onto root-local implementors added later. `Inferencer::finish` now feeds both imported default declarations and local `trait_default_effect_rows` through the existing supertrait-chain projection after the complete local/imported impl set and trait hierarchy are known. The existing explicit-method guard still prevents a default projection from replacing an override, and imported/imported plus local/local projection keep the same code path.
+
+Evidence: `imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods` imports `Parent` and `Child: Parent`, defines local `Point`/`impl Child for Point`, and asserts:
+
+- imported `Child: Parent` metadata is visible while the local impl pair is absent during pre-scan;
+- `("Parent", "Point", "describe")` reaches `TypeckResults` with the imported default's `async` row;
+- a local explicit `Child for Override` method keeps its own `pure` row and does not gain a `Parent` default row;
+- `lower_typed` and `verify_program` succeed;
+- the full pipeline compiles the virtual import closure and runtime returns `String("parent")`.
+
+### A10 and producer census
+
+One Contract regression was added in `tests/lowering_typed_results.rs`; its classification note now includes local implementors and explicit override preservation.
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 285
+new_passed = 2173 - 0 + 285 = 2458
+```
+
+`tests/frontend_rewrite_test_migration.rs` now expects 285 ledger entries and 2458 passed tests. The producer census is unchanged: no result table or `insert_method_effect_row` callsite was added, so `method_effect_rows` still has three real callsites in `env.rs`; `producer_census_covers_every_table_with_real_callsite_evidence` passes.
+
+### Fix Round 3 red evidence
+
+`target/r2-3-fix-round-3-red.log` retains the pre-fix run: 0 passed, 1 failed, 0 ignored. The failure is the intended missing `("Parent", "Point", "describe")` projection.
+
+### Fix Round 3 verification
+
+```text
+cargo test --test lowering_typed_results --test frontend_rewrite_test_migration --test test_classification --test typeck_results_contract --test hir_hm_family4 --test lowering_new_path --test conformance_matrix
+94 passed; 0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-3-fix-round-3-all-targets.log
+summaries: 287
+passed: 2458
+failed: 0
+ignored: 2
+expected_passed: 2458
+A10: confirmed (2173 - 0 + 285 = 2458)
+
+git diff --check
+PASS
+```
+
+The first all-target attempt hit one unrelated transient reactor failure (`async_io_reactor_tcp_multiplexing_sleep_and_timeout`, `Cancelled("task group aborted")`). The exact test and its full 8-test target passed on immediate rerun; the failed attempt is retained at `target/r2-3-fix-round-3-all-targets-attempt-1.log`, and the complete serialized rerun above is green.

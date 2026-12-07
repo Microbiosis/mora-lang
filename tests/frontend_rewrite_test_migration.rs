@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_457;
+const EXPECTED_NEW_PASSED: u64 = 2_458;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 284);
+    assert_eq!(ledger.entries.len(), 285);
     assert!(
         ledger
             .entries
@@ -501,6 +501,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lowering_typed_results.rs::spawn_uses_trait_default_method_effect_row",
         "tests/lowering_typed_results.rs::spawn_uses_supertrait_default_method_effect_row",
         "tests/lowering_typed_results.rs::imported_supertrait_default_method_effect_rows_feed_spawn_lowering",
+        "tests/lowering_typed_results.rs::imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods",
         "tests/lowering_typed_results.rs::imported_method_effect_rows_feed_spawn_lowering",
         "tests/lowering_typed_results.rs::pre_change_control_program_golden_matches_current_lowering",
     ];

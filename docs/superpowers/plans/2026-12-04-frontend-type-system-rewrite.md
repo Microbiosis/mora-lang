@@ -762,7 +762,7 @@ git commit -m "feat: add bidirectional type checker core"
 **Files:**
 - Create: `src/common/results.rs` (neutral generic `TypeckResults<K>` container; `hir` specializes it with its sealed `NodeIdRef`)
 - Modify: `src/hir/id.rs`, `src/hir/mod.rs`, `src/hir/results.rs`, `src/hir/typed.rs`
-- Modify: `src/hir/span.rs` and macro-provenance producers/consumers (`SourceSpan` for neutral provenance)
+- Modify: `src/hir/span.rs` (macro-provenance producers/consumers; neutral `SourceSpan`)
 - Modify: `src/typeck/elaborate.rs`, `src/typeck/hir_hm/**` (real producers and final-substitution projection)
 - Test: `tests/typeck_results_contract.rs`
 

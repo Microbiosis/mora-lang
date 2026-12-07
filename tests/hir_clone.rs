@@ -170,8 +170,8 @@ fn clone_marks_expansion_frames() {
     let mut scopes = MacroScopeTable::default();
     let mut expansions = ExpansionTable::default();
     let frame = expansions.push(ExpansionFrame {
-        call_site: Span::new(1, 0),
-        def_site: Span::new(2, 0),
+        call_site: mora::common::span::SourceSpan::new(mora::common::ids::SourceId::new(1), 0, 4),
+        def_site: mora::common::span::SourceSpan::new(mora::common::ids::SourceId::new(2), 5, 9),
         macro_name: "twice".to_string(),
         parent: None,
     });

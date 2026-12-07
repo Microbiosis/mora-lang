@@ -3,7 +3,31 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, Ordering};
 
-pub use crate::common::ids::NodeIdRef;
+/// 侧表查询用的非拥有节点身份句柄。
+///
+/// 字段与构造器都私有：只有本模块的 [`NodeId::as_ref`] 能铸造句柄，crate 内其它
+/// 模块（`common` / `typeck` / `lsp` …）都拿不到构造入口，因此无法伪造一个树从未
+/// 发放过的节点身份。
+///
+/// ```compile_fail
+/// let forged = mora::hir::NodeIdRef::from_nonzero(std::num::NonZeroU32::new(1).unwrap());
+/// ```
+///
+/// ```compile_fail
+/// let forged = mora::hir::NodeIdRef(std::num::NonZeroU32::new(1).unwrap());
+/// ```
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct NodeIdRef(NonZeroU32);
+
+impl NodeIdRef {
+    fn from_nonzero(raw: NonZeroU32) -> Self {
+        Self(raw)
+    }
+
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
 
 /// 唯一节点身份。字段私有，只能由 [`NodeIdGen::alloc`] 产出。
 ///

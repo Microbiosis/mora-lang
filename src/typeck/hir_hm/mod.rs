@@ -86,12 +86,14 @@ use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::common::results::{
-    MethodResolution as ResultMethodResolution, MethodReturnKey, TraitResolution, TypeckResults,
+    CastConclusion, CastKind, MethodOwner, MethodResolution as ResultMethodResolution,
+    MethodReturnKey, TraitResolution,
 };
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{DeviceType, DimExpr, GenericParamKind, ShapeType, Type, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
+use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
@@ -306,6 +308,10 @@ struct Inferencer {
     recorded_trait_resolutions: Vec<(NodeIdRef, TraitResolution)>,
     /// 定义点成功降级的 kernel 程序。
     recorded_kernels: Vec<(NodeIdRef, Arc<crate::common::kernel_ir::KernelProgram>)>,
+    /// 解析证据齐备的显式转换结论（owner + 内建规格双门禁，见 `record_cast`）。
+    recorded_casts: Vec<(NodeIdRef, CastConclusion)>,
+    /// 效果行不动点给出的每个表达式节点的直接效果贡献（唯一推导规则）。
+    expr_effect_rows: HashMap<NodeIdRef, EffectRow>,
     /// 顶层值声明（let/task/macro/kernel）的名字，按声明顺序去重。
     top_level_names: Vec<String>,
     /// 预扫描的函数签名（含未量化工作箭头），先出现者生效。

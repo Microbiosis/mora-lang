@@ -21,6 +21,8 @@ impl Inferencer {
             recorded_method_resolutions: Vec::new(),
             recorded_trait_resolutions: Vec::new(),
             recorded_kernels: Vec::new(),
+            recorded_casts: Vec::new(),
+            expr_effect_rows: HashMap::new(),
             top_level_names: Vec::new(),
             fn_signatures: HashMap::new(),
             return_targets: Vec::new(),
@@ -278,20 +280,41 @@ impl Inferencer {
         for (id, raw) in &self.recorded_bindings {
             let _ = results.insert_binding(*id, self.hm.subst.apply(raw));
         }
-        for (name, ty) in self.recorded_fn_returns {
-            let _ = results.insert_fn_return_type(name, ty);
+        // 返回类型结论与表达式/绑定结论走同一口径：记录时是推断中途的原始类型，
+        // 这里统一施加**最终**替换，并只保留可作为契约使用的类型。延迟的数值约束
+        // 在 `flush_numerics` 才求解，若不重新应用替换，函数返回类型会停留在
+        // 尚未定型的元变量上。
+        for (name, raw) in self.recorded_fn_returns {
+            let ty = self.hm.subst.apply(&raw);
+            if Self::usable_contract_type(&ty) {
+                let _ = results.insert_fn_return_type(name, ty);
+            }
         }
-        for (key, ty) in self.recorded_method_returns {
-            let _ = results.insert_method_return_type(key, ty);
+        for (key, raw) in self.recorded_method_returns {
+            let ty = self.hm.subst.apply(&raw);
+            if Self::usable_contract_type(&ty) {
+                let _ = results.insert_method_return_type(key, ty);
+            }
         }
         for (key, row) in &self.method_effect_rows {
             let _ = results.insert_method_effect_row(key.clone(), row.clone());
+        }
+        for (id, row) in &self.expr_effect_rows {
+            let _ = results.insert_expr_effect(*id, row.clone());
         }
         for (id, resolution) in self.recorded_method_resolutions {
             let _ = results.insert_method_resolution(id, resolution);
         }
         for (id, resolution) in self.recorded_trait_resolutions {
             let _ = results.insert_trait_resolution(id, resolution);
+        }
+        for (id, raw) in self.recorded_casts {
+            let conclusion = CastConclusion {
+                source: self.hm.subst.apply(&raw.source),
+                target: self.hm.subst.apply(&raw.target),
+                kind: raw.kind,
+            };
+            let _ = results.insert_cast_conclusion(id, conclusion);
         }
         for (id, kernel) in self.recorded_kernels {
             let _ = results.insert_compiled_kernel(id, kernel);

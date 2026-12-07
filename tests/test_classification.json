@@ -81,6 +81,10 @@
       "class": "Contract",
       "note": "Unit contract tests for hir/span_index.rs."
     },
+    "src/hir/typed.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for the fail-closed LSP projection of typed HIR conclusions."
+    },
     "src/lsp/document.rs": {
       "class": "Contract",
       "note": "Unit contract tests for lsp/document.rs."

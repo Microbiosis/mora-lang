@@ -1696,11 +1696,11 @@
       "added_kind": "new_coverage"
     },
     {
-      "test_name": "tests/typeck_results_contract.rs::common_results_are_neutral_and_hir_only_reexports_the_contract",
+      "test_name": "tests/typeck_results_contract.rs::common_results_are_neutral_and_hir_only_specializes_the_contract",
       "category": "added",
-      "reason": "R2-2 enforces the common-to-hir/typeck dependency prohibition and the single common home for NodeIdRef and TypeckResults.",
-      "related_item": "Task R2-2",
-      "added_kind": "new_coverage"
+      "reason": "R2-2 Fix Round 1 verifies the neutral container stays generic over its key, common defines no node identity handle, and hir only specializes the contract.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
     },
     {
       "test_name": "tests/typeck_results_contract.rs::real_producers_populate_every_required_conclusion_table",
@@ -1710,11 +1710,67 @@
       "added_kind": "new_coverage"
     },
     {
-      "test_name": "tests/typeck_results_contract.rs::hir_transition_aliases_refer_to_the_common_contract",
+      "test_name": "tests/typeck_results_contract.rs::hir_specialization_refers_to_the_neutral_contract",
       "category": "added",
-      "reason": "R2-2 verifies the HIR transition alias is the same common TypeckResults type and NodeIdRef remains the neutral query handle.",
-      "related_item": "Task R2-2",
-      "added_kind": "new_coverage"
+      "reason": "R2-2 Fix Round 1 verifies the HIR specialization is the same neutral container instantiated with the sealed NodeIdRef.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::census_is_derived_from_the_table_declaration_and_cannot_drift",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 guards that every declared table has a census entry and that no container field is declared outside the single macro declaration.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::node_id_ref_handle_is_not_forgeable_outside_hir",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 proves no module outside hir can mint a node identity handle and that the constructor stays module-private.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::macro_provenance_carries_source_aware_spans",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 verifies neutral macro provenance carries a non-zero source identity and a real byte range.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::return_conclusions_apply_the_final_substitution_and_stay_usable",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 regresses mid-inference return snapshots and unusable-contract leakage after deferred numeric constraints resolve.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::expr_effects_agree_with_function_and_method_effect_rows",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 pins per-node effect conclusions against the authoritative function and method effect rows.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::cast_conclusions_require_resolution_evidence",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 verifies cast conclusions need a real dispatch owner and builtin spec, and that user-defined names produce none.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::lsp_projection_fails_closed_for_recovery_conclusions",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 verifies unresolved conclusions never reach the user-facing LSP completion projection.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "hir::typed::tests::lsp_projection_fails_closed_for_recovery_and_open_conclusions",
+      "category": "added",
+      "reason": "R2-2 Fix Round 1 unit coverage for the fail-closed LSP projection of recovery, dynamic and unresolved conclusions.",
+      "related_item": "Task R2-2 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

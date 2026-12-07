@@ -42,7 +42,11 @@ impl Inferencer {
                 callee,
                 args,
                 named_args,
-            } => self.infer_direct_call(callee, args, named_args, expr.span.span),
+            } => {
+                let ty = self.infer_direct_call(callee, args, named_args, expr.span.span);
+                self.record_call_cast(expr.id(), callee, args, &ty);
+                ty
+            }
             HirExprKind::If {
                 cond,
                 then_branch,
@@ -100,7 +104,11 @@ impl Inferencer {
                 expr: inner,
                 trait_name,
                 generics,
-            } => self.infer_dyn_trait(inner, trait_name, generics),
+            } => {
+                let ty = self.infer_dyn_trait(inner, trait_name, generics);
+                self.record_dyn_trait_cast(expr.id(), inner, &ty);
+                ty
+            }
             HirExprKind::TensorSlice { target, axes } => self.infer_tensor_slice(target, axes),
             HirExprKind::Pipe { left, right } => self.infer_pipe(left, right, expr.span.span),
             HirExprKind::Quasiquote { segments } => self.infer_quasiquote(segments),

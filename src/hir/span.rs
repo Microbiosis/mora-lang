@@ -17,10 +17,13 @@ impl ExpansionId {
 }
 
 /// 一帧展开信息：调用点、模板定义点、宏名、外层帧。
+///
+/// 调用点与定义点都是 source-aware 锚点（来源身份 + 字节区间）：中立结论层据此
+/// 就能把宏溯源映射回具体源文本，无需再回到 HIR 树或重新解析。
 #[derive(Debug, Clone)]
 pub struct ExpansionFrame {
-    pub call_site: Span,
-    pub def_site: Span,
+    pub call_site: SourceSpan,
+    pub def_site: SourceSpan,
     pub macro_name: String,
     pub parent: Option<ExpansionId>,
 }

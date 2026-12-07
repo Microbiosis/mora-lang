@@ -241,8 +241,8 @@ fn walk_preserves_macro_scopes_and_expansion_provenance() {
     );
     let mut expansions = ExpansionTable::default();
     let expansion = expansions.push(ExpansionFrame {
-        call_site: mora::common::Span::new(1, 0),
-        def_site: mora::common::Span::new(4, 2),
+        call_site: mora::common::span::SourceSpan::new(mora::common::ids::SourceId::new(3), 12, 18),
+        def_site: mora::common::span::SourceSpan::new(mora::common::ids::SourceId::new(7), 42, 48),
         macro_name: "m".to_string(),
         parent: None,
     });

@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_418;
+const EXPECTED_NEW_PASSED: u64 = 2_426;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 245);
+    assert_eq!(ledger.entries.len(), 253);
     assert!(
         ledger
             .entries
@@ -461,9 +461,17 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "src/typeck/core/tests.rs::public_check_imports_preinterned_ids_even_after_internal_inference",
         "tests/typeck_results_contract.rs::every_typed_expression_has_a_result_and_missing_conclusions_fail_closed",
         "tests/typeck_results_contract.rs::producer_census_covers_every_table_with_real_callsite_evidence",
-        "tests/typeck_results_contract.rs::common_results_are_neutral_and_hir_only_reexports_the_contract",
+        "tests/typeck_results_contract.rs::common_results_are_neutral_and_hir_only_specializes_the_contract",
         "tests/typeck_results_contract.rs::real_producers_populate_every_required_conclusion_table",
-        "tests/typeck_results_contract.rs::hir_transition_aliases_refer_to_the_common_contract",
+        "tests/typeck_results_contract.rs::hir_specialization_refers_to_the_neutral_contract",
+        "tests/typeck_results_contract.rs::census_is_derived_from_the_table_declaration_and_cannot_drift",
+        "tests/typeck_results_contract.rs::node_id_ref_handle_is_not_forgeable_outside_hir",
+        "tests/typeck_results_contract.rs::macro_provenance_carries_source_aware_spans",
+        "tests/typeck_results_contract.rs::return_conclusions_apply_the_final_substitution_and_stay_usable",
+        "tests/typeck_results_contract.rs::expr_effects_agree_with_function_and_method_effect_rows",
+        "tests/typeck_results_contract.rs::cast_conclusions_require_resolution_evidence",
+        "tests/typeck_results_contract.rs::lsp_projection_fails_closed_for_recovery_conclusions",
+        "hir::typed::tests::lsp_projection_fails_closed_for_recovery_and_open_conclusions",
     ];
     expected.sort();
     assert_eq!(actual, expected);

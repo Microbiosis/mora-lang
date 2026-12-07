@@ -16,16 +16,16 @@ use std::collections::HashSet;
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::results::{
-    CastConclusion, CastKind, ConstantConclusion, ConstantValue, ExportKind, MacroProvenance,
-    ModuleExportConclusion, TensorWitness, TypeckResults,
+    ConstantConclusion, ConstantValue, ExportKind, MacroProvenance, ModuleExportConclusion,
+    TensorWitness,
 };
-use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{DimExpr, ShapeType, Type};
 use crate::hir::program::HirProgram;
+use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirCallee, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
 use crate::typeck::modules::VirtualModules;
@@ -138,7 +138,6 @@ pub fn expression_count(hir: &HirProgram) -> usize {
 /// Solver-owned tables (expression/binding/return types, method dispatch, method
 /// effects, and compiled kernels) are already written by `hir_hm::Inferencer`.
 fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOutput) {
-    let dispatch_rows = &output.method_dispatch_rows;
     let results = &mut output.results;
     for node in program.walk() {
         match node {
@@ -176,11 +175,6 @@ fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOut
                         },
                     );
                 }
-                if let Some(conclusion) = cast_conclusion(expr, results) {
-                    let _ = results.insert_cast_conclusion(expr.id(), conclusion);
-                }
-                let row = direct_effect_row(expr, results, &output.fn_effect_rows, dispatch_rows);
-                let _ = results.insert_expr_effect(expr.id(), row);
             }
             HirChildRef::Stmt(stmt) => {
                 record_macro_provenance(program, stmt.id(), stmt.span, results);
@@ -264,7 +258,7 @@ fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOut
 
 fn record_macro_provenance(
     program: &HirProgram,
-    node: crate::common::ids::NodeIdRef,
+    node: NodeIdRef,
     span: crate::hir::HirSpan,
     results: &mut TypeckResults,
 ) {
@@ -332,125 +326,6 @@ fn constant_value(literal: &crate::common::Literal) -> ConstantValue {
         }
         crate::common::Literal::Bool(value, _) => ConstantValue::Bool(*value),
         crate::common::Literal::Nil(_) => ConstantValue::Nil,
-    }
-}
-
-fn cast_conclusion(expr: &HirExpr, results: &TypeckResults) -> Option<CastConclusion> {
-    let (source, target, kind) = match &expr.kind {
-        HirExprKind::MethodCall {
-            receiver, method, ..
-        } => {
-            let kind = match method.as_str() {
-                "to_int" => CastKind::ToInt,
-                "to_float" => CastKind::ToFloat,
-                "to_dtype" => CastKind::ToDType,
-                "to_device" => CastKind::ToDevice,
-                _ => return None,
-            };
-            (
-                results.expr_type(receiver.id())?.clone(),
-                results.expr_type(expr.id())?.clone(),
-                kind,
-            )
-        }
-        HirExprKind::DynTrait { expr: inner, .. } => (
-            results.expr_type(inner.id())?.clone(),
-            results.expr_type(expr.id())?.clone(),
-            CastKind::DynTrait,
-        ),
-        HirExprKind::Call {
-            callee: HirCallee::Name(name),
-            args,
-            ..
-        } => {
-            let kind = match name.as_str() {
-                "int" => CastKind::ToInt,
-                "float" => CastKind::ToFloat,
-                _ => return None,
-            };
-            (
-                results.expr_type(args.first()?.id())?.clone(),
-                results.expr_type(expr.id())?.clone(),
-                kind,
-            )
-        }
-        _ => return None,
-    };
-    Some(CastConclusion {
-        source,
-        target,
-        kind,
-    })
-}
-
-/// Direct effect contribution of one expression.
-///
-/// Child expressions carry their own rows; evaluating a parent is the union of
-/// its direct row and all child rows. Handle absorption remains a body-level
-/// effect analysis and is therefore not folded into the child rows here.
-fn direct_effect_row(
-    expr: &HirExpr,
-    results: &TypeckResults,
-    fn_rows: &std::collections::HashMap<String, EffectRow>,
-    dispatch_rows: &std::collections::HashMap<(String, String), EffectRow>,
-) -> EffectRow {
-    match &expr.kind {
-        HirExprKind::Perform { effect, .. } => hir_hm::label_row(effect),
-        HirExprKind::Call { callee, .. } => match callee {
-            HirCallee::Name(name) | HirCallee::Var(name) | HirCallee::GenericName { name, .. } => {
-                let mut row = fn_rows.get(name).cloned().unwrap_or(EffectRow::Empty);
-                row = hir_hm::union_effect_rows(&row, &hir_hm::builtin_call_ambient_row(name));
-                row
-            }
-            HirCallee::Evaluated(evaluated) => results
-                .expr_type(evaluated.id())
-                .and_then(|ty| match ty {
-                    Type::Arrow(_, _, row) => Some(row.clone()),
-                    _ => None,
-                })
-                .unwrap_or(EffectRow::Empty),
-            HirCallee::Builtin(_) | HirCallee::Method(_, _) => EffectRow::Empty,
-        },
-        HirExprKind::MethodCall {
-            receiver, method, ..
-        } => {
-            let mut row = EffectRow::Empty;
-            if matches!(method.as_str(), "fill_" | "add_" | "mul_") {
-                row = hir_hm::union_effect_rows(
-                    &row,
-                    &hir_hm::label_row(crate::common::types::ambient::TENSOR_MUTATE_LABEL),
-                );
-            }
-            let module = match &receiver.kind {
-                HirExprKind::Variable(name) if name == "random" => Some("random"),
-                HirExprKind::Variable(name)
-                    if crate::value::MODULE_OBJECTS
-                        .iter()
-                        .any(|(module, _)| *module == name.as_str()) =>
-                {
-                    Some(name.as_str())
-                }
-                _ => None,
-            };
-            if let Some(module) = module {
-                row = hir_hm::union_effect_rows(
-                    &row,
-                    &hir_hm::module_method_ambient_row(module, method),
-                );
-            } else if let Some(receiver_ty) = results.expr_type(receiver.id())
-                && let Some(key) = hir_hm::tracked_receiver_key(receiver_ty)
-            {
-                if let Some(method_row) = hir_hm::dispatch_row(dispatch_rows, &key, method) {
-                    row = hir_hm::union_effect_rows(&row, method_row);
-                }
-                row = hir_hm::union_effect_rows(
-                    &row,
-                    &hir_hm::ambient_method_row(Some(&key), method),
-                );
-            }
-            row
-        }
-        _ => EffectRow::Empty,
     }
 }
 

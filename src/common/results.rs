@@ -1,17 +1,21 @@
 //! Neutral, read-only-by-convention conclusions produced by type checking.
 //!
 //! This module contains data only: it never reads a HIR tree, runs inference, or
-//! depends on `hir`/`typeck`. Producers write conclusions once; consumers such as
-//! lowering and LSP query them by `NodeIdRef` or stable declaration keys.
+//! depends on `hir`/`typeck`. The container is generic over its node key `K` so the
+//! neutral layer never names a HIR identity type: `hir` specializes it with its
+//! sealed `NodeIdRef`, and no other crate module can mint that handle. Producers
+//! write conclusions once; consumers such as lowering and LSP query them by node key
+//! or by stable declaration keys.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fmt;
+use std::hash::Hash;
 use std::sync::Arc;
 
 use crate::common::DType;
-use crate::common::Span;
-use crate::common::ids::NodeIdRef;
 use crate::common::kernel_ir::KernelProgram;
 use crate::common::nominal_registry::NominalRegistry;
+use crate::common::span::SourceSpan;
 use crate::common::types::{DeviceType, EffectRow, EnumTypeDef, ShapeType, StructTypeDef, Type};
 
 /// Owner evidence for a resolved method call.
@@ -94,12 +98,15 @@ pub struct TensorWitness {
 }
 
 /// Neutral projection of one macro expansion frame.
+///
+/// Call-site and definition-site provenance are source-aware: a neutral consumer can
+/// map them back to a concrete source text and byte range without re-parsing.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MacroProvenance {
     pub expansion: u32,
     pub macro_name: String,
-    pub call_site: Span,
-    pub def_site: Span,
+    pub call_site: SourceSpan,
+    pub def_site: SourceSpan,
     pub parent: Option<u32>,
 }
 
@@ -120,199 +127,192 @@ pub enum ExportKind {
 
 /// A compile-time module export decision.
 #[derive(Debug, Clone, PartialEq)]
-pub struct ModuleExportConclusion {
-    pub node: NodeIdRef,
+pub struct ModuleExportConclusion<K> {
+    pub node: K,
     pub names: Vec<String>,
     pub kind: ExportKind,
 }
 
 /// Static producer/callsite evidence for one declared result table.
+///
+/// `source` is the repository-relative production file that owns the callsite and
+/// `callsites` is the exact number of occurrences of `callsite` in that file, so the
+/// census can be verified against real source instead of trusting a hand-written list.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ProducerEvidence {
     pub producer: &'static str,
+    pub source: &'static str,
     pub callsite: &'static str,
     pub callsites: usize,
 }
 
-/// Complete table inventory and the production callsites that populate it.
+/// Declares every result table exactly once and derives both the container fields and
+/// the producer census from that single declaration.
 ///
-/// The census is deliberately static evidence rather than table length: a tiny
-/// program legitimately leaves macro/kernel/nominal tables empty.
-pub const PRODUCER_CENSUS: &[(&str, ProducerEvidence)] = &[
+/// A table cannot exist without a census entry, and a census entry cannot exist
+/// without a table: adding a field automatically adds its producer evidence.
+macro_rules! typeck_result_tables {
     (
-        "expr_types",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_expr_type(",
-            callsites: 1,
-        },
-    ),
-    (
-        "bindings",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_binding(",
-            callsites: 1,
-        },
-    ),
-    (
-        "fn_return_types",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_fn_return_type(",
-            callsites: 1,
-        },
-    ),
-    (
-        "method_return_types",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_method_return_type(",
-            callsites: 1,
-        },
-    ),
-    (
-        "expr_effects",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_expr_effect(",
-            callsites: 1,
-        },
-    ),
-    (
-        "method_effect_rows",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_method_effect_row(",
-            callsites: 1,
-        },
-    ),
-    (
-        "method_resolutions",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_method_resolution(",
-            callsites: 1,
-        },
-    ),
-    (
-        "trait_resolutions",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_trait_resolution(",
-            callsites: 1,
-        },
-    ),
-    (
-        "cast_conclusions",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_cast_conclusion(",
-            callsites: 1,
-        },
-    ),
-    (
-        "constant_conclusions",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_constant_conclusion(",
-            callsites: 1,
-        },
-    ),
-    (
-        "tensor_witnesses",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_tensor_witness(",
-            callsites: 1,
-        },
-    ),
-    (
-        "macro_provenance",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_macro_provenance(",
-            callsites: 1,
-        },
-    ),
-    (
-        "module_exports",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.insert_module_export(",
-            callsites: 1,
-        },
-    ),
-    (
-        "struct_defs",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.struct_defs.insert(",
-            callsites: 1,
-        },
-    ),
-    (
-        "enum_defs",
-        ProducerEvidence {
-            producer: "typeck::elaborate::populate_result_tables",
-            callsite: "results.enum_defs.insert(",
-            callsites: 1,
-        },
-    ),
-    (
-        "compiled_kernels",
-        ProducerEvidence {
-            producer: "typeck::hir_hm::env::Inferencer::finish",
-            callsite: "results.insert_compiled_kernel(",
-            callsites: 1,
-        },
-    ),
-];
+        node_tables {
+            $(
+                $node_field:ident : $node_value:ty
+                    => ($node_producer:literal, $node_source:literal, $node_callsite:literal, $node_count:literal);
+            )*
+        }
+        decl_tables {
+            $(
+                $decl_field:ident : $decl_key:ty => $decl_value:ty
+                    => ($decl_producer:literal, $decl_source:literal, $decl_callsite:literal, $decl_count:literal);
+            )*
+        }
+        registries {
+            $(
+                $registry_field:ident : $registry_ty:ty
+                    => ($registry_producer:literal, $registry_source:literal, $registry_callsite:literal, $registry_count:literal);
+            )*
+        }
+    ) => {
+        /// Neutral conclusion container for one checked program.
+        ///
+        /// `K` is the node identity key; `hir` specializes it with its sealed
+        /// `NodeIdRef`. Tables keyed by a stable declaration key do not depend on `K`.
+        pub struct TypeckResults<K: Eq + Hash> {
+            $( $node_field: HashMap<K, $node_value>, )*
+            $( $decl_field: HashMap<$decl_key, $decl_value>, )*
+            $( pub $registry_field: $registry_ty, )*
+        }
 
-/// Neutral conclusion container for one checked HIR program.
-#[derive(Debug, Default)]
-pub struct TypeckResults {
-    expr_types: HashMap<NodeIdRef, Type>,
-    bindings: HashMap<NodeIdRef, Type>,
-    fn_return_types: HashMap<String, Type>,
-    method_return_types: HashMap<MethodReturnKey, Type>,
-    expr_effects: HashMap<NodeIdRef, EffectRow>,
-    method_effect_rows: HashMap<(String, String, String), EffectRow>,
-    method_resolutions: HashMap<NodeIdRef, MethodResolution>,
-    trait_resolutions: HashMap<NodeIdRef, TraitResolution>,
-    cast_conclusions: HashMap<NodeIdRef, CastConclusion>,
-    constant_conclusions: HashMap<NodeIdRef, ConstantConclusion>,
-    tensor_witnesses: HashMap<NodeIdRef, TensorWitness>,
-    macro_provenance: HashMap<NodeIdRef, MacroProvenance>,
-    module_exports: HashMap<NodeIdRef, ModuleExportConclusion>,
-    pub struct_defs: NominalRegistry<StructTypeDef>,
-    pub enum_defs: NominalRegistry<EnumTypeDef>,
-    compiled_kernels: HashMap<NodeIdRef, Arc<KernelProgram>>,
+        impl<K: Eq + Hash> Default for TypeckResults<K> {
+            fn default() -> Self {
+                Self {
+                    $( $node_field: HashMap::new(), )*
+                    $( $decl_field: HashMap::new(), )*
+                    $( $registry_field: Default::default(), )*
+                }
+            }
+        }
+
+        impl<K: Eq + Hash> fmt::Debug for TypeckResults<K> {
+            fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+                f.debug_struct("TypeckResults")
+                    .field("total_entries", &self.total_entries())
+                    .finish()
+            }
+        }
+
+        /// Complete table inventory and the production callsites that populate it.
+        ///
+        /// The census is deliberately static evidence rather than table length: a tiny
+        /// program legitimately leaves macro/kernel/nominal tables empty.
+        pub const PRODUCER_CENSUS: &[(&str, ProducerEvidence)] = &[
+            $(
+                (
+                    stringify!($node_field),
+                    ProducerEvidence {
+                        producer: $node_producer,
+                        source: $node_source,
+                        callsite: $node_callsite,
+                        callsites: $node_count,
+                    },
+                ),
+            )*
+            $(
+                (
+                    stringify!($decl_field),
+                    ProducerEvidence {
+                        producer: $decl_producer,
+                        source: $decl_source,
+                        callsite: $decl_callsite,
+                        callsites: $decl_count,
+                    },
+                ),
+            )*
+            $(
+                (
+                    stringify!($registry_field),
+                    ProducerEvidence {
+                        producer: $registry_producer,
+                        source: $registry_source,
+                        callsite: $registry_callsite,
+                        callsites: $registry_count,
+                    },
+                ),
+            )*
+        ];
+
+        impl<K: Eq + Hash> TypeckResults<K> {
+            pub fn new() -> Self {
+                Self::default()
+            }
+
+            /// Static evidence for every declared table, independent of program size.
+            pub fn producer_census(&self) -> BTreeMap<&'static str, ProducerEvidence> {
+                PRODUCER_CENSUS.iter().copied().collect()
+            }
+
+            pub fn total_entries(&self) -> usize {
+                0 $( + self.$node_field.len() )* $( + self.$decl_field.len() )*
+                    $( + self.$registry_field.len() )*
+            }
+        }
+    };
 }
 
-impl TypeckResults {
-    pub fn new() -> Self {
-        Self::default()
+typeck_result_tables! {
+    node_tables {
+        expr_types: Type
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_type(", 1);
+        bindings: Type
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_binding(", 1);
+        expr_effects: EffectRow
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_effect(", 1);
+        method_resolutions: MethodResolution
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_resolution(", 1);
+        trait_resolutions: TraitResolution
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_trait_resolution(", 1);
+        cast_conclusions: CastConclusion
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_cast_conclusion(", 1);
+        constant_conclusions: ConstantConclusion
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_constant_conclusion(", 1);
+        tensor_witnesses: TensorWitness
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_tensor_witness(", 1);
+        macro_provenance: MacroProvenance
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_macro_provenance(", 1);
+        module_exports: ModuleExportConclusion<K>
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_module_export(", 1);
+        compiled_kernels: Arc<KernelProgram>
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_compiled_kernel(", 1);
     }
-
-    /// Static evidence for every declared table, independent of program size.
-    pub fn producer_census(&self) -> BTreeMap<&'static str, ProducerEvidence> {
-        PRODUCER_CENSUS.iter().copied().collect()
+    decl_tables {
+        fn_return_types: String => Type
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_fn_return_type(", 1);
+        method_return_types: MethodReturnKey => Type
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_return_type(", 1);
+        method_effect_rows: (String, String, String) => EffectRow
+            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 1);
     }
+    registries {
+        struct_defs: NominalRegistry<StructTypeDef>
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.struct_defs.insert(", 1);
+        enum_defs: NominalRegistry<EnumTypeDef>
+            => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.enum_defs.insert(", 1);
+    }
+}
 
-    pub fn insert_expr_type(&mut self, id: NodeIdRef, ty: Type) -> Option<Type> {
+impl<K: Eq + Hash> TypeckResults<K> {
+    pub fn insert_expr_type(&mut self, id: K, ty: Type) -> Option<Type> {
         self.expr_types.insert(id, ty)
     }
 
-    pub fn expr_type(&self, id: NodeIdRef) -> Option<&Type> {
+    pub fn expr_type(&self, id: K) -> Option<&Type> {
         self.expr_types.get(&id)
     }
 
-    pub(crate) fn insert_binding(&mut self, id: NodeIdRef, ty: Type) -> Option<Type> {
+    pub(crate) fn insert_binding(&mut self, id: K, ty: Type) -> Option<Type> {
         self.bindings.insert(id, ty)
     }
 
-    pub fn binding(&self, id: NodeIdRef) -> Option<&Type> {
+    pub fn binding(&self, id: K) -> Option<&Type> {
         self.bindings.get(&id)
     }
 
@@ -342,15 +342,11 @@ impl TypeckResults {
         self.method_return_types.get(key)
     }
 
-    pub(crate) fn insert_expr_effect(
-        &mut self,
-        id: NodeIdRef,
-        row: EffectRow,
-    ) -> Option<EffectRow> {
+    pub(crate) fn insert_expr_effect(&mut self, id: K, row: EffectRow) -> Option<EffectRow> {
         self.expr_effects.insert(id, row)
     }
 
-    pub fn expr_effect(&self, id: NodeIdRef) -> Option<&EffectRow> {
+    pub fn expr_effect(&self, id: K) -> Option<&EffectRow> {
         self.expr_effects.get(&id)
     }
 
@@ -368,97 +364,97 @@ impl TypeckResults {
 
     pub(crate) fn insert_method_resolution(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         resolution: MethodResolution,
     ) -> Option<MethodResolution> {
         self.method_resolutions.insert(id, resolution)
     }
 
-    pub fn method_resolution(&self, id: NodeIdRef) -> Option<&MethodResolution> {
+    pub fn method_resolution(&self, id: K) -> Option<&MethodResolution> {
         self.method_resolutions.get(&id)
     }
 
     pub(crate) fn insert_trait_resolution(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         resolution: TraitResolution,
     ) -> Option<TraitResolution> {
         self.trait_resolutions.insert(id, resolution)
     }
 
-    pub fn trait_resolution(&self, id: NodeIdRef) -> Option<&TraitResolution> {
+    pub fn trait_resolution(&self, id: K) -> Option<&TraitResolution> {
         self.trait_resolutions.get(&id)
     }
 
     pub(crate) fn insert_cast_conclusion(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         conclusion: CastConclusion,
     ) -> Option<CastConclusion> {
         self.cast_conclusions.insert(id, conclusion)
     }
 
-    pub fn cast_conclusion(&self, id: NodeIdRef) -> Option<&CastConclusion> {
+    pub fn cast_conclusion(&self, id: K) -> Option<&CastConclusion> {
         self.cast_conclusions.get(&id)
     }
 
     pub(crate) fn insert_constant_conclusion(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         conclusion: ConstantConclusion,
     ) -> Option<ConstantConclusion> {
         self.constant_conclusions.insert(id, conclusion)
     }
 
-    pub fn constant_conclusion(&self, id: NodeIdRef) -> Option<&ConstantConclusion> {
+    pub fn constant_conclusion(&self, id: K) -> Option<&ConstantConclusion> {
         self.constant_conclusions.get(&id)
     }
 
     pub(crate) fn insert_tensor_witness(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         witness: TensorWitness,
     ) -> Option<TensorWitness> {
         self.tensor_witnesses.insert(id, witness)
     }
 
-    pub fn tensor_witness(&self, id: NodeIdRef) -> Option<&TensorWitness> {
+    pub fn tensor_witness(&self, id: K) -> Option<&TensorWitness> {
         self.tensor_witnesses.get(&id)
     }
 
     pub(crate) fn insert_macro_provenance(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         provenance: MacroProvenance,
     ) -> Option<MacroProvenance> {
         self.macro_provenance.insert(id, provenance)
     }
 
-    pub fn macro_provenance(&self, id: NodeIdRef) -> Option<&MacroProvenance> {
+    pub fn macro_provenance(&self, id: K) -> Option<&MacroProvenance> {
         self.macro_provenance.get(&id)
     }
 
     pub(crate) fn insert_module_export(
         &mut self,
-        id: NodeIdRef,
-        conclusion: ModuleExportConclusion,
-    ) -> Option<ModuleExportConclusion> {
+        id: K,
+        conclusion: ModuleExportConclusion<K>,
+    ) -> Option<ModuleExportConclusion<K>> {
         self.module_exports.insert(id, conclusion)
     }
 
-    pub fn module_export(&self, id: NodeIdRef) -> Option<&ModuleExportConclusion> {
+    pub fn module_export(&self, id: K) -> Option<&ModuleExportConclusion<K>> {
         self.module_exports.get(&id)
     }
 
     pub(crate) fn insert_compiled_kernel(
         &mut self,
-        id: NodeIdRef,
+        id: K,
         kernel: Arc<KernelProgram>,
     ) -> Option<Arc<KernelProgram>> {
         self.compiled_kernels.insert(id, kernel)
     }
 
-    pub fn compiled_kernel(&self, id: NodeIdRef) -> Option<&Arc<KernelProgram>> {
+    pub fn compiled_kernel(&self, id: K) -> Option<&Arc<KernelProgram>> {
         self.compiled_kernels.get(&id)
     }
 
@@ -468,24 +464,5 @@ impl TypeckResults {
 
     pub fn kernel_count(&self) -> usize {
         self.compiled_kernels.len()
-    }
-
-    pub fn total_entries(&self) -> usize {
-        self.expr_types.len()
-            + self.bindings.len()
-            + self.fn_return_types.len()
-            + self.method_return_types.len()
-            + self.expr_effects.len()
-            + self.method_effect_rows.len()
-            + self.method_resolutions.len()
-            + self.trait_resolutions.len()
-            + self.cast_conclusions.len()
-            + self.constant_conclusions.len()
-            + self.tensor_witnesses.len()
-            + self.macro_provenance.len()
-            + self.module_exports.len()
-            + self.struct_defs.len()
-            + self.enum_defs.len()
-            + self.compiled_kernels.len()
     }
 }

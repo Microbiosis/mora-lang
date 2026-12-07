@@ -823,7 +823,7 @@ impl Inferencer {
         }
     }
 
-    fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
+    pub(crate) fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
         self.recorded_exprs
             .iter()
             .rev()

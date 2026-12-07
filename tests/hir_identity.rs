@@ -12,6 +12,11 @@ fn span(line: usize) -> HirSpan {
     HirSpan::new(Span::new(line, 0))
 }
 
+/// 展开帧的 source-aware 锚点（来源身份 + 字节区间）。
+fn source_span(source: u32, start: usize, end: usize) -> mora::common::span::SourceSpan {
+    mora::common::span::SourceSpan::new(mora::common::ids::SourceId::new(source), start, end)
+}
+
 #[test]
 fn node_ids_are_monotonic_and_unique() {
     let mut ids = NodeIdGen::new();
@@ -30,14 +35,14 @@ fn node_ids_are_monotonic_and_unique() {
 fn expansion_backtrace_is_outer_to_inner() {
     let mut table = ExpansionTable::default();
     let outer = table.push(ExpansionFrame {
-        call_site: Span::new(1, 0),
-        def_site: Span::new(10, 0),
+        call_site: source_span(1, 0, 4),
+        def_site: source_span(10, 0, 9),
         macro_name: "outer".to_string(),
         parent: None,
     });
     let inner = table.push(ExpansionFrame {
-        call_site: Span::new(2, 0),
-        def_site: Span::new(20, 0),
+        call_site: source_span(2, 5, 9),
+        def_site: source_span(20, 0, 7),
         macro_name: "inner".to_string(),
         parent: Some(outer),
     });
@@ -119,8 +124,8 @@ fn program_container_holds_statements_and_tables() {
         HirStmtKind::Return(None),
     ));
     program.expansions.push(ExpansionFrame {
-        call_site: Span::new(1, 0),
-        def_site: Span::new(1, 0),
+        call_site: source_span(1, 0, 3),
+        def_site: source_span(1, 4, 7),
         macro_name: "m".to_string(),
         parent: None,
     });
@@ -134,8 +139,8 @@ fn program_container_holds_statements_and_tables() {
 fn hir_span_distinguishes_macro_generated_nodes() {
     let mut table = ExpansionTable::default();
     let id = table.push(ExpansionFrame {
-        call_site: Span::new(3, 0),
-        def_site: Span::new(4, 0),
+        call_site: source_span(3, 0, 5),
+        def_site: source_span(4, 6, 11),
         macro_name: "twice".to_string(),
         parent: None,
     });

@@ -1,9 +1,10 @@
-//! Transition re-export for the neutral typed-result contract.
+//! HIR specialization of the neutral typed-result contract.
 //!
-//! `TypeckResults` is owned by `common`; new code imports it from there. Keeping
-//! this alias lets existing HIR consumers migrate without a second result type.
+//! `common` owns the generic `TypeckResults<K>` container; HIR specializes it with its
+//! sealed `NodeIdRef` so the neutral layer never depends on `hir` and no module outside
+//! `hir` can mint a node identity handle.
 
-pub use crate::common::results::TypeckResults;
+pub type TypeckResults = crate::common::results::TypeckResults<crate::hir::id::NodeIdRef>;
 
 #[cfg(test)]
 mod tests {

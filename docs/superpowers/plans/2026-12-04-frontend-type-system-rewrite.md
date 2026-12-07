@@ -760,9 +760,13 @@ git commit -m "feat: add bidirectional type checker core"
 ### Task R2-2: Move `TypeckResults` to `common` and define producers
 
 **Files:**
-- Create: `src/common/results.rs`
-- Modify: `src/hir/results.rs`, `src/hir/typed.rs`, `src/typeck/elaborate.rs`
+- Create: `src/common/results.rs` (neutral generic `TypeckResults<K>` container; `hir` specializes it with its sealed `NodeIdRef`)
+- Modify: `src/hir/id.rs`, `src/hir/mod.rs`, `src/hir/results.rs`, `src/hir/typed.rs`
+- Modify: `src/hir/span.rs` and macro-provenance producers/consumers (`SourceSpan` for neutral provenance)
+- Modify: `src/typeck/elaborate.rs`, `src/typeck/hir_hm/**` (real producers and final-substitution projection)
 - Test: `tests/typeck_results_contract.rs`
+
+> **R2-2 review correction:** `NodeIdRef` remains sealed in `hir`; `common::TypeckResults` is generic over its key so the neutral layer does not depend on `hir`. Neutral macro provenance uses `SourceSpan`, not the legacy point-only `Span`.
 
 **Interfaces:**
 - Produces: `TypeckResults` with expression, binding, return, effect, method/trait, cast, constant, tensor witness, macro provenance and module export tables.

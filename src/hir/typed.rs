@@ -8,10 +8,10 @@
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
-use crate::common::ids::NodeIdRef;
-use crate::common::results::TypeckResults;
 use crate::common::types::Type;
+use crate::hir::id::NodeIdRef;
 use crate::hir::program::HirProgram;
+use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirStmt, HirStmtKind};
 
@@ -264,6 +264,12 @@ impl AnalysisSnapshot {
     ///
     /// 与 [`TypedHirProgram::snapshot`] 的区别：不要求覆盖全部表达式节点——
     /// 没有被推断出类型的节点直接缺席，其余结论照常按位置排序。
+    ///
+    /// **LSP 面向用户的面变了**：自 R2-2 起 `fn_return_types` 有真实生产者，因此
+    /// 命名函数的返回类型会经 `fn_return_type` 进入 `textDocument/completion` 的
+    /// `detail`（见 `lsp::providers::completion`）。这条投影因此显式 **fail closed**：
+    /// 含恢复值或未定型成分的结论直接缺席，不会退化成 `any` / `unknown` 之类的
+    /// 文案展示给用户（见 [`is_user_presentable`]）。
     pub fn from_results(program: &HirProgram, results: &TypeckResults) -> Self {
         let mut entries = Vec::new();
         for (id, span) in expression_nodes(program) {
@@ -279,6 +285,7 @@ impl AnalysisSnapshot {
         entries.sort_by_key(|entry| (entry.line, entry.column));
         let mut fn_returns: Vec<(String, Type)> = results
             .fn_return_types()
+            .filter(|(_, ty)| is_user_presentable(ty))
             .map(|(name, ty)| (name.to_string(), ty.clone()))
             .collect();
         fn_returns.sort_by(|left, right| left.0.cmp(&right.0));
@@ -287,6 +294,47 @@ impl AnalysisSnapshot {
             bindings: binding_nodes(program, results),
             fn_returns,
         }
+    }
+}
+
+/// 结论类型是否可以直接展示给用户。
+///
+/// `Any` / `Unknown` / `Error` 是「没有结论」与「检查器恢复值」，元变量是尚未定型的
+/// 推断中间态；三者都不是语言契约。投影遇到它们一律缺席（fail closed），绝不把
+/// 检查器内部状态当作用户可见的类型文本。
+pub(crate) fn is_user_presentable(ty: &Type) -> bool {
+    !type_has_unpresentable_part(ty)
+}
+
+fn type_has_unpresentable_part(ty: &Type) -> bool {
+    match ty {
+        Type::Any
+        | Type::Unknown
+        | Type::Error
+        | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)) => true,
+        Type::List(inner)
+        | Type::Channel(inner)
+        | Type::TaskHandle(inner)
+        | Type::ForAll(_, inner) => type_has_unpresentable_part(inner),
+        Type::Dict(key, value) | Type::Result_(key, value) => {
+            type_has_unpresentable_part(key) || type_has_unpresentable_part(value)
+        }
+        Type::Tuple(items) => items.iter().any(|item| type_has_unpresentable_part(item)),
+        Type::Union(items) => items.iter().any(type_has_unpresentable_part),
+        Type::Cons(head, tail) => {
+            type_has_unpresentable_part(head) || type_has_unpresentable_part(tail)
+        }
+        Type::Arrow(input, output, _) => {
+            type_has_unpresentable_part(input) || type_has_unpresentable_part(output)
+        }
+        Type::Concrete {
+            generics, traits, ..
+        } => {
+            generics.iter().any(type_has_unpresentable_part)
+                || traits.iter().any(type_has_unpresentable_part)
+        }
+        Type::Tensor { dtype, .. } => type_has_unpresentable_part(dtype),
+        _ => false,
     }
 }
 
@@ -373,4 +421,38 @@ pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeIdRef, Span)> {
 /// 供外部在测试或 LSP 侧识别未类型节点的辅助：表达式节点总数。
 pub fn expression_count(program: &HirProgram) -> usize {
     expression_nodes(program).len()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::common::types::TypeVarId;
+
+    #[test]
+    fn lsp_projection_fails_closed_for_recovery_and_open_conclusions() {
+        let program = HirProgram::new(Vec::new());
+        let mut results = TypeckResults::new();
+        results.insert_fn_return_type("any_fn".to_string(), Type::Any);
+        results.insert_fn_return_type("unknown_fn".to_string(), Type::Unknown);
+        results.insert_fn_return_type("error_fn".to_string(), Type::Error);
+        results.insert_fn_return_type("meta_fn".to_string(), Type::TypeVar(TypeVarId::Meta(7)));
+        results.insert_fn_return_type("nested_fn".to_string(), Type::List(Box::new(Type::Any)));
+        results.insert_fn_return_type("real_fn".to_string(), Type::Int);
+        results.insert_fn_return_type("channel_fn".to_string(), Type::Channel(Box::new(Type::Int)));
+
+        let snapshot = AnalysisSnapshot::from_results(&program, &results);
+        assert!(
+            snapshot.fn_return_type("any_fn").is_none(),
+            "any 不得进入补全文本"
+        );
+        assert!(snapshot.fn_return_type("unknown_fn").is_none());
+        assert!(snapshot.fn_return_type("error_fn").is_none());
+        assert!(snapshot.fn_return_type("meta_fn").is_none());
+        assert!(snapshot.fn_return_type("nested_fn").is_none());
+        assert_eq!(snapshot.fn_return_type("real_fn"), Some(&Type::Int));
+        assert_eq!(
+            snapshot.fn_return_type("channel_fn"),
+            Some(&Type::Channel(Box::new(Type::Int)))
+        );
+    }
 }

@@ -2,6 +2,18 @@
 
 use super::*;
 
+/// 显式转换方法名 → 转换种类。名字本身只是候选，是否成立由
+/// `Inferencer::record_method_cast` 的解析证据门禁决定。
+fn cast_kind_for_method(method: &str) -> Option<CastKind> {
+    match method {
+        "to_int" => Some(CastKind::ToInt),
+        "to_float" => Some(CastKind::ToFloat),
+        "to_dtype" => Some(CastKind::ToDType),
+        "to_device" => Some(CastKind::ToDevice),
+        _ => None,
+    }
+}
+
 impl Inferencer {
     /// random 模块方法：未知方法或元数不符是编译期错误；返回签名声明的结果类型。
     pub(crate) fn infer_random_method_call(
@@ -390,6 +402,116 @@ impl Inferencer {
     /// 报静态错误；只有接收者含动态/未定成分（Any/Unknown/TypeVar/TraitObject/
     /// 模块对象/并集含开放成员）时才保持静默。
     pub(crate) fn infer_method_call(
+        &mut self,
+        call_id: NodeIdRef,
+        receiver: &HirExpr,
+        method: &str,
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        span: Span,
+    ) -> Type {
+        let result =
+            self.infer_method_call_inner(call_id, receiver, method, args, named_args, span);
+        self.record_method_cast(call_id, method, &result);
+        result
+    }
+
+    /// 记录有解析证据的方法型显式转换。
+    ///
+    /// 两道门禁缺一不可：调用点必须真的命中**内建**分派（`MethodOwner::External`，
+    /// 用户声明的固有/trait 方法不算），并且方法签名表登记了该接收者上的这个内建
+    /// 方法。只按方法名判定会把用户自己写的 `to_int` 误报成转换结论。
+    fn record_method_cast(&mut self, call_id: NodeIdRef, method: &str, result: &Type) {
+        let Some(kind) = cast_kind_for_method(method) else {
+            return;
+        };
+        let Some(resolution) = self
+            .recorded_method_resolutions
+            .iter()
+            .rev()
+            .find(|(id, _)| *id == call_id)
+            .map(|(_, resolution)| resolution.clone())
+        else {
+            return;
+        };
+        if resolution.owner != MethodOwner::External {
+            return;
+        }
+        if crate::typeck::methods::method_call_spec(&resolution.receiver, method).is_none() {
+            return;
+        }
+        self.recorded_casts.push((
+            call_id,
+            CastConclusion {
+                source: resolution.receiver,
+                target: result.clone(),
+                kind,
+            },
+        ));
+    }
+
+    /// 记录有解析证据的自由函数型转换（`int(x)` / `float(x)`）。
+    ///
+    /// 名字被用户声明遮蔽时调用点解析到的是用户函数，不是内建转换，因此不记录；
+    /// 内建签名表里没有这个名字时同样不记录。
+    pub(crate) fn record_call_cast(
+        &mut self,
+        call_id: NodeIdRef,
+        callee: &HirCallee,
+        args: &[HirExpr],
+        result: &Type,
+    ) {
+        let HirCallee::Name(name) = callee else {
+            return;
+        };
+        let kind = match name.as_str() {
+            "int" => CastKind::ToInt,
+            "float" => CastKind::ToFloat,
+            _ => return,
+        };
+        if self.lookup(name).is_some() {
+            return;
+        }
+        if crate::typeck::methods::lookup_builtin(name).is_none() {
+            return;
+        }
+        let Some(argument) = args.first() else {
+            return;
+        };
+        let Some(source) = self.lookup_recorded_expr_type(argument.id()) else {
+            return;
+        };
+        self.recorded_casts.push((
+            call_id,
+            CastConclusion {
+                source,
+                target: result.clone(),
+                kind,
+            },
+        ));
+    }
+
+    /// `dyn Trait` 强制转换：结论由本节点自身的构造决定，不依赖任何名字。
+    pub(crate) fn record_dyn_trait_cast(
+        &mut self,
+        call_id: NodeIdRef,
+        inner: &HirExpr,
+        result: &Type,
+    ) {
+        let Some(source) = self.lookup_recorded_expr_type(inner.id()) else {
+            return;
+        };
+        self.recorded_casts.push((
+            call_id,
+            CastConclusion {
+                source,
+                target: result.clone(),
+                kind: CastKind::DynTrait,
+            },
+        ));
+    }
+
+    fn infer_method_call_inner(
         &mut self,
         call_id: NodeIdRef,
         receiver: &HirExpr,

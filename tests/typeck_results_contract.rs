@@ -1,20 +1,23 @@
 //! Contract tests for the neutral typed-result boundary and its real producers.
 
 use std::collections::{BTreeMap, BTreeSet};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
-use mora::common::ids::NodeIdRef;
 use mora::common::results::{
-    CastKind, ConstantValue, MethodOwner, ProducerEvidence, TypeckResults,
+    CastKind, ConstantValue, MethodOwner, MethodReturnKey, ProducerEvidence, TypeckResults,
 };
+use mora::common::span::SourceSpan;
 use mora::common::types::{DimExpr, EffectRow, ShapeType, Type};
 use mora::common::{DType, Device, Literal, Span};
+use mora::hir::id::NodeIdRef;
+use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{
     ExpansionFrame, ExpansionTable, HirCallee, HirExpr, HirExprKind, HirImplMethod, HirParam,
     HirProgram, HirSpan, HirStmt, HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet,
     NodeIdGen, TypedHirProgram, expression_count, expression_nodes,
 };
-use mora::typeck::elaborate::elaborate;
+use mora::typeck::elaborate::{analyze_for_lsp, elaborate};
+use mora::typeck::hir_hm::infer_program;
 
 fn span(line: usize) -> HirSpan {
     HirSpan::new(Span::new(line, 0))
@@ -73,78 +76,155 @@ fn simple_program() -> HirProgram {
     HirProgram::new(vec![let_stmt(&mut ids, "x", sum)])
 }
 
-fn production_sources() -> String {
-    [
-        "src/typeck/hir_hm/env.rs",
-        "src/typeck/hir_hm/method_dispatch.rs",
-        "src/typeck/hir_hm/stmt.rs",
-        "src/typeck/elaborate.rs",
-    ]
-    .into_iter()
-    .map(|path| {
-        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path))
-            .unwrap_or_else(|error| panic!("read {path}: {error}"))
-    })
-    .collect::<Vec<_>>()
-    .join("\n")
+fn source_span(source: u32, start: usize, end: usize) -> SourceSpan {
+    SourceSpan::new(mora::common::ids::SourceId::new(source), start, end)
 }
 
-#[test]
-fn producer_census_covers_every_table_with_real_callsite_evidence() {
-    let results = TypeckResults::new();
-    let census = results.producer_census();
-    let expected: BTreeSet<&str> = [
-        "expr_types",
-        "bindings",
-        "fn_return_types",
-        "method_return_types",
-        "expr_effects",
-        "method_effect_rows",
-        "method_resolutions",
-        "trait_resolutions",
-        "cast_conclusions",
-        "constant_conclusions",
-        "tensor_witnesses",
-        "macro_provenance",
-        "module_exports",
-        "struct_defs",
-        "enum_defs",
-        "compiled_kernels",
-    ]
-    .into_iter()
-    .collect();
-    assert_eq!(census.keys().copied().collect::<BTreeSet<_>>(), expected);
-
-    let sources = production_sources();
-    for (table, evidence) in census {
-        let _: ProducerEvidence = evidence;
-        assert!(!evidence.producer.is_empty(), "{table} has no producer");
-        assert!(evidence.callsites > 0, "{table} has no producer callsite");
-        assert!(
-            sources.contains(evidence.callsite),
-            "{table} callsite {} is missing",
-            evidence.callsite
-        );
-    }
+fn repo_root() -> &'static Path {
+    Path::new(env!("CARGO_MANIFEST_DIR"))
 }
 
-fn collect_common_sources(directory: &Path, output: &mut Vec<std::path::PathBuf>) {
-    for entry in std::fs::read_dir(directory).expect("read common source directory") {
-        let entry = entry.expect("common source entry");
+fn read_source(relative: &str) -> String {
+    std::fs::read_to_string(repo_root().join(relative))
+        .unwrap_or_else(|error| panic!("read {relative}: {error}"))
+}
+
+fn collect_rust_sources(directory: &Path, output: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(directory).expect("read source directory") {
+        let entry = entry.expect("source entry");
         let path = entry.path();
         if path.is_dir() {
-            collect_common_sources(&path, output);
+            collect_rust_sources(&path, output);
         } else if path.extension().is_some_and(|extension| extension == "rs") {
             output.push(path);
         }
     }
 }
 
+fn row_labels(row: &EffectRow) -> BTreeSet<String> {
+    let mut out = BTreeSet::new();
+    let mut current = row;
+    loop {
+        match current {
+            EffectRow::Empty => break,
+            EffectRow::Var(name) => {
+                out.insert(format!("?{name}"));
+                break;
+            }
+            EffectRow::Cons(head, tail) => {
+                out.insert(head.clone());
+                current = tail;
+            }
+        }
+    }
+    out
+}
+
+const EXPECTED_TABLES: [&str; 16] = [
+    "expr_types",
+    "bindings",
+    "fn_return_types",
+    "method_return_types",
+    "expr_effects",
+    "method_effect_rows",
+    "method_resolutions",
+    "trait_resolutions",
+    "cast_conclusions",
+    "constant_conclusions",
+    "tensor_witnesses",
+    "macro_provenance",
+    "module_exports",
+    "struct_defs",
+    "enum_defs",
+    "compiled_kernels",
+];
+
 #[test]
-fn common_results_are_neutral_and_hir_only_reexports_the_contract() {
-    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+fn producer_census_covers_every_table_with_real_callsite_evidence() {
+    let results: TypeckResults<NodeIdRef> = TypeckResults::new();
+    let census = results.producer_census();
+    let expected: BTreeSet<&str> = EXPECTED_TABLES.into_iter().collect();
+    assert_eq!(census.keys().copied().collect::<BTreeSet<_>>(), expected);
+
+    for (table, evidence) in census {
+        let _: ProducerEvidence = evidence;
+        assert!(!evidence.producer.is_empty(), "{table} has no producer");
+        assert!(evidence.callsites > 0, "{table} has no producer callsite");
+        let source = read_source(evidence.source);
+        let occurrences = source.matches(evidence.callsite).count();
+        assert_eq!(
+            occurrences, evidence.callsites,
+            "{table} callsite {} occurs {occurrences} times in {}, census declares {}",
+            evidence.callsite, evidence.source, evidence.callsites
+        );
+    }
+}
+
+/// Guard: the table declaration and the census must come from one declaration.
+///
+/// The typeck_result_tables macro generates both the container fields and
+/// PRODUCER_CENSUS, so "a table without a census entry" is structurally impossible.
+/// This guard additionally pins the macro-declared field names against the census
+/// keys and forbids a hand-written container declaration outside the macro.
+#[test]
+fn census_is_derived_from_the_table_declaration_and_cannot_drift() {
+    let source = read_source("src/common/results.rs");
+    assert!(
+        source.contains("typeck_result_tables!"),
+        "tables and census must be derived from one macro declaration"
+    );
+
+    let invocation = source
+        .split_once("typeck_result_tables! {")
+        .expect("macro invocation")
+        .1;
+    let lines: Vec<&str> = invocation.lines().collect();
+    let mut declared: BTreeSet<&str> = BTreeSet::new();
+    for (index, line) in lines.iter().enumerate() {
+        if !line.contains("=> (") || !line.trim_end().ends_with(");") {
+            continue;
+        }
+        let Some(header) = lines[..index]
+            .iter()
+            .rev()
+            .find(|candidate| !candidate.trim().is_empty())
+        else {
+            continue;
+        };
+        let Some((field, _)) = header.split_once(':') else {
+            continue;
+        };
+        let field = field.trim();
+        if field
+            .chars()
+            .all(|ch| ch.is_ascii_alphanumeric() || ch == '_')
+            && !field.is_empty()
+        {
+            declared.insert(field);
+        }
+    }
+
+    let results: TypeckResults<NodeIdRef> = TypeckResults::new();
+    let census: BTreeSet<&str> = results.producer_census().keys().copied().collect();
+    assert_eq!(
+        declared, census,
+        "every declared table needs a census entry and vice versa"
+    );
+
+    let before_macro = source
+        .split_once("macro_rules! typeck_result_tables {")
+        .expect("macro definition")
+        .0;
+    assert!(
+        !before_macro.contains("pub struct TypeckResults"),
+        "container fields may only be declared inside the macro"
+    );
+}
+
+#[test]
+fn common_results_are_neutral_and_hir_only_specializes_the_contract() {
     let mut sources = Vec::new();
-    collect_common_sources(&root.join("src/common"), &mut sources);
+    collect_rust_sources(&repo_root().join("src/common"), &mut sources);
     assert!(!sources.is_empty());
     for path in sources {
         let source = std::fs::read_to_string(&path).expect("read common source");
@@ -165,14 +245,63 @@ fn common_results_are_neutral_and_hir_only_reexports_the_contract() {
         }
     }
 
-    let ids = std::fs::read_to_string(root.join("src/common/ids.rs")).expect("read common ids");
-    let results =
-        std::fs::read_to_string(root.join("src/common/results.rs")).expect("read results");
-    let hir_results =
-        std::fs::read_to_string(root.join("src/hir/results.rs")).expect("read hir results");
-    assert!(ids.contains("pub struct NodeIdRef"));
-    assert!(results.contains("pub struct TypeckResults"));
-    assert!(hir_results.contains("pub use crate::common::results::TypeckResults"));
+    let ids = read_source("src/common/ids.rs");
+    let results = read_source("src/common/results.rs");
+    let hir_ids = read_source("src/hir/id.rs");
+    let hir_results = read_source("src/hir/results.rs");
+    assert!(
+        !ids.contains("NodeIdRef"),
+        "common must not define or mint a node identity handle"
+    );
+    assert!(results.contains("pub struct TypeckResults<K: Eq + Hash>"));
+    assert!(hir_ids.contains("pub struct NodeIdRef"));
+    assert!(hir_results.contains("pub type TypeckResults ="));
+}
+
+/// I-7: the handle constructor may only exist inside hir.
+#[test]
+fn node_id_ref_handle_is_not_forgeable_outside_hir() {
+    let mut sources = Vec::new();
+    collect_rust_sources(&repo_root().join("src"), &mut sources);
+    assert!(!sources.is_empty());
+    let mut checked = 0usize;
+    for path in sources {
+        let relative = path
+            .strip_prefix(repo_root())
+            .expect("source under repo root");
+        if relative.starts_with(Path::new("src/hir")) {
+            continue;
+        }
+        checked += 1;
+        let source = std::fs::read_to_string(&path).expect("read source");
+        for line in source
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+        {
+            assert!(
+                !line.contains("NodeIdRef::from_nonzero"),
+                "{} must not mint a node identity handle",
+                relative.display()
+            );
+            assert!(
+                !line.contains("NodeIdRef(NonZeroU32")
+                    && !line.contains("NodeIdRef(std::num::NonZeroU32"),
+                "{} must not construct a node identity handle",
+                relative.display()
+            );
+        }
+    }
+    assert!(checked > 0, "must actually scan modules outside hir");
+
+    let hir_ids = read_source("src/hir/id.rs");
+    assert!(
+        hir_ids.contains("\n    fn from_nonzero("),
+        "the constructor must stay module-private"
+    );
+    assert!(
+        !hir_ids.contains("pub fn from_nonzero") && !hir_ids.contains("pub(crate) fn from_nonzero"),
+        "the constructor must not be visible outside hir::id"
+    );
 }
 
 fn param(name: &str, ty: Option<Type>) -> HirParam {
@@ -195,13 +324,30 @@ fn method_call(ids: &mut NodeIdGen, receiver: HirExpr, method: &str) -> HirExpr 
     )
 }
 
-fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
-    let mut ids = NodeIdGen::new();
-    let mut nodes = BTreeMap::new();
-    let mut statements = Vec::new();
+fn fn_def(
+    ids: &mut NodeIdGen,
+    name: &str,
+    params: Vec<HirParam>,
+    return_type: Option<Type>,
+    body: HirStmt,
+) -> HirStmt {
+    stmt(
+        ids,
+        HirStmtKind::FnDef {
+            name: name.to_string(),
+            type_params: Vec::new(),
+            param_kinds: Vec::new(),
+            params,
+            return_type: return_type.map(mora::common::types::TypeHint),
+            effect_annotation: None,
+            body: Box::new(body),
+        },
+    )
+}
 
-    statements.push(stmt(
-        &mut ids,
+fn point_struct(ids: &mut NodeIdGen) -> HirStmt {
+    stmt(
+        ids,
         HirStmtKind::StructDef {
             name: "Point".to_string(),
             type_params: Vec::new(),
@@ -214,7 +360,15 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
                 tags: Vec::new(),
             }],
         },
-    ));
+    )
+}
+
+fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
+    let mut ids = NodeIdGen::new();
+    let mut nodes = BTreeMap::new();
+    let mut statements = Vec::new();
+
+    statements.push(point_struct(&mut ids));
     statements.push(stmt(
         &mut ids,
         HirStmtKind::EnumDef {
@@ -315,17 +469,12 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
         },
     );
     let add_body = stmt(&mut ids, HirStmtKind::Return(Some(add_value)));
-    let add = stmt(
+    let add = fn_def(
         &mut ids,
-        HirStmtKind::FnDef {
-            name: "add_one".to_string(),
-            type_params: Vec::new(),
-            param_kinds: Vec::new(),
-            params: vec![param("x", Some(Type::Int))],
-            return_type: Some(mora::common::types::TypeHint(Type::Int)),
-            effect_annotation: None,
-            body: Box::new(add_body),
-        },
+        "add_one",
+        vec![param("x", Some(Type::Int))],
+        Some(Type::Int),
+        add_body,
     );
     nodes.insert("fn", add.id());
     statements.push(add);
@@ -342,17 +491,12 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
     nodes.insert("effect", sleep.id());
     let sleep_stmt = stmt(&mut ids, HirStmtKind::Expr(sleep));
     let pause_body = stmt(&mut ids, HirStmtKind::Block(vec![sleep_stmt]));
-    statements.push(stmt(
+    statements.push(fn_def(
         &mut ids,
-        HirStmtKind::FnDef {
-            name: "pause".to_string(),
-            type_params: Vec::new(),
-            param_kinds: Vec::new(),
-            params: Vec::new(),
-            return_type: Some(mora::common::types::TypeHint(Type::Nil)),
-            effect_annotation: None,
-            body: Box::new(pause_body),
-        },
+        "pause",
+        Vec::new(),
+        Some(Type::Nil),
+        pause_body,
     ));
 
     let kernel = stmt(
@@ -369,8 +513,8 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
 
     let mut expansions = ExpansionTable::default();
     let expansion = expansions.push(ExpansionFrame {
-        call_site: Span::new(1, 0),
-        def_site: Span::new(2, 0),
+        call_site: source_span(5, 12, 20),
+        def_site: source_span(9, 40, 51),
         macro_name: "origin".to_string(),
         parent: None,
     });
@@ -460,7 +604,7 @@ fn real_producers_populate_every_required_conclusion_table() {
     assert_eq!(results.binding(nodes["binding"]), Some(&Type::Int));
     assert_eq!(results.fn_return_type("add_one"), Some(&Type::Int));
     assert_eq!(
-        results.method_return_type(&mora::common::results::MethodReturnKey {
+        results.method_return_type(&MethodReturnKey {
             target: "Point".to_string(),
             method: "get".to_string(),
             trait_name: None,
@@ -510,10 +654,6 @@ fn real_producers_populate_every_required_conclusion_table() {
         tensor.device,
         mora::common::types::DeviceType::Concrete(Device::Cpu)
     );
-    let provenance = results
-        .macro_provenance(nodes["constant"])
-        .expect("macro provenance");
-    assert_eq!(provenance.macro_name, "origin");
     let export = results
         .module_export(nodes["export"])
         .expect("module export conclusion");
@@ -535,10 +675,377 @@ fn real_producers_populate_every_required_conclusion_table() {
     );
 }
 
+/// I-4: neutral macro provenance must carry a real source identity and byte range.
 #[test]
-fn hir_transition_aliases_refer_to_the_common_contract() {
+fn macro_provenance_carries_source_aware_spans() {
+    let (program, nodes) = contract_program();
+    let typed = elaborate(program, None).expect("contract program must elaborate");
+    let provenance = typed
+        .results()
+        .macro_provenance(nodes["constant"])
+        .expect("macro provenance");
+    assert_eq!(provenance.macro_name, "origin");
+    assert_eq!(provenance.call_site, source_span(5, 12, 20));
+    assert_eq!(provenance.def_site, source_span(9, 40, 51));
+    assert_eq!(provenance.call_site.source_id().get(), 5);
+    assert_eq!(provenance.call_site.start(), 12);
+    assert_eq!(provenance.call_site.end(), 20);
+    assert_eq!(provenance.def_site.source_id().get(), 9);
+    assert_eq!(provenance.def_site.start(), 40);
+    assert_eq!(provenance.def_site.end(), 51);
+}
+
+/// I-1: return conclusions must apply the final substitution and stay usable.
+///
+/// Undeclared returns plus deferred numeric constraints: at record time the return
+/// is still a metavariable and only becomes concrete after the numeric flush.
+#[test]
+fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
+    let mut ids = NodeIdGen::new();
+    let mut statements = vec![point_struct(&mut ids)];
+
+    let left = variable(&mut ids, "k");
+    let right = int_lit(&mut ids, 2);
+    let product = expr(
+        &mut ids,
+        HirExprKind::Binary {
+            left: Box::new(left),
+            op: mora::common::BinaryOp::Mul,
+            right: Box::new(right),
+        },
+    );
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(product)));
+    statements.push(fn_def(
+        &mut ids,
+        "scaled",
+        vec![param("k", None)],
+        None,
+        body,
+    ));
+
+    let self_value = variable(&mut ids, "self");
+    let field = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(self_value),
+            field: "x".to_string(),
+        },
+    );
+    let factor = variable(&mut ids, "k");
+    let scaled = expr(
+        &mut ids,
+        HirExprKind::Binary {
+            left: Box::new(field),
+            op: mora::common::BinaryOp::Mul,
+            right: Box::new(factor),
+        },
+    );
+    let method_body = stmt(&mut ids, HirStmtKind::Return(Some(scaled)));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "times".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None), param("k", None)],
+                return_type: None,
+                effect_annotation: None,
+                body: Box::new(method_body),
+                has_self: true,
+            }],
+        },
+    ));
+
+    let point_x = int_lit(&mut ids, 1);
+    let point = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("Point".to_string()),
+            args: Vec::new(),
+            named_args: vec![("x".to_string(), point_x)],
+        },
+    );
+    statements.push(let_stmt(&mut ids, "p", point));
+    let receiver = variable(&mut ids, "p");
+    let argument = int_lit(&mut ids, 3);
+    let call = expr(
+        &mut ids,
+        HirExprKind::MethodCall {
+            receiver: Box::new(receiver),
+            method: "times".to_string(),
+            args: vec![argument],
+            named_args: Vec::new(),
+        },
+    );
+    statements.push(let_stmt(&mut ids, "s", call));
+
+    let program = HirProgram::new(statements);
+    let typed = elaborate(program, None).expect("numeric program must elaborate");
+    let results = typed.results();
+
+    for (name, ty) in results.fn_return_types() {
+        assert!(
+            !matches!(
+                ty,
+                Type::Any
+                    | Type::Unknown
+                    | Type::Error
+                    | Type::TypeVar(mora::common::types::TypeVarId::Meta(_))
+            ),
+            "fn_return_types must not expose unresolved or recovery conclusions: {name} -> {ty:?}"
+        );
+    }
+    if let Some(ty) = results.method_return_type(&MethodReturnKey {
+        target: "Point".to_string(),
+        method: "times".to_string(),
+        trait_name: None,
+    }) {
+        assert!(
+            !matches!(
+                ty,
+                Type::Any
+                    | Type::Unknown
+                    | Type::Error
+                    | Type::TypeVar(mora::common::types::TypeVarId::Meta(_))
+            ),
+            "method_return_types must not expose a mid-inference snapshot: {ty:?}"
+        );
+    }
+}
+
+/// I-2: per-node effect conclusions must agree with the function and method rows.
+#[test]
+fn expr_effects_agree_with_function_and_method_effect_rows() {
+    let mut ids = NodeIdGen::new();
+    let mut statements = vec![point_struct(&mut ids)];
+
+    let sleep_arg = int_lit(&mut ids, 1);
+    let sleep = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("sleep".to_string()),
+            args: vec![sleep_arg],
+            named_args: Vec::new(),
+        },
+    );
+    let sleep_stmt = stmt(&mut ids, HirStmtKind::Expr(sleep));
+    let inner_body = stmt(&mut ids, HirStmtKind::Block(vec![sleep_stmt]));
+    statements.push(fn_def(
+        &mut ids,
+        "pause",
+        Vec::new(),
+        Some(Type::Nil),
+        inner_body,
+    ));
+
+    let forwarded = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("pause".to_string()),
+            args: Vec::new(),
+            named_args: Vec::new(),
+        },
+    );
+    let forwarded_stmt = stmt(&mut ids, HirStmtKind::Expr(forwarded));
+    let method_body = stmt(&mut ids, HirStmtKind::Block(vec![forwarded_stmt]));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "rest".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(mora::common::types::TypeHint(Type::Nil)),
+                effect_annotation: None,
+                body: Box::new(method_body),
+                has_self: true,
+            }],
+        },
+    ));
+
+    let program = HirProgram::new(statements);
+    let output = infer_program(&program);
+    let results = &output.results;
+
+    let body_labels = |body: &HirStmt| -> BTreeSet<String> {
+        let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Stmt(body)];
+        let mut buffer: Vec<HirChildRef<'_>> = Vec::new();
+        let mut labels = BTreeSet::new();
+        while let Some(node) = stack.pop() {
+            buffer.clear();
+            match node {
+                HirChildRef::Expr(inner) => {
+                    if let Some(row) = results.expr_effect(inner.id()) {
+                        labels.extend(row_labels(row));
+                    }
+                    children_of_expr(inner, &mut buffer);
+                }
+                HirChildRef::Stmt(inner) => children_of_stmt(inner, &mut buffer),
+            }
+            for child in buffer.drain(..) {
+                stack.push(child);
+            }
+        }
+        labels
+    };
+
+    for statement in &program.stmts {
+        match &statement.kind {
+            HirStmtKind::FnDef { name, body, .. } => {
+                let expected = output
+                    .fn_effect_rows
+                    .get(name)
+                    .cloned()
+                    .unwrap_or(EffectRow::Empty);
+                assert_eq!(
+                    body_labels(body),
+                    row_labels(&expected),
+                    "per-node rows must agree with the function row for {name}"
+                );
+            }
+            HirStmtKind::ImplDef {
+                trait_name,
+                target_type,
+                methods,
+                ..
+            } => {
+                for method in methods {
+                    let key = (
+                        trait_name.clone().unwrap_or_default(),
+                        target_type.clone(),
+                        method.name.clone(),
+                    );
+                    let expected = output
+                        .method_effect_rows
+                        .get(&key)
+                        .cloned()
+                        .unwrap_or(EffectRow::Empty);
+                    assert_eq!(
+                        body_labels(&method.body),
+                        row_labels(&expected),
+                        "per-node rows must agree with the method row for {target_type}::{}",
+                        method.name
+                    );
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+/// I-3: cast conclusions need real resolution evidence; user-defined names must not
+/// produce cast conclusions.
+#[test]
+fn cast_conclusions_require_resolution_evidence() {
+    let (program, nodes) = contract_program();
+    let typed = elaborate(program, None).expect("contract program must elaborate");
+    let cast = typed
+        .results()
+        .cast_conclusion(nodes["cast"])
+        .expect("builtin to_int must produce a cast conclusion");
+    assert_eq!(cast.kind, CastKind::ToInt);
+
+    let mut ids = NodeIdGen::new();
+    let mut statements = vec![point_struct(&mut ids)];
+    let self_value = variable(&mut ids, "self");
+    let field = expr(
+        &mut ids,
+        HirExprKind::Field {
+            object: Box::new(self_value),
+            field: "x".to_string(),
+        },
+    );
+    let user_body = stmt(&mut ids, HirStmtKind::Return(Some(field)));
+    statements.push(stmt(
+        &mut ids,
+        HirStmtKind::ImplDef {
+            type_params: Vec::new(),
+            const_params: Vec::new(),
+            param_kinds: Vec::new(),
+            trait_name: None,
+            trait_generics: Vec::new(),
+            target_type: "Point".to_string(),
+            target_generics: Vec::new(),
+            methods: vec![HirImplMethod {
+                name: "to_int".to_string(),
+                type_params: Vec::new(),
+                param_kinds: Vec::new(),
+                params: vec![param("self", None)],
+                return_type: Some(mora::common::types::TypeHint(Type::Int)),
+                effect_annotation: None,
+                body: Box::new(user_body),
+                has_self: true,
+            }],
+        },
+    ));
+    let point_x = int_lit(&mut ids, 1);
+    let point = expr(
+        &mut ids,
+        HirExprKind::Call {
+            callee: HirCallee::Name("Point".to_string()),
+            args: Vec::new(),
+            named_args: vec![("x".to_string(), point_x)],
+        },
+    );
+    statements.push(let_stmt(&mut ids, "p", point));
+    let receiver = variable(&mut ids, "p");
+    let user_call = method_call(&mut ids, receiver, "to_int");
+    let user_call_id = user_call.id();
+    statements.push(let_stmt(&mut ids, "u", user_call));
+
+    let program = HirProgram::new(statements);
+    let typed = elaborate(program, None).expect("user to_int program must elaborate");
+    let resolution = typed
+        .results()
+        .method_resolution(user_call_id)
+        .expect("user method resolution");
+    assert_eq!(resolution.owner, MethodOwner::Inherent);
+    assert!(
+        typed.results().cast_conclusion(user_call_id).is_none(),
+        "a user-defined to_int must not produce a cast conclusion"
+    );
+}
+
+/// I-5: the user-facing LSP projection must not surface recovery conclusions.
+#[test]
+fn lsp_projection_fails_closed_for_recovery_conclusions() {
+    let mut ids = NodeIdGen::new();
+    let value = variable(&mut ids, "k");
+    let body = stmt(&mut ids, HirStmtKind::Return(Some(value)));
+    let program = HirProgram::new(vec![fn_def(
+        &mut ids,
+        "opaque",
+        vec![param("k", None)],
+        None,
+        body,
+    )]);
+    let (snapshot, _errors, _diagnostics) = analyze_for_lsp(&program, None);
+    assert!(
+        snapshot.fn_return_type("opaque").is_none(),
+        "unresolved conclusions must not reach user-facing completion text"
+    );
+}
+
+#[test]
+fn hir_specialization_refers_to_the_neutral_contract() {
     let typed = elaborate(simple_program(), None).expect("simple program");
-    let common: &mora::common::results::TypeckResults = typed.results();
+    let common: &TypeckResults<NodeIdRef> = typed.results();
     let transition: &mora::hir::results::TypeckResults = common;
     assert_eq!(transition.expr_type_count(), common.expr_type_count());
     let _: NodeIdRef = expression_nodes(typed.program())[0].0;

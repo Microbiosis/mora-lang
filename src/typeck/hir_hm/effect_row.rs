@@ -12,6 +12,7 @@ impl Inferencer {
         self.effect_rows = analysis.fn_rows;
         self.method_effect_rows = analysis.impl_rows;
         self.method_dispatch_rows = analysis.dispatch_rows;
+        self.expr_effect_rows = analysis.expr_rows;
         self.errors.extend(analysis.errors);
     }
 
@@ -26,7 +27,7 @@ impl Inferencer {
             let tables = self.row_tables();
             for stmt in &program.stmts {
                 let mut ambient: HashSet<String> = HashSet::new();
-                let row = effect_row_of_body(stmt, &mut ambient, &tables, &[]);
+                let row = effect_row_only(stmt, &mut ambient, &tables, &[]);
                 let offending = row
                     .labels()
                     .into_iter()
@@ -73,6 +74,8 @@ pub(crate) struct EffectAnalysis {
     impl_rows: HashMap<(String, String, String), EffectRow>,
     /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。
     dispatch_rows: HashMap<(String, String), EffectRow>,
+    /// 每个表达式节点的直接效果贡献（与 fn/impl 行同一遍推导）。
+    expr_rows: HashMap<NodeIdRef, EffectRow>,
     /// 注解声明行不接受体推断行时产生的诊断。
     errors: Vec<TypeError>,
 }
@@ -158,11 +161,16 @@ pub(crate) fn push_row_children<'a>(
 /// `implicit_locals` 给出体根作用域里已绑定的「变量名 → 接收者类型键」，
 /// impl/trait 方法体用它在 `self.method()` 上做方法分派。词法块进入 / 退出
 /// 各保存 / 恢复一次局部表；`let` 的类型键来自构造名、注解或变量别名。
+///
+/// `sink` 收到每个表达式节点的**直接**效果贡献（子节点各自贡献自己的行）。这条
+/// 行走是效果推导的唯一规则：`expr_effects`、`fn_effect_rows` 与
+/// `method_effect_rows` 全部来自它，因此三者不可能出现接收者键分歧。
 pub(crate) fn effect_row_of_body(
     root: &HirStmt,
     ambient: &mut HashSet<String>,
     tables: &RowTables<'_>,
     implicit_locals: &[(&str, &str)],
+    sink: &mut dyn FnMut(&HirExpr, EffectRow),
 ) -> EffectRow {
     let mut stack: Vec<RowTask<'_>> = vec![RowTask::Stmt(root)];
     let mut cur = EffectRow::Empty;
@@ -231,122 +239,189 @@ pub(crate) fn effect_row_of_body(
                     push_row_children(&mut stack, &mut children);
                 }
             },
-            RowTask::Expr(expr) => match &expr.kind {
-                HirExprKind::Perform { effect, args } => {
-                    if !ambient.contains(effect) {
-                        cur = union_effect_rows(&cur, &label_row(effect));
+            RowTask::Expr(expr) => {
+                // 本节点的直接贡献先收集到 `direct`，分支结束后再并入 `cur`：子节点
+                // 只压栈不求值，因此并入时机不影响既有语义。
+                let mut direct = EffectRow::Empty;
+                match &expr.kind {
+                    HirExprKind::Perform { effect, args } => {
+                        if !ambient.contains(effect) {
+                            direct = union_effect_rows(&direct, &label_row(effect));
+                        }
+                        for arg in args.iter().rev() {
+                            stack.push(RowTask::Expr(arg));
+                        }
                     }
-                    for arg in args.iter().rev() {
-                        stack.push(RowTask::Expr(arg));
-                    }
-                }
-                HirExprKind::Handle {
-                    effect,
-                    body,
-                    handler,
-                    ..
-                } => {
-                    let was_present = !ambient.insert(effect.clone());
-                    let saved = std::mem::take(&mut cur);
-                    stack.push(RowTask::FinishHandle {
-                        saved,
-                        effect: effect.clone(),
+                    HirExprKind::Handle {
+                        effect,
+                        body,
                         handler,
-                        was_present,
-                    });
-                    stack.push(RowTask::Stmt(body));
-                }
-                HirExprKind::Call {
-                    callee,
-                    args,
-                    named_args,
-                } => {
-                    for (_name, arg) in named_args.iter().rev() {
-                        stack.push(RowTask::Expr(arg));
+                        ..
+                    } => {
+                        let was_present = !ambient.insert(effect.clone());
+                        let saved = std::mem::take(&mut cur);
+                        stack.push(RowTask::FinishHandle {
+                            saved,
+                            effect: effect.clone(),
+                            handler,
+                            was_present,
+                        });
+                        stack.push(RowTask::Stmt(body));
                     }
-                    for arg in args.iter().rev() {
-                        stack.push(RowTask::Expr(arg));
-                    }
-                    match callee {
-                        HirCallee::Name(name)
-                        | HirCallee::Var(name)
-                        | HirCallee::GenericName { name, .. } => {
-                            if let Some(row) = tables.fn_rows.get(name) {
-                                cur = union_effect_rows(&cur, row);
-                            }
-                            cur = union_effect_rows(&cur, &builtin_call_ambient_row(name));
+                    HirExprKind::Call {
+                        callee,
+                        args,
+                        named_args,
+                    } => {
+                        for (_name, arg) in named_args.iter().rev() {
+                            stack.push(RowTask::Expr(arg));
                         }
-                        HirCallee::Evaluated(evaluated) => match &evaluated.kind {
-                            HirExprKind::Closure { body, .. } => {
-                                stack.push(RowTask::Stmt(body));
-                            }
-                            _ => stack.push(RowTask::Expr(evaluated)),
-                        },
-                        HirCallee::Builtin(_) | HirCallee::Method(_, _) => {}
-                    }
-                }
-                HirExprKind::MethodCall {
-                    receiver,
-                    method,
-                    args,
-                    named_args,
-                } => {
-                    for (_name, arg) in named_args.iter().rev() {
-                        stack.push(RowTask::Expr(arg));
-                    }
-                    for arg in args.iter().rev() {
-                        stack.push(RowTask::Expr(arg));
-                    }
-                    if matches!(method.as_str(), "fill_" | "add_" | "mul_") {
-                        cur = union_effect_rows(
-                            &cur,
-                            &label_row(crate::common::types::ambient::TENSOR_MUTATE_LABEL),
-                        );
-                    }
-                    let module = match &receiver.kind {
-                        HirExprKind::Variable(name) if name == "random" => Some("random"),
-                        HirExprKind::Variable(name)
-                            if crate::value::MODULE_OBJECTS
-                                .iter()
-                                .any(|(module, _)| *module == name.as_str()) =>
-                        {
-                            Some(name.as_str())
+                        for arg in args.iter().rev() {
+                            stack.push(RowTask::Expr(arg));
                         }
-                        _ => None,
-                    };
-                    if let Some(module) = module {
-                        cur = union_effect_rows(&cur, &module_method_ambient_row(module, method));
-                        stack.push(RowTask::Expr(receiver));
-                    } else {
-                        // 方法分派：接收者能静态确定类型时并入该方法的派发行与
-                        // 接收者类型自带的 ambient 效果（io / async）。
-                        let receiver_key = match &receiver.kind {
-                            HirExprKind::Variable(name) => locals.get(name).cloned(),
+                        match callee {
+                            HirCallee::Name(name)
+                            | HirCallee::Var(name)
+                            | HirCallee::GenericName { name, .. } => {
+                                if let Some(row) = tables.fn_rows.get(name) {
+                                    direct = union_effect_rows(&direct, row);
+                                }
+                                direct =
+                                    union_effect_rows(&direct, &builtin_call_ambient_row(name));
+                            }
+                            HirCallee::Evaluated(evaluated) => match &evaluated.kind {
+                                HirExprKind::Closure { body, .. } => {
+                                    stack.push(RowTask::Stmt(body));
+                                }
+                                _ => stack.push(RowTask::Expr(evaluated)),
+                            },
+                            HirCallee::Builtin(_) | HirCallee::Method(_, _) => {}
+                        }
+                    }
+                    HirExprKind::MethodCall {
+                        receiver,
+                        method,
+                        args,
+                        named_args,
+                    } => {
+                        for (_name, arg) in named_args.iter().rev() {
+                            stack.push(RowTask::Expr(arg));
+                        }
+                        for arg in args.iter().rev() {
+                            stack.push(RowTask::Expr(arg));
+                        }
+                        if matches!(method.as_str(), "fill_" | "add_" | "mul_") {
+                            direct = union_effect_rows(
+                                &direct,
+                                &label_row(crate::common::types::ambient::TENSOR_MUTATE_LABEL),
+                            );
+                        }
+                        let module = match &receiver.kind {
+                            HirExprKind::Variable(name) if name == "random" => Some("random"),
+                            HirExprKind::Variable(name)
+                                if crate::value::MODULE_OBJECTS
+                                    .iter()
+                                    .any(|(module, _)| *module == name.as_str()) =>
+                            {
+                                Some(name.as_str())
+                            }
                             _ => None,
                         };
-                        if let Some(key) = &receiver_key
-                            && let Some(row) = dispatch_row(tables.dispatch_rows, key, method)
-                        {
-                            cur = union_effect_rows(&cur, row);
+                        if let Some(module) = module {
+                            direct = union_effect_rows(
+                                &direct,
+                                &module_method_ambient_row(module, method),
+                            );
+                            stack.push(RowTask::Expr(receiver));
+                        } else {
+                            // 方法分派：接收者能静态确定类型时并入该方法的派发行与
+                            // 接收者类型自带的 ambient 效果（io / async）。
+                            let receiver_key = match &receiver.kind {
+                                HirExprKind::Variable(name) => locals.get(name).cloned(),
+                                _ => None,
+                            };
+                            if let Some(key) = &receiver_key
+                                && let Some(row) = dispatch_row(tables.dispatch_rows, key, method)
+                            {
+                                direct = union_effect_rows(&direct, row);
+                            }
+                            direct = union_effect_rows(
+                                &direct,
+                                &ambient_method_row(receiver_key.as_deref(), method),
+                            );
+                            stack.push(RowTask::Expr(receiver));
                         }
-                        cur = union_effect_rows(
-                            &cur,
-                            &ambient_method_row(receiver_key.as_deref(), method),
-                        );
-                        stack.push(RowTask::Expr(receiver));
+                    }
+                    // 闭包定义节点本身纯。
+                    HirExprKind::Closure { .. } => {}
+                    _ => {
+                        children.clear();
+                        children_of_expr(expr, &mut children);
+                        push_row_children(&mut stack, &mut children);
                     }
                 }
-                // 闭包定义节点本身纯。
-                HirExprKind::Closure { .. } => {}
-                _ => {
-                    children.clear();
-                    children_of_expr(expr, &mut children);
-                    push_row_children(&mut stack, &mut children);
-                }
-            },
+                cur = union_effect_rows(&cur, &direct);
+                sink(expr, direct);
+            }
         }
     }
     cur
+}
+
+/// 不记录逐节点行的行走（边界检查与注解检查只需要聚合行）。
+pub(crate) fn effect_row_only(
+    root: &HirStmt,
+    ambient: &mut HashSet<String>,
+    tables: &RowTables<'_>,
+    implicit_locals: &[(&str, &str)],
+) -> EffectRow {
+    effect_row_of_body(
+        root,
+        ambient,
+        tables,
+        implicit_locals,
+        &mut |_expr, _row| {},
+    )
+}
+
+/// 收敛后的一遍记录：把每个表达式节点的直接效果贡献写进 `expr_rows`。
+///
+/// 覆盖范围与结论一致：顶层语句（非定义容器）+ 全部 FnDef 体 + 全部 impl/trait
+/// 方法体。定义容器的体由各自的定义条目覆盖，因此顶层遍历跳过它们，避免同一节点
+/// 被记录两次。
+fn record_expr_effect_rows(
+    program: &HirProgram,
+    tables: &RowTables<'_>,
+    defs: &[EffectDef<'_>],
+    method_defs: &[MethodEffectDef<'_>],
+) -> HashMap<NodeIdRef, EffectRow> {
+    let mut rows: HashMap<NodeIdRef, EffectRow> = HashMap::new();
+    let mut sink = |expr: &HirExpr, row: EffectRow| {
+        rows.entry(expr.id()).or_insert(row);
+    };
+    for stmt in &program.stmts {
+        if matches!(
+            stmt.kind,
+            HirStmtKind::FnDef { .. }
+                | HirStmtKind::ImplDef { .. }
+                | HirStmtKind::TraitDef { .. }
+                | HirStmtKind::KernelDef { .. }
+                | HirStmtKind::MacroDef { .. }
+        ) {
+            continue;
+        }
+        let _ = effect_row_of_body(stmt, &mut HashSet::new(), tables, &[], &mut sink);
+    }
+    // 隐式局部表与不动点轮次完全一致（FnDef 体用空表，方法体只有 `self`）：记录遍
+    // 因此与 fn_rows / impl_rows 逐节点同源，不会因为形参键多算或少算而分歧。
+    for def in defs {
+        let _ = effect_row_of_body(def.body, &mut HashSet::new(), tables, &[], &mut sink);
+    }
+    for def in method_defs {
+        let implicit = [("self", def.self_key.as_str())];
+        let _ = effect_row_of_body(def.body, &mut HashSet::new(), tables, &implicit, &mut sink);
+    }
+    rows
 }
 
 /// `let` 绑定的接收者类型键：注解 → 构造名 → 变量别名，都取不到时返回 None。
@@ -579,7 +654,7 @@ pub(crate) fn precompute_fn_effect_rows(
                 nominal_names: &nominal_names,
             };
             for def in &defs {
-                let body_row = effect_row_of_body(def.body, &mut HashSet::new(), &tables, &[]);
+                let body_row = effect_row_only(def.body, &mut HashSet::new(), &tables, &[]);
                 let row = effective_effect_row(def.annotation, &body_row);
                 let merged = match fn_table.get(def.name) {
                     Some(previous) => union_effect_rows(previous, &row),
@@ -591,8 +666,7 @@ pub(crate) fn precompute_fn_effect_rows(
             }
             for def in &method_defs {
                 let implicit = [("self", def.self_key.as_str())];
-                let body_row =
-                    effect_row_of_body(def.body, &mut HashSet::new(), &tables, &implicit);
+                let body_row = effect_row_only(def.body, &mut HashSet::new(), &tables, &implicit);
                 let row = effective_effect_row(def.annotation, &body_row);
                 if def.is_default {
                     let key = (def.target_type.to_string(), def.method.to_string());
@@ -684,6 +758,15 @@ pub(crate) fn precompute_fn_effect_rows(
             }
         }
     }
+    // 收敛后记录逐节点直接贡献：与 fn_rows / impl_rows 出自同一遍行走规则。
+    let expr_rows = {
+        let tables = RowTables {
+            fn_rows: &fn_table,
+            dispatch_rows: &dispatch_rows,
+            nominal_names: &nominal_names,
+        };
+        record_expr_effect_rows(program, &tables, &defs, &method_defs)
+    };
     // 对外只暴露本模块定义的函数行；导入行仅作为不动点初始表参与调用点合并。
     let defined: HashSet<&str> = defs.iter().map(|def| def.name).collect();
     let fn_rows = fn_table
@@ -694,6 +777,7 @@ pub(crate) fn precompute_fn_effect_rows(
         fn_rows,
         impl_rows,
         dispatch_rows,
+        expr_rows,
         errors,
     }
 }
@@ -902,7 +986,7 @@ pub(crate) fn check_body_row_against_annotation(
     if annotation.is_open() {
         return None;
     }
-    let body_row = effect_row_of_body(body, &mut HashSet::new(), tables, implicit_locals);
+    let body_row = effect_row_only(body, &mut HashSet::new(), tables, implicit_locals);
     let allowed = annotation.labels();
     let forbidden: Vec<&str> = body_row
         .labels()

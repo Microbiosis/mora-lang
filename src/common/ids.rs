@@ -1,7 +1,5 @@
 //! Neutral identities shared by frontend producers and consumers.
 
-use std::num::NonZeroU32;
-
 /// Identifies a source text independently of its module or backing storage.
 ///
 /// Manually constructed IDs share the allocator's numeric space. Callers that mix
@@ -83,19 +81,5 @@ impl SymbolId {
     }
 }
 
-/// Copyable query handle for an owned HIR node identity.
-///
-/// The owned `NodeId` remains private to `hir`; this handle only supports side-table
-/// lookup and cannot construct or clone a tree node.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeIdRef(NonZeroU32);
-
-impl NodeIdRef {
-    pub(crate) fn from_nonzero(raw: NonZeroU32) -> Self {
-        Self(raw)
-    }
-
-    pub fn get(self) -> u32 {
-        self.0.get()
-    }
-}
+// Node identity handles are owned by `hir`: `common` deliberately has no way to mint
+// one, so the neutral layer cannot forge a node identity that the tree never issued.

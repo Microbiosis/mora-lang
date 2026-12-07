@@ -8,7 +8,8 @@
 //!
 //! 交付范围：身份、溯源、卫生作用域、节点树、程序容器、CST → HIR 翻译
 //! （[`parse_hir`，错误为结构化 [`HirLowerError`]）、`TypedHirProgram`（elaborate 产物）；
-//! 中立 `TypeckResults` 侧表由 `common` 拥有，本模块仅保留 transition re-export。
+//! 中立 `TypeckResults<K>` 侧表由 `common` 拥有；本模块用密封的 `NodeIdRef` 特化它，
+//! 并保留 transition re-export。
 //!
 //! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，调用点按运行期
 //! 宏调用降低（见 docs/decisions/macro-expansion-phase.md）；编译期卫生宏展开

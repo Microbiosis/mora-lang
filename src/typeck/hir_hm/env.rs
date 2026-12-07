@@ -16,6 +16,11 @@ impl Inferencer {
             depth_error_reported: false,
             recorded_exprs: Vec::new(),
             recorded_bindings: Vec::new(),
+            recorded_fn_returns: Vec::new(),
+            recorded_method_returns: Vec::new(),
+            recorded_method_resolutions: Vec::new(),
+            recorded_trait_resolutions: Vec::new(),
+            recorded_kernels: Vec::new(),
             top_level_names: Vec::new(),
             fn_signatures: HashMap::new(),
             return_targets: Vec::new(),
@@ -273,6 +278,24 @@ impl Inferencer {
         for (id, raw) in &self.recorded_bindings {
             let _ = results.insert_binding(*id, self.hm.subst.apply(raw));
         }
+        for (name, ty) in self.recorded_fn_returns {
+            let _ = results.insert_fn_return_type(name, ty);
+        }
+        for (key, ty) in self.recorded_method_returns {
+            let _ = results.insert_method_return_type(key, ty);
+        }
+        for (key, row) in &self.method_effect_rows {
+            let _ = results.insert_method_effect_row(key.clone(), row.clone());
+        }
+        for (id, resolution) in self.recorded_method_resolutions {
+            let _ = results.insert_method_resolution(id, resolution);
+        }
+        for (id, resolution) in self.recorded_trait_resolutions {
+            let _ = results.insert_trait_resolution(id, resolution);
+        }
+        for (id, kernel) in self.recorded_kernels {
+            let _ = results.insert_compiled_kernel(id, kernel);
+        }
         let mut top_bindings = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
         for name in &self.top_level_names {
@@ -297,6 +320,7 @@ impl Inferencer {
             top_bindings,
             fn_effect_rows: self.effect_rows,
             method_effect_rows: self.method_effect_rows,
+            method_dispatch_rows: self.method_dispatch_rows,
             imported_infos: Vec::new(),
             known_named_types: std::collections::HashSet::new(),
         }

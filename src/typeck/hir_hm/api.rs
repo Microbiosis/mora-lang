@@ -14,6 +14,9 @@ pub struct HirInferOutput {
     /// impl 方法 → 效果行，键为 (trait 名或空串, 目标类型名, 方法名)。
     /// 供 import 投影把方法签名里的效果行从「恒 Empty」改成体推断 / 注解行。
     pub method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。
+    /// 结论投影直接消费不动点结果，不重建第二套派发规则。
+    pub method_dispatch_rows: HashMap<(String, String), EffectRow>,
     /// 导入模块的 lowering 元信息（与 import 符号同一次递归收集；无 import 时为空）。
     /// elaborate 原样交给 `TypedHirProgram::elaborate_with_imports`。
     pub imported_infos: Vec<crate::hir::typed::ImportedModuleInfo>,

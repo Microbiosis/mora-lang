@@ -140,6 +140,16 @@ impl Inferencer {
                 .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
                 .unwrap_or_else(|| self.hm.fresh_type_var());
             table_entries.push((method.name.clone(), dispatch_ret.clone()));
+            if method.return_type.is_some() && Self::usable_contract_type(&dispatch_ret) {
+                self.recorded_method_returns.push((
+                    MethodReturnKey {
+                        target: name.clone(),
+                        method: method.name.clone(),
+                        trait_name: Some(name.clone()),
+                    },
+                    dispatch_ret.clone(),
+                ));
+            }
             self.trait_method_sigs.push(MethodSignature {
                 name: method.name.clone(),
                 trait_name: Some(name.clone()),
@@ -486,6 +496,18 @@ impl Inferencer {
                 None
             };
             let declared_ret = explicit_ret.or(inherited_ret);
+            if let Some(ret) = &declared_ret
+                && Self::usable_contract_type(ret)
+            {
+                self.recorded_method_returns.push((
+                    MethodReturnKey {
+                        target: target_key.clone(),
+                        method: method.name.clone(),
+                        trait_name: trait_name.clone(),
+                    },
+                    ret.clone(),
+                ));
+            }
             let dispatch_ret = declared_ret.clone().unwrap_or(Type::Any);
             let work_ret = declared_ret.unwrap_or_else(|| self.hm.fresh_type_var());
             let mut all_type_params = type_params.clone();

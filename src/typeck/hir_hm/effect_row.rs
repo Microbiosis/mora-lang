@@ -274,40 +274,7 @@ pub(crate) fn effect_row_of_body(
                             if let Some(row) = tables.fn_rows.get(name) {
                                 cur = union_effect_rows(&cur, row);
                             }
-                            // 内建函数的 ambient 效果（旧 HM attach_builtin_ambient_effects）。
-                            let builtin_label = match name.as_str() {
-                                "tcp_listen" | "tls_listen" => {
-                                    Some(crate::common::types::ambient::IO_LABEL)
-                                }
-                                "tcp_connect" | "tls_connect" | "tcp_process_group" => {
-                                    cur = union_effect_rows(
-                                        &cur,
-                                        &label_row(crate::common::types::ambient::IO_LABEL),
-                                    );
-                                    Some(crate::common::types::ambient::ASYNC_LABEL)
-                                }
-                                "sleep" => Some(crate::common::types::ambient::ASYNC_LABEL),
-                                _ => None,
-                            };
-                            if let Some(label) = builtin_label {
-                                cur = union_effect_rows(&cur, &label_row(label));
-                            }
-                            // `Tensor::randn` / `Tensor::rand` 是 ambient 随机效果。
-                            if name
-                                .strip_prefix("Tensor::")
-                                .or_else(|| name.strip_prefix("tensor::"))
-                                .is_some_and(|assoc| matches!(assoc, "randn" | "rand"))
-                            {
-                                cur = union_effect_rows(
-                                    &cur,
-                                    &label_row(
-                                        crate::common::types::ambient::random_label_for_method(
-                                            "rand",
-                                        )
-                                        .unwrap_or("random_random"),
-                                    ),
-                                );
-                            }
+                            cur = union_effect_rows(&cur, &builtin_call_ambient_row(name));
                         }
                         HirCallee::Evaluated(evaluated) => match &evaluated.kind {
                             HirExprKind::Closure { body, .. } => {
@@ -348,19 +315,7 @@ pub(crate) fn effect_row_of_body(
                         _ => None,
                     };
                     if let Some(module) = module {
-                        // 模块方法的 ambient 效果：file/exec 是 io，random 按方法标签。
-                        if matches!(module, "file" | "exec") {
-                            cur = union_effect_rows(
-                                &cur,
-                                &label_row(crate::common::types::ambient::IO_LABEL),
-                            );
-                        }
-                        if module == "random"
-                            && let Some(label) =
-                                crate::common::types::ambient::random_label_for_method(method)
-                        {
-                            cur = union_effect_rows(&cur, &label_row(label));
-                        }
+                        cur = union_effect_rows(&cur, &module_method_ambient_row(module, method));
                         stack.push(RowTask::Expr(receiver));
                     } else {
                         // 方法分派：接收者能静态确定类型时并入该方法的派发行与
@@ -454,6 +409,50 @@ pub(crate) fn param_receiver_keys(params: &[HirParam]) -> Vec<(String, String)> 
         }
     }
     out
+}
+
+/// 内建自由调用的 ambient 效果（类型检查与结论投影共用）。
+pub(crate) fn builtin_call_ambient_row(name: &str) -> EffectRow {
+    use crate::common::types::ambient;
+    let mut row = EffectRow::Empty;
+    let label = match name {
+        "tcp_listen" | "tls_listen" => Some(ambient::IO_LABEL),
+        "tcp_connect" | "tls_connect" | "tcp_process_group" => {
+            row = union_effect_rows(&row, &label_row(ambient::IO_LABEL));
+            Some(ambient::ASYNC_LABEL)
+        }
+        "sleep" => Some(ambient::ASYNC_LABEL),
+        _ => None,
+    };
+    if let Some(label) = label {
+        row = union_effect_rows(&row, &label_row(label));
+    }
+    if name
+        .strip_prefix("Tensor::")
+        .or_else(|| name.strip_prefix("tensor::"))
+        .is_some_and(|assoc| matches!(assoc, "randn" | "rand"))
+    {
+        row = union_effect_rows(
+            &row,
+            &label_row(ambient::random_label_for_method("rand").unwrap_or("random_random")),
+        );
+    }
+    row
+}
+
+/// 模块方法调用的 ambient 效果（类型检查与结论投影共用）。
+pub(crate) fn module_method_ambient_row(module: &str, method: &str) -> EffectRow {
+    use crate::common::types::ambient;
+    let mut row = EffectRow::Empty;
+    if matches!(module, "file" | "exec") {
+        row = union_effect_rows(&row, &label_row(ambient::IO_LABEL));
+    }
+    if module == "random"
+        && let Some(label) = ambient::random_label_for_method(method)
+    {
+        row = union_effect_rows(&row, &label_row(label));
+    }
+    row
 }
 
 /// 接收者类型自带的方法 ambient 效果（旧 HM `attach_method_ambient_effects` 同口径）。

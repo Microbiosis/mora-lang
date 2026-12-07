@@ -83,12 +83,15 @@
 //! 才静默；`Unknown` 只作内部恢复值，不作为对外「接受」的依据。
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
+use crate::common::results::{
+    MethodResolution as ResultMethodResolution, MethodReturnKey, TraitResolution, TypeckResults,
+};
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{DeviceType, DimExpr, GenericParamKind, ShapeType, Type, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
-use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
@@ -277,7 +280,7 @@ struct Inferencer {
     /// 本模块 `kernel` 声明的降级产物（定义点已通过共享内存边界验证）。
     /// `.launch` / `.emit_spirv_words` 站点按静态几何再复验一次时按名查它；
     /// 导入 kernel 只投影形参签名，没有可执行程序，因此不在此表。
-    kernel_programs: HashMap<String, crate::common::kernel_ir::KernelProgram>,
+    kernel_programs: HashMap<String, Arc<crate::common::kernel_ir::KernelProgram>>,
     /// 程序内 enum 变体表（含 import 投影）：`Try` 名义枚举解包的来源。
     enum_layouts: HashMap<String, EnumLayout>,
     /// effect 签名表（本模块 `EffectSig` 声明 + import 投影）：`Perform` 的结果
@@ -293,6 +296,16 @@ struct Inferencer {
     recorded_exprs: Vec<(NodeIdRef, Type)>,
     /// 已遍历 let 语句的绑定类型。
     recorded_bindings: Vec<(NodeIdRef, Type)>,
+    /// 已推断的命名函数返回类型。
+    recorded_fn_returns: Vec<(String, Type)>,
+    /// 已推断的 impl/trait 方法返回类型。
+    recorded_method_returns: Vec<(MethodReturnKey, Type)>,
+    /// 方法调用点实际命中的分派结论。
+    recorded_method_resolutions: Vec<(NodeIdRef, ResultMethodResolution)>,
+    /// 方法调用点实际命中的 trait 实现证据。
+    recorded_trait_resolutions: Vec<(NodeIdRef, TraitResolution)>,
+    /// 定义点成功降级的 kernel 程序。
+    recorded_kernels: Vec<(NodeIdRef, Arc<crate::common::kernel_ir::KernelProgram>)>,
     /// 顶层值声明（let/task/macro/kernel）的名字，按声明顺序去重。
     top_level_names: Vec<String>,
     /// 预扫描的函数签名（含未量化工作箭头），先出现者生效。

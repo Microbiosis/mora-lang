@@ -15,12 +15,17 @@ use std::collections::HashSet;
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
+use crate::common::results::{
+    CastConclusion, CastKind, ConstantConclusion, ConstantValue, ExportKind, MacroProvenance,
+    ModuleExportConclusion, TensorWitness, TypeckResults,
+};
+use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{DimExpr, ShapeType, Type};
 use crate::hir::program::HirProgram;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use crate::hir::{HirCallee, HirExpr, HirExprKind, HirStmt, HirStmtKind};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
 use crate::typeck::modules::VirtualModules;
@@ -54,8 +59,9 @@ pub fn elaborate_imported(
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
 fn finish_elaborate(
     hir: HirProgram,
-    output: crate::typeck::hir_hm::HirInferOutput,
+    mut output: crate::typeck::hir_hm::HirInferOutput,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
+    populate_result_tables(&hir, &mut output);
     let mut errors = output.errors;
     // 类型注解校验（在 HIR 上做，不另造类型解析器）：标注里的具名类型必须是
     // 本程序声明、导入模块导出，或内置类型名。幽灵类型（Tuple/HttpResponse/Task
@@ -109,7 +115,8 @@ pub fn analyze_for_lsp(
     hir: &HirProgram,
     modules: Option<&VirtualModules>,
 ) -> (AnalysisSnapshot, Vec<TypeError>, Vec<Diagnostic>) {
-    let output = hir_hm::infer_program_with_modules(hir, modules);
+    let mut output = hir_hm::infer_program_with_modules(hir, modules);
+    populate_result_tables(hir, &mut output);
     let mut errors = output.errors;
     errors.extend(validate_annotations(hir, &output.known_named_types));
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
@@ -126,6 +133,175 @@ pub fn expression_count(hir: &HirProgram) -> usize {
     expression_nodes(hir).len()
 }
 
+/// Populate conclusions whose single owner is the HIR elaboration boundary.
+///
+/// Solver-owned tables (expression/binding/return types, method dispatch, method
+/// effects, and compiled kernels) are already written by `hir_hm::Inferencer`.
+fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOutput) {
+    let dispatch_rows = &output.method_dispatch_rows;
+    let results = &mut output.results;
+    for node in program.walk() {
+        match node {
+            HirChildRef::Expr(expr) => {
+                record_macro_provenance(program, expr.id(), expr.span, results);
+                if results.expr_type(expr.id()).is_none() {
+                    continue;
+                }
+                if let Some(ty) = results.expr_type(expr.id())
+                    && let Type::Tensor {
+                        dtype,
+                        shape,
+                        device,
+                    } = ty
+                {
+                    let _ = results.insert_tensor_witness(
+                        expr.id(),
+                        TensorWitness {
+                            dtype: (**dtype).clone(),
+                            shape: shape.clone(),
+                            device: device.clone(),
+                        },
+                    );
+                }
+                if let HirExprKind::Literal(literal) = &expr.kind {
+                    let ty = results
+                        .expr_type(expr.id())
+                        .cloned()
+                        .unwrap_or(Type::Unknown);
+                    let _ = results.insert_constant_conclusion(
+                        expr.id(),
+                        ConstantConclusion {
+                            value: constant_value(literal),
+                            ty,
+                        },
+                    );
+                }
+                if let Some(conclusion) = cast_conclusion(expr, results) {
+                    let _ = results.insert_cast_conclusion(expr.id(), conclusion);
+                }
+                let row = direct_effect_row(expr, results, &output.fn_effect_rows, dispatch_rows);
+                let _ = results.insert_expr_effect(expr.id(), row);
+            }
+            HirChildRef::Stmt(stmt) => {
+                record_macro_provenance(program, stmt.id(), stmt.span, results);
+                match &stmt.kind {
+                    HirStmtKind::StructDef {
+                        name,
+                        type_params,
+                        const_params,
+                        param_kinds,
+                        fields,
+                    } => {
+                        let definition = crate::common::types::StructTypeDef {
+                            name: name.clone(),
+                            type_params: type_params.clone(),
+                            const_params: const_params.clone(),
+                            param_kinds: param_kinds.clone(),
+                            fields: fields
+                                .iter()
+                                .map(|field| crate::common::types::StructFieldTypeDef {
+                                    name: field.name.clone(),
+                                    ty: field.type_hint.to_type().clone(),
+                                    has_default: field.default.is_some(),
+                                    tags: field.tags.clone(),
+                                })
+                                .collect(),
+                        };
+                        let _ = results.struct_defs.insert(
+                            name.clone(),
+                            "<local>".to_string(),
+                            definition,
+                        );
+                    }
+                    HirStmtKind::EnumDef {
+                        name,
+                        type_params,
+                        const_params,
+                        param_kinds,
+                        variants,
+                    } => {
+                        let definition = crate::common::types::EnumTypeDef {
+                            name: name.clone(),
+                            type_params: type_params.clone(),
+                            const_params: const_params.clone(),
+                            param_kinds: param_kinds.clone(),
+                            variants: variants
+                                .iter()
+                                .map(|variant| {
+                                    (
+                                        variant.name.clone(),
+                                        variant
+                                            .payload_types
+                                            .iter()
+                                            .map(|hint| hint.to_type().clone())
+                                            .collect(),
+                                    )
+                                })
+                                .collect(),
+                        };
+                        let _ = results.enum_defs.insert(
+                            name.clone(),
+                            "<local>".to_string(),
+                            definition,
+                        );
+                    }
+                    HirStmtKind::Export { names, decl } => {
+                        let _ = results.insert_module_export(
+                            stmt.id(),
+                            ModuleExportConclusion {
+                                node: decl.id(),
+                                names: names.clone(),
+                                kind: export_kind(decl),
+                            },
+                        );
+                    }
+                    _ => {}
+                }
+            }
+        }
+    }
+}
+
+fn record_macro_provenance(
+    program: &HirProgram,
+    node: crate::common::ids::NodeIdRef,
+    span: crate::hir::HirSpan,
+    results: &mut TypeckResults,
+) {
+    let Some(expansion) = span.expansion else {
+        return;
+    };
+    let Some(frame) = program.expansions.get(expansion) else {
+        return;
+    };
+    let _ = results.insert_macro_provenance(
+        node,
+        MacroProvenance {
+            expansion: expansion.get(),
+            macro_name: frame.macro_name.clone(),
+            call_site: frame.call_site,
+            def_site: frame.def_site,
+            parent: frame.parent.map(|parent| parent.get()),
+        },
+    );
+}
+
+fn export_kind(stmt: &HirStmt) -> ExportKind {
+    match &stmt.kind {
+        HirStmtKind::Let { .. } => ExportKind::Value,
+        HirStmtKind::FnDef { .. } => ExportKind::Function,
+        HirStmtKind::StructDef { .. } => ExportKind::Struct,
+        HirStmtKind::EnumDef { .. } => ExportKind::Enum,
+        HirStmtKind::TraitDef { .. } => ExportKind::Trait,
+        HirStmtKind::ImplDef { .. } => ExportKind::Impl,
+        HirStmtKind::KernelDef { .. } => ExportKind::Kernel,
+        HirStmtKind::MacroDef { .. } => ExportKind::Macro,
+        HirStmtKind::EffectSig { .. } => ExportKind::Effect,
+        HirStmtKind::TypeAlias { .. } => ExportKind::TypeAlias,
+        _ => ExportKind::Value,
+    }
+}
+
 /// 把 HIR 边界诊断映射到旧类型诊断通道；完整结构化诊断仍保留在 `HirProgram`。
 fn hir_diagnostic_to_type_error(diagnostic: &Diagnostic) -> TypeError {
     let span = diagnostic.span;
@@ -139,6 +315,143 @@ fn hir_diagnostic_to_type_error(diagnostic: &Diagnostic) -> TypeError {
             diagnostic.message
         ),
     )
+}
+
+fn constant_value(literal: &crate::common::Literal) -> ConstantValue {
+    match literal {
+        crate::common::Literal::String(value, _) => ConstantValue::String(value.clone()),
+        crate::common::Literal::Bytes(value, _) => ConstantValue::Bytes(value.clone()),
+        crate::common::Literal::Char(value, _) => ConstantValue::Char(*value),
+        crate::common::Literal::Int(value, _) => ConstantValue::Int(*value),
+        crate::common::Literal::Float(value, _) => ConstantValue::Float(*value),
+        crate::common::Literal::TypedInt(value, dtype, _) => {
+            ConstantValue::TypedInt(*value, *dtype)
+        }
+        crate::common::Literal::TypedFloat(value, dtype, _) => {
+            ConstantValue::TypedFloat(*value, *dtype)
+        }
+        crate::common::Literal::Bool(value, _) => ConstantValue::Bool(*value),
+        crate::common::Literal::Nil(_) => ConstantValue::Nil,
+    }
+}
+
+fn cast_conclusion(expr: &HirExpr, results: &TypeckResults) -> Option<CastConclusion> {
+    let (source, target, kind) = match &expr.kind {
+        HirExprKind::MethodCall {
+            receiver, method, ..
+        } => {
+            let kind = match method.as_str() {
+                "to_int" => CastKind::ToInt,
+                "to_float" => CastKind::ToFloat,
+                "to_dtype" => CastKind::ToDType,
+                "to_device" => CastKind::ToDevice,
+                _ => return None,
+            };
+            (
+                results.expr_type(receiver.id())?.clone(),
+                results.expr_type(expr.id())?.clone(),
+                kind,
+            )
+        }
+        HirExprKind::DynTrait { expr: inner, .. } => (
+            results.expr_type(inner.id())?.clone(),
+            results.expr_type(expr.id())?.clone(),
+            CastKind::DynTrait,
+        ),
+        HirExprKind::Call {
+            callee: HirCallee::Name(name),
+            args,
+            ..
+        } => {
+            let kind = match name.as_str() {
+                "int" => CastKind::ToInt,
+                "float" => CastKind::ToFloat,
+                _ => return None,
+            };
+            (
+                results.expr_type(args.first()?.id())?.clone(),
+                results.expr_type(expr.id())?.clone(),
+                kind,
+            )
+        }
+        _ => return None,
+    };
+    Some(CastConclusion {
+        source,
+        target,
+        kind,
+    })
+}
+
+/// Direct effect contribution of one expression.
+///
+/// Child expressions carry their own rows; evaluating a parent is the union of
+/// its direct row and all child rows. Handle absorption remains a body-level
+/// effect analysis and is therefore not folded into the child rows here.
+fn direct_effect_row(
+    expr: &HirExpr,
+    results: &TypeckResults,
+    fn_rows: &std::collections::HashMap<String, EffectRow>,
+    dispatch_rows: &std::collections::HashMap<(String, String), EffectRow>,
+) -> EffectRow {
+    match &expr.kind {
+        HirExprKind::Perform { effect, .. } => hir_hm::label_row(effect),
+        HirExprKind::Call { callee, .. } => match callee {
+            HirCallee::Name(name) | HirCallee::Var(name) | HirCallee::GenericName { name, .. } => {
+                let mut row = fn_rows.get(name).cloned().unwrap_or(EffectRow::Empty);
+                row = hir_hm::union_effect_rows(&row, &hir_hm::builtin_call_ambient_row(name));
+                row
+            }
+            HirCallee::Evaluated(evaluated) => results
+                .expr_type(evaluated.id())
+                .and_then(|ty| match ty {
+                    Type::Arrow(_, _, row) => Some(row.clone()),
+                    _ => None,
+                })
+                .unwrap_or(EffectRow::Empty),
+            HirCallee::Builtin(_) | HirCallee::Method(_, _) => EffectRow::Empty,
+        },
+        HirExprKind::MethodCall {
+            receiver, method, ..
+        } => {
+            let mut row = EffectRow::Empty;
+            if matches!(method.as_str(), "fill_" | "add_" | "mul_") {
+                row = hir_hm::union_effect_rows(
+                    &row,
+                    &hir_hm::label_row(crate::common::types::ambient::TENSOR_MUTATE_LABEL),
+                );
+            }
+            let module = match &receiver.kind {
+                HirExprKind::Variable(name) if name == "random" => Some("random"),
+                HirExprKind::Variable(name)
+                    if crate::value::MODULE_OBJECTS
+                        .iter()
+                        .any(|(module, _)| *module == name.as_str()) =>
+                {
+                    Some(name.as_str())
+                }
+                _ => None,
+            };
+            if let Some(module) = module {
+                row = hir_hm::union_effect_rows(
+                    &row,
+                    &hir_hm::module_method_ambient_row(module, method),
+                );
+            } else if let Some(receiver_ty) = results.expr_type(receiver.id())
+                && let Some(key) = hir_hm::tracked_receiver_key(receiver_ty)
+            {
+                if let Some(method_row) = hir_hm::dispatch_row(dispatch_rows, &key, method) {
+                    row = hir_hm::union_effect_rows(&row, method_row);
+                }
+                row = hir_hm::union_effect_rows(
+                    &row,
+                    &hir_hm::ambient_method_row(Some(&key), method),
+                );
+            }
+            row
+        }
+        _ => EffectRow::Empty,
+    }
 }
 
 /// 校验一个类型注解里的具名类型都「可写」。

@@ -342,6 +342,46 @@ impl Inferencer {
         }
     }
 
+    fn record_dispatch_resolution(
+        &mut self,
+        call_id: NodeIdRef,
+        receiver: &Type,
+        method: &str,
+        resolution: &MethodResolution,
+    ) {
+        let conclusion = match resolution {
+            MethodResolution::Registered(signature) => {
+                if let Some(trait_name) = &signature.trait_name {
+                    self.recorded_trait_resolutions.push((
+                        call_id,
+                        TraitResolution {
+                            receiver: receiver.clone(),
+                            trait_name: trait_name.clone(),
+                            method: method.to_string(),
+                        },
+                    ));
+                    ResultMethodResolution {
+                        receiver: receiver.clone(),
+                        method: method.to_string(),
+                        owner: crate::common::results::MethodOwner::Trait(trait_name.clone()),
+                    }
+                } else {
+                    ResultMethodResolution {
+                        receiver: receiver.clone(),
+                        method: method.to_string(),
+                        owner: crate::common::results::MethodOwner::Inherent,
+                    }
+                }
+            }
+            MethodResolution::External(_) => ResultMethodResolution {
+                receiver: receiver.clone(),
+                method: method.to_string(),
+                owner: crate::common::results::MethodOwner::External,
+            },
+        };
+        self.recorded_method_resolutions.push((call_id, conclusion));
+    }
+
     /// 方法调用：推断接收者与全部实参 → 查表 → 对实参施加约束 → 返回类型。
     ///
     /// 查表链只有一份实现（见 [`Self::resolve_method`]）：本模块登记的 impl/trait
@@ -351,6 +391,7 @@ impl Inferencer {
     /// 模块对象/并集含开放成员）时才保持静默。
     pub(crate) fn infer_method_call(
         &mut self,
+        call_id: NodeIdRef,
         receiver: &HirExpr,
         method: &str,
         args: &[HirExpr],
@@ -374,6 +415,14 @@ impl Inferencer {
         // 这里只负责把返回的期望类型施加成 HM 约束。
         if let Type::GpuKernel(signature) = &resolved_receiver {
             let signature = signature.clone();
+            self.recorded_method_resolutions.push((
+                call_id,
+                ResultMethodResolution {
+                    receiver: resolved_receiver.clone(),
+                    method: method.to_string(),
+                    owner: crate::common::results::MethodOwner::External,
+                },
+            ));
             return self.infer_gpu_kernel_method(
                 receiver,
                 signature.as_deref(),
@@ -430,6 +479,14 @@ impl Inferencer {
             if let Some(result) =
                 self.infer_tensor_method_rule(&resolved_receiver, method, &method_args, span)
             {
+                self.recorded_method_resolutions.push((
+                    call_id,
+                    ResultMethodResolution {
+                        receiver: resolved_receiver.clone(),
+                        method: method.to_string(),
+                        owner: crate::common::results::MethodOwner::External,
+                    },
+                ));
                 return result;
             }
         }
@@ -441,51 +498,72 @@ impl Inferencer {
                     crate::typeck::methods::module_method_rule(module, method, &arg_types, span)
                     && let Some(result) = self.apply_method_outcome(outcome, span)
                 {
+                    self.recorded_method_resolutions.push((
+                        call_id,
+                        ResultMethodResolution {
+                            receiver: resolved_receiver.clone(),
+                            method: method.to_string(),
+                            owner: crate::common::results::MethodOwner::External,
+                        },
+                    ));
                     return result;
                 }
             }
             Type::RandomModule => {
                 if let Some(result) = self.infer_random_method_call(method, &arg_types, span) {
+                    self.recorded_method_resolutions.push((
+                        call_id,
+                        ResultMethodResolution {
+                            receiver: resolved_receiver.clone(),
+                            method: method.to_string(),
+                            owner: crate::common::results::MethodOwner::External,
+                        },
+                    ));
                     return result;
                 }
             }
             _ => {}
         }
         match self.resolve_method(&resolved_receiver, method) {
-            Some(MethodResolution::Registered(signature)) => self.apply_method_signature(
-                signature.as_ref(),
-                &resolved_receiver,
-                &arg_types,
-                &arg_spans,
-                &named_arg_types,
-            ),
-            Some(MethodResolution::External(ret)) => {
-                // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
-                // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
-                if self.check_dispatch_method_call(
-                    &resolved_receiver,
-                    method,
-                    &arg_types,
-                    &arg_spans,
-                    span,
-                ) {
-                    return Type::Unknown;
-                }
-                let applied = self.hm.subst.apply(&ret);
-                if is_unknown_like(&applied) {
-                    // 方法表只登记了「未知返回」时，退回 dispatch 签名的结果类型
-                    // （同一份数据，不另建表）。
-                    if let Some(spec) =
-                        crate::typeck::methods::method_call_spec(&resolved_receiver, method)
-                    {
-                        let spec_ret = self.hm.subst.apply(&spec.return_type);
-                        if !is_unknown_like(&spec_ret) {
-                            return spec_ret;
+            Some(resolution) => {
+                self.record_dispatch_resolution(call_id, &resolved_receiver, method, &resolution);
+                match resolution {
+                    MethodResolution::Registered(signature) => self.apply_method_signature(
+                        signature.as_ref(),
+                        &resolved_receiver,
+                        &arg_types,
+                        &arg_spans,
+                        &named_arg_types,
+                    ),
+                    MethodResolution::External(ret) => {
+                        // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
+                        // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
+                        if self.check_dispatch_method_call(
+                            &resolved_receiver,
+                            method,
+                            &arg_types,
+                            &arg_spans,
+                            span,
+                        ) {
+                            return Type::Unknown;
+                        }
+                        let applied = self.hm.subst.apply(&ret);
+                        if is_unknown_like(&applied) {
+                            // 方法表只登记了「未知返回」时，退回 dispatch 签名的结果类型
+                            // （同一份数据，不另建表）。
+                            if let Some(spec) =
+                                crate::typeck::methods::method_call_spec(&resolved_receiver, method)
+                            {
+                                let spec_ret = self.hm.subst.apply(&spec.return_type);
+                                if !is_unknown_like(&spec_ret) {
+                                    return spec_ret;
+                                }
+                            }
+                            Type::Unknown
+                        } else {
+                            applied
                         }
                     }
-                    Type::Unknown
-                } else {
-                    applied
                 }
             }
             None => {
@@ -502,6 +580,14 @@ impl Inferencer {
                 //    字段调用）与内建反射/参数状态（运行期 Value::StructInstance 分支
                 //    的顺序：字段 → impl → 内建）。
                 if let Some(field_ty) = self.struct_field_type(&resolved_receiver, method) {
+                    self.recorded_method_resolutions.push((
+                        call_id,
+                        ResultMethodResolution {
+                            receiver: resolved_receiver.clone(),
+                            method: method.to_string(),
+                            owner: crate::common::results::MethodOwner::External,
+                        },
+                    ));
                     if args.is_empty() && named_args.is_empty() {
                         return field_ty;
                     }
@@ -548,6 +634,14 @@ impl Inferencer {
                     args.len(),
                     named_args.len(),
                 ) {
+                    self.recorded_method_resolutions.push((
+                        call_id,
+                        ResultMethodResolution {
+                            receiver: resolved_receiver.clone(),
+                            method: method.to_string(),
+                            owner: crate::common::results::MethodOwner::External,
+                        },
+                    ));
                     return ty;
                 }
                 // 3) 查表链未命中：仍按签名表核对 arity（方法表只登记返回类型的旧条目）。

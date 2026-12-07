@@ -3,6 +3,8 @@
 use std::num::NonZeroU32;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+pub use crate::common::ids::NodeIdRef;
+
 /// 唯一节点身份。字段私有，只能由 [`NodeIdGen::alloc`] 产出。
 ///
 /// `NodeId` 不实现 `Clone` 或 `Copy`：身份随节点所有权移动，不能通过隐式复制
@@ -23,19 +25,7 @@ impl NodeId {
 
     /// 获取用于侧表查询的非拥有身份句柄。
     pub fn as_ref(&self) -> NodeIdRef {
-        NodeIdRef(self.0)
-    }
-}
-
-/// [`NodeId`] 的非拥有查询句柄。
-///
-/// 句柄可以复制以方便遍历，但不能构造节点，也不能交给节点构造函数。
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct NodeIdRef(NonZeroU32);
-
-impl NodeIdRef {
-    pub fn get(self) -> u32 {
-        self.0.get()
+        NodeIdRef::from_nonzero(self.0)
     }
 }
 

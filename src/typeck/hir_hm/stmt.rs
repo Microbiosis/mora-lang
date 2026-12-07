@@ -145,6 +145,9 @@ impl Inferencer {
                     stmt.span.span,
                 );
                 if let Some(program) = outcome.program {
+                    let program = Arc::new(program);
+                    self.recorded_kernels
+                        .push((stmt.id(), Arc::clone(&program)));
                     self.kernel_programs.insert(name.clone(), program);
                 }
                 for error in outcome.errors {
@@ -455,6 +458,8 @@ impl Inferencer {
                 .insert(name.to_string(), mutated);
         }
         let scheme = self.refresh_fn_scheme(name, &signature);
+        self.recorded_fn_returns
+            .push((name.to_string(), self.hm.subst.apply(&signature.ret)));
         self.recorded_bindings.push((stmt_id, scheme.clone()));
         scheme
     }
@@ -630,6 +635,14 @@ impl Inferencer {
                 self.hm.subst.apply(&body_ty)
             };
             if !is_unknown_like(&inferred) {
+                self.recorded_method_returns.push((
+                    MethodReturnKey {
+                        target: target_key.clone(),
+                        method: method.name.clone(),
+                        trait_name: trait_name.clone(),
+                    },
+                    inferred.clone(),
+                ));
                 self.refresh_impl_method_return(
                     trait_name.as_deref(),
                     &target_key,
@@ -683,6 +696,17 @@ impl Inferencer {
                 body,
                 &dim_params,
             );
+            let inferred = self.hm.subst.apply(&signature.work_ret);
+            if !is_unknown_like(&inferred) {
+                self.recorded_method_returns.push((
+                    MethodReturnKey {
+                        target: name.clone(),
+                        method: method.name.clone(),
+                        trait_name: Some(name.clone()),
+                    },
+                    inferred,
+                ));
+            }
         }
         self.flush_numerics();
         Type::Nil

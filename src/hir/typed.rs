@@ -8,10 +8,10 @@
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
+use crate::common::ids::NodeIdRef;
+use crate::common::results::TypeckResults;
 use crate::common::types::Type;
-use crate::hir::NodeIdRef;
 use crate::hir::program::HirProgram;
-use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirStmt, HirStmtKind};
 
@@ -354,10 +354,9 @@ pub fn expression_nodes(program: &HirProgram) -> Vec<(NodeIdRef, Span)> {
                 children_of_expr(expr, &mut buf);
             }
             HirChildRef::Stmt(stmt) => {
-                // GPU `kernel` 体的类型结论不来自 HIR HM：它由 `typeck::kernel`
-                // 在降级期按 kernel 标量域（i32/f32/f64/bool 与 buffer 元素）检查，
-                // 结论留在 `KernelProgram` 里而不是 `TypeckResults`。因此 kernel 体
-                // 不纳入「每个表达式节点都必须有 HM 结论」的覆盖门禁。
+                // GPU `kernel` 体的标量结论由 `typeck::kernel` 产出
+                // `KernelProgram`，并登记在 `TypeckResults::compiled_kernels`。
+                // 通用 HM 不覆盖 kernel 体，因此它不进入表达式类型覆盖门禁。
                 if !matches!(stmt.kind, HirStmtKind::KernelDef { .. }) {
                     children_of_stmt(stmt, &mut buf);
                 }

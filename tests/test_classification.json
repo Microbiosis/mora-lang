@@ -1322,6 +1322,10 @@
       "class": "Contract",
       "note": "Contract tests for typeck_diagnostics_matrix."
     },
+    "tests/typeck_results_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests for the neutral TypeckResults home, exact producer census, real conclusion producers, dependency direction, and fail-closed typed HIR coverage."
+    },
     "tests/unit_stmt_regfile.rs": {
       "class": "Contract",
       "note": "Contract tests for unit_stmt_regfile."

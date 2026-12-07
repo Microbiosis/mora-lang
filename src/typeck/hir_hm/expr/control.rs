@@ -7,7 +7,12 @@ impl Inferencer {
     ///
     /// 与旧 HM 同口径：Call/MethodCall 的结果类型是目标调用的返回值；Expr 目标
     /// 若是箭头值则取其输出位。T 不可判定（Unknown/Error）时整体保持 Unknown。
-    pub(crate) fn infer_spawn(&mut self, target: &HirSpawnTarget, span: Span) -> Type {
+    pub(crate) fn infer_spawn(
+        &mut self,
+        spawn_id: NodeIdRef,
+        target: &HirSpawnTarget,
+        span: Span,
+    ) -> Type {
         let spawned = match target {
             HirSpawnTarget::Call {
                 callee,
@@ -19,7 +24,7 @@ impl Inferencer {
                 method,
                 args,
                 named_args,
-            } => self.infer_method_call(receiver, method, args, named_args, span),
+            } => self.infer_method_call(spawn_id, receiver, method, args, named_args, span),
             HirSpawnTarget::Expr(expr) => self.infer_spawn_expression_target(expr),
         };
         let resolved = self.hm.subst.apply(&spawned);

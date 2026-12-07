@@ -1680,6 +1680,41 @@
       "reason": "R2-1 Fix Round 2 proves a pre-interned List(Meta(0)) reimported by public check cannot solve the checker-internal metavariable that hash-consed to the same arena id.",
       "related_item": "Task R2-1 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::every_typed_expression_has_a_result_and_missing_conclusions_fail_closed",
+      "category": "added",
+      "reason": "R2-2 verifies complete expression-result coverage and fail-closed TypedHirProgram construction when a conclusion is missing.",
+      "related_item": "Task R2-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::producer_census_covers_every_table_with_real_callsite_evidence",
+      "category": "added",
+      "reason": "R2-2 guards the exact neutral result-table inventory and verifies each declared producer callsite exists in production source.",
+      "related_item": "Task R2-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::common_results_are_neutral_and_hir_only_reexports_the_contract",
+      "category": "added",
+      "reason": "R2-2 enforces the common-to-hir/typeck dependency prohibition and the single common home for NodeIdRef and TypeckResults.",
+      "related_item": "Task R2-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::real_producers_populate_every_required_conclusion_table",
+      "category": "added",
+      "reason": "R2-2 elaborates real constructor-built HIR and verifies every required conclusion category has substantive producer output.",
+      "related_item": "Task R2-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::hir_transition_aliases_refer_to_the_common_contract",
+      "category": "added",
+      "reason": "R2-2 verifies the HIR transition alias is the same common TypeckResults type and NodeIdRef remains the neutral query handle.",
+      "related_item": "Task R2-2",
+      "added_kind": "new_coverage"
     }
   ]
 }

@@ -59,7 +59,14 @@ impl Inferencer {
                 method,
                 args,
                 named_args,
-            } => self.infer_method_call(receiver, method, args, named_args, expr.span.span),
+            } => self.infer_method_call(
+                expr.id(),
+                receiver,
+                method,
+                args,
+                named_args,
+                expr.span.span,
+            ),
             HirExprKind::Closure {
                 type_params,
                 params,
@@ -80,7 +87,7 @@ impl Inferencer {
                 body,
                 else_branch,
             } => self.infer_unpack(bindings, body, else_branch.as_deref(), expr.span.span),
-            HirExprKind::Spawn { target } => self.infer_spawn(target, expr.span.span),
+            HirExprKind::Spawn { target } => self.infer_spawn(expr.id(), target, expr.span.span),
             HirExprKind::Perform { effect, args } => self.infer_perform(effect, args),
             HirExprKind::Handle {
                 effect,

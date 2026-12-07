@@ -11,6 +11,7 @@ pub mod kernel_ir;
 pub mod lock;
 pub mod nominal_registry;
 pub mod omega;
+pub mod results;
 pub mod source;
 pub mod span;
 pub mod sync;

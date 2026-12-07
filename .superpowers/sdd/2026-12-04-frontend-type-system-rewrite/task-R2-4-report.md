@@ -457,4 +457,27 @@ PASS
 
 Verdict: **APPROVE**. R2-4 acceptance is approved with no open Critical or Important findings. R2-3 is separately accepted. Full-suite baseline: 288 summaries; 2487 passed; 0 failed; 2 ignored.
 
-The full-mode gate requires an empty `git status --porcelain`; this verdict is therefore committed before the gate runs. Gate and cleanup results are appended afterward.
+The full-mode gate requires an empty `git status --porcelain`; this verdict was therefore committed as `5888c1a82ac79f1325fdef3422d364e2cb08b6b1` before the gate ran.
+
+## Final Plan Gate and Cleanup
+
+### Plan gate
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R2-4 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-4-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: `PASS`
+- Mode: full (`ValidateOnly: False`)
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-4-gate.log` (entry at `2026-12-07T19:26:40.9267443+00:00`)
+- Passed commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`.
+- Full-suite result: 288 summaries; 2487 passed; 0 failed; 2 ignored.
+
+### Cleanup
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean_build_artifacts.ps1 -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: removed `22471` files, `11.5 GiB` total.
+- `target/` is absent after cleanup; the preserved gate log remains present.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (entry at `2026-12-07T19:27:47.0019557+00:00`).
+
+No push, merge, or main-checkout modification was performed. R2-5 and later tasks were not started.

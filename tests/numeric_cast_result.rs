@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
-use mora::common::results::{CastConclusion, CastKind};
+use mora::common::results::{CastConclusion, CastKind, MethodOwner};
 use mora::common::types::Type;
 use mora::common::{CastPlan, DType, ScalarValue};
 use mora::error::MoraError;
@@ -248,6 +248,149 @@ let b = 7.to_dtype(dtype="f16")
 fn user_defined_conversion_named_arguments_are_validated() {
     assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(bogus=\"i32\")\n").is_err());
     assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(\"i32\", value=\"f16\")\n").is_err());
+}
+
+#[test]
+fn scalar_trait_default_to_dtype_controls_type_and_runtime() {
+    let source = r#"
+trait Convert
+  task to_dtype(self, dtype: string): string
+    return "default:" + dtype
+  end
+end
+impl Convert for int
+end
+let converted = 7.to_dtype("f16")
+converted
+"#;
+    let program = typed(source);
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_dtype") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("scalar trait-default to_dtype call");
+    let resolution = program
+        .results()
+        .method_resolution(call_id)
+        .expect("trait-default method resolution");
+    assert_eq!(resolution.owner, MethodOwner::Trait("Convert".to_string()));
+    assert!(program.results().trait_resolution(call_id).is_some());
+    assert!(program.results().cast_conclusion(call_id).is_none());
+    assert_eq!(binding_type(source, "converted"), Type::String);
+    assert_eq!(run(source), Value::String("default:f16".to_string()));
+}
+
+#[test]
+fn scalar_trait_default_to_int_controls_type_and_runtime() {
+    let source = r#"
+trait Convert
+  task to_int(self): string
+    return "default:int"
+  end
+end
+impl Convert for int
+end
+let converted = 7.to_int()
+converted
+"#;
+    assert_eq!(binding_type(source, "converted"), Type::String);
+    assert_eq!(run(source), Value::String("default:int".to_string()));
+}
+
+#[test]
+fn builtin_scalar_conversion_named_arguments_are_validated() {
+    for source in [
+        "1.to_dtype(bogus=\"f16\")\n",
+        "1.to_dtype(dtype=\"f16\")\n",
+        "1.to_dtype(\"f16\", target=\"f32\")\n",
+        "1.to_dtype(target=\"f16\", target=\"f32\")\n",
+        "1.to(target=\"f16\", bogus=\"f32\")\n",
+        "1.to_int(target=1)\n",
+        "1.to_float(bogus=1)\n",
+    ] {
+        assert!(
+            elaborate(source).is_err(),
+            "invalid builtin scalar conversion arguments must fail statically: {source}"
+        );
+    }
+
+    assert_eq!(
+        run("let dtype = \"f16\"\n1.to_dtype(target=dtype)\n"),
+        Value::Scalar(ScalarValue::F16(0x3c00))
+    );
+}
+
+#[test]
+fn spurious_cast_plan_on_scalar_trait_default_fails_closed() {
+    let mut program = typed(
+        "trait Convert\n  task to_dtype(self, dtype: string): f16\n    return 1.0f16\n  end\nend\nimpl Convert for int\nend\n7.to_dtype(\"i32\")\n",
+    );
+    let call_id = program
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_dtype") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("scalar trait-default to_dtype call");
+    let target = program
+        .results()
+        .expr_type(call_id)
+        .cloned()
+        .expect("trait-default result type");
+    let target_dtype = target
+        .as_dtype()
+        .expect("numeric trait-default result dtype");
+    mora::test_support::set_lowering_cast_conclusion(
+        &mut program,
+        call_id,
+        CastConclusion {
+            source: Type::Int,
+            target,
+            kind: CastKind::ToDType,
+            plan: Some(CastPlan::ToDType {
+                source: DType::I64,
+                target: Some(target_dtype),
+            }),
+        },
+    );
+    let error = lower_typed(&program, program.results())
+        .expect_err("scalar trait-default method must reject a numeric cast plan");
+    assert_eq!(error.kind_name(), "other");
+    assert!(error.message().contains("method resolution"), "{error}");
+}
+
+#[test]
+fn builtin_scalar_conversions_remain_available_without_user_traits() {
+    assert_eq!(
+        binding_type("let x = 1.9\nlet y = x.to_int()\ny\n", "y"),
+        Type::Int
+    );
+    assert_eq!(
+        binding_type("let x = 1\nlet y = x.to_float()\ny\n", "y"),
+        Type::Float
+    );
+    assert_eq!(run("1.9.to_int()\n"), Value::Int(1));
+    assert_eq!(run("1.to_float()\n"), Value::Float(1.0));
+    assert_eq!(
+        run("1.to_dtype(\"f16\")\n"),
+        Value::Scalar(ScalarValue::F16(0x3c00))
+    );
+    assert_eq!(
+        run("1.to(target=\"f16\")\n"),
+        Value::Scalar(ScalarValue::F16(0x3c00))
+    );
 }
 
 #[test]

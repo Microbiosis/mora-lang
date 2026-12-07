@@ -701,10 +701,23 @@ impl Inferencer {
                     MethodResolution::External(ret) => {
                         // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
                         // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
-                        let scalar_dtype_method = resolved_receiver
+                        let scalar_numeric = resolved_receiver
                             .as_dtype()
-                            .is_some_and(|dtype| dtype.is_int() || dtype.is_float())
-                            && matches!(method, "to_dtype" | "to");
+                            .is_some_and(|dtype| dtype.is_int() || dtype.is_float());
+                        let scalar_dtype_method =
+                            scalar_numeric && matches!(method, "to_dtype" | "to");
+                        let scalar_conversion_method = scalar_numeric
+                            && matches!(method, "to_dtype" | "to" | "to_int" | "to_float");
+                        if scalar_conversion_method
+                            && self.check_scalar_conversion_named_args(
+                                &resolved_receiver,
+                                method,
+                                arg_types.len(),
+                                &named_arg_types,
+                            )
+                        {
+                            return Type::Unknown;
+                        }
                         let mut dispatch_arg_types = arg_types.clone();
                         let mut dispatch_arg_spans = arg_spans.clone();
                         if scalar_dtype_method {
@@ -1094,6 +1107,60 @@ impl Inferencer {
         false
     }
 
+    /// Validate keyword arguments before scalar builtin conversions are flattened
+    /// into the dispatch signature's positional slots.
+    fn check_scalar_conversion_named_args(
+        &mut self,
+        receiver: &Type,
+        method: &str,
+        positional_count: usize,
+        named_arg_types: &[(String, Type, Span)],
+    ) -> bool {
+        let Some(signature) = crate::typeck::methods::method_signature(receiver, method) else {
+            return false;
+        };
+        let param_names: Vec<&str> = signature
+            .params
+            .iter()
+            .skip(1)
+            .map(|(name, _)| name.as_str())
+            .collect();
+        let mut seen = std::collections::HashSet::new();
+        let mut invalid = false;
+        for (name, _, named_span) in named_arg_types {
+            let Some(index) = param_names
+                .iter()
+                .position(|candidate| *candidate == name.as_str())
+            else {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("known keyword argument for {method}"),
+                    got: format!("unknown keyword argument '{name}'"),
+                    span: Some(*named_span),
+                });
+                invalid = true;
+                continue;
+            };
+            if !seen.insert(name.as_str()) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("one value per parameter for {method}"),
+                    got: format!("duplicate keyword argument '{name}'"),
+                    span: Some(*named_span),
+                });
+                invalid = true;
+                continue;
+            }
+            if index < positional_count {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("one value per parameter for {method}"),
+                    got: format!("multiple values for parameter '{name}'"),
+                    span: Some(*named_span),
+                });
+                invalid = true;
+            }
+        }
+        invalid
+    }
+
     /// 接收者 trait（或 impl 的 trait）是否就是目标 trait，或经 supertrait 链可达。
     pub(crate) fn trait_chain_contains(&self, start: &str, wanted: &str) -> bool {
         crate::typeck::solver::trait_chain_contains(&self.trait_parents, start, wanted)
@@ -1173,13 +1240,10 @@ impl Inferencer {
                 | Type::TraitObject {
                     trait_name: name, ..
                 } => self.trait_chain_contains(name, trait_name),
-                Type::Concrete { name, .. } => {
-                    self.impl_trait_pairs.iter().any(|(implemented, target)| {
-                        target.eq_ignore_ascii_case(name)
-                            && self.trait_chain_contains(implemented, trait_name)
-                    })
-                }
-                _ => false,
+                _ => self.impl_trait_pairs.iter().any(|(implemented, target)| {
+                    receiver_matches_target_key(receiver, target)
+                        && self.trait_chain_contains(implemented, trait_name)
+                }),
             };
             if matched {
                 return Some(MethodResolution::Registered(Box::new(signature.clone())));

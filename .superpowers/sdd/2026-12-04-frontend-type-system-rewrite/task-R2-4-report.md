@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE. R2-4 and Fix Round 1 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`, resolving the earlier evidence-provenance concern.
+DONE. R2-4 and Fix Rounds 1–2 are implemented and the complete serialized all-target suite is green. Fix Round 1 retains an authentic pre-implementation red log at `target/r2-4-fix-round-1-red.log`; Fix Round 2 retains `target/r2-4-fix-round-2-red.log` with 19 passes and 4 expected failures before implementation.
 
 Original resume base HEAD: `e08f8854bb512300cbca90fb19a773b58cb7adc5`
 
@@ -207,3 +207,85 @@ A10: confirmed
 git diff --check
 PASS
 ```
+
+## Fix Round 2 — Scalar Trait Dispatch and Named Conversion Arguments
+
+### Scope
+
+Implemented only the three R2-4 Fix Round 2 review findings and their regressions. No R2-5 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+Base HEAD: `c965bb447482a4e94717ae7df1d976342682b4a6`
+
+### Root fixes
+
+1. **Authoritative scalar trait-default resolution**: trait declaration methods now match implementors through the same receiver target-key projection used by inherent and trait-impl dispatch. `Convert for int` defaults therefore resolve before builtin candidates, record `MethodOwner::Trait` plus trait evidence, and do not fabricate numeric cast conclusions. Explicit impl methods still precede defaults, and builtin conversions remain the fallback when no user trait default applies.
+2. **Builtin scalar keyword validation**: `to_dtype`/`to` validate keyword names against the builtin signature before values are flattened into positional dispatch slots. The exact user-visible parameter is `target`; unknown names, duplicate keywords, positional/keyword collisions, and keywords on zero-argument `to_int`/`to_float` are static errors. Lowering normalizes the already-validated `target` keyword to the runtime positional slot, including non-literal targets.
+3. **Fail-closed trait-default cast plans**: because scalar defaults are now trait-owned rather than `MethodOwner::External`, the existing lowering guard rejects any numeric cast conclusion attached to them with a structured internal error before dispatch can be rewritten.
+
+### New Contract regressions
+
+`tests/numeric_cast_result.rs` remains classified as Contract and adds five tests:
+
+1. `scalar_trait_default_to_dtype_controls_type_and_runtime`
+2. `scalar_trait_default_to_int_controls_type_and_runtime`
+3. `builtin_scalar_conversion_named_arguments_are_validated`
+4. `spurious_cast_plan_on_scalar_trait_default_fails_closed`
+5. `builtin_scalar_conversions_remain_available_without_user_traits`
+
+The trait-default tests assert both the checked result type and runtime value, and the `to_dtype` case directly asserts `MethodOwner::Trait`, trait evidence, and the absence of a cast conclusion.
+
+### TDD and focused evidence
+
+```text
+target/r2-4-fix-round-2-red.log
+23 tests; 19 passed; 4 failed; 0 ignored
+Failures: scalar trait-default to_dtype type, builtin keyword validation,
+scalar trait-default to_int type, and spurious trait-default cast-plan lowering.
+The no-trait builtin control passed before implementation.
+
+target/r2-4-fix-round-2-focused.log
+23 passed; 0 failed; 0 ignored
+
+target/r2-4-fix-round-2-relevant.log
+8 targets; 149 passed; 0 failed; 0 ignored
+```
+
+### A10 accounting
+
+All five new passed tests are registered as `added` regression tests. The ledger now contains 308 entries and the expected passed count is 2481.
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 308
+new_passed = 2173 - 0 + 308 = 2481
+```
+
+`tests/frontend_rewrite_test_migration.rs` expects 308 ledger entries and 2481 passed tests. The A10 ledger and classification guards pass.
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-4-fix-round-2-all-targets.log
+exit: 0
+summaries: 288
+passed: 2481
+failed: 0
+ignored: 2
+expected_passed: 2481
+A10: confirmed
+
+git diff --check
+PASS
+```
+
+### Concerns
+
+- None for Fix Round 2.

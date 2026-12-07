@@ -316,18 +316,13 @@ fn lower_expr_chain(
                 let mut arg_regs: Vec<VReg> = vals.drain(start..).collect();
                 let recv_reg = vals.pop().expect("method receiver reg present");
                 let dst = stack.current_mut().alloc_reg();
-                if let Some(crate::common::CastPlan::ToDType {
-                    target: Some(target),
-                    ..
-                }) = numeric_plan
-                {
-                    arg_regs = vec![
-                        stack
-                            .current_mut()
-                            .emit_const(ControlConst::String(target.short_name().to_string())),
-                    ];
-                    named_args.clear();
-                }
+                normalize_numeric_conversion_args(
+                    stack,
+                    method,
+                    numeric_plan,
+                    &mut arg_regs,
+                    &mut named_args,
+                );
                 let method = numeric_method_name(numeric_plan, method);
                 let method_sym = prog.intern(method);
                 let resolved_struct = match receiver_ty {
@@ -1170,6 +1165,39 @@ fn numeric_method_name(plan: Option<crate::common::CastPlan>, fallback: &str) ->
     }
 }
 
+/// Builtin scalar conversions expose positional runtime slots. Typechecking has
+/// already validated keyword names, so lowering can normalize the one `target`
+/// keyword without discarding unchecked keys earlier in the pipeline.
+fn normalize_numeric_conversion_args(
+    stack: &mut ScopeStack,
+    method: &str,
+    numeric_plan: Option<crate::common::CastPlan>,
+    arg_regs: &mut Vec<VReg>,
+    named_args: &mut Vec<(SymId, VReg)>,
+) {
+    if let Some(crate::common::CastPlan::ToDType {
+        target: Some(target),
+        ..
+    }) = numeric_plan
+    {
+        *arg_regs = vec![
+            stack
+                .current_mut()
+                .emit_const(ControlConst::String(target.short_name().to_string())),
+        ];
+        named_args.clear();
+        return;
+    }
+    if numeric_plan.is_some()
+        && matches!(method, "to_dtype" | "to")
+        && arg_regs.is_empty()
+        && named_args.len() == 1
+    {
+        let (_, target_reg) = named_args.remove(0);
+        arg_regs.push(target_reg);
+    }
+}
+
 fn field_projection_layout(
     prog: &ProgramLowerer<'_>,
     resolved_struct: Option<&str>,
@@ -1222,19 +1250,14 @@ fn lower_call(
             .results
             .cast_conclusion(call.id())
             .and_then(|cast| cast.plan);
+        normalize_numeric_conversion_args(
+            stack,
+            method,
+            numeric_plan,
+            &mut arg_regs,
+            &mut named_regs,
+        );
         let method = numeric_method_name(numeric_plan, method);
-        if let Some(crate::common::CastPlan::ToDType {
-            target: Some(target),
-            ..
-        }) = numeric_plan
-        {
-            arg_regs = vec![
-                stack
-                    .current_mut()
-                    .emit_const(ControlConst::String(target.short_name().to_string())),
-            ];
-            named_regs.clear();
-        }
         let method_sym = prog.intern(method);
         if let Type::BuiltinModule(module) = &resolution.receiver {
             let kind = module_object_by_name(module).ok_or_else(|| {

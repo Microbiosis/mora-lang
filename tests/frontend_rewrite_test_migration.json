@@ -2121,6 +2121,41 @@
       "reason": "R2-4 Fix Round 1 rejects cast conclusions attached to ordinary calls and other non-cast expressions.",
       "related_item": "Task R2-4 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::scalar_trait_default_to_dtype_controls_type_and_runtime",
+      "category": "added",
+      "reason": "R2-4 Fix Round 2 resolves scalar trait-default to_dtype before builtin candidates and verifies its string result type matches runtime dispatch.",
+      "related_item": "Task R2-4 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::scalar_trait_default_to_int_controls_type_and_runtime",
+      "category": "added",
+      "reason": "R2-4 Fix Round 2 resolves scalar trait-default to_int before builtin candidates and verifies its string result type matches runtime dispatch.",
+      "related_item": "Task R2-4 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::builtin_scalar_conversion_named_arguments_are_validated",
+      "category": "added",
+      "reason": "R2-4 Fix Round 2 rejects unknown, duplicate, and misplaced scalar conversion keywords while preserving valid target keyword execution.",
+      "related_item": "Task R2-4 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::spurious_cast_plan_on_scalar_trait_default_fails_closed",
+      "category": "added",
+      "reason": "R2-4 Fix Round 2 keeps scalar trait defaults trait-owned and rejects an attached numeric cast plan during lowering.",
+      "related_item": "Task R2-4 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::builtin_scalar_conversions_remain_available_without_user_traits",
+      "category": "added",
+      "reason": "R2-4 Fix Round 2 preserves builtin scalar conversion types and runtime behavior when no user trait default applies.",
+      "related_item": "Task R2-4 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

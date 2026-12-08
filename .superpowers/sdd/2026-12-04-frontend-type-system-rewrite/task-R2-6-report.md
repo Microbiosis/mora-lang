@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE_WITH_CONCERNS. R2-6 and Fix Round 1 are implemented and the complete serialized all-target suite is green. No R2-7 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+DONE_WITH_CONCERNS. R2-6, Fix Round 1, and Fix Round 2 are implemented and the complete serialized all-target suite is green. No R2-7 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
 
 The only concern is documentary: `docs/decisions/strong-typing-policy.md` still contains the pre-rewrite dict unknown-method exemption. The Accepted `docs/decisions/frontend-type-system-rewrite.md` §6.5 explicitly supersedes that exemption; this task follows the newer Accepted ADR. Normative-document synchronization remains outside the R2-6 file scope.
 
@@ -17,8 +17,8 @@ Implemented the R2-6 soundness rules and migrated affected callsites:
 - `src/typeck/hir_hm/type_util.rs`: static-key dicts have closed method sets.
 - `src/typeck/hir_hm/tests.rs`: updated dict index and closed-method boundary expectations.
 - `src/typeck/tensor_rules/{dim,assoc,method,rule}.rs`: positive-dimension validation and diagnostics.
-- `tests/dict_index_nullable.rs` (new): 6 original Contract tests; Fix Round 1 adds 3 Contract tests.
-- `tests/negative_dim.rs` (new): 7 original tests; Fix Round 1 adds 4 tests, with one explicit Regression classification override.
+- `tests/dict_index_nullable.rs` (new): 6 original Contract tests; Fix Round 1 adds 3 Regression tests.
+- `tests/negative_dim.rs` (new): 7 original tests (6 Contract, 1 Regression); Fix Round 1 adds 3 Regression tests and 1 Contract test.
 - A10 ledger, expected test inventory, and test classification updated for all 21 new passed tests.
 - Affected std libraries, fixtures, and tests migrated to explicit optional handling or explicit dynamic dict-key dispatch.
 - Defect probes `p9_unknownmethod`, `v3_01_dict_any`, `v3_24_dict_missing_key_type`, and `v3_31_dict_index_static_type` updated to the new contracts.
@@ -113,7 +113,7 @@ The failures observed were the intended holes: bare `V` dict indexing, missing n
 
 ## A10 accounting
 
-All 21 new passed tests are registered as `added`. Both new files default to Contract; `negative_dimension_annotations_fail_at_hir_boundary` has an explicit Regression override matching its A10 `regression_test` entry.
+All 21 new passed tests are registered as `added`. The file-level classes remain Contract for `tests/dict_index_nullable.rs`, `tests/negative_dim.rs`, and `src/typeck/tensor_rules/tests.rs`. Eight R2-6 tests have explicit Regression overrides: the original `negative_dimension_annotations_fail_at_hir_boundary` regression plus the seven Fix Round 1 defect regressions. `non_empty_arange_forms_remain_accepted` remains Contract.
 
 ```text
 baseline_passed = 2173
@@ -232,6 +232,51 @@ PASS
 
 cargo test --all-targets -j 1 --no-fail-fast
 log: target/r2-6-fix-round-1-all-targets.log
+exit: 0
+summaries: 291
+passed: 2531
+failed: 0
+ignored: 2
+expected_passed: 2531
+A10: confirmed
+
+git diff --check
+PASS
+```
+
+## Fix Round 2
+
+### Classification correction
+
+Added explicit Regression overrides for the seven Fix Round 1 tests whose A10 entries declare `added_kind: "regression_test"`:
+
+1. `tests/dict_index_nullable.rs::nullable_dict_receiver_requires_explicit_narrowing`
+2. `tests/dict_index_nullable.rs::unknown_methods_on_optional_concrete_members_fail_statically`
+3. `tests/dict_index_nullable.rs::dict_index_and_get_share_the_nullable_read_rule`
+4. `tests/negative_dim.rs::constant_dimension_expressions_are_evaluated_across_boundaries`
+5. `tests/negative_dim.rs::float_dimensions_are_rejected_when_non_positive`
+6. `tests/negative_dim.rs::statically_empty_arange_forms_are_rejected`
+7. `src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout`
+
+The valid-behavior test `tests/negative_dim.rs::non_empty_arange_forms_remain_accepted` remains Contract. The original `negative_dimension_annotations_fail_at_hir_boundary` Regression override is unchanged. No tests were added or removed; the A10 ledger remains at 358 entries and 2531 expected passed tests.
+
+### Verification
+
+```text
+cargo test --test dict_index_nullable --test negative_dim --test strong_typing --test type_soundness --test frontend_rewrite_test_migration --test test_classification --test defect_probe_gates --no-fail-fast
+7 targets; 87 passed; 0 failed; 1 ignored
+
+cargo test --lib typeck::tensor_rules::tests
+43 passed; 0 failed; 0 ignored; 504 filtered out
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-6-fix-round-2-all-targets.log
 exit: 0
 summaries: 291
 passed: 2531

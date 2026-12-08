@@ -1485,6 +1485,34 @@
       "class": "Regression",
       "note": "R2-6 Fix Round 1 classification override for the structured HIR diagnostic on negative tensor dimension annotations."
     },
+    "tests/dict_index_nullable.rs::nullable_dict_receiver_requires_explicit_narrowing": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression requiring explicit narrowing before method calls on nullable dict reads."
+    },
+    "tests/dict_index_nullable.rs::unknown_methods_on_optional_concrete_members_fail_statically": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression closing unknown-method escape on optional concrete union members."
+    },
+    "tests/dict_index_nullable.rs::dict_index_and_get_share_the_nullable_read_rule": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression pinning dict indexing and dict.get to the canonical nullable-read rule."
+    },
+    "tests/negative_dim.rs::constant_dimension_expressions_are_evaluated_across_boundaries": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression rejecting statically negative constant dimension expressions across constructors, annotations, and reshape."
+    },
+    "tests/negative_dim.rs::float_dimensions_are_rejected_when_non_positive": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression rejecting statically non-positive float dimensions."
+    },
+    "tests/negative_dim.rs::statically_empty_arange_forms_are_rejected": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression rejecting statically empty positional and named integer and float arange forms."
+    },
+    "src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 regression for named-only arange stop slot selection and its static result shape."
+    },
     "tests/numeric_cast_result.rs::supertrait_dispatch_prefers_the_most_derived_default": {
       "class": "Regression",
       "note": "R2-4 Fix Round 3 regression for deterministic most-derived trait-default dispatch and checked/runtime agreement."

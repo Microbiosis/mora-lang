@@ -288,3 +288,9 @@ A10: confirmed
 git diff --check
 PASS
 ```
+
+## Final Acceptance Verdict
+
+Verdict: **APPROVE**. R2-6 acceptance is approved with no open Critical or Important findings. Full-suite baseline: 291 summaries; 2531 passed; 0 failed; 2 ignored.
+
+The stale `docs/decisions/strong-typing-policy.md` exemption is explicitly superseded by the newer Accepted ADR and is non-blocking. Normative-document synchronization remains outside R2-6 and is deferred to the planned R4-4 migration.

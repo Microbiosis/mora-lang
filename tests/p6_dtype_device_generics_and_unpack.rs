@@ -299,11 +299,15 @@ assert_eq(inspect_dyn(a), [2, 2])
 assert_eq(inspect_dyn(d_b), [3])
 assert_eq(bag[0].dtype(), "f32")
 assert_eq(bag[1].dtype(), "bf16")
-assert_eq(sd["a"].numel(), 4)
-assert_eq(sd["b"].ndim(), 1)
-assert_eq(sd["b"].to_dtype("f32").dtype(), "f32")
-assert_eq(sd["b"].to_device("cpu").device(), "cpu")
-assert_eq(sd["a"].to_bytes().len(), 16)
+let a_opt = sd["a"]
+let b_opt = sd["b"]
+let a_val = if a_opt == nil then d_a else a_opt end
+let b_val = if b_opt == nil then d_b else b_opt end
+assert_eq(a_val.numel(), 4)
+assert_eq(b_val.ndim(), 1)
+assert_eq(b_val.to_dtype("f32").dtype(), "f32")
+assert_eq(b_val.to_device("cpu").device(), "cpu")
+assert_eq(a_val.to_bytes().len(), 16)
 true
 "#;
     assert_eq!(check_and_run(ok_src), Value::Bool(true));

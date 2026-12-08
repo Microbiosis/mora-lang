@@ -3,8 +3,15 @@
 use crate::common::types::Type;
 
 /// Dict indexing has the same missing-key semantics as `dict.get`.
+///
+/// `Any` already includes `nil`; keeping it as a union would create a redundant
+/// `Any | nil` that incorrectly rejects every dynamic method call.
 pub(crate) fn dict_index_type(value: &Type) -> Type {
-    Type::Union(vec![value.clone(), Type::Nil])
+    match value {
+        Type::Any => Type::Any,
+        Type::Union(members) if members.is_empty() => Type::Any,
+        _ => Type::Union(vec![value.clone(), Type::Nil]),
+    }
 }
 
 /// `any` is the explicit opt-in to runtime dict-key method dispatch.

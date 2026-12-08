@@ -101,6 +101,96 @@ fn dynamic_dimensions_are_not_rejected_statically() {
 }
 
 #[test]
+fn constant_dimension_expressions_are_evaluated_across_boundaries() {
+    for source in [
+        "let t = Tensor::zeros([1 - 2])\n",
+        "let t = Tensor::ones([2 * 0])\n",
+        "let t = Tensor::full([4 / 2 - 2], 1.0)\n",
+        "let t = Tensor::from_bytes(b\"\", [1 - 2], \"u8\")\n",
+        "let t = Tensor::eye(1 - 2)\n",
+        "let t = Tensor::arange(1 - 2)\n",
+        "let t: tensor<f32, [1 - 2]> = Tensor::ones([1])\n",
+        "let t = Tensor::ones([2]).reshape([1 - 2])\n",
+        "let t = Tensor::ones([2]).reshape(1 - 2)\n",
+    ] {
+        assert_dimension_error(source);
+    }
+}
+
+#[test]
+fn float_dimensions_are_rejected_when_non_positive() {
+    for source in [
+        "let t = Tensor::zeros([0.0])\n",
+        "let t = Tensor::ones([-1.0])\n",
+        "let t = Tensor::full([0.0], 1.0)\n",
+        "let t = Tensor::from_bytes(b\"\", [0.0], \"u8\")\n",
+        "let t = Tensor::eye(0.0)\n",
+        "let t = Tensor::eye(1.0, 0.0)\n",
+        "let t = Tensor::ones([2]).reshape([0.0])\n",
+        "let t = Tensor::ones([2]).reshape(0.0)\n",
+        "let t = Tensor::ones([2]).reshape([1.0 - 2.0])\n",
+    ] {
+        assert_dimension_error(source);
+    }
+}
+
+#[test]
+fn statically_empty_arange_forms_are_rejected() {
+    for source in [
+        "let t = Tensor::arange(0)\n",
+        "let t = Tensor::arange(-1)\n",
+        "let t = Tensor::arange(1, 1)\n",
+        "let t = Tensor::arange(2, 1)\n",
+        "let t = Tensor::arange(0, 5, 0)\n",
+        "let t = Tensor::arange(0, 5, -1)\n",
+        "let t = Tensor::arange(5, 0, 1)\n",
+        "let t = Tensor::arange(stop=0)\n",
+        "let t = Tensor::arange(start=0)\n",
+        "let t = Tensor::arange(stop=-1)\n",
+        "let t = Tensor::arange(start=1, stop=1)\n",
+        "let t = Tensor::arange(start=2, stop=1)\n",
+        "let t = Tensor::arange(start=0, stop=5, step=0)\n",
+        "let t = Tensor::arange(start=0, stop=5, step=-1)\n",
+        "let t = Tensor::arange(start=5, stop=0, step=1)\n",
+        "let t = Tensor::arange(step=0)\n",
+        "let t = Tensor::arange(step=-1.0)\n",
+        "let t = Tensor::arange(0.0)\n",
+        "let t = Tensor::arange(1.0, 1.0)\n",
+        "let t = Tensor::arange(2.0, 1.0)\n",
+        "let t = Tensor::arange(0.0, 5.0, 0.0)\n",
+        "let t = Tensor::arange(0.0, 5.0, -1.0)\n",
+        "let t = Tensor::arange(stop=0.0)\n",
+        "let t = Tensor::arange(start=1.0, stop=1.0)\n",
+        "let t = Tensor::arange(start=0.0, stop=5.0, step=0.0)\n",
+    ] {
+        assert_dimension_error(source);
+    }
+}
+
+#[test]
+fn non_empty_arange_forms_remain_accepted() {
+    for source in [
+        "let t = Tensor::arange(5)\n",
+        "let t = Tensor::arange(1, 5)\n",
+        "let t = Tensor::arange(1, 5, 2)\n",
+        "let t = Tensor::arange(0.0, 5.0)\n",
+        "let t = Tensor::arange(0.0, 5.0, 1.0)\n",
+        "let t = Tensor::arange(stop=5)\n",
+        "let t = Tensor::arange(start=5)\n",
+        "let t = Tensor::arange(start=1, stop=5)\n",
+        "let t = Tensor::arange(start=0, stop=5, step=2)\n",
+        "let t = Tensor::arange(stop=5.0)\n",
+        "let t = Tensor::arange(start=0.0, stop=5.0, step=1.0)\n",
+    ] {
+        let errors = type_errors(source).expect("source must parse and lower");
+        assert!(
+            errors.is_empty(),
+            "non-empty arange forms must pass: {source}: {errors:?}"
+        );
+    }
+}
+
+#[test]
 fn tensor_rule_never_synthesizes_a_zero_dimension_shape() {
     let shape = CallArg::literal(
         Type::List(Box::new(Type::Int)),

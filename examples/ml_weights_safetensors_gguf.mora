@@ -9,6 +9,11 @@
 import "std/nn/safetensors"
 import "std/nn/gguf"
 
+task tensor_bytes_eq(tensors: dict<string, DynTensor>, key: string, expected: bytes): bool
+  let value = tensors[key]
+  return if value == nil then false else value.to_bytes() == expected end
+end
+
 print("=== 1. Safetensors Multi-DType In-Memory Round-Trip ===")
 let w_f32 = tensor([[0.5, -1.5, 2.0], [3.0, 4.5, -0.25]], dtype = "f32")
 let w_f16 = tensor([1.0, -0.5, 2.5, 0.0], dtype = "f16")
@@ -31,7 +36,7 @@ end
 assert(st_hdr_ok, "safetensors inspect_bytes failed")
 
 let st_dec_ok = match safetensors_decode(st_buf, "cpu") with
-  Ok(f) -> f.tensors["attn.q_proj"].to_bytes() == w_f32.to_bytes() and f.tensors["attn.k_proj"].to_bytes() == w_f16.to_bytes() and f.tensors["mlp.gate"].to_bytes() == w_bf16.to_bytes()
+  Ok(f) -> tensor_bytes_eq(f.tensors, "attn.q_proj", w_f32.to_bytes()) and tensor_bytes_eq(f.tensors, "attn.k_proj", w_f16.to_bytes()) and tensor_bytes_eq(f.tensors, "mlp.gate", w_bf16.to_bytes())
   Err(_) -> false
 end
 assert(st_dec_ok, "safetensors bit-exact decode failed")
@@ -67,7 +72,7 @@ end
 assert(g_buf.len() > 1, "gguf encode failed")
 
 let g_ok = match gguf_decode(g_buf, "cpu") with
-  Ok(f) -> f.tensors["blk.0.ffn_norm.weight"].to_bytes() == gw.to_bytes() and f.metadata.get("general.architecture") == "llama"
+  Ok(f) -> tensor_bytes_eq(f.tensors, "blk.0.ffn_norm.weight", gw.to_bytes()) and f.metadata.get("general.architecture") == "llama"
   Err(_) -> false
 end
 assert(g_ok, "gguf decode failed")

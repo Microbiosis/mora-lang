@@ -186,21 +186,15 @@ pub fn tensor_assoc_violation(
     }
     match name {
         "eye" => {
-            let (n, m) = if named.is_empty() {
-                let (n, m, _) = eye_positional_layout(positional)?;
-                (n, m)
+            let dimensions = if named.is_empty() {
+                positional.iter().take(2).map(Some).collect::<Vec<_>>()
             } else {
-                (
-                    slot(&slots, 0)
-                        .and_then(|arg| arg.value.as_ref())
-                        .and_then(StaticValue::as_int),
-                    slot(&slots, 1)
-                        .and_then(|arg| arg.value.as_ref())
-                        .and_then(StaticValue::as_int),
-                )
+                vec![slot(&slots, 0), slot(&slots, 1)]
             };
-            for dimension in [n, m].into_iter().flatten() {
-                if let Some(violation) = super::dim::non_positive_dimension_violation(dimension) {
+            for dimension in dimensions.into_iter().flatten() {
+                if let Some(value) = dimension.value.as_ref()
+                    && let Some(violation) = super::dim::static_value_dimension_violation(value)
+                {
                     return Some(violation);
                 }
             }
@@ -211,10 +205,8 @@ pub fn tensor_assoc_violation(
             } else {
                 arange_length_from_slots(&slots)
             };
-            if let Some(length) = length
-                && length < 1
-            {
-                return Some(super::RuleViolation::NonPositiveDimension { value: 0 });
+            if let ArangeLength::Invalid(violation) = length {
+                return Some(violation);
             }
         }
         _ => {}
@@ -256,6 +248,7 @@ pub fn tensor_assoc_type(
         // 与命名实参路径不同，按 HM 的两条实现分别处理。
         "eye" if named.is_empty() => eye_positional(positional),
         "arange" if named.is_empty() => arange_positional(positional),
+        "arange" => arange_named(positional, named),
         _ => {
             if !is_known_tensor_assoc(name) {
                 return None;
@@ -397,10 +390,9 @@ fn static_shape_violation(arg: Option<&CallArg>) -> Option<super::RuleViolation>
     let StaticValue::List(items) = arg.value.as_ref()? else {
         return None;
     };
-    items.iter().find_map(|item| {
-        item.as_int()
-            .and_then(super::dim::non_positive_dimension_violation)
-    })
+    items
+        .iter()
+        .find_map(super::dim::static_value_dimension_violation)
 }
 
 /// 形状实参：静态正整数列表或符号维度列表 → `Some(dims)`；否则 `None`（调用方回落 `Unranked`）。
@@ -691,6 +683,60 @@ fn eye_positional(positional: &[CallArg]) -> Option<Type> {
     Some(tensor(dtype, shape, device))
 }
 
+#[derive(Clone, Copy)]
+enum StaticNumber {
+    Int(i64),
+    Float(f64),
+}
+
+impl StaticValue {
+    fn as_number(&self) -> Option<StaticNumber> {
+        match self {
+            Self::Int(value) | Self::ScalarInt(value, _) => Some(StaticNumber::Int(*value)),
+            Self::Float(value) | Self::ScalarFloat(value, _) => Some(StaticNumber::Float(*value)),
+            _ => None,
+        }
+    }
+}
+
+impl StaticNumber {
+    fn as_float(self) -> f64 {
+        match self {
+            Self::Int(value) => value as f64,
+            Self::Float(value) => value,
+        }
+    }
+
+    fn is_non_positive(self) -> bool {
+        match self {
+            Self::Int(value) => value <= 0,
+            Self::Float(value) => value <= 0.0,
+        }
+    }
+
+    fn starts_empty_range(self, stop: Self) -> bool {
+        match (self, stop) {
+            (Self::Int(start), Self::Int(stop)) => start >= stop,
+            _ => self.as_float() >= stop.as_float(),
+        }
+    }
+
+    fn violation(self) -> super::RuleViolation {
+        let value = match self {
+            Self::Int(value) => value,
+            Self::Float(value) if value.is_finite() => value.trunc() as i64,
+            Self::Float(_) => 0,
+        };
+        super::RuleViolation::NonPositiveDimension { value }
+    }
+}
+
+enum ArangeLength {
+    Known(usize),
+    Open,
+    Invalid(super::RuleViolation),
+}
+
 fn arange_numeric_count(positional: &[CallArg]) -> usize {
     let mut numeric = 0usize;
     while numeric < positional.len()
@@ -705,64 +751,71 @@ fn arange_numeric_count(positional: &[CallArg]) -> usize {
     numeric
 }
 
-fn arange_length_from_numbers(
-    numeric: usize,
-    first: Option<i64>,
-    second: Option<i64>,
-    third: Option<i64>,
-) -> Option<usize> {
-    let length = match numeric {
-        1 => first?.max(0),
-        2 => second?.checked_sub(first?)?.max(0),
-        3 => {
-            let step = third?;
-            if step <= 0 {
-                return None;
-            }
-            let difference = second?.checked_sub(first?)?;
-            if difference <= 0 {
-                0
-            } else {
-                difference.checked_add(step - 1)? / step
-            }
-        }
-        _ => return None,
+fn arange_evaluate(
+    start: Option<&CallArg>,
+    stop: Option<&CallArg>,
+    step: Option<&CallArg>,
+) -> ArangeLength {
+    let step = match step {
+        None => Some(StaticNumber::Int(1)),
+        Some(arg) => arg.value.as_ref().and_then(StaticValue::as_number),
     };
-    usize::try_from(length).ok()
+    if let Some(step) = step
+        && step.is_non_positive()
+    {
+        return ArangeLength::Invalid(step.violation());
+    }
+    let Some(stop) = stop else {
+        return ArangeLength::Open;
+    };
+    let Some(stop) = stop.value.as_ref().and_then(StaticValue::as_number) else {
+        return ArangeLength::Open;
+    };
+    let start = match start {
+        None => StaticNumber::Int(0),
+        Some(arg) => {
+            let Some(start) = arg.value.as_ref().and_then(StaticValue::as_number) else {
+                return ArangeLength::Open;
+            };
+            start
+        }
+    };
+    if start.starts_empty_range(stop) {
+        return ArangeLength::Invalid(super::RuleViolation::NonPositiveDimension { value: 0 });
+    }
+    let Some(step) = step else {
+        return ArangeLength::Open;
+    };
+    match (start, stop, step) {
+        (StaticNumber::Int(start), StaticNumber::Int(stop), StaticNumber::Int(step)) => {
+            let difference = i128::from(stop) - i128::from(start);
+            let step = i128::from(step);
+            let length = (difference + step - 1) / step;
+            usize::try_from(length).map_or(ArangeLength::Open, ArangeLength::Known)
+        }
+        _ => ArangeLength::Open,
+    }
 }
 
 /// `Tensor::arange` 的位置实参长度（前 1~3 个数值实参决定长度）。
-fn arange_length(positional: &[CallArg]) -> Option<usize> {
+fn arange_length(positional: &[CallArg]) -> ArangeLength {
     let numeric = arange_numeric_count(positional);
-    let int_at = |index: usize| {
-        positional
-            .get(index)
-            .and_then(|arg| arg.value.as_ref())
-            .and_then(StaticValue::as_int)
+    let (start, stop, step) = match numeric {
+        1 => (None, positional.first(), None),
+        2 => (positional.first(), positional.get(1), None),
+        3 => (positional.first(), positional.get(1), positional.get(2)),
+        _ => return ArangeLength::Open,
     };
-    arange_length_from_numbers(numeric, int_at(0), int_at(1), int_at(2))
+    arange_evaluate(start, stop, step)
 }
 
-fn arange_length_from_slots(slots: &[Option<&CallArg>]) -> Option<usize> {
-    let int_at = |index: usize| {
-        slot(slots, index)
-            .and_then(|arg| arg.value.as_ref())
-            .and_then(StaticValue::as_int)
+fn arange_length_from_slots(slots: &[Option<&CallArg>]) -> ArangeLength {
+    let (start, stop) = match (slot(slots, 0), slot(slots, 1)) {
+        (Some(start), Some(stop)) => (Some(start), Some(stop)),
+        (Some(only), None) | (None, Some(only)) => (None, Some(only)),
+        (None, None) => return arange_evaluate(None, None, slot(slots, 2)),
     };
-    let numeric_at = |index: usize| {
-        slot(slots, index)
-            .is_some_and(|arg| matches!(arg.ty, Type::Int | Type::Float | Type::Scalar(_)))
-    };
-    let numeric = if numeric_at(2) {
-        3
-    } else if numeric_at(0) && numeric_at(1) {
-        2
-    } else if !numeric_at(0) && numeric_at(1) {
-        1
-    } else {
-        return None;
-    };
-    arange_length_from_numbers(numeric, int_at(0), int_at(1), int_at(2))
+    arange_evaluate(start, stop, slot(slots, 2))
 }
 
 /// `Tensor::arange` 的位置实参路径（前 1~3 个数值实参决定长度）。
@@ -771,10 +824,9 @@ fn arange_positional(positional: &[CallArg]) -> Option<Type> {
         return None;
     }
     let numeric = arange_numeric_count(positional);
-    let len = arange_length(positional)?;
-    if len < 1 {
+    let ArangeLength::Known(len) = arange_length(positional) else {
         return None;
-    }
+    };
     let all_int = positional[..numeric]
         .iter()
         .all(|arg| matches!(arg.ty, Type::Int));
@@ -783,6 +835,28 @@ fn arange_positional(positional: &[CallArg]) -> Option<Type> {
         .ok()?
         .unwrap_or(default_dtype);
     let device = device_arg(positional.get(numeric + 1))?;
+    Some(tensor(
+        dtype,
+        ShapeType::Ranked(vec![DimExpr::Known(len)]),
+        device,
+    ))
+}
+
+fn arange_named(positional: &[CallArg], named: &[(String, CallArg)]) -> Option<Type> {
+    if !(1..=6).contains(&(positional.len() + named.len())) {
+        return None;
+    }
+    let slots = normalize_args("arange", positional, named)?;
+    let ArangeLength::Known(len) = arange_length_from_slots(&slots) else {
+        return None;
+    };
+    let all_int = slots[..3]
+        .iter()
+        .flatten()
+        .all(|arg| matches!(arg.ty, Type::Int));
+    let default_dtype = if all_int { Type::Int } else { Type::Float };
+    let dtype = dtype_arg(slot(&slots, 3)).ok()?.unwrap_or(default_dtype);
+    let device = device_arg(slot(&slots, 4))?;
     Some(tensor(
         dtype,
         ShapeType::Ranked(vec![DimExpr::Known(len)]),

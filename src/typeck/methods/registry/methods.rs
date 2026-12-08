@@ -3,6 +3,7 @@
 use super::Signature;
 use super::tables::module_method_signature;
 use crate::common::types::Type;
+use crate::typeck::rules::builtins::dict_index_type;
 
 pub fn method_arity(receiver: &Type, method: &str) -> Option<usize> {
     if let Some(sig) = method_signature(receiver, method) {
@@ -213,7 +214,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ("self".to_string(), receiver.clone()),
                 ("key".to_string(), Type::String),
             ],
-            Type::Union(vec![v.as_ref().clone(), Type::Nil]),
+            dict_index_type(v.as_ref()),
         )),
         // set 接收 key + value
         //

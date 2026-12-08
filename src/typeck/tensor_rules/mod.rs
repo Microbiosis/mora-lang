@@ -37,6 +37,7 @@ use crate::common::types::Type;
 pub use assoc::{CallArg, StaticValue, tensor_assoc_violation};
 pub(crate) use container::list_binary_broadcast;
 pub use container::{promote_list_elem, promote_numeric};
+pub(crate) use dim::shape_violation;
 pub use method::{
     MethodArg, MethodOutcome, SliceAxisRule, tensor_cat_rule, tensor_embedding_rule,
     tensor_method_rule, tensor_rope_rule, tensor_slice_rule,

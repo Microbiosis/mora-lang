@@ -82,8 +82,10 @@ let c3 = Config::from_dict(json.parse("{\"host\":\"127.0.0.1\",\"port\":9000}"))
 let matched = match c3 with
   Config { host: h, port: p, .. } -> "host=" + h + ":" + str(p)
 end
+let host_tags = c1.tags().get("host")
+let host_json = if host_tags == nil then nil else host_tags.get("json") end
 
-[c1.host, str(c1.port), c2.json(), str(Config::fields().len()), matched, c1.tags().get("host").get("json")]
+[c1.host, str(c1.port), c2.json(), str(Config::fields().len()), matched, host_json]
 "#;
     let out = compile_check_and_run(src);
     let Value::List(items) = out else {

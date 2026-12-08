@@ -470,16 +470,8 @@ fn method_arg_dimension_violation(arg: &MethodArg) -> Option<super::rule::RuleVi
         return Some(violation);
     }
     match &arg.value {
-        Some(StaticValue::Int(value) | StaticValue::ScalarInt(value, _)) => {
-            super::dim::non_positive_dimension_violation(*value)
-        }
-        Some(StaticValue::List(items)) => items.iter().find_map(|item| match item {
-            StaticValue::Int(value) | StaticValue::ScalarInt(value, _) => {
-                super::dim::non_positive_dimension_violation(*value)
-            }
-            _ => None,
-        }),
-        _ => None,
+        Some(value) => super::dim::static_value_dimension_violation(value),
+        None => None,
     }
 }
 

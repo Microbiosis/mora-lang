@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_523;
+const EXPECTED_NEW_PASSED: u64 = 2_531;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 350);
+    assert_eq!(ledger.entries.len(), 358);
     assert!(
         ledger
             .entries
@@ -569,6 +569,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/negative_dim.rs::reshape_rejects_non_positive_target_dimensions",
         "tests/negative_dim.rs::dynamic_dimensions_are_not_rejected_statically",
         "tests/negative_dim.rs::tensor_rule_never_synthesizes_a_zero_dimension_shape",
+        "tests/dict_index_nullable.rs::nullable_dict_receiver_requires_explicit_narrowing",
+        "tests/dict_index_nullable.rs::unknown_methods_on_optional_concrete_members_fail_statically",
+        "tests/dict_index_nullable.rs::dict_index_and_get_share_the_nullable_read_rule",
+        "tests/negative_dim.rs::constant_dimension_expressions_are_evaluated_across_boundaries",
+        "tests/negative_dim.rs::float_dimensions_are_rejected_when_non_positive",
+        "tests/negative_dim.rs::statically_empty_arange_forms_are_rejected",
+        "tests/negative_dim.rs::non_empty_arange_forms_remain_accepted",
+        "src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout",
     ];
     expected.sort();
     assert_eq!(actual, expected);

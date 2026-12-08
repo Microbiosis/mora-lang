@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE_WITH_CONCERNS. R2-6 is implemented and the complete serialized all-target suite is green. No R2-7 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+DONE_WITH_CONCERNS. R2-6 and Fix Round 1 are implemented and the complete serialized all-target suite is green. No R2-7 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
 
 The only concern is documentary: `docs/decisions/strong-typing-policy.md` still contains the pre-rewrite dict unknown-method exemption. The Accepted `docs/decisions/frontend-type-system-rewrite.md` §6.5 explicitly supersedes that exemption; this task follows the newer Accepted ADR. Normative-document synchronization remains outside the R2-6 file scope.
 
@@ -17,9 +17,9 @@ Implemented the R2-6 soundness rules and migrated affected callsites:
 - `src/typeck/hir_hm/type_util.rs`: static-key dicts have closed method sets.
 - `src/typeck/hir_hm/tests.rs`: updated dict index and closed-method boundary expectations.
 - `src/typeck/tensor_rules/{dim,assoc,method,rule}.rs`: positive-dimension validation and diagnostics.
-- `tests/dict_index_nullable.rs` (new): 6 Contract tests.
-- `tests/negative_dim.rs` (new): 7 Contract tests.
-- A10 ledger, expected test inventory, and test classification updated for all 13 new passed tests.
+- `tests/dict_index_nullable.rs` (new): 6 original Contract tests; Fix Round 1 adds 3 Contract tests.
+- `tests/negative_dim.rs` (new): 7 original tests; Fix Round 1 adds 4 tests, with one explicit Regression classification override.
+- A10 ledger, expected test inventory, and test classification updated for all 21 new passed tests.
 - Affected std libraries, fixtures, and tests migrated to explicit optional handling or explicit dynamic dict-key dispatch.
 - Defect probes `p9_unknownmethod`, `v3_01_dict_any`, `v3_24_dict_missing_key_type`, and `v3_31_dict_index_static_type` updated to the new contracts.
 
@@ -76,7 +76,7 @@ Negative values use the same diagnostic with the concrete negative value.
 - The directly affected E2E, closure, optimizer, profiler, tensor, and std tests were migrated without preserving unsound bare-`V` expectations.
 - `v3_31_dict_index_static_type` remains Characterization because the ADR-superseded probe guard requires it; the normative Optional(V) contracts live in `tests/dict_index_nullable.rs`.
 
-## New Contract tests
+## New tests and classification
 
 `tests/dict_index_nullable.rs`:
 
@@ -113,16 +113,16 @@ The failures observed were the intended holes: bare `V` dict indexing, missing n
 
 ## A10 accounting
 
-All 13 new passed tests are registered as `added`; both new files are classified as Contract.
+All 21 new passed tests are registered as `added`. Both new files default to Contract; `negative_dimension_annotations_fail_at_hir_boundary` has an explicit Regression override matching its A10 `regression_test` entry.
 
 ```text
 baseline_passed = 2173
 removed = 0
-added = 350
-new_passed = 2173 - 0 + 350 = 2523
+added = 358
+new_passed = 2173 - 0 + 358 = 2531
 ```
 
-`tests/frontend_rewrite_test_migration.rs` expects 350 ledger entries and 2523 passed tests. The A10 ledger and classification guards pass, and the full-suite count matches exactly.
+`tests/frontend_rewrite_test_migration.rs` expects 358 ledger entries and 2531 passed tests. The original R2-6 full-suite count matched 2523 before Fix Round 1; the final count is recorded below.
 
 ## Verification
 
@@ -169,3 +169,77 @@ PASS
 ## Concerns
 
 - `docs/decisions/strong-typing-policy.md` still describes the old dict unknown-method exemption. The newer Accepted frontend rewrite ADR supersedes it; the stale normative text should be synchronized during the planned normative-document migration. No implementation or test concern remains.
+
+## Fix Round 1
+
+### Completed findings
+
+- Static integer dimension expressions are evaluated for constructor shapes, `eye`, `arange`, annotations, and `reshape`; known values below 1 are rejected.
+- Static float dimensions at or below zero use the same positive-dimension violation instead of bypassing integer-only checks.
+- `arange` rejects statically empty positional and named integer/float ranges, equal bounds, and non-positive steps. Named-only `stop` and `start` use the single-bound layout; step-only named calls still validate the step before bounds.
+- Nullable union method dispatch no longer skips `Nil`. Known and unknown methods on concrete `V | nil` require explicit narrowing, while guarded non-nil calls remain valid.
+- `dict[index]`, effect-row index projection, `dict.get` builtin typing, and the method registry now share `rules::builtins::dict_index_type`. The canonical rule collapses redundant `Any | nil` to `Any`, preserving the explicit dynamic JSON boundary without weakening concrete optional checks.
+- Existing concrete optional callsites in `std/net/http.mora`, `examples/ml_weights_safetensors_gguf.mora`, and affected tests now use explicit nil guards. The zero-extent annotation test asserts the canonical positive-dimension diagnostic.
+- `negative_dimension_annotations_fail_at_hir_boundary` has an explicit Regression classification override.
+- `v3_28_negative_dim` keeps its Regression classification and canonical-test reason; the stale R2-6 removal condition is removed.
+
+### New passed tests
+
+1. `tests/dict_index_nullable.rs::nullable_dict_receiver_requires_explicit_narrowing`
+2. `tests/dict_index_nullable.rs::unknown_methods_on_optional_concrete_members_fail_statically`
+3. `tests/dict_index_nullable.rs::dict_index_and_get_share_the_nullable_read_rule`
+4. `tests/negative_dim.rs::constant_dimension_expressions_are_evaluated_across_boundaries`
+5. `tests/negative_dim.rs::float_dimensions_are_rejected_when_non_positive`
+6. `tests/negative_dim.rs::statically_empty_arange_forms_are_rejected`
+7. `tests/negative_dim.rs::non_empty_arange_forms_remain_accepted`
+8. `src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout`
+
+### TDD evidence
+
+`target/r2-6-fix-round-1-red.log` retains the original focused failures for nullable method dispatch, constant/float dimensions, empty `arange`, and named-only `stop` result typing. The resume audit added `Tensor::arange(step=0)` to the empty-range table and appended its authentic failing run before fixing the step-only slot path. It also appended the failing `dict<string, any>.get` expectation before canonicalizing redundant `Any | nil` to `Any`.
+
+### A10 delta
+
+```text
+Fix Round 1 added = 8
+total added = 350 + 8 = 358
+new_passed = 2173 - 0 + 358 = 2531
+```
+
+### Focused verification
+
+```text
+cargo test --test negative_dim --test dict_index_nullable
+11 + 9 passed; 0 failed; 0 ignored
+
+cargo test --lib typeck::tensor_rules::tests
+43 passed; 0 failed; 0 ignored
+
+cargo test --test frontend_rewrite_test_migration --test test_classification --test defect_probe_gates --no-fail-fast
+28 passed; 0 failed; 1 ignored
+
+cargo test --test p3_tls_and_https --test p4_distributed_and_profiler --test p5_std_nn_llm_and_perf_cli --test p6_bytes_and_byte_scan --test p6_perceus_fbip_reuse --test w4_std_http_and_mcp --no-fail-fast
+58 passed; 0 failed; 0 ignored
+
+cargo fmt --all
+PASS
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-6-fix-round-1-all-targets.log
+exit: 0
+summaries: 291
+passed: 2531
+failed: 0
+ignored: 2
+expected_passed: 2531
+A10: confirmed
+
+git diff --check
+PASS
+```

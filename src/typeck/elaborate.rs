@@ -19,8 +19,8 @@ use crate::common::results::{
     ConstantConclusion, ConstantValue, ExportKind, MacroProvenance, ModuleExportConclusion,
     TensorWitness,
 };
+use crate::common::types::Type;
 use crate::common::types::TypeHint;
-use crate::common::types::{DimExpr, ShapeType, Type};
 use crate::hir::program::HirProgram;
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes};
@@ -432,19 +432,11 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
                 }
             }
             Type::Tensor { dtype, shape, .. } => {
-                // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维：'Tensor shape dimensions must
-                // be positive (> 0)'；切片到空维度同样被拒）→ 注解里写死 0 维的类型在运行期
-                // 不可能有值，属于 uninhabited 类型，编译期直接拒绝。
-                if let ShapeType::Ranked(dims) = shape
-                    && dims.iter().any(|dim| matches!(dim, DimExpr::Known(0)))
-                {
-                    let mut error = TypeError::new(
-                        span.line + 1,
-                        "invalid tensor shape: dimension 0 is not a legal dimension (Mora dimensions must be >= 1)"
-                            .to_string(),
-                    );
-                    error.column = span.column + 1;
-                    out.push(error);
+                // 注解与构造/方法规则共用同一个正整数域判定，常量表达式也必须先求值。
+                if let Some(violation) = crate::typeck::tensor_rules::shape_violation(shape) {
+                    out.push(crate::typeck::solver::error::to_external(
+                        violation.into_type_error(span),
+                    ));
                 }
                 stack.push(dtype);
             }

@@ -1203,12 +1203,17 @@ impl Inferencer {
             return Some(MethodResolution::External(Type::Any));
         }
         if let Type::Union(members) = receiver {
+            // `nil` has no method surface. A union containing it must be narrowed
+            // explicitly before any member method can be dispatched.
+            if members.iter().any(|member| matches!(member, Type::Nil)) {
+                return None;
+            }
             let mut returns: Vec<Type> = Vec::new();
             let mut registered: Option<MethodSignature> = None;
             let mut saw_member = false;
             for member in members {
                 match member {
-                    Type::Any | Type::Unknown | Type::Error | Type::Nil => continue,
+                    Type::Any | Type::Unknown | Type::Error => continue,
                     _ => {}
                 }
                 saw_member = true;
@@ -1248,7 +1253,7 @@ impl Inferencer {
                 }
             }
             if !saw_member {
-                // 并集成员全是 any / unknown / nil：按动态值处理。
+                // 并集成员全是 any / unknown：按动态值处理。
                 return Some(MethodResolution::External(Type::Any));
             }
             if let Some(signature) = registered {

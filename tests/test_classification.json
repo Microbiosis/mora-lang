@@ -1481,6 +1481,10 @@
       "class": "Regression",
       "note": "Negative exec.parallel timeout must remain an explicit error."
     },
+    "tests/negative_dim.rs::negative_dimension_annotations_fail_at_hir_boundary": {
+      "class": "Regression",
+      "note": "R2-6 Fix Round 1 classification override for the structured HIR diagnostic on negative tensor dimension annotations."
+    },
     "tests/numeric_cast_result.rs::supertrait_dispatch_prefers_the_most_derived_default": {
       "class": "Regression",
       "note": "R2-4 Fix Round 3 regression for deterministic most-derived trait-default dispatch and checked/runtime agreement."

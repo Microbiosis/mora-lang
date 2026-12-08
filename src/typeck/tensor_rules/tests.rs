@@ -680,6 +680,15 @@ fn assoc_eye_and_arange_positional_forms() {
 }
 
 #[test]
+fn assoc_arange_named_stop_uses_single_bound_layout() {
+    let stop = CallArg::literal(Type::Int, StaticValue::Int(5));
+    assert_eq!(
+        tensor_assoc_type("arange", &[], &[("stop".to_string(), stop)]),
+        Some(tensor(DType::I64, dims(&[5]), dev("cpu")))
+    );
+}
+
+#[test]
 fn assoc_cat_and_dynamic_dimension_fall_back_to_none() {
     // 列表字面量走 HM 的形状合并主路径，纯规则不镜像。
     let literal = CallArg::literal(

@@ -132,6 +132,81 @@ fn explicitly_dynamic_dict_key_dispatch_still_runs() {
 }
 
 #[test]
+fn nullable_dict_receiver_requires_explicit_narrowing() {
+    for source in [
+        "let d = {a: 1}\nd[\"zz\"].len()\n",
+        "let d = {a: {x: 1}}\nd[\"a\"].len()\n",
+    ] {
+        let (output, _) = infer(source);
+        let diagnostics = messages(&output.errors);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|message| { message.contains("unknown method") && message.contains("nil") }),
+            "optional dict reads must not dispatch through nil: {source}: {diagnostics:?}"
+        );
+    }
+
+    let guarded = "let d = {a: {x: 1}}\nlet v = d[\"a\"]\nif v != nil then v.len() else 0 end\n";
+    let errors = type_errors(guarded).expect("source must lower");
+    assert!(
+        errors.is_empty(),
+        "an explicit non-nil guard must permit dict method dispatch: {errors:?}"
+    );
+    assert_eq!(
+        run(guarded).expect("guarded dict read must run"),
+        Value::Int(1)
+    );
+}
+
+#[test]
+fn unknown_methods_on_optional_concrete_members_fail_statically() {
+    for source in [
+        "let d: dict<string, dict<string, int>> = {a: {x: 1}}\nd[\"a\"].bogus()\n",
+        "let v: int | nil = 1\nv.bogus()\n",
+    ] {
+        let (output, _) = infer(source);
+        let diagnostics = messages(&output.errors);
+        assert!(
+            diagnostics
+                .iter()
+                .any(|message| message.contains("unknown method")),
+            "unknown methods on optional concrete members must fail statically: {source}: {diagnostics:?}"
+        );
+    }
+}
+
+#[test]
+fn dict_index_and_get_share_the_nullable_read_rule() {
+    let dict = Type::Dict(Box::new(Type::String), Box::new(Type::Int));
+    let expected = Type::Union(vec![Type::Int, Type::Nil]);
+    assert_eq!(
+        mora::typeck::builtin_methods::builtin_method_type(&dict, "get"),
+        Some(expected.clone())
+    );
+    assert_eq!(
+        mora::typeck::methods::method_signature(&dict, "get")
+            .expect("dict get signature")
+            .return_type,
+        expected.clone()
+    );
+    let dynamic = Type::Dict(Box::new(Type::String), Box::new(Type::Any));
+    assert_eq!(
+        mora::typeck::builtin_methods::builtin_method_type(&dynamic, "get"),
+        Some(Type::Any)
+    );
+    assert_eq!(
+        mora::typeck::methods::method_signature(&dynamic, "get")
+            .expect("dynamic dict get signature")
+            .return_type,
+        Type::Any
+    );
+    let (output, program) = infer("let d = {a: 1}\nlet v = d[\"a\"]\n");
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    assert_eq!(let_value_type(&output, &program, 1), expected);
+}
+
+#[test]
 fn static_dict_value_any_does_not_enable_key_dispatch() {
     let (output, _) = infer("let d: dict<string, any> = {a: 1}\nd.bogus()\n");
     assert!(

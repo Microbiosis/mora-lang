@@ -212,8 +212,8 @@ pub(crate) fn closed_transport_rejects_method(ty: &Type) -> bool {
 ///
 /// 白名单按「typeck 有方法规则且方法集封闭的接收者变体」枚举，而不是按
 /// 「非 Any/Unknown」黑名单：
-/// - 并集要求每个成员都封闭（含 `Nil`/`Any`/`Unknown`/`TypeVar` 成员的并集不可判定，
-///   语义留给运行期或后续约束，保持静默）；
+/// - 并集含 `Nil` 时视为封闭：`Nil` 没有方法面，调用必须显式收窄，未知方法静态报错；
+///   其他并集仍要求每个成员都封闭（含 `Any`/`Unknown`/`TypeVar` 时保持静默）；
 /// - `Bool` / `Char` / `Nil` 的方法集为空且运行期明确报「Can only call methods on …」，
 ///   现有护栏把这一形态钉成运行期错误，故不在本判定范围内（ADR 残余豁免）；
 /// - `TraitObject` 走 dyn 运行期分派；`BuiltinModule` / `RandomModule` 的模块方法由
@@ -248,7 +248,9 @@ pub(crate) fn receiver_has_closed_method_set(ty: &Type) -> bool {
         | Type::TlsStream => true,
         Type::Dict(key, _) => crate::typeck::rules::builtins::dict_has_closed_method_set(key),
         Type::Union(members) => {
-            !members.is_empty() && members.iter().all(receiver_has_closed_method_set)
+            !members.is_empty()
+                && (members.iter().any(|member| matches!(member, Type::Nil))
+                    || members.iter().all(receiver_has_closed_method_set))
         }
         _ => false,
     }
@@ -768,7 +770,59 @@ pub(crate) fn dim_param_names(type_params: &[String], types: &[Type]) -> Vec<Str
 
 // ─── tensor_rules 静态实参 ──────────────────────────────────────────
 
-/// HIR 表达式 -> tensor_rules 的静态值（字面量、一元负号、列表字面量）。
+fn static_int_binary(op: BinaryOp, left: i64, right: i64) -> Option<i64> {
+    match op {
+        BinaryOp::Add => left.checked_add(right),
+        BinaryOp::Sub => left.checked_sub(right),
+        BinaryOp::Mul => left.checked_mul(right),
+        BinaryOp::Div => left.checked_div(right),
+        _ => None,
+    }
+}
+
+fn static_float_binary(op: BinaryOp, left: f64, right: f64) -> Option<f64> {
+    match op {
+        BinaryOp::Add => Some(left + right),
+        BinaryOp::Sub => Some(left - right),
+        BinaryOp::Mul => Some(left * right),
+        BinaryOp::Div => Some(left / right),
+        _ => None,
+    }
+}
+
+fn static_float(value: &StaticValue) -> Option<f64> {
+    match value {
+        StaticValue::Int(value) | StaticValue::ScalarInt(value, _) => Some(*value as f64),
+        StaticValue::Float(value) | StaticValue::ScalarFloat(value, _) => Some(*value),
+        _ => None,
+    }
+}
+
+fn static_binary_value(op: BinaryOp, left: StaticValue, right: StaticValue) -> Option<StaticValue> {
+    match (&left, &right) {
+        (StaticValue::Int(left), StaticValue::Int(right)) => {
+            static_int_binary(op, *left, *right).map(StaticValue::Int)
+        }
+        (StaticValue::ScalarInt(left, left_dtype), StaticValue::ScalarInt(right, right_dtype))
+            if left_dtype == right_dtype =>
+        {
+            static_int_binary(op, *left, *right)
+                .map(|value| StaticValue::ScalarInt(value, *left_dtype))
+        }
+        (StaticValue::Float(left), StaticValue::Float(right)) => {
+            static_float_binary(op, *left, *right).map(StaticValue::Float)
+        }
+        (
+            StaticValue::ScalarFloat(left, left_dtype),
+            StaticValue::ScalarFloat(right, right_dtype),
+        ) if left_dtype == right_dtype => static_float_binary(op, *left, *right)
+            .map(|value| StaticValue::ScalarFloat(value, *left_dtype)),
+        _ => static_float_binary(op, static_float(&left)?, static_float(&right)?)
+            .map(StaticValue::Float),
+    }
+}
+
+/// HIR 表达式 -> tensor_rules 的静态值（字面量、一元负号、常量四则运算、列表字面量）。
 pub(crate) fn rule_static_value(expr: &HirExpr) -> Option<StaticValue> {
     match &expr.kind {
         HirExprKind::Literal(Literal::Int(value, _)) => Some(StaticValue::Int(*value)),
@@ -799,6 +853,9 @@ pub(crate) fn rule_static_value(expr: &HirExpr) -> Option<StaticValue> {
                 }
                 _ => None,
             }
+        }
+        HirExprKind::Binary { left, op, right } => {
+            static_binary_value(*op, rule_static_value(left)?, rule_static_value(right)?)
         }
         HirExprKind::List(items) => Some(StaticValue::List(
             items

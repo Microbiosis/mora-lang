@@ -888,7 +888,7 @@ fn zero_extent_tensor_annotations_are_rejected() {
     );
     assert_ne!(code, 0, "0 维张量标注竟能通过类型检查：\n{out}");
     assert!(
-        out.contains("dimension 0 is not a legal dimension"),
+        out.contains("positive tensor dimension (>= 1), got dimension 0"),
         "被拒，但不是维度域所拒：\n{out}"
     );
 }

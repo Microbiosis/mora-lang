@@ -2450,6 +2450,62 @@
       "reason": "R2-6 makes the pure tensor rule own non-positive-dimension violations and refuse invalid result shapes.",
       "related_item": "Task R2-6",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::nullable_dict_receiver_requires_explicit_narrowing",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 rejects method calls on nullable dict reads unless the value is explicitly narrowed.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::unknown_methods_on_optional_concrete_members_fail_statically",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 closes unknown-method escape on optional concrete union members.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::dict_index_and_get_share_the_nullable_read_rule",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 pins dict indexing and dict.get to the canonical nullable-read rule.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::constant_dimension_expressions_are_evaluated_across_boundaries",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 rejects statically negative constant dimension expressions across constructors, annotations, and reshape.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::float_dimensions_are_rejected_when_non_positive",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 rejects statically non-positive float dimensions instead of skipping them through integer-only helpers.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::statically_empty_arange_forms_are_rejected",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 rejects statically empty positional and named integer and float arange forms, including non-positive steps.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::non_empty_arange_forms_remain_accepted",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 preserves valid positional and named integer and float arange forms.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout",
+      "category": "added",
+      "reason": "R2-6 Fix Round 1 fixes named-only arange stop slot selection and its static result shape.",
+      "related_item": "Task R2-6 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

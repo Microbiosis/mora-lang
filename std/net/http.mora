@@ -433,7 +433,7 @@ export task read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_bo
   let body = ""
   let body_bytes: bytes = b""
   let too_large = false
-  let is_chunked = te_str != nil and te_str.lower().contains("chunked")
+  let is_chunked = if te_str == nil then false else te_str.lower().contains("chunked") end
   if is_chunked then
     let cr = read_chunked_body(stream, max_body_bytes, ctx)
     if cr.too_large then
@@ -463,10 +463,12 @@ task should_keep_alive(req: HttpRequest, allow_keep_alive: bool): bool
   end
   let conn_hdr = req.headers.get("connection")
   if req.http_version == "HTTP/1.0" then
-    return conn_hdr != nil and conn_hdr.lower().contains("keep-alive")
+    return if conn_hdr == nil then false else conn_hdr.lower().contains("keep-alive") end
   end
-  if conn_hdr != nil and conn_hdr.lower().contains("close") then
-    return false
+  if conn_hdr != nil then
+    if conn_hdr.lower().contains("close") then
+      return false
+    end
   end
   return true
 end
@@ -666,7 +668,7 @@ export task read_http_response(stream: tcp_stream | tls_stream, ctx: context | n
   let cl_str = hdrs.get("content-length")
   let body = ""
   let body_bytes: bytes = b""
-  let is_chunked = te_str != nil and te_str.lower().contains("chunked")
+  let is_chunked = if te_str == nil then false else te_str.lower().contains("chunked") end
   if is_chunked then
     let cr = read_chunked_body(stream, max_body_bytes, ctx)
     assign body = cr.body
@@ -679,7 +681,8 @@ export task read_http_response(stream: tcp_stream | tls_stream, ctx: context | n
   end
   if ! is_chunked and cl_str == nil and code != 204 and code != 304 then
     let conn_h = hdrs.get("connection")
-    if conn_h == nil or ! conn_h.lower().contains("keep-alive") then
+    let keep_alive = if conn_h == nil then false else conn_h.lower().contains("keep-alive") end
+    if ! keep_alive then
       let chunks: list<bytes> = []
       while true
         let chunk = stream.read_bytes(65536, ctx)

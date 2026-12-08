@@ -3,8 +3,9 @@
 //! 规则给出两种结论：静态可直接决定的维度，或需要在求解器里把两侧维度合一的约束。
 //! 判定只在这里实现一次——静态检查器与 HM 推断走同一份代码。
 
-use crate::common::types::{DimExpr, ShapeType, TypeVarId};
+use crate::common::types::{DimExpr, DimOp, ShapeType, TypeVarId};
 
+use super::assoc::StaticValue;
 use super::rule::{self, DimConstraintKind, RuleConstraint, RuleViolation};
 use super::shared::dim_has_meta_var;
 
@@ -210,20 +211,60 @@ pub(super) fn contract_dim(left: &DimExpr, right: &DimExpr) -> ContractDim {
 }
 
 /// 已知整数维度是否违反 Mora 的正整数域 `ℤ≥1`。
-pub(super) fn non_positive_dimension_violation(value: i64) -> Option<RuleViolation> {
+pub(crate) fn non_positive_dimension_violation(value: i64) -> Option<RuleViolation> {
     (value < 1).then_some(RuleViolation::NonPositiveDimension { value })
 }
 
-/// 静态维度表达式的正整数域校验；符号/推断维度保持开放。
-pub(super) fn dim_expr_violation(dim: &DimExpr) -> Option<RuleViolation> {
-    match dim.simplify() {
-        DimExpr::Known(value) if value < 1 => non_positive_dimension_violation(0),
+fn non_positive_float_dimension_violation(value: f64) -> Option<RuleViolation> {
+    (value <= 0.0).then(|| RuleViolation::NonPositiveDimension {
+        value: if value.is_finite() {
+            value.trunc() as i64
+        } else {
+            0
+        },
+    })
+}
+
+/// 静态字面量维度的正整数域校验；浮点维度也按同一域拒绝。
+pub(crate) fn static_value_dimension_violation(value: &StaticValue) -> Option<RuleViolation> {
+    match value {
+        StaticValue::Int(value) | StaticValue::ScalarInt(value, _) => {
+            non_positive_dimension_violation(*value)
+        }
+        StaticValue::Float(value) | StaticValue::ScalarFloat(value, _) => {
+            non_positive_float_dimension_violation(*value)
+        }
+        StaticValue::List(items) => items.iter().find_map(static_value_dimension_violation),
         _ => None,
     }
 }
 
+/// 求出完全由常量构成的维度值；符号/推断维度保持开放。
+fn known_dimension_value(dim: &DimExpr) -> Option<i64> {
+    match dim {
+        DimExpr::Known(value) => i64::try_from(*value).ok(),
+        DimExpr::Symbolic(_) | DimExpr::Var(_) => None,
+        DimExpr::BinOp(op, left, right) => {
+            let left = known_dimension_value(left)?;
+            let right = known_dimension_value(right)?;
+            match op {
+                DimOp::Add => left.checked_add(right),
+                DimOp::Sub => left.checked_sub(right),
+                DimOp::Mul => left.checked_mul(right),
+                DimOp::Div => left.checked_div(right),
+            }
+        }
+    }
+}
+
+/// 静态维度表达式的正整数域校验；符号/推断维度保持开放。
+pub(crate) fn dim_expr_violation(dim: &DimExpr) -> Option<RuleViolation> {
+    let value = known_dimension_value(&dim.simplify())?;
+    non_positive_dimension_violation(value)
+}
+
 /// 静态 shape 的正整数域校验；首个非法维度拥有诊断。
-pub(super) fn shape_violation(shape: &ShapeType) -> Option<RuleViolation> {
+pub(crate) fn shape_violation(shape: &ShapeType) -> Option<RuleViolation> {
     let ShapeType::Ranked(dims) = shape else {
         return None;
     };

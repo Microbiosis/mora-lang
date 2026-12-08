@@ -2067,15 +2067,6 @@ fn record_handler_arg(name: &str, max_p1: &mut usize) {
     }
 }
 
-/// parallel 体里是否含 worker 块（只看顶层与 Block 展开）。
-pub(super) fn stmt_has_worker(stmt: &HirStmt) -> bool {
-    match &stmt.kind {
-        HirStmtKind::Worker { .. } => true,
-        HirStmtKind::Block(items) => items.iter().any(stmt_has_worker),
-        _ => false,
-    }
-}
-
 /// 把嵌套的 Block 展开为顺序项列表；非块语句保持原样。
 pub(super) fn collect_parallel_stmts<'a>(stmt: &'a HirStmt, out: &mut Vec<&'a HirStmt>) {
     match &stmt.kind {

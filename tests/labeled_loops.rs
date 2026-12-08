@@ -19,6 +19,41 @@ fn compile_error(source: &str) -> String {
         .to_string()
 }
 
+fn assert_label_boundary_rejected(source: &str) {
+    let mut ids = NodeIdGen::new();
+    let errors = match parse_hir(source, &mut ids) {
+        Ok(_) => panic!("HIR lowering must reject a jump across a control-function boundary"),
+        Err(errors) => errors,
+    };
+    let hir_message = errors
+        .iter()
+        .map(ToString::to_string)
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert!(
+        hir_message.contains("loop label 'outer cannot cross a function boundary"),
+        "HIR diagnostic must use the source label name: {hir_message}"
+    );
+    assert!(
+        !hir_message.contains("LabelId"),
+        "HIR diagnostic must not leak internal label identity: {hir_message}"
+    );
+    assert!(
+        errors.iter().any(|error| error.span.is_some()),
+        "HIR diagnostic must carry a source span: {errors:?}"
+    );
+
+    let compile_message = compile_error(source);
+    assert!(
+        compile_message.contains("loop label 'outer cannot cross a function boundary"),
+        "pipeline/MIR diagnostic must agree with HIR: {compile_message}"
+    );
+    assert!(
+        !compile_message.contains("LabelId"),
+        "pipeline/MIR diagnostic must not leak internal label identity: {compile_message}"
+    );
+}
+
 fn run(source: &str) -> Value {
     let compiled =
         compile(source).unwrap_or_else(|error| panic!("compile failed: {error}\n{source}"));
@@ -278,6 +313,144 @@ fn parser_accepts_labels_only_on_loops() {
         assert!(
             !root.diagnostics().is_empty(),
             "invalid label use accepted: {source}"
+        );
+    }
+}
+
+#[test]
+fn no_grad_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        let source = format!("'outer: loop {{\n  no_grad {{\n    {jump} 'outer\n  }}\n}}\n");
+        assert_label_boundary_rejected(&source);
+    }
+}
+
+#[test]
+fn defer_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        let source = format!("'outer: loop {{\n  defer {{\n    {jump} 'outer\n  }}\n}}\n");
+        assert_label_boundary_rejected(&source);
+    }
+}
+
+#[test]
+fn handle_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        for source in [
+            format!(
+                "'outer: loop {{\n  handle Effect {{\n    {jump} 'outer\n  }} {{\n    0\n  }}\n}}\n"
+            ),
+            format!(
+                "'outer: loop {{\n  handle Effect {{\n    0\n  }} {{\n    {jump} 'outer\n  }}\n}}\n"
+            ),
+        ] {
+            assert_label_boundary_rejected(&source);
+        }
+    }
+}
+
+#[test]
+fn select_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        let source = format!(
+            "'outer: loop {{\n  select\n    case default => do\n      {jump} 'outer\n    end\n  end\n}}\n"
+        );
+        assert_label_boundary_rejected(&source);
+    }
+}
+
+#[test]
+fn worker_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        let source = format!(
+            "'outer: loop {{\n  parallel\n    worker work\n      {jump} 'outer\n    end\n  end\n}}\n"
+        );
+        assert_label_boundary_rejected(&source);
+    }
+}
+
+#[test]
+fn parallel_sequence_label_jumps_are_rejected_when_workers_are_present() {
+    for jump in ["break", "continue"] {
+        let source = format!(
+            "'outer: loop {{\n  parallel\n    {jump} 'outer\n    worker work\n      0\n    end\n  end\n}}\n"
+        );
+        assert_label_boundary_rejected(&source);
+    }
+}
+
+#[test]
+fn transaction_label_jumps_are_rejected_at_hir_and_mir() {
+    for jump in ["break", "continue"] {
+        for source in [
+            format!("'outer: loop {{\n  transaction\n    {jump} 'outer\n  end\n}}\n"),
+            format!(
+                "'outer: loop {{\n  transaction\n    0\n  compensation\n    {jump} 'outer\n  end\n}}\n"
+            ),
+        ] {
+            assert_label_boundary_rejected(&source);
+        }
+    }
+}
+
+#[test]
+fn pure_parallel_label_jumps_remain_inline() {
+    let value = run("'outer: loop {\n  parallel\n    break 'outer\n  end\n}\n7\n");
+    assert_eq!(
+        int(value),
+        7,
+        "worker-free parallel bodies stay in the current frame"
+    );
+}
+
+#[test]
+fn labels_inside_control_function_boundaries_resolve_locally() {
+    for source in [
+        "no_grad { 'inner: loop { break 'inner } }",
+        "defer { 'inner: loop { continue 'inner } }",
+        "handle Effect { 'inner: loop { break 'inner } } { 0 }",
+        "handle Effect { 0 } { 'inner: loop { continue 'inner } }",
+        "select\n  case default => do\n    'inner: loop { break 'inner }\n  end\nend",
+        "parallel\n  worker work\n    'inner: loop { break 'inner }\n  end\nend",
+        "transaction\n  'inner: loop { break 'inner }\nend",
+        "transaction\n  0\ncompensation\n  'inner: loop { continue 'inner }\nend",
+    ] {
+        let mut ids = NodeIdGen::new();
+        parse_hir(source, &mut ids)
+            .unwrap_or_else(|errors| panic!("local label must remain valid: {source}\n{errors:?}"));
+    }
+}
+
+#[test]
+fn direct_hir_lowering_rejects_malformed_jump_suffixes() {
+    for (source, jump) in [
+        ("'outer: loop { break 'outer + 1 }", "break"),
+        ("'outer: loop { continue 'outer + 1 }", "continue"),
+        ("'outer: loop { break 1 + 2 }", "break"),
+        ("'outer: loop { continue value }", "continue"),
+    ] {
+        let mut ids = NodeIdGen::new();
+        let errors = match parse_hir(source, &mut ids) {
+            Ok(_) => panic!("malformed jump suffix must not produce a successful HirProgram"),
+            Err(errors) => errors,
+        };
+        assert!(
+            errors.iter().any(|error| {
+                error
+                    .message
+                    .contains(&format!("{jump} accepts only an optional loop label"))
+            }),
+            "diagnostic must identify the malformed jump suffix: {errors:?}"
+        );
+        assert!(
+            errors.iter().all(|error| error.span.is_some()),
+            "malformed jump diagnostics must carry source spans: {errors:?}"
+        );
+        assert!(
+            errors
+                .iter()
+                .all(|error| !error.to_string().contains("LabelId")),
+            "malformed jump diagnostics must not leak label identity: {errors:?}"
         );
     }
 }

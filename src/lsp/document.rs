@@ -265,6 +265,37 @@ mod tests {
     }
 
     #[test]
+    fn malformed_jump_suffix_clears_hir_and_snapshot() {
+        for source in [
+            "let marker = 1\ncontinue value\n",
+            "'outer: loop { break 'outer + 1 }\n",
+        ] {
+            let tree = CachedDocumentTree::build(source);
+            assert!(
+                tree.hir.stmts.is_empty(),
+                "invalid jump HIR must not survive in the LSP symbol tree: {source}"
+            );
+            assert!(
+                tree.snapshot.is_empty(),
+                "invalid jump HIR must not produce a typed LSP snapshot: {source}"
+            );
+            assert!(
+                !tree.cst_diagnostics.is_empty()
+                    || !tree.hir_diagnostics.is_empty()
+                    || !tree.syntax_errors.is_empty(),
+                "invalid jump source must remain visible to LSP diagnostics: {source}"
+            );
+            assert!(
+                tree.syntax_errors
+                    .iter()
+                    .all(|message| !message.contains("LabelId")),
+                "LSP diagnostics must not leak internal label identity: {:?}",
+                tree.syntax_errors
+            );
+        }
+    }
+
+    #[test]
     fn from_cst_reuses_supplied_tree_identity() {
         let source_id = SourceId::new(109);
         let cst = Arc::new(crate::syntax::parse_green_with_source_id(

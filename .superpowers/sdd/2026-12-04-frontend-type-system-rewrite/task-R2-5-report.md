@@ -132,3 +132,83 @@ PASS
 ## Concerns
 
 None. Labeled GPU kernel loops are explicitly rejected as unsupported; no label semantics are silently discarded.
+
+## Fix Round 1 — Shared Boundaries and Fail-Closed Jump Lowering
+
+### Scope
+
+Implemented only the R2-5 Fix Round 1 findings and their regressions. No R2-6 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+Base HEAD: `69f382021214407f57a383dae63ce8f2de749214`
+
+### Root fixes
+
+- Added `src/hir/boundaries.rs` as the authoritative control-function boundary definition for CST and HIR. It covers functions, closures, kernels, macros, `no_grad`, `defer`, `handle` bodies/handlers, `select` arms, workers, transactions, and worker-bearing `parallel` sequence segments.
+- MIR now derives child `FunctionKind`s from the same boundary definition through `src/mir/control/lower/function_kind.rs`; parallel worker detection also lives in the shared module. Worker-free `parallel` bodies remain inline and preserve valid outer-label jumps.
+- HIR label resolution stops at every shared boundary while still reporting the source-level label name and span. MIR's fallback unresolved-label diagnostic no longer prints internal `LabelId` values.
+- Direct `parse_hir` now rejects CST recovery nodes and expression suffixes on `break` / `continue` with a spanned `HirLowerError` instead of returning a successful `HirProgram`.
+- LSP's existing fail-closed projection now receives those HIR errors, leaving both the symbol tree and typed snapshot empty for malformed jumps. A dedicated `CachedDocumentTree` regression verifies this behavior.
+
+### Regression coverage
+
+`tests/labeled_loops.rs` now contains 22 tests. Fix Round 1 adds ten integration tests: six requested construct regressions, worker-bearing parallel sequence rejection, worker-free parallel preservation, local-label preservation inside boundaries, and direct `parse_hir` malformed-suffix rejection. `src/lsp/document.rs` adds one LSP snapshot regression.
+
+The boundary tests exercise both `break` and `continue`; handle and transaction tests cover both body/handler and body/compensation. Every rejection asserts HIR and pipeline/MIR agreement, a source span, the source label name, and no `LabelId` leakage.
+
+The explicit `unlabeled_break_and_continue_behavior_is_unchanged` override is now Regression. All new defect-counterexample tests also have explicit Regression overrides; valid-behavior coverage remains Contract.
+
+### TDD evidence
+
+`target/r2-5-fix-round-1-red.log` retains the authentic pre-implementation focused run:
+
+```text
+tests/labeled_loops.rs: 14 passed; 8 failed; 0 ignored
+LSP malformed-jump test: 0 passed; 1 failed; 0 ignored
+```
+
+The eight integration failures are the six requested boundaries, worker-bearing parallel sequences, and direct malformed-suffix lowering. The LSP failure demonstrates that invalid jump HIR previously produced a nonempty symbol tree.
+
+### A10 accounting
+
+Fix Round 1 adds 11 passed tests. Current totals:
+
+```text
+baseline_passed = 2173
+removed = 0
+added = 337
+new_passed = 2173 - 0 + 337 = 2510
+```
+
+`tests/frontend_rewrite_test_migration.rs` now expects 337 ledger entries and 2510 passed tests. The A10 ledger and classification guards pass.
+
+### Verification
+
+```text
+cargo test --test labeled_loops --test nested_loop_jumps --test continue_semantics --test hir_lowering_regression --test cst_hir_frontend_gaps --test lowering_new_path --test lsp_syntax_diagnostics --no-fail-fast
+7 targets; 135 passed; 0 failed; 0 ignored
+
+cargo test --test core_architecture_guard --test labeled_loops --test frontend_rewrite_test_migration --test test_classification --no-fail-fast
+4 targets; 41 passed; 0 failed; 0 ignored
+
+cargo fmt --all
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-5-fix-round-1-all-targets.log
+summaries: 289
+passed: 2510
+failed: 0
+ignored: 2
+expected_passed: 2510
+A10: confirmed
+
+git diff --check
+PASS
+```
+
+### Concerns
+
+None for Fix Round 1.

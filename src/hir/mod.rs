@@ -15,6 +15,7 @@
 //! 宏调用降低（见 docs/decisions/macro-expansion-phase.md）；编译期卫生宏展开
 //! 是 P6-5 计划项，本阶段不实现，`src/hir/` 不得出现其占位实现。
 
+pub(crate) mod boundaries;
 pub mod clone;
 pub mod error;
 pub mod id;

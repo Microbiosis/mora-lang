@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_499;
+const EXPECTED_NEW_PASSED: u64 = 2_510;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 326);
+    assert_eq!(ledger.entries.len(), 337);
     assert!(
         ledger
             .entries
@@ -545,6 +545,17 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/labeled_loops.rs::unresolved_labels_fail_during_hir_lowering",
         "tests/labeled_loops.rs::unsupported_kernel_labels_fail_visibly",
         "tests/labeled_loops.rs::parser_accepts_labels_only_on_loops",
+        "tests/labeled_loops.rs::no_grad_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::defer_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::handle_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::select_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::worker_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::parallel_sequence_label_jumps_are_rejected_when_workers_are_present",
+        "tests/labeled_loops.rs::transaction_label_jumps_are_rejected_at_hir_and_mir",
+        "tests/labeled_loops.rs::pure_parallel_label_jumps_remain_inline",
+        "tests/labeled_loops.rs::labels_inside_control_function_boundaries_resolve_locally",
+        "tests/labeled_loops.rs::direct_hir_lowering_rejects_malformed_jump_suffixes",
+        "src/lsp/document.rs::malformed_jump_suffix_clears_hir_and_snapshot",
     ];
     expected.sort();
     assert_eq!(actual, expected);

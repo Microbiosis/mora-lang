@@ -4,15 +4,17 @@
 //! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
 use crate::error::{MoraError, MoraResult};
+use crate::hir::boundaries::stmt_has_worker;
 use crate::hir::{HirExpr, HirParam, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
     ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId,
 };
 
+use super::function_kind::stmt_function_kind;
 use super::state::{
     FlowState, LoopTargets, ProgramLowerer, ScopeStack, VarBinding, collect_parallel_stmts,
-    hint_base_type_name, stmt_has_worker,
+    hint_base_type_name,
 };
 
 /// 一组语句（模块体 / 块体）的降低：最后一条语句处在尾位时允许尾调用。
@@ -79,8 +81,8 @@ fn resolve_loop_target(
     };
     target.ok_or_else(|| match label {
         None => MoraError::Parse(format!("Compile error: {jump} used outside of a loop")),
-        Some(label) => MoraError::Parse(format!(
-            "Compile error: {jump} label {label:?} does not resolve to a visible loop"
+        Some(_) => MoraError::Parse(format!(
+            "Compile error: {jump} label does not resolve to a visible loop"
         )),
     })
 }
@@ -582,16 +584,9 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::NoGrad { body } => {
-            let (body_fn, body_captures) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::NoGradBody,
-                None,
-                &[],
-                body,
-                None,
-                true,
-            )?;
+            let kind = stmt_function_kind(stmt)?;
+            let (body_fn, body_captures) =
+                stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
             let dst = stack.current_mut().alloc_reg();
             stack.current_mut().emit(ControlInst::NoGrad {
                 dst,
@@ -602,16 +597,9 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::Defer { body } => {
-            let (fn_id, captures) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::Closure,
-                None,
-                &[],
-                body,
-                None,
-                true,
-            )?;
+            let kind = stmt_function_kind(stmt)?;
+            let (fn_id, captures) =
+                stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
             stack
                 .current_mut()
                 .emit(ControlInst::PushDefer { fn_id, captures });
@@ -684,16 +672,9 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::Worker { name, body } => {
-            let (fn_id, captures) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::Worker,
-                Some(name),
-                &[],
-                body,
-                None,
-                true,
-            )?;
+            let kind = stmt_function_kind(stmt)?;
+            let (fn_id, captures) =
+                stack.lower_child_fn(prog, None, kind, Some(name), &[], body, None, true)?;
             let dst = stack.current_mut().alloc_reg();
             let wsym = prog.intern(name);
             stack.current_mut().emit(ControlInst::Parallel {
@@ -704,16 +685,9 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::Transaction { body, compensation } => {
-            let (body_fn, body_captures) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::TransactionBody,
-                None,
-                &[],
-                body,
-                None,
-                true,
-            )?;
+            let kind = stmt_function_kind(stmt)?;
+            let (body_fn, body_captures) =
+                stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
             let (comp_fn, comp_captures) = stack.lower_child_fn(
                 prog,
                 None,
@@ -779,7 +753,10 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
-        HirStmtKind::Select { arms } => super::expr::lower_select(stack, prog, arms),
+        HirStmtKind::Select { arms } => {
+            let kind = stmt_function_kind(stmt)?;
+            super::expr::lower_select(stack, prog, arms, kind)
+        }
     }
 }
 

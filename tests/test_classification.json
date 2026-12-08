@@ -700,7 +700,7 @@
     },
     "tests/labeled_loops.rs": {
       "class": "Contract",
-      "note": "Contract tests for labeled loop parsing, nearest-visible compile-time resolution, function-boundary rejection, strict jump suffixes, HIR label identity, MIR/runtime targets, unsupported kernel labels, and unlabeled regressions."
+      "note": "Contract tests for labeled loop parsing, nearest-visible compile-time resolution, shared HIR/MIR control-function boundaries, strict jump suffixes, HIR label identity, MIR/runtime targets, unsupported kernel labels, and valid parallel/local-label behavior."
     },
     "tests/lexer_char_comment_blocks.rs": {
       "class": "Contract",
@@ -1580,6 +1580,46 @@
     "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs": {
       "class": "Regression",
       "note": "Task R0-2 regression: repeated Windows junction probes must not fail through cmd path metacharacter parsing."
+    },
+    "tests/labeled_loops.rs::unlabeled_break_and_continue_behavior_is_unchanged": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 classification fix: preserves pre-label unlabeled break/continue behavior rather than treating it as a new contract."
+    },
+    "tests/labeled_loops.rs::no_grad_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on no_grad control-function boundaries."
+    },
+    "tests/labeled_loops.rs::defer_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on defer control-function boundaries."
+    },
+    "tests/labeled_loops.rs::handle_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on handle body and handler boundaries."
+    },
+    "tests/labeled_loops.rs::select_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on select-arm boundaries."
+    },
+    "tests/labeled_loops.rs::worker_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on worker boundaries."
+    },
+    "tests/labeled_loops.rs::parallel_sequence_label_jumps_are_rejected_when_workers_are_present": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on worker-bearing parallel sequence boundaries."
+    },
+    "tests/labeled_loops.rs::transaction_label_jumps_are_rejected_at_hir_and_mir": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for HIR/MIR disagreement on transaction body and compensation boundaries."
+    },
+    "tests/labeled_loops.rs::direct_hir_lowering_rejects_malformed_jump_suffixes": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression for direct parse_hir failing open on CST jump-suffix recovery nodes."
+    },
+    "src/lsp/document.rs::malformed_jump_suffix_clears_hir_and_snapshot": {
+      "class": "Regression",
+      "note": "R2-5 Fix Round 1 regression preventing LSP symbol and typed snapshots from malformed jump HIR."
     }
   }
 }

@@ -15,6 +15,7 @@
 //! 控制流）、pattern.rs（模式）、kernel.rs（GPU kernel 单次降级）。
 
 pub(super) mod expr;
+pub(super) mod function_kind;
 pub(super) mod kernel;
 pub(super) mod pattern;
 pub(super) mod state;

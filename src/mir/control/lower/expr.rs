@@ -18,6 +18,7 @@ use crate::mir::control::ir::{
     UnaryOp, VReg,
 };
 
+use super::function_kind::expr_function_kind;
 use super::pattern::compile_pattern;
 use super::state::{
     ChildBody, FlowState, ProgramLowerer, ScopeStack, VarBinding, constant_to_const,
@@ -657,16 +658,9 @@ fn lower_expr_single(
         } => lower_call(stack, prog, expr, callee, args, named_args, in_tail),
 
         HirExprKind::Closure { params, body, .. } => {
-            let (fn_id, captures) = stack.lower_child_fn_with_params(
-                prog,
-                None,
-                FunctionKind::Closure,
-                None,
-                params,
-                body,
-                None,
-                true,
-            )?;
+            let kind = expr_function_kind(expr)?;
+            let (fn_id, captures) = stack
+                .lower_child_fn_with_params(prog, None, kind, None, params, body, None, true)?;
             let dst = stack.current_mut().alloc_reg();
             stack.current_mut().emit(ControlInst::MakeClosure {
                 dst,
@@ -718,16 +712,9 @@ fn lower_expr_single(
             handler,
             k_param,
         } => {
-            let (body_fn, body_captures) = stack.lower_child_fn(
-                prog,
-                None,
-                FunctionKind::HandleBody,
-                None,
-                &[],
-                body,
-                None,
-                true,
-            )?;
+            let kind = expr_function_kind(expr)?;
+            let (body_fn, body_captures) =
+                stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
             let arg_count = scan_max_handler_arg(handler);
             let auto_resume = !uses_identifier(&ChildBody::Stmt(handler), k_param);
             let (handler_fn, handler_captures) = stack.lower_child_fn(
@@ -1060,6 +1047,7 @@ pub(super) fn lower_select(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
     arms: &[HirSelectArm],
+    kind: FunctionKind,
 ) -> MoraResult<FlowState> {
     let mut compiled_arms = Vec::with_capacity(arms.len());
     for arm in arms {
@@ -1074,16 +1062,8 @@ pub(super) fn lower_select(
                     FlowState::Terminated => return Ok(FlowState::Terminated),
                 };
                 let params: Vec<String> = binding.iter().cloned().collect();
-                let (body_fn, captures) = stack.lower_child_fn(
-                    prog,
-                    None,
-                    FunctionKind::SelectArm,
-                    None,
-                    &params,
-                    body,
-                    None,
-                    true,
-                )?;
+                let (body_fn, captures) =
+                    stack.lower_child_fn(prog, None, kind, None, &params, body, None, true)?;
                 compiled_arms.push(ControlSelectArm::Recv {
                     channel: ch_reg,
                     has_binding: binding.is_some(),
@@ -1104,16 +1084,8 @@ pub(super) fn lower_select(
                     FlowState::Active(r) => r,
                     FlowState::Terminated => return Ok(FlowState::Terminated),
                 };
-                let (body_fn, captures) = stack.lower_child_fn(
-                    prog,
-                    None,
-                    FunctionKind::SelectArm,
-                    None,
-                    &[],
-                    body,
-                    None,
-                    true,
-                )?;
+                let (body_fn, captures) =
+                    stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
                 compiled_arms.push(ControlSelectArm::Send {
                     channel: ch_reg,
                     value: val_reg,
@@ -1126,16 +1098,8 @@ pub(super) fn lower_select(
                     FlowState::Active(r) => r,
                     FlowState::Terminated => return Ok(FlowState::Terminated),
                 };
-                let (body_fn, captures) = stack.lower_child_fn(
-                    prog,
-                    None,
-                    FunctionKind::SelectArm,
-                    None,
-                    &[],
-                    body,
-                    None,
-                    true,
-                )?;
+                let (body_fn, captures) =
+                    stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
                 compiled_arms.push(ControlSelectArm::Timeout {
                     ms: ms_reg,
                     body_fn,
@@ -1143,16 +1107,8 @@ pub(super) fn lower_select(
                 });
             }
             HirSelectArm::Default { body } => {
-                let (body_fn, captures) = stack.lower_child_fn(
-                    prog,
-                    None,
-                    FunctionKind::SelectArm,
-                    None,
-                    &[],
-                    body,
-                    None,
-                    true,
-                )?;
+                let (body_fn, captures) =
+                    stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
                 compiled_arms.push(ControlSelectArm::Default { body_fn, captures });
             }
         }

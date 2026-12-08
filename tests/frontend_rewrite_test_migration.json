@@ -2282,6 +2282,83 @@
       "reason": "R2-5 verifies label syntax is accepted only on for, while, and loop statements.",
       "related_item": "Task R2-5",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::no_grad_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting no_grad jumps that MIR lowers into a separate control function.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::defer_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting defer jumps that MIR lowers into a separate control function.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::handle_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting handle body or handler jumps across MIR control-function boundaries.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::select_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting select-arm jumps that MIR lowers into separate control functions.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::worker_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting worker jumps that MIR lowers into separate control functions.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::parallel_sequence_label_jumps_are_rejected_when_workers_are_present",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting sequential parallel jumps when MIR creates ParallelSeq control functions.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::transaction_label_jumps_are_rejected_at_hir_and_mir",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses HIR accepting transaction body or compensation jumps across MIR control-function boundaries.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::pure_parallel_label_jumps_remain_inline",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 preserves valid outer-label jumps in worker-free parallel bodies that MIR executes inline.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::labels_inside_control_function_boundaries_resolve_locally",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 preserves nearest-visible labels declared inside each control-function boundary.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::direct_hir_lowering_rejects_malformed_jump_suffixes",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses direct parse_hir succeeding on CST recovery nodes in break and continue suffixes.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "src/lsp/document.rs::malformed_jump_suffix_clears_hir_and_snapshot",
+      "category": "added",
+      "reason": "R2-5 Fix Round 1 regresses LSP building symbol and typed snapshots from malformed jump HIR.",
+      "related_item": "Task R2-5 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

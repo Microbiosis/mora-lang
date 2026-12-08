@@ -5,6 +5,8 @@
 
 use super::*;
 
+use crate::hir::boundaries::syntax_boundary;
+
 use super::expr::{path_text, significant_tokens, take_expr_kind};
 use super::type_ref::{impl_header_shape, trait_header_shape};
 
@@ -171,11 +173,11 @@ impl<'a> Lower<'a> {
                 Some(self.stmt_node(offset, HirStmtKind::Return(value)))
             }
             SyntaxKind::BreakStmt => {
-                let label = self.lower_jump_label(node);
+                let label = self.lower_jump(node, "break");
                 Some(self.stmt_node(offset, HirStmtKind::Break { label }))
             }
             SyntaxKind::ContinueStmt => {
-                let label = self.lower_jump_label(node);
+                let label = self.lower_jump(node, "continue");
                 Some(self.stmt_node(offset, HirStmtKind::Continue { label }))
             }
             SyntaxKind::TypeAliasDef => {
@@ -463,38 +465,53 @@ impl<'a> Lower<'a> {
             .map(|(offset, _)| LabelId::from_source_offset(offset))
     }
 
-    /// 沿 CST 祖先链解析最近可见循环；遇到函数/闭包边界后不再解析，
+    /// Rejects CST recovery nodes and expression suffixes before they can be
+    /// mistaken for an unlabeled or successfully resolved jump.
+    fn lower_jump(&mut self, node: &SyntaxNode, keyword: &str) -> Option<LabelId> {
+        let valid_suffix = node.children().into_iter().all(|element| match element {
+            SyntaxElement::Token(token) => {
+                token.kind().is_trivia()
+                    || matches!(
+                        token.kind(),
+                        SyntaxKind::BreakKw | SyntaxKind::ContinueKw | SyntaxKind::Lifetime
+                    )
+            }
+            SyntaxElement::Node(_) => false,
+        });
+        if !valid_suffix {
+            self.fail(
+                node,
+                &format!("{keyword} accepts only an optional loop label"),
+            );
+            return None;
+        }
+        self.lower_jump_label(node)
+    }
+
+    /// 沿 CST 祖先链解析最近可见循环；遇到 MIR 控制函数边界后不再解析，
     /// 只继续检查是否存在跨边界同名标签以给出更准确的诊断。
     fn lower_jump_label(&mut self, node: &SyntaxNode) -> Option<LabelId> {
         let (jump_offset, jump_name) = self.direct_loop_label(node)?;
         let mut ancestor = node.parent().cloned();
-        let mut crossed_function = false;
-        let mut matching_label_outside_function = false;
+        let mut crossed_boundary = false;
+        let mut matching_label_outside_boundary = false;
         while let Some(current) = ancestor {
-            match current.kind() {
-                SyntaxKind::FnDef
-                | SyntaxKind::ClosureExpr
-                | SyntaxKind::KernelDef
-                | SyntaxKind::MacroDef => {
-                    crossed_function = true;
+            if syntax_boundary(&current).is_some() {
+                crossed_boundary = true;
+            } else if matches!(current.kind(), SyntaxKind::ForStmt | SyntaxKind::WhileStmt)
+                && let Some((label_offset, label_name)) = self.direct_loop_label(&current)
+                && label_name == jump_name
+            {
+                if crossed_boundary {
+                    matching_label_outside_boundary = true;
+                    break;
                 }
-                SyntaxKind::ForStmt | SyntaxKind::WhileStmt => {
-                    if let Some((label_offset, label_name)) = self.direct_loop_label(&current)
-                        && label_name == jump_name
-                    {
-                        if crossed_function {
-                            matching_label_outside_function = true;
-                            break;
-                        }
-                        return Some(LabelId::from_source_offset(label_offset));
-                    }
-                }
-                _ => {}
+                return Some(LabelId::from_source_offset(label_offset));
             }
             ancestor = current.parent().cloned();
         }
 
-        if matching_label_outside_function {
+        if matching_label_outside_boundary {
             self.fail_at(
                 jump_offset,
                 &format!("loop label '{jump_name} cannot cross a function boundary"),

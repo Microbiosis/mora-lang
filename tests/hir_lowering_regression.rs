@@ -1265,7 +1265,7 @@ fn brace_for_and_while_bodies_are_direct_statements() {
         panic!("第二条语句应是 Loop: {:?}", program.stmts[1].kind);
     };
     assert_eq!(block_stmts(body).len(), 1, "for 花括号体应有一条打印语句");
-    let HirStmtKind::While { cond, body } = &program.stmts[2].kind else {
+    let HirStmtKind::While { cond, body, .. } = &program.stmts[2].kind else {
         panic!("第三条语句应是 While: {:?}", program.stmts[2].kind);
     };
     assert!(

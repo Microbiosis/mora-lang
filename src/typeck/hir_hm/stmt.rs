@@ -31,11 +31,12 @@ impl Inferencer {
             HirStmtKind::TraitDef { .. } => Some(self.infer_trait_def(stmt)),
             HirStmtKind::Return(value) => Some(self.infer_return(value.as_ref(), stmt.span.span)),
             HirStmtKind::Assign { target, value } => Some(self.infer_assign(target, value, stmt)),
-            HirStmtKind::While { cond, body } => Some(self.infer_while(cond, body)),
+            HirStmtKind::While { cond, body, .. } => Some(self.infer_while(cond, body)),
             HirStmtKind::Loop {
                 var,
                 iterable,
                 body,
+                ..
             } => Some(self.infer_loop(var, iterable, body)),
             // export 只影响跨模块可见性，类型与效果和不加 export 时相同：透明遍历
             // 被包裹声明。否则 `export let` 的绑定不会登记、其值也不会被遍历。
@@ -228,8 +229,8 @@ impl Inferencer {
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
             | HirStmtKind::Rollback
-            | HirStmtKind::Break(_)
-            | HirStmtKind::Continue(_) => Some(Type::Nil),
+            | HirStmtKind::Break { .. }
+            | HirStmtKind::Continue { .. } => Some(Type::Nil),
         }
     }
 

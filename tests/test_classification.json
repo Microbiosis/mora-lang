@@ -698,6 +698,10 @@
       "class": "Contract",
       "note": "Contract tests for keyword_declaration_sites."
     },
+    "tests/labeled_loops.rs": {
+      "class": "Contract",
+      "note": "Contract tests for labeled loop parsing, nearest-visible compile-time resolution, function-boundary rejection, strict jump suffixes, HIR label identity, MIR/runtime targets, unsupported kernel labels, and unlabeled regressions."
+    },
     "tests/lexer_char_comment_blocks.rs": {
       "class": "Contract",
       "note": "Contract tests for lexer_char_comment_blocks."

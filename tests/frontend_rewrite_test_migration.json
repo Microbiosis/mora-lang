@@ -2198,6 +2198,90 @@
       "reason": "R2-4 Fix Round 4 aligns dyn Child static-contract dispatch across checked owner/type evidence, lowering surface evidence, and runtime values.",
       "related_item": "Task R2-4 Fix Round 4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::labeled_break_targets_nearest_visible_loop_and_cannot_cross_function",
+      "category": "added",
+      "reason": "R2-5 verifies labeled break exits the nearest visible outer loop through real HIR, MIR, and runtime boundaries.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::labeled_continue_targets_the_correct_loop",
+      "category": "added",
+      "reason": "R2-5 verifies labeled continue advances the resolved outer for loop instead of the inner loop.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::nested_labels_resolve_to_the_nearest_visible_loop",
+      "category": "added",
+      "reason": "R2-5 verifies nested duplicate label spellings resolve to the nearest visible declaration.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::label_and_variable_namespaces_do_not_collide",
+      "category": "added",
+      "reason": "R2-5 verifies loop labels and variable bindings use independent namespaces.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::cross_function_label_jumps_are_rejected",
+      "category": "added",
+      "reason": "R2-5 rejects closure and sibling-function label jumps with visible compile-time diagnostics.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::non_label_jump_suffixes_are_syntax_errors",
+      "category": "added",
+      "reason": "R2-5 rejects expression and other non-label suffixes on break and continue while preserving return expressions.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::unlabeled_break_and_continue_behavior_is_unchanged",
+      "category": "added",
+      "reason": "R2-5 pins existing unlabeled for and while jump semantics after labeled lowering is introduced.",
+      "related_item": "Task R2-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::labeled_infinite_loop_break_runs_following_statement",
+      "category": "added",
+      "reason": "R2-5 verifies loop statements lower to executable control flow and labeled break resumes following statements.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::hir_accepts_labeled_loops_and_jumps",
+      "category": "added",
+      "reason": "R2-5 verifies distinct LabelId identities and exact break/continue target resolution in HIR.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::unresolved_labels_fail_during_hir_lowering",
+      "category": "added",
+      "reason": "R2-5 fails unresolved labels during HIR lowering with a label-specific diagnostic.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::unsupported_kernel_labels_fail_visibly",
+      "category": "added",
+      "reason": "R2-5 rejects labeled GPU kernel loops instead of silently dropping unsupported label semantics.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/labeled_loops.rs::parser_accepts_labels_only_on_loops",
+      "category": "added",
+      "reason": "R2-5 verifies label syntax is accepted only on for, while, and loop statements.",
+      "related_item": "Task R2-5",
+      "added_kind": "new_coverage"
     }
   ]
 }

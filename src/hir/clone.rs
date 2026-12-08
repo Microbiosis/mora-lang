@@ -524,18 +524,20 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
                 body: kids.stmt_box(),
             }
         }
-        HirStmtKind::Loop { var, .. } => HirStmtKind::Loop {
+        HirStmtKind::Loop { var, label, .. } => HirStmtKind::Loop {
             var: var.clone(),
             iterable: kids.expr(),
             body: kids.stmt_box(),
+            label: *label,
         },
-        HirStmtKind::While { .. } => HirStmtKind::While {
+        HirStmtKind::While { label, .. } => HirStmtKind::While {
             cond: kids.expr(),
             body: kids.stmt_box(),
+            label: *label,
         },
         HirStmtKind::Return(_) => HirStmtKind::Return(kids.opt_expr(src_has_return_value(src))),
-        HirStmtKind::Break(label) => HirStmtKind::Break(label.clone()),
-        HirStmtKind::Continue(label) => HirStmtKind::Continue(label.clone()),
+        HirStmtKind::Break { label } => HirStmtKind::Break { label: *label },
+        HirStmtKind::Continue { label } => HirStmtKind::Continue { label: *label },
         HirStmtKind::TypeAlias { name, target } => HirStmtKind::TypeAlias {
             name: name.clone(),
             target: target.clone(),

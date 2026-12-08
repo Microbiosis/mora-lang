@@ -15,6 +15,7 @@ use super::lexer::{LosslessLexeme, tokenize};
 
 mod decorators;
 mod lookahead;
+mod loops;
 mod recovery;
 mod select;
 mod unpack;
@@ -246,6 +247,10 @@ impl<'a> Parser<'a> {
 
     fn stmt(&mut self) {
         let Some(kind) = self.cur() else { return };
+        if kind == SyntaxKind::Lifetime {
+            self.labeled_loop_stmt();
+            return;
+        }
         // 具名定义只能出现在顶层 / impl 体 / trait 体（spec：不得嵌套在函数体
         // 或控制流块体内）。嵌套位置落 ErrorNode，由管线报语法错误。
         if !self.declarations_allowed()
@@ -269,8 +274,9 @@ impl<'a> Parser<'a> {
             SyntaxKind::ForKw => self.for_stmt(),
             SyntaxKind::MatchKw => self.match_expr(),
             SyntaxKind::ReturnKw => self.jump_stmt(SyntaxKind::ReturnStmt),
-            SyntaxKind::BreakKw => self.jump_stmt(SyntaxKind::BreakStmt),
-            SyntaxKind::ContinueKw => self.jump_stmt(SyntaxKind::ContinueStmt),
+            SyntaxKind::BreakKw => self.loop_jump_stmt(SyntaxKind::BreakStmt),
+            SyntaxKind::ContinueKw => self.loop_jump_stmt(SyntaxKind::ContinueStmt),
+            SyntaxKind::LoopKw => self.loop_stmt(),
             SyntaxKind::TypeKw => self.type_alias(),
             SyntaxKind::EnumKw => self.enum_def(),
             SyntaxKind::StructKw => self.struct_def(),
@@ -774,39 +780,6 @@ impl<'a> Parser<'a> {
         if !self.at_stmt_end() {
             self.expr(0);
         }
-        self.finish();
-    }
-
-    fn for_stmt(&mut self) {
-        self.start(SyntaxKind::ForStmt);
-        self.bump(); // for
-        // 循环变量必须是真正的标识符 token：关键字 token 落 ErrorNode，由管线按
-        // 语法错误上报（关键字作声明名会产生永远引用不到的僵尸绑定）。
-        if self.at(SyntaxKind::Ident) {
-            self.bump();
-        } else {
-            self.error_node();
-        }
-        while !self.at_stmt_end() && !self.at(SyntaxKind::InKw) {
-            self.error_node();
-        }
-        if self.eat(SyntaxKind::InKw) {
-            self.expr(0);
-            while !self.at_stmt_end() && !self.at(SyntaxKind::LBrace) {
-                self.error_node();
-            }
-        } else {
-            self.empty_error_node_with_message("expected 'in' after for-loop binding");
-        }
-        self.loop_body();
-        self.finish();
-    }
-
-    fn while_stmt(&mut self) {
-        self.start(SyntaxKind::WhileStmt);
-        self.bump(); // while
-        self.expr(0);
-        self.loop_body();
         self.finish();
     }
 

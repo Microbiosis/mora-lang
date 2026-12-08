@@ -4,9 +4,9 @@
 //! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
 use crate::error::{MoraError, MoraResult};
-use crate::hir::{HirExpr, HirParam, HirStmt, HirStmtKind};
+use crate::hir::{HirExpr, HirParam, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::ir::{
-    CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
+    BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
     ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId,
 };
 
@@ -49,6 +49,40 @@ pub(super) fn lower_stmt_refs(
         Some(r) => Ok(FlowState::Active(r)),
         None => Ok(FlowState::Active(stack.current_mut().emit_nil())),
     }
+}
+
+fn resolve_loop_target(
+    stack: &mut ScopeStack,
+    label: Option<LabelId>,
+    jump: &str,
+) -> MoraResult<BlockId> {
+    let loops = &stack.current_mut().loop_stack;
+    let target = match label {
+        None => loops.last().map(|target| {
+            if jump == "break" {
+                target.break_bb
+            } else {
+                target.continue_bb
+            }
+        }),
+        Some(label) => loops
+            .iter()
+            .rev()
+            .find(|target| target.label == Some(label))
+            .map(|target| {
+                if jump == "break" {
+                    target.break_bb
+                } else {
+                    target.continue_bb
+                }
+            }),
+    };
+    target.ok_or_else(|| match label {
+        None => MoraError::Parse(format!("Compile error: {jump} used outside of a loop")),
+        Some(label) => MoraError::Parse(format!(
+            "Compile error: {jump} label {label:?} does not resolve to a visible loop"
+        )),
+    })
 }
 
 /// 逐变体降低单条语句，返回该语句的值（声明类语句为 Nil）。
@@ -199,13 +233,14 @@ pub(super) fn lower_stmt(
             name, params, body, ..
         } => lower_fn_def(stack, prog, name, params, body),
 
-        HirStmtKind::While { cond, body } => lower_while(stack, prog, cond, body),
+        HirStmtKind::While { cond, body, label } => lower_while(stack, prog, cond, body, *label),
 
         HirStmtKind::Loop {
             var,
             iterable,
             body,
-        } => lower_for_loop(stack, prog, var, iterable, body),
+            label,
+        } => lower_for_loop(stack, prog, var, iterable, body, *label),
 
         HirStmtKind::Return(value) => {
             let ret_val = match value {
@@ -221,15 +256,8 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Terminated)
         }
 
-        HirStmtKind::Break(_) => {
-            let target = stack
-                .current_mut()
-                .loop_stack
-                .last()
-                .map(|t| t.break_bb)
-                .ok_or_else(|| {
-                    MoraError::Parse("Compile error: break used outside of a loop".to_string())
-                })?;
+        HirStmtKind::Break { label } => {
+            let target = resolve_loop_target(stack, *label, "break")?;
             stack.current_mut().terminate(ControlTerminator::Jump {
                 target,
                 args: Vec::new(),
@@ -237,15 +265,8 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Terminated)
         }
 
-        HirStmtKind::Continue(_) => {
-            let target = stack
-                .current_mut()
-                .loop_stack
-                .last()
-                .map(|t| t.continue_bb)
-                .ok_or_else(|| {
-                    MoraError::Parse("Compile error: continue used outside of a loop".to_string())
-                })?;
+        HirStmtKind::Continue { label } => {
+            let target = resolve_loop_target(stack, *label, "continue")?;
             stack.current_mut().terminate(ControlTerminator::Jump {
                 target,
                 args: Vec::new(),
@@ -839,6 +860,7 @@ fn lower_while(
     prog: &mut ProgramLowerer<'_>,
     cond: &HirExpr,
     body: &HirStmt,
+    label: Option<LabelId>,
 ) -> MoraResult<FlowState> {
     let (header_bb, _) = stack.current_mut().new_block(0);
     let (body_bb, _) = stack.current_mut().new_block(0);
@@ -874,6 +896,7 @@ fn lower_while(
     let while_scope_base = stack.current_mut().local_scopes.len() - 1;
     stack.current_mut().loop_scope_bases.push(while_scope_base);
     stack.current_mut().loop_stack.push(LoopTargets {
+        label,
         continue_bb: header_bb,
         break_bb: exit_bb,
     });
@@ -901,6 +924,7 @@ fn lower_for_loop(
     var: &str,
     iterable: &HirExpr,
     body: &HirStmt,
+    label: Option<LabelId>,
 ) -> MoraResult<FlowState> {
     let iter_reg = match super::expr::lower_expr(stack, prog, iterable, false)? {
         FlowState::Active(r) => r,
@@ -976,6 +1000,7 @@ fn lower_for_loop(
         .emit(ControlInst::StoreLocal(var_slot, elem_reg));
 
     stack.current_mut().loop_stack.push(LoopTargets {
+        label,
         continue_bb: step_bb,
         break_bb: exit_bb,
     });

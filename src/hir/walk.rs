@@ -214,7 +214,7 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
             out.push(HirChildRef::Expr(iterable));
             out.push(HirChildRef::Stmt(body));
         }
-        HirStmtKind::While { cond, body } => {
+        HirStmtKind::While { cond, body, .. } => {
             out.push(HirChildRef::Expr(cond));
             out.push(HirChildRef::Stmt(body));
         }
@@ -295,8 +295,8 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
             }
         }
         HirStmtKind::Expr(expr) => out.push(HirChildRef::Expr(expr)),
-        HirStmtKind::Break(_)
-        | HirStmtKind::Continue(_)
+        HirStmtKind::Break { .. }
+        | HirStmtKind::Continue { .. }
         | HirStmtKind::TypeAlias { .. }
         | HirStmtKind::EnumDef { .. }
         | HirStmtKind::Import(_)

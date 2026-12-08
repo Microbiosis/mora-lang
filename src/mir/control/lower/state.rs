@@ -13,7 +13,7 @@ use crate::common::types::{Type, TypeHint};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
     HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpawnTarget, HirStmt, HirStmtKind,
-    TypeckResults, children_of_expr, children_of_stmt,
+    LabelId, TypeckResults, children_of_expr, children_of_stmt,
 };
 use crate::mir::control::ir::{
     BasicBlock, BlockId, BuiltinFnId, CaptureSource, ControlConst, ControlFunction, ControlInst,
@@ -32,6 +32,7 @@ pub(super) enum FlowState {
 /// 当前函数的循环目标（continue/break 跳转块）。
 #[derive(Clone, Copy)]
 pub(super) struct LoopTargets {
+    pub(super) label: Option<LabelId>,
     pub(super) continue_bb: BlockId,
     pub(super) break_bb: BlockId,
 }
@@ -1937,6 +1938,7 @@ fn uses_identifier_stmt(stmt: &HirStmt, target: &str) -> bool {
             var,
             iterable,
             body,
+            ..
         } => {
             uses_identifier_expr(iterable, target)
                 || (var != target && uses_identifier_stmt(body, target))

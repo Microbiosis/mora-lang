@@ -199,7 +199,15 @@ impl KernelLowerCtx {
                 }
                 Ok(())
             }
-            HirStmtKind::While { cond, body } => {
+            HirStmtKind::While {
+                cond, body, label, ..
+            } => {
+                if label.is_some() {
+                    return Err(MoraError::Parse(format!(
+                        "kernel '{}': labeled loops are not supported in GPU kernels",
+                        self.kernel_name
+                    )));
+                }
                 let cond_expr = self.lower_expr(cond, Some(KernelScalarType::Bool))?;
                 if cond_expr.ty() != KernelScalarType::Bool {
                     return Err(MoraError::Parse(format!(
@@ -222,7 +230,15 @@ impl KernelLowerCtx {
                 var,
                 iterable,
                 body,
+                label,
+                ..
             } => {
+                if label.is_some() {
+                    return Err(MoraError::Parse(format!(
+                        "kernel '{}': labeled loops are not supported in GPU kernels",
+                        self.kernel_name
+                    )));
+                }
                 // 只支持 for i in range(stop) 与 for i in range(start, stop)。
                 let (start_expr, stop_expr) = match &iterable.kind {
                     HirExprKind::Call {

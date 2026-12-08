@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_487;
+const EXPECTED_NEW_PASSED: u64 = 2_499;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 314);
+    assert_eq!(ledger.entries.len(), 326);
     assert!(
         ledger
             .entries
@@ -533,6 +533,18 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/numeric_cast_result.rs::number_builtin_target_keyword_flattens_to_the_runtime_slot",
         "tests/numeric_cast_result.rs::number_user_trait_dispatch_precedes_builtin_fallback",
         "tests/numeric_cast_result.rs::dyn_child_dispatch_uses_static_child_contract",
+        "tests/labeled_loops.rs::labeled_break_targets_nearest_visible_loop_and_cannot_cross_function",
+        "tests/labeled_loops.rs::labeled_continue_targets_the_correct_loop",
+        "tests/labeled_loops.rs::nested_labels_resolve_to_the_nearest_visible_loop",
+        "tests/labeled_loops.rs::label_and_variable_namespaces_do_not_collide",
+        "tests/labeled_loops.rs::cross_function_label_jumps_are_rejected",
+        "tests/labeled_loops.rs::non_label_jump_suffixes_are_syntax_errors",
+        "tests/labeled_loops.rs::unlabeled_break_and_continue_behavior_is_unchanged",
+        "tests/labeled_loops.rs::labeled_infinite_loop_break_runs_following_statement",
+        "tests/labeled_loops.rs::hir_accepts_labeled_loops_and_jumps",
+        "tests/labeled_loops.rs::unresolved_labels_fail_during_hir_lowering",
+        "tests/labeled_loops.rs::unsupported_kernel_labels_fail_visibly",
+        "tests/labeled_loops.rs::parser_accepts_labels_only_on_loops",
     ];
     expected.sort();
     assert_eq!(actual, expected);

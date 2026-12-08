@@ -171,10 +171,12 @@ impl<'a> Lower<'a> {
                 Some(self.stmt_node(offset, HirStmtKind::Return(value)))
             }
             SyntaxKind::BreakStmt => {
-                Some(self.stmt_node(offset, HirStmtKind::Break(String::new())))
+                let label = self.lower_jump_label(node);
+                Some(self.stmt_node(offset, HirStmtKind::Break { label }))
             }
             SyntaxKind::ContinueStmt => {
-                Some(self.stmt_node(offset, HirStmtKind::Continue(String::new())))
+                let label = self.lower_jump_label(node);
+                Some(self.stmt_node(offset, HirStmtKind::Continue { label }))
             }
             SyntaxKind::TypeAliasDef => {
                 let name = self.first_ident(node).unwrap_or_default();
@@ -385,6 +387,7 @@ impl<'a> Lower<'a> {
                     return None;
                 }
                 let iterable = self.first_expr_child(node)?;
+                let label = self.loop_label_id(node);
                 let body = Box::new(self.loop_body_block(node));
                 Some(self.stmt_node(
                     offset,
@@ -392,13 +395,20 @@ impl<'a> Lower<'a> {
                         var,
                         iterable,
                         body,
+                        label,
                     },
                 ))
             }
             SyntaxKind::WhileStmt => {
-                let cond = self.first_expr_child(node)?;
+                let label = self.loop_label_id(node);
+                let cond = if self.has_direct_token(node, SyntaxKind::LoopKw) {
+                    let span = self.span(offset);
+                    self.expr_node(offset, HirExprKind::Literal(Literal::Bool(true, span)))
+                } else {
+                    self.first_expr_child(node)?
+                };
                 let body = Box::new(self.loop_body_block(node));
-                Some(self.stmt_node(offset, HirStmtKind::While { cond, body }))
+                Some(self.stmt_node(offset, HirStmtKind::While { cond, body, label }))
             }
             SyntaxKind::IfExpr => {
                 let expr = self.lower_if(node)?;
@@ -423,6 +433,76 @@ impl<'a> Lower<'a> {
                 Some(self.stmt_node(offset, HirStmtKind::Expr(expr)))
             }
         }
+    }
+
+    fn has_direct_token(&self, node: &SyntaxNode, kind: SyntaxKind) -> bool {
+        node.children()
+            .iter()
+            .any(|element| matches!(element, SyntaxElement::Token(token) if token.kind() == kind))
+    }
+
+    /// 标签 token 必须是循环/跳转节点的直属子节点，不能从嵌套体里误取。
+    fn direct_loop_label(&self, node: &SyntaxNode) -> Option<(u32, String)> {
+        node.children()
+            .into_iter()
+            .find_map(|element| match element {
+                SyntaxElement::Token(token) if token.kind() == SyntaxKind::Lifetime => {
+                    let name = token
+                        .text()
+                        .strip_prefix('\'')
+                        .unwrap_or(token.text())
+                        .to_string();
+                    Some((token.offset(), name))
+                }
+                _ => None,
+            })
+    }
+
+    fn loop_label_id(&self, node: &SyntaxNode) -> Option<LabelId> {
+        self.direct_loop_label(node)
+            .map(|(offset, _)| LabelId::from_source_offset(offset))
+    }
+
+    /// 沿 CST 祖先链解析最近可见循环；遇到函数/闭包边界后不再解析，
+    /// 只继续检查是否存在跨边界同名标签以给出更准确的诊断。
+    fn lower_jump_label(&mut self, node: &SyntaxNode) -> Option<LabelId> {
+        let (jump_offset, jump_name) = self.direct_loop_label(node)?;
+        let mut ancestor = node.parent().cloned();
+        let mut crossed_function = false;
+        let mut matching_label_outside_function = false;
+        while let Some(current) = ancestor {
+            match current.kind() {
+                SyntaxKind::FnDef
+                | SyntaxKind::ClosureExpr
+                | SyntaxKind::KernelDef
+                | SyntaxKind::MacroDef => {
+                    crossed_function = true;
+                }
+                SyntaxKind::ForStmt | SyntaxKind::WhileStmt => {
+                    if let Some((label_offset, label_name)) = self.direct_loop_label(&current)
+                        && label_name == jump_name
+                    {
+                        if crossed_function {
+                            matching_label_outside_function = true;
+                            break;
+                        }
+                        return Some(LabelId::from_source_offset(label_offset));
+                    }
+                }
+                _ => {}
+            }
+            ancestor = current.parent().cloned();
+        }
+
+        if matching_label_outside_function {
+            self.fail_at(
+                jump_offset,
+                &format!("loop label '{jump_name} cannot cross a function boundary"),
+            );
+        } else {
+            self.fail_at(jump_offset, &format!("unresolved loop label '{jump_name}"));
+        }
+        None
     }
 
     pub(super) fn lower_fn(&mut self, node: &SyntaxNode) -> Option<HirStmt> {

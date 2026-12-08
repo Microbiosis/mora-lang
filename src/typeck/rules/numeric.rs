@@ -243,7 +243,7 @@ fn walk_stmt(
         HirStmtKind::Expr(expr) | HirStmtKind::Return(Some(expr)) => {
             walk_expr(expr, results, trusted, diagnostics);
         }
-        HirStmtKind::Return(None) | HirStmtKind::Break(_) | HirStmtKind::Continue(_) => {}
+        HirStmtKind::Return(None) | HirStmtKind::Break { .. } | HirStmtKind::Continue { .. } => {}
         HirStmtKind::FnDef { params, body, .. } => {
             let mut local = trusted.clone();
             for param in params {
@@ -282,13 +282,14 @@ fn walk_stmt(
             var,
             iterable,
             body,
+            ..
         } => {
             walk_expr(iterable, results, trusted, diagnostics);
             let mut local = trusted.clone();
             local.insert(var.clone(), false);
             walk_stmt(body, results, &mut local, diagnostics);
         }
-        HirStmtKind::While { cond, body } => {
+        HirStmtKind::While { cond, body, .. } => {
             walk_expr(cond, results, trusted, diagnostics);
             let mut local = trusted.clone();
             walk_stmt(body, results, &mut local, diagnostics);

@@ -7,6 +7,7 @@
 //! 3. **析构与遍历都是显式栈**：20,000 层嵌套不会打爆 1 MiB 线程栈。
 
 use std::mem;
+use std::num::NonZeroU32;
 
 use crate::common::types::{EffectRow, GenericParamKind, TypeHint};
 use crate::common::{BinaryOp, Literal};
@@ -14,6 +15,27 @@ use crate::common::{BinaryOp, Literal};
 use super::id::{NodeId, NodeIdRef};
 use super::scope::MacroScopeSet;
 use super::span::HirSpan;
+
+/// 循环标签的编译期身份。
+///
+/// 身份来自标签 token 在编译单元中的唯一字节偏移，不占用变量命名空间；
+/// 显式克隆 HIR 时保持不变，使循环声明与跳转引用继续指向同一目标。
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct LabelId(NonZeroU32);
+
+impl LabelId {
+    pub(crate) fn from_source_offset(offset: u32) -> Self {
+        let raw = offset
+            .checked_add(1)
+            .and_then(NonZeroU32::new)
+            .expect("loop label source offset exhausted");
+        Self(raw)
+    }
+
+    pub fn get(self) -> u32 {
+        self.0.get()
+    }
+}
 
 /// 内建操作码（`print` / `assert` / ...）。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -382,14 +404,20 @@ pub enum HirStmtKind {
         var: String,
         iterable: HirExpr,
         body: Box<HirStmt>,
+        label: Option<LabelId>,
     },
     While {
         cond: HirExpr,
         body: Box<HirStmt>,
+        label: Option<LabelId>,
     },
     Return(Option<HirExpr>),
-    Break(String),
-    Continue(String),
+    Break {
+        label: Option<LabelId>,
+    },
+    Continue {
+        label: Option<LabelId>,
+    },
     TypeAlias {
         name: String,
         target: TypeHint,
@@ -522,7 +550,7 @@ impl HirStmt {
                 out.push(Work::Expr(iterable));
                 out.push(Work::Stmt(*body));
             }
-            HirStmtKind::While { cond, body } => {
+            HirStmtKind::While { cond, body, .. } => {
                 out.push(Work::Expr(cond));
                 out.push(Work::Stmt(*body));
             }
@@ -595,8 +623,8 @@ impl HirStmt {
                 }
             }
             HirStmtKind::Expr(expr) => out.push(Work::Expr(expr)),
-            HirStmtKind::Break(_)
-            | HirStmtKind::Continue(_)
+            HirStmtKind::Break { .. }
+            | HirStmtKind::Continue { .. }
             | HirStmtKind::TypeAlias { .. }
             | HirStmtKind::EnumDef { .. }
             | HirStmtKind::Import(_)

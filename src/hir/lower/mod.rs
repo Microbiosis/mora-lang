@@ -28,7 +28,7 @@ use crate::hir::id::NodeIdGen;
 use crate::hir::node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
     HirParam, HirPattern, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind,
-    HirStructField, HirTraitMethod,
+    HirStructField, HirTraitMethod, LabelId,
 };
 use crate::hir::program::HirProgram;
 use crate::hir::scope::MacroScopeSet;

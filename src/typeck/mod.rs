@@ -21,6 +21,8 @@ pub mod ext_methods;
 pub mod hir_hm;
 /// GPU kernel 类型检查层（共享内存静态边界证明算法）。
 pub(crate) mod kernel;
+/// Static policy lints, including the reviewed dynamic-type density census.
+pub mod lint;
 /// 内建函数 / 方法 / 模块方法签名数据表与解释层（唯一事实源）。
 pub mod methods;
 /// 类型数据模型算法层（数据定义唯一位于 crate::common::types）。

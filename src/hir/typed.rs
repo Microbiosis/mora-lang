@@ -183,7 +183,9 @@ impl TypedHirProgram {
     pub fn snapshot(&self) -> AnalysisSnapshot {
         let mut entries = Vec::new();
         for (id, span) in expression_nodes(&self.program) {
-            if let Some(ty) = self.results.expr_type(id) {
+            if let Some(ty) = self.results.expr_type(id)
+                && is_user_presentable(ty)
+            {
                 entries.push(SnapshotEntry {
                     id,
                     line: span.line,
@@ -282,7 +284,9 @@ impl AnalysisSnapshot {
     pub fn from_results(program: &HirProgram, results: &TypeckResults) -> Self {
         let mut entries = Vec::new();
         for (id, span) in expression_nodes(program) {
-            if let Some(ty) = results.expr_type(id) {
+            if let Some(ty) = results.expr_type(id)
+                && is_user_presentable(ty)
+            {
                 entries.push(SnapshotEntry {
                     id,
                     line: span.line,
@@ -313,6 +317,32 @@ impl AnalysisSnapshot {
 /// 检查器内部状态当作用户可见的类型文本。
 pub(crate) fn is_user_presentable(ty: &Type) -> bool {
     !type_has_unpresentable_part(ty)
+}
+
+/// Recovery sentinels are never valid components of a public contract.
+pub(crate) fn has_recovery_type(ty: &Type) -> bool {
+    match ty {
+        Type::Unknown | Type::Error => true,
+        Type::List(inner)
+        | Type::Channel(inner)
+        | Type::TaskHandle(inner)
+        | Type::ForAll(_, inner) => has_recovery_type(inner),
+        Type::Dict(key, value) | Type::Result_(key, value) => {
+            has_recovery_type(key) || has_recovery_type(value)
+        }
+        Type::Tuple(items) => items.iter().any(|item| has_recovery_type(item)),
+        Type::Union(items) => items.iter().any(has_recovery_type),
+        Type::Cons(head, tail) => has_recovery_type(head) || has_recovery_type(tail),
+        Type::Arrow(input, output, _) => has_recovery_type(input) || has_recovery_type(output),
+        Type::Concrete {
+            generics, traits, ..
+        } => generics.iter().any(has_recovery_type) || traits.iter().any(has_recovery_type),
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            generics.iter().any(has_recovery_type)
+        }
+        Type::Tensor { dtype, .. } => has_recovery_type(dtype),
+        _ => false,
+    }
 }
 
 fn type_has_unpresentable_part(ty: &Type) -> bool {
@@ -374,6 +404,7 @@ fn binding_nodes(program: &HirProgram, results: &TypeckResults) -> Vec<SnapshotB
                 };
                 if let Some(name) = name
                     && let Some(ty) = results.binding(stmt.id())
+                    && is_user_presentable(ty)
                 {
                     out.push(SnapshotBinding {
                         name: name.to_string(),
@@ -439,6 +470,29 @@ pub fn expression_count(program: &HirProgram) -> usize {
 mod tests {
     use super::*;
     use crate::common::types::TypeVarId;
+    use crate::hir::{NodeIdGen, parse_hir};
+
+    #[test]
+    fn lsp_projection_filters_recovery_from_entries_and_bindings() {
+        let mut ids = NodeIdGen::new();
+        let program = parse_hir("let broken = 1\nlet poisoned = 2\n", &mut ids)
+            .expect("parse binding fixture");
+        let nodes = expression_nodes(&program);
+        let mut results = TypeckResults::new();
+        for (id, _) in &nodes {
+            results.insert_expr_type(*id, Type::Int);
+        }
+        results.insert_binding(program.stmts[0].id(), Type::Unknown);
+        results.insert_binding(program.stmts[1].id(), Type::Error);
+
+        let snapshot = AnalysisSnapshot::from_results(&program, &results);
+        assert_eq!(snapshot.entries().len(), nodes.len());
+        assert!(
+            snapshot.bindings().is_empty(),
+            "recovery bindings must not enter LSP snapshots: {:?}",
+            snapshot.bindings()
+        );
+    }
 
     #[test]
     fn lsp_projection_fails_closed_for_recovery_and_open_conclusions() {

@@ -42,16 +42,16 @@ export task client_config_ca_file(server_name: string, ca_path: string, alpn: li
   return TlsClientConfig(server_name = server_name, ca_pem = ca_pem, alpn = alpn, insecure_skip_verify = false)
 end
 
-export task server_config_to_dict(cfg: TlsServerConfig): dict<string, any>
-  let d: dict<string, any> = {}
+export task server_config_to_dict(cfg: TlsServerConfig): dict<string, string | list<string>>
+  let d: dict<string, string | list<string>> = {}
   assign d = d.set("cert_pem", cfg.cert_pem)
   assign d = d.set("key_pem", cfg.key_pem)
   assign d = d.set("alpn", cfg.alpn)
   return d
 end
 
-export task client_config_to_dict(cfg: TlsClientConfig): dict<string, any>
-  let d: dict<string, any> = {}
+export task client_config_to_dict(cfg: TlsClientConfig): dict<string, string | list<string> | bool>
+  let d: dict<string, string | list<string> | bool> = {}
   if cfg.server_name != "" then
     assign d = d.set("server_name", cfg.server_name)
   end

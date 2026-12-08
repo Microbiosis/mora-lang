@@ -63,7 +63,7 @@ export task trace_span(cat: string, name: string, f: any): any
   return res
 end
 
-export task trace_http_middleware(): any
+export task trace_http_middleware(): closure
   return fn(req: any, stream: any, next_fn: any)
   let p = profiler()
   let t0 = p.now_ns()

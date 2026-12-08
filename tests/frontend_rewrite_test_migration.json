@@ -2506,6 +2506,90 @@
       "reason": "R2-6 Fix Round 1 fixes named-only arange stop slot selection and its static result shape.",
       "related_item": "Task R2-6 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/any_policy.rs::any_census_is_complete_and_density_lint_is_configurable",
+      "category": "added",
+      "reason": "R2-7 pins the complete reviewed census and configurable per-module density lint.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::baseline_count_and_file_count_are_recorded_correctly",
+      "category": "added",
+      "reason": "R2-7 records and verifies the immutable 301-occurrence/46-file baseline.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::every_occurrence_is_classified_and_unclassified_drift_fails",
+      "category": "added",
+      "reason": "R2-7 requires every occurrence to have a reviewed classification and rejects unclassified drift.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::new_implicit_any_insertion_fails_the_audit",
+      "category": "added",
+      "reason": "R2-7 forbids silent implicit Any insertion through the census audit.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::explicit_contract_entries_remain_allowed",
+      "category": "added",
+      "reason": "R2-7 preserves reviewed explicit dynamic contracts while auditing all other occurrences.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::stale_reviewed_ledger_group_fails_the_audit",
+      "category": "added",
+      "reason": "R2-7 rejects count drift in an already reviewed ledger group.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::ledger_and_density_configuration_reject_invalid_baselines_and_paths",
+      "category": "added",
+      "reason": "R2-7 validates ledger baseline arithmetic and repository-relative density configuration paths.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::unknown_error_public_signatures_are_rejected",
+      "category": "added",
+      "reason": "R2-7 rejects explicit and inferred recovery types in exported signatures.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::explicit_any_public_signatures_remain_allowed",
+      "category": "added",
+      "reason": "R2-7 preserves explicit dynamic public contracts while rejecting recovery sentinels.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::lsp_snapshots_do_not_expose_unknown_error",
+      "category": "added",
+      "reason": "R2-7 filters recovery types from LSP expression snapshots.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::default_and_custom_density_limits_emit_l3002_deterministically",
+      "category": "added",
+      "reason": "R2-7 emits deterministic L3002 diagnostics for default and custom density limits.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "hir::typed::tests::lsp_projection_filters_recovery_from_entries_and_bindings",
+      "category": "added",
+      "reason": "R2-7 filters recovery types from LSP binding snapshots.",
+      "related_item": "Task R2-7",
+      "added_kind": "new_coverage"
     }
   ]
 }

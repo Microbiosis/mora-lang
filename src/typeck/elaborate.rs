@@ -23,7 +23,7 @@ use crate::common::types::Type;
 use crate::common::types::TypeHint;
 use crate::hir::program::HirProgram;
 use crate::hir::results::TypeckResults;
-use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes};
+use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has_recovery_type};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::TypeError;
@@ -67,6 +67,7 @@ fn finish_elaborate(
     // 本程序声明、导入模块导出，或内置类型名。幽灵类型（Tuple/HttpResponse/Task
     // 等既不可构造也没有运行时值）在这里被拒，与旧前端的标注白名单同一边界。
     errors.extend(validate_annotations(&hir, &output.known_named_types));
+    errors.extend(validate_public_signatures(&hir, &output.results));
     if !errors.is_empty() {
         return Err(errors);
     }
@@ -122,6 +123,7 @@ pub fn analyze_for_lsp(
     populate_result_tables(hir, &mut output);
     let mut errors = output.errors;
     errors.extend(validate_annotations(hir, &output.known_named_types));
+    errors.extend(validate_public_signatures(hir, &output.results));
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
     let mut diagnostics = hir.diagnostics().to_vec();
     diagnostics.extend(output.diagnostics);
@@ -455,6 +457,114 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
             _ => {}
         }
     }
+}
+
+/// Exported values and functions must expose checked, recovery-free contracts.
+///
+/// Explicit annotations are already checked by `validate_annotations`; this
+/// boundary additionally rejects inferred exports whose final conclusion is
+/// missing or poisoned, including nested recovery sentinels.
+fn validate_public_signatures(program: &HirProgram, results: &TypeckResults) -> Vec<TypeError> {
+    let mut errors = Vec::new();
+    for stmt in &program.stmts {
+        let HirStmtKind::Export { decl, .. } = &stmt.kind else {
+            continue;
+        };
+        match &decl.kind {
+            HirStmtKind::FnDef {
+                name,
+                params,
+                return_type,
+                ..
+            } => {
+                for param in params {
+                    if let Some(hint) = &param.type_hint {
+                        validate_public_hint(decl, name, hint, &mut errors);
+                    }
+                }
+                if let Some(hint) = return_type {
+                    validate_public_hint(decl, name, hint, &mut errors);
+                }
+                if let Some(ty) = results.binding(decl.id())
+                    && has_recovery_type(ty)
+                {
+                    errors.push(public_signature_error(
+                        decl,
+                        format!(
+                            "public signature for '{name}' contains recovery type '{}'",
+                            ty.name()
+                        ),
+                    ));
+                }
+                match results.fn_return_type(name) {
+                    Some(ty) if !has_recovery_type(ty) => {}
+                    Some(ty) => errors.push(public_signature_error(
+                        decl,
+                        format!(
+                            "public signature for '{name}' contains recovery type '{}'",
+                            ty.name()
+                        ),
+                    )),
+                    None if return_type.is_some() => {}
+                    None => errors.push(public_signature_error(
+                        decl,
+                        format!(
+                            "public signature for '{name}' has no checked return type (inferred recovery type)"
+                        ),
+                    )),
+                }
+            }
+            HirStmtKind::Let {
+                name, type_hint, ..
+            } => {
+                if let Some(hint) = type_hint {
+                    validate_public_hint(decl, name, hint, &mut errors);
+                }
+                match results.binding(decl.id()) {
+                    Some(ty) if !has_recovery_type(ty) => {}
+                    Some(ty) => errors.push(public_signature_error(
+                        decl,
+                        format!(
+                            "public signature for '{name}' contains recovery type '{}'",
+                            ty.name()
+                        ),
+                    )),
+                    None => errors.push(public_signature_error(
+                        decl,
+                        format!(
+                            "public signature for '{name}' has no checked type (inferred recovery type)"
+                        ),
+                    )),
+                }
+            }
+            _ => {}
+        }
+    }
+    errors
+}
+
+fn validate_public_hint(
+    stmt: &HirStmt,
+    name: &str,
+    hint: &crate::common::types::TypeHint,
+    errors: &mut Vec<TypeError>,
+) {
+    let ty = hint.to_type();
+    if has_recovery_type(ty) {
+        errors.push(public_signature_error(
+            stmt,
+            format!(
+                "public signature for '{name}' contains recovery type '{}'",
+                ty.name()
+            ),
+        ));
+    }
+}
+
+fn public_signature_error(stmt: &HirStmt, message: String) -> TypeError {
+    let mut error = TypeError::new(stmt.span.span.line + 1, message);
+    error.column = stmt.span.span.column + 1;
+    error
 }
 
 /// 遍历整棵程序，校验全部类型注解（声明头 / 形参 / 返回 / 字段 / 变体载荷 / 闭包形参）。

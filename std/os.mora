@@ -27,7 +27,7 @@ export task is_confined(): bool ! io
   return file.is_confined()
 end
 
-export task env(key: string): any ! io
+export task env(key: string): string | nil ! io
   return file.env(key)
 end
 

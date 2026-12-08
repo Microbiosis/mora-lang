@@ -1,0 +1,2695 @@
+{
+  "schema_version": 1,
+  "baseline": {
+    "commit": "31f481402081e9bfb46c610f456c04255259ebce",
+    "occurrences": 301,
+    "files": 46,
+    "file_counts": {
+      "src/hir/type_syntax.rs": 5,
+      "src/lsp/providers/hir_tree.rs": 1,
+      "src/pipeline.rs": 1,
+      "src/typeck/builtin_methods/dict.rs": 2,
+      "src/typeck/builtin_methods/list.rs": 1,
+      "src/typeck/builtin_methods/scalar.rs": 2,
+      "src/typeck/builtin_methods/tensor.rs": 10,
+      "src/typeck/builtin_methods/tests.rs": 14,
+      "src/typeck/builtin_methods/text.rs": 1,
+      "src/typeck/ext_methods/concurrency.rs": 1,
+      "src/typeck/ext_methods/modules.rs": 4,
+      "src/typeck/ext_methods/resource.rs": 2,
+      "src/typeck/ext_methods/runtime.rs": 2,
+      "src/typeck/ext_methods/tests.rs": 12,
+      "src/typeck/hir_hm/diagnostics.rs": 1,
+      "src/typeck/hir_hm/env.rs": 7,
+      "src/typeck/hir_hm/expr/builtin.rs": 6,
+      "src/typeck/hir_hm/expr/call.rs": 3,
+      "src/typeck/hir_hm/expr/control.rs": 4,
+      "src/typeck/hir_hm/expr/mod.rs": 6,
+      "src/typeck/hir_hm/expr/unpack.rs": 11,
+      "src/typeck/hir_hm/method_dispatch.rs": 7,
+      "src/typeck/hir_hm/pattern.rs": 2,
+      "src/typeck/hir_hm/signature.rs": 7,
+      "src/typeck/hir_hm/tests.rs": 3,
+      "src/typeck/hir_hm/type_util.rs": 8,
+      "src/typeck/methods/mod.rs": 7,
+      "src/typeck/methods/module_rules.rs": 3,
+      "src/typeck/methods/registry/methods.rs": 30,
+      "src/typeck/methods/registry/tables.rs": 36,
+      "src/typeck/model/device.rs": 3,
+      "src/typeck/model/type_def.rs": 13,
+      "src/typeck/modules/hir.rs": 10,
+      "src/typeck/modules/mod.rs": 2,
+      "src/typeck/net_methods/tests.rs": 1,
+      "src/typeck/solver/mod.rs": 4,
+      "src/typeck/solver/unify.rs": 31,
+      "src/typeck/solver/util.rs": 2,
+      "src/typeck/tensor_rules/assoc.rs": 7,
+      "src/typeck/tensor_rules/container.rs": 3,
+      "src/typeck/tensor_rules/elementwise.rs": 2,
+      "src/typeck/tensor_rules/method.rs": 7,
+      "src/typeck/tensor_rules/rule.rs": 6,
+      "src/typeck/tensor_rules/shared.rs": 1,
+      "src/typeck/tensor_rules/tests.rs": 4,
+      "src/typeck/trait_methods/mod.rs": 6
+    }
+  },
+  "entries": [
+    {
+      "path": "src/common/numeric_cast.rs",
+      "snippet": "target.map(Type::from_dtype).unwrap_or(Type::Any)",
+      "line": 136,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": false
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "\"channel\" => Type::Channel(Box::new(Type::Any)),",
+      "line": 577,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "\"task_handle\" | \"taskhandle\" => Type::TaskHandle(Box::new(Type::Any)),",
+      "line": 578,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "\"any\" => Type::Any,",
+      "line": 581,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Source-level any syntax deliberately lowers to the explicit dynamic type.",
+      "baseline": true
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "return DeviceType::Any;",
+      "line": 733,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "return DeviceType::Any;",
+      "line": 737,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": false
+    },
+    {
+      "path": "src/hir/type_syntax.rs",
+      "snippet": "\"_\" | \"any\" => DeviceType::Any,",
+      "line": 741,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/hir/typed.rs",
+      "snippet": "Type::Any",
+      "line": 350,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/hir/typed.rs",
+      "snippet": "results.insert_fn_return_type(\"any_fn\".to_string(), Type::Any);",
+      "line": 501,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/hir/typed.rs",
+      "snippet": "results.insert_fn_return_type(\"nested_fn\".to_string(), Type::List(Box::new(Type::Any)));",
+      "line": 505,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/hir/typed.rs",
+      "snippet": "generics: vec![Type::Any],",
+      "line": 510,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/lsp/providers/hir_tree.rs",
+      "snippet": "Box::new(Type::Any),",
+      "line": 145,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/mir/control/lower/state.rs",
+      "snippet": "Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),",
+      "line": 1766,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": false
+    },
+    {
+      "path": "src/mir/control/lower/state.rs",
+      "snippet": "Type::Any",
+      "line": 1873,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": false
+    },
+    {
+      "path": "src/pipeline.rs",
+      "snippet": ".push((name.clone(), crate::common::types::Type::Any));",
+      "line": 390,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Eval host bindings are an explicit dynamic interoperability boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/dict.rs",
+      "snippet": "\"set\" => Type::Dict(Box::new(key.clone()), Box::new(Type::Any)),",
+      "line": 21,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/dict.rs",
+      "snippet": "\"json\" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 27,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "JSON projection is an explicit dynamic object boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/list.rs",
+      "snippet": "\"flatten\" => Type::List(Box::new(Type::Any)),",
+      "line": 47,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/scalar.rs",
+      "snippet": "\"to_dtype\" | \"to\" => Type::Any,",
+      "line": 62,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Explicit dtype conversion returns a dynamically typed scalar by contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/scalar.rs",
+      "snippet": "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
+      "line": 70,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Explicit dtype conversion returns a dynamically typed scalar by contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "//! `DeviceType::Any`/`Type::Any` 标记。HM 在调用点做的校验（`transpose` 的秩、",
+      "line": 14,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Comment documents a remaining dynamic fallback or open type boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "\"to_list\" => Type::List(Box::new(Type::Any)),",
+      "line": 120,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "\"to_list\" => Type::List(Box::new(Type::Any)),",
+      "line": 153,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "// 结果 dtype 由实参决定：按 HM 非静态 dtype 实参时的 Type::Any 回落给出。",
+      "line": 162,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Comment documents a remaining dynamic fallback or open type boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 164,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "// 结果 device 由实参决定：按 HM 设备实参无法静态确定时的 DeviceType::Any 回落给出。",
+      "line": 168,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Comment documents a remaining dynamic fallback or open type boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 172,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 176,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tensor.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 178,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&ints, \"flatten\"), Some(list(Type::Any)));",
+      "line": 174,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&d, \"set\"), Some(dict(Type::String, Type::Any)));",
+      "line": 222,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&x, \"to_list\"), Some(list(Type::Any)));",
+      "line": 334,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "Some(tensor(Type::Any, ranked_shape(), cpu.clone()))",
+      "line": 350,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "Some(tensor(Type::Float, ranked_shape(), DeviceType::Any))",
+      "line": 355,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "Some(tensor(Type::Any, ranked_shape(), DeviceType::Any))",
+      "line": 360,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "Type::Any,",
+      "line": 423,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&receiver, \"to_dtype\"), Some(Type::Any));",
+      "line": 557,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&receiver, \"to\"), Some(Type::Any));",
+      "line": 558,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "Some(Type::Any),",
+      "line": 673,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "let nullable_any = Type::Union(vec![Type::Any, Type::Nil]);",
+      "line": 900,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "let json_object = Type::Dict(Box::new(Type::String), Box::new(Type::Any));",
+      "line": 950,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/tests.rs",
+      "snippet": "assert_eq!(method(&receiver, \"to_dtype\"), Some(Type::Any));",
+      "line": 1026,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/builtin_methods/text.rs",
+      "snippet": "\"json\" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 39,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "JSON projection is an explicit dynamic object boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/mod.rs",
+      "snippet": "/// `Type::Any` reached a boundary where the core must not accept it.",
+      "line": 48,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/mod.rs",
+      "snippet": "/// (`hir::type_syntax` lowers `any` to `Type::Any`), and the solver treats",
+      "line": 51,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/mod.rs",
+      "snippet": "Type::Any => Err(CoreError::any_not_allowed(",
+      "line": 409,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/ext_methods/concurrency.rs",
+      "snippet": "\"spawn\" => Type::TaskHandle(Box::new(Type::Any)),",
+      "line": 60,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/modules.rs",
+      "snippet": "\"parse\" => Type::Any,",
+      "line": 45,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic module parsing, random selection, or parallel report is an explicit boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/modules.rs",
+      "snippet": "\"parallel\" => list_of(dict_of(Type::String, Type::Any)),",
+      "line": 112,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic module parsing, random selection, or parallel report is an explicit boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/modules.rs",
+      "snippet": "\"rand_choice\" => Type::Any,",
+      "line": 129,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic module parsing, random selection, or parallel report is an explicit boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/modules.rs",
+      "snippet": "\"shuffle\" => list_of(Type::Any),",
+      "line": 131,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic module parsing, random selection, or parallel report is an explicit boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/resource.rs",
+      "snippet": "\"run_profiled\" => dict_of(Type::String, Type::Any),",
+      "line": 32,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Runtime/profiler report dictionaries are explicit dynamic metadata boundaries.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/resource.rs",
+      "snippet": "\"cost_report\" => dict_of(Type::String, Type::Any),",
+      "line": 38,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Runtime/profiler report dictionaries are explicit dynamic metadata boundaries.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/runtime.rs",
+      "snippet": "\"events\" => list_of(dict_of(Type::String, Type::Any)),",
+      "line": 39,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Runtime/profiler report dictionaries are explicit dynamic metadata boundaries.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/runtime.rs",
+      "snippet": "\"summary\" => dict_of(Type::String, Type::Any),",
+      "line": 40,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Runtime/profiler report dictionaries are explicit dynamic metadata boundaries.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "let nested = result(list(Type::Float), dict(Type::String, Type::Any));",
+      "line": 53,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(dict(Type::String, Type::Any))",
+      "line": 57,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(task_handle(Type::Any)),",
+      "line": 101,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(dict(Type::String, Type::Any))",
+      "line": 188,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(dict(Type::String, Type::Any))",
+      "line": 207,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(list(dict(Type::String, Type::Any)))",
+      "line": 297,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "assert_eq!(ext(&prof, \"summary\"), Some(dict(Type::String, Type::Any)));",
+      "line": 299,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "assert_eq!(modm(\"json\", \"parse\"), Some(Type::Any));",
+      "line": 307,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Some(list(dict(Type::String, Type::Any)))",
+      "line": 412,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "assert_eq!(modm(\"random\", \"rand_choice\"), Some(Type::Any));",
+      "line": 422,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "assert_eq!(modm(\"random\", \"shuffle\"), Some(list(Type::Any)));",
+      "line": 424,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/ext_methods/tests.rs",
+      "snippet": "Type::Any,",
+      "line": 460,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/diagnostics.rs",
+      "snippet": "Type::Error | Type::Any | Type::Unknown | Type::TypeVar(_) | Type::TraitObject { .. }",
+      "line": 19,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/effect_row.rs",
+      "snippet": "if matches!(ty, Type::Any | Type::Unknown | Type::Error) {",
+      "line": 12,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/hir_hm/effect_row.rs",
+      "snippet": "return Some(Type::TaskHandle(Box::new(Type::Any)));",
+      "line": 658,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "receiver_ty: Type::Any,",
+      "line": 158,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "receiver_ty: Type::Any,",
+      "line": 187,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "receiver_ty: Type::Any,",
+      "line": 238,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "vec![Type::List(Box::new(Type::Any))],",
+      "line": 490,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "Type::Any,",
+      "line": 491,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "vec![Type::List(Box::new(Type::Any))],",
+      "line": 496,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/env.rs",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 497,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "| Type::Any",
+      "line": 111,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "Type::String | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "line": 119,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "Type::String | Type::Nil | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "line": 126,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "| Type::Any",
+      "line": 278,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "\"try_call\" => Type::Result_(Box::new(Type::Any), Box::new(Type::String)),",
+      "line": 336,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "try_call is an explicit host-interoperability result boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/builtin.rs",
+      "snippet": "_ => Type::Any,",
+      "line": 337,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An uncovered rule path silently returns dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/call.rs",
+      "snippet": "if matches!(param, Type::Any) || is_unknown_like(&arg_ty) {",
+      "line": 59,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/call.rs",
+      "snippet": "Type::Int | Type::Float | Type::Any | Type::TypeVar(_) => arg_ty,",
+      "line": 272,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Call rule explicitly handles dynamic operands or the JSON object boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/call.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any))",
+      "line": 687,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Call rule explicitly handles dynamic operands or the JSON object boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/control.rs",
+      "snippet": "Type::Closure | Type::Task | Type::Builtin => Type::Any,",
+      "line": 51,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Callable identities without a precise signature are widened to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/control.rs",
+      "snippet": "&& !matches!(other, Type::Any) =>",
+      "line": 279,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/control.rs",
+      "snippet": "Type::Nil | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "line": 329,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/control.rs",
+      "snippet": "&& !matches!(&applied, Type::Any | Type::Unknown | Type::TypeVar(_))",
+      "line": 360,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": "&& !matches!(other, Type::Any)",
+      "line": 312,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": "!is_meta(other) && !matches!(other, Type::Any) && !is_unknown_like(other);",
+      "line": 328,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": ".then_some(Type::Any);",
+      "line": 590,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An uncovered rule path silently returns dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": "Type::Any",
+      "line": 1301,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": "if matches!(resolved, Type::Any) {",
+      "line": 1329,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/mod.rs",
+      "snippet": "return Type::Any;",
+      "line": 1330,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "line": 10,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "Type::Device(_) | Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "line": 17,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "line": 25,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "| Type::Any",
+      "line": 344,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "| Type::Any",
+      "line": 400,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "Type::Any => {",
+      "line": 433,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "DeviceType::Any => {",
+      "line": 491,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "&& !matches!(dtype.as_ref(), Type::Any | Type::Unknown | Type::Error)",
+      "line": 793,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "&& !matches!(device, DeviceType::Any)",
+      "line": 816,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/expr/unpack.rs",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "line": 933,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "return Some(Type::Any);",
+      "line": 38,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An uncovered rule path silently returns dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "\"to_dict\" | \"schema\" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 953,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic reflection or explicit any receiver preserves runtime dispatch.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "if matches!(param, Type::Any) || is_unknown_like(arg_ty) || !is_covered_type(param) {",
+      "line": 1126,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "if matches!(receiver, Type::Any) {",
+      "line": 1202,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic reflection or explicit any receiver preserves runtime dispatch.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "return Some(MethodResolution::External(Type::Any));",
+      "line": 1203,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "Type::Any | Type::Unknown | Type::Error => continue,",
+      "line": 1216,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Dynamic reflection or explicit any receiver preserves runtime dispatch.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/hir_hm/method_dispatch.rs",
+      "snippet": "return Some(MethodResolution::External(Type::Any));",
+      "line": 1257,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/pattern.rs",
+      "snippet": ".filter(|ty| !is_unknown_like(ty) && !matches!(ty, Type::Any | Type::TypeVar(_)));",
+      "line": 14,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/pattern.rs",
+      "snippet": "let inner_ty = if !is_unknown_like(&ascribed) && !matches!(ascribed, Type::Any) {",
+      "line": 64,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": "let dispatch_ty = declared.clone().unwrap_or(Type::Any);",
+      "line": 126,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": ".unwrap_or(Type::Any);",
+      "line": 136,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": ".unwrap_or(Type::Any),",
+      "line": 185,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": ".unwrap_or(Type::Any);",
+      "line": 194,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": "let dispatch_ty = declared.clone().unwrap_or(Type::Any);",
+      "line": 468,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/signature.rs",
+      "snippet": "let dispatch_ret = declared_ret.clone().unwrap_or(Type::Any);",
+      "line": 506,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/tests.rs",
+      "snippet": "Type::Any,",
+      "line": 921,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/tests.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 975,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/tests.rs",
+      "snippet": "Type::Any,",
+      "line": 987,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/tests.rs",
+      "snippet": "Type::Dict(Box::new(Type::Any), Box::new(Type::Any)),",
+      "line": 1004,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "is_meta(ty) || matches!(ty, Type::Any) || is_unknown_like(ty)",
+      "line": 40,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) | Type::DynTensor => true,",
+      "line": 81,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) => true,",
+      "line": 85,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "let open_tail = matches!(current, Type::TypeVar(_) | Type::Any | Type::Error);",
+      "line": 274,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "line": 477,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/hir_hm/type_util.rs",
+      "snippet": "(Type::Any, other) | (other, Type::Any) => Some(other.clone()),",
+      "line": 498,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 143,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 211,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 242,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "params: vec![Type::Any],",
+      "line": 245,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 248,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "params: vec![Type::Union(vec![Type::String, Type::Any])],",
+      "line": 251,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/mod.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 254,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/module_rules.rs",
+      "snippet": "&& !matches!(path, Type::String | Type::CheckedPath | Type::Any)",
+      "line": 286,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Module path rule explicitly accepts dynamic any at the host path boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/module_rules.rs",
+      "snippet": "&& !matches!(path, Type::String | Type::CheckedPath | Type::Any)",
+      "line": 314,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Module path rule explicitly accepts dynamic any at the host path boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/module_rules.rs",
+      "snippet": "Type::Unknown | Type::Any | Type::Error | Type::TypeVar(_)",
+      "line": 342,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Module path rule explicitly accepts dynamic any at the host path boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 84,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 135,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 162,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"value\".to_string(), Type::Any),",
+      "line": 240,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(k.clone(), Box::new(Type::Any)),",
+      "line": 242,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 267,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 475,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"fn\".to_string(), Type::Any),",
+      "line": 571,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::TaskHandle(Box::new(Type::Any)),",
+      "line": 573,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"input\".to_string(), Type::Any),",
+      "line": 774,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"input\".to_string(), Type::Any),",
+      "line": 781,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"wrt_indices\".to_string(), Type::Any),",
+      "line": 788,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"arg1\".to_string(), Type::Any),",
+      "line": 796,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"arg2\".to_string(), Type::Any),",
+      "line": 797,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 831,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"input\".to_string(), Type::Any),",
+      "line": 836,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 838,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"callback\".to_string(), Type::Any),",
+      "line": 878,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"callback\".to_string(), Type::Any),",
+      "line": 1062,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 1182,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Box::new(Type::Any),",
+      "line": 1194,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 1199,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"indices\".to_string(), Type::Any),",
+      "line": 1319,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 1339,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"shape\".to_string(), Type::Any),",
+      "line": 1352,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 1420,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "(\"rhs\".to_string(), Type::Any),",
+      "line": 1442,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Any,",
+      "line": 1484,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
+      "line": 1519,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/methods.rs",
+      "snippet": "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
+      "line": 1538,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
+      "line": 14,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
+      "line": 25,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"left\".to_string(), Type::Any),",
+      "line": 59,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"right\".to_string(), Type::Any),",
+      "line": 60,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
+      "line": 70,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "params: vec![(\"macro\".to_string(), Type::Any)],",
+      "line": 75,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "return_type: Type::Any,",
+      "line": 77,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
+      "line": 131,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
+      "line": 158,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Channel(Box::new(Type::Any)),",
+      "line": 204,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 244,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 262,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"data\".to_string(), Type::Any),",
+      "line": 283,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 305,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 319,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 333,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"primals\".to_string(), Type::Any),",
+      "line": 334,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"tangents\".to_string(), Type::Any),",
+      "line": 335,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 337,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 344,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"input\".to_string(), Type::Any),",
+      "line": 345,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 354,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"params\".to_string(), Type::Any),",
+      "line": 355,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "vec![(\"value\".to_string(), Type::Any)],",
+      "line": 435,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
+      "line": 436,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "vec![(\"error\".to_string(), Type::Any)],",
+      "line": 442,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
+      "line": 443,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "vec![(\"f\".to_string(), Type::Any)],",
+      "line": 449,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::String)),",
+      "line": 450,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"math\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 456,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"stats\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 457,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "(\"linalg\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 458,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "Ret::Any => Type::Any,",
+      "line": 491,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/methods/registry/tables.rs",
+      "snippet": "params.push((format!(\"a{i}\"), Type::Any));",
+      "line": 534,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/device.rs",
+      "snippet": "(DeviceType::Any, _) | (_, DeviceType::Any) => true,",
+      "line": 8,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/device.rs",
+      "snippet": "DeviceType::Any => write!(f, \"_\"),",
+      "line": 24,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 31,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 33,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "Type::Any => \"any\".to_string(),",
+      "line": 66,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "if matches!(**dtype, Type::Any)",
+      "line": 193,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "&& matches!(device, DeviceType::Any)",
+      "line": 195,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "if matches!(self, Type::Any) || matches!(expected, Type::Any) {",
+      "line": 394,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "|| matches!(**d1, Type::Any | Type::TypeVar(TypeVarId::Meta(_)))",
+      "line": 463,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "|| matches!(**d2, Type::Any | Type::TypeVar(TypeVarId::Meta(_)));",
+      "line": 464,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "if matches!(self, Type::Any) || matches!(super_ty, Type::Any) {",
+      "line": 576,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "|| matches!(**d1, Type::Any | Type::TypeVar(TypeVarId::Meta(_)))",
+      "line": 638,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/model/type_def.rs",
+      "snippet": "|| matches!(**d2, Type::Any | Type::TypeVar(TypeVarId::Meta(_)));",
+      "line": 639,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Type/device model defines naming, compatibility, or subtyping for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": "let param_types = vec![Type::Any; params.len()];",
+      "line": 257,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Module projection invents dynamic parameters or returns for missing signature data.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": "let ty = Type::curried_arrow(&param_types, Type::Any, &EffectRow::Empty);",
+      "line": 258,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Module projection invents dynamic parameters or returns for missing signature data.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": ".unwrap_or(Type::Any),",
+      "line": 375,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": ".unwrap_or(Type::Any),",
+      "line": 384,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": ".unwrap_or(Type::Any);",
+      "line": 512,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": ".unwrap_or(Type::Any);",
+      "line": 523,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": ".unwrap_or(Type::Any),",
+      "line": 622,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": "assert_eq!(**input, Type::Any);",
+      "line": 879,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": "assert_eq!(*current, Type::Any);",
+      "line": 882,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/hir.rs",
+      "snippet": "&& **output == Type::Any),",
+      "line": 888,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/mod.rs",
+      "snippet": "Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,",
+      "line": 573,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unresolved metavariable is erased to dynamic any at an export boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/modules/mod.rs",
+      "snippet": "Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,",
+      "line": 652,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unresolved metavariable is erased to dynamic any at an export boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/net_methods/tests.rs",
+      "snippet": "Type::Any,",
+      "line": 275,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/rules/builtins.rs",
+      "snippet": "Type::Any => Type::Any,",
+      "line": 11,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Rule owns the explicit any/empty-union dynamic dict-key boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/rules/builtins.rs",
+      "snippet": "Type::Union(members) if members.is_empty() => Type::Any,",
+      "line": 12,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Rule owns the explicit any/empty-union dynamic dict-key boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/rules/builtins.rs",
+      "snippet": "matches!(key, Type::Any) || matches!(key, Type::Union(members) if members.is_empty())",
+      "line": 22,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Rule owns the explicit any/empty-union dynamic dict-key boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/solver/mod.rs",
+      "snippet": "\"list\" => Type::List(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any))),",
+      "line": 592,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/mod.rs",
+      "snippet": "let v = it.next().unwrap_or(Type::Any);",
+      "line": 596,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/mod.rs",
+      "snippet": "\"channel\" => Type::Channel(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any))),",
+      "line": 599,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/mod.rs",
+      "snippet": "Type::TaskHandle(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any)))",
+      "line": 601,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "DeviceType::Any => return Type::Any,",
+      "line": 127,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::Int) | (Type::Int, Type::Any) => Type::Int,",
+      "line": 520,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::Float) | (Type::Float, Type::Any) => Type::Float,",
+      "line": 521,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::Scalar(dt)) | (Type::Scalar(dt), Type::Any) => Type::Scalar(*dt),",
+      "line": 522,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, u) | (u, Type::Any) if is_number_union(u) => u.clone(),",
+      "line": 523,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::String) | (Type::String, Type::Any) if bc.allow_string => Type::String,",
+      "line": 524,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::Bytes) | (Type::Bytes, Type::Any) if bc.allow_string => Type::Bytes,",
+      "line": 525,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, Type::Any) => Type::Any,",
+      "line": 526,
+      "count": 3,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::TypeVar(TypeVarId::Meta(_)), Type::Any)",
+      "line": 597,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "| (Type::Any, Type::TypeVar(TypeVarId::Meta(_))) => Type::Any,",
+      "line": 598,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(DeviceType::Any, _) | (_, DeviceType::Any) => Ok(()),",
+      "line": 794,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, _) | (_, Type::Any) => Ok(subst.clone()),",
+      "line": 848,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "|| members.iter().any(|m| matches!(m, Type::Any))",
+      "line": 975,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "if members.is_empty() || members.iter().any(|m| matches!(m, Type::Any)) {",
+      "line": 990,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "(Type::Any, _) | (_, Type::Any) => Ok(subst.clone()),",
+      "line": 1060,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "assert!(unify(&Type::Unknown, &Type::Any, &subst).is_err());",
+      "line": 1434,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "assert!(!Type::Unknown.compatible_with(&Type::Any));",
+      "line": 1437,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/unify.rs",
+      "snippet": "assert!(!Type::Unknown.subtype_of(&Type::Any));",
+      "line": 1438,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/util.rs",
+      "snippet": "Type::Any => return Type::Union(vec![]),",
+      "line": 89,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/solver/util.rs",
+      "snippet": "(Span::default(), Type::Any),",
+      "line": 216,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Solver defines unification, subtyping, or normalization for explicit any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "_ => Some(DeviceType::Any),",
+      "line": 380,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "Type::Any | Type::Error | Type::TypeVar(_) => Some(Type::any_tensor()),",
+      "line": 553,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor associativity rule explicitly guards dynamic dtype/device operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "| Type::Any",
+      "line": 566,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor associativity rule explicitly guards dynamic dtype/device operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "Type::Any | Type::Error | Type::TypeVar(_) => Some(Type::any_tensor()),",
+      "line": 575,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor associativity rule explicitly guards dynamic dtype/device operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "Type::Bytes | Type::Any | Type::Error | Type::TypeVar(_)",
+      "line": 605,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor associativity rule explicitly guards dynamic dtype/device operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "let dtype = dtype_arg(slot(slots, 2)).ok()?.unwrap_or(Type::Any);",
+      "line": 612,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/assoc.rs",
+      "snippet": "Type::Any | Type::Error | Type::TypeVar(_) => return Some(Type::any_tensor()),",
+      "line": 634,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor associativity rule explicitly guards dynamic dtype/device operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/container.rs",
+      "snippet": "is_numeric(ty) || matches!(ty, Type::TypeVar(TypeVarId::Meta(_)) | Type::Any)",
+      "line": 70,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/container.rs",
+      "snippet": "let dtype = if d1 == d2 { (**d1).clone() } else { Type::Any };",
+      "line": 103,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/container.rs",
+      "snippet": "crate::common::types::DeviceType::Any",
+      "line": 112,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/elementwise.rs",
+      "snippet": "(Type::Scalar(dtype), Type::Any) | (Type::Any, Type::Scalar(dtype)) => {",
+      "line": 156,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Tensor numeric rule explicitly recognizes dynamic scalar operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "Type::Any | Type::Unknown | Type::Error | Type::TypeVar(_)",
+      "line": 184,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor method rule explicitly guards dynamic dtype/device values.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "known(Type::List(Box::new(Type::Any)))",
+      "line": 367,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A container signature erases its element or value type to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "known(tensor(dtype_arg.unwrap_or(Type::Any), shape, device))",
+      "line": 400,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "known(tensor(dtype, shape, device_arg.unwrap_or(DeviceType::Any)))",
+      "line": 415,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "Type::Any | Type::Unknown | Type::Error | Type::TypeVar(_)",
+      "line": 909,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor method rule explicitly guards dynamic dtype/device values.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "Type::Any",
+      "line": 927,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor method rule explicitly guards dynamic dtype/device values.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/method.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 930,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor method rule explicitly guards dynamic dtype/device values.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "if matches!(left, DeviceType::Any) {",
+      "line": 267,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 373,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 375,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 381,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "device: DeviceType::Any,",
+      "line": 383,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/rule.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 389,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor rule constructs or recognizes the explicit dynamic tensor boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/shared.rs",
+      "snippet": "is_numeric(scalar) || matches!(scalar, Type::Scalar(_) | Type::TypeVar(_) | Type::Any)",
+      "line": 174,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor numeric rule explicitly recognizes dynamic scalar operands.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/tests.rs",
+      "snippet": "assert_eq!(matmul_type(&Type::Any, &f32_tensor(dims(&[2, 2]))), None);",
+      "line": 225,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/tests.rs",
+      "snippet": "binary_numeric_type(BinaryOp::Add, &f16, &Type::Any),",
+      "line": 411,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/tests.rs",
+      "snippet": "Some(tensor(DType::F64, dims(&[4]), DeviceType::Any))",
+      "line": 522,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/tests.rs",
+      "snippet": "dtype: Box::new(Type::Any),",
+      "line": 561,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Test pins explicit dynamic-any semantics or fail-closed handling.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "//! - 源码未写返回类型时登记为 `Type::Any`，与 HM 侧",
+      "line": 9,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unannotated signature position is projected as dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "//!   `unwrap_or(Type::Any)`）一致。",
+      "line": 11,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "A missing conclusion silently falls back to dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "Type::Any,",
+      "line": 296,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unannotated signature position is projected as dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "table.register_trait(\"Named\", vec![method(\"label\", Type::Any)]);",
+      "line": 360,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unannotated signature position is projected as dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "Some(Type::Any)",
+      "line": 363,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unannotated signature position is projected as dynamic any.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/trait_methods/mod.rs",
+      "snippet": "assert_eq!(table.trait_method(\"Named\", \"label\"), Some(&Type::Any));",
+      "line": 365,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "An unannotated signature position is projected as dynamic any.",
+      "baseline": true
+    }
+  ]
+}

@@ -139,7 +139,7 @@ fn pub_fn_census() -> BTreeMap<String, (String, usize)> {
     out
 }
 
-/// **普查规模**：`pub fn` 总数落在 `[250, 745]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
+/// **普查规模**：`pub fn` 总数落在 `[250, 775]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
 /// 树架构 Stage C/C1 新增无损 CST 基座，R1-1 增加中立前端契约，R1-6 增加唯一公开的 v2 CST 入口后）。
 ///
 /// 低于下界说明抽样的源码树变了；高于上界说明**新增了大量 public API**，
@@ -179,9 +179,13 @@ fn d386_pub_fn_census_scale_is_stable() {
     // for the conformance matrix's real lowering stage and
     // `clear_lowering_method_effect_row` for key-level fail-closed probes.
     // Both are wired through contract tests; measured census: 747.
+    // R2-7 adds 25 unique public names for the reviewed Any census/ledger,
+    // configurable density policy, and structured lint errors. They are the
+    // external contract surface consumed by `tests/any_policy.rs`; the measured
+    // census is 772 and the zero-reference baseline remains unchanged.
     assert!(
-        (250..=750).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 750] —— 源码树结构变了？",
+        (250..=775).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 775] —— 源码树结构变了？",
         c.len()
     );
 }

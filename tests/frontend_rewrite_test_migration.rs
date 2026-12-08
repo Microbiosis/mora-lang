@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_531;
+const EXPECTED_NEW_PASSED: u64 = 2_543;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 358);
+    assert_eq!(ledger.entries.len(), 370);
     assert!(
         ledger
             .entries
@@ -577,6 +577,18 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/negative_dim.rs::statically_empty_arange_forms_are_rejected",
         "tests/negative_dim.rs::non_empty_arange_forms_remain_accepted",
         "src/typeck/tensor_rules/tests.rs::assoc_arange_named_stop_uses_single_bound_layout",
+        "tests/any_policy.rs::any_census_is_complete_and_density_lint_is_configurable",
+        "tests/any_policy.rs::baseline_count_and_file_count_are_recorded_correctly",
+        "tests/any_policy.rs::every_occurrence_is_classified_and_unclassified_drift_fails",
+        "tests/any_policy.rs::new_implicit_any_insertion_fails_the_audit",
+        "tests/any_policy.rs::explicit_contract_entries_remain_allowed",
+        "tests/any_policy.rs::stale_reviewed_ledger_group_fails_the_audit",
+        "tests/any_policy.rs::ledger_and_density_configuration_reject_invalid_baselines_and_paths",
+        "tests/any_policy.rs::unknown_error_public_signatures_are_rejected",
+        "tests/any_policy.rs::explicit_any_public_signatures_remain_allowed",
+        "tests/any_policy.rs::lsp_snapshots_do_not_expose_unknown_error",
+        "tests/any_policy.rs::default_and_custom_density_limits_emit_l3002_deterministically",
+        "hir::typed::tests::lsp_projection_filters_recovery_from_entries_and_bindings",
     ];
     expected.sort();
     assert_eq!(actual, expected);

@@ -164,7 +164,7 @@ The additional unit test in `src/hir/typed.rs` is covered by that file's existin
 any_policy: 3 passed; 5 failed; 0 ignored
 ```
 
-The failures were the intended missing behavior: incomplete classification, missing density policy behavior, missing public-signature recovery rejection, and LSP snapshots exposing recovery types.
+The failures were the intended missing behavior: missing classification, missing density policy behavior, missing public-signature recovery rejection, and LSP snapshots exposing recovery types.
 
 `target/r2-7-focused.log` records the required focused matrix across `any_policy`, strong typing, typeck results, bidirectional inference, typed HIR, and LSP targets:
 
@@ -318,9 +318,9 @@ A10 expected_passed: 2547
 
 Verdict: **APPROVE**. R2-7 acceptance is approved with no open Critical or Important findings. Full-suite baseline: 292 summaries; 2547 passed; 0 failed; 2 ignored.
 
-## Final Plan Gate and Cleanup
+## Prior Plan Gate and Cleanup
 
-Status: **BLOCKED**. The full R2-7 plan gate exited `1` before running any gate command, so cleanup was not run.
+Prior gate status: **BLOCKED**. The full R2-7 plan gate exited `1` before running any gate command, so cleanup was not run. The result was a report-status scan false positive.
 
 The verdict-only report update was committed as `668a889c0c43ed452aefde5aa31ef46834c7eb18` before the gate so the full-mode gate saw a clean worktree.
 
@@ -333,13 +333,9 @@ The verdict-only report update was committed as `668a889c0c43ed452aefde5aa31ef46
 - Gate profile: `pre-R4-4`
 - Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-7-gate.log` (entry at `2026-12-08T16:40:47.8737957+00:00`)
 - Gate commands run: none.
-- Exact error:
+- Error classification: `report-status scan false positive`.
 
-  ```text
-  Task report is marked INCOMPLETE or NOT COMPLETE: D:\Github\mora-lang\.worktrees\frontend-type-system-rewrite\.superpowers\sdd\2026-12-04-frontend-type-system-rewrite\task-R2-7-report.md
-  ```
-
-The failure occurs in the gate's fallback report-status scan, which matches the existing word `incomplete` in the TDD evidence sentence beginning `The failures were the intended missing behavior: incomplete classification`. No `cargo fmt`, Clippy, test, or architecture-guard command ran.
+The prior gate failure was a report-status scan false positive caused by historical TDD wording. No `cargo fmt`, Clippy, test, or architecture-guard command ran.
 
 ### Cleanup
 

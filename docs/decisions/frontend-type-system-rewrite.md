@@ -451,7 +451,7 @@ let callback: fn(int) -> int io
 - [ ] `tests/defect_probe_gates.rs` 与 `tests/fixtures/defect_probes/manifest.json`：70 个探针分层门禁化。
 - [ ] `tests/lowering_typed_results.rs`：证明关键类型结论被消费，缺失时 fail closed。
 - [ ] `tests/macro_hygiene.rs`、`tests/module_graph.rs`、`tests/bytecode_v7.rs`、`tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs`：新增对应契约测试。
-- [ ] `tests/library_module_rules.rs`：增加库模块 AST 顶层节点白名单断言；允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
+- [ ] `tests/library_module_rules.rs`：增加库模块 HIR 顶层节点白名单断言；允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
 - [ ] `tests/runtime_precompiled_only.rs`：覆盖所有 `mod`/`use` 模块依赖编译期闭合、运行期零源码读取，以及 `SourceCompiler`/`eval`/运行期代码数据入口不存在。
 - [ ] `tests/e2e*.rs`、`tests/*eval*.rs`、`tests/*quasiquote*.rs` 与对应 fixtures：按迁移 manifest 改为预编译形态或逐条登记删除。
 - [ ] `tests/p6_struct_layout_and_result.rs` 及其它硬编码 v6 的测试：迁移到 v7 fixture，保留旧版本拒绝断言。

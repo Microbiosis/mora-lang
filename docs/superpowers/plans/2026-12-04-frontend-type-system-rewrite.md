@@ -1156,7 +1156,7 @@ git add src/typeck/modules/graph.rs src/typeck/modules/source.rs src/typeck/modu
 git commit -m "feat: add compile-time module graph"
 ```
 
-### Task R3-2: Enforce library module AST top-level rules
+### Task R3-2: Enforce library module HIR top-level rules
 
 **Files:**
 - Create: `src/typeck/modules/library_rules.rs`
@@ -1167,7 +1167,7 @@ git commit -m "feat: add compile-time module graph"
 - Consumes: `ModuleGraph`, `HirProgram`.
 - Produces: `validate_library_module(&HirProgram) -> Vec<Diagnostic>`.
 
-- [ ] **Step 1: Write failing AST whitelist tests**
+- [ ] **Step 1: Write failing HIR whitelist tests**
 
 ```rust
 #[test]
@@ -1186,7 +1186,7 @@ fn library_modules_allow_private_declarations_but_not_top_level_bindings() {
 cargo test --test library_module_rules library_modules_allow_private_declarations_but_not_top_level_bindings
 ```
 
-Expected: FAIL because `let mut` and non-public constants are not rejected by an AST whitelist.
+Expected: FAIL because `let mut` and non-public constants are not rejected by an HIR whitelist.
 
 - [ ] **Step 3: Implement the whitelist**
 
@@ -1204,7 +1204,7 @@ Expected: PASS.
 
 ```bash
 git add src/typeck/modules/library_rules.rs src/typeck/modules/mod.rs tests/library_module_rules.rs
-git commit -m "feat: enforce library module AST whitelist"
+git commit -m "feat: enforce library module HIR whitelist"
 ```
 
 ### Task R3-3: Implement compile-time hygienic macros

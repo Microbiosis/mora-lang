@@ -134,7 +134,7 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 - [ ] 编译期卫生宏单轨；运行期宏、`macroexpand`、`eval`、`quote`/`read`/`quasiquote`、`Value::Code` 与 REPL 入口为 0。
 - [ ] 所有 `mod`/`use` 模块依赖编译期闭合；runtime 仅消费预编译 `ControlProgram`，无 `SourceCompiler`。
 - [ ] `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支为 0。
-- [ ] 库模块 AST 顶层白名单：允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
+- [ ] 库模块 HIR 顶层白名单：允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
 - [ ] `BYTECODE_VERSION` 在 codec 与守卫中均为 7，并有一致性断言；v6 fixture 被拒绝。
 - [ ] 旧栈路径/符号删除台账保持严格 0。
 - [ ] 测试迁移 manifest 满足 §4.1，登记数等于基线差值且原因非空。

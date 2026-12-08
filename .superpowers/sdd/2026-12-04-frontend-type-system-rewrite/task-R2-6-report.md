@@ -294,3 +294,29 @@ PASS
 Verdict: **APPROVE**. R2-6 acceptance is approved with no open Critical or Important findings. Full-suite baseline: 291 summaries; 2531 passed; 0 failed; 2 ignored.
 
 The stale `docs/decisions/strong-typing-policy.md` exemption is explicitly superseded by the newer Accepted ADR and is non-blocking. Normative-document synchronization remains outside R2-6 and is deferred to the planned R4-4 migration.
+
+## Final Plan Gate and Cleanup
+
+The verdict-only report update was committed as `f8b0dd9a9c4451bd4780b51cbeaeca442868198a` before the gate so the full-mode gate saw a clean worktree. This results append was made after cleanup because the report is tracked.
+
+### Plan gate
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R2-6 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-6-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: `PASS`
+- Mode: full (`ValidateOnly: False`)
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-6-gate.log` (entry at `2026-12-08T09:31:55.3941008+00:00`)
+- Passed commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`.
+- Full-suite result: 291 summaries; 2531 passed; 0 failed; 2 ignored.
+- Architecture guard result: 2 summaries; 12 passed; 0 failed; 0 ignored.
+
+### Cleanup
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean_build_artifacts.ps1 -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: removed `19454` files, `11.4 GiB` total.
+- `target/` is absent after cleanup; the preserved gate log remains present.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (entry at `2026-12-08T09:32:54.7185551+00:00`).
+
+No push, merge, or main-checkout modification was performed. R2-7 and later tasks were not started.

@@ -139,6 +139,8 @@ pub enum RuleViolation {
         constructor: String,
         dtype: Box<Type>,
     },
+    /// 已知维度不在 Mora 的正整数域 `ℤ≥1` 内。
+    NonPositiveDimension { value: i64 },
 }
 
 impl RuleViolation {
@@ -218,6 +220,10 @@ impl RuleViolation {
             RuleViolation::RandomDType { constructor, dtype } => (
                 format!("floating-point tensor DType for Tensor::{constructor}()"),
                 format!("Tensor<{}>", dtype.name()),
+            ),
+            RuleViolation::NonPositiveDimension { value } => (
+                "positive tensor dimension (>= 1)".to_string(),
+                format!("dimension {value}"),
             ),
         };
         TypeError::UnificationFailure {

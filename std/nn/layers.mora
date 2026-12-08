@@ -520,23 +520,33 @@ export impl CausalLM
   end
 end
 
+task state_dict_tensor(tensors: dict<string, DynTensor>, name: string): DynTensor
+  let value = tensors[name]
+  if value == nil then
+    assert(false, "missing state_dict tensor: " + name)
+    return Tensor ::zeros([1], "f32", "cpu").into_dyn()
+  else
+    return value
+  end
+end
+
 // Construct a `CausalLM` from a loaded tensor dictionary (`safetensors` or `gguf`).
 export task causal_lm_from_state_dict(cfg: ModelConfig, tensors: dict<string, DynTensor>): CausalLM
-  let emb_w = tensors["model.embed_tokens.weight"]
+  let emb_w = state_dict_tensor(tensors, "model.embed_tokens.weight")
   let emb = Embedding(weight = emb_w, vocab_size = cfg.vocab_size, d_model = cfg.d_model, dtype = cfg.dtype, device = cfg.device)
   let blks: list<TransformerBlock> = []
   let i = 0
   while i < cfg.n_layers
     let p = "model.layers." + str(i) + "."
-    let an = RMSNorm(weight = tensors[p + "input_layernorm.weight"], eps = cfg.rms_eps)
-    let att = GroupedQueryAttention(w_q = tensors[p + "self_attn.q_proj.weight"], w_k = tensors[p + "self_attn.k_proj.weight"], w_v = tensors[p + "self_attn.v_proj.weight"], w_o = tensors[p + "self_attn.o_proj.weight"], n_heads = cfg.n_heads, n_kv_heads = cfg.n_kv_heads, head_dim = cfg.d_model / cfg.n_heads, rope_theta = cfg.rope_theta)
-    let fn_norm = RMSNorm(weight = tensors[p + "post_attention_layernorm.weight"], eps = cfg.rms_eps)
-    let ffn = SwiGLU(w_gate = tensors[p + "mlp.gate_proj.weight"], w_up = tensors[p + "mlp.up_proj.weight"], w_down = tensors[p + "mlp.down_proj.weight"])
+    let an = RMSNorm(weight = state_dict_tensor(tensors, p + "input_layernorm.weight"), eps = cfg.rms_eps)
+    let att = GroupedQueryAttention(w_q = state_dict_tensor(tensors, p + "self_attn.q_proj.weight"), w_k = state_dict_tensor(tensors, p + "self_attn.k_proj.weight"), w_v = state_dict_tensor(tensors, p + "self_attn.v_proj.weight"), w_o = state_dict_tensor(tensors, p + "self_attn.o_proj.weight"), n_heads = cfg.n_heads, n_kv_heads = cfg.n_kv_heads, head_dim = cfg.d_model / cfg.n_heads, rope_theta = cfg.rope_theta)
+    let fn_norm = RMSNorm(weight = state_dict_tensor(tensors, p + "post_attention_layernorm.weight"), eps = cfg.rms_eps)
+    let ffn = SwiGLU(w_gate = state_dict_tensor(tensors, p + "mlp.gate_proj.weight"), w_up = state_dict_tensor(tensors, p + "mlp.up_proj.weight"), w_down = state_dict_tensor(tensors, p + "mlp.down_proj.weight"))
     assign blks = blks.push(TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn))
     assign i = i + 1
   end
-  let fnorm = RMSNorm(weight = tensors["model.norm.weight"], eps = cfg.rms_eps)
-  let head = tensors["lm_head.weight"]
+  let fnorm = RMSNorm(weight = state_dict_tensor(tensors, "model.norm.weight"), eps = cfg.rms_eps)
+  let head = state_dict_tensor(tensors, "lm_head.weight")
   return CausalLM(config = cfg, embed = emb, blocks = blks, final_norm = fnorm, lm_head = head)
 end
 

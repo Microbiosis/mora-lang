@@ -607,6 +607,16 @@ end
 fn unpack_autograd_jvp_symbolic_dag_fbip_fmt_and_live_gpu() {
     // 1. Differentiability (`value_and_grad`, `jvp`, `trace_value_and_grad_dag`) + FBIP reuse through `unpack`
     let ad_fbip_src = r#"
+task required_stat(key: string): int
+  let value = fbip_stats().get(key)
+  if value == nil then
+    assert(false, "missing FBIP stat: " + key)
+    return 0
+  else
+    return value
+  end
+end
+
 task dyn_quad_loss(x_dyn: DynTensor): float
   unpack x_dyn as x: Tensor<D, [N], Dev> in
     let three = Tensor::full([1], 3.0, D, Dev)
@@ -656,7 +666,7 @@ let owned = Tensor::from_list([-1.0, 2.0, -3.0, 4.0], "f32", "cpu")
 let orig_sid = owned.storage_id()
 fbip_reset_stats()
 let out_dyn = reuse_through_unpack(owned.into_dyn())
-let host_reuses = fbip_stats()["tensor_host_reuses"]
+let host_reuses = required_stat("tensor_host_reuses")
 assert_eq(out_dyn.storage_id(), orig_sid, "into_dyn + unpack must preserve unique ownership for FBIP")
 assert(host_reuses >= 1, "expected at least 1 host tensor FBIP reuse through unpack")
 true

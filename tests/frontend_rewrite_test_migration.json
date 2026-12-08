@@ -2359,6 +2359,97 @@
       "reason": "R2-5 Fix Round 1 regresses LSP building symbol and typed snapshots from malformed jump HIR.",
       "related_item": "Task R2-5 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::dict_index_is_nullable_and_invalid_dimensions_are_static_errors",
+      "category": "added",
+      "reason": "R2-6 pins nullable dict indexing and static rejection of a known zero tensor dimension.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::dict_index_is_optional_for_representative_key_and_value_types",
+      "category": "added",
+      "reason": "R2-6 verifies dict indexing infers Optional(V) for representative value types through real HIR inference.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::dict_index_annotation_requires_optional_value",
+      "category": "added",
+      "reason": "R2-6 rejects bare value annotations for possibly missing dict keys while accepting optional annotations.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::unknown_dict_method_is_rejected_with_available_method_guidance",
+      "category": "added",
+      "reason": "R2-6 rejects unknown methods on static dicts and lists the available built-in methods.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::explicitly_dynamic_dict_key_dispatch_still_runs",
+      "category": "added",
+      "reason": "R2-6 preserves runtime key dispatch for an explicitly dynamic dict<any, any> receiver.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/dict_index_nullable.rs::static_dict_value_any_does_not_enable_key_dispatch",
+      "category": "added",
+      "reason": "R2-6 keeps the dynamic dispatch boundary on the key type rather than the value type.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::negative_and_zero_constructor_dimensions_are_static_errors",
+      "category": "added",
+      "reason": "R2-6 rejects statically known negative and zero dimensions across tensor constructors.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::positive_constructor_dimensions_remain_accepted",
+      "category": "added",
+      "reason": "R2-6 preserves valid positive tensor constructor dimensions.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::zero_dimension_annotations_are_static_errors",
+      "category": "added",
+      "reason": "R2-6 pins compile-time rejection of zero-dimensional tensor annotations and acceptance of positive shapes.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::negative_dimension_annotations_fail_at_hir_boundary",
+      "category": "added",
+      "reason": "R2-6 preserves the structured HIR diagnostic for negative tensor dimension annotations.",
+      "related_item": "Task R2-6",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::reshape_rejects_non_positive_target_dimensions",
+      "category": "added",
+      "reason": "R2-6 rejects non-positive reshape target dimensions before volume checking or runtime fallback.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::dynamic_dimensions_are_not_rejected_statically",
+      "category": "added",
+      "reason": "R2-6 keeps runtime dimensions open instead of imposing an unsound static rejection.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/negative_dim.rs::tensor_rule_never_synthesizes_a_zero_dimension_shape",
+      "category": "added",
+      "reason": "R2-6 makes the pure tensor rule own non-positive-dimension violations and refuse invalid result shapes.",
+      "related_item": "Task R2-6",
+      "added_kind": "new_coverage"
     }
   ]
 }

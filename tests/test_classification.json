@@ -469,6 +469,10 @@
       "class": "Contract",
       "note": "Contract tests for dict_homogeneity_diagnostics."
     },
+    "tests/dict_index_nullable.rs": {
+      "class": "Contract",
+      "note": "Contracts for nullable dict indexing, static unknown-method diagnostics, and explicit dynamic-key dispatch."
+    },
     "tests/dict_method_vs_field.rs": {
       "class": "Contract",
       "note": "Contract tests for dict_method_vs_field."
@@ -889,6 +893,10 @@
     "tests/mora_syntax_forms.rs": {
       "class": "Contract",
       "note": "Contract tests for mora_syntax_forms."
+    },
+    "tests/negative_dim.rs": {
+      "class": "Contract",
+      "note": "Contracts for static positive tensor-dimension validation across constructors, annotations, and reshape."
     },
     "tests/nested_loop_jumps.rs": {
       "class": "Contract",

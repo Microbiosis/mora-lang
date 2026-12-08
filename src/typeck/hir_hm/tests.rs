@@ -588,7 +588,10 @@ fn incompatible_list_elements_report_mismatch() {
 fn dict_index_yields_value_type() {
     let (output, program) = infer("let d = { a: 1, b: 2 }\nlet v = d[\"a\"]\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    assert_eq!(let_value_type(&output, &program, 1), Type::Int);
+    assert_eq!(
+        let_value_type(&output, &program, 1),
+        Type::Union(vec![Type::Int, Type::Nil])
+    );
 }
 
 #[test]
@@ -949,7 +952,7 @@ fn is_covered_type_means_unknown_free() {
 ///
 /// 白名单是「方法集合在类型层已建模且封闭」的接收者；豁免参见 ADR
 /// strong-typing-policy §6：显式动态值、dyn Trait、模块对象、GpuKernel、
-/// Bool/Char/Nil（空方法集且运行期报错）、数值标量（数值塔收窄）与 dict（动态记录）。
+/// Bool/Char/Nil（空方法集且运行期报错）、数值标量（数值塔收窄）与显式 any 键 dict。
 #[test]
 fn closed_method_set_boundary_is_explicit() {
     let closed = [
@@ -968,6 +971,8 @@ fn closed_method_set_boundary_is_explicit() {
         Type::Context,
         Type::TcpStream,
         Type::TlsStream,
+        Type::Dict(Box::new(Type::String), Box::new(Type::Int)),
+        Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
         // 并集里每个成员都封闭时才封闭。
         Type::Union(vec![Type::TcpStream, Type::TlsStream]),
     ];
@@ -996,7 +1001,8 @@ fn closed_method_set_boundary_is_explicit() {
         Type::Int,
         Type::Float,
         Type::Scalar(crate::common::DType::F32),
-        Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+        Type::Dict(Box::new(Type::Any), Box::new(Type::Any)),
+        Type::Dict(Box::new(Type::Union(vec![])), Box::new(Type::Int)),
         // 并集含开放成员 → 不封闭。
         Type::Union(vec![Type::String, Type::Unknown]),
     ];

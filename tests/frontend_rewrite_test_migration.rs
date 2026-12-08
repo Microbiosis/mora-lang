@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_510;
+const EXPECTED_NEW_PASSED: u64 = 2_523;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 337);
+    assert_eq!(ledger.entries.len(), 350);
     assert!(
         ledger
             .entries
@@ -556,6 +556,19 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/labeled_loops.rs::labels_inside_control_function_boundaries_resolve_locally",
         "tests/labeled_loops.rs::direct_hir_lowering_rejects_malformed_jump_suffixes",
         "src/lsp/document.rs::malformed_jump_suffix_clears_hir_and_snapshot",
+        "tests/dict_index_nullable.rs::dict_index_is_nullable_and_invalid_dimensions_are_static_errors",
+        "tests/dict_index_nullable.rs::dict_index_is_optional_for_representative_key_and_value_types",
+        "tests/dict_index_nullable.rs::dict_index_annotation_requires_optional_value",
+        "tests/dict_index_nullable.rs::unknown_dict_method_is_rejected_with_available_method_guidance",
+        "tests/dict_index_nullable.rs::explicitly_dynamic_dict_key_dispatch_still_runs",
+        "tests/dict_index_nullable.rs::static_dict_value_any_does_not_enable_key_dispatch",
+        "tests/negative_dim.rs::negative_and_zero_constructor_dimensions_are_static_errors",
+        "tests/negative_dim.rs::positive_constructor_dimensions_remain_accepted",
+        "tests/negative_dim.rs::zero_dimension_annotations_are_static_errors",
+        "tests/negative_dim.rs::negative_dimension_annotations_fail_at_hir_boundary",
+        "tests/negative_dim.rs::reshape_rejects_non_positive_target_dimensions",
+        "tests/negative_dim.rs::dynamic_dimensions_are_not_rejected_statically",
+        "tests/negative_dim.rs::tensor_rule_never_synthesizes_a_zero_dimension_shape",
     ];
     expected.sort();
     assert_eq!(actual, expected);

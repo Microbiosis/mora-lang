@@ -41,6 +41,14 @@ fn p4_4a_inproc_process_group_collectives_and_vram_preservation() {
     // world_size = 4 multiplexed onto just 2 OS worker threads: proves cooperative async
     // collectives NEVER block OS worker threads.
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing stats key: " + key)
+  end
+  return value
+end
+
 task run_inproc_rank(my_pg: process_group, my_r: int): dict<string, any>
   let base = float(my_r + 1)
   let t = Tensor::from_list([base, base * 10.0], "f32")
@@ -98,12 +106,12 @@ while j < 4
 end
 
 let st = pg.stats()
-assert_eq(st["all_reduce_calls"], 16)
-assert_eq(st["all_gather_calls"], 4)
-assert_eq(st["broadcast_calls"], 4)
-assert_eq(st["reduce_scatter_calls"], 4)
-assert_eq(st["barrier_calls"], 4)
-assert(st["bytes_transferred"] > 0)
+assert_eq(required(st, "all_reduce_calls"), 16)
+assert_eq(required(st, "all_gather_calls"), 4)
+assert_eq(required(st, "broadcast_calls"), 4)
+assert_eq(required(st, "reduce_scatter_calls"), 4)
+assert_eq(required(st, "barrier_calls"), 4)
+assert(required(st, "bytes_transferred") > 0)
 
 -- Live GPU VRAM residency preservation check if CUDA/Vulkan/Metal device is present.
 let devs = Tensor::devices()
@@ -143,7 +151,7 @@ if gpu_dev != "cpu" then
 end
 
 let final_out: dict<string, any> = {}
-assign final_out = final_out.set("ok", true).set("gpu_dev", gpu_dev).set("gpu_vram_preserved", gpu_vram_preserved).set("bytes_transferred", st["bytes_transferred"])
+assign final_out = final_out.set("ok", true).set("gpu_dev", gpu_dev).set("gpu_vram_preserved", gpu_vram_preserved).set("bytes_transferred", required(st, "bytes_transferred"))
 final_out
 "#;
 
@@ -178,6 +186,14 @@ fn p4_4a_live_tcp_ring_process_group_collectives() {
     // world_size = 3 live TCP ring sockets multiplexed onto just 2 OS worker threads!
     let src = format!(
         r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing stats key: " + key)
+  end
+  return value
+end
+
 task run_tcp_rank(my_r: int, addrs: list<string>): dict<string, any>
   let pg = tcp_process_group(my_r, 3, addrs)
   assert_eq(pg.rank(), my_r)
@@ -195,7 +211,7 @@ task run_tcp_rank(my_r: int, addrs: list<string>): dict<string, any>
   pg.barrier()
   let st = pg.stats()
   let out: dict<string, any> = {{}}
-  assign out = out.set("rank", my_r).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("gathered", gathered.to_list()).set("bcast", bcast.to_list()).set("scattered", scattered.to_list()).set("bytes", st["bytes_transferred"])
+  assign out = out.set("rank", my_r).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("gathered", gathered.to_list()).set("bcast", bcast.to_list()).set("scattered", scattered.to_list()).set("bytes", required(st, "bytes_transferred"))
   return out
 end
 
@@ -242,6 +258,14 @@ fn p4_4b_trace_profiler_std_trace_compute_gpu_kv_distributed_and_service() {
 import "std/trace"
 import "std/net/http"
 
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing trace key: " + key)
+  end
+  return value
+end
+
 kernel trace_scale_k(x: buf<f32>, out: buf<f32>, n: i32)
   let i = global_id()
   if i < n then
@@ -256,13 +280,13 @@ assert(trace_is_active())
 let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f64")
 let dag = trace_dag(fn(v) (v * 3.0 + 1.0).relu() end, x).fuse()
 let prof = dag.run_profiled(x)
-let dag_out = prof["output"]
+let dag_out = required(prof, "output")
 assert_eq(dag_out.to_list(), [4.0, 7.0, 10.0, 13.0])
-assert(prof["duration_ns"] >= 0)
-assert(len(prof["events"]) >= 2)
-let dag_chrome: string = prof["chrome_json"]
+assert(required(prof, "duration_ns") >= 0)
+assert(len(required(prof, "events")) >= 2)
+let dag_chrome: string = required(prof, "chrome_json")
 let dag_parsed = json.parse(dag_chrome)
-assert(len(dag_parsed["traceEvents"]) >= 2)
+assert(len(required(dag_parsed, "traceEvents")) >= 2)
 
 -- 2. GPU category: custom kernel launch (hardware GPU if available, else CPU fallback)
 let kx = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32")
@@ -309,25 +333,25 @@ trace_stop()
 assert(!trace_is_active())
 
 let summary = trace_summary()
-let cats = summary["categories"]
-assert(summary["event_count"] >= 7)
-assert(cats["compute"] >= 1)
-assert(cats["gpu"] >= 1)
-assert(cats["kv_cache"] >= 1)
-assert(cats["distributed"] >= 2)
-assert(cats["service"] >= 3)
+let cats = required(summary, "categories")
+assert(required(summary, "event_count") >= 7)
+assert(required(cats, "compute") >= 1)
+assert(required(cats, "gpu") >= 1)
+assert(required(cats, "kv_cache") >= 1)
+assert(required(cats, "distributed") >= 2)
+assert(required(cats, "service") >= 3)
 
 let chrome_json = trace_chrome_json()
 let parsed = json.parse(chrome_json)
-assert_eq(parsed["displayTimeUnit"], "ms")
-assert_eq(len(parsed["traceEvents"]), summary["event_count"])
+assert_eq(required(parsed, "displayTimeUnit"), "ms")
+assert_eq(len(required(parsed, "traceEvents")), required(summary, "event_count"))
 
 -- Clean up global profiler buffer before returning
 trace_clear()
-assert_eq(trace_summary()["event_count"], 0)
+assert_eq(required(trace_summary(), "event_count"), 0)
 
 let final_out: dict<string, any> = {}
-assign final_out = final_out.set("event_count", summary["event_count"]).set("chrome_json", chrome_json).set("compute", cats["compute"]).set("gpu", cats["gpu"]).set("kv_cache", cats["kv_cache"]).set("distributed", cats["distributed"]).set("service", cats["service"])
+assign final_out = final_out.set("event_count", required(summary, "event_count")).set("chrome_json", chrome_json).set("compute", required(cats, "compute")).set("gpu", required(cats, "gpu")).set("kv_cache", required(cats, "kv_cache")).set("distributed", required(cats, "distributed")).set("service", required(cats, "service"))
 final_out
 "#;
 

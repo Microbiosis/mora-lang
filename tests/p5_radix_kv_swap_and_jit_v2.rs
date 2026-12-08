@@ -54,6 +54,14 @@ fn available_devices() -> Vec<String> {
 #[test]
 fn p5_2a_radix_prefix_cache_multiturn_cow_and_lru_reclamation() {
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing allocator stat: " + key)
+  end
+  return value
+end
+
 let kv = kv_allocator(6, 2, 2, 4, "f32", "cpu")
 
 -- Turn 1: prefill 4-token shared system prompt [10, 20, 30, 40] + 1 user token [99] (3 pages)
@@ -126,11 +134,11 @@ assert_eq(kv.free_pages(), 0)
 assert_eq(kv.match_prefix([10, 20, 30, 40]), 0)
 
 let st = kv.stats()
-assert_eq(st["prefix_cache_hits"], 2)
-assert_eq(st["prefix_cached_pages"], 0)
-assert_eq(st["prefix_evictions"], 2)
+assert_eq(required(st, "prefix_cache_hits"), 2)
+assert_eq(required(st, "prefix_cached_pages"), 0)
+assert_eq(required(st, "prefix_evictions"), 2)
 kv.free_seq(4)
-st["prefix_cache_hits"]
+required(st, "prefix_cache_hits")
 "#;
     let val = eval_source(src).expect("RadixAttention prefix cache + CoW + LRU eviction");
     assert_eq!(val, Value::Int(2));
@@ -141,6 +149,14 @@ fn p5_2a_live_gpu_vram_radix_prefix_and_swap_under_quota() {
     for dev in available_devices() {
         let src = format!(
             r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing allocator stat: " + key)
+  end
+  return value
+end
+
 -- 4 physical pages x 2 tokens x 2 heads x 4 head_dim x f32 (each page = 2 * 2*2*4*4 = 128 bytes)
 -- Hard quota = 384 bytes (3 pages max!)
 let kv = kv_allocator(4, 2, 2, 4, "f32", "{dev}", 384)
@@ -184,10 +200,10 @@ assert_eq(v10[1][0][0], 20.5f32)
 assert_eq(v10[3][0][0], 40.5f32)
 kv.free_seq(10)
 let st = kv.stats()
-assert(st["prefix_cache_hits"] >= 1)
-assert(st["swap_outs"] >= 1)
-assert(st["swap_ins"] >= 1)
-st["prefix_cache_hits"]
+assert(required(st, "prefix_cache_hits") >= 1)
+assert(required(st, "swap_outs") >= 1)
+assert(required(st, "swap_ins") >= 1)
+required(st, "prefix_cache_hits")
 "#
         );
         let val = eval_source(&src)

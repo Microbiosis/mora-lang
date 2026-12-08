@@ -363,9 +363,13 @@ task unified_pipeline(num_str: string, denom_str: string): result<int, string>
   let st_hdr = safetensors_inspect_bytes(st_bytes)?
   let g_bytes = gguf_encode({"w": w}, {"arch": meta_string("mora")}, 32)?
   let g_file = gguf_decode(g_bytes, "cpu")?
-  let reloaded = g_file.tensors["w"]
-  unpack reloaded as rw: Tensor<f32, [4], cpu> in
-    Ok(int(float(rw[0])) + st_hdr.tensors.len())
+  let reloaded = g_file.tensors.get("w")
+  if reloaded == nil then
+    return Err("missing tensor w")
+  else
+    unpack reloaded as rw: Tensor<f32, [4], cpu> in
+      Ok(int(float(rw[0])) + st_hdr.tensors.len())
+    end
   end
 end
 

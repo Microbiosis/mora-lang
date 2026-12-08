@@ -457,7 +457,33 @@ pub fn tensor_method_rule(
     }
 }
 
-/// `reshape`：目标维度可读时检查体积守恒并给出精确形状。
+/// 方法实参中的已知非正整数维度。
+fn method_arg_dimension_violation(arg: &MethodArg) -> Option<super::rule::RuleViolation> {
+    if let Some(dims) = &arg.dims
+        && let Some(violation) = super::dim::shape_violation(&ShapeType::Ranked(dims.clone()))
+    {
+        return Some(violation);
+    }
+    if let Some(dim) = &arg.dim
+        && let Some(violation) = super::dim::dim_expr_violation(dim)
+    {
+        return Some(violation);
+    }
+    match &arg.value {
+        Some(StaticValue::Int(value) | StaticValue::ScalarInt(value, _)) => {
+            super::dim::non_positive_dimension_violation(*value)
+        }
+        Some(StaticValue::List(items)) => items.iter().find_map(|item| match item {
+            StaticValue::Int(value) | StaticValue::ScalarInt(value, _) => {
+                super::dim::non_positive_dimension_violation(*value)
+            }
+            _ => None,
+        }),
+        _ => None,
+    }
+}
+
+/// `reshape`：目标维度可读时检查正整数域与体积守恒并给出精确形状。
 fn reshape_rule(
     dtype: &Type,
     shape: &ShapeType,
@@ -467,6 +493,11 @@ fn reshape_rule(
 ) -> MethodOutcome {
     if args.is_empty() {
         return arity(1, 0, span);
+    }
+    for arg in args {
+        if let Some(violation) = method_arg_dimension_violation(arg) {
+            return MethodOutcome::Invalid(violation.into_type_error(span));
+        }
     }
     let target_dims = if args.len() == 1 {
         match (&args[0].dims, &args[0].dim) {

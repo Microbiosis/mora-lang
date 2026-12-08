@@ -632,31 +632,36 @@ export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string,
   let rel_offset = 0
   for raw_name in tensor_names
     let name = str(raw_name)
-    let t = tensors[name]
-    let tid = mora_to_ggml_type(t.dtype())
-    if tid < 0 then
-      return Err("gguf: dtype '" + t.dtype() + "' is not directly supported in GGUF")
+    let t = tensors.get(name)
+    if t == nil then
+      return Err("gguf: missing tensor '" + name + "'")
     end
-    let raw_bytes: bytes = t.to_bytes()
-    let nbytes = raw_bytes.len()
-    let aligned_off = align_up(rel_offset, alignment)
-    let gap = aligned_off - rel_offset
-    if gap > 0 then
-      assign payload_chunks = payload_chunks.push(bytes(gap))
-    end
-    if nbytes > 0 then
-      assign payload_chunks = payload_chunks.push(raw_bytes)
-    end
+    if t != nil then
+      let tid = mora_to_ggml_type(t.dtype())
+      if tid < 0 then
+        return Err("gguf: dtype '" + t.dtype() + "' is not directly supported in GGUF")
+      end
+      let raw_bytes: bytes = t.to_bytes()
+      let nbytes = raw_bytes.len()
+      let aligned_off = align_up(rel_offset, alignment)
+      let gap = aligned_off - rel_offset
+      if gap > 0 then
+        assign payload_chunks = payload_chunks.push(bytes(gap))
+      end
+      if nbytes > 0 then
+        assign payload_chunks = payload_chunks.push(raw_bytes)
+      end
 
-    let ggml_dims = reverse_int_list(t.shape())
-    assign parts = parts.push(enc_gguf_string(name))
-    assign parts = parts.push(enc_u32(ggml_dims.len()))
-    for d in ggml_dims
-      assign parts = parts.push(enc_u64(d))
+      let ggml_dims = reverse_int_list(t.shape())
+      assign parts = parts.push(enc_gguf_string(name))
+      assign parts = parts.push(enc_u32(ggml_dims.len()))
+      for d in ggml_dims
+        assign parts = parts.push(enc_u64(d))
+      end
+      assign parts = parts.push(enc_u32(tid))
+      assign parts = parts.push(enc_u64(aligned_off))
+      assign rel_offset = aligned_off + nbytes
     end
-    assign parts = parts.push(enc_u32(tid))
-    assign parts = parts.push(enc_u64(aligned_off))
-    assign rel_offset = aligned_off + nbytes
   end
 
   let header_buf = bytes_concat(parts)
@@ -679,18 +684,23 @@ export task gguf_decode(raw_buf: bytes, device: string = "cpu"): result<GgufFile
   let total = raw_buf.len()
   for raw_name in hdr.tensors.keys()
     let name = str(raw_name)
-    let info = hdr.tensors[name]
-    let abs_start = hdr.data_offset + info.offset
-    let abs_end = abs_start + info.nbytes
-    if abs_end > total then
-      return Err("gguf: tensor '" + name + "' data range exceeds buffer length")
+    let info = hdr.tensors.get(name)
+    if info == nil then
+      return Err("gguf: missing tensor info for '" + name + "'")
     end
-    if info.nbytes == 0 then
-      return Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+    if info != nil then
+      let abs_start = hdr.data_offset + info.offset
+      let abs_end = abs_start + info.nbytes
+      if abs_end > total then
+        return Err("gguf: tensor '" + name + "' data range exceeds buffer length")
+      end
+      if info.nbytes == 0 then
+        return Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+      end
+      let slice = raw_buf[abs_start .. abs_end]
+      let dec = decode_tensor_payload(slice, info.name, info.dims, info.ggml_type, device)?
+      assign out_tensors = out_tensors.set(name, dec)
     end
-    let slice = raw_buf[abs_start .. abs_end]
-    let dec = decode_tensor_payload(slice, info.name, info.dims, info.ggml_type, device)?
-    assign out_tensors = out_tensors.set(name, dec)
   end
   return Ok(GgufFile(header = hdr, metadata = hdr.metadata, tensors = out_tensors))
 end

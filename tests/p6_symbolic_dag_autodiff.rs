@@ -372,6 +372,14 @@ true
 #[test]
 fn p6_2_dead_adjoint_pruning_and_pass0_cse() {
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing DAG report key: " + key)
+  end
+  return value
+end
+
 let x = Tensor::randn([4, 6], "f64")
 let w = Tensor::randn([6, 6], "f64")
 let target = Tensor::randn([4, 6], "f64")
@@ -387,7 +395,7 @@ let f = fn(inp, weight, tgt)
 end
 
 let fwd = trace_dag(f, x, w, target).fuse()
-assert(fwd.cost_report()["algebraic_rewrites"] > 0, "Pass 0 CSE must deduplicate repeated pure ops")
+assert(required(fwd.cost_report(), "algebraic_rewrites") > 0, "Pass 0 CSE must deduplicate repeated pure ops")
 
 let all_grads = fwd.autodiff([0, 1, 2])
 let w_only = fwd.autodiff([1])
@@ -411,6 +419,14 @@ true
 #[test]
 fn p6_2_cost_guided_activation_checkpointing_reduces_peak_memory() {
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing memory-plan key: " + key)
+  end
+  return value
+end
+
 -- Deep 6-layer MLP: saves 6 large [16, 32] activations across fwd->bwd without checkpointing!
 let x = Tensor::randn([16, 32], "f64") * 0.2
 let w1 = Tensor::randn([32, 32], "f64") * 0.15
@@ -433,15 +449,15 @@ end
 let fwd = trace_dag(deep_mlp, x, w1, w2, w3, w4, w5, w6).fuse()
 let full = fwd.autodiff([1, 2, 3, 4, 5, 6])
 let full_mp = full.memory_plan()
-let full_peak = full_mp["planned_peak_bytes"]
+let full_peak = required(full_mp, "planned_peak_bytes")
 
 -- Request a tight memory budget (half of uncheckpointed planned peak)
 let budget = full_peak / 2
 let ckpt = fwd.autodiff_checkpointed([1, 2, 3, 4, 5, 6], budget)
 let ckpt_mp = ckpt.memory_plan()
-let ckpt_peak = ckpt_mp["planned_peak_bytes"]
+let ckpt_peak = required(ckpt_mp, "planned_peak_bytes")
 
-assert(ckpt_mp["rematerialized_nodes"] > 0, "expected checkpointing to rematerialize forward nodes")
+assert(required(ckpt_mp, "rematerialized_nodes") > 0, "expected checkpointing to rematerialize forward nodes")
 assert(ckpt_peak < full_peak, "checkpointing must strictly reduce planned_peak_bytes: " + str(ckpt_peak) + " vs " + str(full_peak))
 
 -- Exact numerical identity of [loss, g_w1..g_w6]
@@ -458,7 +474,7 @@ end
 -- Also test 1-arg overload `fwd.autodiff_checkpointed(budget)`
 let ckpt_all = fwd.autodiff_checkpointed(budget)
 assert_eq(ckpt_all.output_count(), 8)
-assert(ckpt_all.memory_plan()["planned_peak_bytes"] < fwd.autodiff().memory_plan()["planned_peak_bytes"])
+assert(required(ckpt_all.memory_plan(), "planned_peak_bytes") < required(fwd.autodiff().memory_plan(), "planned_peak_bytes"))
 true
 "#;
     assert_eq!(
@@ -520,6 +536,14 @@ fn p6_2_compiled_train_step_causal_lm_e2e_and_eager_parity() {
     let src = r#"
 import "std/nn/layers"
 import "std/nn/optim"
+
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing memory-plan key: " + key)
+  end
+  return value
+end
 
 let has_op = fn(ops: list<string>, target: string)
   for op in ops
@@ -591,7 +615,7 @@ end
 assert(last_loss < first_loss * 0.85, "compiled CausalLM training must decrease loss: " + str(first_loss) + " -> " + str(last_loss))
 
 -- Also verify checkpointed CompiledTrainStep matches step 0 exactly!
-let ckpt_budget = trainer.dag.memory_plan()["planned_peak_bytes"] / 2
+let ckpt_budget = required(trainer.dag.memory_plan(), "planned_peak_bytes") / 2
 let ckpt_trainer = compiled_train_step_new(loss_fn, params0, [], ckpt_budget)
 let ckpt0 = ckpt_trainer.forward_backward(params0)
 assert(math.abs(float(ckpt0.loss.item()) - float(comp0.loss.item())) < 1e-5)
@@ -690,6 +714,14 @@ fn p6_2_gpu_vram_symbolic_autodiff_and_no_output_aliasing() {
     for gpu_dev in target_devices_for_vram_test() {
         let src = format!(
             r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing memory-plan key: " + key)
+  end
+  return value
+end
+
 let gpu_dev = "{gpu_dev}"
 
 -- Exercise f32 on every live hardware GPU (CUDA PTX / Vulkan SPIR-V / Metal MSL),
@@ -731,7 +763,7 @@ end
 assert(float((run2[1].to("cpu") - run1[1].to("cpu")).abs().max()) > 1e-4)
 
 -- Also verify checkpointed autodiff on gpu_dev
-let full_peak = dev_dag.memory_plan()["planned_peak_bytes"]
+let full_peak = required(dev_dag.memory_plan(), "planned_peak_bytes")
 let ckpt_dag = trace_dag(f, x_dev, w1_dev, b1_dev, w2_dev).fuse().autodiff_checkpointed([1, 2, 3], full_peak / 2)
 let ckpt_run = ckpt_dag.run_multi(x_dev, w1_dev, b1_dev, w2_dev)
 let j = 0

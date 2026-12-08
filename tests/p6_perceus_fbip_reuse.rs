@@ -524,6 +524,16 @@ let y = x + 1.0
 #[test]
 fn p6_1_morac_aot_bytecode_preserves_fbip_reuse() {
     let src = r#"
+task required_stat(key: string): int
+  let value = fbip_stats().get(key)
+  if value == nil then
+    assert(false, "missing FBIP stat: " + key)
+    return 0
+  else
+    return value
+  end
+end
+
 task build(n: int): list<int>
   let xs: list<int> = []
   let i = 0
@@ -537,7 +547,7 @@ end
 fbip_reset_stats()
 let xs = build(300)
 let st = fbip_stats()
-print(str(xs.len()) + ":" + str(st["list_inplace_reuses"] >= 290))
+print(str(xs.len()) + ":" + str(required_stat("list_inplace_reuses") >= 290))
 "#;
     let tmp = TempDir::new("p6_1_fbip_morac");
     let src_path = tmp.path().join("fbip.mora");

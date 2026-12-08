@@ -37,6 +37,14 @@ fn eval_source(src: &str) -> Result<Value, String> {
 #[test]
 fn p4_3a_algebraic_simplification_and_dtype_ieee754_safety() {
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing report key: " + key)
+  end
+  return value
+end
+
 task layout_and_pow(x: Tensor<f64, [2, 3], cpu>): Tensor<f64, [2, 3], cpu>
   let t = x.transpose(0, 1).transpose(0, 1)
   let r = t.reshape([3, 2]).reshape([2, 3])
@@ -52,7 +60,7 @@ let rep = opt.cost_report()
 let y_raw = raw.run(x)
 let y_opt = opt.run(x)
 assert_eq(y_raw.to_list(), y_opt.to_list())
-assert(rep["algebraic_rewrites"] >= 4)
+assert(required(rep, "algebraic_rewrites") >= 4)
 
 task int_identities(a: Tensor<i32, [4], cpu>): Tensor<i32, [4], cpu>
   return ((a + 0i32) * 1i32) - 0i32
@@ -62,7 +70,7 @@ let ai = Tensor::from_list([10.0, 20.0, 30.0, 40.0], "i32")
 let raw_i = trace_dag(int_identities, ai)
 let opt_i = raw_i.fuse()
 let rep_i = opt_i.cost_report()
-assert(rep_i["algebraic_rewrites"] >= 3)
+assert(required(rep_i, "algebraic_rewrites") >= 3)
 assert_eq(opt_i.run(ai).to_list(), ai.to_list())
 
 task float_no_unsafe_identity(a: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>
@@ -73,10 +81,10 @@ let af = Tensor::from_list([-0.0, 2.5], "f64")
 let raw_f = trace_dag(float_no_unsafe_identity, af)
 let opt_f = raw_f.fuse()
 let rep_f = opt_f.cost_report()
-assert_eq(rep_f["algebraic_rewrites"], 0)
+assert_eq(required(rep_f, "algebraic_rewrites"), 0)
 let out_f = opt_f.run(af)
 
-[rep["algebraic_rewrites"], rep_i["algebraic_rewrites"], rep_f["algebraic_rewrites"], out_f.to_list()]
+[required(rep, "algebraic_rewrites"), required(rep_i, "algebraic_rewrites"), required(rep_f, "algebraic_rewrites"), out_f.to_list()]
 "#;
     let val = eval_source(src).expect("algebraic simplification + DType guard must pass");
     let Value::List(items) = val else {
@@ -121,6 +129,14 @@ let out_f = opt_f.run(af)
 #[test]
 fn p4_3a_dag_cost_model_roofline_flops_bandwidth_and_fusion_savings() {
     let src = r#"
+task required(d: dict<string, any>, key: string): any
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing report key: " + key)
+  end
+  return value
+end
+
 task heavy_linear(x: Tensor<f32, [64, 64], cpu>, w: Tensor<f32, [64, 64], cpu>, b: Tensor<f32, [64], cpu>): Tensor<f32, [64, 64], cpu>
   return ((x @ w) + b).relu()
 end
@@ -150,16 +166,16 @@ let v = Tensor::ones([1, 16, 8], "f32")
 let d_fa = trace_dag(flash_attn, q, k, v).fuse()
 let r_fa = d_fa.cost_report()
 
-assert_eq(r_lin["bottleneck"], "compute-bound")
-assert_eq(r_ew["bottleneck"], "memory-bound")
-assert(r_lin["total_flops"] >= 524288)
-assert(r_lin["fusion_bytes_saved"] > 0)
-assert(r_ew["fusion_bytes_saved"] > 0)
-assert(r_fa["fusion_bytes_saved"] >= 4096)
-assert(r_ew["native_jit_eligible_nodes"] >= 1)
-assert(len(r_lin["nodes"]) == d_lin.node_count())
+assert_eq(required(r_lin, "bottleneck"), "compute-bound")
+assert_eq(required(r_ew, "bottleneck"), "memory-bound")
+assert(required(r_lin, "total_flops") >= 524288)
+assert(required(r_lin, "fusion_bytes_saved") > 0)
+assert(required(r_ew, "fusion_bytes_saved") > 0)
+assert(required(r_fa, "fusion_bytes_saved") >= 4096)
+assert(required(r_ew, "native_jit_eligible_nodes") >= 1)
+assert(len(required(r_lin, "nodes")) == d_lin.node_count())
 
-[r_lin["bottleneck"], r_ew["bottleneck"]]
+[required(r_lin, "bottleneck"), required(r_ew, "bottleneck")]
 "#;
     let val = eval_source(src).expect("DagCostModel roofline report must pass");
     let Value::List(items) = val else {

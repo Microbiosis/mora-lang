@@ -214,6 +214,16 @@ true
 #[test]
 fn rope_formula_nd_offsets_orthogonality_ad_dag_and_fbip_reuse() {
     let src = r#"
+task required_stat(key: string): int
+  let value = fbip_stats().get(key)
+  if value == nil then
+    assert(false, "missing FBIP stat: " + key)
+    return 0
+  else
+    return value
+  end
+end
+
 -- 1. Analytical formula parity on 2D [S=3, D=4] with pos_offset=5 and custom theta=500000.0
 let x2 = tensor([[1.0, 2.0, -0.5, 1.5], [0.25, -1.25, 3.0, -2.0], [-1.0, 0.5, 0.75, 2.25]], dtype="f64")
 let y2 = x2.rope(5, 500000.0)
@@ -308,7 +318,7 @@ fbip_reset_stats()
 let n_reused = rope_unique()
 assert_eq(n_reused, 64)
 let st = fbip_stats()
-assert(st["tensor_host_reuses"] >= 1, "expected tensor_host_reuses >= 1 from unique rope")
+assert(required_stat("tensor_host_reuses") >= 1, "expected tensor_host_reuses >= 1 from unique rope")
 
 -- Shared alias must NOT be mutated in place
 let shared = tensor([[1.0, 0.0], [1.0, 0.0]], dtype="f64")

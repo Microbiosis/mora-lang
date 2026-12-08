@@ -213,7 +213,7 @@ fn constant_folding_and_runtime_evaluation_agree() {
         let folded = run(&format!("{a} {op} {b}\n"));
         // 用 dict 取值绕开常量折叠（折叠器看不到 dict 里的值）
         let runtime = run(&format!(
-            "let d = {{a: {a}, b: {b}}}\nd[\"a\"] {op} d[\"b\"]\n"
+            "let d = {{a: {a}, b: {b}}}\nlet da = d[\"a\"]\nlet db = d[\"b\"]\nif da != nil then\n  if db != nil then\n    da {op} db\n  end\nend\n"
         ));
         if folded != runtime {
             failures.push(format!("  [{label}] 折叠={folded}  运行期={runtime}"));

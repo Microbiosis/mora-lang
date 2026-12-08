@@ -218,12 +218,11 @@ pub(crate) fn closed_transport_rejects_method(ty: &Type) -> bool {
 ///   现有护栏把这一形态钉成运行期错误，故不在本判定范围内（ADR 残余豁免）；
 /// - `TraitObject` 走 dyn 运行期分派；`BuiltinModule` / `RandomModule` 的模块方法由
 ///   模块规则与运行期负责；`GpuKernel` 的未知方法由 `typeck::kernel` 报错；
-/// - 数值标量（`int`/`float`/`Scalar`）与 `dict` 不在此列：
-///   - 数值塔/DAG 泛型闭包里，`0.25f32` 这类低位宽标量会参与运算并让元变量收窄成
-///     `Scalar`，运行期实参却可能是 Tensor（`tests/g3_g4_g5_g7_*` 的 trace_dag 闭包），
-///     静态拒绝 `.relu()` 之类 Tensor 方法会误伤合法程序；
-///   - dict 是语言的动态记录：`ops.add(2i, 3i)`（`tests/fixtures/e2e/function_call.mora`）
-///     以键名当方法调用，键集合无法从 `Dict<K,V>` 类型恢复。
+/// - 数值标量（`int`/`float`/`Scalar`）不在此列：数值塔/DAG 泛型闭包里，
+///   `0.25f32` 这类低位宽标量会参与运算并让元变量收窄成 `Scalar`，运行期实参却
+///   可能是 Tensor（`tests/g3_g4_g5_g7_*` 的 trace_dag 闭包），静态拒绝 `.relu()`
+///   之类 Tensor 方法会误伤合法程序；
+/// - `dict<K, V>` 的键类型为显式 `any` 时保留运行期键分派，其余键类型的方法集合封闭。
 pub(crate) fn receiver_has_closed_method_set(ty: &Type) -> bool {
     match ty {
         Type::String
@@ -247,6 +246,7 @@ pub(crate) fn receiver_has_closed_method_set(ty: &Type) -> bool {
         | Type::TcpStream
         | Type::TlsListener
         | Type::TlsStream => true,
+        Type::Dict(key, _) => crate::typeck::rules::builtins::dict_has_closed_method_set(key),
         Type::Union(members) => {
             !members.is_empty() && members.iter().all(receiver_has_closed_method_set)
         }

@@ -189,11 +189,11 @@ fn dict_get_semantics_unchanged() {
     }
 }
 
-/// 遍历字典求和 —— 钉住索引 `d[k]` 返回 `V`（非 Union）。
+/// 遍历字典求和 —— 索引 `d[k]` 返回 `V | nil`，缺失键显式按 0 处理。
 #[test]
 fn iterating_a_dict_still_typechecks() {
     let src = "let d = {a: 1, b: 2}\nlet t = 0\nlet ks = d.keys()\nlet i = 0\n\
-               while i < 2\n  let t = t + d[ks[i]]\n  let i = i + 1\nend\nt\n";
+               while i < 2\n  let v = d[ks[i]]\n  let contribution = if v != nil then v else 0 end\n  let t = t + contribution\n  let i = i + 1\nend\nt\n";
     match run(src) {
         Ok(Value::Int(i)) => assert_eq!(i, 3),
         Ok(other) => panic!("实得 {other:?}"),

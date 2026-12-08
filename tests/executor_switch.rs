@@ -72,7 +72,9 @@ fn switch_handle_effect() {
 
 #[test]
 fn switch_function_call() {
-    let v = run_production("let ops = {\"add\": fn(a, b) a + b end}\nlet r = ops.add(2i, 3i)\nr");
+    let v = run_production(
+        "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nlet r = ops.add(2i, 3i)\nr",
+    );
     assert!(matches!(v, Value::Int(5)));
 }
 

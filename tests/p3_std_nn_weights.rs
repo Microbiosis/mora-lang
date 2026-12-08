@@ -224,12 +224,16 @@ end
 task verify_all_st(sf: SafetensorsFile, weights: dict<string, DynTensor>): bool
   let ok = sf.metadata.get("model") == "llama-mini"
   for k in weights.keys()
-    let orig = weights[str(k)]
+    let orig = weights.get(str(k))
     let got = sf.tensors.get(str(k))
-    if got == nil then
+    if orig == nil then
       assign ok = false
     else
-      assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      if got == nil then
+        assign ok = false
+      else
+        assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      end
     end
   end
   return ok
@@ -389,6 +393,16 @@ fn p3_std_nn_gguf_v3_metadata_roundtrip_lazy_load_and_quantized_decoding() {
         r#"
 import "std/nn/gguf"
 
+task required_tensor(d: dict<string, DynTensor>, key: string): DynTensor
+  let value = d.get(key)
+  if value == nil then
+    assert(false, "missing tensor: " + key)
+    return Tensor::zeros([1], "f32", "cpu").into_dyn()
+  else
+    return value
+  end
+end
+
 -- 1. Build a rich GGUF v3 checkpoint covering all 13 metadata KV types + 8 hardware dtypes + 64B alignment
 let meta: dict<string, any> = {{}}
 assign meta = meta.set("m.u8", meta_u8(200))
@@ -445,12 +459,16 @@ end
 task verify_all_gguf(gf: GgufFile, weights: dict<string, DynTensor>): bool
   let ok = true
   for k in weights.keys()
-    let orig = weights[str(k)]
+    let orig = weights.get(str(k))
     let got = gf.tensors.get(str(k))
-    if got == nil then
+    if orig == nil then
       assign ok = false
     else
-      assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      if got == nil then
+        assign ok = false
+      else
+        assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      end
     end
   end
   return ok
@@ -470,7 +488,7 @@ end
 -- 5. Wire-level quantized GGUF v3 decoding (Q8_0 & Q4_0 generated externally by Rust)
 task verify_quant_gguf(qf: GgufFile): bool
   let arch_ok = qf.metadata.get("general.architecture") == "mora-quant"
-  unpack qf.tensors["blk.0.q8"] as q8: Tensor<f32, [1, 32], cpu>, qf.tensors["blk.0.q4"] as q4: Tensor<f32, [32], cpu> in
+  unpack required_tensor(qf.tensors, "blk.0.q8") as q8: Tensor<f32, [1, 32], cpu>, required_tensor(qf.tensors, "blk.0.q4") as q4: Tensor<f32, [32], cpu> in
     let q8_ok = float(q8[0, 0]) == -8.0 and float(q8[0, 16]) == 0.0 and float(q8[0, 31]) == 7.5
     let q4_ok = float(q4[0]) == 0.25 and float(q4[15]) == 0.25 and float(q4[16]) == -0.5 and float(q4[31]) == -0.5
     arch_ok and q8_ok and q4_ok

@@ -330,12 +330,12 @@ fn scalar_receiver_method_names_stay_runtime() {
     assert_accepted("scalar_method", "let n = 1\nn.run()\n");
 }
 
-/// dict 是语言的动态记录：键名可以当方法调用（运行期键分派）。
+/// 显式 `dict<any, any>` 保留运行期键分派；静态键类型不开放任意方法名。
 #[test]
 fn dict_key_method_dispatch_stays_runtime() {
     assert_accepted(
         "dict_closure_field_call",
-        "let ops = {\"add\": fn(a, b) a + b end}\nops.add(2, 3)\n",
+        "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nops.add(2, 3)\n",
     );
     // 但 dict 的已登记方法仍受类型约束。
     assert_rejected(

@@ -129,7 +129,7 @@ fn d417_roundtrip_preserves_the_dependency_graph() {
     for (tag, src) in [
         (
             "闭包+字典",
-            "let ops = {\"add\": fn(a, b) a + b end}\nops.add(2i, 3i)\n",
+            "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nops.add(2i, 3i)\n",
         ),
         ("map 闭包", "[1,2,3].map(fn(v) v + 10)\n"),
         (
@@ -162,7 +162,7 @@ fn d417_roundtrip_preserves_the_dependency_graph() {
 fn d417_opaque_instructions_keep_their_original_position() {
     for level in [OptLevel::None, OptLevel::Aggressive] {
         let prog = compile_and_verify(
-            "let ops = {\"add\": fn(a, b) a + b end}\nprint(1i)\n",
+            "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nprint(1i)\n",
             level,
         )
         .expect("compile");
@@ -330,7 +330,7 @@ fn d417_closure_literal_survives_renaming() {
     let f = dir.join("a.mora");
     std::fs::write(
         &f,
-        "let ops = {\"add\": fn(a, b) a + b end}\nprint(ops.add(2i, 3i))\n",
+        "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nprint(ops.add(2i, 3i))\n",
     )
     .expect("写脚本");
 

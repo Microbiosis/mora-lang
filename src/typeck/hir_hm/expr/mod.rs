@@ -1270,7 +1270,7 @@ impl Inferencer {
 
     /// 下标访问 `object[index]`。
     ///
-    /// 结论与旧 HM 的 `[]` 调用同向：list 取元素、dict 取值、string 取 char、
+    /// 结论与旧 HM 的 `[]` 调用同向：list 取元素、dict 取可空值、string 取 char、
     /// tuple 常量下标取对应位。Tensor 下标（形状规则）与未知接收者不在本构造族，
     /// 返回 Unknown 且不报错。下标表达式本身要遍历（旧 HM 也会推断 index），
     /// 但不对下标类型加约束（旧 HM 也不加，避免把合法程序的下标误报）。
@@ -1280,7 +1280,7 @@ impl Inferencer {
         let resolved = self.hm.subst.apply(&object_ty);
         match &resolved {
             Type::List(element) => (**element).clone(),
-            Type::Dict(_, value) => (**value).clone(),
+            Type::Dict(_, value) => crate::typeck::rules::builtins::dict_index_type(value),
             // 旧 HM 对 string 下标的结论是 char；bytes 下标返回无装箱字节 int (0..=255)。
             Type::String => Type::Char,
             Type::Bytes => Type::Int,

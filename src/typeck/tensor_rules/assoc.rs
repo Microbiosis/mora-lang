@@ -167,6 +167,58 @@ pub fn tensor_assoc_violation(
     } else {
         normalize_args(name, positional, named)?
     };
+    if matches!(name, "tensor" | "from_list")
+        && let Some(data) = slot(&slots, 0)
+        && let Some((shape, _)) = nested_list_shape_dtype(Some(data))
+        && let Some(violation) = super::dim::shape_violation(&shape)
+    {
+        return Some(violation);
+    }
+    let shape_slot = match name {
+        "zeros" | "ones" | "randn" | "rand" | "full" => Some(0),
+        "from_bytes" => Some(1),
+        _ => None,
+    };
+    if let Some(index) = shape_slot
+        && let Some(violation) = static_shape_violation(slot(&slots, index))
+    {
+        return Some(violation);
+    }
+    match name {
+        "eye" => {
+            let (n, m) = if named.is_empty() {
+                let (n, m, _) = eye_positional_layout(positional)?;
+                (n, m)
+            } else {
+                (
+                    slot(&slots, 0)
+                        .and_then(|arg| arg.value.as_ref())
+                        .and_then(StaticValue::as_int),
+                    slot(&slots, 1)
+                        .and_then(|arg| arg.value.as_ref())
+                        .and_then(StaticValue::as_int),
+                )
+            };
+            for dimension in [n, m].into_iter().flatten() {
+                if let Some(violation) = super::dim::non_positive_dimension_violation(dimension) {
+                    return Some(violation);
+                }
+            }
+        }
+        "arange" => {
+            let length = if named.is_empty() {
+                arange_length(positional)
+            } else {
+                arange_length_from_slots(&slots)
+            };
+            if let Some(length) = length
+                && length < 1
+            {
+                return Some(super::RuleViolation::NonPositiveDimension { value: 0 });
+            }
+        }
+        _ => {}
+    }
     let dtype = match dtype_arg(slot(&slots, 1)) {
         Ok(Some(dtype)) => dtype,
         // 未给出 dtype（取构造器默认 float）或 dtype 不是字面量：不判定。
@@ -336,11 +388,28 @@ fn device_arg(arg: Option<&CallArg>) -> Option<DeviceType> {
     }
 }
 
-/// 形状实参：静态整数列表或符号维度列表 → `Some(dims)`；否则 `None`（调用方回落 `Unranked`）。
+/// 形状实参的静态正整数域校验；符号/动态维度保持开放。
+fn static_shape_violation(arg: Option<&CallArg>) -> Option<super::RuleViolation> {
+    let arg = arg?;
+    if let Some(dims) = &arg.dims {
+        return super::dim::shape_violation(&ShapeType::Ranked(dims.clone()));
+    }
+    let StaticValue::List(items) = arg.value.as_ref()? else {
+        return None;
+    };
+    items.iter().find_map(|item| {
+        item.as_int()
+            .and_then(super::dim::non_positive_dimension_violation)
+    })
+}
+
+/// 形状实参：静态正整数列表或符号维度列表 → `Some(dims)`；否则 `None`（调用方回落 `Unranked`）。
 fn static_shape(arg: Option<&CallArg>) -> Option<Vec<DimExpr>> {
     let arg = arg?;
     if let Some(ref dims) = arg.dims {
-        return Some(dims.clone());
+        return super::dim::shape_violation(&ShapeType::Ranked(dims.clone()))
+            .is_none()
+            .then(|| dims.clone());
     }
     let value = arg.value.as_ref()?;
     let StaticValue::List(items) = value else {
@@ -349,7 +418,7 @@ fn static_shape(arg: Option<&CallArg>) -> Option<Vec<DimExpr>> {
     let mut dims = Vec::with_capacity(items.len());
     for item in items {
         let extent = item.as_int()?;
-        if extent < 0 {
+        if extent < 1 {
             return None;
         }
         dims.push(DimExpr::Known(extent as usize));
@@ -454,10 +523,23 @@ fn dtype_from_type(ty: &Type) -> Type {
 
 /// 按参数槽计算的构造器结果（位置实参路径与命名实参路径的公共部分）。
 fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
+    let shape_slot = match name {
+        "zeros" | "ones" | "randn" | "rand" | "full" => Some(0),
+        "from_bytes" => Some(1),
+        _ => None,
+    };
+    if let Some(index) = shape_slot
+        && static_shape_violation(slot(slots, index)).is_some()
+    {
+        return None;
+    }
     match name {
         "tensor" | "from_list" => {
             let data = slot(slots, 0)?;
             let (shape, leaf) = nested_list_shape_dtype(Some(data))?;
+            if super::dim::shape_violation(&shape).is_some() {
+                return None;
+            }
             let explicit = dtype_arg(slot(slots, 1)).ok()?;
             let device = device_arg(slot(slots, 2))?;
             let dtype = explicit
@@ -568,8 +650,8 @@ fn cat_fallback_type(list_ty: &Type) -> Option<Type> {
     })
 }
 
-/// `Tensor::eye` 的位置实参路径（HM 允许第二个位置实参是 dtype）。
-fn eye_positional(positional: &[CallArg]) -> Option<Type> {
+/// `Tensor::eye` 的位置实参布局：`n`、可选 `m`、dtype 槽位。
+fn eye_positional_layout(positional: &[CallArg]) -> Option<(Option<i64>, Option<i64>, usize)> {
     if !(1..=5).contains(&positional.len()) {
         return None;
     }
@@ -588,11 +670,17 @@ fn eye_positional(positional: &[CallArg]) -> Option<Type> {
             _ => (n, 1),
         },
     };
+    Some((n, m, offset))
+}
+
+/// `Tensor::eye` 的位置实参路径（HM 允许第二个位置实参是 dtype）。
+fn eye_positional(positional: &[CallArg]) -> Option<Type> {
+    let (n, m, offset) = eye_positional_layout(positional)?;
     let (Some(n), Some(m)) = (n, m) else {
         // 尺寸是动态的：HM 用新推断维度变量占位，纯规则不接单。
         return None;
     };
-    if n < 0 || m < 0 {
+    if n < 1 || m < 1 {
         return None;
     }
     let dtype = dtype_arg(positional.get(offset))
@@ -603,11 +691,7 @@ fn eye_positional(positional: &[CallArg]) -> Option<Type> {
     Some(tensor(dtype, shape, device))
 }
 
-/// `Tensor::arange` 的位置实参路径（前 1~3 个数值实参决定长度）。
-fn arange_positional(positional: &[CallArg]) -> Option<Type> {
-    if !(1..=6).contains(&positional.len()) {
-        return None;
-    }
+fn arange_numeric_count(positional: &[CallArg]) -> usize {
     let mut numeric = 0usize;
     while numeric < positional.len()
         && numeric < 3
@@ -618,27 +702,79 @@ fn arange_positional(positional: &[CallArg]) -> Option<Type> {
     {
         numeric += 1;
     }
+    numeric
+}
+
+fn arange_length_from_numbers(
+    numeric: usize,
+    first: Option<i64>,
+    second: Option<i64>,
+    third: Option<i64>,
+) -> Option<usize> {
+    let length = match numeric {
+        1 => first?.max(0),
+        2 => second?.checked_sub(first?)?.max(0),
+        3 => {
+            let step = third?;
+            if step <= 0 {
+                return None;
+            }
+            let difference = second?.checked_sub(first?)?;
+            if difference <= 0 {
+                0
+            } else {
+                difference.checked_add(step - 1)? / step
+            }
+        }
+        _ => return None,
+    };
+    usize::try_from(length).ok()
+}
+
+/// `Tensor::arange` 的位置实参长度（前 1~3 个数值实参决定长度）。
+fn arange_length(positional: &[CallArg]) -> Option<usize> {
+    let numeric = arange_numeric_count(positional);
     let int_at = |index: usize| {
         positional
             .get(index)
             .and_then(|arg| arg.value.as_ref())
             .and_then(StaticValue::as_int)
     };
-    let len = match numeric {
-        1 => int_at(0).map(|end| end.max(0) as usize),
-        2 => match (int_at(0), int_at(1)) {
-            (Some(start), Some(end)) => Some((end - start).max(0) as usize),
-            _ => None,
-        },
-        3 => match (int_at(0), int_at(1), int_at(2)) {
-            (Some(start), Some(end), Some(step)) if step > 0 => {
-                Some(((end - start + step - 1).max(0) / step) as usize)
-            }
-            _ => None,
-        },
-        _ => None,
+    arange_length_from_numbers(numeric, int_at(0), int_at(1), int_at(2))
+}
+
+fn arange_length_from_slots(slots: &[Option<&CallArg>]) -> Option<usize> {
+    let int_at = |index: usize| {
+        slot(slots, index)
+            .and_then(|arg| arg.value.as_ref())
+            .and_then(StaticValue::as_int)
     };
-    let len = len?;
+    let numeric_at = |index: usize| {
+        slot(slots, index)
+            .is_some_and(|arg| matches!(arg.ty, Type::Int | Type::Float | Type::Scalar(_)))
+    };
+    let numeric = if numeric_at(2) {
+        3
+    } else if numeric_at(0) && numeric_at(1) {
+        2
+    } else if !numeric_at(0) && numeric_at(1) {
+        1
+    } else {
+        return None;
+    };
+    arange_length_from_numbers(numeric, int_at(0), int_at(1), int_at(2))
+}
+
+/// `Tensor::arange` 的位置实参路径（前 1~3 个数值实参决定长度）。
+fn arange_positional(positional: &[CallArg]) -> Option<Type> {
+    if !(1..=6).contains(&positional.len()) {
+        return None;
+    }
+    let numeric = arange_numeric_count(positional);
+    let len = arange_length(positional)?;
+    if len < 1 {
+        return None;
+    }
     let all_int = positional[..numeric]
         .iter()
         .all(|arg| matches!(arg.ty, Type::Int));

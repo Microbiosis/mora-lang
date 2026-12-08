@@ -1,4 +1,10 @@
 task main()
-  let d = {"a": 1i, "b": 2i}
-  print(d["a"] + d["b"])
+  let d = { "a": 1i, "b": 2i}
+  let a = d["a"]
+  let b = d["b"]
+  if a != nil then
+    if b != nil then
+      print(a + b)
+    end
+  end
 end

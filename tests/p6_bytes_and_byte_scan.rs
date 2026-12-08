@@ -208,6 +208,16 @@ let hx_bad = try_bytes_from_hex("0xzz")
 #[test]
 fn p6_bytes_perceus_fbip_inplace_reuse_and_multishot_continuation_cow_safety() {
     let src = r#"
+task required_stat(key: string): int
+  let value = fbip_stats().get(key)
+  if value == nil then
+    assert(false, "missing FBIP stat: " + key)
+    return 0
+  else
+    return value
+  end
+end
+
 fbip_reset_stats()
 
 -- 1. Linear single-owner chain: push / set / concat / `+` / push_*_le reuse backing Vec<u8> in place!
@@ -222,7 +232,7 @@ assign buf = buf.set(1, 88)
 assign buf = buf.concat(b"XY")
 assign buf = buf + b"Z"
 assign buf = buf.push_u32_le(305419896)
-let reuses_linear = fbip_stats()["bytes_inplace_reuses"]
+let reuses_linear = required_stat("bytes_inplace_reuses")
 
 -- 2. Aliasing safety: keeping `snap` live forces Copy-on-Write so `snap` is never mutated
 let snap = buf
@@ -240,7 +250,7 @@ let multishot_code = handle Eff {
 } {
   resume(1) * 1000000 + resume(2)
 }
-let copy_fallbacks = fbip_stats()["continuation_copy_fallbacks"]
+let copy_fallbacks = required_stat("continuation_copy_fallbacks")
 
 [
   str(reuses_linear >= 34),

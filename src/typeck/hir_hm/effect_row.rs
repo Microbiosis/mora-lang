@@ -686,7 +686,10 @@ fn receiver_type_for_expr(
         HirExprKind::Index { object, index } => {
             let object_ty = receiver_type_for_expr(object, locals, tables)?;
             match object_ty {
-                Type::List(element) | Type::Dict(_, element) => Some(*element),
+                Type::List(element) => Some(*element),
+                Type::Dict(_, element) => {
+                    Some(crate::typeck::rules::builtins::dict_index_type(&element))
+                }
                 Type::Tuple(items) => static_int_literal(index)
                     .and_then(|index| usize::try_from(index).ok())
                     .and_then(|index| items.get(index))

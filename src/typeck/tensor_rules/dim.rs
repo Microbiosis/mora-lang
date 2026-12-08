@@ -208,3 +208,24 @@ pub(super) fn contract_dim(left: &DimExpr, right: &DimExpr) -> ContractDim {
         ContractDim::Mismatch
     }
 }
+
+/// 已知整数维度是否违反 Mora 的正整数域 `ℤ≥1`。
+pub(super) fn non_positive_dimension_violation(value: i64) -> Option<RuleViolation> {
+    (value < 1).then_some(RuleViolation::NonPositiveDimension { value })
+}
+
+/// 静态维度表达式的正整数域校验；符号/推断维度保持开放。
+pub(super) fn dim_expr_violation(dim: &DimExpr) -> Option<RuleViolation> {
+    match dim.simplify() {
+        DimExpr::Known(value) if value < 1 => non_positive_dimension_violation(0),
+        _ => None,
+    }
+}
+
+/// 静态 shape 的正整数域校验；首个非法维度拥有诊断。
+pub(super) fn shape_violation(shape: &ShapeType) -> Option<RuleViolation> {
+    let ShapeType::Ranked(dims) = shape else {
+        return None;
+    };
+    dims.iter().find_map(dim_expr_violation)
+}

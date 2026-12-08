@@ -61,7 +61,7 @@ fn closure_reused_across_calls_via_mir() {
     // 解析失败（pre-existing，v0.75.11 修复为可解析形态）。
     let src = r#"
 task main()
-  let ops = {"mul": fn(x) x * 2 end}
+  let ops: dict<any, any> = {"mul": fn(x) x * 2 end}
   let total = 0
   for x in [10, 20, 30]
     total = total + ops.mul(x)

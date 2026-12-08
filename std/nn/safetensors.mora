@@ -258,23 +258,28 @@ export task safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<
     if name == "__metadata__" then
       return Err("safetensors: tensor cannot be named '__metadata__'")
     end
-    let t = tensors[name]
-    let mora_dt = t.dtype()
-    let st_dt = mora_to_safetensors_dtype(mora_dt)
-    if st_dt == "" then
-      return Err("safetensors: dtype '" + mora_dt + "' is not representable in safetensors")
+    let t = tensors.get(name)
+    if t == nil then
+      return Err("safetensors: missing tensor '" + name + "'")
     end
-    let raw_bytes: bytes = t.to_bytes()
-    let nbytes = raw_bytes.len()
-    let entry: dict<string, any> = {}
-    assign entry = entry.set("dtype", st_dt)
-    assign entry = entry.set("shape", t.shape())
-    assign entry = entry.set("data_offsets", [offset, offset + nbytes])
-    assign hdr_obj = hdr_obj.set(name, entry)
-    if nbytes > 0 then
-      assign payload_parts = payload_parts.push(raw_bytes)
+    if t != nil then
+      let mora_dt = t.dtype()
+      let st_dt = mora_to_safetensors_dtype(mora_dt)
+      if st_dt == "" then
+        return Err("safetensors: dtype '" + mora_dt + "' is not representable in safetensors")
+      end
+      let raw_bytes: bytes = t.to_bytes()
+      let nbytes = raw_bytes.len()
+      let entry: dict<string, any> = {}
+      assign entry = entry.set("dtype", st_dt)
+      assign entry = entry.set("shape", t.shape())
+      assign entry = entry.set("data_offsets", [offset, offset + nbytes])
+      assign hdr_obj = hdr_obj.set(name, entry)
+      if nbytes > 0 then
+        assign payload_parts = payload_parts.push(raw_bytes)
+      end
+      assign offset = offset + nbytes
     end
-    assign offset = offset + nbytes
   end
 
   let hdr_json = json.stringify(hdr_obj)
@@ -320,13 +325,18 @@ export task safetensors_decode(raw_buf: bytes, device: string = "cpu"): result<S
   let out_tensors: dict<string, DynTensor> = {}
   for raw_name in hdr.tensors.keys()
     let name = str(raw_name)
-    let info = hdr.tensors[name]
-    if info.nbytes == 0 then
-      return Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+    let info = hdr.tensors.get(name)
+    if info == nil then
+      return Err("safetensors: missing tensor info for '" + name + "'")
     end
-    let slice = raw_buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end]
-    let t = Tensor ::from_bytes(slice, info.shape, info.mora_dtype, device)
-    assign out_tensors = out_tensors.set(name, t.into_dyn())
+    if info != nil then
+      if info.nbytes == 0 then
+        return Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
+      end
+      let slice = raw_buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end]
+      let t = Tensor ::from_bytes(slice, info.shape, info.mora_dtype, device)
+      assign out_tensors = out_tensors.set(name, t.into_dyn())
+    end
   end
   return Ok(SafetensorsFile(metadata = hdr.metadata, headers = hdr.tensors, tensors = out_tensors))
 end

@@ -2517,7 +2517,7 @@
     {
       "test_name": "tests/any_policy.rs::baseline_count_and_file_count_are_recorded_correctly",
       "category": "added",
-      "reason": "R2-7 records and verifies the immutable 301-occurrence/46-file baseline.",
+      "reason": "R2-7 records and verifies the immutable 354-occurrence/46-file constructor-aware baseline.",
       "related_item": "Task R2-7",
       "added_kind": "new_coverage"
     },
@@ -2590,6 +2590,34 @@
       "reason": "R2-7 filters recovery types from LSP binding snapshots.",
       "related_item": "Task R2-7",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::any_tensor_insertion_fails_closed_with_empty_ledger",
+      "category": "added",
+      "reason": "R2-7 Fix Round 1 rejects unclassified Type::any_tensor constructors even with an empty ledger.",
+      "related_item": "Task R2-7 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/any_policy.rs::device_any_cannot_borrow_a_type_any_ledger_entry",
+      "category": "added",
+      "reason": "R2-7 Fix Round 1 keeps DeviceType::Any reviews distinct from Type::Any reviews.",
+      "related_item": "Task R2-7 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/any_policy.rs::reviewed_constructor_families_are_counted_independently",
+      "category": "added",
+      "reason": "R2-7 Fix Round 1 verifies independent counting and classification of all implicit Any constructor families.",
+      "related_item": "Task R2-7 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/any_policy.rs::builtin_dynamic_contracts_and_analogous_guards_are_explicit",
+      "category": "added",
+      "reason": "R2-7 Fix Round 1 pins corrected explicit-contract classifications and removes the spurious default density warning.",
+      "related_item": "Task R2-7 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

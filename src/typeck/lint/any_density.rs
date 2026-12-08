@@ -13,7 +13,9 @@ use crate::common::ids::SourceId;
 use crate::common::span::SourceSpan;
 use crate::flow::json::{self, JsonValue};
 
-const ANY_OCCURRENCE: &str = concat!("Type", "::", "Any");
+const TYPE_ANY_OCCURRENCE: &str = concat!("Type", "::", "Any");
+const ANY_TENSOR_OCCURRENCE: &str = concat!("Type", "::", "any_tensor()");
+const DEVICE_ANY_OCCURRENCE: &str = concat!("DeviceType", "::", "Any");
 const LEDGER_JSON: &str = include_str!("any_census.json");
 const DEFAULT_DENSITY_MAX: usize = 32;
 
@@ -72,6 +74,35 @@ impl AnyClassification {
     }
 }
 
+/// Source constructor that introduces a dynamic type or device component.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub enum AnyConstructor {
+    TypeAny,
+    AnyTensor,
+    DeviceAny,
+}
+
+impl AnyConstructor {
+    fn parse(value: &str) -> Result<Self, AnyLintError> {
+        match value {
+            "type_any" => Ok(Self::TypeAny),
+            "any_tensor" => Ok(Self::AnyTensor),
+            "device_any" => Ok(Self::DeviceAny),
+            _ => Err(AnyLintError::from(format!(
+                "unknown any constructor {value:?}"
+            ))),
+        }
+    }
+
+    fn as_str(self) -> &'static str {
+        match self {
+            Self::TypeAny => "type_any",
+            Self::AnyTensor => "any_tensor",
+            Self::DeviceAny => "device_any",
+        }
+    }
+}
+
 /// One literal dynamic-type occurrence in a repository-relative Rust source file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AnyOccurrence {
@@ -79,6 +110,7 @@ pub struct AnyOccurrence {
     pub line: usize,
     pub column: usize,
     pub snippet: String,
+    pub constructor: AnyConstructor,
     pub classification: Option<AnyClassification>,
 }
 
@@ -88,16 +120,22 @@ pub struct LedgerEntry {
     snippet: String,
     line: usize,
     count: usize,
+    constructor: AnyConstructor,
     classification: AnyClassification,
     reason: String,
     baseline: bool,
 }
 
-type LedgerGroupKey = (String, usize, String);
+type LedgerGroupKey = (String, usize, String, AnyConstructor);
 
 impl LedgerEntry {
     fn key(&self) -> LedgerGroupKey {
-        (self.path.clone(), self.line, self.snippet.clone())
+        (
+            self.path.clone(),
+            self.line,
+            self.snippet.clone(),
+            self.constructor,
+        )
     }
 }
 
@@ -108,6 +146,7 @@ pub struct AnyLedger {
     baseline_occurrences: usize,
     baseline_files: usize,
     baseline_file_counts: BTreeMap<String, usize>,
+    baseline_constructor_counts: BTreeMap<AnyConstructor, usize>,
     entries: Vec<LedgerEntry>,
 }
 
@@ -119,7 +158,7 @@ impl AnyLedger {
     pub fn from_json(source: &str) -> Result<Self, AnyLintError> {
         let root = json::parse(source).map_err(|error| format!("parse any ledger: {error}"))?;
         let object = json_object(&root, "any ledger")?;
-        if json_usize(required(object, "schema_version")?, "schema_version")? != 1 {
+        if json_usize(required(object, "schema_version")?, "schema_version")? != 2 {
             return Err(AnyLintError::from("unsupported any ledger schema_version"));
         }
         let baseline = json_object(required(object, "baseline")?, "baseline")?;
@@ -152,6 +191,42 @@ impl AnyLedger {
                 "baseline files do not match baseline file_counts",
             ));
         }
+        let constructor_values = json_object(
+            required(baseline, "constructor_counts")?,
+            "baseline.constructor_counts",
+        )?;
+        let mut baseline_constructor_counts = BTreeMap::new();
+        for (name, value) in constructor_values {
+            let constructor = AnyConstructor::parse(name)?;
+            if baseline_constructor_counts
+                .insert(
+                    constructor,
+                    json_usize(value, "baseline.constructor_counts value")?,
+                )
+                .is_some()
+            {
+                return Err(AnyLintError::from(format!(
+                    "duplicate baseline constructor count for {name}"
+                )));
+            }
+        }
+        for constructor in [
+            AnyConstructor::TypeAny,
+            AnyConstructor::AnyTensor,
+            AnyConstructor::DeviceAny,
+        ] {
+            if !baseline_constructor_counts.contains_key(&constructor) {
+                return Err(AnyLintError::from(format!(
+                    "missing baseline constructor count for {}",
+                    constructor.as_str()
+                )));
+            }
+        }
+        if baseline_constructor_counts.values().sum::<usize>() != baseline_occurrences {
+            return Err(AnyLintError::from(
+                "baseline occurrences do not match baseline constructor_counts",
+            ));
+        }
 
         let values = json_array(required(object, "entries")?, "entries")?;
         let mut entries = Vec::with_capacity(values.len());
@@ -172,6 +247,7 @@ impl AnyLedger {
             baseline_occurrences,
             baseline_files,
             baseline_file_counts,
+            baseline_constructor_counts,
             entries,
         })
     }
@@ -191,6 +267,7 @@ pub struct AnyBaseline {
     pub occurrences: usize,
     pub files: usize,
     pub file_counts: BTreeMap<String, usize>,
+    pub constructor_counts: BTreeMap<AnyConstructor, usize>,
 }
 
 /// Optional JSON inputs for one fail-closed dynamic-type policy audit.
@@ -249,9 +326,9 @@ impl AnyCensus {
             let mut count = 0usize;
             for (index, line) in source.lines().enumerate() {
                 let snippet = line.trim().to_string();
-                for (column, _) in line.match_indices(ANY_OCCURRENCE) {
+                for (column, constructor) in any_constructors(line) {
                     let line_number = index + 1;
-                    let key = (relative.clone(), line_number, snippet.clone());
+                    let key = (relative.clone(), line_number, snippet.clone(), constructor);
                     *actual_groups.entry(key.clone()).or_default() += 1;
                     let classification = ledger_groups.get(&key).map(|entry| entry.classification);
                     occurrences.push(AnyOccurrence {
@@ -259,6 +336,7 @@ impl AnyCensus {
                         line: line_number,
                         column: column + 1,
                         snippet: snippet.clone(),
+                        constructor,
                         classification,
                     });
                     count += 1;
@@ -284,6 +362,7 @@ impl AnyCensus {
                 occurrences: ledger.baseline_occurrences,
                 files: ledger.baseline_files,
                 file_counts: ledger.baseline_file_counts.clone(),
+                constructor_counts: ledger.baseline_constructor_counts.clone(),
             },
             diagnostics: Vec::new(),
             stale_ledger_groups,
@@ -405,6 +484,31 @@ fn density_counts(occurrences: &[AnyOccurrence]) -> BTreeMap<String, usize> {
     counts
 }
 
+fn any_constructors(line: &str) -> Vec<(usize, AnyConstructor)> {
+    let mut matches: Vec<(usize, usize, AnyConstructor)> = Vec::new();
+    for (constructor, token) in [
+        (AnyConstructor::DeviceAny, DEVICE_ANY_OCCURRENCE),
+        (AnyConstructor::AnyTensor, ANY_TENSOR_OCCURRENCE),
+        (AnyConstructor::TypeAny, TYPE_ANY_OCCURRENCE),
+    ] {
+        for (column, _) in line.match_indices(token) {
+            let end = column + token.len();
+            if matches
+                .iter()
+                .any(|(start, existing_end, _)| column < *existing_end && end > *start)
+            {
+                continue;
+            }
+            matches.push((column, end, constructor));
+        }
+    }
+    matches.sort_by_key(|(column, _, _)| *column);
+    matches
+        .into_iter()
+        .map(|(column, _, constructor)| (column, constructor))
+        .collect()
+}
+
 fn rust_sources(root: &Path) -> Result<Vec<PathBuf>, AnyLintError> {
     let mut files = Vec::new();
     let mut directories = vec![root.to_path_buf()];
@@ -432,6 +536,10 @@ fn parse_ledger_entry(value: &JsonValue) -> Result<LedgerEntry, AnyLintError> {
     let object = json_object(value, "ledger entry")?;
     let path = json_string(required(object, "path")?, "entry.path")?;
     validate_source_path(path)?;
+    let constructor = AnyConstructor::parse(json_string(
+        required(object, "constructor")?,
+        "entry.constructor",
+    )?)?;
     let snippet = json_string(required(object, "snippet")?, "entry.snippet")?;
     if snippet.is_empty() {
         return Err(AnyLintError::from("entry.snippet must not be empty"));
@@ -464,6 +572,7 @@ fn parse_ledger_entry(value: &JsonValue) -> Result<LedgerEntry, AnyLintError> {
         snippet: snippet.to_string(),
         line,
         count,
+        constructor,
         classification,
         reason: reason.to_string(),
         baseline,

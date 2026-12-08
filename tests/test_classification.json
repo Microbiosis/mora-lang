@@ -287,7 +287,7 @@
     },
     "tests/any_policy.rs": {
       "class": "Contract",
-      "note": "Contract tests for the reviewed dynamic-type census, drift audit, density lint, public-signature recovery rejection, and LSP snapshot filtering."
+      "note": "Contract tests for the constructor-aware dynamic-type census, drift audit, density lint, public-signature recovery rejection, and LSP snapshot filtering."
     },
     "tests/b3_cross_module_nominal.rs": {
       "class": "Contract",

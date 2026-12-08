@@ -12,17 +12,45 @@ use mora::hir::{
 };
 use mora::test_support::TempDir;
 use mora::typeck::elaborate::elaborate;
-use mora::typeck::lint::any_density::{AnyCensus, AnyClassification, AnyDensityConfig, AnyLedger};
+use mora::typeck::lint::any_density::{
+    AnyCensus, AnyClassification, AnyDensityConfig, AnyLedger, AnyOccurrence,
+};
 
 fn repository_census() -> AnyCensus {
     AnyCensus::run(env!("CARGO_MANIFEST_DIR"), None).expect("repository census must scan")
 }
 
+fn assert_explicit_contract(census: &AnyCensus, path: &str, line: usize, snippet: &str) {
+    let matching: Vec<&AnyOccurrence> = census
+        .occurrences
+        .iter()
+        .filter(|occurrence| {
+            occurrence.path == path && occurrence.line == line && occurrence.snippet == snippet
+        })
+        .collect();
+    assert!(
+        !matching.is_empty(),
+        "missing census occurrence {path}:{line}"
+    );
+    assert!(
+        matching.iter().all(
+            |occurrence| occurrence.classification == Some(AnyClassification::ExplicitContract)
+        ),
+        "expected explicit contract at {path}:{line}: {matching:?}"
+    );
+}
+
 fn empty_ledger() -> AnyLedger {
     AnyLedger::from_json(
         r#"{
-            "schema_version": 1,
-            "baseline": {"commit": "test", "occurrences": 0, "files": 0, "file_counts": {}},
+            "schema_version": 2,
+            "baseline": {
+                "commit": "test",
+                "occurrences": 0,
+                "files": 0,
+                "file_counts": {},
+                "constructor_counts": {"type_any": 0, "any_tensor": 0, "device_any": 0}
+            },
             "entries": []
         }"#,
     )
@@ -111,9 +139,9 @@ fn expression_body(name: &str) -> HirStmt {
 #[test]
 fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
-    assert_eq!(census.baseline.occurrences, 301);
+    assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 319);
+    assert_eq!(census.occurrences.len(), 372);
     assert_eq!(census.file_counts.len(), 52);
     assert!(
         census
@@ -144,13 +172,13 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
         census.baseline.commit,
         "31f481402081e9bfb46c610f456c04255259ebce"
     );
-    assert_eq!(census.baseline.occurrences, 301);
+    assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 301);
+    assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 319);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 319);
+    assert_eq!(census.occurrences.len(), 372);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 372);
     assert_eq!(census.file_counts.len(), 52);
 }
 
@@ -166,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 319);
+    assert_eq!(counts.values().sum::<usize>(), 372);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -194,6 +222,124 @@ fn new_implicit_any_insertion_fails_the_audit() {
 }
 
 #[test]
+fn any_tensor_insertion_fails_closed_with_empty_ledger() {
+    let directory = TempDir::new("r2_7_any_tensor_");
+    write_source(
+        directory.path(),
+        "src/implicit_tensor.rs",
+        "fn implicit_tensor() { let _ = Type::any_tensor(); }\n",
+    );
+    let error = AnyCensus::run(directory.path(), Some(&empty_ledger()))
+        .expect_err("unclassified any_tensor insertion must fail");
+    assert!(error.to_string().contains("unclassified"), "{error}");
+    assert!(
+        error.to_string().contains("src/implicit_tensor.rs:1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn device_any_cannot_borrow_a_type_any_ledger_entry() {
+    let directory = TempDir::new("r2_7_device_any_");
+    write_source(
+        directory.path(),
+        "src/device.rs",
+        "fn device() { let _ = DeviceType::Any; }\n",
+    );
+    let ledger = AnyLedger::from_json(
+        r#"{
+            "schema_version": 2,
+            "baseline": {
+                "commit": "test",
+                "occurrences": 0,
+                "files": 0,
+                "file_counts": {},
+                "constructor_counts": {"type_any": 0, "any_tensor": 0, "device_any": 0}
+            },
+            "entries": [{
+                "path": "src/device.rs",
+                "constructor": "type_any",
+                "snippet": "fn device() { let _ = DeviceType::Any; }",
+                "line": 1,
+                "count": 1,
+                "classification": "explicit_contract",
+                "reason": "Wrong constructor family must not review DeviceType::Any.",
+                "baseline": false
+            }]
+        }"#,
+    )
+    .expect("constructor-aware ledger");
+    let error = AnyCensus::run(directory.path(), Some(&ledger))
+        .expect_err("DeviceType::Any must not reuse a Type::Any review");
+    assert!(error.to_string().contains("unclassified"), "{error}");
+    assert!(error.to_string().contains("src/device.rs:1"), "{error}");
+}
+
+#[test]
+fn reviewed_constructor_families_are_counted_independently() {
+    let directory = TempDir::new("r2_7_constructor_families_");
+    write_source(
+        directory.path(),
+        "src/families.rs",
+        "fn families() {\n    let _ = Type::Any;\n    let _ = Type::any_tensor();\n    let _ = DeviceType::Any;\n}\n",
+    );
+    let ledger = AnyLedger::from_json(
+        r#"{
+            "schema_version": 2,
+            "baseline": {
+                "commit": "test",
+                "occurrences": 0,
+                "files": 0,
+                "file_counts": {},
+                "constructor_counts": {"type_any": 0, "any_tensor": 0, "device_any": 0}
+            },
+            "entries": [
+                {
+                    "path": "src/families.rs",
+                    "constructor": "type_any",
+                    "snippet": "let _ = Type::Any;",
+                    "line": 2,
+                    "count": 1,
+                    "classification": "explicit_contract",
+                    "reason": "Synthetic explicit dynamic type.",
+                    "baseline": false
+                },
+                {
+                    "path": "src/families.rs",
+                    "constructor": "any_tensor",
+                    "snippet": "let _ = Type::any_tensor();",
+                    "line": 3,
+                    "count": 1,
+                    "classification": "explicit_contract",
+                    "reason": "Synthetic explicit dynamic tensor.",
+                    "baseline": false
+                },
+                {
+                    "path": "src/families.rs",
+                    "constructor": "device_any",
+                    "snippet": "let _ = DeviceType::Any;",
+                    "line": 4,
+                    "count": 1,
+                    "classification": "explicit_contract",
+                    "reason": "Synthetic explicit dynamic device.",
+                    "baseline": false
+                }
+            ]
+        }"#,
+    )
+    .expect("constructor-aware ledger");
+    let census =
+        AnyCensus::run(directory.path(), Some(&ledger)).expect("scan constructor families");
+    assert_eq!(census.occurrences.len(), 3);
+    assert_eq!(census.file_counts["src/families.rs"], 3);
+    assert!(
+        census.occurrences.iter().all(
+            |occurrence| occurrence.classification == Some(AnyClassification::ExplicitContract)
+        )
+    );
+}
+
+#[test]
 fn explicit_contract_entries_remain_allowed() {
     let directory = TempDir::new("r2_7_explicit_any_");
     write_source(
@@ -203,10 +349,17 @@ fn explicit_contract_entries_remain_allowed() {
     );
     let ledger = AnyLedger::from_json(
         r#"{
-            "schema_version": 1,
-            "baseline": {"commit": "test", "occurrences": 0, "files": 0, "file_counts": {}},
+            "schema_version": 2,
+            "baseline": {
+                "commit": "test",
+                "occurrences": 0,
+                "files": 0,
+                "file_counts": {},
+                "constructor_counts": {"type_any": 0, "any_tensor": 0, "device_any": 0}
+            },
             "entries": [{
                 "path": "src/explicit.rs",
+                "constructor": "type_any",
                 "snippet": "fn explicit() { let _ = Type::Any; }",
                 "line": 1,
                 "count": 1,
@@ -234,10 +387,17 @@ fn stale_reviewed_ledger_group_fails_the_audit() {
     );
     let ledger = AnyLedger::from_json(
         r#"{
-            "schema_version": 1,
-            "baseline": {"commit": "test", "occurrences": 0, "files": 0, "file_counts": {}},
+            "schema_version": 2,
+            "baseline": {
+                "commit": "test",
+                "occurrences": 0,
+                "files": 0,
+                "file_counts": {},
+                "constructor_counts": {"type_any": 0, "any_tensor": 0, "device_any": 0}
+            },
             "entries": [{
                 "path": "src/stale.rs",
+                "constructor": "type_any",
                 "snippet": "fn stale() { let _ = (Type::Any, Type::Any); }",
                 "line": 1,
                 "count": 1,
@@ -260,8 +420,14 @@ fn stale_reviewed_ledger_group_fails_the_audit() {
 #[test]
 fn ledger_and_density_configuration_reject_invalid_baselines_and_paths() {
     let invalid_ledger = r#"{
-        "schema_version": 1,
-        "baseline": {"commit": "test", "occurrences": 1, "files": 0, "file_counts": {}},
+        "schema_version": 2,
+        "baseline": {
+            "commit": "test",
+            "occurrences": 1,
+            "files": 0,
+            "file_counts": {},
+            "constructor_counts": {"type_any": 1, "any_tensor": 0, "device_any": 0}
+        },
         "entries": []
     }"#;
     assert!(AnyLedger::from_json(invalid_ledger).is_err());
@@ -328,6 +494,93 @@ fn lsp_snapshots_do_not_expose_unknown_error() {
 }
 
 #[test]
+fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
+    let census = repository_census();
+    for (line, snippet) in [
+        (59, "(\"left\".to_string(), Type::Any),"),
+        (60, "(\"right\".to_string(), Type::Any),"),
+        (
+            70,
+            "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
+        ),
+        (
+            131,
+            "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
+        ),
+        (
+            158,
+            "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
+        ),
+    ] {
+        assert_explicit_contract(
+            &census,
+            "src/typeck/methods/registry/tables.rs",
+            line,
+            snippet,
+        );
+    }
+
+    for (path, line, snippet) in [
+        (
+            "src/typeck/builtin_methods/scalar.rs",
+            70,
+            "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
+        ),
+        (
+            "src/typeck/methods/registry/methods.rs",
+            1519,
+            "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
+        ),
+        ("src/mir/control/lower/state.rs", 1873, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1301, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1330, "return Type::Any;"),
+        ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
+        (
+            "src/typeck/hir_hm/expr/unpack.rs",
+            491,
+            "DeviceType::Any => {",
+        ),
+        (
+            "src/typeck/hir_hm/expr/unpack.rs",
+            933,
+            "Some(Type::Any) => DeviceType::Any,",
+        ),
+        (
+            "src/typeck/methods/registry/methods.rs",
+            1538,
+            "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
+        ),
+        (
+            "src/hir/type_syntax.rs",
+            741,
+            "\"_\" | \"any\" => DeviceType::Any,",
+        ),
+        (
+            "src/typeck/modules/hir.rs",
+            879,
+            "assert_eq!(**input, Type::Any);",
+        ),
+        (
+            "src/typeck/modules/hir.rs",
+            882,
+            "assert_eq!(*current, Type::Any);",
+        ),
+        (
+            "src/typeck/modules/hir.rs",
+            888,
+            "&& **output == Type::Any),",
+        ),
+        (
+            "src/typeck/trait_methods/mod.rs",
+            365,
+            "assert_eq!(table.trait_method(\"Named\", \"label\"), Some(&Type::Any));",
+        ),
+    ] {
+        assert_explicit_contract(&census, path, line, snippet);
+    }
+}
+
+#[test]
 fn default_and_custom_density_limits_emit_l3002_deterministically() {
     let default = AnyDensityConfig::default();
     let first = default.lint("src/example.rs", 33);
@@ -350,18 +603,20 @@ fn default_and_custom_density_limits_emit_l3002_deterministically() {
 
     let census = repository_census();
     let defaults: Vec<Diagnostic> = census.lint(&default);
-    assert_eq!(defaults.len(), 1);
-    assert_eq!(defaults[0].code, "L3002");
     assert!(
-        defaults[0]
-            .message
-            .contains("src/typeck/methods/registry/tables.rs")
+        defaults.is_empty(),
+        "default density must be clean: {defaults:?}"
     );
-    assert_eq!(defaults, census.lint(&default));
 
-    let raised = AnyDensityConfig::from_json(
-        r#"{"schema_version":1,"default_max":32,"module_limits":{"src/typeck/methods/registry/tables.rs":34}}"#,
-    )
-    .expect("raised config");
-    assert!(census.lint(&raised).is_empty());
+    let tightened =
+        AnyDensityConfig::from_json(r#"{"schema_version":1,"default_max":0,"module_limits":{}}"#)
+            .expect("tightened config");
+    let diagnostics = census.lint(&tightened);
+    assert!(!diagnostics.is_empty());
+    assert!(
+        diagnostics
+            .iter()
+            .all(|diagnostic| diagnostic.code == "L3002")
+    );
+    assert_eq!(diagnostics, census.lint(&tightened));
 }

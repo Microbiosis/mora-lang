@@ -4,7 +4,7 @@
 
 DONE_WITH_CONCERNS. R2-7 is implemented, A10/classification metadata is exact, and the serialized all-target suite is green. No R2-8 or later task was started. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
 
-The concerns are audited debt rather than gate failures: 147 occurrences remain classified as `rule_gap`, and the default density policy intentionally emits `L3002` for `src/typeck/methods/registry/tables.rs` until its reviewed limit is raised or its rule gaps are removed.
+The concern is audited debt rather than a gate failure: 133 occurrences remain classified as `rule_gap`. Default repository density linting is clean; synthetic and tightened custom limits still exercise `L3002`.
 
 ## Scope
 
@@ -17,18 +17,19 @@ Implemented the R2-7 dynamic-type policy and its boundary enforcement:
 - `src/typeck/elaborate.rs`: rejects recovery types in public signatures for both normal elaboration and LSP analysis.
 - `src/hir/typed.rs`: filters `Unknown`/`Error` from typed HIR and LSP snapshot projections; adds a unit regression.
 - `std/os.mora`, `std/net/tls.mora`, `std/trace.mora`: precise public return types replace inferred recovery/excessively dynamic signatures.
-- `tests/any_policy.rs` (new): 11 Contract tests covering census, drift, configuration, public signatures, LSP snapshots, and density diagnostics.
-- `tests/frontend_rewrite_test_migration.{json,rs}`: A10 updated from 358 to 370 additions and from 2531 to 2543 expected passes.
+- `tests/any_policy.rs` (new): 15 Contract tests covering constructor-aware census, drift, configuration, public signatures, LSP snapshots, and density diagnostics.
+- `tests/frontend_rewrite_test_migration.{json,rs}`: A10 updated from 358 to 374 additions and from 2531 to 2547 expected passes.
 - `tests/test_classification.json`: registers `tests/any_policy.rs` as Contract.
 - `tests/pub_fn_zero_ref_census.rs`: documents the measured 772-public-function census and raises the structural bound from 750 to 775.
 
 ## Census and ledger design
 
-`AnyCensus::run` scans Rust source text under `<root>/src` for literal `Type::Any` occurrences. Files, occurrences, and diagnostics are sorted deterministically, and paths are normalized to repository-relative forward-slash form.
+`AnyCensus::run` scans Rust source text under `<root>/src` for all implicit Any constructor families: literal `Type::Any`, `Type::any_tensor()`, and `DeviceType::Any`. Matching is boundary-aware, so `Type::Any` inside `DeviceType::Any` is not double-counted. Files, occurrences, and diagnostics are sorted deterministically, and paths are normalized to repository-relative forward-slash form.
 
-The reviewed ledger groups occurrences by `(path, line, trimmed source line)`. Each group records:
+The schema-version-2 reviewed ledger groups occurrences by `(path, line, trimmed source line, constructor)`. Each group records:
 
 - exact occurrence count;
+- constructor family (`type_any`, `any_tensor`, or `device_any`);
 - `explicit_contract` or `rule_gap` classification;
 - a non-empty review reason;
 - whether the group belongs to the reviewed baseline.
@@ -42,19 +43,25 @@ This prevents silent acceptance of new implicit `Type::Any` insertion while stil
 
 ## Baseline reconciliation
 
-The immutable clean baseline is commit `31f481402081e9bfb46c610f456c04255259ebce`:
+The immutable clean baseline is commit `31f481402081e9bfb46c610f456c04255259ebce`. Fix Round 1 expands the historical literal-only count to the same constructor-aware scope used by the current audit:
 
 ```text
-baseline occurrences = 301
+baseline occurrences = 354
 baseline files       = 46
+baseline type_any    = 273
+baseline any_tensor  = 53
+baseline device_any  = 28
 ```
 
 The current repository census is:
 
 ```text
-current occurrences = 319
+current occurrences = 372
 current files       = 52
-reviewed groups     = 293
+current type_any    = 290
+current any_tensor  = 53
+current device_any  = 29
+reviewed groups     = 351
 net occurrences     = +18
 net files           = +6
 ```
@@ -62,33 +69,35 @@ net files           = +6
 Reconciliation:
 
 ```text
-301 baseline occurrences
--  2 original baseline groups no longer present as reviewed baseline groups
-+ 20 newly reviewed occurrences
-= 319 current occurrences
+354 constructor-aware baseline occurrences
+- 31 baseline occurrences no longer present as exact reviewed groups
++ 49 newly reviewed occurrences
+= 372 current occurrences
 ```
 
-One original group was replaced in `src/typeck/hir_hm/method_dispatch.rs` without changing that file's total, and one was removed from `src/typeck/hir_hm/signature.rs` (7 → 6). Six files newly contain `Type::Any`, producing the 46 → 52 file growth. The ledger retains 299 baseline-marked occurrences and adds 20 reviewed occurrences.
+The original literal-only reconciliation remains `301 - 2 + 20 = 319`; the expanded scope adds 53 `Type::any_tensor()` occurrences. Of those, 24 remain exact baseline-marked groups and 29 are newly reviewed at their current locations. The ledger retains 323 baseline-marked occurrences and adds 49 reviewed occurrences. Six files newly contain dynamic-type constructors, producing the 46 → 52 file growth.
 
 ## Classification counts and implicit-Any drift guard
 
 Current occurrence-weighted classification totals are:
 
 ```text
-explicit_contract = 172
-rule_gap          = 147
-total             = 319
+explicit_contract = 239
+rule_gap          = 133
+total             = 372
 ```
 
-`explicit_contract` covers intentional dynamic interoperability, reflection, fail-closed boundary checks, and tests pinning explicit dynamic behavior. `rule_gap` covers fallbacks, erased container/value types, and other precision gaps that remain open.
+`explicit_contract` covers intentional dynamic interoperability, reflection, fail-closed boundary checks, argument-dependent dynamic contracts, and tests pinning explicit dynamic behavior. `rule_gap` covers fallbacks, erased container/value types, and other precision gaps that remain open. Fix Round 1 corrects the five builtin contracts in `tables.rs` (`assert_eq` twice, variadic `print`, `str`, `bool`), aligns the identical float-scalar conversion contract in both signature tables, and reclassifies analogous dynamic guards/substitutions/tests that were previously recorded as gaps.
 
 The drift guard is tested with real temporary source trees:
 
 - a new unclassified `Type::Any` fails with its repository-relative path and line;
-- a new implicit insertion fails as unclassified;
+- a new unclassified `Type::any_tensor()` fails even with an empty ledger;
+- `DeviceType::Any` cannot borrow a `Type::Any` review;
+- all three constructor families are counted independently on one source tree;
 - an exact explicit-contract ledger entry remains allowed;
 - a stale reviewed group fails even when its source still contains `Type::Any`;
-- invalid baseline totals and escaping/non-normal paths are rejected.
+- invalid baseline totals, constructor totals, and escaping/non-normal paths are rejected.
 
 ## Public signature and LSP recovery rejection
 
@@ -123,23 +132,27 @@ Only non-comment `rule_gap` occurrences contribute to density. A module at or be
 L3002: module '<path>' has <count> dynamic-type occurrences, exceeding density limit <limit>
 ```
 
-Custom JSON configuration can set `default_max` and per-module overrides. Paths must be normalized and repository-relative. With defaults, `src/typeck/methods/registry/tables.rs` has 34 counted rule gaps and emits one `L3002`; raising its module limit to 34 clears the diagnostic, as verified by the Contract tests.
+Custom JSON configuration can set `default_max` and per-module overrides. Paths must be normalized and repository-relative. After the classification corrections, `src/typeck/methods/registry/tables.rs` has 29 counted rule gaps and `src/typeck/methods/registry/methods.rs` has 28; both are below the default limit of 32, so default repository linting emits no `L3002`. Synthetic direct-limit checks and a tightened repository config (`default_max = 0`) still prove deterministic `L3002` emission.
 
 ## Tests and classification
 
-`tests/any_policy.rs` contains 11 Contract tests:
+`tests/any_policy.rs` contains 15 Contract tests:
 
 1. `any_census_is_complete_and_density_lint_is_configurable`
 2. `baseline_count_and_file_count_are_recorded_correctly`
 3. `every_occurrence_is_classified_and_unclassified_drift_fails`
 4. `new_implicit_any_insertion_fails_the_audit`
-5. `explicit_contract_entries_remain_allowed`
-6. `stale_reviewed_ledger_group_fails_the_audit`
-7. `ledger_and_density_configuration_reject_invalid_baselines_and_paths`
-8. `unknown_error_public_signatures_are_rejected`
-9. `explicit_any_public_signatures_remain_allowed`
-10. `lsp_snapshots_do_not_expose_unknown_error`
-11. `default_and_custom_density_limits_emit_l3002_deterministically`
+5. `any_tensor_insertion_fails_closed_with_empty_ledger`
+6. `device_any_cannot_borrow_a_type_any_ledger_entry`
+7. `reviewed_constructor_families_are_counted_independently`
+8. `explicit_contract_entries_remain_allowed`
+9. `stale_reviewed_ledger_group_fails_the_audit`
+10. `ledger_and_density_configuration_reject_invalid_baselines_and_paths`
+11. `unknown_error_public_signatures_are_rejected`
+12. `explicit_any_public_signatures_remain_allowed`
+13. `lsp_snapshots_do_not_expose_unknown_error`
+14. `builtin_dynamic_contracts_and_analogous_guards_are_explicit`
+15. `default_and_custom_density_limits_emit_l3002_deterministically`
 
 The additional unit test in `src/hir/typed.rs` is covered by that file's existing Contract classification. `tests/test_classification.json` registers the new integration target as Contract.
 
@@ -193,24 +206,24 @@ d386_pub_fn_census_scale_is_stable: ok
 
 ## A10 accounting
 
-All 370 ledger entries are `added`; there are 0 removals. Every entry has a unique test name, non-empty reason, non-empty related item, and valid `added_kind`.
+All 374 ledger entries are `added`; there are 0 removals. Every entry has a unique test name, non-empty reason, non-empty related item, and valid `added_kind`.
 
 ```text
 baseline_passed = 2173
 removed         = 0
-added           = 370
-new_passed      = 2173 - 0 + 370 = 2543
+added           = 374
+new_passed      = 2173 - 0 + 374 = 2547
 ```
 
 Added-kind totals are:
 
 ```text
-new_coverage   = 116
-migration_test = 11
-regression_test = 243
+new_coverage    = 117
+migration_test  = 11
+regression_test = 246
 ```
 
-R2-7 contributes 12 new passed tests: 11 in `tests/any_policy.rs` and one unit test in `src/hir/typed.rs`. The prior totals were 358 additions and 2531 expected passes.
+R2-7 contributes 16 new passed tests: 15 in `tests/any_policy.rs` and one unit test in `src/hir/typed.rs`. Fix Round 1 adds four Contract tests and updates A10/classification metadata.
 
 ## Final verification
 
@@ -241,6 +254,62 @@ A10 expected_passed: 2543
 
 ## Concerns
 
-- 147 reviewed `rule_gap` occurrences remain. They are explicitly tracked debt, not unclassified drift.
-- The default density policy emits one intentional `L3002` for `src/typeck/methods/registry/tables.rs` (34 counted rule gaps versus the default limit of 32). This is a policy signal, not a failing gate.
+- 133 reviewed `rule_gap` occurrences remain. They are explicitly tracked debt, not unclassified drift.
+- Default repository density linting is clean. `L3002` remains covered by synthetic and tightened custom-limit tests.
 - No normative-document conflict or blocking implementation concern was found.
+
+## Fix Round 1 — Census Classification and Any Constructors
+
+Fix Round 1 addresses both independent-review findings without starting R2-8 or later work.
+
+- Corrected `assert_eq` (two occurrences), variadic `print`, `str`, and `bool` in `src/typeck/methods/registry/tables.rs` to `explicit_contract`.
+- Aligned the identical float-scalar-to-`Any` conversion contract in `src/typeck/builtin_methods/scalar.rs` and `src/typeck/methods/registry/methods.rs`.
+- Reclassified analogous dynamic predicates, existential-unpack guards/substitutions, source-level `any` device syntax, and tests that pin explicit dynamic projections.
+- Added schema-version-2 constructor identity to the scanner and ledger. The scanner now audits `Type::Any`, `Type::any_tensor()`, and `DeviceType::Any` independently and rejects constructor-family mismatches.
+- Expanded the immutable baseline metadata to 354 constructor-aware occurrences while preserving the original literal-only reconciliation.
+- Removed the spurious default `tables.rs` density warning. Default repository linting is clean; synthetic and tightened custom-limit tests still prove `L3002`.
+- Added four Contract regressions and updated A10 from 370 additions / 2543 expected passes to 374 additions / 2547 expected passes.
+
+TDD red evidence is retained at `target/r2-7-fix-round-1-red.log`:
+
+```text
+any_policy: 7 passed; 8 failed; 0 ignored
+```
+
+The failures were the intended missing behavior: schema-version-2 constructor support, `Type::any_tensor()` fail-closed coverage, constructor-aware baseline totals, corrected explicit classifications, and clean default density. The post-fix focused run is green:
+
+```text
+cargo test --test any_policy
+15 passed; 0 failed; 0 ignored
+```
+
+### Final verification
+
+The complete serialized suite was already green and was not rerun during checks-and-commit finalization because no executable code changed.
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+git diff --check
+PASS
+
+cargo test --test frontend_rewrite_test_migration
+7 passed; 0 failed; 0 ignored
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r2-7-fix-round-1-all-targets.log
+summaries: 292
+passed: 2547
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+FAILED markers: 0
+final target: examples/lsp_smoke.rs
+A10 added: 374
+A10 expected_passed: 2547
+```

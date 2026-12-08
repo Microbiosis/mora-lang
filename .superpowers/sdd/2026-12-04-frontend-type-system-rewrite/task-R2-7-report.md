@@ -313,3 +313,7 @@ final target: examples/lsp_smoke.rs
 A10 added: 374
 A10 expected_passed: 2547
 ```
+
+## Final Acceptance Verdict
+
+Verdict: **APPROVE**. R2-7 acceptance is approved with no open Critical or Important findings. Full-suite baseline: 292 summaries; 2547 passed; 0 failed; 2 ignored.

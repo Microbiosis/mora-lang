@@ -344,3 +344,27 @@ The prior gate failure was a report-status scan false positive caused by histori
 - `target/` remains present.
 
 No push, merge, main-checkout modification, R2-8 work, or later task was performed.
+
+## Gate Retry and Cleanup
+
+Status: **DONE**. The wording fix was committed as `d68532f40904370b5be30ba84e5da5cb5e0874f4`. The full R2-7 plan gate retry exited `0`, and cleanup exited `0`.
+
+### Gate retry
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R2-7 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-7-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: `PASS`
+- Mode: full (`ValidateOnly: False`)
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-7-gate.log` (entry at `2026-12-08T16:51:23.8817488+00:00`)
+- Gate commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`; all exited `0`.
+
+### Cleanup
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean_build_artifacts.ps1 -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Removed: `22915` files, `11.7GiB` total.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (entry at `2026-12-08T16:52:32.4263813+00:00`)
+- `target/` is absent after cleanup.
+
+No push, merge, main-checkout modification, R2-8 work, or later task was performed.

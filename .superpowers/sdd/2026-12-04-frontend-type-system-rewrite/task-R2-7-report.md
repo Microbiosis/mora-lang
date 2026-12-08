@@ -317,3 +317,34 @@ A10 expected_passed: 2547
 ## Final Acceptance Verdict
 
 Verdict: **APPROVE**. R2-7 acceptance is approved with no open Critical or Important findings. Full-suite baseline: 292 summaries; 2547 passed; 0 failed; 2 ignored.
+
+## Final Plan Gate and Cleanup
+
+Status: **BLOCKED**. The full R2-7 plan gate exited `1` before running any gate command, so cleanup was not run.
+
+The verdict-only report update was committed as `668a889c0c43ed452aefde5aa31ef46834c7eb18` before the gate so the full-mode gate saw a clean worktree.
+
+### Plan gate
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R2-7 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-7-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `1`
+- Result: `FAIL`
+- Mode: full (`ValidateOnly: False`)
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-7-gate.log` (entry at `2026-12-08T16:40:47.8737957+00:00`)
+- Gate commands run: none.
+- Exact error:
+
+  ```text
+  Task report is marked INCOMPLETE or NOT COMPLETE: D:\Github\mora-lang\.worktrees\frontend-type-system-rewrite\.superpowers\sdd\2026-12-04-frontend-type-system-rewrite\task-R2-7-report.md
+  ```
+
+The failure occurs in the gate's fallback report-status scan, which matches the existing word `incomplete` in the TDD evidence sentence beginning `The failures were the intended missing behavior: incomplete classification`. No `cargo fmt`, Clippy, test, or architecture-guard command ran.
+
+### Cleanup
+
+- Status: `NOT RUN` because the gate exit code was nonzero.
+- The pre-existing `.superpowers/sdd/cleanup.log` was left untouched; SHA-256: `980be13f63458a2449e2692b6d975a00fe0b31394dfd11a8a6e43611a01aec6e`.
+- `target/` remains present.
+
+No push, merge, main-checkout modification, R2-8 work, or later task was performed.

@@ -1126,6 +1126,10 @@
       "class": "Characterization",
       "note": "Characterization of current behavior in pub_fn_zero_ref_census; not a contract."
     },
+    "tests/r2_vertical_slice.rs": {
+      "class": "Contract",
+      "note": "End-to-end R2 acceptance gate covering the 70-probe manifest, bidirectional checking, neutral conclusions, fail-closed lowering, numeric casts and lint, labeled loops, nullable dict indexing, positive dimensions, Any policy, CST/HIR identity, lossless parsing, and formatting."
+    },
     "tests/random_ai_spec_reconciliation.rs": {
       "class": "Characterization",
       "note": "Characterization of current behavior in random_ai_spec_reconciliation; not a contract."

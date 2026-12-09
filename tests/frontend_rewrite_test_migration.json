@@ -2618,6 +2618,13 @@
       "reason": "R2-7 Fix Round 1 pins corrected explicit-contract classifications and removes the spurious default density warning.",
       "related_item": "Task R2-7 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/r2_vertical_slice.rs::r2_slice_passes_static_numeric_label_dict_and_format_gates",
+      "category": "added",
+      "reason": "R2-8 adds the end-to-end vertical acceptance gate for the integrated R2 frontend type-system slice.",
+      "related_item": "Task R2-8",
+      "added_kind": "new_coverage"
     }
   ]
 }

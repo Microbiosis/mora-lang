@@ -2744,6 +2744,27 @@
       "reason": "R3-1 Fix Round 1 regresses root identity and path collisions escaping duplicate detection.",
       "related_item": "Task R3-1 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_check_rejects_imported_module_body_type_errors",
+      "category": "added",
+      "reason": "R3-1 Fix Round 2 regresses check_source skipping imported module body typechecking and losing module path/span diagnostics.",
+      "related_item": "Task R3-1 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_projects_computed_imported_trait_default_effect_rows",
+      "category": "added",
+      "reason": "R3-1 Fix Round 2 verifies graph-owned symbol projection retains computed imported trait-default effect rows on concrete targets.",
+      "related_item": "Task R3-1 Fix Round 2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_check_rejects_unhandled_imported_trait_default_effects",
+      "category": "added",
+      "reason": "R3-1 Fix Round 2 regresses check_source accepting unhandled imported trait-default effects because imported bodies were not validated.",
+      "related_item": "Task R3-1 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

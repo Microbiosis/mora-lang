@@ -503,3 +503,123 @@ fn graph_detects_root_identity_and_path_collisions() {
         "{path_errors:?}"
     );
 }
+
+#[test]
+fn pipeline_check_rejects_imported_module_body_type_errors() {
+    let modules = virtual_modules(&[
+        ("broken_a", "let bad: int = \"not an int\"\n"),
+        (
+            "broken_b",
+            "import \"broken_a\"\nlet also_bad: string = 42\n",
+        ),
+    ]);
+    let error = mora::pipeline::check_source("import \"broken_b\"", Some(&modules))
+        .expect_err("check_source must typecheck every imported module body");
+    let PipelineError::Typeck(errors) = error else {
+        panic!("imported body type errors must use the type diagnostic channel: {error:?}");
+    };
+    assert_eq!(errors.len(), 2, "{errors:?}");
+    assert!(
+        errors[0].message.contains("in imported module 'broken_a'"),
+        "{errors:?}"
+    );
+    assert!(
+        errors[1].message.contains("in imported module 'broken_b'"),
+        "{errors:?}"
+    );
+    for error in &errors {
+        assert!(error.line > 0, "{errors:?}");
+        assert!(error.column > 0, "{errors:?}");
+    }
+}
+
+#[test]
+fn graph_projects_computed_imported_trait_default_effect_rows() {
+    let graph = ModuleGraph::from_sources(&[
+        (
+            "observed",
+            "export trait Observed\n  task observe(self): int\n    return perform io()\n  end\nend",
+        ),
+        (
+            "targets",
+            "import \"observed\"\n\
+             export trait Child: Observed\nend\n\
+             export struct Target\nend\n\
+             export impl Child for Target\nend\n\
+             export struct Override\nend\n\
+             export impl Child for Override\n  task observe(self): int ! pure\n    return 1\n  end\nend",
+        ),
+    ])
+    .expect("graph with an imported trait default and concrete implementor must resolve");
+    let symbols = graph
+        .imported_symbols(graph.root())
+        .expect("root symbol table must exist");
+    for key in [
+        (
+            "Observed".to_string(),
+            "Observed".to_string(),
+            "observe".to_string(),
+        ),
+        (
+            "Observed".to_string(),
+            "Target".to_string(),
+            "observe".to_string(),
+        ),
+    ] {
+        assert_eq!(
+            symbols.method_effect_rows.get(&key).map(|row| row.labels()),
+            Some(vec!["io"]),
+            "graph projection must retain the computed trait-default row for {key:?}: {:?}",
+            symbols.method_effect_rows
+        );
+    }
+    assert!(
+        !symbols.method_effect_rows.contains_key(&(
+            "Observed".to_string(),
+            "Override".to_string(),
+            "observe".to_string(),
+        )),
+        "an explicit override must not be replaced by the imported default: {:?}",
+        symbols.method_effect_rows
+    );
+    assert!(
+        symbols
+            .method_effect_rows
+            .get(&(
+                "Child".to_string(),
+                "Override".to_string(),
+                "observe".to_string(),
+            ))
+            .is_some_and(|row| row.labels().is_empty()),
+        "the explicit override must retain its pure row: {:?}",
+        symbols.method_effect_rows
+    );
+}
+
+#[test]
+fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
+    let modules = virtual_modules(&[
+        (
+            "parent",
+            "effect Probe(): string\n\
+             export trait Parent\n  task describe(self): string ! Probe\n    return perform Probe()\n  end\nend",
+        ),
+        (
+            "effecting",
+            "import \"parent\"\n\
+             export trait Child: Parent\nend\n\
+             export struct Point\nend\n\
+             export impl Child for Point\nend\n\
+             let point = Point()\n\
+             let description = point.describe()",
+        ),
+    ]);
+    let error = mora::pipeline::check_source("import \"effecting\"", Some(&modules))
+        .expect_err("check_source must reject unhandled effects in imported module bodies");
+    let PipelineError::Typeck(errors) = error else {
+        panic!("imported effect errors must use the type diagnostic channel: {error:?}");
+    };
+    let text = error_text(&errors);
+    assert!(text.contains("in imported module 'effecting'"), "{text}");
+    assert!(text.contains("Probe"), "{text}");
+}

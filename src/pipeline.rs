@@ -364,6 +364,32 @@ fn compile_graph_modules(
     Ok(out)
 }
 
+/// Typecheck every imported module against the graph-owned symbol tables.
+fn validate_graph_modules(graph: &mut ModuleGraph) -> Vec<TypeError> {
+    let mut errors = Vec::new();
+    for module_id in graph.topological_order().to_vec() {
+        if module_id == graph.root() {
+            continue;
+        }
+        let path = graph
+            .module(module_id)
+            .map(|info| info.path.clone())
+            .expect("topological order must contain only resolved modules");
+        let module_hir = graph
+            .take_program(module_id)
+            .expect("resolved non-root module must retain its HIR");
+        if let Err(mut module_errors) =
+            elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
+        {
+            for error in &mut module_errors {
+                error.message = format!("in imported module '{path}': {}", error.message);
+            }
+            errors.extend(module_errors);
+        }
+    }
+    errors
+}
+
 /// 编译入口源码与其全部递归导入模块（带诊断分类的版本，CLI 使用）。
 pub fn compile_source_with_diagnostics(
     source: &str,
@@ -402,11 +428,17 @@ pub fn check_source(
     modules: Option<&VirtualModules>,
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
     let hir = parse_source_to_hir(source)?;
-    let graph = resolve_module_graph(&hir, modules)?;
+    let mut graph = resolve_module_graph(&hir, modules)?;
     let expressions = elaborate::expression_count(&hir);
-    let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
-        .map_err(PipelineError::Typeck)?;
-    Ok((typed, expressions))
+    let mut errors = validate_graph_modules(&mut graph);
+    match elaborate::elaborate_with_graph(hir, &graph, graph.root()) {
+        Ok(typed) if errors.is_empty() => Ok((typed, expressions)),
+        Ok(_) => Err(PipelineError::Typeck(errors)),
+        Err(mut root_errors) => {
+            errors.append(&mut root_errors);
+            Err(PipelineError::Typeck(errors))
+        }
+    }
 }
 
 /// 编译 REPL 片段 / `eval` 源码：动态名按运行期环境解析，其余走正常管线。

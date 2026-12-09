@@ -876,7 +876,7 @@
     },
     "tests/module_graph.rs": {
       "class": "Contract",
-      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, value and impl exports, source-provider collision safety, and graph-aware pipeline integration."
+      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, value and impl exports, source-provider collision safety, imported-body validation, trait-default effect projection, and graph-aware pipeline integration."
     },
     "tests/module_method_groups_single_table.rs": {
       "class": "Contract",
@@ -1435,6 +1435,14 @@
     "tests/module_graph.rs::graph_detects_root_identity_and_path_collisions": {
       "class": "Regression",
       "note": "R3-1 Fix Round 1 regresses root identity/path maps being omitted from duplicate detection."
+    },
+    "tests/module_graph.rs::pipeline_check_rejects_imported_module_body_type_errors": {
+      "class": "Regression",
+      "note": "R3-1 Fix Round 2 regresses check_source skipping imported module body validation and its qualified span diagnostics."
+    },
+    "tests/module_graph.rs::pipeline_check_rejects_unhandled_imported_trait_default_effects": {
+      "class": "Regression",
+      "note": "R3-1 Fix Round 2 regresses unhandled imported trait-default effects escaping check_source validation."
     },
     "tests/build_artifact_cleanup.rs::zero_argument_what_if_uses_the_current_execution_worktree": {
       "class": "Regression",

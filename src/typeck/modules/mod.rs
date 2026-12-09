@@ -132,7 +132,7 @@ impl ImportedModuleSymbols {
     /// This runs after nested imports have been merged so a trait and its impl may
     /// live in different modules. An explicit impl method always overrides the
     /// default projection for the same key.
-    fn project_trait_default_effect_rows(&mut self) {
+    pub(crate) fn project_trait_default_effect_rows(&mut self) {
         let trait_defaults: Vec<((String, String, String), EffectRow)> = self
             .method_effect_rows
             .iter()

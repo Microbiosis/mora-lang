@@ -584,6 +584,7 @@ fn graph_symbol_tables(
                 module_infos.extend(dependency_infos.iter().cloned());
             }
         }
+        imported.project_trait_default_effect_rows();
         symbols.insert(*module, imported.clone());
         infos.insert(*module, module_infos.clone());
         if *module == root {
@@ -598,6 +599,7 @@ fn graph_symbol_tables(
         let own = project_graph_module_symbols(program, &imported, &node.info.path);
         let mut combined = own;
         combined.extend(imported);
+        combined.project_trait_default_effect_rows();
         let mut info = project_graph_lowering_info(program);
         info.path = node.info.path.clone();
         module_infos.push(info);

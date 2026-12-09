@@ -261,3 +261,78 @@ PASS
 ```
 
 No push, merge, branch, tag, rebase, or main-checkout mutation was performed. The R3-4 runtime-fallback concern and the fail-closed 32-bit FNV-1a collision tradeoff remain explicit concerns.
+
+## Fix Round 2
+
+Base HEAD: `0df7afb69569e5ab9519c378e4f98e4568503444`.
+
+Fix Round 2 closes the imported-body validation and trait-default effect projection gaps without implementing R3-2 or later work:
+
+- `check_source` now elaborates every non-root graph module in deterministic dependency-first order using the graph-owned symbol tables. Imported diagnostics retain their module path and original line/column, and diagnostics from all imported modules are returned before root diagnostics.
+- Graph symbol projection now invokes the shared `project_trait_default_effect_rows` after merging dependency symbols and after merging each module's own declarations. Imported trait-default rows therefore reach concrete targets transitively, while explicit impl methods keep their own rows.
+- Effect inference now projects imported trait-default declarations onto local implementors before its fixed-point dispatch table is built. This makes top-level effect validation in imported module bodies see the same rows that conclusion projection publishes, including supertrait defaults, without overriding explicit methods.
+- The Any census received line-only refreshes for the existing `src/pipeline.rs` and `src/typeck/hir_hm/effect_row.rs` occurrences after the production edits.
+
+Three tests were added to `tests/module_graph.rs`, bringing the target to 20 tests:
+
+- `pipeline_check_rejects_imported_module_body_type_errors`
+- `graph_projects_computed_imported_trait_default_effect_rows`
+- `pipeline_check_rejects_unhandled_imported_trait_default_effects`
+
+The imported-body type-error and unhandled-effect tests have Regression overrides. The graph projection test is covered by the target's Contract classification.
+
+### TDD evidence
+
+The focused red run completed with 17 passed and 3 failed tests. The failures were skipped imported-body typechecking, missing concrete-target trait-default rows, and accepted unhandled imported trait-default effects. Complete evidence is retained at:
+
+```text
+target/r3-1-fix-round-2-red.log
+```
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 395
+new_passed      = 2173 - 0 + 395 = 2568
+```
+
+The Any census remains at 372 classified occurrences across 52 files. Fix Round 2 only refreshed the two stale line numbers listed above.
+
+### Final verification
+
+```text
+cargo test --test module_graph --test lowering_typed_results --test hir_hm_effects --test hir_hm_family4 --test effect_row_spec
+20 module_graph + 21 lowering_typed_results + 22 hir_hm_effects + 20 hir_hm_family4 + 11 effect_row_spec tests passed
+0 failed; 0 ignored
+
+cargo test --test frontend_rewrite_test_migration --test test_classification
+7 migration + 4 classification tests passed
+0 failed; 0 ignored
+
+cargo test --test any_policy --test r2_vertical_slice
+15 any_policy + 1 r2_vertical_slice tests passed
+0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-1-fix-round-2-all-targets.log
+result groups: 294
+passed: 2568
+failed: 0
+ignored: 2
+measured: 0
+
+git diff --check
+PASS
+```
+
+The first full-suite attempt exposed only the two expected Any-census line drifts, plus the `r2_vertical_slice` target that consumes the same census. After the line-only census refresh, focused checks and the complete serialized suite passed.
+
+No push, merge, branch, tag, rebase, or main-checkout mutation was performed. The R3-4 runtime-fallback concern and the fail-closed 32-bit FNV-1a collision tradeoff remain explicit concerns.

@@ -30,6 +30,7 @@ impl Inferencer {
             program,
             &self.imported_effect_rows,
             &self.imported_method_effect_rows,
+            &self.trait_parents,
             &self.effect_receiver_tables,
         );
         self.effect_rows = analysis.fn_rows;
@@ -59,6 +60,7 @@ impl Inferencer {
             program,
             &self.imported_effect_rows,
             &self.imported_method_effect_rows,
+            &self.trait_parents,
             &self.effect_receiver_tables,
         );
         self.effect_rows = analysis.fn_rows;
@@ -929,16 +931,24 @@ pub(crate) fn precompute_fn_effect_rows(
     program: &HirProgram,
     seed: &HashMap<String, EffectRow>,
     imported_method_rows: &HashMap<(String, String, String), EffectRow>,
+    imported_trait_parents: &HashMap<String, Vec<String>>,
     receivers: &EffectReceiverTables,
 ) -> EffectAnalysis {
     let defs = collect_effect_defs(program);
     let method_defs = collect_method_effect_defs(program);
     let nominal_names = collect_nominal_names(program);
     let impl_trait_pairs = collect_impl_trait_pairs(program);
+    let imported_method_rows = project_imported_trait_default_rows(
+        imported_method_rows,
+        imported_trait_parents,
+        &method_defs,
+        &impl_trait_pairs,
+        program,
+    );
     let mut fn_table: HashMap<String, EffectRow> = seed.clone();
     let mut impl_rows: HashMap<(String, String, String), EffectRow> = HashMap::new();
     let mut trait_default_rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    let imported_dispatch_rows = build_dispatch_rows(imported_method_rows, &HashMap::new(), &[]);
+    let imported_dispatch_rows = build_dispatch_rows(&imported_method_rows, &HashMap::new(), &[]);
     let mut dispatch_rows = imported_dispatch_rows.clone();
     const MAX_ROUNDS: usize = 64;
     for _round in 0..MAX_ROUNDS {
@@ -1103,6 +1113,66 @@ pub(crate) fn merge_row_into<K: std::hash::Hash + Eq>(
         None => row,
     };
     table.insert(key, merged);
+}
+
+/// Project imported trait-default rows onto local implementors before effect
+/// inference, so top-level effect validation sees the same dispatch rows that
+/// conclusion projection publishes after inference.
+fn project_imported_trait_default_rows(
+    imported_method_rows: &HashMap<(String, String, String), EffectRow>,
+    imported_trait_parents: &HashMap<String, Vec<String>>,
+    method_defs: &[MethodEffectDef<'_>],
+    impl_trait_pairs: &[(String, String)],
+    program: &HirProgram,
+) -> HashMap<(String, String, String), EffectRow> {
+    let mut projected = imported_method_rows.clone();
+    let defaults = imported_method_rows
+        .iter()
+        .filter(|((trait_name, target, _), _)| {
+            !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+        })
+        .map(|(key, row)| (key.clone(), row.clone()))
+        .collect::<Vec<_>>();
+    let mut trait_parents = imported_trait_parents.clone();
+    walk_stmts(program, &mut |stmt| {
+        if let HirStmtKind::TraitDef { name, parents, .. } = &stmt.kind {
+            trait_parents.insert(name.clone(), parents.clone());
+        }
+    });
+    let explicit_methods = method_defs
+        .iter()
+        .filter(|def| !def.is_default)
+        .map(|def| {
+            (
+                def.trait_name.unwrap_or_default().to_string(),
+                def.target_type.to_string(),
+                def.method.to_string(),
+            )
+        })
+        .collect::<HashSet<_>>();
+    for ((trait_name, _, method), row) in defaults {
+        for (implemented, target) in impl_trait_pairs {
+            if !crate::typeck::solver::trait_chain_contains(
+                &trait_parents,
+                implemented,
+                &trait_name,
+            ) || explicit_methods.contains(&(
+                implemented.clone(),
+                target.clone(),
+                method.clone(),
+            )) || explicit_methods.contains(&(
+                trait_name.clone(),
+                target.clone(),
+                method.clone(),
+            )) {
+                continue;
+            }
+            projected
+                .entry((trait_name.clone(), target.clone(), method.clone()))
+                .or_insert_with(|| row.clone());
+        }
+    }
+    projected
 }
 
 /// 由 impl 行与 trait 默认行拼装方法分派对表。

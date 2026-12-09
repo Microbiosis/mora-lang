@@ -35,8 +35,12 @@ use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, Tra
 /// 3. 文件系统（路径按 import 串原样读取）。
 pub type VirtualModules = HashMap<String, String>;
 
+/// Compile-time module graph validation and deterministic export projection.
+pub mod graph;
 /// HIR producer：parse_hir -> Vec<ModuleDecl> 与 lowering 元信息投影。
 pub mod hir;
+/// Compile-time source providers and stable module identity mapping.
+pub mod source;
 
 /// v0.98 / Wave 4: import 收集结果 —— env 绑定、effect 签名与名义类型/impl/参数规范全量传播。
 #[derive(Debug, Default)]

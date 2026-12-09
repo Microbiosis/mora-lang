@@ -2625,6 +2625,83 @@
       "reason": "R2-8 adds the end-to-end vertical acceptance gate for the integrated R2 frontend type-system slice.",
       "related_item": "Task R2-8",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::module_graph_rejects_cycles_and_resolves_transitive_exports",
+      "category": "added",
+      "reason": "R3-1 verifies compile-time cycle rejection and transitive export resolution through the real module graph.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::file_embedded_std_virtual_and_test_sources_resolve_through_provider",
+      "category": "added",
+      "reason": "R3-1 verifies file, embedded std, virtual, and test sources resolve through the compile-time source provider and stable SourceProvider IDs.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::module_ids_and_topological_order_are_stable_across_runs",
+      "category": "added",
+      "reason": "R3-1 verifies deterministic ModuleId assignment, topological order, and export ordering across repeated resolutions.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::duplicate_module_path_aliases_are_rejected",
+      "category": "added",
+      "reason": "R3-1 rejects canonical duplicate module paths during source-provider registration.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_rejects_conflicting_duplicate_module_path",
+      "category": "added",
+      "reason": "R3-1 rejects one module path resolving to conflicting source snapshots.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_enforces_visibility_and_deterministic_import_shadowing",
+      "category": "added",
+      "reason": "R3-1 rejects private/export visibility conflicts while preserving deterministic later-import shadowing for flat value imports.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_rejects_export_signature_mismatches",
+      "category": "added",
+      "reason": "R3-1 rejects conflicting exported declaration signatures before typechecking or lowering.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::transitive_exports_are_complete_and_deterministic",
+      "category": "added",
+      "reason": "R3-1 verifies complete deterministic transitive exports while keeping private declarations hidden.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_rejects_invalid_imports_before_typechecking_or_lowering",
+      "category": "added",
+      "reason": "R3-1 proves the production pipeline rejects cyclic imports and imported-source precheck violations before root typechecking or lowering.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_compiles_modules_in_deterministic_dependency_order",
+      "category": "added",
+      "reason": "R3-1 proves pipeline compilation follows graph dependency order and emits every precompiled module needed by runtime import.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_check_rejects_cycles_before_typechecking",
+      "category": "added",
+      "reason": "R3-1 proves the check-only pipeline also resolves and validates the module graph before typechecking.",
+      "related_item": "Task R3-1",
+      "added_kind": "new_coverage"
     }
   ]
 }

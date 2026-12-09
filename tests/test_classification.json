@@ -874,6 +874,10 @@
       "class": "Contract",
       "note": "Contract tests for mir_trait."
     },
+    "tests/module_graph.rs": {
+      "class": "Contract",
+      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, export validation, source providers, and pipeline integration."
+    },
     "tests/module_method_groups_single_table.rs": {
       "class": "Contract",
       "note": "Contract tests for module_method_groups_single_table."

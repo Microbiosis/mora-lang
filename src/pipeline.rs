@@ -9,12 +9,13 @@
 //! 3. 类型精化（[`crate::typeck::elaborate::elaborate`]）；
 //! 4. SSA 降低（[`crate::mir::control::lower::lower_typed`]）；
 //! 5. 优化与校验（`optimize_program` + `verify_program`）；
-//! 6. 递归编译 `import` 闭包，模块 `ControlProgram` 随 [`CompiledProgram::modules`] 交出。
+//! 6. 按 [`ModuleGraph`] 的拓扑序编译 `import` 闭包，模块 `ControlProgram` 随
+//!    [`CompiledProgram::modules`] 交出。
 //!
-//! 虚拟模块表（[`VirtualModules`]）在编译期替代文件系统：bundle 预编译与 REPL/LSP 都
-//! 用它提供内存中的模块源码；未命中时回落到内嵌 std 模块与文件系统。
+//! 虚拟模块表（[`VirtualModules`]）、内嵌 std 模块与文件系统统一由编译期 source provider
+//! 解析；图闭合后类型检查与 lowering 只消费图中的源码快照，不再重新发现模块。
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
@@ -28,13 +29,15 @@ use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_pro
 use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
 use crate::typeck::elaborate;
-use crate::typeck::modules::{VirtualModules, load_module_source};
+use crate::typeck::modules::VirtualModules;
+use crate::typeck::modules::graph::ModuleGraph;
+use crate::typeck::modules::source::{CompileTimeSourceProvider, root_module_id};
 
 /// 一个被编译的导入模块。
 ///
 /// 目前只携带 `ControlProgram`：`mora build` 的 `MORABC02` 包与运行时 `import` 只需要
 /// 可执行的模块程序。后续如需模块级类型侧表，在这里加字段而不是另开一条模块通道。
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct CompiledModule {
     pub control: ControlProgram,
 }
@@ -289,45 +292,61 @@ fn top_import_paths(hir: &HirProgram) -> Vec<String> {
         .collect()
 }
 
-/// 递归编译 import 闭包：每个导入路径只编译一次（按 import 字符串去重）。
-///
-/// 顺序：先深度优先编译模块自身（其嵌套 import 入栈），再把模块程序推入 `out`；
-/// 因此 `out` 里被依赖的模块一定排在其使用者之前。
-fn compile_imports(
+/// Resolve the complete import closure before any typechecking or lowering.
+fn resolve_module_graph(
     hir: &HirProgram,
     modules: Option<&VirtualModules>,
+) -> Result<ModuleGraph, PipelineError> {
+    let provider =
+        CompileTimeSourceProvider::from_virtual_modules(modules).map_err(PipelineError::Typeck)?;
+    ModuleGraph::resolve(&provider, root_module_id(), hir).map_err(PipelineError::Typeck)
+}
+
+/// Compile every graph module once, in dependency-first topological order.
+fn compile_graph_modules(
+    graph: &mut ModuleGraph,
+    sources: &VirtualModules,
     opt: OptLevel,
-    visited: &mut HashSet<String>,
-    out: &mut Vec<(String, CompiledModule)>,
-) -> Result<(), PipelineError> {
-    for path in top_import_paths(hir) {
-        if !visited.insert(path.clone()) {
+) -> Result<Vec<(String, CompiledModule)>, PipelineError> {
+    let mut out = Vec::new();
+    let order = graph.topological_order().to_vec();
+    for module_id in order {
+        if module_id == graph.root() {
             continue;
         }
-        // 编译期读不到模块源码不是致命 I/O 失败：import 路径由虚拟模块表 /
-        // 内嵌 std / 文件系统三层解析，而运行期还会在 FsContext 沙箱内再解析
-        // 一次（ControlInst::Import）。本函数只递归编译「编译期读得到」的模块；
-        // 读不到时缺失诊断由类型检查的 import 收集器（typeck::modules）统一产出
-        // —— import 规则只有一份实现，这里不另造 I/O 错误通道。
-        let Ok(source) = load_module_source(&path, modules) else {
+        let Some(info) = graph.module(module_id) else {
             continue;
         };
-        let module_hir = parse_source_to_hir(&source)?;
-        compile_imports(&module_hir, modules, opt, visited, out)?;
-        let typed = elaborate::elaborate_imported(module_hir, modules).map_err(|mut errors| {
-            for error in &mut errors {
-                error.message = format!("in imported module '{path}': {}", error.message);
-            }
-            PipelineError::Typeck(errors)
-        })?;
+        let path = info.path.clone();
+        let mut aliases = graph.aliases(module_id);
+        if aliases.is_empty() {
+            aliases.push(path.clone());
+        }
+        let module_hir = graph
+            .take_program(module_id)
+            .expect("resolved non-root module must retain its HIR");
+        let typed =
+            elaborate::elaborate_imported(module_hir, Some(sources)).map_err(|mut errors| {
+                for error in &mut errors {
+                    error.message = format!("in imported module '{path}': {}", error.message);
+                }
+                PipelineError::Typeck(errors)
+            })?;
         let mut control = lower_typed(&typed, typed.results()).map_err(|error| {
             PipelineError::Other(error.with_prefix(&format!("in imported module '{path}': ")))
         })?;
         optimize_program(&mut control, opt);
         verify_program(&control).map_err(PipelineError::Other)?;
-        out.push((path, CompiledModule { control }));
+        for alias in aliases {
+            out.push((
+                alias,
+                CompiledModule {
+                    control: control.clone(),
+                },
+            ));
+        }
     }
-    Ok(())
+    Ok(out)
 }
 
 /// 编译入口源码与其全部递归导入模块（带诊断分类的版本，CLI 使用）。
@@ -337,10 +356,10 @@ pub fn compile_source_with_diagnostics(
     opt: OptLevel,
 ) -> Result<CompiledProgram, PipelineError> {
     let hir = parse_source_to_hir(source)?;
-    let mut module_sink: Vec<(String, CompiledModule)> = Vec::new();
-    let mut visited: HashSet<String> = HashSet::new();
-    compile_imports(&hir, modules, opt, &mut visited, &mut module_sink)?;
-    let typed = elaborate::elaborate(hir, modules).map_err(PipelineError::Typeck)?;
+    let mut graph = resolve_module_graph(&hir, modules)?;
+    let sources = graph.source_snapshot();
+    let module_sink = compile_graph_modules(&mut graph, &sources, opt)?;
+    let typed = elaborate::elaborate(hir, Some(&sources)).map_err(PipelineError::Typeck)?;
     let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Other)?;
     optimize_program(&mut control, opt);
     verify_program(&control).map_err(PipelineError::Other)?;
@@ -368,8 +387,10 @@ pub fn check_source(
     modules: Option<&VirtualModules>,
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
     let hir = parse_source_to_hir(source)?;
+    let graph = resolve_module_graph(&hir, modules)?;
+    let sources = graph.source_snapshot();
     let expressions = elaborate::expression_count(&hir);
-    let typed = elaborate::elaborate(hir, modules).map_err(PipelineError::Typeck)?;
+    let typed = elaborate::elaborate(hir, Some(&sources)).map_err(PipelineError::Typeck)?;
     Ok((typed, expressions))
 }
 

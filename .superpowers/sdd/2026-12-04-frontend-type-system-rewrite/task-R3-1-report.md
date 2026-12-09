@@ -336,3 +336,7 @@ PASS
 The first full-suite attempt exposed only the two expected Any-census line drifts, plus the `r2_vertical_slice` target that consumes the same census. After the line-only census refresh, focused checks and the complete serialized suite passed.
 
 No push, merge, branch, tag, rebase, or main-checkout mutation was performed. The R3-4 runtime-fallback concern and the fail-closed 32-bit FNV-1a collision tradeoff remain explicit concerns.
+
+## Final acceptance verdict
+
+Verdict: **APPROVE**. The R3-1 acceptance review has no open Critical or Important findings. Full-suite baseline: 294 result groups; 2568 passed; 0 failed; 2 ignored. The R3-4 runtime fallback remains explicitly out of scope for R3-1.

@@ -340,3 +340,25 @@ No push, merge, branch, tag, rebase, or main-checkout mutation was performed. Th
 ## Final acceptance verdict
 
 Verdict: **APPROVE**. The R3-1 acceptance review has no open Critical or Important findings. Full-suite baseline: 294 result groups; 2568 passed; 0 failed; 2 ignored. The R3-4 runtime fallback remains explicitly out of scope for R3-1.
+
+## Final plan gate and cleanup
+
+The verdict-only report update was committed before the full-mode gate because `scripts/plan_task_gate.ps1` requires an empty `git status --porcelain`. This results append was committed afterward as report bookkeeping.
+
+### Plan gate
+
+- Exit code: `0`
+- Result: `PASS`
+- `-ValidateOnly`: not used
+- Explicit `-PlanPath`: `docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R3-1-gate.log`
+- Passed commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`.
+- Full-suite result: 294 result groups; 2568 passed; 0 failed; 2 ignored.
+
+### Cleanup
+
+- Exit code: `0`
+- Result: removed `19664` files, `12.0 GiB` total.
+- `target/` is absent after cleanup.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (entry at `2026-12-09T18:11:53.9640146+00:00`).
+- No push, merge, or main-checkout modification was performed. The final report bookkeeping is the only tracked modification.

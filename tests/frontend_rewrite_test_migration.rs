@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_559;
+const EXPECTED_NEW_PASSED: u64 = 2_565;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 386);
+    assert_eq!(ledger.entries.len(), 392);
     assert!(
         ledger
             .entries
@@ -605,6 +605,12 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/module_graph.rs::pipeline_rejects_invalid_imports_before_typechecking_or_lowering",
         "tests/module_graph.rs::pipeline_compiles_modules_in_deterministic_dependency_order",
         "tests/module_graph.rs::pipeline_check_rejects_cycles_before_typechecking",
+        "tests/module_graph.rs::graph_exports_direct_and_transitive_impl_methods",
+        "tests/module_graph.rs::pipeline_typechecks_transitive_graph_impl_exports",
+        "tests/module_graph.rs::graph_rejects_conflicting_impl_signatures",
+        "tests/module_graph.rs::source_provider_resolve_is_collision_safe",
+        "tests/module_graph.rs::pipeline_preserves_imported_syntax_diagnostics",
+        "tests/module_graph.rs::graph_detects_root_identity_and_path_collisions",
     ];
     expected.sort();
     assert_eq!(actual, expected);

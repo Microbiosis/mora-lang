@@ -557,17 +557,17 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/modules/hir.rs",
-            879,
+            898,
             "assert_eq!(**input, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            882,
+            901,
             "assert_eq!(*current, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            888,
+            907,
             "&& **output == Type::Any),",
         ),
         (

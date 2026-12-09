@@ -96,6 +96,7 @@ struct RegisteredModule {
 #[derive(Debug)]
 pub struct CompileTimeSourceProvider {
     modules: BTreeMap<String, RegisteredModule>,
+    identities: Mutex<BTreeMap<String, ModuleId>>,
     cached: Mutex<BTreeMap<ModuleId, SourceText>>,
 }
 
@@ -150,8 +151,13 @@ impl CompileTimeSourceProvider {
             }
         }
         if errors.is_empty() {
+            let identities = registered
+                .keys()
+                .map(|identity| (identity.clone(), stable_module_id(identity)))
+                .collect();
             Ok(Self {
                 modules: registered,
+                identities: Mutex::new(identities),
                 cached: Mutex::new(BTreeMap::new()),
             })
         } else {
@@ -201,6 +207,10 @@ impl CompileTimeSourceProvider {
         text: String,
     ) -> ResolvedModuleSource {
         let module_id = stable_module_id(&identity);
+        self.identities
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .insert(identity.clone(), module_id);
         let mut cached = self
             .cached
             .lock()
@@ -221,6 +231,18 @@ impl CompileTimeSourceProvider {
 
 impl SourceProvider for CompileTimeSourceProvider {
     fn resolve(&self, module: ModuleId) -> Option<SourceText> {
+        let identity = {
+            let identities = self
+                .identities
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let mut matches = identities.iter().filter(|(_, id)| **id == module);
+            let (identity, _) = matches.next()?;
+            if matches.next().is_some() {
+                return None;
+            }
+            identity.clone()
+        };
         if let Some(source) = self
             .cached
             .lock()
@@ -229,14 +251,13 @@ impl SourceProvider for CompileTimeSourceProvider {
         {
             return Some(source.clone());
         }
-        self.modules
-            .iter()
-            .find(|(identity, _)| stable_module_id(identity) == module)
-            .and_then(|(identity, _module)| {
-                self.resolve_module(identity.strip_prefix("memory:")?)
-                    .ok()
-                    .map(|resolved| resolved.source)
-            })
+        let spec = identity.strip_prefix("memory:")?;
+        if !self.modules.contains_key(&identity) {
+            return None;
+        }
+        self.resolve_module(spec)
+            .ok()
+            .map(|resolved| resolved.source)
     }
 }
 

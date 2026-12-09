@@ -9,7 +9,7 @@ use mora::mir::control::OptLevel;
 use mora::pipeline::{PipelineError, compile_source_with_diagnostics};
 use mora::test_support::TempDir;
 use mora::typeck::modules::VirtualModules;
-use mora::typeck::modules::graph::ModuleGraph;
+use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use mora::typeck::modules::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, stable_module_id,
@@ -35,11 +35,22 @@ fn error_text(errors: &[mora::typeck::TypeError]) -> String {
         .join("\n")
 }
 
+fn graph_error_text(errors: &[ModuleGraphError]) -> String {
+    errors
+        .iter()
+        .map(ModuleGraphError::message)
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
 #[test]
 fn module_graph_rejects_cycles_and_resolves_transitive_exports() {
     let cycle = ModuleGraph::from_sources(&[("a", "import \"b\""), ("b", "import \"a\"")])
         .expect_err("module cycles must be rejected before type checking");
-    assert!(error_text(&cycle).contains("module cycle"), "{cycle:?}");
+    assert!(
+        graph_error_text(&cycle).contains("module cycle"),
+        "{cycle:?}"
+    );
 
     let graph = ModuleGraph::from_sources(&[
         ("a", "import \"b\""),
@@ -179,7 +190,7 @@ fn graph_rejects_conflicting_duplicate_module_path() {
     let errors = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root)
         .expect_err("one module path must not resolve to conflicting source texts");
     assert!(
-        error_text(&errors).contains("duplicate module path"),
+        graph_error_text(&errors).contains("duplicate module path"),
         "{errors:?}"
     );
 }
@@ -193,7 +204,7 @@ fn graph_enforces_visibility_and_deterministic_import_shadowing() {
     )])
     .expect_err("private declarations must not conflict with exported signatures");
     assert!(
-        error_text(&errors).contains("visibility violation"),
+        graph_error_text(&errors).contains("visibility violation"),
         "{errors:?}"
     );
 
@@ -217,7 +228,7 @@ fn graph_rejects_export_signature_mismatches() {
     )])
     .expect_err("conflicting exported signatures must be rejected");
     assert!(
-        error_text(&errors).contains("export signature mismatch"),
+        graph_error_text(&errors).contains("export signature mismatch"),
         "{errors:?}"
     );
 }
@@ -271,13 +282,12 @@ fn pipeline_rejects_invalid_imports_before_typechecking_or_lowering() {
     let error =
         compile_source_with_diagnostics("import \"deep\"", Some(&modules), OptLevel::default())
             .expect_err("imported source scale violations must fail before parsing");
-    let PipelineError::Typeck(errors) = error else {
-        panic!("module graph failures must use the type diagnostic channel");
+    let PipelineError::Syntax(message) = error else {
+        panic!("imported syntax and scale failures must use the syntax diagnostic channel");
     };
-    assert!(
-        error_text(&errors).contains("source nesting too deep"),
-        "{errors:?}"
-    );
+    assert!(message.contains("deep"), "{message}");
+    assert!(message.contains("source nesting too deep"), "{message}");
+    assert!(message.contains("line 1, column 1"), "{message}");
 }
 
 #[test]
@@ -312,4 +322,184 @@ fn pipeline_check_rejects_cycles_before_typechecking() {
         panic!("module graph failures must use the type diagnostic channel");
     };
     assert!(error_text(&errors).contains("module cycle"), "{errors:?}");
+}
+
+#[test]
+fn graph_exports_direct_and_transitive_impl_methods() {
+    let graph = ModuleGraph::from_sources(&[
+        ("a", "import \"b\""),
+        (
+            "b",
+            "export struct Box\n  value: int\nend\n\
+             impl Box\n  task get(self): int\n    return self.value\n  end\nend\n\
+             export trait Show\n  task show(self): string\nend\n\
+             impl Show for Box\n  task show(self): string\n    return \"box\"\n  end\nend\n\
+             struct Hidden\n  value: int\nend\n\
+             export impl Hidden\n  task reveal(self): int\n    return self.value\n  end\nend\n\
+             struct Secret\n  value: int\nend\n\
+             impl Secret\n  task leak(self): int\n    return self.value\n  end\nend",
+        ),
+    ])
+    .expect("graph with exported impl methods must resolve");
+
+    for module in ["b", "a"] {
+        let exports = graph.exports(module).expect("module exports must exist");
+        let impl_methods = exports
+            .values()
+            .filter(|export| export.signature.kind == "impl_method")
+            .collect::<Vec<_>>();
+        assert!(
+            impl_methods.iter().any(
+                |export| export.name == "get" && export.origin == graph.module("b").unwrap().id
+            ),
+            "{module} must transitively export impl methods visible through an exported target: {exports:?}"
+        );
+        assert!(
+            impl_methods.iter().any(|export| export.name == "show"),
+            "{module} must export impl methods visible through an exported trait: {exports:?}"
+        );
+        assert!(
+            impl_methods.iter().any(|export| export.name == "reveal"),
+            "{module} must export methods from an explicit exported impl: {exports:?}"
+        );
+        assert!(
+            impl_methods.iter().all(|export| export.name != "leak"),
+            "{module} must keep private impl methods hidden: {exports:?}"
+        );
+    }
+    let symbols = graph.imported_symbols("a").expect("graph symbol table");
+    assert!(
+        symbols
+            .inherent_impls
+            .contains_key(&("Box".to_string(), "get".to_string())),
+        "graph-aware typechecking must receive transitive impl method signatures"
+    );
+}
+
+#[test]
+fn pipeline_typechecks_transitive_graph_impl_exports() {
+    let modules = virtual_modules(&[
+        ("a", "import \"b\""),
+        (
+            "b",
+            "export struct Box\n  value: int\nend\n\
+             impl Box\n  task get(self): int\n    return self.value\n  end\nend",
+        ),
+    ]);
+    compile_source_with_diagnostics(
+        "import \"a\"\nlet box = Box(value = 42)\nlet value = box.get()",
+        Some(&modules),
+        OptLevel::default(),
+    )
+    .expect("pipeline typechecking must consume transitive impl exports from the graph");
+}
+
+#[test]
+fn graph_rejects_conflicting_impl_signatures() {
+    let errors = ModuleGraph::from_sources(&[(
+        "bad",
+        "export struct Box\n  value: int\nend\n\
+         impl Box\n  task get(self): int\n    return self.value\n  end\nend\n\
+         impl Box\n  task get(self): string\n    return \"wrong\"\n  end\nend",
+    )])
+    .expect_err("conflicting exported impl method signatures must be rejected");
+    assert!(
+        graph_error_text(&errors).contains("impl signature mismatch"),
+        "{errors:?}"
+    );
+}
+
+#[test]
+fn source_provider_resolve_is_collision_safe() {
+    assert_eq!(
+        stable_module_id("module_139599"),
+        stable_module_id("module_322382"),
+        "the regression must use a real FNV-1a collision"
+    );
+    let first = "module_512789";
+    let second = "module_749192";
+    let colliding_id = stable_module_id(&format!("memory:{first}"));
+    assert_eq!(stable_module_id(&format!("memory:{second}")), colliding_id);
+    let provider = CompileTimeSourceProvider::with_test_sources(
+        None,
+        &[
+            (first, "export let first = 1"),
+            (second, "export let second = 2"),
+        ],
+    )
+    .expect("colliding source identities must be registered for the regression");
+    assert_eq!(
+        provider.resolve(colliding_id),
+        None,
+        "an ambiguous ModuleId must not resolve to an arbitrary registered source"
+    );
+}
+
+#[test]
+fn pipeline_preserves_imported_syntax_diagnostics() {
+    let modules = virtual_modules(&[("broken", "let ok = 1\nlet bad = $\n")]);
+    let error =
+        compile_source_with_diagnostics("import \"broken\"", Some(&modules), OptLevel::default())
+            .expect_err("imported syntax errors must fail before type checking");
+    let PipelineError::Syntax(message) = error else {
+        panic!("imported syntax errors must remain PipelineError::Syntax: {error:?}");
+    };
+    assert!(message.contains("broken"), "{message}");
+    assert!(message.contains("Unexpected character '$'"), "{message}");
+    assert!(message.contains("line 2, column 11"), "{message}");
+}
+
+enum RootCollision {
+    Identity,
+    Path,
+}
+
+struct RootCollisionProvider {
+    collision: RootCollision,
+}
+
+impl ModuleSourceProvider for RootCollisionProvider {
+    fn resolve_module(&self, spec: &str) -> Result<ResolvedModuleSource, SourceResolutionError> {
+        let (identity, path) = match self.collision {
+            RootCollision::Identity => ("root:<root>".to_string(), "imported".to_string()),
+            RootCollision::Path => ("memory:imported".to_string(), "<root>".to_string()),
+        };
+        Ok(ResolvedModuleSource {
+            module_id: stable_module_id("memory:imported"),
+            identity,
+            path,
+            kind: SourceKind::Test,
+            source: SourceText::new(SourceId::new(77), format!("export let from_{spec} = 1")),
+        })
+    }
+}
+
+#[test]
+fn graph_detects_root_identity_and_path_collisions() {
+    let root = parse("import \"x\"");
+    let identity_errors = ModuleGraph::resolve(
+        &RootCollisionProvider {
+            collision: RootCollision::Identity,
+        },
+        stable_module_id("root:<root>"),
+        &root,
+    )
+    .expect_err("an imported identity collision with the root must be rejected");
+    assert!(
+        graph_error_text(&identity_errors).contains("ModuleId collision"),
+        "{identity_errors:?}"
+    );
+
+    let path_errors = ModuleGraph::resolve(
+        &RootCollisionProvider {
+            collision: RootCollision::Path,
+        },
+        stable_module_id("root:<root>"),
+        &root,
+    )
+    .expect_err("an imported path collision with the root must be rejected");
+    assert!(
+        graph_error_text(&path_errors).contains("duplicate module path"),
+        "{path_errors:?}"
+    );
 }

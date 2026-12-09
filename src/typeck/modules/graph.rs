@@ -6,12 +6,19 @@
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 
+use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::ModuleId;
 use crate::common::source::SourceText;
-use crate::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir_with_source_id};
+use crate::common::span::SourceSpan;
+use crate::hir::typed::ImportedModuleInfo;
+use crate::hir::{
+    HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir_from_cst, parse_hir_with_source_id,
+};
 use crate::typeck::TypeError;
 
+use super::ImportedModuleSymbols;
 use super::VirtualModules;
+use super::hir::{project_graph_lowering_info, project_graph_module_symbols};
 use super::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, root_module_id,
@@ -24,12 +31,50 @@ pub struct ExportSignature {
     pub rendered: String,
 }
 
+/// The type and optional trait that own an exported impl method.
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ImplExportOwner {
+    pub target_type: String,
+    pub trait_name: Option<String>,
+}
+
 /// One visible export and the module that originally declared it.
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub struct ModuleExport {
     pub name: String,
     pub signature: ExportSignature,
     pub origin: ModuleId,
+    pub impl_owner: Option<ImplExportOwner>,
+}
+
+/// A syntax failure in an imported module, retaining its source identity.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ModuleSyntaxError {
+    pub path: String,
+    pub message: String,
+    pub span: Option<SourceSpan>,
+}
+
+impl ModuleSyntaxError {
+    pub fn render(&self) -> String {
+        format!("{}: {}", self.path, self.message)
+    }
+}
+
+/// A graph resolution failure with its user-facing diagnostic category.
+#[derive(Debug, Clone, PartialEq)]
+pub enum ModuleGraphError {
+    Type(TypeError),
+    Syntax(ModuleSyntaxError),
+}
+
+impl ModuleGraphError {
+    pub fn message(&self) -> &str {
+        match self {
+            Self::Type(error) => &error.message,
+            Self::Syntax(error) => &error.message,
+        }
+    }
 }
 
 /// Stable metadata for a resolved module.
@@ -85,6 +130,8 @@ pub struct ModuleGraph {
     nodes: BTreeMap<ModuleId, ModuleNode>,
     order: Vec<ModuleId>,
     exports: BTreeMap<ModuleId, BTreeMap<String, ModuleExport>>,
+    symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
+    infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
 }
 
 impl std::fmt::Debug for ModuleGraph {
@@ -93,6 +140,8 @@ impl std::fmt::Debug for ModuleGraph {
             .field("root", &self.root)
             .field("order", &self.order)
             .field("exports", &self.exports)
+            .field("symbols", &self.symbols)
+            .field("infos", &self.infos)
             .finish_non_exhaustive()
     }
 }
@@ -103,13 +152,16 @@ impl ModuleGraph {
         provider: &P,
         root: ModuleId,
         root_hir: &HirProgram,
-    ) -> Result<Self, Vec<TypeError>> {
+    ) -> Result<Self, Vec<ModuleGraphError>> {
         let mut errors = Vec::new();
+        let mut syntax_errors = Vec::new();
         let mut nodes = BTreeMap::new();
         let mut identities = BTreeMap::new();
         let mut paths = BTreeMap::new();
         let mut pending = VecDeque::new();
 
+        identities.insert("root:<root>".to_string(), root);
+        paths.insert("<root>".to_string(), root);
         let root_exports = collect_exports(root, "<root>", root_hir, &mut errors);
         nodes.insert(
             root,
@@ -178,7 +230,7 @@ impl ModuleGraph {
                         let program = match parse_module(&resolved) {
                             Ok(program) => program,
                             Err(parse_errors) => {
-                                errors.extend(parse_errors);
+                                syntax_errors.extend(parse_errors);
                                 continue;
                             }
                         };
@@ -219,28 +271,37 @@ impl ModuleGraph {
             }
         }
 
-        if !errors.is_empty() {
-            return Err(errors);
+        if !errors.is_empty() || !syntax_errors.is_empty() {
+            return Err(combine_graph_errors(errors, syntax_errors));
         }
         let order = topological_order(&nodes, &mut errors);
         if !errors.is_empty() {
-            return Err(errors);
+            return Err(combine_graph_errors(errors, syntax_errors));
         }
         let exports = transitive_exports(&nodes, &order, &mut errors);
         if !errors.is_empty() {
-            return Err(errors);
+            return Err(combine_graph_errors(errors, syntax_errors));
         }
+        let (symbols, infos) = graph_symbol_tables(root, &nodes, &order);
         Ok(Self {
             root,
             nodes,
             order,
             exports,
+            symbols,
+            infos,
         })
     }
 
     /// Convenience resolver for deterministic in-memory test source sets.
-    pub fn from_sources(sources: &[(&str, &str)]) -> Result<Self, Vec<TypeError>> {
-        let provider = CompileTimeSourceProvider::with_test_sources(None, sources)?;
+    pub fn from_sources(sources: &[(&str, &str)]) -> Result<Self, Vec<ModuleGraphError>> {
+        let provider =
+            CompileTimeSourceProvider::with_test_sources(None, sources).map_err(|errors| {
+                errors
+                    .into_iter()
+                    .map(ModuleGraphError::Type)
+                    .collect::<Vec<_>>()
+            })?;
         let mut root_source = String::new();
         for (path, _) in sources {
             root_source.push_str(&format!("import {:?}\n", path.replace('\\', "/")));
@@ -255,7 +316,10 @@ impl ModuleGraph {
             errors
                 .into_iter()
                 .map(|error| {
-                    TypeError::new(0, format!("import error: failed to parse <root>: {error}"))
+                    ModuleGraphError::Type(TypeError::new(
+                        0,
+                        format!("import error: failed to parse <root>: {error}"),
+                    ))
                 })
                 .collect::<Vec<_>>()
         })?;
@@ -297,6 +361,18 @@ impl ModuleGraph {
         self.exports.get(&module.resolve_module_id(self)?)
     }
 
+    /// Complete symbol projection consumed by graph-aware typechecking.
+    pub fn imported_symbols<K: ModuleKey>(&self, module: K) -> Option<&ImportedModuleSymbols> {
+        self.symbols.get(&module.resolve_module_id(self)?)
+    }
+
+    /// Lowering metadata for the module and its transitive imports.
+    pub fn imported_infos<K: ModuleKey>(&self, module: K) -> Option<&[ImportedModuleInfo]> {
+        self.infos
+            .get(&module.resolve_module_id(self)?)
+            .map(Vec::as_slice)
+    }
+
     pub fn program(&self, module: ModuleId) -> Option<&HirProgram> {
         self.nodes.get(&module)?.program.as_ref()
     }
@@ -326,33 +402,209 @@ impl ModuleGraph {
     }
 }
 
-fn parse_module(module: &ResolvedModuleSource) -> Result<HirProgram, Vec<TypeError>> {
+fn parse_module(module: &ResolvedModuleSource) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+    let source = &module.source.text;
+    let source_id = module.source.source_id;
+    let precheck = crate::syntax::precheck_errors(source);
+    if !precheck.is_empty() {
+        return Err(precheck
+            .into_iter()
+            .map(|message| ModuleSyntaxError {
+                path: module.path.clone(),
+                span: span_from_position_message(source_id, &module.source, &message),
+                message,
+            })
+            .collect());
+    }
+
+    let cst = std::sync::Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+    let diagnostics = cst.diagnostics();
+    if !diagnostics.is_empty() {
+        return Err(diagnostics
+            .into_iter()
+            .map(|diagnostic| ModuleSyntaxError {
+                path: module.path.clone(),
+                message: format_graph_syntax_diagnostic(&module.source, &diagnostic),
+                span: Some(diagnostic.span),
+            })
+            .collect());
+    }
+
     let mut ids = NodeIdGen::new();
-    let program = parse_hir_with_source_id(module.source.source_id, &module.source.text, &mut ids)
-        .map_err(|errors| {
-            errors
-                .into_iter()
-                .map(|error| {
-                    TypeError::new(
-                        0,
-                        format!("import error: failed to parse {}: {}", module.path, error),
-                    )
-                })
-                .collect::<Vec<_>>()
-        })?;
+    let program = parse_hir_from_cst(&cst, source, &mut ids).map_err(|errors| {
+        errors
+            .into_iter()
+            .map(|error| {
+                let span = error
+                    .diagnostic()
+                    .map(|diagnostic| diagnostic.span)
+                    .or_else(|| {
+                        error.span.map(|span| {
+                            source_span_from_position(
+                                source_id,
+                                &module.source,
+                                span.line + 1,
+                                span.column + 1,
+                            )
+                        })
+                    });
+                let message = match error.diagnostic() {
+                    Some(diagnostic) => format_graph_hir_diagnostic(&module.source, diagnostic),
+                    None => error.to_string(),
+                };
+                ModuleSyntaxError {
+                    path: module.path.clone(),
+                    message,
+                    span,
+                }
+            })
+            .collect::<Vec<_>>()
+    })?;
     if !program.diagnostics().is_empty() {
-        let detail = program
+        return Err(program
             .diagnostics()
             .iter()
-            .map(|diagnostic| format!("{}: {}", diagnostic.code, diagnostic.message))
-            .collect::<Vec<_>>()
-            .join("; ");
-        return Err(vec![TypeError::new(
-            0,
-            format!("import error: failed to parse {}: {}", module.path, detail),
-        )]);
+            .map(|diagnostic| ModuleSyntaxError {
+                path: module.path.clone(),
+                message: format_graph_hir_diagnostic(&module.source, diagnostic),
+                span: Some(diagnostic.span),
+            })
+            .collect());
     }
     Ok(program)
+}
+
+fn format_graph_syntax_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
+    let span = diagnostic.span;
+    let message = match diagnostic.message.as_str() {
+        "unexpected token in CST" | "invalid token" => {
+            unexpected_token_message(&source.text[span.start()..span.end()])
+        }
+        message => message.to_string(),
+    };
+    format!("{message} at {}", graph_position(source, span.start()))
+}
+
+fn format_graph_hir_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
+    format!(
+        "{}: {}",
+        diagnostic.code,
+        format_graph_syntax_diagnostic(source, diagnostic)
+    )
+}
+
+fn unexpected_token_message(text: &str) -> String {
+    let mut shown: String = text.chars().take(20).collect();
+    if text.chars().count() > 20 {
+        shown.push_str("...");
+    }
+    format!("Unexpected character '{shown}'")
+}
+
+fn graph_position(source: &SourceText, offset: usize) -> String {
+    let bound = offset.min(source.text.len());
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for ch in source.text[..bound].chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    format!("line {line}, column {column}")
+}
+
+fn span_from_position_message(
+    source_id: crate::common::ids::SourceId,
+    source: &SourceText,
+    message: &str,
+) -> Option<SourceSpan> {
+    let (_, position) = message.rsplit_once(" at line ")?;
+    let (line, column) = position.split_once(", column ")?;
+    Some(source_span_from_position(
+        source_id,
+        source,
+        line.parse().ok()?,
+        column.parse().ok()?,
+    ))
+}
+
+fn source_span_from_position(
+    source_id: crate::common::ids::SourceId,
+    source: &SourceText,
+    line: usize,
+    column: usize,
+) -> SourceSpan {
+    let line_start = source
+        .line_index
+        .get(line.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
+    let offset = (line_start + column.saturating_sub(1)).min(source.text.len());
+    SourceSpan::new(source_id, offset, offset)
+}
+
+fn combine_graph_errors(
+    type_errors: Vec<TypeError>,
+    syntax_errors: Vec<ModuleSyntaxError>,
+) -> Vec<ModuleGraphError> {
+    let mut errors = syntax_errors
+        .into_iter()
+        .map(ModuleGraphError::Syntax)
+        .collect::<Vec<_>>();
+    errors.extend(type_errors.into_iter().map(ModuleGraphError::Type));
+    errors
+}
+
+fn graph_symbol_tables(
+    root: ModuleId,
+    nodes: &BTreeMap<ModuleId, ModuleNode>,
+    order: &[ModuleId],
+) -> (
+    BTreeMap<ModuleId, ImportedModuleSymbols>,
+    BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
+) {
+    let mut symbols = BTreeMap::new();
+    let mut export_symbols = BTreeMap::new();
+    let mut infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
+    let mut export_infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
+    for module in order {
+        let Some(node) = nodes.get(module) else {
+            continue;
+        };
+        let mut imported = ImportedModuleSymbols::default();
+        let mut module_infos = Vec::new();
+        for dependency in &node.imports {
+            if let Some(dependency_symbols) = export_symbols.get(dependency) {
+                imported.extend_ref(dependency_symbols);
+            }
+            if let Some(dependency_infos) = export_infos.get(dependency) {
+                module_infos.extend(dependency_infos.iter().cloned());
+            }
+        }
+        symbols.insert(*module, imported.clone());
+        infos.insert(*module, module_infos.clone());
+        if *module == root {
+            export_symbols.insert(*module, imported);
+            export_infos.insert(*module, module_infos);
+            continue;
+        }
+        let program = node
+            .program
+            .as_ref()
+            .expect("resolved non-root module must retain its HIR for symbol projection");
+        let own = project_graph_module_symbols(program, &imported, &node.info.path);
+        let mut combined = own;
+        combined.extend(imported);
+        let mut info = project_graph_lowering_info(program);
+        info.path = node.info.path.clone();
+        module_infos.push(info);
+        export_symbols.insert(*module, combined);
+        export_infos.insert(*module, module_infos);
+    }
+    (symbols, infos)
 }
 
 fn import_read_error(error: SourceResolutionError) -> TypeError {
@@ -427,7 +679,8 @@ fn collect_exports(
             }
         }
     }
-    declarations
+
+    let mut exports = declarations
         .into_iter()
         .filter(|(_, (_, exported))| *exported)
         .map(|(name, (signature, _))| {
@@ -437,10 +690,65 @@ fn collect_exports(
                     name,
                     signature,
                     origin: module,
+                    impl_owner: None,
                 },
             )
         })
-        .collect()
+        .collect::<BTreeMap<_, _>>();
+    let exported_names = exports.keys().cloned().collect::<BTreeSet<_>>();
+
+    for stmt in &program.stmts {
+        let (exported, decl) = match &stmt.kind {
+            HirStmtKind::Export { decl, .. } => (true, decl.as_ref()),
+            _ => (false, stmt),
+        };
+        let HirStmtKind::ImplDef {
+            trait_name,
+            target_type,
+            target_generics,
+            methods,
+            ..
+        } = &decl.kind
+        else {
+            continue;
+        };
+        let visible = exported
+            || exported_names.contains(target_type)
+            || trait_name
+                .as_ref()
+                .is_some_and(|trait_name| exported_names.contains(trait_name));
+        if !visible {
+            continue;
+        }
+        for method in methods {
+            let key = impl_export_key(trait_name.as_deref(), target_type, &method.name);
+            let signature = signature_for_impl_method(
+                trait_name.as_deref(),
+                target_type,
+                target_generics,
+                method,
+            );
+            if let Some(existing) = exports.get(&key) {
+                if existing.signature != signature {
+                    errors.push(impl_mismatch(module_path, &key));
+                }
+                continue;
+            }
+            exports.insert(
+                key,
+                ModuleExport {
+                    name: method.name.clone(),
+                    signature,
+                    origin: module,
+                    impl_owner: Some(ImplExportOwner {
+                        target_type: target_type.clone(),
+                        trait_name: trait_name.clone(),
+                    }),
+                },
+            );
+        }
+    }
+    exports
 }
 
 fn export_mismatch(module_path: &str, name: &str) -> TypeError {
@@ -448,6 +756,78 @@ fn export_mismatch(module_path: &str, name: &str) -> TypeError {
         0,
         format!("import error: export signature mismatch for '{name}' in '{module_path}'"),
     )
+}
+
+fn impl_mismatch(module_path: &str, name: &str) -> TypeError {
+    TypeError::new(
+        0,
+        format!("import error: impl signature mismatch for '{name}' in '{module_path}'"),
+    )
+}
+
+fn impl_export_key(trait_name: Option<&str>, target_type: &str, method: &str) -> String {
+    match trait_name {
+        Some(trait_name) => format!("{trait_name}::{target_type}::{method}"),
+        None => format!("{target_type}::{method}"),
+    }
+}
+
+fn signature_for_impl_method(
+    trait_name: Option<&str>,
+    target_type: &str,
+    target_generics: &[crate::common::types::TypeHint],
+    method: &crate::hir::HirImplMethod,
+) -> ExportSignature {
+    let target = if target_generics.is_empty() {
+        target_type.to_string()
+    } else {
+        format!(
+            "{target_type}<{}>",
+            target_generics
+                .iter()
+                .map(type_name)
+                .collect::<Vec<_>>()
+                .join(", ")
+        )
+    };
+    ExportSignature {
+        kind: "impl_method",
+        rendered: format!(
+            "{} for {target}::{}{}({}) -> {}{}",
+            trait_name.unwrap_or("<inherent>"),
+            method.name,
+            generic_suffix(&method.type_params),
+            method
+                .params
+                .iter()
+                .map(|param| format!(
+                    "{}: {}{}",
+                    param.name,
+                    param
+                        .type_hint
+                        .as_ref()
+                        .map(type_name)
+                        .unwrap_or_else(|| "<inferred>".to_string()),
+                    if param.default.is_some() {
+                        " = ..."
+                    } else {
+                        ""
+                    }
+                ))
+                .collect::<Vec<_>>()
+                .join(", "),
+            method
+                .return_type
+                .as_ref()
+                .map(type_name)
+                .unwrap_or_else(|| "<inferred>".to_string()),
+            method
+                .effect_annotation
+                .as_ref()
+                .map(|row| format!(" ! {row:?}"))
+                .unwrap_or_default()
+        ),
+    }
 }
 
 fn declared_name(stmt: &HirStmt) -> Option<&str> {
@@ -798,6 +1178,21 @@ fn transitive_exports(
             };
             for (name, incoming) in dependency_exports {
                 if let Some(existing) = exports.get(name) {
+                    if existing.signature.kind == "impl_method"
+                        && incoming.signature.kind == "impl_method"
+                        && existing.signature != incoming.signature
+                    {
+                        errors.push(TypeError::new(
+                            0,
+                            format!(
+                                "import error: impl signature mismatch for '{name}' in '{}' between '{}' and '{}'",
+                                node.info.path,
+                                module_path(nodes, existing.origin),
+                                module_path(nodes, incoming.origin)
+                            ),
+                        ));
+                        continue;
+                    }
                     if existing.origin != incoming.origin
                         && (is_type_export(existing) || is_type_export(incoming))
                     {

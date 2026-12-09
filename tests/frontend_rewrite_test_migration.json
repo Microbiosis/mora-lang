@@ -2702,6 +2702,48 @@
       "reason": "R3-1 proves the check-only pipeline also resolves and validates the module graph before typechecking.",
       "related_item": "Task R3-1",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_exports_direct_and_transitive_impl_methods",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 verifies direct and transitive impl method visibility through exported impls, targets, and traits.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_typechecks_transitive_graph_impl_exports",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 proves production typechecking consumes transitive impl signatures from the graph export table.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_rejects_conflicting_impl_signatures",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 verifies conflicting exported impl method signatures fail graph validation.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::source_provider_resolve_is_collision_safe",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 verifies SourceProvider resolution fails closed for real FNV-1a identity collisions.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::pipeline_preserves_imported_syntax_diagnostics",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 regresses imported syntax diagnostics losing their category, path, and source position.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_detects_root_identity_and_path_collisions",
+      "category": "added",
+      "reason": "R3-1 Fix Round 1 regresses root identity and path collisions escaping duplicate detection.",
+      "related_item": "Task R3-1 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

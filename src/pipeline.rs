@@ -30,7 +30,7 @@ use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
 use crate::typeck::elaborate;
 use crate::typeck::modules::VirtualModules;
-use crate::typeck::modules::graph::ModuleGraph;
+use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use crate::typeck::modules::source::{CompileTimeSourceProvider, root_module_id};
 
 /// 一个被编译的导入模块。
@@ -299,13 +299,28 @@ fn resolve_module_graph(
 ) -> Result<ModuleGraph, PipelineError> {
     let provider =
         CompileTimeSourceProvider::from_virtual_modules(modules).map_err(PipelineError::Typeck)?;
-    ModuleGraph::resolve(&provider, root_module_id(), hir).map_err(PipelineError::Typeck)
+    ModuleGraph::resolve(&provider, root_module_id(), hir).map_err(graph_errors_to_pipeline)
+}
+
+fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
+    let mut syntax = Vec::new();
+    let mut types = Vec::new();
+    for error in errors {
+        match error {
+            ModuleGraphError::Syntax(error) => syntax.push(error.render()),
+            ModuleGraphError::Type(error) => types.push(error),
+        }
+    }
+    if syntax.is_empty() {
+        PipelineError::Typeck(types)
+    } else {
+        PipelineError::Syntax(syntax.join("; "))
+    }
 }
 
 /// Compile every graph module once, in dependency-first topological order.
 fn compile_graph_modules(
     graph: &mut ModuleGraph,
-    sources: &VirtualModules,
     opt: OptLevel,
 ) -> Result<Vec<(String, CompiledModule)>, PipelineError> {
     let mut out = Vec::new();
@@ -325,8 +340,8 @@ fn compile_graph_modules(
         let module_hir = graph
             .take_program(module_id)
             .expect("resolved non-root module must retain its HIR");
-        let typed =
-            elaborate::elaborate_imported(module_hir, Some(sources)).map_err(|mut errors| {
+        let typed = elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
+            .map_err(|mut errors| {
                 for error in &mut errors {
                     error.message = format!("in imported module '{path}': {}", error.message);
                 }
@@ -357,9 +372,9 @@ pub fn compile_source_with_diagnostics(
 ) -> Result<CompiledProgram, PipelineError> {
     let hir = parse_source_to_hir(source)?;
     let mut graph = resolve_module_graph(&hir, modules)?;
-    let sources = graph.source_snapshot();
-    let module_sink = compile_graph_modules(&mut graph, &sources, opt)?;
-    let typed = elaborate::elaborate(hir, Some(&sources)).map_err(PipelineError::Typeck)?;
+    let module_sink = compile_graph_modules(&mut graph, opt)?;
+    let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
+        .map_err(PipelineError::Typeck)?;
     let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Other)?;
     optimize_program(&mut control, opt);
     verify_program(&control).map_err(PipelineError::Other)?;
@@ -388,9 +403,9 @@ pub fn check_source(
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
     let hir = parse_source_to_hir(source)?;
     let graph = resolve_module_graph(&hir, modules)?;
-    let sources = graph.source_snapshot();
     let expressions = elaborate::expression_count(&hir);
-    let typed = elaborate::elaborate(hir, Some(&sources)).map_err(PipelineError::Typeck)?;
+    let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
+        .map_err(PipelineError::Typeck)?;
     Ok((typed, expressions))
 }
 

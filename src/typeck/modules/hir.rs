@@ -160,6 +160,25 @@ impl ModuleProducer for HirProducer {
     }
 }
 
+/// Project one graph-resolved module with the shared visibility and sanitization rules.
+///
+/// Graph validation owns syntax/export errors; module-body diagnostics are emitted by
+/// the graph-aware elaboration entry point, so this projection only builds symbols.
+pub(crate) fn project_graph_module_symbols(
+    program: &HirProgram,
+    nested: &ImportedModuleSymbols,
+    module_path: &str,
+) -> ImportedModuleSymbols {
+    let mut errors = Vec::new();
+    let decls = project_module(program, nested, &mut errors);
+    super::decls_to_symbols(decls, module_path)
+}
+
+/// Build lowering metadata from a graph-resolved HIR module.
+pub(crate) fn project_graph_lowering_info(program: &HirProgram) -> ImportedModuleInfo {
+    HirProducer.lowering_info(program).unwrap_or_default()
+}
+
 /// 类型注解的基础类型名（去掉泛型实参）；无名字（如 any）返回 None。
 fn hint_base_type_name(hint: &TypeHint) -> Option<String> {
     let ty = hint.to_type();

@@ -876,7 +876,7 @@
     },
     "tests/module_graph.rs": {
       "class": "Contract",
-      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, export validation, source providers, and pipeline integration."
+      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, value and impl exports, source-provider collision safety, and graph-aware pipeline integration."
     },
     "tests/module_method_groups_single_table.rs": {
       "class": "Contract",
@@ -1428,6 +1428,14 @@
     }
   },
   "overrides": {
+    "tests/module_graph.rs::pipeline_preserves_imported_syntax_diagnostics": {
+      "class": "Regression",
+      "note": "R3-1 Fix Round 1 regresses imported syntax failures being downgraded to locationless type errors."
+    },
+    "tests/module_graph.rs::graph_detects_root_identity_and_path_collisions": {
+      "class": "Regression",
+      "note": "R3-1 Fix Round 1 regresses root identity/path maps being omitted from duplicate detection."
+    },
     "tests/build_artifact_cleanup.rs::zero_argument_what_if_uses_the_current_execution_worktree": {
       "class": "Regression",
       "note": "Task 58 Fix Round 1 regression for default zero-argument -WhatIf worktree resolution."

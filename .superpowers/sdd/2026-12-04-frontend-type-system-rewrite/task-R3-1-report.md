@@ -182,8 +182,82 @@ The complete serialized all-target log is retained at `target/r3-1-all-targets.l
 
 - The production pipeline now precompiles the complete graph closure, but the VM still contains the older source-reading/lazy-compile fallback in `src/runtime/vm/engine.rs` (`ControlInst::Import`, approximately lines 3185-3212). The migration plan assigns complete removal of runtime source compilation and uncompiled module fallback to R3-4, while the Accepted frontend rewrite ADR requires that eventual end state. The original R3-1 brief also says runtime must not resolve source modules, so this remains an explicit normative/phase-scope conflict rather than a claimed R3-1 completion. It was not implemented because this task explicitly forbids R3-2 or later work.
 - Stable `ModuleId` uses a 32-bit FNV-1a handle. Collision detection is fail-closed, but very large module ecosystems may eventually encounter a collision and receive a compile-time error.
-- No standalone red-phase TDD log was retained from the inherited implementation; the final report relies on the base-HEAD absence of the new modules/target and the preserved final green evidence.
+- The original inherited R3-1 implementation had no standalone red-phase log. Fix Round 1 retains its failing regression evidence at `target/r3-1-fix-round-1-red.log`.
 
 ## Final verdict
 
 R3-1 is complete within its explicit phase scope and all required gates are green. The runtime fallback concern is carried forward to R3-4 and prevents an unqualified DONE status.
+
+## Fix Round 1
+
+Base HEAD: `2e4f3bffc98297d22dd68e3500055a44ca8de860`.
+
+Fix Round 1 completes the R3-1 export and diagnostic boundaries without implementing R3-2 or later work:
+
+- `ModuleExport` now carries impl ownership and deterministic qualified impl-method exports. Methods are visible through explicit `export impl`, exported targets, or exported traits, and propagate transitively.
+- Conflicting impl method signatures are rejected within a module and across transitive imports.
+- `ModuleGraph` now projects graph-resolved HIR into `ImportedModuleSymbols` and lowering metadata once, in topological order. Pipeline root and imported-module elaboration consume those tables instead of re-entering the legacy source collector.
+- `CompileTimeSourceProvider::resolve` counts registered/resolved identities and returns `None` for ambiguous FNV-1a handles. The regression uses the real `module_139599`/`module_322382` collision and a collision under the provider's `memory:` identity prefix.
+- Imported parse failures use structured `ModuleGraphError::Syntax` values with source path, message, and `SourceSpan`; the pipeline preserves `PipelineError::Syntax`.
+- Root identity and path maps are seeded before import resolution, so custom-provider collisions with the root fail closed.
+
+Six tests were added to `tests/module_graph.rs`, bringing the target to 17 tests:
+
+- `graph_exports_direct_and_transitive_impl_methods`
+- `pipeline_typechecks_transitive_graph_impl_exports`
+- `graph_rejects_conflicting_impl_signatures`
+- `source_provider_resolve_is_collision_safe`
+- `pipeline_preserves_imported_syntax_diagnostics`
+- `graph_detects_root_identity_and_path_collisions`
+
+The syntax-diagnostic and root-collision tests have Regression overrides; the remaining Fix Round 1 tests are covered by the target's Contract classification.
+
+### TDD evidence
+
+The first focused red run completed with 11 passed and 5 failed tests. The failures were the missing impl exports, missing impl mismatch rejection, collision-unsafe `SourceProvider::resolve`, imported syntax diagnostics downgraded to `Typeck`, and root identity/path collisions escaping detection. Complete evidence is retained at:
+
+```text
+target/r3-1-fix-round-1-red.log
+```
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 392
+new_passed      = 2173 - 0 + 392 = 2565
+```
+
+The Any census remains at 372 classified occurrences across 52 files. Fix Round 1 only refreshed stale line numbers for the existing `src/pipeline.rs` and `src/typeck/modules/hir.rs` occurrences and the three matching `tests/any_policy.rs` assertions.
+
+### Final verification
+
+```text
+cargo test --test module_graph --test frontend_rewrite_test_migration --test test_classification
+17 module_graph + 7 migration + 4 classification tests passed
+0 failed; 0 ignored
+
+cargo test --test any_policy --test r2_vertical_slice
+15 any_policy + 1 r2_vertical_slice tests passed
+0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-1-fix-round-1-all-targets.log
+result groups: 294
+passed: 2565
+failed: 0
+ignored: 2
+measured: 0
+
+git diff --check
+PASS
+```
+
+No push, merge, branch, tag, rebase, or main-checkout mutation was performed. The R3-4 runtime-fallback concern and the fail-closed 32-bit FNV-1a collision tradeoff remain explicit concerns.

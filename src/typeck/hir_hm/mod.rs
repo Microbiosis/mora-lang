@@ -419,4 +419,7 @@ pub(crate) use diagnostics::externalize_hm_error;
 pub(crate) use effect_row::*;
 pub(crate) use type_util::*;
 
-pub use api::{HirInferOutput, infer_module, infer_program, infer_program_with_modules};
+pub use api::{
+    HirInferOutput, infer_module, infer_program, infer_program_with_imported,
+    infer_program_with_modules,
+};

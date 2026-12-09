@@ -43,7 +43,7 @@ pub mod hir;
 pub mod source;
 
 /// v0.98 / Wave 4: import 收集结果 —— env 绑定、effect 签名与名义类型/impl/参数规范全量传播。
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct ImportedModuleSymbols {
     pub env_bindings: Vec<(String, Type)>,
     pub effect_signatures: Vec<(String, crate::typeck::solver::EffectSignature)>,

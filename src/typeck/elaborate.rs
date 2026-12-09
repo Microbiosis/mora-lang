@@ -28,7 +28,8 @@ use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
-use crate::typeck::modules::VirtualModules;
+use crate::typeck::modules::graph::ModuleGraph;
+use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
 /// 唯一检查/装配入口：把 HIR 精化为「每个表达式都有类型结论」的 `TypedHirProgram`。
 ///
@@ -53,6 +54,36 @@ pub fn elaborate_imported(
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     let output = hir_hm::infer_program_with_modules(&hir, modules);
+    finish_elaborate(hir, output)
+}
+
+/// Elaborate the root program from the module graph's resolved symbol table.
+pub fn elaborate_with_graph(
+    hir: HirProgram,
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+) -> Result<TypedHirProgram, Vec<TypeError>> {
+    elaborate_graph_module(hir, graph, module)
+}
+
+/// Elaborate an imported module from the module graph's resolved symbol table.
+pub fn elaborate_imported_with_graph(
+    hir: HirProgram,
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+) -> Result<TypedHirProgram, Vec<TypeError>> {
+    elaborate_graph_module(hir, graph, module)
+}
+
+fn elaborate_graph_module(
+    hir: HirProgram,
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+) -> Result<TypedHirProgram, Vec<TypeError>> {
+    let empty = ImportedModuleSymbols::default();
+    let imported = graph.imported_symbols(module).unwrap_or(&empty);
+    let mut output = hir_hm::infer_program_with_imported(&hir, imported);
+    output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
     finish_elaborate(hir, output)
 }
 

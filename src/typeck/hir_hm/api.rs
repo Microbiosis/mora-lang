@@ -53,10 +53,8 @@ fn infer_program_with_modules_mode(
             program,
             virtual_modules,
         );
-    let mut output = run_inference(program, &imported);
+    let mut output = infer_program_with_imported(program, &imported);
     output.imported_infos = infos;
-    output.known_named_types =
-        crate::typeck::modules::collect_known_named_types(program, &imported);
     if !import_errors.is_empty() {
         // import 阶段诊断（读取/解析失败、被导入模块自身推断错误）排在根程序
         // 诊断之前，与 witness 管线的错误顺序一致。
@@ -64,6 +62,19 @@ fn infer_program_with_modules_mode(
         errors.append(&mut output.errors);
         output.errors = errors;
     }
+    output
+}
+
+/// Infer a program from an already resolved import symbol table.
+///
+/// Graph-resolved modules use this entry point so production typechecking never
+/// re-enters source discovery or the legacy recursive collector.
+pub fn infer_program_with_imported(
+    program: &HirProgram,
+    imported: &crate::typeck::modules::ImportedModuleSymbols,
+) -> HirInferOutput {
+    let mut output = run_inference(program, imported);
+    output.known_named_types = crate::typeck::modules::collect_known_named_types(program, imported);
     output
 }
 

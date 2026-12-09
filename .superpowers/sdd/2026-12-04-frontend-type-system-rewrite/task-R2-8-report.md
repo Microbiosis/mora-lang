@@ -144,3 +144,29 @@ PASS
 ## Final acceptance verdict
 
 APPROVE. Independent acceptance review found no open Critical or Important findings. The verified full-suite precondition is 293 targets, 2548 passed, 0 failed, and 2 ignored. No R3-1 or later task was started.
+
+## Final Plan Gate and Cleanup
+
+The verdict-only report update was committed as `da21b75b76dd33962fd6a616ed000023327092ca` before the gate so the full-mode gate saw a clean worktree. This results append was made after cleanup because the report is tracked.
+
+### Plan gate
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R2-8 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-8-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Result: `PASS`
+- Mode: full (`ValidateOnly: False`)
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R2-8-gate.log` (entry at `2026-12-09T05:12:44.2457520+00:00`)
+- Passed commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`.
+- Full-suite result: 293 targets; 2548 passed; 0 failed; 2 ignored.
+- Architecture guard result: 2 targets; 12 passed; 0 failed; 0 ignored.
+
+### Cleanup
+
+- Command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean_build_artifacts.ps1 -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Exit code: `0`
+- Removed: `19710` files, `11.5 GiB` total.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (entry at `2026-12-09T05:13:45.1616888+00:00`)
+- `target/` is absent after cleanup; the preserved gate log remains present.
+
+No push, merge, main-checkout modification, R3-1 work, or later task was performed.

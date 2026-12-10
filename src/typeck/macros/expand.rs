@@ -6,6 +6,7 @@ use std::sync::Arc;
 
 use crate::common::Literal;
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
+use crate::common::ids::ModuleId;
 use crate::hir::clone::{CloneCtx, clone_expr, clone_stmt};
 use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::{ExpansionFrame, ExpansionId};
@@ -23,6 +24,13 @@ pub const MAX_RECURSION_DEPTH: usize = 64;
 /// template blow-up while keeping the limit deterministic.
 pub const MAX_TOTAL_EXPANSIONS: usize = 4096;
 
+/// A deconflicted program and the macro environments prepared for it.
+pub(crate) struct MacroPreparation {
+    pub program: HirProgram,
+    pub local_templates: BTreeMap<String, MacroTemplate>,
+    pub templates: BTreeMap<String, MacroTemplate>,
+}
+
 /// Expand all macro calls in `hir` and remove macro definitions from the
 /// executable tree. Non-macro nodes retain their original identities.
 pub fn expand_macros(hir: HirProgram, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<Diagnostic>> {
@@ -32,44 +40,61 @@ pub fn expand_macros(hir: HirProgram, ids: &mut NodeIdGen) -> Result<HirProgram,
 /// Expand local and graph-imported macro templates in one deterministic
 /// environment. Imported templates retain their definition-module bindings.
 pub(crate) fn expand_macros_with_imports(
-    mut hir: HirProgram,
+    hir: HirProgram,
     ids: &mut NodeIdGen,
     imported_templates: &BTreeMap<String, &MacroTemplate>,
     imported_bindings: &HashSet<String>,
 ) -> Result<HirProgram, Vec<Diagnostic>> {
+    let prepared = prepare_macros_with_imports(hir, imported_templates, imported_bindings, None)?;
+    expand_prepared_program(prepared.program, ids, &prepared.templates)
+}
+
+/// Collect templates, alpha-rename caller binders, and publish module-local
+/// closure identities without expanding any calls yet.
+pub(crate) fn prepare_macros_with_imports(
+    mut hir: HirProgram,
+    imported_templates: &BTreeMap<String, &MacroTemplate>,
+    imported_bindings: &HashSet<String>,
+    closure_namespace: Option<ModuleId>,
+) -> Result<MacroPreparation, Vec<Diagnostic>> {
     let stmts = mem::take(&mut hir.stmts);
-    let (mut stmts, mut local_templates, mut diagnostics) =
+    let (mut stmts, mut local_templates, diagnostics) =
         collect_templates(stmts, hir.closure_exports().clone());
     if let Some(template) = local_templates.values().next() {
         let imported_macros = imported_templates
             .iter()
             .map(|(name, template)| (name.clone(), (*template).clone()))
             .collect();
-        template.add_imported_macros(&imported_macros);
+        let local_names = local_templates.keys().cloned().collect::<HashSet<_>>();
+        template.add_imported_macros(&imported_macros, &local_names);
         let mut definition_bindings = imported_bindings.clone();
         definition_bindings.extend(imported_templates.keys().cloned());
-        template.extend_definition_bindings(&definition_bindings);
+        template.extend_definition_bindings_for(&definition_bindings, &local_names);
         for template in local_templates.values_mut() {
             template.refresh_from_environment();
         }
     }
+
     let imported_names = imported_templates.keys().cloned().collect::<HashSet<_>>();
     let mut templates = BTreeMap::new();
     for (name, template) in &local_templates {
-        templates.insert(name.clone(), Arc::new(template.clone()));
+        templates.insert(name.clone(), template.clone());
     }
     for (name, template) in imported_templates {
         templates
             .entry(name.clone())
-            .or_insert_with(|| Arc::new((*template).clone()));
+            .or_insert_with(|| (*template).clone());
+    }
+    if !diagnostics.is_empty() {
+        return Err(diagnostics);
     }
     if templates.is_empty() {
         hir.stmts = stmts;
-        return if diagnostics.is_empty() {
-            Ok(hir)
-        } else {
-            Err(diagnostics)
-        };
+        return Ok(MacroPreparation {
+            program: hir,
+            local_templates,
+            templates,
+        });
     }
 
     let mut protected = HashSet::new();
@@ -89,9 +114,93 @@ pub(crate) fn expand_macros_with_imports(
     top_level_renames.extend(builtin_names);
     top_level_renames.extend(templates.keys().cloned());
     let caller_scope = hir.macro_scopes.push(None);
-    let export_aliases = deconflict_caller(&mut stmts, protected, top_level_renames, caller_scope);
-    for (internal, public) in export_aliases {
-        hir.record_export_alias(internal, public);
+    let deconfliction = deconflict_caller(&mut stmts, protected, top_level_renames, caller_scope);
+    for (internal, public) in &deconfliction.export_aliases {
+        hir.record_export_alias(internal.clone(), public.clone());
+    }
+
+    let mut closure_exports = hir.closure_exports().clone();
+    for (original, internal) in deconfliction.binding_renames.values() {
+        if let Some(runtime) = closure_exports.remove(original) {
+            closure_exports.insert(internal.clone(), runtime);
+        }
+    }
+    if let Some(module) = closure_namespace {
+        for template in local_templates
+            .values()
+            .filter(|template| template.exported)
+        {
+            for original in &template.closure_bindings {
+                let internal = template
+                    .definition_binding_ids
+                    .get(original)
+                    .and_then(|id| deconfliction.binding_renames.get(id))
+                    .map(|(_, internal)| internal.clone())
+                    .unwrap_or_else(|| original.clone());
+                let runtime = format!("$mora_macro_closure_{}_{}", module.get(), internal);
+                closure_exports.insert(internal, runtime);
+            }
+        }
+    }
+    hir.closure_exports = closure_exports;
+
+    if let Some(shared) = local_templates.values().next() {
+        let mut environment = shared
+            .definition_macros
+            .write()
+            .expect("macro environment lock must not be poisoned");
+        for (name, template) in &local_templates {
+            let renames = template
+                .definition_binding_ids
+                .iter()
+                .map(|(original, id)| {
+                    let internal = deconfliction
+                        .binding_renames
+                        .get(id)
+                        .map(|(_, internal)| internal.as_str())
+                        .unwrap_or(original);
+                    let target = hir
+                        .closure_exports
+                        .get(internal)
+                        .cloned()
+                        .unwrap_or_else(|| internal.to_string());
+                    (original.clone(), target)
+                })
+                .collect::<BTreeMap<_, _>>();
+            if let Some(environment_template) = environment.get_mut(name) {
+                Arc::make_mut(environment_template)
+                    .binding_renames
+                    .extend(renames);
+            }
+        }
+    }
+    for template in local_templates.values_mut() {
+        template.refresh_from_environment();
+    }
+    for (name, template) in &local_templates {
+        templates.insert(name.clone(), template.clone());
+    }
+    hir.stmts = stmts;
+    Ok(MacroPreparation {
+        program: hir,
+        local_templates,
+        templates,
+    })
+}
+
+/// Expand a program whose caller binders and macro environments are already
+/// prepared. Graph-resolved imported modules use this to keep one identity map.
+pub(crate) fn expand_prepared_program(
+    mut hir: HirProgram,
+    ids: &mut NodeIdGen,
+    templates: &BTreeMap<String, MacroTemplate>,
+) -> Result<HirProgram, Vec<Diagnostic>> {
+    let templates = templates
+        .iter()
+        .map(|(name, template)| (name.clone(), Arc::new(template.clone())))
+        .collect::<BTreeMap<_, _>>();
+    if templates.is_empty() {
+        return Ok(hir);
     }
     let mut expander = Expander {
         ids,
@@ -102,18 +211,17 @@ pub(crate) fn expand_macros_with_imports(
         diagnostics: Vec::new(),
         total_expansions: 0,
     };
-    let mut stack: Vec<(NodeMut<'_>, usize)> = stmts
+    let mut stack: Vec<(NodeMut<'_>, usize)> = hir
+        .stmts
         .iter_mut()
         .rev()
         .map(|stmt| (NodeMut::Stmt(stmt), 0usize))
         .collect();
     expander.run(&mut stack);
-    hir.stmts = stmts;
-    diagnostics.append(&mut expander.diagnostics);
-    if diagnostics.is_empty() {
+    if expander.diagnostics.is_empty() {
         Ok(hir)
     } else {
-        Err(diagnostics)
+        Err(expander.diagnostics)
     }
 }
 

@@ -17,8 +17,9 @@ use crate::hir::{
     parse_hir_with_source_id,
 };
 use crate::typeck::TypeError;
-use crate::typeck::macros::expand_macros_with_imports;
-use crate::typeck::macros::template::{MacroTemplate, collect_exported_templates};
+use crate::typeck::macros::expand_prepared_program;
+use crate::typeck::macros::prepare_macros_with_imports;
+use crate::typeck::macros::template::MacroTemplate;
 
 use super::ImportedModuleSymbols;
 use super::VirtualModules;
@@ -120,6 +121,14 @@ impl ModuleKey for &String {
     }
 }
 
+type MacroTemplateMap = BTreeMap<String, MacroTemplate>;
+
+struct GraphSymbolTables {
+    symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
+    infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
+    macro_templates: BTreeMap<ModuleId, MacroTemplateMap>,
+}
+
 struct ModuleNode {
     info: ModuleInfo,
     imports: Vec<ModuleId>,
@@ -138,6 +147,7 @@ pub struct ModuleGraph {
     exports: BTreeMap<ModuleId, BTreeMap<String, ModuleExport>>,
     symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
     infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
+    macro_templates_by_module: BTreeMap<ModuleId, MacroTemplateMap>,
 }
 
 impl std::fmt::Debug for ModuleGraph {
@@ -234,7 +244,7 @@ impl ModuleGraph {
                         }
                         node.aliases.insert(spec);
                     } else {
-                        let mut program = match parse_module(&resolved) {
+                        let program = match parse_module(&resolved) {
                             Ok(program) => program,
                             Err(parse_errors) => {
                                 syntax_errors.extend(parse_errors);
@@ -263,13 +273,6 @@ impl ModuleGraph {
                             &program,
                             &mut errors,
                         );
-                        let mut template_ids = NodeIdGen::new();
-                        let mut template_scopes = crate::hir::MacroScopeTable::default();
-                        let macro_templates = collect_exported_templates(
-                            &mut program,
-                            &mut template_ids,
-                            &mut template_scopes,
-                        );
                         nodes.insert(
                             resolved.module_id,
                             ModuleNode {
@@ -284,7 +287,7 @@ impl ModuleGraph {
                                 program: Some(program),
                                 source: Some(resolved.source),
                                 own_exports,
-                                macro_templates,
+                                macro_templates: BTreeMap::new(),
                             },
                         );
                         for nested in nested_imports {
@@ -312,7 +315,11 @@ impl ModuleGraph {
         if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
-        let (symbols, infos) = graph_symbol_tables(root, &mut nodes, &order, &mut errors);
+        let GraphSymbolTables {
+            symbols,
+            infos,
+            macro_templates: macro_templates_by_module,
+        } = graph_symbol_tables(root, &mut nodes, &order, &mut errors);
         if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
@@ -323,6 +330,7 @@ impl ModuleGraph {
             exports,
             symbols,
             infos,
+            macro_templates_by_module,
         })
     }
 
@@ -418,14 +426,26 @@ impl ModuleGraph {
         let mut visible = BTreeMap::new();
         if let Some(node) = self.nodes.get(&module) {
             for dependency in &node.imports {
-                visible.extend(self.visible_macro_templates(*dependency));
+                if let Some(templates) = self.macro_templates_by_module.get(dependency) {
+                    for (name, template) in templates {
+                        visible.insert(name.clone(), template);
+                    }
+                }
             }
         }
         visible
     }
 
-    fn visible_macro_templates(&self, module: ModuleId) -> BTreeMap<String, &MacroTemplate> {
-        collect_visible_macro_templates(&self.nodes, module)
+    /// Prepared local and imported templates for a non-root graph module.
+    pub(crate) fn prepared_macro_templates<K: ModuleKey>(
+        &self,
+        module: K,
+    ) -> Option<&MacroTemplateMap> {
+        let module = module.resolve_module_id(self)?;
+        if module == self.root {
+            return None;
+        }
+        self.macro_templates_by_module.get(&module)
     }
 
     /// Imported value and callable names that form the definition-site
@@ -636,14 +656,12 @@ fn graph_symbol_tables(
     nodes: &mut BTreeMap<ModuleId, ModuleNode>,
     order: &[ModuleId],
     errors: &mut Vec<TypeError>,
-) -> (
-    BTreeMap<ModuleId, ImportedModuleSymbols>,
-    BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
-) {
+) -> GraphSymbolTables {
     let mut symbols = BTreeMap::new();
     let mut export_symbols = BTreeMap::new();
     let mut infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
     let mut export_infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
+    let mut macro_templates_by_module: BTreeMap<ModuleId, MacroTemplateMap> = BTreeMap::new();
     for module in order {
         let Some(node) = nodes.get(module) else {
             continue;
@@ -655,13 +673,21 @@ fn graph_symbol_tables(
                 imported.extend_ref(dependency_symbols);
             }
             if let Some(dependency_infos) = export_infos.get(dependency) {
-                module_infos.extend(dependency_infos.iter().cloned());
+                extend_unique_infos(&mut module_infos, dependency_infos);
             }
         }
         imported.project_trait_default_effect_rows();
         symbols.insert(*module, imported.clone());
         infos.insert(*module, module_infos.clone());
+        let imported_templates = node
+            .imports
+            .iter()
+            .filter_map(|dependency| macro_templates_by_module.get(dependency))
+            .flat_map(|templates| templates.iter())
+            .map(|(name, template)| (name.clone(), template.clone()))
+            .collect::<BTreeMap<_, _>>();
         if *module == root {
+            macro_templates_by_module.insert(*module, imported_templates);
             export_symbols.insert(*module, imported);
             export_infos.insert(*module, module_infos);
             continue;
@@ -672,93 +698,105 @@ fn graph_symbol_tables(
             .iter()
             .map(|(name, _)| name.clone())
             .collect::<HashSet<_>>();
-        let imported_templates = {
-            let node = nodes
-                .get(module)
-                .expect("topological order must contain only resolved modules");
-            let mut visible = BTreeMap::new();
-            for dependency in &node.imports {
-                for (name, template) in collect_visible_macro_templates(nodes, *dependency) {
-                    visible
-                        .entry(name.clone())
-                        .or_insert_with(|| (*template).clone());
-                }
-            }
-            visible
-        };
-        {
-            let imported_macro_names = imported_templates.keys().cloned().collect::<HashSet<_>>();
-            let node = nodes
-                .get_mut(module)
-                .expect("topological order must contain only resolved modules");
-            if let Some(template) = node.macro_templates.values().next() {
-                template.add_imported_macros(&imported_templates);
-                let mut definition_bindings = imported_names.clone();
-                definition_bindings.extend(imported_macro_names);
-                template.extend_definition_bindings(&definition_bindings);
-            }
-            for template in node.macro_templates.values_mut() {
-                template.refresh_from_environment();
-            }
-        }
-        let node = nodes
-            .get(module)
-            .expect("topological order must contain only resolved modules");
-        let program = node
-            .program
-            .as_ref()
-            .expect("resolved non-root module must retain its HIR for symbol projection");
-        let projection_program = clone_program_for_projection(program);
         let imported_template_refs = imported_templates
             .iter()
             .map(|(name, template)| (name.clone(), template))
-            .collect();
-        let expanded = match expand_macros_with_imports(
-            projection_program,
-            &mut NodeIdGen::new(),
+            .collect::<BTreeMap<_, _>>();
+        let module_path = node.info.path.clone();
+        let program = nodes
+            .get_mut(module)
+            .expect("topological order must contain only resolved modules")
+            .program
+            .take()
+            .expect("resolved non-root module must retain its HIR for macro preparation");
+        let prepared = match prepare_macros_with_imports(
+            program,
             &imported_template_refs,
             &imported_names,
+            Some(*module),
+        ) {
+            Ok(prepared) => prepared,
+            Err(diagnostics) => {
+                for diagnostic in diagnostics {
+                    let mut error = TypeError::from_diagnostic(diagnostic);
+                    error.prefix_message(&format!("in imported module '{module_path}': "));
+                    errors.push(error);
+                }
+                return GraphSymbolTables {
+                    symbols,
+                    infos,
+                    macro_templates: macro_templates_by_module,
+                };
+            }
+        };
+        let exported_templates = prepared
+            .local_templates
+            .into_iter()
+            .filter(|(_, template)| template.exported)
+            .collect();
+        let visible_templates = prepared.templates;
+        {
+            let node = nodes
+                .get_mut(module)
+                .expect("topological order must contain only resolved modules");
+            node.program = Some(prepared.program);
+            node.macro_templates = exported_templates;
+        }
+        macro_templates_by_module.insert(*module, visible_templates.clone());
+        let node = nodes
+            .get(module)
+            .expect("topological order must contain only resolved modules");
+        let projection_program = clone_program_for_projection(
+            node.program
+                .as_ref()
+                .expect("prepared module must retain its HIR for symbol projection"),
+        );
+        let expanded = match expand_prepared_program(
+            projection_program,
+            &mut NodeIdGen::new(),
+            &visible_templates,
         ) {
             Ok(program) => program,
             Err(diagnostics) => {
                 for diagnostic in diagnostics {
                     let mut error = TypeError::from_diagnostic(diagnostic);
-                    error.prefix_message(&format!("in imported module '{}': ", node.info.path));
+                    error.prefix_message(&format!("in imported module '{module_path}': "));
                     errors.push(error);
                 }
-                return (symbols, infos);
+                return GraphSymbolTables {
+                    symbols,
+                    infos,
+                    macro_templates: macro_templates_by_module,
+                };
             }
         };
-        let own = project_graph_module_symbols(&expanded, &imported, &node.info.path);
+        let own = project_graph_module_symbols(&expanded, &imported, &module_path);
         let mut combined = own;
         combined.extend(imported);
         combined.project_trait_default_effect_rows();
         let mut info = project_graph_lowering_info(&expanded);
-        info.path = node.info.path.clone();
+        info.path = module_path;
         module_infos.push(info);
         export_symbols.insert(*module, combined);
         export_infos.insert(*module, module_infos);
     }
-    (symbols, infos)
+    GraphSymbolTables {
+        symbols,
+        infos,
+        macro_templates: macro_templates_by_module,
+    }
 }
 
-fn collect_visible_macro_templates(
-    nodes: &BTreeMap<ModuleId, ModuleNode>,
-    module: ModuleId,
-) -> BTreeMap<String, &MacroTemplate> {
-    let Some(node) = nodes.get(&module) else {
-        return BTreeMap::new();
-    };
-    let mut visible = BTreeMap::new();
-    for dependency in &node.imports {
-        visible.extend(collect_visible_macro_templates(nodes, *dependency));
+fn extend_unique_infos(target: &mut Vec<ImportedModuleInfo>, incoming: &[ImportedModuleInfo]) {
+    let mut seen = target
+        .iter()
+        .map(|info| info.path.clone())
+        .collect::<HashSet<_>>();
+    for info in incoming {
+        if seen.insert(info.path.clone()) {
+            target.push(info.clone());
+        }
     }
-    visible.extend(
-        node.macro_templates
-            .iter()
-            .map(|(name, template)| (name.clone(), template)),
-    );
-    visible
 }
 
 fn clone_program_for_projection(program: &HirProgram) -> HirProgram {

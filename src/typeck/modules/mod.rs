@@ -68,8 +68,8 @@ pub struct ImportedModuleSymbols {
 
 impl ImportedModuleSymbols {
     fn extend(&mut self, other: ImportedModuleSymbols) {
-        self.env_bindings.extend(other.env_bindings);
-        self.effect_signatures.extend(other.effect_signatures);
+        extend_unique_named(&mut self.env_bindings, other.env_bindings);
+        extend_unique_named(&mut self.effect_signatures, other.effect_signatures);
         self.struct_defs.merge(other.struct_defs);
         self.enum_defs.merge(other.enum_defs);
         self.trait_defs.extend(other.trait_defs);
@@ -84,9 +84,11 @@ impl ImportedModuleSymbols {
     }
 
     fn extend_ref(&mut self, other: &ImportedModuleSymbols) {
-        self.env_bindings.extend(other.env_bindings.iter().cloned());
-        self.effect_signatures
-            .extend(other.effect_signatures.iter().cloned());
+        extend_unique_named(&mut self.env_bindings, other.env_bindings.iter().cloned());
+        extend_unique_named(
+            &mut self.effect_signatures,
+            other.effect_signatures.iter().cloned(),
+        );
         self.struct_defs.merge(other.struct_defs.clone());
         self.enum_defs.merge(other.enum_defs.clone());
         self.trait_defs
@@ -206,6 +208,19 @@ impl ImportedModuleSymbols {
         }
         for (k, v) in &self.fn_effect_rows {
             hm.fn_effect_rows.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+fn extend_unique_named<T>(
+    target: &mut Vec<(String, T)>,
+    incoming: impl IntoIterator<Item = (String, T)>,
+) {
+    for (name, value) in incoming {
+        if let Some((_, existing)) = target.iter_mut().find(|(existing, _)| *existing == name) {
+            *existing = value;
+        } else {
+            target.push((name, value));
         }
     }
 }

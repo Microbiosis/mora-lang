@@ -1,6 +1,9 @@
 //! Contract tests for compile-time module graph resolution and source providers.
 
 use std::cell::Cell;
+use std::sync::mpsc;
+use std::thread;
+use std::time::Duration;
 
 use mora::common::ids::SourceId;
 use mora::common::source::{SourceProvider, SourceText};
@@ -659,4 +662,88 @@ fn graph_expands_macros_before_export_symbol_inference() {
         error_text(&errors).contains("string") && error_text(&errors).contains("int"),
         "{errors:?}"
     );
+}
+
+#[test]
+fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
+    let modules = virtual_modules(&[
+        ("offset_macro", "export macro OFFSET()\n  0\nend"),
+        (
+            "renamed_exports",
+            "import \"offset_macro\"\n\
+             export let OFFSET = 40\n\
+             export task len(): int\n  return 42\nend",
+        ),
+    ]);
+    let graph = ModuleGraph::from_sources(&[
+        ("offset_macro", modules["offset_macro"].as_str()),
+        ("renamed_exports", modules["renamed_exports"].as_str()),
+    ])
+    .expect("graph with renamed public exports must resolve");
+    let symbols = graph
+        .imported_symbols(graph.root())
+        .expect("root imported symbols");
+    assert!(
+        symbols
+            .env_bindings
+            .iter()
+            .any(|(name, ty)| name == "OFFSET" && *ty == mora::common::types::Type::Int),
+        "public OFFSET must replace its deconflicted internal name: {:?}",
+        symbols.env_bindings
+    );
+    assert!(
+        symbols
+            .env_bindings
+            .iter()
+            .all(|(name, _)| { !name.starts_with("$mora_caller_") }),
+        "internal caller names must not leak through imported symbols: {:?}",
+        symbols.env_bindings
+    );
+    assert_eq!(symbols.fn_arities.get("len"), Some(&0));
+    assert!(
+        symbols.fn_param_specs.contains_key("len"),
+        "public callable contracts must use the export name"
+    );
+
+    compile_source_with_diagnostics(
+        "import \"renamed_exports\"\nlet value: int = OFFSET\nvalue\n",
+        Some(&modules),
+        OptLevel::None,
+    )
+    .expect("root imports must resolve the public OFFSET symbol");
+}
+
+#[test]
+fn diamond_macro_visibility_traversal_is_bounded() {
+    const LEVELS: usize = 45;
+    let mut sources = Vec::with_capacity(LEVELS);
+    for level in 0..LEVELS {
+        let mut source = String::new();
+        for dependency in [level + 1, level + 2] {
+            if dependency < LEVELS {
+                source.push_str(&format!("import \"d{dependency}\"\n"));
+            }
+        }
+        sources.push((format!("d{level}"), source));
+    }
+    let source_refs = sources
+        .iter()
+        .map(|(path, source)| (path.as_str(), source.as_str()))
+        .collect::<Vec<_>>();
+    let provider = CompileTimeSourceProvider::with_test_sources(None, &source_refs)
+        .expect("register diamond sources");
+    let root = parse("import \"d0\"");
+    let (sender, receiver) = mpsc::channel();
+    let worker = thread::spawn(move || {
+        let result = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root);
+        sender
+            .send(result.map(|graph| graph.topological_order().len()))
+            .expect("diamond graph result must be delivered");
+    });
+    let module_count = receiver
+        .recv_timeout(Duration::from_secs(5))
+        .expect("45-module diamond traversal must finish within five seconds")
+        .expect("diamond graph must resolve");
+    worker.join().expect("diamond graph worker must not panic");
+    assert_eq!(module_count, LEVELS + 1);
 }

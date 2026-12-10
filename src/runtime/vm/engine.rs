@@ -411,6 +411,10 @@ impl<'a> VmEngine<'a> {
                         let guard = child_globals[idx].lock();
                         if guard.1 {
                             exports.push((meta.name.clone(), guard.0.clone()));
+                            let symbol_name = child_program.symbols.resolve(meta.sym);
+                            if symbol_name != meta.name {
+                                exports.push((symbol_name.to_string(), guard.0.clone()));
+                            }
                         }
                     }
                     for name in self.core.environment.exported_names() {

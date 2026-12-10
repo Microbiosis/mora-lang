@@ -54,14 +54,6 @@ impl HirProgram {
         &self.closure_exports
     }
 
-    pub(crate) fn record_closure_export(
-        &mut self,
-        private: impl Into<String>,
-        runtime: impl Into<String>,
-    ) {
-        self.closure_exports.insert(private.into(), runtime.into());
-    }
-
     pub fn len(&self) -> usize {
         self.stmts.len()
     }

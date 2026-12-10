@@ -836,7 +836,7 @@
     },
     "tests/macro_hygiene.rs": {
       "class": "Contract",
-      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, imported and transitive templates, full private definition-site closures, export-name preservation, builtin and macro lexical shadowing, path-sensitive diamond ordering, bidirectional hygiene, fresh identity, scope/span propagation, structured production and graph-aware LSP diagnostics, spawn targets, expansion budgets, and runtime-symbol absence."
+      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, imported and transitive templates, later-import-wins nested environments, sequential caller-rename propagation, module-scoped private and exported definition-site closures, export-name preservation, builtin and macro lexical shadowing, path-sensitive diamond ordering, bidirectional hygiene, fresh identity, scope/span propagation, structured production and graph-aware LSP diagnostics, spawn targets, expansion budgets, and runtime-symbol absence."
     },
     "tests/match_numeric_patterns.rs": {
       "class": "Contract",
@@ -884,7 +884,7 @@
     },
     "tests/module_graph.rs": {
       "class": "Contract",
-      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, macro expansion before export symbol/type inference, path-sensitive macro re-export shadowing, value and impl exports, source-provider collision safety, imported-body validation, trait-default effect projection, and graph-aware pipeline integration."
+      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, macro expansion before export symbol/type inference, later-import-wins and bounded diamond macro traversal, reverse export-alias projection for bindings and callables, path-sensitive macro re-export shadowing, value and impl exports, source-provider collision safety, imported-body validation, trait-default effect projection, and graph-aware pipeline integration."
     },
     "tests/module_method_groups_single_table.rs": {
       "class": "Contract",

@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use crate::hir::{
     HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirPattern,
     HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirTraitMethod, MacroScopeId,
+    NodeIdRef,
 };
 
 pub(super) const MAX_TEMPLATE_DEPTH: usize = 512;
@@ -596,27 +597,39 @@ impl Hygiene {
     }
 }
 
+pub(super) struct CallerDeconfliction {
+    pub export_aliases: BTreeMap<String, String>,
+    pub binding_renames: BTreeMap<NodeIdRef, (String, String)>,
+}
+
 pub(super) fn deconflict_caller(
     stmts: &mut [HirStmt],
     protected: HashSet<String>,
     top_level_renames: HashSet<String>,
     scope: MacroScopeId,
-) -> BTreeMap<String, String> {
+) -> CallerDeconfliction {
     let mut hygiene = Hygiene::new_caller(scope, protected, top_level_renames);
     let mut export_aliases = BTreeMap::new();
+    let mut binding_renames = BTreeMap::new();
     for stmt in stmts {
         let previous = declaration_name(stmt).map(str::to_string);
+        let previous_id = stmt.id();
         let public_names = export_names(stmt);
         hygiene.stmt(stmt);
         if let Some(previous) = previous
             && let Some(current) = declaration_name(stmt)
             && previous != current
-            && let Some(public) = public_names.into_iter().next()
         {
-            export_aliases.insert(current.to_string(), public);
+            binding_renames.insert(previous_id, (previous, current.to_string()));
+            if let Some(public) = public_names.into_iter().next() {
+                export_aliases.insert(current.to_string(), public);
+            }
         }
     }
-    export_aliases
+    CallerDeconfliction {
+        export_aliases,
+        binding_renames,
+    }
 }
 
 fn declaration_name(stmt: &HirStmt) -> Option<&str> {

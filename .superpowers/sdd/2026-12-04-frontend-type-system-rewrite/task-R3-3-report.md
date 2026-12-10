@@ -348,3 +348,99 @@ The complete serialized all-target log is retained at `target/r3-3-fix-round-2-a
 ### Concerns
 
 None. No R3-4 or later work was implemented.
+
+## Fix Round 3
+
+Base HEAD: `3541d6123a1a4a28ae188effeb485467f72e60ad`.
+
+### Root-cause fixes
+
+- **Later-import-wins nested environments:** imported templates now overwrite earlier imported names in source import order while local helper macros remain lexically dominant. Graph aggregation uses the same deterministic rule.
+- **Sequential caller-rename propagation:** macro templates retain the declaring `NodeIdRef` for every visible top-level binding. Caller deconfliction therefore updates each template with the rename of the exact declaration visible at that definition, including sequential `len` shadowing and value/macro-name `answer` shadowing.
+- **Module-scoped closure identities:** graph modules are prepared once after caller deconfliction. Closure exports are named `$mora_macro_closure_{module_id}_{internal_name}` and keyed by the final internal declaration, so private helpers cannot collide across modules and renamed private `len` bindings remain reachable from MIR.
+- **Exported definition-site capture:** exported macros capture local exported bindings through the same module-local closure aliases as private bindings. MIR keeps the public export name primary while publishing the closure identity as an additional symbol export, and runtime import finalization publishes both names from the same global cell.
+- **Reverse export aliases:** graph symbol and lowering projection map deconflicted internal declaration names back to public export names for values, callables, nominal declarations, and impl targets.
+- **Bounded graph traversal:** visible macro templates are precomputed once per `ModuleId` in topological order. Named symbol/effect vectors and module lowering metadata are deduplicated during graph merging, eliminating exponential diamond-path revisitation without changing later-import-wins semantics.
+
+### Failing-first evidence
+
+The retained RED run at `target/r3-3-fix-round-3-red.log` reports:
+
+```text
+tests/macro_hygiene.rs
+running 30 tests
+24 passed; 6 failed; 0 ignored
+
+tests/module_graph.rs
+running 23 tests
+21 passed; 2 failed; 0 ignored
+```
+
+The eight failures reproduced nested first-import-wins behavior, missing sequential rename propagation for `len` and `answer`, cross-module private-helper collisions, stale private-`len` closure metadata, exported `OFFSET` capture from the wrong module, internal-name leakage through imported symbols, and exponential 45-module diamond traversal.
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 439
+new_passed      = 2173 - 0 + 439 = 2612
+```
+
+Fix Round 3 adds eight passed regressions:
+
+- `nested_macro_environment_uses_later_import_wins`
+- `top_level_len_shadowing_keeps_the_definition_binding`
+- `macro_name_answer_shadowing_keeps_the_definition_value`
+- `imported_macro_private_helpers_are_module_scoped`
+- `imported_macro_private_len_closure_tracks_the_renamed_binding`
+- `imported_macro_exported_binding_stays_in_its_definition_module`
+- `graph_projection_reverses_export_aliases_for_bindings_and_callables`
+- `diamond_macro_visibility_traversal_is_bounded`
+
+`tests/frontend_rewrite_test_migration.json` registers all eight as `regression_test` entries for `Task R3-3 Fix Round 3`; the A10 guard expects 439 additions and 2612 passed tests. `tests/test_classification.json` keeps `tests/macro_hygiene.rs` and `tests/module_graph.rs` as `Contract` and records the new closure, alias, ordering, and traversal contracts.
+
+### Focused verification
+
+```text
+cargo test --test macro_hygiene --test module_graph --no-fail-fast
+53 passed; 0 failed; 0 ignored
+
+cargo test --test frontend_rewrite_test_migration --test test_classification
+11 passed; 0 failed; 0 ignored
+
+cargo test --test any_policy --test r2_vertical_slice --no-fail-fast
+16 passed; 0 failed; 0 ignored
+```
+
+The first complete suite exposed only stale line references in the reviewed Any census after inserting the graph alias-projection helper. The census and its explicit-contract assertions were updated to the new verified line numbers; no Any classification or density policy changed.
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-3-fix-round-3-clippy.log
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-3-fix-round-3-all-targets.log
+exit code: 0
+result groups: 296
+passed: 2612
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+
+git diff --check
+PASS
+```
+
+The complete serialized all-target log is retained at `target/r3-3-fix-round-3-all-targets.log`.
+
+### Concerns
+
+None. No R3-4 or later work was implemented. No push or merge was performed.

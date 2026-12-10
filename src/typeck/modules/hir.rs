@@ -171,12 +171,60 @@ pub(crate) fn project_graph_module_symbols(
 ) -> ImportedModuleSymbols {
     let mut errors = Vec::new();
     let decls = project_module(program, nested, &mut errors);
+    let decls = apply_export_aliases(program, decls);
     super::decls_to_symbols(decls, module_path)
+}
+
+fn apply_export_aliases(program: &HirProgram, decls: Vec<ModuleDecl>) -> Vec<ModuleDecl> {
+    decls
+        .into_iter()
+        .map(|mut decl| {
+            let public = program
+                .export_aliases()
+                .get(&decl.name)
+                .cloned()
+                .unwrap_or_else(|| decl.name.clone());
+            match &mut decl.kind {
+                ModuleDeclKind::Struct { def } => def.name = public.clone(),
+                ModuleDeclKind::Enum { def } => def.name = public.clone(),
+                ModuleDeclKind::Trait { def } => def.name = public.clone(),
+                ModuleDeclKind::Impl {
+                    trait_name,
+                    target_type,
+                    ..
+                } => {
+                    *target_type = public.clone();
+                    if let Some(trait_name) = trait_name
+                        && let Some(alias) = program.export_aliases().get(trait_name)
+                    {
+                        *trait_name = alias.clone();
+                    }
+                }
+                ModuleDeclKind::Value { .. }
+                | ModuleDeclKind::Alias { .. }
+                | ModuleDeclKind::Callable { .. }
+                | ModuleDeclKind::EffectSignature { .. } => {}
+            }
+            decl.name = public;
+            decl
+        })
+        .collect()
 }
 
 /// Build lowering metadata from a graph-resolved HIR module.
 pub(crate) fn project_graph_lowering_info(program: &HirProgram) -> ImportedModuleInfo {
-    HirProducer.lowering_info(program).unwrap_or_default()
+    let mut info = HirProducer.lowering_info(program).unwrap_or_default();
+    for meta in &mut info.struct_metas {
+        if let Some(public) = program.export_aliases().get(&meta.name) {
+            meta.name = public.clone();
+        }
+    }
+    for (name, _) in &mut info.task_return_types {
+        if let Some(public) = program.export_aliases().get(name) {
+            *name = public.clone();
+        }
+    }
+    info
 }
 
 /// 类型注解的基础类型名（去掉泛型实参）；无名字（如 any）返回 None。

@@ -3017,6 +3017,62 @@
       "reason": "R3-3 Fix Round 2 verifies macro expansion precedes graph export symbol and type inference for macro-dependent exports.",
       "related_item": "Task R3-3 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::nested_macro_environment_uses_later_import_wins",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies nested macro environments apply later-import-wins shadowing in source import order.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::top_level_len_shadowing_keeps_the_definition_binding",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies caller deconfliction renames propagate to the sequential definition-site binding captured by a local macro.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::macro_name_answer_shadowing_keeps_the_definition_value",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies a value binding shadowed by a macro name retains its renamed definition-site closure identity.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_private_helpers_are_module_scoped",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies private helper closure export names are module-scoped and cannot collide across imported modules.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_private_len_closure_tracks_the_renamed_binding",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies closure export metadata follows the deconflicted internal private-len binding into MIR lookup.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_exported_binding_stays_in_its_definition_module",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies exported definition-site values receive module-local closure aliases instead of capturing a later caller import.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_projection_reverses_export_aliases_for_bindings_and_callables",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies imported graph projection publishes public export names for deconflicted bindings and callable contracts.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::diamond_macro_visibility_traversal_is_bounded",
+      "category": "added",
+      "reason": "R3-3 Fix Round 3 verifies a 45-module empty diamond DAG resolves quickly without exponential macro or metadata revisitation.",
+      "related_item": "Task R3-3 Fix Round 3",
+      "added_kind": "regression_test"
     }
   ]
 }

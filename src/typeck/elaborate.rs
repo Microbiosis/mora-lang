@@ -28,7 +28,7 @@ use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, NodeIdRef};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
-use crate::typeck::macros::{expand_macros, expand_macros_with_imports};
+use crate::typeck::macros::{expand_macros, expand_macros_with_imports, expand_prepared_program};
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
@@ -83,14 +83,18 @@ fn elaborate_graph_module(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let imported_templates = graph.imported_macro_templates(module);
-    let imported_bindings = graph.imported_macro_bindings(module);
-    let hir = expand_macros_with_imports(
-        hir,
-        &mut NodeIdGen::new(),
-        &imported_templates,
-        &imported_bindings,
-    )
+    let hir = if let Some(templates) = graph.prepared_macro_templates(module) {
+        expand_prepared_program(hir, &mut NodeIdGen::new(), templates)
+    } else {
+        let imported_templates = graph.imported_macro_templates(module);
+        let imported_bindings = graph.imported_macro_bindings(module);
+        expand_macros_with_imports(
+            hir,
+            &mut NodeIdGen::new(),
+            &imported_templates,
+            &imported_bindings,
+        )
+    }
     .map_err(|diagnostics| {
         diagnostics
             .into_iter()
@@ -202,14 +206,19 @@ pub(crate) fn analyze_graph_module_for_lsp(
     Vec<TypeError>,
     Vec<Diagnostic>,
 ) {
-    let imported_templates = graph.imported_macro_templates(module);
-    let imported_bindings = graph.imported_macro_bindings(module);
-    let (hir, macro_errors) = match expand_macros_with_imports(
-        hir,
-        &mut NodeIdGen::new(),
-        &imported_templates,
-        &imported_bindings,
-    ) {
+    let expansion = if let Some(templates) = graph.prepared_macro_templates(module) {
+        expand_prepared_program(hir, &mut NodeIdGen::new(), templates)
+    } else {
+        let imported_templates = graph.imported_macro_templates(module);
+        let imported_bindings = graph.imported_macro_bindings(module);
+        expand_macros_with_imports(
+            hir,
+            &mut NodeIdGen::new(),
+            &imported_templates,
+            &imported_bindings,
+        )
+    };
+    let (hir, macro_errors) = match expansion {
         Ok(hir) => (hir, Vec::new()),
         Err(diagnostics) => (
             HirProgram::new(Vec::new()),

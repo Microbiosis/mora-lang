@@ -621,3 +621,96 @@ fn lsp_imported_macro_diagnostics_match_cli_structure() {
         "{lsp:?}"
     );
 }
+
+#[test]
+fn nested_macro_environment_uses_later_import_wins() {
+    let modules = VirtualModules::from([
+        (
+            "macro_a".to_string(),
+            "export macro choose()\n  \"A\"\nend".to_string(),
+        ),
+        (
+            "macro_c".to_string(),
+            "export macro choose()\n  \"C\"\nend".to_string(),
+        ),
+        (
+            "macro_b".to_string(),
+            "import \"macro_a\"\nimport \"macro_c\"\nexport macro outer()\n  choose()\nend"
+                .to_string(),
+        ),
+    ]);
+    let source = "import \"macro_b\"\nouter()\n";
+    assert_eq!(
+        run_with_modules(source, Some(&modules)),
+        Value::String("C".to_string())
+    );
+}
+
+#[test]
+fn top_level_len_shadowing_keeps_the_definition_binding() {
+    let source = "let len = fn(values) 42 end\n\
+                  macro read_len()\n  len([1])\nend\n\
+                  let len = fn(values) 100 end\n\
+                  read_len()\n";
+    assert_eq!(run(source), Value::Int(42));
+}
+
+#[test]
+fn macro_name_answer_shadowing_keeps_the_definition_value() {
+    let source = "macro answer()\n  42\nend\n\
+                  let answer = 7\n\
+                  macro read_answer()\n  answer\nend\n\
+                  read_answer()\n";
+    assert_eq!(run(source), Value::Int(7));
+}
+
+#[test]
+fn imported_macro_private_helpers_are_module_scoped() {
+    let modules = VirtualModules::from([
+        (
+            "private_helper_a".to_string(),
+            "task helper(): int\n  return 41\nend\n\
+             export macro a_value()\n  helper() + 1\nend"
+                .to_string(),
+        ),
+        (
+            "private_helper_b".to_string(),
+            "task helper(): int\n  return 100\nend\n\
+             export macro b_value()\n  helper() + 2\nend"
+                .to_string(),
+        ),
+    ]);
+    let source =
+        "import \"private_helper_a\"\nimport \"private_helper_b\"\na_value() + b_value()\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(144));
+}
+
+#[test]
+fn imported_macro_private_len_closure_tracks_the_renamed_binding() {
+    let modules = VirtualModules::from([(
+        "private_len_helper".to_string(),
+        "task len(): int\n  return 42\nend\n\
+         export macro answer()\n  len()\nend"
+            .to_string(),
+    )]);
+    let source = "import \"private_len_helper\"\nanswer()\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn imported_macro_exported_binding_stays_in_its_definition_module() {
+    let modules = VirtualModules::from([
+        (
+            "offset_a".to_string(),
+            "export let OFFSET = 40\n\
+             export macro add_offset(x)\n  x + OFFSET\nend"
+                .to_string(),
+        ),
+        (
+            "offset_b".to_string(),
+            "export let OFFSET = 100".to_string(),
+        ),
+    ]);
+    let source = "import \"offset_a\"\nimport \"offset_b\"\nadd_offset(2)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}

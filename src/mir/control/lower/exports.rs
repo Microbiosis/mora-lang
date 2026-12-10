@@ -37,9 +37,15 @@ impl ExportBindings {
             if let Some(&slot) = global_by_name.get(internal) {
                 let sym = symbols.intern(runtime);
                 let meta = &mut globals[slot.0 as usize];
-                meta.sym = sym;
-                meta.exported = true;
-                meta.name = runtime.clone();
+                if meta.exported {
+                    // Keep the public export name primary; the symbol table carries
+                    // the additional module-local closure identity for import finalization.
+                    meta.sym = sym;
+                } else {
+                    meta.sym = sym;
+                    meta.exported = true;
+                    meta.name = runtime.clone();
+                }
                 slots.push(slot);
             }
         }

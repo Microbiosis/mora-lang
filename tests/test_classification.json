@@ -710,6 +710,10 @@
       "class": "Contract",
       "note": "Contract tests for labeled loop parsing, nearest-visible compile-time resolution, shared HIR/MIR control-function boundaries, strict jump suffixes, HIR label identity, MIR/runtime targets, unsupported kernel labels, and valid parallel/local-label behavior."
     },
+    "tests/library_module_rules.rs": {
+      "class": "Contract",
+      "note": "Contract tests for the real HIR library top-level whitelist, clause-linked diagnostics, public compile-time constants, root executable preservation, std corpus conformance, and pre-typecheck module graph/pipeline enforcement."
+    },
     "tests/lexer_char_comment_blocks.rs": {
       "class": "Contract",
       "note": "Contract tests for lexer_char_comment_blocks."

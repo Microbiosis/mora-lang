@@ -2765,6 +2765,83 @@
       "reason": "R3-1 Fix Round 2 regresses check_source accepting unhandled imported trait-default effects because imported bodies were not validated.",
       "related_item": "Task R3-1 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_allow_private_declarations_but_not_top_level_bindings",
+      "category": "added",
+      "reason": "R3-2 verifies the HIR whitelist allows every private declaration form while rejecting private top-level bindings.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_allow_public_and_private_declaration_forms",
+      "category": "added",
+      "reason": "R3-2 verifies public and private functions, structs, enums, traits, impls, aliases, macros, and kernels remain valid library declarations.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_allow_public_compile_time_constants",
+      "category": "added",
+      "reason": "R3-2 verifies public literal and recursively constant collection initializers are accepted by the HIR whitelist.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_reject_private_bindings_with_spans_and_rule_ids",
+      "category": "added",
+      "reason": "R3-2 verifies private let and let mut bindings receive source-spanned S3.4 diagnostics with a stable rule identifier.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_reject_public_non_constants_with_clause_diagnostics",
+      "category": "added",
+      "reason": "R3-2 verifies public bindings with non-constant or missing initializers receive clause-linked S2.2 diagnostics.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_reject_main_with_clause_diagnostics",
+      "category": "added",
+      "reason": "R3-2 verifies private and public library main definitions receive source-spanned S3.3 diagnostics.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::library_modules_reject_other_top_level_executable_statements",
+      "category": "added",
+      "reason": "R3-2 verifies executable top-level statements outside the declaration whitelist receive S3.1 diagnostics.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::root_executable_main_and_top_level_bindings_remain_valid",
+      "category": "added",
+      "reason": "R3-2 verifies library-only enforcement does not reject root main or root top-level bindings.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::module_graph_enforces_library_rules_before_export_projection",
+      "category": "added",
+      "reason": "R3-2 verifies module graph resolution rejects invalid library HIR while retaining diagnostic path, code, clause, and span.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::imported_library_modules_are_validated_before_typechecking_or_lowering",
+      "category": "added",
+      "reason": "R3-2 verifies compile and check pipelines reject imported library-rule violations before root or imported type errors and lowering.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/library_module_rules.rs::standard_library_modules_pass_production_hir_rules",
+      "category": "added",
+      "reason": "R3-2 verifies every embedded std module satisfies the production HIR library whitelist without source migration.",
+      "related_item": "Task R3-2",
+      "added_kind": "new_coverage"
     }
   ]
 }

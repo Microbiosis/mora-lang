@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_568;
+const EXPECTED_NEW_PASSED: u64 = 2_579;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 395);
+    assert_eq!(ledger.entries.len(), 406);
     assert!(
         ledger
             .entries
@@ -614,6 +614,17 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/module_graph.rs::pipeline_check_rejects_imported_module_body_type_errors",
         "tests/module_graph.rs::graph_projects_computed_imported_trait_default_effect_rows",
         "tests/module_graph.rs::pipeline_check_rejects_unhandled_imported_trait_default_effects",
+        "tests/library_module_rules.rs::library_modules_allow_private_declarations_but_not_top_level_bindings",
+        "tests/library_module_rules.rs::library_modules_allow_public_and_private_declaration_forms",
+        "tests/library_module_rules.rs::library_modules_allow_public_compile_time_constants",
+        "tests/library_module_rules.rs::library_modules_reject_private_bindings_with_spans_and_rule_ids",
+        "tests/library_module_rules.rs::library_modules_reject_public_non_constants_with_clause_diagnostics",
+        "tests/library_module_rules.rs::library_modules_reject_main_with_clause_diagnostics",
+        "tests/library_module_rules.rs::library_modules_reject_other_top_level_executable_statements",
+        "tests/library_module_rules.rs::root_executable_main_and_top_level_bindings_remain_valid",
+        "tests/library_module_rules.rs::module_graph_enforces_library_rules_before_export_projection",
+        "tests/library_module_rules.rs::imported_library_modules_are_validated_before_typechecking_or_lowering",
+        "tests/library_module_rules.rs::standard_library_modules_pass_production_hir_rules",
     ];
     expected.sort();
     assert_eq!(actual, expected);

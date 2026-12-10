@@ -39,6 +39,8 @@ pub type VirtualModules = HashMap<String, String>;
 pub mod graph;
 /// HIR producer：parse_hir -> Vec<ModuleDecl> 与 lowering 元信息投影。
 pub mod hir;
+/// Library-module HIR top-level whitelist and clause-linked diagnostics.
+pub mod library_rules;
 /// Compile-time source providers and stable module identity mapping.
 pub mod source;
 

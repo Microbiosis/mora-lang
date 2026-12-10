@@ -182,7 +182,7 @@ fn typeck_and_vm_import_both_reject_type_errors_in_imported_module() {
     let bad_mod = dir.join("bad_mod.mora");
     std::fs::write(
         &bad_mod,
-        "file.write_text(\"executed.txt\", \"should_not_run\")\nexport let broken = 1i + \"oops\"\n",
+        "export task broken(): int\n  file.write_text(\"executed.txt\", \"should_not_run\")\n  return 1i + \"oops\"\nend\n",
     )
     .expect("write bad_mod.mora");
 

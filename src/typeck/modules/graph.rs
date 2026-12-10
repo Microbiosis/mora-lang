@@ -19,6 +19,7 @@ use crate::typeck::TypeError;
 use super::ImportedModuleSymbols;
 use super::VirtualModules;
 use super::hir::{project_graph_lowering_info, project_graph_module_symbols};
+use super::library_rules::validate_library_module;
 use super::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, root_module_id,
@@ -234,6 +235,21 @@ impl ModuleGraph {
                                 continue;
                             }
                         };
+                        let library_diagnostics = validate_library_module(&program);
+                        if !library_diagnostics.is_empty() {
+                            syntax_errors.extend(library_diagnostics.into_iter().map(
+                                |diagnostic| {
+                                    let message =
+                                        format_graph_hir_diagnostic(&resolved.source, &diagnostic);
+                                    ModuleSyntaxError {
+                                        path: resolved.path.clone(),
+                                        message,
+                                        span: Some(diagnostic.span),
+                                    }
+                                },
+                            ));
+                            continue;
+                        }
                         let nested_imports = import_paths(&program);
                         let own_exports = collect_exports(
                             resolved.module_id,

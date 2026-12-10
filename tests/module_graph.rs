@@ -507,10 +507,13 @@ fn graph_detects_root_identity_and_path_collisions() {
 #[test]
 fn pipeline_check_rejects_imported_module_body_type_errors() {
     let modules = virtual_modules(&[
-        ("broken_a", "let bad: int = \"not an int\"\n"),
+        (
+            "broken_a",
+            "export task broken(): int\n  let bad: int = \"not an int\"\n  return bad\nend",
+        ),
         (
             "broken_b",
-            "import \"broken_a\"\nlet also_bad: string = 42\n",
+            "import \"broken_a\"\nexport task also_broken(): string\n  let also_bad: string = 42\n  return also_bad\nend",
         ),
     ]);
     let error = mora::pipeline::check_source("import \"broken_b\"", Some(&modules))
@@ -610,8 +613,8 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
              export trait Child: Parent\nend\n\
              export struct Point\nend\n\
              export impl Child for Point\nend\n\
-             let point = Point()\n\
-             let description = point.describe()",
+             export task describe_point(): string ! pure\n  let point = Point()\n\
+  return point.describe()\nend",
         ),
     ]);
     let error = mora::pipeline::check_source("import \"effecting\"", Some(&modules))

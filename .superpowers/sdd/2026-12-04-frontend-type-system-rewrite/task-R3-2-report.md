@@ -182,3 +182,29 @@ Non-blocking findings:
 
 - **Medium — diagnostic flattening.** `validate_library_module` and `ModuleGraphError::Syntax` retain structured diagnostics and `SourceSpan`, but the existing `PipelineError::Syntax(String)` boundary renders them into text. Preserving structured library diagnostics through CLI/LSP remains an existing pipeline-wide limitation outside R3-2's stated scope.
 - **Low — legacy `let mut` diagnostic noise.** The current legacy parser lowers `let mut` to `Let` plus an assignment statement, so validation can emit both `E3101` and `E3100`. The module is still rejected before typechecking or lowering; the duplicate diagnostic noise is non-blocking for the current HIR semantics.
+
+## Final plan gate and cleanup
+
+The verdict-only report update was committed as `ccd37ba` before the full-mode gate so `scripts/plan_task_gate.ps1` saw a clean worktree. This results append was committed afterward as report bookkeeping.
+
+### Plan gate
+
+- Exit code: `0`
+- Result: `PASS`
+- Mode: full (`ValidateOnly: False`)
+- Explicit `-PlanPath`: `docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md`
+- Gate profile: `pre-R4-4`
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R3-2-gate.log`
+- Passed commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test agent_context_authority`.
+- Full-suite result: 295 result groups; 2579 passed; 0 failed; 2 ignored.
+- Architecture guard result: 2 result groups; 12 passed; 0 failed; 0 ignored.
+
+### Cleanup
+
+- Final exit code: `0`
+- Result: removed `19747` files, `12.0 GiB` total.
+- `target/` is absent after cleanup; the preserved gate log remains present.
+- Cleanup log: `.superpowers/sdd/cleanup.log` (successful entry at `2026-12-10T01:58:02.3884208+00:00`).
+- The first cleanup attempt exited `101` because `target/CACHEDIR.TAG` was missing. The standard cache-directory signature was restored, then cleanup was rerun successfully. Both the failed attempt and successful retry are preserved in the cleanup log.
+
+No push, merge, main-checkout modification, R3-3 work, or later task was performed.

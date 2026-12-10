@@ -21,7 +21,6 @@ fn boundary_function_kind(
         .and_then(|boundary| match boundary {
             ControlFunctionBoundary::Function => Some(FunctionKind::Task),
             ControlFunctionBoundary::Closure => Some(FunctionKind::Closure),
-            ControlFunctionBoundary::Macro => Some(FunctionKind::Macro),
             ControlFunctionBoundary::NoGrad => Some(FunctionKind::NoGradBody),
             ControlFunctionBoundary::Defer => Some(FunctionKind::Closure),
             ControlFunctionBoundary::Handle => Some(FunctionKind::HandleBody),

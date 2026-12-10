@@ -220,20 +220,45 @@ const TYPE_SHAPE_FUNCTIONS: &[&str] = &[
     "fn matmul_ranked(",
 ];
 
-/// 宏运行期路径的测试覆盖证据（macroexpand / 宏定义 + 展开 e2e）。
-///
-/// 编译期卫生宏（P6-5）未实现，因此必须由运行期测试钉住当前语义；守卫不允许
-/// 出现「删掉测试再宣称覆盖」的情况。
-const MACRO_RUNTIME_EVIDENCE: &[(&str, &str)] = &[
+/// Compile-time hygienic macro coverage evidence. The guard prevents replacing
+/// the real HIR expansion contract with source-only probes or deleting coverage.
+const MACRO_COMPILE_TIME_EVIDENCE: &[(&str, &str)] = &[
+    (
+        "tests/macro_hygiene.rs",
+        "fn macro_expansion_is_hygienic_and_preserves_call_site_backtrace",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn parameter_substitution_and_fresh_node_id_allocation_are_deterministic",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn caller_and_macro_binders_are_hygienic_in_both_directions",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn nested_macro_expansion_propagates_scope_and_parent_frames",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn definition_site_and_call_site_spans_form_a_nested_backtrace",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn recursion_limit_failure_has_structured_diagnostics",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn unknown_macro_arity_and_type_errors_fail_at_compile_time",
+    ),
+    (
+        "tests/macro_hygiene.rs",
+        "fn runtime_macro_symbols_remain_absent_from_compiled_programs",
+    ),
     ("tests/e2e.rs", "fn e2e_macro_define_and_expand_runs"),
     ("tests/e2e.rs", "fn e2e_macro_advanced_runs"),
-    (
-        "tests/builtin_census_gapfill.rs",
-        "fn macroexpand_is_variadic",
-    ),
-    ("tests/e2e_builtins_v087.rs", "fn v087_macroexpand_basic"),
 ];
-const MACRO_RUNTIME_FIXTURES: &[&str] = &[
+const MACRO_FIXTURES: &[&str] = &[
     "tests/fixtures/e2e/macro_def.mora",
     "tests/fixtures/e2e/macro_advanced.mora",
 ];
@@ -1434,39 +1459,44 @@ fn locked_signatures_and_planned_apis_match_doc() {
     }
     println!("缺口清单: FIXME/未实现项登记 0 条，未勾选判据 0 条");
 
-    // 宏展开阶段（ADR-macro-expansion-phase）：禁止假实现，运行期路径必须有测试。
-    if code_contains("expand_hir_macros") {
-        problems.push(
-            "src/ 出现 expand_hir_macros：本阶段宏展开定格在运行期，\
-             编译期卫生宏是 P6-5 计划项，禁止占位/假实现"
-                .to_string(),
-        );
+    // R3-3: macros expand once over owned HIR before typechecking/lowering.
+    if !code_contains("pub fn expand_macros(") {
+        problems.push("src/ 缺少真实的 expand_macros 实现".to_string());
     }
-    for api in PLANNED_APIS {
-        if api.name == "expand_hir_macros" {
-            problems.push("PLANNED_APIS 不得再登记 expand_hir_macros（P6-5 计划项）".to_string());
+    for forbidden in [
+        "Value::Macro",
+        "FunctionKind::Macro",
+        "GlobalKind::Macro",
+        "ControlInst::RegisterMacro",
+        "BuiltinFnId::Macroexpand",
+        "CallAction::MacroExpand",
+        "schedule_macroexpand",
+        "\"macroexpand\"",
+    ] {
+        if code_contains(forbidden) {
+            problems.push(format!("运行期宏符号仍存在: {forbidden}"));
         }
     }
     let mut macro_evidence_missing = 0usize;
-    for (rel, needle) in MACRO_RUNTIME_EVIDENCE {
+    for (rel, needle) in MACRO_COMPILE_TIME_EVIDENCE {
         let path = repo_path(rel);
         if !path.is_file() || !read_text(rel).contains(needle) {
             macro_evidence_missing += 1;
             problems.push(format!(
-                "宏运行期路径缺少测试证据: {rel} 必须包含 {needle:?}"
+                "编译期卫生宏缺少测试证据: {rel} 必须包含 {needle:?}"
             ));
         }
     }
-    for rel in MACRO_RUNTIME_FIXTURES {
+    for rel in MACRO_FIXTURES {
         if !repo_path(rel).is_file() {
             macro_evidence_missing += 1;
-            problems.push(format!("宏运行期 e2e fixture 缺失: {rel}"));
+            problems.push(format!("编译期宏 e2e fixture 缺失: {rel}"));
         }
     }
     println!(
-        "宏展开阶段: src/ 假实现 0 处；运行期测试证据 {}/{} 项齐备",
-        MACRO_RUNTIME_EVIDENCE.len() + MACRO_RUNTIME_FIXTURES.len() - macro_evidence_missing,
-        MACRO_RUNTIME_EVIDENCE.len() + MACRO_RUNTIME_FIXTURES.len()
+        "宏展开阶段: owned-HIR 实现存在；运行期宏符号 0；测试证据 {}/{} 项齐备",
+        MACRO_COMPILE_TIME_EVIDENCE.len() + MACRO_FIXTURES.len() - macro_evidence_missing,
+        MACRO_COMPILE_TIME_EVIDENCE.len() + MACRO_FIXTURES.len()
     );
 
     assert!(

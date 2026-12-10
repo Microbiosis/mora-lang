@@ -421,8 +421,8 @@ fn e2e_macro_define_and_expand_runs() {
     assert_ok("macro_def.mora");
 }
 
-/// macro_advanced.mora：嵌套宏调用 + 递归宏 + 宏返回宏。
-/// v0.86: 验证宏系统的完整语义——不只是基本展开，还包括复合调用模式。
+/// macro_advanced.mora：嵌套宏调用与固定深度宏组合。
+/// R3-3: 编译期展开覆盖复合调用模式；递归上限由 E3202 契约测试覆盖。
 #[test]
 fn e2e_macro_advanced_runs() {
     assert_ok("macro_advanced.mora");

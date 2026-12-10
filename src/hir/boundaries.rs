@@ -12,7 +12,6 @@ pub(crate) enum ControlFunctionBoundary {
     Function,
     Closure,
     Kernel,
-    Macro,
     NoGrad,
     Defer,
     Handle,
@@ -27,7 +26,6 @@ pub(crate) fn syntax_boundary(node: &SyntaxNode) -> Option<ControlFunctionBounda
         SyntaxKind::FnDef => Some(ControlFunctionBoundary::Function),
         SyntaxKind::ClosureExpr => Some(ControlFunctionBoundary::Closure),
         SyntaxKind::KernelDef => Some(ControlFunctionBoundary::Kernel),
-        SyntaxKind::MacroDef => Some(ControlFunctionBoundary::Macro),
         SyntaxKind::NoGradStmt => Some(ControlFunctionBoundary::NoGrad),
         SyntaxKind::DeferStmt => Some(ControlFunctionBoundary::Defer),
         SyntaxKind::HandleExpr => Some(ControlFunctionBoundary::Handle),
@@ -52,7 +50,6 @@ pub(crate) fn stmt_boundary(kind: &HirStmtKind) -> Option<ControlFunctionBoundar
     match kind {
         HirStmtKind::FnDef { .. } => Some(ControlFunctionBoundary::Function),
         HirStmtKind::KernelDef { .. } => Some(ControlFunctionBoundary::Kernel),
-        HirStmtKind::MacroDef { .. } => Some(ControlFunctionBoundary::Macro),
         HirStmtKind::NoGrad { .. } => Some(ControlFunctionBoundary::NoGrad),
         HirStmtKind::Defer { .. } => Some(ControlFunctionBoundary::Defer),
         HirStmtKind::Select { .. } => Some(ControlFunctionBoundary::Select),

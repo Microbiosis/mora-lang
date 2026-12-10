@@ -613,42 +613,9 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
-        HirStmtKind::MacroDef { name, params, body } => {
-            let is_top_level = stack.frames.len() == 1
-                && stack.current_mut().kind == crate::mir::control::ir::FunctionKind::Main;
-            let (existing_id, g_slot) = if is_top_level {
-                let slot = prog.global_by_name.get(name).copied().unwrap_or_else(|| {
-                    let id = prog.reserve_fn();
-                    prog.alloc_global(name, GlobalKind::Macro(id))
-                });
-                let id = match prog.globals[slot.0 as usize].kind {
-                    GlobalKind::Macro(id) => Some(id),
-                    _ => None,
-                };
-                (id, Some(slot))
-            } else {
-                (None, None)
-            };
-            let (body_fn, _) = stack.lower_child_fn(
-                prog,
-                existing_id,
-                crate::mir::control::ir::FunctionKind::Macro,
-                Some(name),
-                params,
-                body,
-                None,
-                false,
-            )?;
-            let sym = prog.intern(name);
-            let psyms = params.iter().map(|p| prog.intern(p)).collect();
-            stack.current_mut().emit(ControlInst::RegisterMacro {
-                name: sym,
-                params: psyms,
-                body_fn,
-                dst: g_slot,
-            });
-            Ok(FlowState::Active(stack.current_mut().emit_nil()))
-        }
+        HirStmtKind::MacroDef { .. } => Err(MoraError::Parse(
+            "macro definitions must be expanded before lowering".to_string(),
+        )),
 
         HirStmtKind::EffectSig { .. } => Ok(FlowState::Active(stack.current_mut().emit_nil())),
 

@@ -23,6 +23,8 @@ pub mod hir_hm;
 pub(crate) mod kernel;
 /// Static policy lints, including the reviewed dynamic-type density census.
 pub mod lint;
+/// Compile-time hygienic macro expansion over owned HIR.
+pub mod macros;
 /// 内建函数 / 方法 / 模块方法签名数据表与解释层（唯一事实源）。
 pub mod methods;
 /// 类型数据模型算法层（数据定义唯一位于 crate::common::types）。

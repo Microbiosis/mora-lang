@@ -183,7 +183,6 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Jvp => 18,
         BuiltinFnId::KvAllocator => 19,
         BuiltinFnId::Len => 20,
-        BuiltinFnId::Macroexpand => 21,
         BuiltinFnId::MemoryPool => 22,
         BuiltinFnId::MergeWith => 23,
         BuiltinFnId::MethodsOf => 24,
@@ -1101,21 +1100,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<(
                 w.write_bool(m.has_self);
             }
         }
-        ControlInst::RegisterMacro {
-            name,
-            params,
-            body_fn,
-            dst,
-        } => {
-            w.write_u8(45);
-            w.write_sym(*name);
-            w.write_len(params.len())?;
-            for &p in params {
-                w.write_sym(p);
-            }
-            w.write_fn(*body_fn);
-            write_opt_global(w, *dst);
-        }
         ControlInst::RegisterTask {
             name,
             params,
@@ -1289,7 +1273,6 @@ pub(super) fn write_function_kind(w: &mut ByteWriter, kind: FunctionKind) {
         FunctionKind::Main => 0,
         FunctionKind::Task => 1,
         FunctionKind::Closure => 2,
-        FunctionKind::Macro => 3,
         FunctionKind::HandleBody => 4,
         FunctionKind::HandleHandler => 5,
         FunctionKind::TransactionBody => 6,
@@ -1330,10 +1313,6 @@ pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> MoraRe
             GlobalKind::Var => w.write_u8(0),
             GlobalKind::Task(fid) => {
                 w.write_u8(1);
-                w.write_fn(fid);
-            }
-            GlobalKind::Macro(fid) => {
-                w.write_u8(2);
                 w.write_fn(fid);
             }
             GlobalKind::Enum => w.write_u8(3),

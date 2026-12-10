@@ -2,10 +2,17 @@
 
 **Date**: 2026-11-29
 **Version**: v0.113.0（单一 cutover 阶段）
-**Status**: Accepted（已决策，已随 D1 入仓）
+**Status**: Superseded（R3-3 起由 `frontend-type-system-rewrite.md` §8.2 取代）
 **Decision ID**: ADR-macro-expansion-phase
 **Related**: docs/core-kernel-contract.md §2 / §3 / §11、docs/mora-spec.md §11.2 / §11.6、
 docs/tree_architecture_design_plan.md §3.2.3
+
+## 0. R3-3 取代说明
+
+本 ADR 记录的是 v0.113.0 阶段将宏冻结为运行期调用的历史决策。R3-3 已按
+`docs/decisions/frontend-type-system-rewrite.md` §8.2 将宏迁移为 owned-HIR 编译期卫生展开，
+并删除运行期宏与语言级 `macroexpand`。因此本文件仅作历史记录，不再构成当前规范；
+下文「当前语义」「本阶段不做」等表述均指该历史阶段。
 
 ## 1. 背景与要解决的问题
 

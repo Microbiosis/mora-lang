@@ -89,9 +89,6 @@ impl std::fmt::Display for Value {
                 let v = arc.lock();
                 write!(f, "<atom {:?}>", v)
             }
-            Value::Macro { name, .. } => {
-                write!(f, "<macro {}>", name)
-            }
             // v0.86: Curry — 显示为可调用值，包含已绑定参数数量。
             Value::Curry {
                 arity, bound_args, ..

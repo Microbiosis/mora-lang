@@ -292,14 +292,6 @@ pub enum Value {
     Partial(Box<Value>, Vec<Value>),
     // v0.19: Atom 可变引用 (Clojure 启发)
     Atom(Arc<Mutex<Value>>),
-    // v0.20 / v0.83: 宏定义
-    Macro {
-        name: String,
-        params: Vec<String>,
-        program: std::sync::Arc<crate::mir::control::ControlProgram>,
-        fn_id: crate::mir::control::FnId,
-        globals: crate::runtime::vm::ModuleGlobals,
-    },
     // v0.86: Curry — 函数柯里化
     Curry {
         func: Box<Value>,

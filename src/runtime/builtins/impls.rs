@@ -2,7 +2,7 @@
 //!
 //! 按 concern 拆分：本模块只承载各 `call_builtin_*` 的实现，运行期路由
 //! （`BuiltinFnId` → 实现）由 `src/runtime/vm/builtins.rs` 承担。无法在此
-//! 直接求值的 builtin（`eval` / `apply` / `macroexpand` / `swap` / `into` /
+//! 直接求值的 builtin（`eval` / `apply` / `swap` / `into` /
 //! `tcp_connect` / `tcp_listen` / `jvp` / `trace_dag` / `kv_allocator` /
 //! `memory_pool`）在此返回 `None`，交回 VM 自行分派。
 //! `testcase!` 宏定义在本模块根（`builtins/mod.rs`）。
@@ -84,7 +84,6 @@ pub(crate) fn eval_pure_builtin(
         | BuiltinFnId::Into
         | BuiltinFnId::Eval
         | BuiltinFnId::Apply
-        | BuiltinFnId::Macroexpand
         | BuiltinFnId::TcpConnect
         | BuiltinFnId::TcpListen
         | BuiltinFnId::TlsConnect

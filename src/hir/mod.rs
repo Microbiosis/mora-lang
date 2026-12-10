@@ -11,9 +11,8 @@
 //! 中立 `TypeckResults<K>` 侧表由 `common` 拥有；本模块用密封的 `NodeIdRef` 特化它，
 //! 并保留 transition re-export。
 //!
-//! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，调用点按运行期
-//! 宏调用降低（见 docs/decisions/macro-expansion-phase.md）；编译期卫生宏展开
-//! 是 P6-5 计划项，本阶段不实现，`src/hir/` 不得出现其占位实现。
+//! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，由
+//! `typeck::macros::expand_macros` 在类型检查与 lowering 之前展开为普通 HIR。
 
 pub(crate) mod boundaries;
 pub mod clone;

@@ -5,7 +5,7 @@
 //! `旧前端::compile → 见证树 → mir::control::lower_typed → ControlProgram →
 //! elaborate → runtime::vm::execute_program`.
 //! - Zero C-stack recursion across nested Mora calls, combinators (`map`/`filter`/`reduce`),
-//!   `eval`, `macroexpand`, and `import`
+//!   `eval` and `import`
 //! - True O(1)-frame tail call optimization (`ControlTerminator::TailCall`)
 //! - Native deep multi-shot delimited continuations (`ControlTerminator::Perform` + `HandleBarrier`)
 //! - Exactly one compilation tier and one execution kernel: there is no AST, interpreter, or

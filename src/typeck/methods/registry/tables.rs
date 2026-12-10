@@ -70,17 +70,6 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             Signature::variadic(vec![("x".to_string(), Type::Any)], Type::Nil),
         ),
         (
-            "macroexpand".to_string(),
-            Signature {
-                params: vec![("macro".to_string(), Type::Any)],
-                raw_params: vec![None],
-                return_type: Type::Any,
-                raw_return_type: None,
-                variadic: true,
-                min_arity: Some(0),
-            },
-        ),
-        (
             "range".to_string(),
             Signature::with_min_arity(
                 vec![

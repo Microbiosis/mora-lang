@@ -226,7 +226,6 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
         18 => BuiltinFnId::Jvp,
         19 => BuiltinFnId::KvAllocator,
         20 => BuiltinFnId::Len,
-        21 => BuiltinFnId::Macroexpand,
         22 => BuiltinFnId::MemoryPool,
         23 => BuiltinFnId::MergeWith,
         24 => BuiltinFnId::MethodsOf,
@@ -903,20 +902,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
                 methods,
             }
         }
-        45 => {
-            let name = r.read_sym()?;
-            let n_p = r.read_len(MAX_COLLECTION_LEN)?;
-            let mut params = Vec::with_capacity(n_p);
-            for _ in 0..n_p {
-                params.push(r.read_sym()?);
-            }
-            ControlInst::RegisterMacro {
-                name,
-                params,
-                body_fn: r.read_fn()?,
-                dst: read_opt_global(r)?,
-            }
-        }
         46 => {
             let name = r.read_sym()?;
             let n_p = r.read_len(MAX_COLLECTION_LEN)?;
@@ -1036,7 +1021,6 @@ pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> MoraResult<FunctionK
         0 => FunctionKind::Main,
         1 => FunctionKind::Task,
         2 => FunctionKind::Closure,
-        3 => FunctionKind::Macro,
         4 => FunctionKind::HandleBody,
         5 => FunctionKind::HandleHandler,
         6 => FunctionKind::TransactionBody,
@@ -1077,7 +1061,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
         let kind = match r.read_u8()? {
             0 => GlobalKind::Var,
             1 => GlobalKind::Task(r.read_fn()?),
-            2 => GlobalKind::Macro(r.read_fn()?),
             3 => GlobalKind::Enum,
             4 => GlobalKind::Struct,
             5 => GlobalKind::Trait,

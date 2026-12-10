@@ -216,7 +216,6 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::RegisterStruct { .. }
         | ControlInst::RegisterTrait { .. }
         | ControlInst::RegisterImpl { .. }
-        | ControlInst::RegisterMacro { .. }
         | ControlInst::RegisterTask { .. }
         | ControlInst::RegisterKernel { .. }
         | ControlInst::KeepAlive(..) => {}
@@ -293,7 +292,6 @@ pub(crate) fn compute_private_main_globals(
                     | ControlInst::RegisterEnum { dst: Some(g), .. }
                     | ControlInst::RegisterStruct { dst: Some(g), .. }
                     | ControlInst::RegisterTrait { dst: Some(g), .. }
-                    | ControlInst::RegisterMacro { dst: Some(g), .. }
                     | ControlInst::RegisterTask { dst: Some(g), .. }
                     | ControlInst::RegisterKernel { dst: Some(g), .. }
                         if !is_main =>

@@ -731,15 +731,7 @@ impl<'a> ProgramLowerer<'a> {
                 self.task_param_specs.insert(fn_id, specs);
                 self.alloc_global(name, GlobalKind::Task(fn_id));
             }
-            HirStmtKind::MacroDef { name, .. } => {
-                if let Some(&existing) = self.global_by_name.get(name)
-                    && let GlobalKind::Macro(_) = self.globals[existing.0 as usize].kind
-                {
-                    return;
-                }
-                let fn_id = self.reserve_fn();
-                self.alloc_global(name, GlobalKind::Macro(fn_id));
-            }
+            HirStmtKind::MacroDef { .. } => {}
             HirStmtKind::EnumDef {
                 name,
                 type_params,

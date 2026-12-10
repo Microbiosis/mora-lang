@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_579;
+const EXPECTED_NEW_PASSED: u64 = 2_588;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 406);
+    assert_eq!(ledger.entries.len(), 415);
     assert!(
         ledger
             .entries
@@ -625,6 +625,15 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/library_module_rules.rs::module_graph_enforces_library_rules_before_export_projection",
         "tests/library_module_rules.rs::imported_library_modules_are_validated_before_typechecking_or_lowering",
         "tests/library_module_rules.rs::standard_library_modules_pass_production_hir_rules",
+        "tests/macro_hygiene.rs::macro_expansion_is_hygienic_and_preserves_call_site_backtrace",
+        "tests/macro_hygiene.rs::parameter_substitution_and_fresh_node_id_allocation_are_deterministic",
+        "tests/macro_hygiene.rs::caller_and_macro_binders_are_hygienic_in_both_directions",
+        "tests/macro_hygiene.rs::nested_macro_expansion_propagates_scope_and_parent_frames",
+        "tests/macro_hygiene.rs::definition_site_and_call_site_spans_form_a_nested_backtrace",
+        "tests/macro_hygiene.rs::recursion_limit_failure_has_structured_diagnostics",
+        "tests/macro_hygiene.rs::unknown_macro_arity_and_type_errors_fail_at_compile_time",
+        "tests/macro_hygiene.rs::runtime_macro_symbols_remain_absent_from_compiled_programs",
+        "tests/macro_hygiene.rs::non_macro_program_identity_and_diagnostics_are_preserved",
     ];
     expected.sort();
     assert_eq!(actual, expected);

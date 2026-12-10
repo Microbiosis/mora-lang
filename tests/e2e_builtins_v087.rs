@@ -1,4 +1,4 @@
-//! v0.87: Lisp homoiconicity 三件套 — gensym / read / macroexpand 测试
+//! v0.87: Lisp homoiconicity — gensym / read / compile-time macro tests
 //!
 //! 测试策略：inline 源码风格（不依赖 fixture），每条测试独立构造 `CoreRuntime`
 //! 和 Environment。通过 旧前端 compile → execute + run_main_task 执行，
@@ -238,7 +238,7 @@ end"#;
 }
 
 // ===================================================================
-// 4. macroexpand() 测试
+// 4. compile-time macro tests
 // ===================================================================
 
 #[test]
@@ -246,17 +246,12 @@ fn v087_macroexpand_basic() {
     let src = r#"macro add(a, b)
   a + b
 end
-let __result = macroexpand("add", [1, 2])
+let __result = add(1, 2)
 task main()
-  print("macroexpand(add,[1,2])=" + __result)
+  print("add(1,2)=" + __result)
 end"#;
-    let result = run_mora(src).expect("macroexpand basic should succeed");
-    assert_eq!(
-        result.to_string(),
-        "3",
-        "macroexpand('add', [1,2]) should equal 3, got {:?}",
-        result
-    );
+    let result = run_mora(src).expect("compile-time macro basic should succeed");
+    assert_eq!(result.to_string(), "3");
 }
 
 #[test]
@@ -264,17 +259,12 @@ fn v087_macroexpand_multi_param() {
     let src = r#"macro triple(a, b, c)
   a + b + c
 end
-let __result = macroexpand("triple", [10, 20, 30])
+let __result = triple(10, 20, 30)
 task main()
-  print("macroexpand(triple,[10,20,30])=" + __result)
+  print("triple(10,20,30)=" + __result)
 end"#;
-    let result = run_mora(src).expect("macroexpand multi should succeed");
-    assert_eq!(
-        result.to_string(),
-        "60",
-        "macroexpand('triple', [10,20,30]) should equal 60, got {:?}",
-        result
-    );
+    let result = run_mora(src).expect("compile-time macro multi-param should succeed");
+    assert_eq!(result.to_string(), "60");
 }
 
 #[test]
@@ -282,52 +272,44 @@ fn v087_macroexpand_zero_param() {
     let src = r#"macro hello()
   "hello, world"
 end
-let __result = macroexpand("hello", [])
+let __result = hello()
 task main()
-  print("macroexpand(hello,[])=" + __result)
+  print("hello()=" + __result)
 end"#;
-    let result = run_mora(src).expect("macroexpand zero-param should succeed");
-    assert_eq!(
-        result,
-        Value::String("hello, world".to_string()),
-        "macroexpand('hello', []) should return hello, world, got {:?}",
-        result
-    );
+    let result = run_mora(src).expect("compile-time macro zero-param should succeed");
+    assert_eq!(result, Value::String("hello, world".to_string()));
 }
 
 #[test]
 fn v087_macroexpand_undefined_macro() {
-    let src = r#"let __result = macroexpand("nonexistent", [1, 2])
+    let src = r#"let __result = nonexistent(1, 2)
 task main()
 end"#;
-    let err = run_mora(src).expect_err("macroexpand undefined should fail");
+    let err = run_mora(src).expect_err("unknown macro-like call should fail at compile time");
+    let err = err.to_ascii_lowercase();
     assert!(
-        err.contains("undefined macro"),
-        "expected 'undefined macro' error, got: {}",
+        err.contains("unbound") || err.contains("unknown") || err.contains("undefined"),
+        "expected compile-time unknown-call error, got: {}",
         err
     );
 }
 
 #[test]
 fn v087_macroexpand_not_a_macro() {
-    let src = r#"macro add(a, b)
-  a + b
-end
-let x = 42
-let __result = macroexpand("x", [1, 2])
+    let src = r#"let x = 42
+let __result = x(1, 2)
 task main()
 end"#;
-    let err = run_mora(src).expect_err("macroexpand non-macro should fail");
+    let err = run_mora(src).expect_err("calling a non-callable must fail at compile time");
     assert!(
-        err.contains("not a macro"),
-        "expected 'not a macro' error, got: {}",
+        err.contains("not") || err.contains("call") || err.contains("type"),
+        "expected non-callable type error, got: {}",
         err
     );
 }
 
 #[test]
 fn v087_macroexpand_nested() {
-    // square → mul → add 嵌套宏展开
     let src = r#"macro add(a, b)
   a + b
 end
@@ -337,18 +319,12 @@ end
 macro square(x)
   mul(x, x)
 end
-let __result = macroexpand("square", [7])
+let __result = square(7)
 task main()
-  print("macroexpand(square,[7])=" + __result)
+  print("square(7)=" + __result)
 end"#;
-    let result = run_mora(src).expect("macroexpand nested should succeed");
-    // square(7) = mul(7,7) = add(7,7) = 14.0
-    assert_eq!(
-        result.to_string(),
-        "14",
-        "macroexpand('square', [7]) should equal 14, got {:?}",
-        result
-    );
+    let result = run_mora(src).expect("nested compile-time macro should succeed");
+    assert_eq!(result.to_string(), "14");
 }
 
 #[test]
@@ -356,10 +332,11 @@ fn v087_macroexpand_rejects_bad_name() {
     let src = r#"let __result = macroexpand(42, [1, 2])
 task main()
 end"#;
-    let err = run_mora(src).expect_err("macroexpand with non-string name should fail");
+    let err = run_mora(src).expect_err("removed macroexpand builtin must not resolve");
+    let err = err.to_ascii_lowercase();
     assert!(
-        err.contains("expects a string name"),
-        "expected 'expects a string name' error, got: {}",
+        err.contains("unbound") || err.contains("unknown") || err.contains("undefined"),
+        "expected unknown builtin error, got: {}",
         err
     );
 }

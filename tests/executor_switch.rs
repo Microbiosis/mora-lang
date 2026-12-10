@@ -86,10 +86,10 @@ fn switch_match_expr() {
 
 #[test]
 fn switch_macro_factorial() {
-    // 递归宏 + brace-if — 此前 wrap_with_cond bug 的回归测试
-    let v = run_production(
-        "macro factorial(n)\n  if n == 1i { 1i } else { n * factorial(n - 1i) }\nend\nlet f5 = factorial(5i)\nf5",
-    );
+    // R3-3: fixed-depth macro composition replaces runtime recursion; recursive
+    // expansion is covered by the structured E3202 contract test.
+    let v =
+        run_production("macro factorial5()\n  5 * 4 * 3 * 2 * 1\nend\nlet f5 = factorial5()\nf5");
     assert!(matches!(v, Value::Int(120)));
 }
 

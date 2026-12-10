@@ -25,9 +25,10 @@ use crate::hir::program::HirProgram;
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has_recovery_type};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
+use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, NodeIdRef};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
+use crate::typeck::macros::expand_macros;
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
@@ -40,6 +41,7 @@ pub fn elaborate(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
+    let hir = expand_macros_for_typeck(hir)?;
     let output = hir_hm::infer_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
@@ -53,6 +55,7 @@ pub fn elaborate_imported(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
+    let hir = expand_macros_for_typeck(hir)?;
     let output = hir_hm::infer_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
@@ -80,11 +83,35 @@ fn elaborate_graph_module(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
+    let hir = expand_macros_for_typeck(hir)?;
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
     let mut output = hir_hm::infer_program_with_imported(&hir, imported);
     output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
     finish_elaborate(hir, output)
+}
+
+/// Expand macros before any production type inference. The structured
+/// diagnostics are projected into the existing type-error channel at this
+/// boundary; direct macro API callers still receive `Diagnostic` values.
+pub(crate) fn expand_macros_for_typeck(hir: HirProgram) -> Result<HirProgram, Vec<TypeError>> {
+    expand_macros(hir, &mut NodeIdGen::new()).map_err(|diagnostics| {
+        diagnostics
+            .iter()
+            .map(|diagnostic| {
+                TypeError::new(
+                    0,
+                    format!(
+                        "{} at bytes {}..{}: {}",
+                        diagnostic.code,
+                        diagnostic.span.start(),
+                        diagnostic.span.end(),
+                        diagnostic.message
+                    ),
+                )
+            })
+            .collect()
+    })
 }
 
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。

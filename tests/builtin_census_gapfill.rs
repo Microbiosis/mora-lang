@@ -56,43 +56,26 @@ fn into_returns_list() {
     }
 }
 
-/// `macroexpand` 必须**变参** —— 实参个数由宏的形参表决定，多传不能被判元数错。
+/// 编译期宏按定义形参表校验 arity；正确调用仍须通过类型检查。
 #[test]
 fn macroexpand_is_variadic() {
-    for args in ["[1, 2]", "[1, 2, 3]", "[]", "[7]"] {
-        let src = format!("{MACRO_M1}let v: any = macroexpand(\"m1\", {args})\nprint(1)\n");
-        assert!(
-            typeck(&src).is_ok(),
-            "`macroexpand` 的实参个数由宏定义决定，不该被判元数错\n  args={args}"
-        );
+    for args in ["1, 2", "1, 2, 3", "", "7"] {
+        let src = format!("{MACRO_M1}let v: any = m1({args})\nprint(1)\n");
+        let result = typeck(&src);
+        if args == "1, 2" {
+            assert!(result.is_ok(), "correct macro arity must typecheck");
+        } else {
+            assert!(
+                result.is_err(),
+                "wrong macro arity must fail before runtime"
+            );
+        }
     }
-    // 零参调用也要放行（min = 1）
-    let zero = format!("{MACRO_M1}let v: any = macroexpand()\nprint(1)\n");
-    assert!(typeck(&zero).is_ok(), "`macroexpand()` 最小 0 参应放行");
 }
 
-/// `swap` / `macroexpand` 的元素类型只能宽松（回调返回值 / 宏返回值）——
-/// 但**必须仍然可用**。这条钉住「不收紧」而不是「收紧」。
+/// `swap` 的结果类型只能宽松（回调返回值），但必须仍然可用。
 #[test]
 fn unconstrained_builtins_remain_usable() {
-    for (name, src) in [
-        (
-            "swap",
-            "let a = atom(1)\nlet v = swap(a, fn(x) x + 1 end)\nprint(v)\n",
-        ),
-        (
-            "macroexpand",
-            "let v = macroexpand(\"m1\", [1, 2])\nprint(v)\n",
-        ),
-    ] {
-        let wrapped = if name == "macroexpand" {
-            format!("{MACRO_M1}{src}")
-        } else {
-            src.to_string()
-        };
-        assert!(
-            typeck(&wrapped).is_ok(),
-            "[{name}] 结果类型只能是 fresh var —— 但仍必须可用\n  src={wrapped:?}"
-        );
-    }
+    let src = "let a = atom(1)\nlet v = swap(a, fn(x) x + 1 end)\nprint(v)\n";
+    assert!(typeck(src).is_ok(), "[swap] must remain usable");
 }

@@ -17,6 +17,13 @@ use super::scope::{MacroScopeId, MacroScopeSet, MacroScopeTable};
 use super::span::{ExpansionId, HirSpan};
 use super::walk::{HirChildRef, children_of_expr, children_of_stmt};
 
+/// 克隆时如何传播展开帧。
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum ExpansionMode {
+    Replace,
+    Fill,
+}
+
 /// 克隆上下文：显式接收分配器与作用域表，因此同一模板可被实例化任意次。
 pub struct CloneCtx<'a> {
     pub ids: &'a mut NodeIdGen,
@@ -24,6 +31,8 @@ pub struct CloneCtx<'a> {
     pub expansion: Option<ExpansionId>,
     /// 本次实例化的新作用域父节点；None 表示保留模板原有作用域。
     pub add_scope_parent: Option<MacroScopeId>,
+    expansion_mode: ExpansionMode,
+    force_scope: bool,
     assigned: Option<MacroScopeId>,
 }
 
@@ -39,18 +48,61 @@ impl<'a> CloneCtx<'a> {
             scopes,
             expansion,
             add_scope_parent,
+            expansion_mode: ExpansionMode::Replace,
+            force_scope: false,
+            assigned: None,
+        }
+    }
+
+    /// Clone a template into a fresh expansion scope. `parent` may be empty for
+    /// top-level expansions; the scope is still allocated deterministically.
+    pub fn new_expansion(
+        ids: &'a mut NodeIdGen,
+        scopes: &'a mut MacroScopeTable,
+        expansion: ExpansionId,
+        parent: Option<MacroScopeId>,
+    ) -> Self {
+        Self {
+            ids,
+            scopes,
+            expansion: Some(expansion),
+            add_scope_parent: parent,
+            expansion_mode: ExpansionMode::Replace,
+            force_scope: true,
+            assigned: None,
+        }
+    }
+
+    /// Clone a call-site argument with fresh identity while retaining its
+    /// lexical scopes and any existing, more precise expansion backtrace.
+    pub fn new_splice(
+        ids: &'a mut NodeIdGen,
+        scopes: &'a mut MacroScopeTable,
+        expansion: ExpansionId,
+    ) -> Self {
+        Self {
+            ids,
+            scopes,
+            expansion: Some(expansion),
+            add_scope_parent: None,
+            expansion_mode: ExpansionMode::Fill,
+            force_scope: false,
             assigned: None,
         }
     }
 
     fn scope_set(&mut self, original: MacroScopeSet) -> MacroScopeSet {
-        if self.add_scope_parent.is_none() {
+        if !self.force_scope && self.add_scope_parent.is_none() {
             return original;
         }
         let scope = match self.assigned {
             Some(scope) => scope,
             None => {
-                let parent = self.add_scope_parent.or(original.head());
+                let parent = if self.force_scope {
+                    self.add_scope_parent
+                } else {
+                    self.add_scope_parent.or(original.head())
+                };
                 let scope = self.scopes.push(parent);
                 self.assigned = Some(scope);
                 scope
@@ -60,9 +112,10 @@ impl<'a> CloneCtx<'a> {
     }
 
     fn span(&self, original: HirSpan) -> HirSpan {
-        match self.expansion {
-            Some(expansion) => original.with_expansion(expansion),
-            None => original,
+        match (self.expansion, self.expansion_mode) {
+            (Some(expansion), ExpansionMode::Replace) => original.with_expansion(expansion),
+            (Some(expansion), ExpansionMode::Fill) => original.with_expansion_if_none(expansion),
+            (None, _) => original,
         }
     }
 }

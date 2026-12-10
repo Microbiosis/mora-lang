@@ -38,7 +38,7 @@
 //! | 位置 | 修前 |
 //! |------|------|
 //! | **历史** `mir/handlers/values.rs::h_call` 的 **task_registry** 分支（`src/mir/handlers/` 已随 9 层 IR 于 v0.110.0 一并删除） | **完全没有** arity 校验，缺参静默填 `Nil` |
-//! | **历史** `interpreter/dispatch.rs` 的 `Value::Task` / `Value::Closure` / `builtin_impls.rs` 的 `Value::Macro`（今统一由 `runtime/vm/continuation.rs::materialize_frame_named` 校验 arity） | 只查 `args.len() < params.len()`，**多余实参静默丢弃** |
+//! | **历史** `interpreter/dispatch.rs` 的 `Value::Task` / `Value::Closure` / `builtin_impls.rs` 的 `Value::Macro`（R3-3 已删除运行期宏） | 只查 `args.len() < params.len()`，**多余实参静默丢弃** |
 //!
 //! 对照组：内建与方法在 typeck 层有正确的 `Expected N arguments, got M`；
 //! 闭包少参也早就有 `closure expects N args, got M`。**只有 task 的这两处是洞**。
@@ -197,8 +197,7 @@ fn too_many_args_is_rejected_for_closure_and_macro() {
     // 「被拒绝」这一事实。
     must_err("let f = fn(a) a end\nprint(f(1, 2, 3))\n");
 
-    // 宏：Stage 3A 起 precompute_fn_signatures 与 precompute_fn_arities 一并
-    // 登记 MacroDef，typeck 先拦（Expected 1 arguments, got ...），运行期也会拦。
+    // 宏：R3-3 在 owned HIR 展开时按形参表校验，错误在运行前报告。
     let e = err_of("macro m(x)\n  x\nend\nprint(m(1, 2))\n");
     assert!(
         e.contains("expects") || mentions_arity(&e, 1, 2),

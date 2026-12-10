@@ -114,7 +114,7 @@ fn printed(source: &str) -> String {
 /// ⚠ 本条原本断言 `n == 0` —— 把缺陷钉成了契约。修好后必然变红，红得对。
 #[test]
 fn d274_macro_body_type_mismatch_is_caught() {
-    let n = typeck_error_count("macro m()\n  1 + \"str\"\nend\n1\n");
+    let n = typeck_error_count("macro m()\n  1 + \"str\"\nend\nm()\n");
     assert!(
         n > 0,
         "宏体里的 `1 + \"str\"` 必须被 typeck 检出（修前是 0 诊断 + 运行期 `1.0str`）"
@@ -126,7 +126,7 @@ fn d274_macro_body_type_mismatch_is_caught() {
 /// 修前：`macro m() let z = nosuchvar end` 零诊断、运行期得 `nil`。
 #[test]
 fn d274_macro_body_unbound_var_is_caught() {
-    let n = typeck_error_count("macro m()\n  let z = nosuchvar\nend\n1\n");
+    let n = typeck_error_count("macro m()\n  let z = nosuchvar\nend\nm()\n");
     assert!(
         n > 0,
         "宏体里引用未绑定变量必须被检出 Unbound（修前是 0 诊断）"
@@ -142,21 +142,20 @@ fn d274_macro_body_unbound_var_is_caught() {
 fn d274_legal_macro_bodies_are_not_false_positives() {
     // ① 语句序列（`infer_sequence` 的 do-notation 语义）
     assert_eq!(
-        typeck_error_count("macro two()\n  let x = 1\n  let y = 2\n  x + y\nend\n1\n"),
+        typeck_error_count("macro two()\n  let x = 1\n  let y = 2\n  x + y\nend\ntwo()\n"),
         0,
         "宏体是语句序列，最后一个表达式即宏的结果 —— 不该报错"
     );
     // ② 形参绑定
     assert_eq!(
-        typeck_error_count("macro add2(a, b)\n  a + b\nend\n1\n"),
+        typeck_error_count("macro add2(a, b)\n  a + b\nend\nadd2(1, 2)\n"),
         0,
         "宏形参必须绑进宏体作用域"
     );
-    // ③ 外层变量可见（运行期是 `env.clone()`，外层全部可见）
-    assert_eq!(
-        typeck_error_count("let g = \"G\"\nmacro m()\n  g\nend\n1\n"),
-        0,
-        "宏体应看到外层变量 —— 收窄作用域会把这条变成假阳性"
+    // ③ 自由标识符不得捕获调用者绑定；未解析的模板标识符在展开后保持卫生
+    assert!(
+        typeck_error_count("macro m()\n  g\nend\nlet g = \"G\"\nm()\n") > 0,
+        "宏体不得捕获调用者变量"
     );
 }
 
@@ -175,16 +174,15 @@ fn d274_top_level_and_closure_are_still_checked() {
     );
 }
 
-/// **运行时契约（正向，修前修后都应绿）**：宏体看得见**外层变量**。
-///
-/// 这条防的是「为了让宏体进入 typeck 而把作用域收窄」的错误修法。
+/// **卫生契约**：宏体不得捕获调用者变量，即使调用者使用同名绑定。
 #[test]
 fn d274_runtime_macro_body_sees_outer_variables() {
-    assert_eq!(
-        printed("let g = \"G\"\nmacro m()\n  g\nend\nm()\n"),
-        "G",
-        "宏体在运行时看得见外层变量（`env.clone()` 语义）——\
-         任何 typeck 修复都不得把它收窄成「只看得见形参」"
+    assert!(
+        mora::test_support::pipeline::compile("let g = \"G\"\nmacro m()\n  g\nend\nm()\n")
+            .map(|(_, errors)| errors)
+            .map(|errors| !errors.is_empty())
+            .unwrap_or(false),
+        "宏体不得通过名字捕获调用者变量"
     );
 }
 

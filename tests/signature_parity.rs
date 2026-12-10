@@ -153,15 +153,15 @@ fn call_for(name: &str) -> Option<&'static str> {
         "Ok" => "Ok(1)",
         "Err" => "Err(\"boom\")",
         "try_call" => "try_call(fn(x) x end, 1)",
-        // domain prefix 模块 / 宏展开，无独立固定返回值语义
-        "math" | "stats" | "linalg" | "macroexpand" => return None,
+        // domain prefix 模块，无独立固定返回值语义
+        "math" | "stats" | "linalg" => return None,
         _ => return None,
     })
 }
 
-/// 有意不参与对拍的 builtin：domain prefix 模块及泛型宏展开，没有独立的固定返回语义
+/// 有意不参与对拍的 builtin：domain prefix 模块，没有独立的固定返回语义
 /// （`math.floor(x)` 走方法分派，签名表里那三条 marker 声明只用于前缀解析）。
-const INTENTIONALLY_SKIPPED: &[&str] = &["math", "stats", "linalg", "macroexpand"];
+const INTENTIONALLY_SKIPPED: &[&str] = &["math", "stats", "linalg"];
 
 #[test]
 fn builtin_declared_return_type_matches_runtime() {

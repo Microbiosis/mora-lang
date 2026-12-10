@@ -2842,6 +2842,69 @@
       "reason": "R3-2 verifies every embedded std module satisfies the production HIR library whitelist without source migration.",
       "related_item": "Task R3-2",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::macro_expansion_is_hygienic_and_preserves_call_site_backtrace",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for macro expansion is hygienic and preserves call site backtrace.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::parameter_substitution_and_fresh_node_id_allocation_are_deterministic",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for parameter substitution and fresh node id allocation are deterministic.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::caller_and_macro_binders_are_hygienic_in_both_directions",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for caller and macro binders are hygienic in both directions.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::nested_macro_expansion_propagates_scope_and_parent_frames",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for nested macro expansion propagates scope and parent frames.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::definition_site_and_call_site_spans_form_a_nested_backtrace",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for definition site and call site spans form a nested backtrace.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::recursion_limit_failure_has_structured_diagnostics",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for recursion limit failure has structured diagnostics.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::unknown_macro_arity_and_type_errors_fail_at_compile_time",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for unknown macro arity and type errors fail at compile time.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::runtime_macro_symbols_remain_absent_from_compiled_programs",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for runtime macro symbols remain absent from compiled programs.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::non_macro_program_identity_and_diagnostics_are_preserved",
+      "category": "added",
+      "reason": "R3-3 adds compile-time hygienic macro contract coverage for non macro program identity and diagnostics are preserved.",
+      "related_item": "Task R3-3",
+      "added_kind": "new_coverage"
     }
   ]
 }

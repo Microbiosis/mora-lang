@@ -141,7 +141,7 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 372);
+    assert_eq!(census.occurrences.len(), 370);
     assert_eq!(census.file_counts.len(), 52);
     assert!(
         census
@@ -177,8 +177,8 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 372);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 372);
+    assert_eq!(census.occurrences.len(), 370);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 370);
     assert_eq!(census.file_counts.len(), 52);
 }
 
@@ -194,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 372);
+    assert_eq!(counts.values().sum::<usize>(), 370);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -504,11 +504,11 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
         ),
         (
-            131,
+            120,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
         ),
         (
-            158,
+            147,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
         ),
     ] {
@@ -531,7 +531,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1519,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1873, "Type::Any"),
+        ("src/mir/control/lower/state.rs", 1865, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1301, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1330, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),

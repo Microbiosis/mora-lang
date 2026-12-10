@@ -2,7 +2,7 @@
 //!
 //! Pure builtins and value methods delegate directly to the canonical shared helpers in
 //! `crate::runtime::builtins::{impls, method, traits}`. Higher-order combinators, closures,
-//! continuations, ambient random effects, `eval`, and `macroexpand` yield [`CallAction`] descriptors
+//! continuations, ambient random effects, and `eval` yield [`CallAction`] descriptors
 //! executed iteratively by [`super::engine::VmEngine`] on its explicit heap call stack.
 //!
 //! Every stackful call is expressed as a [`CallAction`] descriptor rather than as a nested
@@ -53,8 +53,6 @@ pub enum CallAction {
     },
     /// Dynamically compile and evaluate Mora source inside an isolated child `Environment`.
     EvalSource { source: String },
-    /// Expand and evaluate a named macro against argument list.
-    MacroExpand { name: String, args: Vec<Value> },
     /// Perform an ambient `random.*` effect (intercepted by active `HandleBarrier` or `Xoshiro256`).
     AmbientRandom {
         label: &'static str,
@@ -519,28 +517,6 @@ pub fn resolve_builtin_call_named(
                 }
             };
             Ok(CallAction::EvalSource { source })
-        }
-        BuiltinFnId::Macroexpand => {
-            let name = match args.first() {
-                Some(Value::String(s)) => s.clone(),
-                _ => {
-                    return Err(MoraError::Runtime(
-                        "macroexpand(name: string, args...) expects a string name".to_string(),
-                    ));
-                }
-            };
-            let expr_args = if args.len() > 1 {
-                match &args[1] {
-                    Value::List(items) => items.iter().cloned().collect(),
-                    other => vec![other.clone()],
-                }
-            } else {
-                Vec::new()
-            };
-            Ok(CallAction::MacroExpand {
-                name,
-                args: expr_args,
-            })
         }
         BuiltinFnId::Sleep => {
             let ms_val = args.first().ok_or_else(|| {
@@ -4639,26 +4615,6 @@ pub(crate) fn resolve_value_call_slots_named<'a>(
                 error_prefix: None,
             })
         }
-        Value::Macro {
-            name,
-            program,
-            fn_id,
-            globals,
-            ..
-        } => {
-            let frame = materialize_frame_slots_named(
-                program,
-                fn_id,
-                globals,
-                Arc::new(Vec::new()),
-                args,
-                named_args,
-            )?;
-            Ok(CallAction::PushFrame {
-                frame,
-                error_prefix: Some(format!("macro '{name}' execution error: ")),
-            })
-        }
         other => {
             let arg_vals: Vec<Value> = args.into_iter().map(CallArg::take_value).collect();
             let named_vals: Vec<(String, Value)> = named_args
@@ -4710,26 +4666,6 @@ pub fn resolve_value_call_named(
                 return Ok(CallAction::PushFrame {
                     frame,
                     error_prefix: None,
-                });
-            }
-            Value::Macro {
-                name,
-                program,
-                fn_id,
-                globals,
-                ..
-            } => {
-                let frame = materialize_frame_named(
-                    program,
-                    fn_id,
-                    globals,
-                    Arc::new(Vec::new()),
-                    &args,
-                    &named_args,
-                )?;
-                return Ok(CallAction::PushFrame {
-                    frame,
-                    error_prefix: Some(format!("macro '{name}' execution error: ")),
                 });
             }
             Value::StructType(def) => {
@@ -5058,7 +4994,6 @@ fn dispatch_named_callable(
         Value::Task { .. }
         | Value::Closure { .. }
         | Value::Continuation(_)
-        | Value::Macro { .. }
         | Value::Compose(_)
         | Value::Partial(_, _)
         | Value::Curry { .. }

@@ -4,6 +4,12 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### R3-3：编译期卫生宏
+
+- **Owned-HIR 单轨展开**：新增 `typeck::macros::{template,expand,hygiene}`，在类型检查与 lowering 之前展开宏模板；参数替换不重新解析 CST，所有实例节点获得 fresh `NodeId`，并传播 `MacroScopeSet` 与 `ExpansionTable` 调用点/定义点双位置帧。
+- **卫生性与确定性**：模板局部绑定使用源不可拼写的 gensym；调用者实参在调用者作用域展开后 splicing；嵌套展开记录父帧与父作用域，递归深度 64、总展开数 4096，超限返回 `E3202`/`E3204` 结构化诊断。
+- **不兼容迁移**：删除运行期宏、`Value::Macro`、`FunctionKind::Macro`、`GlobalKind::Macro`、`RegisterMacro` 与语言级 `macroexpand`。源码中的 `macroexpand("m", [args])` 必须改为直接调用 `m(args)`；依赖运行期递归宏的 fixture 改为固定深度宏组合，递归展开上限由编译期诊断覆盖。
+
 ### 类型系统健全性收口
 
 - **Union / 可空分支**：`Union` 在子类型左侧改为全成员判定，`T | nil` 不再可赋给 `T`；无 `else` 的 `if` 保留 `nil`，等式比较仍允许可空值与成员值比较。

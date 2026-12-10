@@ -834,6 +834,10 @@
       "class": "Contract",
       "note": "Contract tests for macro_body_typeck."
     },
+    "tests/macro_hygiene.rs": {
+      "class": "Contract",
+      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, fresh identity, scope and span propagation, recursion limits, diagnostics, and runtime-symbol absence."
+    },
     "tests/match_numeric_patterns.rs": {
       "class": "Contract",
       "note": "Contract tests for match_numeric_patterns."

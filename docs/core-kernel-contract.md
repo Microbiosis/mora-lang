@@ -83,10 +83,11 @@ pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLe
 
 `HirLowerError.diagnostic` 是私有结构化诊断载荷；公开调用方通过 `diagnostic()` 读取，不能直接构造或修改该字段。
 
-宏展开（`expand_hir_macros`）**不在**本阶段锁死签名内：当前宏语义是运行期宏调用
-（无编译期展开，见 [ADR-macro-expansion-phase](decisions/macro-expansion-phase.md)），
-编译期卫生宏展开整体列入 P6-5 计划项。`src/` 不得出现该符号的实现或占位（守卫严格 0，
-防止假实现冒充实装）。
+宏展开由 `typeck::macros::expand_macros(hir, ids)` 在类型检查与 lowering 之前执行：
+宏定义保留为 owned HIR 模板，调用点在 HIR 上替换，参数、NodeId、MacroScopeSet 与
+ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpand` 已移除；旧
+[ADR-macro-expansion-phase](decisions/macro-expansion-phase.md) 的运行期决策由本契约与
+`docs/decisions/frontend-type-system-rewrite.md` §8.2 取代。
 
 | API | 目标文件 | 当前状态 |
 |---|---|---|
@@ -311,10 +312,8 @@ C2d 后的当前实测（2026-11-29，全部已达成）：
 - [x] 6. 核心四组无超过 2000 有效行的文件；四个拆分目标文件已按职责拆分且为纯移动。
 - [x] 7. runtime/value 总量与逐文件行数不超过 RUNTIME_BASELINE（只降不增）。
 - [x] 8. 第 9 节全部验证命令退出码为 0。
-- [x] 9. 宏展开阶段已决策（ADR docs/decisions/macro-expansion-phase.md）：宏调用在运行期执行
-      （与 `macroexpand` 同一实现，无编译期展开）；编译期卫生宏（`expand_hir_macros`）整体
-      列入 P6-5 计划项。守卫断言 `src/` 中该符号出现 0 处（禁假实现），运行期宏路径由
-      e2e fixture 与 builtin 测试覆盖。
+- [x] 9. 编译期卫生宏在 owned HIR 上单轨展开，先于类型检查与 lowering；NodeId、作用域、
+      调用点/定义点帧与递归上限均有契约测试，运行期宏符号与 `macroexpand` 为 0。
 - [x] 10. 值层形状代数已决策（ADR docs/decisions/runtime-value-shape.md）：类型层符号代数与
       值层具体维度两套表示、两个入口，不共享实现；守卫断言值层函数唯一 home 为
       src/runtime/compute_dag.rs、类型层入口只在 src/typeck/tensor_rules/、runtime 不 import typeck。

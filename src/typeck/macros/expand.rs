@@ -1,0 +1,821 @@
+//! Deterministic compile-time expansion of macro calls over owned HIR.
+
+use std::collections::{BTreeMap, HashSet};
+use std::mem;
+
+use crate::common::Literal;
+use crate::common::diagnostic::{Diagnostic, Label, Severity};
+use crate::hir::clone::{CloneCtx, clone_expr, clone_stmt};
+use crate::hir::scope::MacroScopeSet;
+use crate::hir::span::{ExpansionFrame, ExpansionId};
+use crate::hir::{
+    HirCallee, HirExpr, HirExprKind, HirProgram, HirSelectArm, HirSliceAxis, HirSpawnTarget,
+    HirStmt, HirStmtKind, NodeIdGen,
+};
+
+use super::hygiene::Hygiene;
+use super::template::{MacroTemplate, collect_templates};
+
+/// Maximum number of nested macro expansions along one expansion chain.
+pub const MAX_RECURSION_DEPTH: usize = 64;
+/// Maximum total expansions in one compilation unit, preventing exponential
+/// template blow-up while keeping the limit deterministic.
+pub const MAX_TOTAL_EXPANSIONS: usize = 4096;
+
+/// Expand all macro calls in `hir` and remove macro definitions from the
+/// executable tree. Non-macro nodes retain their original identities.
+pub fn expand_macros(
+    mut hir: HirProgram,
+    ids: &mut NodeIdGen,
+) -> Result<HirProgram, Vec<Diagnostic>> {
+    let stmts = mem::take(&mut hir.stmts);
+    let (mut stmts, templates, mut diagnostics) = collect_templates(stmts);
+    if templates.is_empty() {
+        hir.stmts = stmts;
+        return if diagnostics.is_empty() {
+            Ok(hir)
+        } else {
+            Err(diagnostics)
+        };
+    }
+    let global_callees = collect_global_callees(&stmts, &templates);
+    let mut expander = Expander {
+        ids,
+        expansions: &mut hir.expansions,
+        scopes: &mut hir.macro_scopes,
+        templates,
+        global_callees,
+        diagnostics: Vec::new(),
+        total_expansions: 0,
+    };
+    let mut stack: Vec<(NodeMut<'_>, usize)> = stmts
+        .iter_mut()
+        .rev()
+        .map(|stmt| (NodeMut::Stmt(stmt), 0usize))
+        .collect();
+    expander.run(&mut stack);
+    hir.stmts = stmts;
+    diagnostics.append(&mut expander.diagnostics);
+    if diagnostics.is_empty() {
+        Ok(hir)
+    } else {
+        Err(diagnostics)
+    }
+}
+
+#[derive(Debug)]
+enum NodeMut<'a> {
+    Expr(&'a mut HirExpr),
+    Stmt(&'a mut HirStmt),
+}
+
+struct Expander<'a> {
+    ids: &'a mut NodeIdGen,
+    expansions: &'a mut crate::hir::ExpansionTable,
+    scopes: &'a mut crate::hir::MacroScopeTable,
+    templates: BTreeMap<String, MacroTemplate>,
+    global_callees: HashSet<String>,
+    diagnostics: Vec<Diagnostic>,
+    total_expansions: usize,
+}
+
+impl Expander<'_> {
+    fn run<'a>(&mut self, stack: &mut Vec<(NodeMut<'a>, usize)>) {
+        while let Some((node, depth)) = stack.pop() {
+            match node {
+                NodeMut::Expr(expr) => {
+                    if self.is_macro_call(expr) {
+                        self.expand_call(expr, depth, stack);
+                    } else {
+                        push_expr_children(expr, stack, depth);
+                    }
+                }
+                NodeMut::Stmt(stmt) => {
+                    if matches!(&stmt.kind, HirStmtKind::MacroDef { .. }) {
+                        self.diagnostics.push(with_labels(
+                            Diagnostic::new(
+                                "E3203",
+                                Severity::Error,
+                                "macro definitions are only allowed at program top level",
+                                stmt.span.source_span,
+                            ),
+                            vec![Label::primary(
+                                stmt.span.source_span,
+                                "nested macro definition",
+                            )],
+                        ));
+                        stmt.kind = HirStmtKind::Commit;
+                    } else {
+                        push_stmt_children(stmt, stack, depth);
+                    }
+                }
+            }
+        }
+    }
+
+    fn is_macro_call(&self, expr: &HirExpr) -> bool {
+        matches!(
+            &expr.kind,
+            HirExprKind::Call {
+                callee: HirCallee::Name(name),
+                ..
+            } if self.templates.contains_key(name)
+        )
+    }
+
+    fn expand_call<'a>(
+        &mut self,
+        expr: &'a mut HirExpr,
+        depth: usize,
+        stack: &mut Vec<(NodeMut<'a>, usize)>,
+    ) {
+        if depth >= MAX_RECURSION_DEPTH {
+            let (name, def_site) = self.call_name_and_def(expr);
+            let mut diagnostic = with_labels(
+                Diagnostic::new(
+                    "E3202",
+                    Severity::Error,
+                    format!("macro '{name}' exceeded the recursion limit {MAX_RECURSION_DEPTH}"),
+                    expr.span.source_span,
+                ),
+                vec![
+                    Label::primary(expr.span.source_span, "recursive macro expansion"),
+                    Label::secondary(def_site, "macro definition"),
+                ],
+            );
+            diagnostic
+                .notes
+                .push(format!("maximum recursion depth is {MAX_RECURSION_DEPTH}"));
+            self.diagnostics.push(diagnostic);
+            expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
+            return;
+        }
+        if self.total_expansions >= MAX_TOTAL_EXPANSIONS {
+            let (name, def_site) = self.call_name_and_def(expr);
+            self.diagnostics.push(with_labels(
+                Diagnostic::new(
+                    "E3204",
+                    Severity::Error,
+                    format!(
+                        "macro '{name}' exceeded the total expansion limit {MAX_TOTAL_EXPANSIONS}"
+                    ),
+                    expr.span.source_span,
+                ),
+                vec![
+                    Label::primary(expr.span.source_span, "expansion budget exceeded"),
+                    Label::secondary(def_site, "macro definition"),
+                ],
+            ));
+            expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
+            return;
+        }
+
+        let HirExprKind::Call {
+            callee,
+            mut args,
+            mut named_args,
+        } = mem::replace(
+            &mut expr.kind,
+            HirExprKind::Literal(Literal::Nil(expr.span.span)),
+        )
+        else {
+            unreachable!("macro call shape checked before expansion");
+        };
+        let HirCallee::Name(name) = callee else {
+            unreachable!("macro calls use a direct name callee");
+        };
+        let (def_site, params) = {
+            let template = self
+                .templates
+                .get(&name)
+                .expect("macro call name was checked against the template table");
+            (template.def_site, template.params.clone())
+        };
+        let call_site = expr.span.source_span;
+        let parent = expr.span.expansion;
+        let parent_scope = expr.scopes.head();
+
+        // Arguments expand in the caller's lexical context before splicing.
+        for arg in &mut args {
+            let mut arg_stack = vec![(NodeMut::Expr(arg), depth)];
+            self.run(&mut arg_stack);
+        }
+        for (_, arg) in &mut named_args {
+            let mut arg_stack = vec![(NodeMut::Expr(arg), depth)];
+            self.run(&mut arg_stack);
+        }
+
+        let slots =
+            match self.align_arguments(&name, &params, args, named_args, call_site, def_site) {
+                Some(slots) => slots,
+                None => {
+                    expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
+                    return;
+                }
+            };
+        let expansion = self.expansions.push(ExpansionFrame {
+            call_site,
+            def_site,
+            macro_name: name.clone(),
+            parent,
+        });
+        self.total_expansions += 1;
+        let mut clone_ctx = CloneCtx::new_expansion(self.ids, self.scopes, expansion, parent_scope);
+        let mut body = clone_stmt(
+            &self
+                .templates
+                .get(&name)
+                .expect("macro template remains registered")
+                .body,
+            &mut clone_ctx,
+        );
+        let body_scope = body
+            .scopes
+            .head()
+            .expect("template clone receives a fresh scope");
+        let mut hygiene = Hygiene::new(&params, body_scope, &self.global_callees);
+        hygiene.stmt(&mut body);
+        substitute_parameters(&mut body, &slots, self.ids, self.scopes, expansion);
+
+        let wrapper_span = expr.span.with_expansion(expansion);
+        let wrapper_scopes = MacroScopeSet::from_head(body_scope);
+        let wrapper = HirExpr::new(
+            self.ids.alloc(),
+            wrapper_span,
+            wrapper_scopes,
+            HirExprKind::Block(Box::new(body)),
+        );
+        *expr = wrapper;
+        push_expr_children(expr, stack, depth + 1);
+    }
+
+    fn call_name_and_def(&self, expr: &HirExpr) -> (String, crate::common::span::SourceSpan) {
+        match &expr.kind {
+            HirExprKind::Call {
+                callee: HirCallee::Name(name),
+                ..
+            } => {
+                let def = self
+                    .templates
+                    .get(name)
+                    .map(|template| template.def_site)
+                    .unwrap_or(expr.span.source_span);
+                (name.clone(), def)
+            }
+            _ => unreachable!("macro call shape checked before expansion"),
+        }
+    }
+
+    fn align_arguments(
+        &mut self,
+        name: &str,
+        params: &[String],
+        args: Vec<HirExpr>,
+        named_args: Vec<(String, HirExpr)>,
+        call_site: crate::common::span::SourceSpan,
+        def_site: crate::common::span::SourceSpan,
+    ) -> Option<Vec<Option<HirExpr>>> {
+        let mut slots: Vec<Option<HirExpr>> = (0..params.len()).map(|_| None).collect();
+        let mut valid = true;
+        for (index, arg) in args.into_iter().enumerate() {
+            if let Some(slot) = slots.get_mut(index) {
+                *slot = Some(arg);
+            } else {
+                valid = false;
+                self.diagnostics.push(arity_diagnostic(
+                    name,
+                    params.len(),
+                    index + 1 + named_args.len(),
+                    call_site,
+                    def_site,
+                    "too many positional arguments",
+                ));
+            }
+        }
+        for (key, arg) in named_args {
+            match params.iter().position(|param| param == &key) {
+                Some(index) if slots[index].replace(arg).is_some() => {
+                    valid = false;
+                    self.diagnostics.push(with_labels(
+                        Diagnostic::new(
+                            "E3201",
+                            Severity::Error,
+                            format!("macro '{name}' received duplicate argument '{key}'"),
+                            call_site,
+                        ),
+                        vec![
+                            Label::primary(call_site, "duplicate macro argument"),
+                            Label::secondary(def_site, "macro definition"),
+                        ],
+                    ));
+                }
+                Some(_) => {}
+                None => {
+                    valid = false;
+                    self.diagnostics.push(with_labels(
+                        Diagnostic::new(
+                            "E3201",
+                            Severity::Error,
+                            format!("macro '{name}' has no parameter named '{key}'"),
+                            call_site,
+                        ),
+                        vec![
+                            Label::primary(call_site, "unknown macro argument"),
+                            Label::secondary(def_site, "macro definition"),
+                        ],
+                    ));
+                }
+            }
+        }
+        let missing: Vec<_> = params
+            .iter()
+            .zip(&slots)
+            .filter_map(|(param, slot)| slot.is_none().then_some(param.clone()))
+            .collect();
+        if !missing.is_empty() {
+            valid = false;
+            self.diagnostics.push(with_labels(
+                Diagnostic::new(
+                    "E3201",
+                    Severity::Error,
+                    format!(
+                        "macro '{name}' expects {} arguments, missing {}",
+                        params.len(),
+                        missing.join(", ")
+                    ),
+                    call_site,
+                ),
+                vec![
+                    Label::primary(call_site, "missing macro arguments"),
+                    Label::secondary(def_site, "macro definition"),
+                ],
+            ));
+        }
+        valid.then_some(slots)
+    }
+}
+
+fn with_labels(mut diagnostic: Diagnostic, labels: Vec<Label>) -> Diagnostic {
+    diagnostic.labels = labels;
+    diagnostic
+}
+
+fn arity_diagnostic(
+    name: &str,
+    expected: usize,
+    actual: usize,
+    call_site: crate::common::span::SourceSpan,
+    def_site: crate::common::span::SourceSpan,
+    detail: &str,
+) -> Diagnostic {
+    let mut diagnostic = with_labels(
+        Diagnostic::new(
+            "E3201",
+            Severity::Error,
+            format!("macro '{name}' expects {expected} arguments, got {actual}: {detail}"),
+            call_site,
+        ),
+        vec![
+            Label::primary(call_site, "invalid macro arity"),
+            Label::secondary(def_site, "macro definition"),
+        ],
+    );
+    diagnostic
+        .notes
+        .push(format!("expected {expected} arguments, got {actual}"));
+    diagnostic
+}
+
+fn collect_global_callees(
+    stmts: &[HirStmt],
+    templates: &BTreeMap<String, MacroTemplate>,
+) -> HashSet<String> {
+    let mut names = HashSet::new();
+    for stmt in stmts {
+        match &stmt.kind {
+            HirStmtKind::Let { name, .. }
+            | HirStmtKind::FnDef { name, .. }
+            | HirStmtKind::StructDef { name, .. }
+            | HirStmtKind::EnumDef { name, .. }
+            | HirStmtKind::TraitDef { name, .. }
+            | HirStmtKind::TypeAlias { name, .. }
+            | HirStmtKind::EffectSig { name, .. }
+            | HirStmtKind::Worker { name, .. } => {
+                names.insert(name.clone());
+            }
+            HirStmtKind::Import(path) => {
+                if let Some(name) = path.rsplit("::").next() {
+                    names.insert(name.to_string());
+                }
+            }
+            HirStmtKind::Export { decl, .. } => collect_decl_callee(decl, &mut names),
+            _ => {}
+        }
+    }
+    names.extend(templates.keys().cloned());
+    names
+}
+
+fn collect_decl_callee(stmt: &HirStmt, names: &mut HashSet<String>) {
+    match &stmt.kind {
+        HirStmtKind::Let { name, .. }
+        | HirStmtKind::FnDef { name, .. }
+        | HirStmtKind::StructDef { name, .. }
+        | HirStmtKind::EnumDef { name, .. }
+        | HirStmtKind::TraitDef { name, .. }
+        | HirStmtKind::TypeAlias { name, .. }
+        | HirStmtKind::EffectSig { name, .. }
+        | HirStmtKind::Worker { name, .. } => {
+            names.insert(name.clone());
+        }
+        HirStmtKind::Export { decl, .. } => collect_decl_callee(decl, names),
+        _ => {}
+    }
+}
+
+fn substitute_parameters(
+    body: &mut HirStmt,
+    slots: &[Option<HirExpr>],
+    ids: &mut NodeIdGen,
+    scopes: &mut crate::hir::MacroScopeTable,
+    expansion: ExpansionId,
+) {
+    let mut stack = vec![(NodeMut::Stmt(body), 0usize)];
+    while let Some((node, _)) = stack.pop() {
+        match node {
+            NodeMut::Stmt(stmt) => push_stmt_children(stmt, &mut stack, 0),
+            NodeMut::Expr(expr) => {
+                let placeholder = std::mem::replace(
+                    &mut expr.kind,
+                    HirExprKind::Literal(Literal::Nil(expr.span.span)),
+                );
+                match placeholder {
+                    HirExprKind::Variable(name) => {
+                        if let Some(index) = super::hygiene::Hygiene::param_index(&name) {
+                            let arg = slots[index].as_ref().expect("aligned macro argument");
+                            let mut ctx = CloneCtx::new_splice(ids, scopes, expansion);
+                            *expr = clone_expr(arg, &mut ctx);
+                        } else {
+                            expr.kind = HirExprKind::Variable(name);
+                            push_expr_children(expr, &mut stack, 0);
+                        }
+                    }
+                    HirExprKind::Call {
+                        callee,
+                        args,
+                        named_args,
+                    } => {
+                        let callee = substitute_callee(callee, slots, ids, scopes, expansion);
+                        expr.kind = HirExprKind::Call {
+                            callee,
+                            args,
+                            named_args,
+                        };
+                        push_expr_children(expr, &mut stack, 0);
+                    }
+                    other => {
+                        expr.kind = other;
+                        push_expr_children(expr, &mut stack, 0);
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn substitute_callee(
+    callee: HirCallee,
+    slots: &[Option<HirExpr>],
+    ids: &mut NodeIdGen,
+    scopes: &mut crate::hir::MacroScopeTable,
+    expansion: ExpansionId,
+) -> HirCallee {
+    let index = match &callee {
+        HirCallee::Name(name) | HirCallee::GenericName { name, .. } | HirCallee::Var(name) => {
+            super::hygiene::Hygiene::param_index(name)
+        }
+        _ => None,
+    };
+    if let Some(index) = index {
+        let arg = slots[index].as_ref().expect("aligned macro argument");
+        let mut ctx = CloneCtx::new_splice(ids, scopes, expansion);
+        HirCallee::Evaluated(Box::new(clone_expr(arg, &mut ctx)))
+    } else {
+        callee
+    }
+}
+
+fn push_expr_children<'a>(
+    expr: &'a mut HirExpr,
+    stack: &mut Vec<(NodeMut<'a>, usize)>,
+    depth: usize,
+) {
+    match &mut expr.kind {
+        HirExprKind::Literal(_) | HirExprKind::Variable(_) => {}
+        HirExprKind::Binary { left, right, .. }
+        | HirExprKind::Or { left, right }
+        | HirExprKind::And { left, right }
+        | HirExprKind::Pipe { left, right } => {
+            stack.push((NodeMut::Expr(right), depth));
+            stack.push((NodeMut::Expr(left), depth));
+        }
+        HirExprKind::Call {
+            callee,
+            args,
+            named_args,
+        } => {
+            for (_, arg) in named_args.iter_mut().rev() {
+                stack.push((NodeMut::Expr(arg), depth));
+            }
+            for arg in args.iter_mut().rev() {
+                stack.push((NodeMut::Expr(arg), depth));
+            }
+            if let HirCallee::Evaluated(callee) = callee {
+                stack.push((NodeMut::Expr(callee), depth));
+            }
+        }
+        HirExprKind::MethodCall {
+            receiver,
+            args,
+            named_args,
+            ..
+        } => {
+            for (_, arg) in named_args.iter_mut().rev() {
+                stack.push((NodeMut::Expr(arg), depth));
+            }
+            for arg in args.iter_mut().rev() {
+                stack.push((NodeMut::Expr(arg), depth));
+            }
+            stack.push((NodeMut::Expr(receiver), depth));
+        }
+        HirExprKind::Closure { params, body, .. } => {
+            stack.push((NodeMut::Stmt(body), depth));
+            for param in params.iter_mut().rev() {
+                if let Some(default) = &mut param.default {
+                    stack.push((NodeMut::Expr(default), depth));
+                }
+            }
+        }
+        HirExprKind::Match { scrutinee, arms } => {
+            for arm in arms.iter_mut().rev() {
+                stack.push((NodeMut::Stmt(&mut arm.body), depth));
+                if let Some(guard) = &mut arm.guard {
+                    stack.push((NodeMut::Expr(guard), depth));
+                }
+            }
+            stack.push((NodeMut::Expr(scrutinee), depth));
+        }
+        HirExprKind::Unpack {
+            bindings,
+            body,
+            else_branch,
+        } => {
+            if let Some(branch) = else_branch {
+                stack.push((NodeMut::Stmt(branch), depth));
+            }
+            stack.push((NodeMut::Stmt(body), depth));
+            for binding in bindings.iter_mut().rev() {
+                stack.push((NodeMut::Expr(&mut binding.scrutinee), depth));
+            }
+        }
+        HirExprKind::If {
+            cond,
+            then_branch,
+            else_branch,
+        } => {
+            if let Some(branch) = else_branch {
+                stack.push((NodeMut::Stmt(branch), depth));
+            }
+            stack.push((NodeMut::Stmt(then_branch), depth));
+            stack.push((NodeMut::Expr(cond), depth));
+        }
+        HirExprKind::List(items) | HirExprKind::Tuple(items) => {
+            for item in items.iter_mut().rev() {
+                stack.push((NodeMut::Expr(item), depth));
+            }
+        }
+        HirExprKind::Dict(entries) => {
+            for (key, value) in entries.iter_mut().rev() {
+                stack.push((NodeMut::Expr(value), depth));
+                stack.push((NodeMut::Expr(key), depth));
+            }
+        }
+        HirExprKind::Index { object, index } => {
+            stack.push((NodeMut::Expr(index), depth));
+            stack.push((NodeMut::Expr(object), depth));
+        }
+        HirExprKind::Field { object, .. } => stack.push((NodeMut::Expr(object), depth)),
+        HirExprKind::DynTrait { expr, .. }
+        | HirExprKind::NumericCast { expr, .. }
+        | HirExprKind::Try { expr } => stack.push((NodeMut::Expr(expr), depth)),
+        HirExprKind::TensorSlice { target, axes } => {
+            for axis in axes.iter_mut().rev() {
+                match axis {
+                    HirSliceAxis::Index(index) => stack.push((NodeMut::Expr(index), depth)),
+                    HirSliceAxis::Range { start, stop, step } => {
+                        if let Some(step) = step {
+                            stack.push((NodeMut::Expr(step), depth));
+                        }
+                        if let Some(stop) = stop {
+                            stack.push((NodeMut::Expr(stop), depth));
+                        }
+                        if let Some(start) = start {
+                            stack.push((NodeMut::Expr(start), depth));
+                        }
+                    }
+                    HirSliceAxis::Ellipsis | HirSliceAxis::NewAxis => {}
+                }
+            }
+            stack.push((NodeMut::Expr(target), depth));
+        }
+        HirExprKind::Perform { args, .. } => {
+            for arg in args.iter_mut().rev() {
+                stack.push((NodeMut::Expr(arg), depth));
+            }
+        }
+        HirExprKind::Handle { body, handler, .. } => {
+            stack.push((NodeMut::Stmt(handler), depth));
+            stack.push((NodeMut::Stmt(body), depth));
+        }
+        HirExprKind::Quasiquote { segments } => {
+            for segment in segments.iter_mut().rev() {
+                stack.push((NodeMut::Expr(segment), depth));
+            }
+        }
+        HirExprKind::Spawn { target } => match target {
+            HirSpawnTarget::Call {
+                callee,
+                args,
+                named_args,
+            } => {
+                for (_, arg) in named_args.iter_mut().rev() {
+                    stack.push((NodeMut::Expr(arg), depth));
+                }
+                for arg in args.iter_mut().rev() {
+                    stack.push((NodeMut::Expr(arg), depth));
+                }
+                if let HirCallee::Evaluated(callee) = callee {
+                    stack.push((NodeMut::Expr(callee), depth));
+                }
+            }
+            HirSpawnTarget::MethodCall {
+                receiver,
+                args,
+                named_args,
+                ..
+            } => {
+                for (_, arg) in named_args.iter_mut().rev() {
+                    stack.push((NodeMut::Expr(arg), depth));
+                }
+                for arg in args.iter_mut().rev() {
+                    stack.push((NodeMut::Expr(arg), depth));
+                }
+                stack.push((NodeMut::Expr(receiver), depth));
+            }
+            HirSpawnTarget::Expr(expr) => stack.push((NodeMut::Expr(expr), depth)),
+        },
+        HirExprKind::Block(body) => stack.push((NodeMut::Stmt(body), depth)),
+    }
+}
+
+fn push_stmt_children<'a>(
+    stmt: &'a mut HirStmt,
+    stack: &mut Vec<(NodeMut<'a>, usize)>,
+    depth: usize,
+) {
+    match &mut stmt.kind {
+        HirStmtKind::Block(stmts) => {
+            for stmt in stmts.iter_mut().rev() {
+                stack.push((NodeMut::Stmt(stmt), depth));
+            }
+        }
+        HirStmtKind::Let {
+            value, init_body, ..
+        } => {
+            if let Some(body) = init_body {
+                stack.push((NodeMut::Stmt(body), depth));
+            }
+            if let Some(value) = value {
+                stack.push((NodeMut::Expr(value), depth));
+            }
+        }
+        HirStmtKind::Assign { value, .. } => stack.push((NodeMut::Expr(value), depth)),
+        HirStmtKind::IndexAssign {
+            object,
+            index,
+            value,
+        } => {
+            stack.push((NodeMut::Expr(value), depth));
+            stack.push((NodeMut::Expr(index), depth));
+            stack.push((NodeMut::Expr(object), depth));
+        }
+        HirStmtKind::FnDef { params, body, .. } => {
+            stack.push((NodeMut::Stmt(body), depth));
+            for param in params.iter_mut().rev() {
+                if let Some(default) = &mut param.default {
+                    stack.push((NodeMut::Expr(default), depth));
+                }
+            }
+        }
+        HirStmtKind::Loop { iterable, body, .. } => {
+            stack.push((NodeMut::Stmt(body), depth));
+            stack.push((NodeMut::Expr(iterable), depth));
+        }
+        HirStmtKind::While { cond, body, .. } => {
+            stack.push((NodeMut::Stmt(body), depth));
+            stack.push((NodeMut::Expr(cond), depth));
+        }
+        HirStmtKind::Return(value) => {
+            if let Some(value) = value {
+                stack.push((NodeMut::Expr(value), depth));
+            }
+        }
+        HirStmtKind::StructDef { fields, .. } => {
+            for field in fields.iter_mut().rev() {
+                if let Some(default) = &mut field.default {
+                    stack.push((NodeMut::Expr(default), depth));
+                }
+            }
+        }
+        HirStmtKind::TraitDef { methods, .. } => {
+            for method in methods.iter_mut().rev() {
+                if let Some(body) = &mut method.default_body {
+                    stack.push((NodeMut::Stmt(body), depth));
+                }
+                for param in method.params.iter_mut().rev() {
+                    if let Some(default) = &mut param.default {
+                        stack.push((NodeMut::Expr(default), depth));
+                    }
+                }
+            }
+        }
+        HirStmtKind::ImplDef { methods, .. } => {
+            for method in methods.iter_mut().rev() {
+                stack.push((NodeMut::Stmt(&mut method.body), depth));
+                for param in method.params.iter_mut().rev() {
+                    if let Some(default) = &mut param.default {
+                        stack.push((NodeMut::Expr(default), depth));
+                    }
+                }
+            }
+        }
+        HirStmtKind::KernelDef { body, .. } => {
+            for stmt in body.iter_mut().rev() {
+                stack.push((NodeMut::Stmt(stmt), depth));
+            }
+        }
+        HirStmtKind::NoGrad { body }
+        | HirStmtKind::Defer { body }
+        | HirStmtKind::MacroDef { body, .. }
+        | HirStmtKind::Parallel { body }
+        | HirStmtKind::Worker { body, .. } => stack.push((NodeMut::Stmt(body), depth)),
+        HirStmtKind::Export { decl, .. } => stack.push((NodeMut::Stmt(decl), depth)),
+        HirStmtKind::Transaction { body, compensation } => {
+            stack.push((NodeMut::Stmt(compensation), depth));
+            stack.push((NodeMut::Stmt(body), depth));
+        }
+        HirStmtKind::Eval { given, expects, .. } => {
+            for expected in expects.iter_mut().rev() {
+                stack.push((NodeMut::Expr(expected), depth));
+            }
+            stack.push((NodeMut::Expr(given), depth));
+        }
+        HirStmtKind::Aggregate { value, .. } => stack.push((NodeMut::Expr(value), depth)),
+        HirStmtKind::Select { arms } => {
+            for arm in arms.iter_mut().rev() {
+                match arm {
+                    HirSelectArm::Recv { channel, body, .. } => {
+                        stack.push((NodeMut::Stmt(body), depth));
+                        stack.push((NodeMut::Expr(channel), depth));
+                    }
+                    HirSelectArm::Send {
+                        channel,
+                        value,
+                        body,
+                        ..
+                    } => {
+                        stack.push((NodeMut::Stmt(body), depth));
+                        stack.push((NodeMut::Expr(value), depth));
+                        stack.push((NodeMut::Expr(channel), depth));
+                    }
+                    HirSelectArm::Timeout { ms, body, .. } => {
+                        stack.push((NodeMut::Stmt(body), depth));
+                        stack.push((NodeMut::Expr(ms), depth));
+                    }
+                    HirSelectArm::Default { body, .. } => {
+                        stack.push((NodeMut::Stmt(body), depth));
+                    }
+                }
+            }
+        }
+        HirStmtKind::Expr(expr) => stack.push((NodeMut::Expr(expr), depth)),
+        HirStmtKind::Break { .. }
+        | HirStmtKind::Continue { .. }
+        | HirStmtKind::TypeAlias { .. }
+        | HirStmtKind::EnumDef { .. }
+        | HirStmtKind::Import(_)
+        | HirStmtKind::EffectSig { .. }
+        | HirStmtKind::Commit
+        | HirStmtKind::Rollback => {}
+    }
+}

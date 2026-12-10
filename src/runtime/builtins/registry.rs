@@ -33,7 +33,6 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
     "jvp",
     "kv_allocator",
     "len",
-    "macroexpand",
     "memory_pool",
     "merge_with",
     "methods_of",

@@ -76,7 +76,7 @@ Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大�
 | **名义与特征抽象** | 名义泛型 `struct`（含默认值与 `@tag` 元数据）/ `enum`、源码级 `trait` / `impl` / `dyn Trait` |
 | **计算图与自动微分** | 一等 `Tensor<DType, Shape, Device>`、`grad` / `value_and_grad` / `jvp` / `no_grad`、`trace_dag` 4 遍算子融合、`kv_allocator` / `memory_pool` |
 | **云原生并发与事务** | Go 式 `spawn` / `channel<T>` / `select` / `context` / `sleep`、非阻塞异步 TCP、`parallel` / `worker` / `transaction` / `atom` |
-| **元编程与同像性** | `macro`、`quote` / `eval` / `read` / `macroexpand` / `quasiquote` |
+| **元编程与同像性** | 编译期卫生 `macro`、`quote` / `eval` / `read` / `quasiquote` |
 
 ### 2.2 一切皆表达式
 
@@ -952,13 +952,11 @@ let x = 10
 when(x > 5, print("big"))
 ```
 
-**注意**: 当前宏为简单模板替换，无 hygiene；宏参数在调用者作用域中展开。
-
-**展开阶段（D1 决策）**: 当前实现中宏调用在**运行期**执行（与 `macroexpand` 同一实现：
-实参按值传入后运行宏体并返回结果），`parse_hir` 不做编译期展开，因此不存在调用点代码
-生成阶段。编译期卫生宏属于 P6-5 计划项，展开规则与 gensym/hygiene 语义届时统一定义；
-决策与证据见 `docs/decisions/macro-expansion-phase.md`。本段“宏参数在调用者作用域中展开”
-的规范表述与运行期按值传参实现的对应关系，P6-5 一并校正。
+**展开阶段（R3-3）**: 宏定义在 HIR 中保留为模板，`typeck::macros::expand_macros` 在类型检查与
+lowering 之前将调用点替换为模板实例。展开不重新解析 CST 文本；参数占位在 owned HIR 上替换，
+所有新节点分配 fresh `NodeId`，并通过 `MacroScopeSet` 与 `ExpansionTable` 保留作用域父链、
+调用点/定义点双位置帧及嵌套 backtrace。递归展开受确定性上限约束，超限产生结构化诊断。
+运行期宏与语言级 `macroexpand` 已移除；宏展开对用户隐式，诊断可回溯到定义点与调用点。
 
 ### 11.6 同像性 — Homoiconicity (v0.86, Lisp 启发)
 
@@ -977,9 +975,6 @@ let ast = read("let x = 42")
 
 -- gensym: 生成唯一符号
 let sym = gensym()          -- "g0", "g1", ...
-
--- macroexpand: 展开宏调用
-macroexpand("my_macro", [arg1, arg2])
 
 -- apply: 将函数应用到参数列表
 apply(fn(x, y) x + y end, [1, 2])    -- 3
@@ -1033,7 +1028,6 @@ let code = `(sum ,,items)    -- `,,` 是 unquote-splice，items 被展开
 | `quote(expr)` | `any -> code` | 表达式 → Code（不求值） (v0.86) |
 | `read(str)` | `string -> code` | 字符串 → Code (v0.86) |
 | `gensym()` | `-> string` | 生成唯一符号 (v0.86) |
-| `macroexpand(name, args)` | `string, list -> code` | 展开宏调用 (v0.86) |
 | `apply(fn, args)` | `closure, list -> any` | 将函数应用到参数列表 (v0.86) |
 | `car(list)` | `list -> any` | 取列表首元素 (v0.86) |
 | `cdr(list)` | `list -> list` | 取列表尾部 (v0.86) |

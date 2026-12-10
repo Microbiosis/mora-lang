@@ -617,7 +617,6 @@ pub fn value_to_json(value: &Value) -> String {
                 Value::Nil
                 | Value::Compose(_)
                 | Value::Partial(_, _)
-                | Value::Macro { .. }
                 | Value::Curry { .. }
                 | Value::Cons { .. } => out.push_str("null"),
                 Value::Task { name, .. } => {

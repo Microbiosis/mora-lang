@@ -26,6 +26,11 @@ impl MacroScopeTable {
         MacroScopeId(NonZeroU32::new(raw).expect("scopes are 1-based"))
     }
 
+    /// Push a child of the scope set carried by a call site or template node.
+    pub fn push_in(&mut self, parent: MacroScopeSet) -> MacroScopeId {
+        self.push(parent.head())
+    }
+
     pub fn parent_of(&self, id: MacroScopeId) -> Option<MacroScopeId> {
         self.parents.get(id.0.get() as usize - 1).copied().flatten()
     }

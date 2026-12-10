@@ -128,6 +128,8 @@ pub fn clear_lowering_method_effect_row(
 pub fn elaborate_lenient(
     program: crate::hir::HirProgram,
 ) -> crate::error::MoraResult<crate::hir::TypedHirProgram> {
+    let program = crate::typeck::elaborate::expand_macros_for_typeck(program)
+        .map_err(|errors| crate::error::MoraError::from_type_errors(&errors))?;
     let mut output = crate::typeck::hir_hm::infer_program_with_modules(&program, None);
     for (id, _span) in crate::hir::typed::expression_nodes(&program) {
         if output.results.expr_type(id).is_none() {

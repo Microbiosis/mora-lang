@@ -450,7 +450,10 @@ pub fn compile_eval_source(
     dyn_names: &[String],
     opt: OptLevel,
 ) -> MoraResult<ControlProgram> {
-    let mut hir = parse_source_to_hir(source).map_err(PipelineError::into_mora)?;
+    let hir = parse_source_to_hir(source).map_err(PipelineError::into_mora)?;
+    let mut hir = crate::typeck::elaborate::expand_macros_for_typeck(hir)
+        .map_err(PipelineError::Typeck)
+        .map_err(PipelineError::into_mora)?;
     let mut imported = crate::typeck::modules::ImportedModuleSymbols::default();
     for name in dyn_names {
         imported

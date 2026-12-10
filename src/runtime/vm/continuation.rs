@@ -727,14 +727,12 @@ pub(crate) fn materialize_frame_slots_named(
             func.kind,
             FunctionKind::Task
                 | FunctionKind::Closure
-                | FunctionKind::Macro
                 | FunctionKind::ImplMethod
                 | FunctionKind::TraitDefault
         );
         let kind_label = match func.kind {
             FunctionKind::Task => "task",
             FunctionKind::Closure => "closure",
-            FunctionKind::Macro => "macro",
             FunctionKind::ImplMethod | FunctionKind::TraitDefault => "method",
             _ => "function",
         };
@@ -743,16 +741,6 @@ pub(crate) fn materialize_frame_slots_named(
             let n_params = func.params.len();
             let pos_len = args.len();
             if pos_len > n_params {
-                if func.kind == FunctionKind::Macro {
-                    let mname = func
-                        .name
-                        .map(|s| program.symbols.resolve(s))
-                        .unwrap_or("<macro>");
-                    return Err(MoraError::Runtime(format!(
-                        "macro '{}' expects {} args, got {}",
-                        mname, n_params, pos_len
-                    )));
-                }
                 return Err(MoraError::Runtime(format!(
                     "{kind_label} expects {} args, got {}",
                     n_params, pos_len
@@ -790,16 +778,6 @@ pub(crate) fn materialize_frame_slots_named(
                     } else if func.param_has_default.get(idx).copied().unwrap_or(false) {
                         out.push(CallArg::from_value(Value::MissingArg));
                     } else if !had_named {
-                        if func.kind == FunctionKind::Macro {
-                            let mname = func
-                                .name
-                                .map(|s| program.symbols.resolve(s))
-                                .unwrap_or("<macro>");
-                            return Err(MoraError::Runtime(format!(
-                                "macro '{}' expects {} args, got {}",
-                                mname, n_params, pos_len
-                            )));
-                        }
                         return Err(MoraError::Runtime(format!(
                             "{kind_label} expects {} args, got {}",
                             n_params, pos_len

@@ -924,10 +924,6 @@ impl<'a> VmEngine<'a> {
                     self.schedule_eval(&source)?;
                     return Ok(());
                 }
-                CallAction::MacroExpand { name, args } => {
-                    self.schedule_macroexpand(&name, args)?;
-                    return Ok(());
-                }
                 CallAction::AmbientRandom {
                     label,
                     method,
@@ -991,10 +987,6 @@ impl<'a> VmEngine<'a> {
                 }
                 CallAction::EvalSource { source } => {
                     self.schedule_eval(&source)?;
-                    return Ok(());
-                }
-                CallAction::MacroExpand { name, args } => {
-                    self.schedule_macroexpand(&name, args)?;
                     return Ok(());
                 }
                 CallAction::AmbientRandom { .. } => {
@@ -1185,39 +1177,6 @@ impl<'a> VmEngine<'a> {
             ));
         };
         compiler(source, dyn_names).map_err(|e| e.with_prefix("eval: compile error: "))
-    }
-
-    fn schedule_macroexpand(&mut self, name: &str, args: Vec<Value>) -> MoraResult<()> {
-        let found = self
-            .lookup_visible_binding(name)
-            .ok_or_else(|| MoraError::Runtime(format!("macroexpand: undefined macro '{name}'")))?;
-        match found {
-            Value::Macro {
-                name: mname,
-                params,
-                program,
-                fn_id,
-                globals,
-            } => {
-                if args.len() != params.len() {
-                    return Err(MoraError::Runtime(format!(
-                        "macroexpand: macro '{mname}' expects {} args, got {}",
-                        params.len(),
-                        args.len()
-                    )));
-                }
-                let frame =
-                    materialize_frame(program, fn_id, globals, Arc::new(Vec::new()), &args)?;
-                self.frames.push(CallFrame::ErrorContext {
-                    prefix: format!("macro '{mname}' expansion error: "),
-                });
-                self.frames.push(CallFrame::Script(Box::new(frame)));
-                Ok(())
-            }
-            _ => Err(MoraError::Runtime(format!(
-                "macroexpand: '{name}' is not a macro"
-            ))),
-        }
     }
 
     fn lookup_visible_binding(&self, name: &str) -> Option<Value> {
@@ -3509,27 +3468,6 @@ impl<'a> VmEngine<'a> {
                         );
                     }
                 }
-                StepOutcome::NextInst
-            }
-            ControlInst::RegisterMacro {
-                name,
-                params,
-                body_fn,
-                dst,
-            } => {
-                let n = frame.program.symbols.resolve(name).to_string();
-                let pnames: Vec<String> = params
-                    .into_iter()
-                    .map(|s| frame.program.symbols.resolve(s).to_string())
-                    .collect();
-                let v = Value::Macro {
-                    name: n.clone(),
-                    params: pnames,
-                    program: Arc::clone(&frame.program),
-                    fn_id: body_fn,
-                    globals: Arc::clone(&frame.globals),
-                };
-                self.store_registered_decl(frame, dst, n, v);
                 StepOutcome::NextInst
             }
             ControlInst::RegisterTask {

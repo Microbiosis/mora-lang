@@ -183,9 +183,12 @@ fn d386_pub_fn_census_scale_is_stable() {
     // configurable density policy, and structured lint errors. They are the
     // external contract surface consumed by `tests/any_policy.rs`; the measured
     // census is 772 and the zero-reference baseline remains unchanged.
+    // R3-3 adds the public compile-time macro entry point and its HIR identity,
+    // scope, span, and clone helpers. The measured census is 777; the new API
+    // names are wired through `tests/macro_hygiene.rs` and the production pipeline.
     assert!(
-        (250..=775).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 775] —— 源码树结构变了？",
+        (250..=780).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 780] —— 源码树结构变了？",
         c.len()
     );
 }

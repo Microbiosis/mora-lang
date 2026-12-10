@@ -1,5 +1,5 @@
--- v0.86: macro 高级特性 E2E 测试
--- 覆盖：多参数宏、宏嵌套调用、宏链式组合、递归宏
+-- R3-3: compile-time macro expansion over owned HIR.
+-- Covers multiple parameters, nested expansion, and fixed-depth composition.
 macro add(a, b)
   a + b
 end
@@ -12,12 +12,12 @@ end
 macro cube(x)
   mul(x, square(x))
 end
-macro factorial(n)
-  if n == 1i { 1i } else { mul(n, factorial(n - 1i)) }
+macro factorial5()
+  mul(5, mul(4, mul(3, mul(2, 1))))
 end
 let s4 = square(6i)
 let c3 = cube(3i)
-let f5 = factorial(5i)
+let f5 = factorial5()
 print("square(6)=" + str(s4))
 print("cube(3)=" + str(c3))
 print("factorial(5)=" + str(f5))

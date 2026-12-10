@@ -212,12 +212,6 @@ pub enum ControlInst {
         target_generics: Vec<String>,
         methods: Vec<ControlImplMethod>,
     },
-    RegisterMacro {
-        name: SymId,
-        params: Vec<SymId>,
-        body_fn: FnId,
-        dst: Option<GlobalSlot>,
-    },
     RegisterTask {
         name: SymId,
         params: Vec<SymId>,
@@ -295,7 +289,6 @@ impl ControlInst {
             | Self::RegisterStruct { .. }
             | Self::RegisterTrait { .. }
             | Self::RegisterImpl { .. }
-            | Self::RegisterMacro { .. }
             | Self::RegisterTask { .. }
             | Self::RegisterKernel { .. }
             | Self::KeepAlive(..) => None,
@@ -328,7 +321,6 @@ impl ControlInst {
             | Self::RegisterStruct { .. }
             | Self::RegisterTrait { .. }
             | Self::RegisterImpl { .. }
-            | Self::RegisterMacro { .. }
             | Self::RegisterTask { .. }
             | Self::RegisterKernel { .. }
             | Self::Handle { .. }
@@ -710,7 +702,6 @@ impl ControlInst {
             | Self::RegisterStruct { .. }
             | Self::RegisterTrait { .. }
             | Self::RegisterImpl { .. }
-            | Self::RegisterMacro { .. }
             | Self::RegisterTask { .. }
             | Self::RegisterKernel { .. } => {}
         }
@@ -779,7 +770,6 @@ impl ControlInst {
             | Self::RegisterStruct { .. }
             | Self::RegisterTrait { .. }
             | Self::RegisterImpl { .. }
-            | Self::RegisterMacro { .. }
             | Self::RegisterTask { .. }
             | Self::RegisterKernel { .. }
             | Self::CallGeneric { .. }

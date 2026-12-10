@@ -45,6 +45,18 @@ impl ExpansionTable {
         self.frames.get(id.0.get() as usize - 1)
     }
 
+    /// Iterate over frames in deterministic expansion order.
+    pub fn iter(&self) -> impl Iterator<Item = (ExpansionId, &ExpansionFrame)> {
+        self.frames.iter().enumerate().map(|(index, frame)| {
+            (
+                ExpansionId(
+                    NonZeroU32::new((index + 1) as u32).expect("expansion ids are 1-based"),
+                ),
+                frame,
+            )
+        })
+    }
+
     pub fn len(&self) -> usize {
         self.frames.len()
     }
@@ -110,6 +122,16 @@ impl HirSpan {
         Self {
             expansion: Some(expansion),
             ..self
+        }
+    }
+
+    /// Fill in an expansion frame only when the node does not already carry a
+    /// more precise frame from a nested macro expansion.
+    pub fn with_expansion_if_none(self, expansion: ExpansionId) -> Self {
+        if self.expansion.is_some() {
+            self
+        } else {
+            self.with_expansion(expansion)
         }
     }
 

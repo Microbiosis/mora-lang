@@ -114,7 +114,7 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "try_call" => "let v: string = try_call(fn() 1 end)\n",
         // 返回类型随回调/元素变化 ⇒ 无法用固定探针判「被拒」，见 LOOSE。
         "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "swap" | "compose" | "partial"
-        | "merge_with" | "tail" | "macroexpand" | "curry" => "let v = NAME_PLACEHOLDER\n",
+        | "merge_with" | "tail" | "curry" => "let v = NAME_PLACEHOLDER\n",
         // 已知刻意宽松 —— 探针必然「通过」，登记在 KNOWN_UNTYPABLE。
         "deref" | "quote" | "read" | "eval" => "let v: bool = NAME_PLACEHOLDER\n",
         _ => return None,
@@ -191,7 +191,6 @@ fn call_expr(name: &str) -> String {
         "partial" => "partial(fn(x) x, 1)".to_string(),
         "merge_with" => "merge_with(\"k\", \"s\")".to_string(),
         "tail" => "tail(\"p\", 1)".to_string(),
-        "macroexpand" => "macroexpand(\"m\")".to_string(),
         other => other.to_string(),
     }
 }

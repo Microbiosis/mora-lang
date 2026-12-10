@@ -596,3 +596,10 @@ The complete serialized all-target log is retained at `target/r3-3-fix-round-5-a
 ### Concerns
 
 None. No R3-4 or later work was implemented. No push or merge was performed.
+
+## Final acceptance
+
+- Final verdict: **APPROVE / clean**
+- Final HEAD: `60669c27698c9975816e59ab6801fceaf43c6dc5`
+- Full suite: 296 groups, 2616 passed, 0 failed, 2 ignored
+- Final re-review: `task-R3-3-fix-round-5-rereview.md`

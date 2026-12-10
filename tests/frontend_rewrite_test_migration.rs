@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_595;
+const EXPECTED_NEW_PASSED: u64 = 2_604;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 422);
+    assert_eq!(ledger.entries.len(), 431);
     assert!(
         ledger
             .entries
@@ -641,6 +641,15 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/macro_hygiene.rs::macro_diagnostics_keep_structure_and_traceability_in_production_boundaries",
         "tests/macro_hygiene.rs::spawn_target_macro_calls_expand_before_typechecking_and_lowering",
         "tests/macro_hygiene.rs::total_expansion_budget_fails_closed_with_structured_diagnostics",
+        "tests/macro_hygiene.rs::exported_offset_name_survives_caller_deconfliction",
+        "tests/macro_hygiene.rs::imported_macro_private_task_helper_remains_in_definition_closure",
+        "tests/macro_hygiene.rs::imported_macro_private_value_producer_remains_in_definition_closure",
+        "tests/macro_hygiene.rs::imported_macro_private_macro_helper_remains_in_definition_closure",
+        "tests/macro_hygiene.rs::top_level_builtin_shadowing_does_not_capture_macro_callees",
+        "tests/macro_hygiene.rs::caller_bindings_shadow_macro_names_without_expansion",
+        "tests/macro_hygiene.rs::diamond_reexport_macro_shadowing_follows_import_order",
+        "tests/macro_hygiene.rs::lsp_imported_macro_diagnostics_match_cli_structure",
+        "tests/module_graph.rs::graph_expands_macros_before_export_symbol_inference",
     ];
     expected.sort();
     assert_eq!(actual, expected);

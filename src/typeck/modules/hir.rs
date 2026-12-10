@@ -249,6 +249,14 @@ fn project_module(
             name: name.clone(),
             kind: ModuleDeclKind::Value { ty: ty.clone() },
         });
+        if let Some(runtime) = program.closure_exports().get(name) {
+            seen.insert(runtime.clone());
+            decls.push(ModuleDecl {
+                exported: true,
+                name: runtime.clone(),
+                kind: ModuleDeclKind::Value { ty: ty.clone() },
+            });
+        }
     }
 
     // 3) HIR HM 不登记 kernel / macro 绑定：显式补齐，避免导入方引用时报未绑定。
@@ -593,7 +601,9 @@ fn project_module(
         else {
             continue;
         };
-        if !callable_seen.insert(name.clone()) {
+        let closure_export = program.closure_exports().get(name).cloned();
+        let projected_name = closure_export.clone().unwrap_or_else(|| name.clone());
+        if !callable_seen.insert(projected_name.clone()) {
             continue; // 与 HM 的 entry().or_insert 同口径：同名先出现者生效。
         }
         let has_default: Vec<bool> = params.iter().map(|param| param.default.is_some()).collect();
@@ -606,8 +616,8 @@ fn project_module(
             .cloned()
             .or_else(|| effect_annotation.clone());
         decls.push(ModuleDecl {
-            exported: *exported,
-            name: name.clone(),
+            exported: *exported || closure_export.is_some(),
+            name: projected_name,
             kind: ModuleDeclKind::Callable {
                 arity: Some(params.len()),
                 param_spec: Some(FnParamSpec {

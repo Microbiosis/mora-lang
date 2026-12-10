@@ -14,6 +14,7 @@
 //! 模块划分：scope.rs（状态机与绑定解析）、expr.rs（表达式）、stmt.rs（语句与
 //! 控制流）、pattern.rs（模式）、kernel.rs（GPU kernel 单次降级）。
 
+pub(super) mod exports;
 pub(super) mod expr;
 pub(super) mod function_kind;
 pub(super) mod kernel;
@@ -24,7 +25,9 @@ pub(super) mod unpack;
 
 use crate::error::MoraResult;
 use crate::hir::{TypeckResults, TypedHirProgram};
-use crate::mir::control::ir::{ControlProgram, ControlTerminator, FunctionKind, verify_program};
+use crate::mir::control::ir::{
+    ControlInst, ControlProgram, ControlTerminator, FunctionKind, verify_program,
+};
 
 use state::{FlowState, FuncScope, ProgramLowerer, ScopeStack};
 
@@ -57,9 +60,10 @@ fn lower_typed_inner(
     let program = typed.program();
     let mut prog = ProgramLowerer::new_with_dyn_globals(dyn_names, results);
     prog.load_imported_meta(typed.imported());
+    prog.exports.load(program);
     let main_id = prog.reserve_fn();
     let main_sym = prog.intern("<main>");
-    prog.pre_scan_top_level(&program.stmts);
+    let closure_exports = prog.pre_scan_top_level(&program.stmts);
 
     let mut stack = ScopeStack::new(FuncScope::new(
         main_id,
@@ -68,6 +72,9 @@ fn lower_typed_inner(
         &[],
         &mut prog,
     ));
+    for slot in closure_exports {
+        stack.current_mut().emit(ControlInst::ExportGlobal(slot));
+    }
 
     match stmt::lower_stmt_list(&mut stack, &mut prog, &program.stmts, true)? {
         FlowState::Active(r) => stack

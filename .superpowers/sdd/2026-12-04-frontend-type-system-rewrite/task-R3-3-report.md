@@ -250,3 +250,101 @@ PASS
 The complete serialized all-target log is retained at `target/r3-3-fix-round-1-all-targets.log`.
 
 No normative conflict was found between the Accepted ADR, the fix brief, and the existing contracts. No R3-4 or later work was implemented.
+
+## Fix Round 2
+
+Base HEAD: `7c786e84ece530af47c019aace723a7961805cf5`.
+
+### Root-cause fixes
+
+- **Export-name consistency:** caller deconfliction now records internal-to-public export aliases in `HirProgram`; MIR pre-scan and statement lowering resolve the internal declaration while interning the original public export name. `src/mir/control/lower/exports.rs` centralizes alias and closure-export publication, so hygiene renames no longer leak through runtime exports.
+- **Full definition-site closure:** `MacroTemplate` now retains private top-level bindings and a shared definition-module macro environment. Exported-template collection prepares source-unspellable closure exports for private helpers, graph projection publishes those helper symbols, and lowering emits their runtime export instructions. Exported macros therefore retain private task, value-producing, and macro helpers without making them public source-level imports.
+- **Lexical shadowing:** caller deconfliction protects builtin and macro names, records top-level renames, and hygiene resolves definition-site globals through the recorded rename map. Top-level builtin shadowing no longer captures macro free callees, and caller-local bindings can shadow macro names without triggering expansion.
+- **Diamond/re-export ordering:** transitive macro visibility now uses path-sensitive recursive traversal without a shared sibling `visited` set. Later imports overwrite earlier visible macro names deterministically, matching the existing value-import shadowing rule.
+- **Graph inference ordering:** `ModuleGraph::resolve` expands a cloned module HIR with its imported template environment before projecting exported symbols and lowering metadata. Macro-dependent exported result types are therefore inferred from expanded HIR rather than projected as `Any`.
+- **Graph-aware LSP diagnostics:** LSP document construction resolves the same compile-time `ModuleGraph` and analyzes the root through the graph-aware macro environment. Imported nested macro failures retain `E3201`, primary/secondary labels, notes, and expansion backtraces in the LSP diagnostic model.
+
+Fix Round 1 behavior remains covered: imported and transitive expansion, spawn targets, `E3204`, fresh `NodeId` allocation, scope/frame propagation, recursion limits, structured diagnostics, and runtime-symbol removal.
+
+### Failing-first evidence
+
+The retained RED run at `target/r3-3-fix-round-2-red.log` reports:
+
+```text
+tests/macro_hygiene.rs
+running 24 tests
+16 passed; 8 failed; 0 ignored
+
+tests/module_graph.rs
+running 21 tests
+20 passed; 1 failed; 0 ignored
+```
+
+The failures reproduced export-name corruption, missing private task/value/macro helpers, builtin and macro-name capture, incorrect diamond shadowing, missing graph-aware LSP diagnostics, and macro-dependent exports projecting as `Any`.
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 431
+new_passed      = 2173 - 0 + 431 = 2604
+```
+
+Fix Round 2 adds nine passed regressions:
+
+- `exported_offset_name_survives_caller_deconfliction`
+- `imported_macro_private_task_helper_remains_in_definition_closure`
+- `imported_macro_private_value_producer_remains_in_definition_closure`
+- `imported_macro_private_macro_helper_remains_in_definition_closure`
+- `top_level_builtin_shadowing_does_not_capture_macro_callees`
+- `caller_bindings_shadow_macro_names_without_expansion`
+- `diamond_reexport_macro_shadowing_follows_import_order`
+- `lsp_imported_macro_diagnostics_match_cli_structure`
+- `graph_expands_macros_before_export_symbol_inference`
+
+`tests/frontend_rewrite_test_migration.json` registers all nine as `regression_test` entries for `Task R3-3 Fix Round 2`; the A10 guard expects 431 additions and 2604 passed tests. `tests/test_classification.json` keeps `tests/macro_hygiene.rs` and `tests/module_graph.rs` as `Contract` and expands their notes to cover closure publication, export aliases, lexical shadowing, path-sensitive re-export ordering, pre-inference expansion, and graph-aware LSP diagnostics.
+
+### Focused verification
+
+```text
+cargo test --test frontend_rewrite_test_migration --test test_classification
+11 passed; 0 failed; 0 ignored
+log: target/r3-3-fix-round-2-a10.log
+
+cargo test --test macro_hygiene --test module_graph --test library_module_rules \
+  --test core_architecture_guard --test lsp_syntax_diagnostics \
+  --test lsp_diagnostic_positions_e2e
+79 passed; 0 failed; 0 ignored
+log: target/r3-3-fix-round-2-focused.log
+```
+
+### Final verification
+
+```text
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-3-fix-round-2-clippy.log
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-3-fix-round-2-all-targets.log
+exit code: 0
+result groups: 296
+passed: 2604
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+
+git diff --check
+PASS
+```
+
+The complete serialized all-target log is retained at `target/r3-3-fix-round-2-all-targets.log`.
+
+### Concerns
+
+None. No R3-4 or later work was implemented.

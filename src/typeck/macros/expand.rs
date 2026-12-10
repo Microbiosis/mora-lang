@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, HashSet};
 use std::mem;
+use std::sync::Arc;
 
 use crate::common::Literal;
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
@@ -14,7 +15,7 @@ use crate::hir::{
 };
 
 use super::hygiene::{Hygiene, deconflict_caller};
-use super::template::{MacroTemplate, collect_templates};
+use super::template::{MacroEnvironment, MacroTemplate, collect_templates};
 
 /// Maximum number of nested macro expansions along one expansion chain.
 pub const MAX_RECURSION_DEPTH: usize = 64;
@@ -37,18 +38,30 @@ pub(crate) fn expand_macros_with_imports(
     imported_bindings: &HashSet<String>,
 ) -> Result<HirProgram, Vec<Diagnostic>> {
     let stmts = mem::take(&mut hir.stmts);
-    let (mut stmts, mut local_templates, mut diagnostics) = collect_templates(stmts);
-    for template in local_templates.values_mut() {
-        template
-            .definition_bindings
-            .extend(imported_bindings.iter().cloned());
+    let (mut stmts, mut local_templates, mut diagnostics) =
+        collect_templates(stmts, hir.closure_exports().clone());
+    if let Some(template) = local_templates.values().next() {
+        let imported_macros = imported_templates
+            .iter()
+            .map(|(name, template)| (name.clone(), (*template).clone()))
+            .collect();
+        template.add_imported_macros(&imported_macros);
+        let mut definition_bindings = imported_bindings.clone();
+        definition_bindings.extend(imported_templates.keys().cloned());
+        template.extend_definition_bindings(&definition_bindings);
+        for template in local_templates.values_mut() {
+            template.refresh_from_environment();
+        }
     }
+    let imported_names = imported_templates.keys().cloned().collect::<HashSet<_>>();
     let mut templates = BTreeMap::new();
     for (name, template) in &local_templates {
-        templates.insert(name.clone(), template);
+        templates.insert(name.clone(), Arc::new(template.clone()));
     }
     for (name, template) in imported_templates {
-        templates.entry(name.clone()).or_insert(*template);
+        templates
+            .entry(name.clone())
+            .or_insert_with(|| Arc::new((*template).clone()));
     }
     if templates.is_empty() {
         hir.stmts = stmts;
@@ -63,24 +76,29 @@ pub(crate) fn expand_macros_with_imports(
     let mut top_level_renames = imported_bindings.clone();
     for template in templates.values() {
         protected.extend(template.definition_bindings.iter().cloned());
-        if imported_templates.contains_key(&template.name) {
+        if imported_names.contains(&template.name) {
             top_level_renames.extend(template.definition_bindings.iter().cloned());
         }
     }
-    protected.extend(
-        crate::typeck::methods::builtin_signatures()
-            .into_iter()
-            .map(|(name, _)| name),
-    );
+    protected.extend(templates.keys().cloned());
+    let builtin_names = crate::typeck::methods::builtin_signatures()
+        .into_iter()
+        .map(|(name, _)| name)
+        .collect::<HashSet<_>>();
+    protected.extend(builtin_names.iter().cloned());
+    top_level_renames.extend(builtin_names);
+    top_level_renames.extend(templates.keys().cloned());
     let caller_scope = hir.macro_scopes.push(None);
-    deconflict_caller(&mut stmts, protected, top_level_renames, caller_scope);
-    let macro_names = templates.keys().cloned().collect();
+    let export_aliases = deconflict_caller(&mut stmts, protected, top_level_renames, caller_scope);
+    for (internal, public) in export_aliases {
+        hir.record_export_alias(internal, public);
+    }
     let mut expander = Expander {
         ids,
         expansions: &mut hir.expansions,
         scopes: &mut hir.macro_scopes,
-        templates: &templates,
-        macro_names,
+        templates,
+        macro_environments: Vec::new(),
         diagnostics: Vec::new(),
         total_expansions: 0,
     };
@@ -109,19 +127,31 @@ struct Expander<'a> {
     ids: &'a mut NodeIdGen,
     expansions: &'a mut crate::hir::ExpansionTable,
     scopes: &'a mut crate::hir::MacroScopeTable,
-    templates: &'a BTreeMap<String, &'a MacroTemplate>,
-    macro_names: HashSet<String>,
+    templates: BTreeMap<String, Arc<MacroTemplate>>,
+    macro_environments: Vec<MacroEnvironment>,
     diagnostics: Vec<Diagnostic>,
     total_expansions: usize,
 }
 
 impl Expander<'_> {
+    fn resolve_template(&self, name: &str) -> Option<Arc<MacroTemplate>> {
+        if let Some(environment) = self.macro_environments.last() {
+            environment
+                .read()
+                .expect("macro environment lock must not be poisoned")
+                .get(name)
+                .cloned()
+        } else {
+            self.templates.get(name).cloned()
+        }
+    }
+
     fn run<'a>(&mut self, stack: &mut Vec<(NodeMut<'a>, usize)>) {
         while let Some((node, depth)) = stack.pop() {
             match node {
                 NodeMut::Expr(expr) => {
                     if self.is_macro_call(expr) {
-                        self.expand_call(expr, depth, stack);
+                        self.expand_call(expr, depth);
                     } else {
                         self.normalize_macro_spawn_target(expr);
                         push_expr_children(expr, stack, depth);
@@ -164,7 +194,7 @@ impl Expander<'_> {
                     callee: HirCallee::Name(name),
                     ..
                 }
-            } if self.templates.contains_key(name)
+            } if self.resolve_template(name).is_some()
         );
         if !is_macro_target {
             return;
@@ -205,16 +235,11 @@ impl Expander<'_> {
             HirExprKind::Call {
                 callee: HirCallee::Name(name),
                 ..
-            } if self.templates.contains_key(name)
+            } if self.resolve_template(name).is_some()
         )
     }
 
-    fn expand_call<'a>(
-        &mut self,
-        expr: &'a mut HirExpr,
-        depth: usize,
-        stack: &mut Vec<(NodeMut<'a>, usize)>,
-    ) {
+    fn expand_call(&mut self, expr: &mut HirExpr, depth: usize) {
         if depth >= MAX_RECURSION_DEPTH {
             let (name, def_site) = self.call_name_and_def(expr);
             let mut diagnostic = with_labels(
@@ -276,13 +301,10 @@ impl Expander<'_> {
         let HirCallee::Name(name) = callee else {
             unreachable!("macro calls use a direct name callee");
         };
-        let (def_site, params) = {
-            let template = self
-                .templates
-                .get(&name)
-                .expect("macro call name was checked against the template table");
-            (template.def_site, template.params.clone())
-        };
+        let template = self
+            .resolve_template(&name)
+            .expect("macro call name was checked against the template table");
+        let (def_site, params) = (template.def_site, template.params.clone());
         let call_site = expr.span.source_span;
         let parent = expr.span.expansion;
         let parent_scope = expr.scopes.head();
@@ -317,27 +339,18 @@ impl Expander<'_> {
         });
         self.total_expansions += 1;
         let mut clone_ctx = CloneCtx::new_expansion(self.ids, self.scopes, expansion, parent_scope);
-        let mut body = clone_stmt(
-            &self
-                .templates
-                .get(&name)
-                .expect("macro template remains registered")
-                .body,
-            &mut clone_ctx,
-        );
+        let mut body = clone_stmt(&template.body, &mut clone_ctx);
         let body_scope = body
             .scopes
             .head()
             .expect("template clone receives a fresh scope");
+        let definition_macro_names = template.macro_names();
         let mut hygiene = Hygiene::new(
             &params,
             body_scope,
-            self.templates
-                .get(&name)
-                .expect("macro template remains registered")
-                .definition_bindings
-                .clone(),
-            self.macro_names.clone(),
+            template.definition_bindings.clone(),
+            template.binding_renames.clone(),
+            definition_macro_names,
         );
         hygiene.stmt(&mut body);
         substitute_parameters(&mut body, &slots, self.ids, self.scopes, expansion);
@@ -351,7 +364,11 @@ impl Expander<'_> {
             HirExprKind::Block(Box::new(body)),
         );
         *expr = wrapper;
-        push_expr_children(expr, stack, depth + 1);
+        self.macro_environments
+            .push(template.definition_macros.clone());
+        let mut body_stack = vec![(NodeMut::Expr(expr), depth + 1)];
+        self.run(&mut body_stack);
+        self.macro_environments.pop();
     }
 
     fn attach_expansion_backtrace(
@@ -397,8 +414,7 @@ impl Expander<'_> {
                 ..
             } => {
                 let def = self
-                    .templates
-                    .get(name)
+                    .resolve_template(name)
                     .map(|template| template.def_site)
                     .unwrap_or(expr.span.source_span);
                 (name.clone(), def)

@@ -531,7 +531,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1519,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1865, "Type::Any"),
+        ("src/mir/control/lower/state.rs", 1883, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1301, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1330, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
@@ -557,17 +557,17 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/modules/hir.rs",
-            898,
+            908,
             "assert_eq!(**input, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            901,
+            911,
             "assert_eq!(*current, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            907,
+            917,
             "&& **output == Type::Any),",
         ),
         (

@@ -466,3 +466,158 @@ fn total_expansion_budget_fails_closed_with_structured_diagnostics() {
     assert!(error.labels.iter().any(|label| label.primary));
     assert!(error.labels.iter().any(|label| !label.primary));
 }
+
+#[test]
+fn exported_offset_name_survives_caller_deconfliction() {
+    let modules = VirtualModules::from([(
+        "macro_definitions".to_string(),
+        "export let OFFSET = 40\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+    )]);
+    let source = "import \"macro_definitions\"\nexport let OFFSET = 100\nadd_offset(2)\n";
+    let compiled = mora::pipeline::compile_source(source, Some(&modules), OptLevel::None)
+        .expect("exported caller binding must compile alongside an imported macro");
+    let offset_slot = compiled
+        .control
+        .globals
+        .iter()
+        .position(|meta| meta.exported && compiled.control.symbols.resolve(meta.sym) == "OFFSET")
+        .expect("runtime module must export the original public OFFSET name");
+    assert!(
+        compiled.control.globals.iter().all(|meta| {
+            !meta.exported
+                || !compiled
+                    .control
+                    .symbols
+                    .resolve(meta.sym)
+                    .starts_with("$mora_caller_")
+        }),
+        "hygiene renames must not leak through runtime exports"
+    );
+
+    let (entry, modules) = compiled.into_runtime_parts();
+    let mut runtime = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let (_, globals) = execute_program(Arc::new(entry), &mut runtime)
+        .expect("program with a deconflicted export must run");
+    assert_eq!(globals[offset_slot].lock().0, Value::Int(100));
+}
+
+#[test]
+fn imported_macro_private_task_helper_remains_in_definition_closure() {
+    let modules = VirtualModules::from([(
+        "private_task_helper".to_string(),
+        "task helper(x: int): int\n  return x + 1\nend\n\
+         export macro add_one(x)\n  helper(x)\nend"
+            .to_string(),
+    )]);
+    let source = "import \"private_task_helper\"\nadd_one(41)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn imported_macro_private_value_producer_remains_in_definition_closure() {
+    let modules = VirtualModules::from([(
+        "private_value_helper".to_string(),
+        "task offset(): int\n  return 40\nend\n\
+         export macro add_offset(x)\n  x + offset()\nend"
+            .to_string(),
+    )]);
+    let source = "import \"private_value_helper\"\nadd_offset(2)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn imported_macro_private_macro_helper_remains_in_definition_closure() {
+    let modules = VirtualModules::from([(
+        "private_macro_helper".to_string(),
+        "macro helper(x)\n  x + 1\nend\nexport macro add_one(x)\n  helper(x)\nend".to_string(),
+    )]);
+    let source = "import \"private_macro_helper\"\nadd_one(41)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn top_level_builtin_shadowing_does_not_capture_macro_callees() {
+    let source = "macro read_builtin()\n  len([1])\nend\n\
+                   let len = fn(x) 100 end\n\
+                   read_builtin()\n";
+    assert_eq!(run(source), Value::Int(1));
+}
+
+#[test]
+fn caller_bindings_shadow_macro_names_without_expansion() {
+    let source = "macro answer()\n  42\nend\n\
+                   let answer = fn() 7 end\n\
+                   answer()\n";
+    assert_eq!(run(source), Value::Int(7));
+}
+
+#[test]
+fn diamond_reexport_macro_shadowing_follows_import_order() {
+    let modules = VirtualModules::from([
+        (
+            "c".to_string(),
+            "export macro choose()\n  \"C\"\nend".to_string(),
+        ),
+        (
+            "a".to_string(),
+            "import \"c\"\nexport macro choose()\n  \"A\"\nend".to_string(),
+        ),
+        ("b".to_string(), "import \"c\"".to_string()),
+    ]);
+    let source = "import \"a\"\nimport \"b\"\nchoose()\n";
+    assert_eq!(
+        run_with_modules(source, Some(&modules)),
+        Value::String("C".to_string())
+    );
+}
+
+#[test]
+fn lsp_imported_macro_diagnostics_match_cli_structure() {
+    let temp = mora::test_support::TempDir::new("lsp_imported_macro_diagnostics");
+    let module_path = temp.path().join("macro_definitions.mora");
+    std::fs::write(
+        &module_path,
+        "export macro inner(x)\n  x\nend\n\
+         export macro outer()\n  inner()\nend",
+    )
+    .expect("write imported macro module");
+    let import = module_path.to_string_lossy().replace('\\', "/");
+    let source = format!("import \"{import}\"\nouter()\n");
+
+    let error = mora::pipeline::compile_source_with_diagnostics(&source, None, OptLevel::None)
+        .expect_err("imported nested macro arity error must fail compilation");
+    let mora::pipeline::PipelineError::Typeck(errors) = error else {
+        panic!("imported macro diagnostics must use the type channel: {error:?}");
+    };
+    let cli = errors[0]
+        .diagnostic
+        .as_ref()
+        .expect("CLI must retain the structured imported macro diagnostic");
+    assert_eq!(cli.code, "E3201");
+    assert!(cli.labels.iter().any(|label| label.primary));
+    assert!(cli.labels.iter().any(|label| !label.primary));
+    assert!(
+        cli.notes
+            .iter()
+            .any(|note| note.contains("expansion backtrace"))
+    );
+    assert!(
+        cli.notes.iter().any(|note| note.contains("outer")),
+        "{cli:?}"
+    );
+
+    let document =
+        mora::lsp::server::DocumentState::for_test("file:///macro_diagnostic_root.mora", source);
+    let lsp = document
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("E3201"))
+        .expect("LSP must expand imported macros and publish E3201");
+    assert!(lsp.message.contains("primary"), "{lsp:?}");
+    assert!(lsp.message.contains("secondary"), "{lsp:?}");
+    assert!(lsp.message.contains("macro definition"), "{lsp:?}");
+    assert!(
+        lsp.message.contains("expansion backtrace") && lsp.message.contains("outer"),
+        "{lsp:?}"
+    );
+}

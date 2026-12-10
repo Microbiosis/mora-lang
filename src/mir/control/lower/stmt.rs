@@ -624,7 +624,8 @@ pub(super) fn lower_stmt(
         HirStmtKind::Export { names, decl } => {
             let outcome = lower_stmt(stack, prog, decl, false)?;
             for n in names {
-                if let Some(&slot) = prog.global_by_name.get(n) {
+                let internal = prog.exports.internal_name(n);
+                if let Some(&slot) = prog.global_by_name.get(&internal) {
                     prog.globals[slot.0 as usize].exported = true;
                     stack.current_mut().emit(ControlInst::ExportGlobal(slot));
                 } else {

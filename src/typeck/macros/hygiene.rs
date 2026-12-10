@@ -5,7 +5,7 @@
 //! gensym and rewrites only references resolved to that binder. Call-site
 //! arguments are spliced afterwards and therefore retain caller identity.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::hir::{
     HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirPattern,
@@ -20,7 +20,7 @@ const PARAM_PREFIX: &str = "$mora_param_";
 enum Binding {
     Local(String),
     Param(usize),
-    Global,
+    Global(String),
 }
 
 pub(super) struct Hygiene {
@@ -38,11 +38,16 @@ impl Hygiene {
         params: &[String],
         scope: MacroScopeId,
         definition_bindings: HashSet<String>,
+        binding_renames: BTreeMap<String, String>,
         macro_names: HashSet<String>,
     ) -> Self {
         let mut base = HashMap::new();
         for name in &definition_bindings {
-            base.insert(name.clone(), Binding::Global);
+            let target = binding_renames
+                .get(name)
+                .cloned()
+                .unwrap_or_else(|| name.clone());
+            base.insert(name.clone(), Binding::Global(target));
         }
         for (index, param) in params.iter().enumerate() {
             base.insert(param.clone(), Binding::Param(index));
@@ -65,7 +70,7 @@ impl Hygiene {
     ) -> Self {
         let mut base = HashMap::new();
         for name in &top_level_renames {
-            base.insert(name.clone(), Binding::Global);
+            base.insert(name.clone(), Binding::Global(name.clone()));
         }
         Self {
             scopes: vec![base],
@@ -125,7 +130,7 @@ impl Hygiene {
         match self.lookup(name) {
             Some(Binding::Local(fresh)) => fresh,
             Some(Binding::Param(index)) => Self::param_name(index),
-            Some(Binding::Global) => name.to_string(),
+            Some(Binding::Global(target)) => target,
             None if self.caller_mode => name.to_string(),
             None => self.fresh(name),
         }
@@ -522,9 +527,9 @@ impl Hygiene {
         match callee {
             HirCallee::Name(name) | HirCallee::GenericName { name, .. } => {
                 match self.lookup(name) {
-                    Some(Binding::Local(fresh)) => *name = fresh,
+                    Some(Binding::Local(fresh)) => *name = fresh.clone(),
                     Some(Binding::Param(index)) => *name = Self::param_name(index),
-                    Some(Binding::Global) => {}
+                    Some(Binding::Global(target)) => *name = target.clone(),
                     None if self.caller_mode => {}
                     None if self.is_global_callee(name) => {}
                     None => *name = self.fresh(name),
@@ -596,9 +601,44 @@ pub(super) fn deconflict_caller(
     protected: HashSet<String>,
     top_level_renames: HashSet<String>,
     scope: MacroScopeId,
-) {
+) -> BTreeMap<String, String> {
     let mut hygiene = Hygiene::new_caller(scope, protected, top_level_renames);
+    let mut export_aliases = BTreeMap::new();
     for stmt in stmts {
+        let previous = declaration_name(stmt).map(str::to_string);
+        let public_names = export_names(stmt);
         hygiene.stmt(stmt);
+        if let Some(previous) = previous
+            && let Some(current) = declaration_name(stmt)
+            && previous != current
+            && let Some(public) = public_names.into_iter().next()
+        {
+            export_aliases.insert(current.to_string(), public);
+        }
+    }
+    export_aliases
+}
+
+fn declaration_name(stmt: &HirStmt) -> Option<&str> {
+    match &stmt.kind {
+        HirStmtKind::Export { decl, .. } => declaration_name(decl),
+        HirStmtKind::Let { name, .. }
+        | HirStmtKind::FnDef { name, .. }
+        | HirStmtKind::StructDef { name, .. }
+        | HirStmtKind::EnumDef { name, .. }
+        | HirStmtKind::TraitDef { name, .. }
+        | HirStmtKind::TypeAlias { name, .. }
+        | HirStmtKind::EffectSig { name, .. }
+        | HirStmtKind::Worker { name, .. }
+        | HirStmtKind::KernelDef { name, .. }
+        | HirStmtKind::MacroDef { name, .. } => Some(name),
+        _ => None,
+    }
+}
+
+fn export_names(stmt: &HirStmt) -> Vec<String> {
+    match &stmt.kind {
+        HirStmtKind::Export { names, .. } => names.clone(),
+        _ => Vec::new(),
     }
 }

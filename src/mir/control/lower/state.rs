@@ -21,6 +21,8 @@ use crate::mir::control::ir::{
     SymId, SymbolTable, UpvalueDesc, UpvalueSlot, VReg,
 };
 
+use super::exports::ExportBindings;
+
 /// 一条语句/表达式的降低结果。
 pub(super) enum FlowState {
     /// 控制线性继续，当前块产出 SSA 寄存器 reg。
@@ -44,6 +46,7 @@ pub(super) struct ProgramLowerer<'a> {
     pub(super) functions: Vec<ControlFunction>,
     pub(super) globals: Vec<GlobalMeta>,
     pub(super) global_by_name: HashMap<String, GlobalSlot>,
+    pub(super) exports: ExportBindings,
     pub(super) dyn_names: HashSet<String>,
     /// (parent_fn, child_fn) 边，用于全部函数降低完后统一传播 shared = true。
     pub(super) parent_edges: Vec<(FnId, FnId)>,
@@ -68,6 +71,7 @@ impl<'a> ProgramLowerer<'a> {
             functions: Vec::new(),
             globals: Vec::new(),
             global_by_name: HashMap::new(),
+            exports: ExportBindings::default(),
             dyn_names: dyn_names.iter().cloned().collect(),
             parent_edges: Vec::new(),
             task_param_specs: HashMap::new(),
@@ -693,10 +697,15 @@ impl<'a> ProgramLowerer<'a> {
     }
 
     /// 预扫描模块顶层语句，让前向 task 调用、互递归与跨语句全局解析到静态 GlobalSlot。
-    pub(super) fn pre_scan_top_level(&mut self, stmts: &[HirStmt]) {
+    pub(super) fn pre_scan_top_level(&mut self, stmts: &[HirStmt]) -> Vec<GlobalSlot> {
         for stmt in stmts {
             self.pre_scan_stmt(stmt, false);
         }
+        self.exports.apply_closure_exports(
+            &mut self.globals,
+            &self.global_by_name,
+            &mut self.symbols,
+        )
     }
 
     fn pre_scan_stmt(&mut self, stmt: &HirStmt, in_loop: bool) {
@@ -795,9 +804,18 @@ impl<'a> ProgramLowerer<'a> {
             }
             HirStmtKind::Export { names, decl } => {
                 self.pre_scan_stmt(decl, in_loop);
-                for name in names {
-                    let slot = self.alloc_global(name, GlobalKind::Var);
-                    self.globals[slot.0 as usize].exported = true;
+                for public in names {
+                    let internal = self.exports.internal_name(public);
+                    let slot = self
+                        .global_by_name
+                        .get(&internal)
+                        .copied()
+                        .unwrap_or_else(|| self.alloc_global(&internal, GlobalKind::Var));
+                    let sym = self.intern(public);
+                    let meta = &mut self.globals[slot.0 as usize];
+                    meta.sym = sym;
+                    meta.exported = true;
+                    meta.name = public.clone();
                 }
             }
             HirStmtKind::Block(items) => {

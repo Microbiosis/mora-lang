@@ -1,7 +1,8 @@
 //! Owned HIR macro templates and deterministic template collection.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::mem;
+use std::sync::{Arc, RwLock};
 
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
 use crate::common::span::SourceSpan;
@@ -11,6 +12,8 @@ use crate::hir::{
 };
 
 use super::hygiene::MAX_TEMPLATE_DEPTH;
+
+pub(super) type MacroEnvironment = Arc<RwLock<BTreeMap<String, Arc<MacroTemplate>>>>;
 
 /// A macro body retained as owned HIR. Parameter occurrences remain ordinary
 /// `HirExprKind::Variable` placeholders until a call is instantiated.
@@ -22,31 +25,130 @@ pub struct MacroTemplate {
     pub definition: NodeIdRef,
     pub definition_scope: MacroScopeSet,
     pub definition_bindings: HashSet<String>,
+    /// Definition-site name -> published runtime or helper-macro name.
+    pub binding_renames: BTreeMap<String, String>,
+    /// Private top-level bindings visible at this definition.
+    pub private_bindings: HashSet<String>,
+    pub exported: bool,
+    /// All macros visible in the definition module, including private helpers and
+    /// macros imported before this definition. The environment is shared so every
+    /// template observes the same completed lexical macro namespace.
+    pub definition_macros: MacroEnvironment,
+}
+
+impl Clone for MacroTemplate {
+    fn clone(&self) -> Self {
+        let mut ids = NodeIdGen::new();
+        let mut scopes = MacroScopeTable::default();
+        let mut ctx = CloneCtx::new(&mut ids, &mut scopes, None, None);
+        let body = clone_stmt(&self.body, &mut ctx);
+        Self {
+            name: self.name.clone(),
+            params: self.params.clone(),
+            definition: body.id(),
+            definition_scope: self.definition_scope,
+            def_site: self.def_site,
+            body,
+            definition_bindings: self.definition_bindings.clone(),
+            binding_renames: self.binding_renames.clone(),
+            private_bindings: self.private_bindings.clone(),
+            exported: self.exported,
+            definition_macros: self.definition_macros.clone(),
+        }
+    }
+}
+
+impl MacroTemplate {
+    pub(super) fn macro_names(&self) -> HashSet<String> {
+        self.definition_macros
+            .read()
+            .expect("macro environment lock must not be poisoned")
+            .keys()
+            .cloned()
+            .collect()
+    }
+
+    pub(crate) fn add_imported_macros(&self, imported: &BTreeMap<String, MacroTemplate>) {
+        let mut environment = self
+            .definition_macros
+            .write()
+            .expect("macro environment lock must not be poisoned");
+        for (name, template) in imported {
+            environment
+                .entry(name.clone())
+                .or_insert_with(|| Arc::new(template.clone()));
+        }
+    }
+
+    pub(crate) fn extend_definition_bindings(&self, names: &HashSet<String>) {
+        let mut environment = self
+            .definition_macros
+            .write()
+            .expect("macro environment lock must not be poisoned");
+        for template in environment.values_mut() {
+            Arc::make_mut(template)
+                .definition_bindings
+                .extend(names.iter().cloned());
+        }
+    }
+
+    pub(crate) fn apply_binding_renames(&self, renames: &BTreeMap<String, String>) {
+        let mut environment = self
+            .definition_macros
+            .write()
+            .expect("macro environment lock must not be poisoned");
+        for template in environment.values_mut() {
+            Arc::make_mut(template)
+                .binding_renames
+                .extend(renames.clone());
+        }
+    }
+
+    pub(crate) fn refresh_from_environment(&mut self) {
+        let updated = self
+            .definition_macros
+            .read()
+            .expect("macro environment lock must not be poisoned")
+            .get(&self.name)
+            .map(|template| (**template).clone());
+        if let Some(updated) = updated {
+            *self = updated;
+        }
+    }
 }
 
 /// Remove macro definitions from executable HIR while retaining their owned
 /// bodies for deterministic, forward-reference-aware expansion.
 pub fn collect_templates(
     stmts: Vec<HirStmt>,
+    binding_renames: BTreeMap<String, String>,
 ) -> (
     Vec<HirStmt>,
     BTreeMap<String, MacroTemplate>,
     Vec<Diagnostic>,
 ) {
-    let mut visible_bindings = HashSet::new();
+    let mut visible_bindings: BTreeMap<String, (bool, bool)> = BTreeMap::new();
     let mut executable = Vec::with_capacity(stmts.len());
     let mut templates: BTreeMap<String, MacroTemplate> = BTreeMap::new();
+    let definition_macros: MacroEnvironment = Arc::new(RwLock::new(BTreeMap::new()));
     let mut diagnostics = Vec::new();
     for mut stmt in stmts {
         let binding_name = stmt_binding_name(&stmt).map(str::to_string);
+        let exported = matches!(&stmt.kind, HirStmtKind::Export { .. });
         let is_macro_def = matches!(&stmt.kind, HirStmtKind::MacroDef { .. })
             || matches!(
                 &stmt.kind,
                 HirStmtKind::Export { decl, .. } if matches!(&decl.kind, HirStmtKind::MacroDef { .. })
             );
-        let definition_bindings = visible_bindings.clone();
+        let definition_bindings: HashSet<String> = visible_bindings.keys().cloned().collect();
+        let private_bindings: HashSet<String> = visible_bindings
+            .iter()
+            .filter_map(|(name, (exported, is_macro))| {
+                (!exported && !is_macro).then_some(name.clone())
+            })
+            .collect();
         if !is_macro_def && let Some(name) = &binding_name {
-            visible_bindings.insert(name.clone());
+            visible_bindings.insert(name.clone(), (exported, false));
         }
         let def_site = stmt.span.source_span;
         let definition = stmt.id();
@@ -74,7 +176,7 @@ pub fn collect_templates(
             executable.push(stmt);
             continue;
         };
-        visible_bindings.insert(name.clone());
+        visible_bindings.insert(name.clone(), (exported, true));
         let template = MacroTemplate {
             name: name.clone(),
             params: params.clone(),
@@ -82,7 +184,11 @@ pub fn collect_templates(
             def_site,
             definition,
             definition_scope,
-            definition_bindings: definition_bindings.clone(),
+            definition_bindings,
+            binding_renames: binding_renames.clone(),
+            private_bindings,
+            exported,
+            definition_macros: definition_macros.clone(),
         };
         if let Some(previous) = templates.get(&name) {
             diagnostics.push(with_labels(
@@ -105,6 +211,13 @@ pub fn collect_templates(
         }
         templates.insert(name, template);
     }
+    let macros = templates
+        .iter()
+        .map(|(name, template)| (name.clone(), Arc::new(template.clone())))
+        .collect();
+    *definition_macros
+        .write()
+        .expect("macro environment lock must not be poisoned") = macros;
     (executable, templates, diagnostics)
 }
 
@@ -130,45 +243,54 @@ fn stmt_binding_name(stmt: &HirStmt) -> Option<&str> {
     }
 }
 
+fn prepare_exported_macro_closures(
+    program: &mut HirProgram,
+    templates: &mut BTreeMap<String, MacroTemplate>,
+) {
+    let mut private_bindings = BTreeSet::new();
+    for template in templates.values().filter(|template| template.exported) {
+        private_bindings.extend(template.private_bindings.iter().cloned());
+    }
+    let renames = private_bindings
+        .into_iter()
+        .map(|name| {
+            let runtime = format!("$mora_macro_closure_{name}");
+            (name, runtime)
+        })
+        .collect::<BTreeMap<_, _>>();
+    if renames.is_empty() {
+        return;
+    }
+    if let Some(template) = templates.values().next() {
+        template.apply_binding_renames(&renames);
+    }
+    for template in templates.values_mut() {
+        template.refresh_from_environment();
+    }
+    for (private, runtime) in renames {
+        program.record_closure_export(private, runtime);
+    }
+}
+
 /// Clone exported macro templates into graph-owned storage without executing or
 /// expanding them. The source module keeps its original HIR for symbol projection.
 pub(crate) fn collect_exported_templates(
-    program: &HirProgram,
+    program: &mut HirProgram,
     ids: &mut NodeIdGen,
     scopes: &mut MacroScopeTable,
 ) -> BTreeMap<String, MacroTemplate> {
-    let mut visible_bindings = HashSet::new();
-    let mut templates = BTreeMap::new();
-    for stmt in &program.stmts {
-        let HirStmtKind::Export { decl, .. } = &stmt.kind else {
-            if let Some(name) = stmt_binding_name(stmt) {
-                visible_bindings.insert(name.to_string());
-            }
-            continue;
-        };
-        let HirStmtKind::MacroDef { name, params, body } = &decl.kind else {
-            if let Some(name) = stmt_binding_name(stmt) {
-                visible_bindings.insert(name.to_string());
-            }
-            continue;
-        };
-        let mut ctx = CloneCtx::new(ids, scopes, None, None);
-        let body = clone_stmt(body, &mut ctx);
-        templates.insert(
-            name.clone(),
-            MacroTemplate {
-                name: name.clone(),
-                params: params.clone(),
-                definition: body.id(),
-                definition_scope: stmt.scopes,
-                def_site: stmt.span.source_span,
-                body,
-                definition_bindings: visible_bindings.clone(),
-            },
-        );
-        visible_bindings.insert(name.clone());
-    }
+    let mut ctx = CloneCtx::new(ids, scopes, None, None);
+    let stmts = program
+        .stmts
+        .iter()
+        .map(|stmt| clone_stmt(stmt, &mut ctx))
+        .collect();
+    let (_, mut templates, _) = collect_templates(stmts, program.closure_exports().clone());
+    prepare_exported_macro_closures(program, &mut templates);
     templates
+        .into_iter()
+        .filter(|(_, template)| template.exported)
+        .collect()
 }
 
 fn validate_template(template: &MacroTemplate) -> Option<Diagnostic> {

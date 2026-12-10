@@ -189,6 +189,51 @@ pub fn analyze_for_lsp(
     (snapshot, errors, diagnostics)
 }
 
+/// LSP analysis for a graph-resolved module. Macro expansion uses the same
+/// imported template environment as the production compiler, while the snapshot
+/// and diagnostics retain the LSP channel's partial-result behavior.
+pub(crate) fn analyze_graph_module_for_lsp(
+    hir: HirProgram,
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+) -> (
+    HirProgram,
+    AnalysisSnapshot,
+    Vec<TypeError>,
+    Vec<Diagnostic>,
+) {
+    let imported_templates = graph.imported_macro_templates(module);
+    let imported_bindings = graph.imported_macro_bindings(module);
+    let (hir, macro_errors) = match expand_macros_with_imports(
+        hir,
+        &mut NodeIdGen::new(),
+        &imported_templates,
+        &imported_bindings,
+    ) {
+        Ok(hir) => (hir, Vec::new()),
+        Err(diagnostics) => (
+            HirProgram::new(Vec::new()),
+            diagnostics
+                .into_iter()
+                .map(TypeError::from_diagnostic)
+                .collect::<Vec<_>>(),
+        ),
+    };
+    let empty = ImportedModuleSymbols::default();
+    let imported = graph.imported_symbols(module).unwrap_or(&empty);
+    let mut output = hir_hm::infer_program_with_imported(&hir, imported);
+    output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
+    populate_result_tables(&hir, &mut output);
+    let mut errors = output.errors;
+    errors.extend(validate_annotations(&hir, &output.known_named_types));
+    errors.extend(validate_public_signatures(&hir, &output.results));
+    errors.extend(macro_errors);
+    let snapshot = AnalysisSnapshot::from_results(&hir, &output.results);
+    let mut diagnostics = hir.diagnostics().to_vec();
+    diagnostics.extend(output.diagnostics);
+    (hir, snapshot, errors, diagnostics)
+}
+
 /// 诊断计数辅助：elaborate 前先判断「有没有诊断」，供 CLI 选择错误通道。
 pub fn has_diagnostics(errors: &[TypeError]) -> bool {
     !errors.is_empty()

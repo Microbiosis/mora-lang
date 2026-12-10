@@ -3,6 +3,8 @@
 //! **不持有 `NodeIdGen`**：分配器属于编译单元，由 `parse_hir` / 宏展开等阶段显式接收。
 //! 因此 `HirProgram` 无法自行铸造身份，§0.5 #5 的保证由「构造不出」承担。
 
+use std::collections::BTreeMap;
+
 use crate::common::diagnostic::Diagnostic;
 
 use super::node::HirStmt;
@@ -15,6 +17,12 @@ pub struct HirProgram {
     pub stmts: Vec<HirStmt>,
     pub expansions: ExpansionTable,
     pub macro_scopes: MacroScopeTable,
+    /// Internal declaration name -> public export name. Hygiene and macro closure
+    /// publication may alpha-rename a declaration without changing its API name.
+    pub(crate) export_aliases: BTreeMap<String, String>,
+    /// Private declaration name -> source-unspellable runtime export used only by
+    /// a macro definition-site closure.
+    pub(crate) closure_exports: BTreeMap<String, String>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -24,8 +32,34 @@ impl HirProgram {
             stmts,
             expansions: ExpansionTable::default(),
             macro_scopes: MacroScopeTable::default(),
+            export_aliases: BTreeMap::new(),
+            closure_exports: BTreeMap::new(),
             diagnostics: Vec::new(),
         }
+    }
+
+    pub(crate) fn record_export_alias(
+        &mut self,
+        internal: impl Into<String>,
+        public: impl Into<String>,
+    ) {
+        self.export_aliases.insert(internal.into(), public.into());
+    }
+
+    pub(crate) fn export_aliases(&self) -> &BTreeMap<String, String> {
+        &self.export_aliases
+    }
+
+    pub(crate) fn closure_exports(&self) -> &BTreeMap<String, String> {
+        &self.closure_exports
+    }
+
+    pub(crate) fn record_closure_export(
+        &mut self,
+        private: impl Into<String>,
+        runtime: impl Into<String>,
+    ) {
+        self.closure_exports.insert(private.into(), runtime.into());
     }
 
     pub fn len(&self) -> usize {

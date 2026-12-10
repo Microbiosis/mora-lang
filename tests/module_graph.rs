@@ -626,3 +626,37 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
     assert!(text.contains("in imported module 'effecting'"), "{text}");
     assert!(text.contains("Probe"), "{text}");
 }
+
+#[test]
+fn graph_expands_macros_before_export_symbol_inference() {
+    let module = "export macro answer()\n  42\nend\n\
+                  export task produce()\n  return answer()\nend";
+    let modules = virtual_modules(&[("macro_projection", module)]);
+    let graph = ModuleGraph::from_sources(&[("macro_projection", module)])
+        .expect("graph with a macro-dependent export must resolve");
+    let produce = graph
+        .imported_symbols(graph.root())
+        .expect("root imported symbols")
+        .env_bindings
+        .iter()
+        .find_map(|(name, ty)| (name == "produce").then_some(ty))
+        .expect("produce must be projected");
+    let mora::common::types::Type::Arrow(_, result, _) = produce else {
+        panic!("produce must project as a function, got {produce:?}");
+    };
+    assert_eq!(result.as_ref(), &mora::common::types::Type::Int);
+
+    let error = mora::pipeline::compile_source_with_diagnostics(
+        "import \"macro_projection\"\nlet value: string = produce()\n",
+        Some(&modules),
+        OptLevel::None,
+    )
+    .expect_err("root annotation must see the macro-produced int export");
+    let PipelineError::Typeck(errors) = error else {
+        panic!("macro-dependent export mismatch must be a type error: {error:?}");
+    };
+    assert!(
+        error_text(&errors).contains("string") && error_text(&errors).contains("int"),
+        "{errors:?}"
+    );
+}

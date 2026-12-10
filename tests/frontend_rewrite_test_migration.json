@@ -2954,6 +2954,69 @@
       "reason": "R3-3 Fix Round 1 verifies deterministic total expansion budget exhaustion returns structured E3204 diagnostics.",
       "related_item": "Task R3-3 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::exported_offset_name_survives_caller_deconfliction",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies caller deconfliction preserves the original public export name and runtime export identity.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_private_task_helper_remains_in_definition_closure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies exported macros retain access to private top-level task helpers from their definition module.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_private_value_producer_remains_in_definition_closure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies exported macros retain access to private value-producing helpers from their definition module.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_private_macro_helper_remains_in_definition_closure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies exported macros retain access to private helper macros from their definition module.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::top_level_builtin_shadowing_does_not_capture_macro_callees",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies top-level bindings shadowing builtins do not capture macro free callees.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::caller_bindings_shadow_macro_names_without_expansion",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies caller-local bindings can shadow macro names without triggering expansion.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::diamond_reexport_macro_shadowing_follows_import_order",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies path-sensitive diamond and re-export traversal applies deterministic later-import macro shadowing.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::lsp_imported_macro_diagnostics_match_cli_structure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies graph-aware LSP expansion preserves imported macro E3201 labels, notes, and backtraces.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_expands_macros_before_export_symbol_inference",
+      "category": "added",
+      "reason": "R3-3 Fix Round 2 verifies macro expansion precedes graph export symbol and type inference for macro-dependent exports.",
+      "related_item": "Task R3-3 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -3,7 +3,7 @@
 //! `AsyncSemaphore`, honoring `FsContext::cwd()`, `TaskContext` cooperative cancellation,
 //! per-command timeout, and process-group teardown.
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use std::io::Read;
 use std::path::PathBuf;
 use std::process::{Command, Stdio};
@@ -96,7 +96,7 @@ impl AsyncSemaphore {
 }
 
 /// Parallel command execution outcome for a single command entry.
-#[derive(Debug, Clone)]
+#[derive(Debug, Clone, Default)]
 struct ParallelResult {
     /// Original input index so results preserve caller ordering regardless of completion order.
     idx: usize,
@@ -117,31 +117,27 @@ impl ParallelResult {
         d.insert("cmd".to_string(), Value::String(self.cmd.clone()));
         d.insert("stdout".to_string(), Value::String(self.stdout.clone()));
         d.insert("stderr".to_string(), Value::String(self.stderr.clone()));
-        match self.exit_code {
-            Some(code) => {
-                d.insert("exit_code".to_string(), Value::Int(code as i64));
-            }
-            None => {
-                d.insert("exit_code".to_string(), Value::Nil);
-            }
-        }
+        d.insert(
+            "exit_code".to_string(),
+            self.exit_code
+                .map_or(Value::Nil, |code| Value::Int(code as i64)),
+        );
         d.insert(
             "elapsed_ms".to_string(),
             Value::Float(self.elapsed_ms as f64),
         );
-        if self.pid == 0 {
-            d.insert("pid".to_string(), Value::Nil);
-        } else {
-            d.insert("pid".to_string(), Value::Float(self.pid as f64));
-        }
-        match &self.error {
-            Some(e) => {
-                d.insert("error".to_string(), Value::String(e.clone()));
-            }
-            None => {
-                d.insert("error".to_string(), Value::Nil);
-            }
-        }
+        d.insert(
+            "pid".to_string(),
+            if self.pid == 0 {
+                Value::Nil
+            } else {
+                Value::Float(self.pid as f64)
+            },
+        );
+        d.insert(
+            "error".to_string(),
+            self.error.clone().map_or(Value::Nil, Value::String),
+        );
         Value::Dict(d.into())
     }
 }
@@ -149,25 +145,39 @@ impl ParallelResult {
 /// Grace period after process-group kill to let child stdout/stderr pipes close cleanly.
 const KILL_GRACE_MS: u64 = 1_500;
 
+type ActivePids = Arc<Mutex<HashMap<u32, Arc<Mutex<bool>>>>>;
+
+fn kill_process_group_once(pid: u32, active_pids: &ActivePids) {
+    if pid == 0 {
+        return;
+    }
+    let Some(state) = active_pids.lock().get(&pid).cloned() else {
+        return;
+    };
+    let mut kill_started = state.lock();
+    if *kill_started {
+        return;
+    }
+    *kill_started = true;
+    kill_process_group_sync(pid);
+}
+
 struct ActivePidsGuard {
-    active_pids: Arc<Mutex<HashSet<u32>>>,
+    active_pids: ActivePids,
 }
 
 impl ActivePidsGuard {
     fn abort_all(&self) {
-        let pids: Vec<u32> = self.active_pids.lock().iter().copied().collect();
+        let pids: Vec<u32> = self.active_pids.lock().keys().copied().collect();
         for pid in pids {
-            kill_process_group_sync(pid);
+            kill_process_group_once(pid, &self.active_pids);
         }
     }
 }
 
 impl Drop for ActivePidsGuard {
     fn drop(&mut self) {
-        let has_active = !self.active_pids.lock().is_empty();
-        if has_active {
-            self.abort_all();
-        }
+        self.abort_all();
     }
 }
 
@@ -265,7 +275,7 @@ async fn exec_parallel_async(
     task_ctx: Option<TaskContext>,
 ) -> MoraResult<Value> {
     let sem = Arc::new(AsyncSemaphore::new(max_concurrent.max(1)));
-    let active_pids = Arc::new(Mutex::new(HashSet::new()));
+    let active_pids: ActivePids = Arc::new(Mutex::new(HashMap::new()));
     let guard = ActivePidsGuard {
         active_pids: Arc::clone(&active_pids),
     };
@@ -284,12 +294,8 @@ async fn exec_parallel_async(
                         return Ok(ParallelResult {
                             idx,
                             cmd: cmd_str,
-                            stdout: String::new(),
-                            stderr: String::new(),
-                            exit_code: None,
-                            elapsed_ms: 0,
-                            pid: 0,
                             error: Some("cancelled".to_string()),
+                            ..Default::default()
                         });
                     }
                     Select2::Second(p) => p,
@@ -325,19 +331,16 @@ async fn run_single_cmd_async(
     cwd: Arc<PathBuf>,
     timeout: Option<Duration>,
     task_ctx: Option<TaskContext>,
-    active_pids: Arc<Mutex<HashSet<u32>>>,
+    active_pids: ActivePids,
 ) -> ParallelResult {
     let start = Instant::now();
     if task_ctx.as_ref().is_some_and(|c| c.status().is_err()) {
         return ParallelResult {
             idx,
             cmd: cmd_str,
-            stdout: String::new(),
-            stderr: String::new(),
-            exit_code: None,
             elapsed_ms: start.elapsed().as_millis() as u64,
-            pid: 0,
             error: Some("cancelled".to_string()),
+            ..Default::default()
         };
     }
 
@@ -379,18 +382,15 @@ async fn run_single_cmd_async(
             return ParallelResult {
                 idx,
                 cmd: cmd_str,
-                stdout: String::new(),
-                stderr: String::new(),
-                exit_code: None,
                 elapsed_ms: start.elapsed().as_millis() as u64,
-                pid: 0,
                 error: Some(format!("spawn failed: {e}")),
+                ..Default::default()
             };
         }
     };
     let pid = child.id();
     if pid != 0 {
-        active_pids.lock().insert(pid);
+        active_pids.lock().insert(pid, Arc::new(Mutex::new(false)));
     }
 
     let mut stdout_pipe = child.stdout.take();
@@ -420,7 +420,7 @@ async fn run_single_cmd_async(
         if let Some(ref ctx) = task_ctx
             && let Err(err) = ctx.status()
         {
-            kill_process_group_sync(pid);
+            kill_process_group_once(pid, &active_pids);
             let _ = child.kill();
             let _ = child.wait();
             break Err(err);
@@ -428,7 +428,7 @@ async fn run_single_cmd_async(
         if let Some(dl) = deadline
             && Instant::now() >= dl
         {
-            kill_process_group_sync(pid);
+            kill_process_group_once(pid, &active_pids);
             let _ = child.kill();
             let _ = child.wait();
             let ms = timeout.map(|d| d.as_millis()).unwrap_or(0);
@@ -462,12 +462,10 @@ async fn run_single_cmd_async(
             ParallelResult {
                 idx,
                 cmd: cmd_str,
-                stdout: String::new(),
-                stderr: String::new(),
-                exit_code: None,
                 elapsed_ms: start.elapsed().as_millis() as u64,
                 pid,
                 error: Some(err.message().to_string()),
+                ..Default::default()
             }
         }
     }

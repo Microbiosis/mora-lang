@@ -1074,9 +1074,6 @@ impl<T: Send + 'static> TaskGroup<T> {
                     .unwrap_or_else(|| Err(MoraError::Cancelled("task aborted".to_string())));
                 return Some(res);
             }
-            if self.handles.is_empty() {
-                return None;
-            }
             match race2(self.ctx.cancelled(), notified).await {
                 Select2::First(err) => {
                     self.abort_all();
@@ -1105,10 +1102,11 @@ impl<T: Send + 'static> TaskGroup<T> {
 
     /// Cooperatively cancel and abort all tasks currently registered in this group.
     pub fn abort_all(&mut self) {
-        self.ctx.cancel("task group aborted");
-        while let Some(h) = self.handles.pop_front() {
-            h.abort();
+        let has_tasks = !self.handles.is_empty();
+        if has_tasks {
+            self.ctx.cancel("task group aborted");
         }
+        self.handles.drain(..).for_each(|h| h.abort());
     }
 }
 
@@ -2493,5 +2491,6 @@ mod tests {
         let mut vals = group_res.expect("group join");
         vals.sort_unstable();
         assert_eq!(vals, vec![10, 20]);
+        assert!(root.status().is_ok(), "group join cancelled root");
     }
 }

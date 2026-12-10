@@ -832,11 +832,11 @@
     },
     "tests/macro_body_typeck.rs": {
       "class": "Contract",
-      "note": "Contract tests for macro_body_typeck."
+      "note": "Contract tests for macro-body typechecking, parameter binding, forward macro references, and definition-site top-level closure."
     },
     "tests/macro_hygiene.rs": {
       "class": "Contract",
-      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, fresh identity, scope and span propagation, recursion limits, diagnostics, and runtime-symbol absence."
+      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, imported and transitive templates, bidirectional definition-site hygiene, fresh identity, scope/span propagation, structured production diagnostics, spawn targets, expansion budgets, and runtime-symbol absence."
     },
     "tests/match_numeric_patterns.rs": {
       "class": "Contract",

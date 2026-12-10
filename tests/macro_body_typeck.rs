@@ -174,15 +174,13 @@ fn d274_top_level_and_closure_are_still_checked() {
     );
 }
 
-/// **卫生契约**：宏体不得捕获调用者变量，即使调用者使用同名绑定。
+/// **定义点闭包契约**：宏体解析定义点可见的顶层绑定，而不是调用点同名绑定。
 #[test]
-fn d274_runtime_macro_body_sees_outer_variables() {
-    assert!(
-        mora::test_support::pipeline::compile("let g = \"G\"\nmacro m()\n  g\nend\nm()\n")
-            .map(|(_, errors)| errors)
-            .map(|errors| !errors.is_empty())
-            .unwrap_or(false),
-        "宏体不得通过名字捕获调用者变量"
+fn d274_macro_body_uses_definition_site_outer_variables() {
+    assert_eq!(
+        printed("let g = \"G\"\nmacro m()\n  g\nend\nm()\n"),
+        "G",
+        "宏体必须解析定义点可见的顶层绑定"
     );
 }
 

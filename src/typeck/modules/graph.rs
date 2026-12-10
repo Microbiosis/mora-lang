@@ -4,7 +4,7 @@
 //! module before typechecking, rejects invalid module boundaries, and publishes a
 //! deterministic dependency order plus transitive export table.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::ModuleId;
@@ -15,6 +15,7 @@ use crate::hir::{
     HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir_from_cst, parse_hir_with_source_id,
 };
 use crate::typeck::TypeError;
+use crate::typeck::macros::template::{MacroTemplate, collect_exported_templates};
 
 use super::ImportedModuleSymbols;
 use super::VirtualModules;
@@ -123,6 +124,7 @@ struct ModuleNode {
     program: Option<HirProgram>,
     source: Option<SourceText>,
     own_exports: BTreeMap<String, ModuleExport>,
+    macro_templates: BTreeMap<String, MacroTemplate>,
 }
 
 /// Fully resolved compile-time module closure.
@@ -178,6 +180,7 @@ impl ModuleGraph {
                 program: None,
                 source: None,
                 own_exports: root_exports,
+                macro_templates: BTreeMap::new(),
             },
         );
         for spec in import_paths(root_hir) {
@@ -257,6 +260,13 @@ impl ModuleGraph {
                             &program,
                             &mut errors,
                         );
+                        let mut template_ids = NodeIdGen::new();
+                        let mut template_scopes = crate::hir::MacroScopeTable::default();
+                        let macro_templates = collect_exported_templates(
+                            &program,
+                            &mut template_ids,
+                            &mut template_scopes,
+                        );
                         nodes.insert(
                             resolved.module_id,
                             ModuleNode {
@@ -271,6 +281,7 @@ impl ModuleGraph {
                                 program: Some(program),
                                 source: Some(resolved.source),
                                 own_exports,
+                                macro_templates,
                             },
                         );
                         for nested in nested_imports {
@@ -299,6 +310,19 @@ impl ModuleGraph {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
         let (symbols, infos) = graph_symbol_tables(root, &nodes, &order);
+        for (module, node) in &mut nodes {
+            let Some(imported) = symbols.get(module) else {
+                continue;
+            };
+            let names = imported
+                .env_bindings
+                .iter()
+                .map(|(name, _)| name.clone())
+                .collect::<Vec<_>>();
+            for template in node.macro_templates.values_mut() {
+                template.definition_bindings.extend(names.iter().cloned());
+            }
+        }
         Ok(Self {
             root,
             nodes,
@@ -387,6 +411,66 @@ impl ModuleGraph {
         self.infos
             .get(&module.resolve_module_id(self)?)
             .map(Vec::as_slice)
+    }
+
+    /// Exported macro templates visible to this module, including transitive
+    /// imports. Later imports deterministically shadow earlier names.
+    pub(crate) fn imported_macro_templates<K: ModuleKey>(
+        &self,
+        module: K,
+    ) -> BTreeMap<String, &MacroTemplate> {
+        let Some(module) = module.resolve_module_id(self) else {
+            return BTreeMap::new();
+        };
+        let mut visible = BTreeMap::new();
+        let mut visited = BTreeSet::new();
+        if let Some(node) = self.nodes.get(&module) {
+            for dependency in &node.imports {
+                visible.extend(self.visible_macro_templates(*dependency, &mut visited));
+            }
+        }
+        visible
+    }
+
+    fn visible_macro_templates<'a>(
+        &'a self,
+        module: ModuleId,
+        visited: &mut BTreeSet<ModuleId>,
+    ) -> BTreeMap<String, &'a MacroTemplate> {
+        if !visited.insert(module) {
+            return BTreeMap::new();
+        }
+        let Some(node) = self.nodes.get(&module) else {
+            return BTreeMap::new();
+        };
+        let mut visible = BTreeMap::new();
+        for dependency in &node.imports {
+            visible.extend(self.visible_macro_templates(*dependency, visited));
+        }
+        visible.extend(
+            node.macro_templates
+                .iter()
+                .map(|(name, template)| (name.clone(), template)),
+        );
+        visible
+    }
+
+    /// Imported value and callable names that form the definition-site
+    /// environment of macros exported by this module's dependencies.
+    pub(crate) fn imported_macro_bindings<K: ModuleKey>(&self, module: K) -> HashSet<String> {
+        let Some(module) = module.resolve_module_id(self) else {
+            return HashSet::new();
+        };
+        self.symbols
+            .get(&module)
+            .map(|symbols| {
+                symbols
+                    .env_bindings
+                    .iter()
+                    .map(|(name, _)| name.clone())
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn program(&self, module: ModuleId) -> Option<&HirProgram> {

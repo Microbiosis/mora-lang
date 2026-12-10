@@ -10,6 +10,7 @@ use mora::mir::control::{BuiltinFnId, OptLevel};
 use mora::runtime::vm::execute_program;
 use mora::typeck::elaborate::elaborate;
 use mora::typeck::macros::{MAX_RECURSION_DEPTH, expand_macros};
+use mora::typeck::modules::VirtualModules;
 use mora::value::Value;
 
 fn expand(source: &str) -> HirProgram {
@@ -26,10 +27,15 @@ fn check(source: &str) -> Result<mora::hir::TypedHirProgram, Vec<mora::typeck::T
 }
 
 fn run(source: &str) -> Value {
-    let compiled = mora::pipeline::compile_source(source, None, OptLevel::None)
+    run_with_modules(source, None)
+}
+
+fn run_with_modules(source: &str, modules: Option<&VirtualModules>) -> Value {
+    let compiled = mora::pipeline::compile_source(source, modules, OptLevel::None)
         .unwrap_or_else(|error| panic!("fixture must compile: {error}"));
-    let mut runtime = mora::runtime::CoreRuntime::default();
-    execute_program(Arc::new(compiled.control), &mut runtime)
+    let (entry, modules) = compiled.into_runtime_parts();
+    let mut runtime = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    execute_program(Arc::new(entry), &mut runtime)
         .map(|(value, _)| value)
         .unwrap_or_else(|error| panic!("fixture must run: {error}"))
 }
@@ -312,4 +318,151 @@ fn non_macro_program_identity_and_diagnostics_are_preserved() {
     assert!(program.expansions.is_empty());
     assert!(program.macro_scopes.is_empty());
     assert_eq!(run(source), Value::Int(3));
+}
+
+#[test]
+fn imported_macros_expand_across_transitive_module_graph() {
+    let modules = VirtualModules::from([
+        (
+            "macro_base".to_string(),
+            "export macro add_one(x)\n  x + 1\nend".to_string(),
+        ),
+        (
+            "macro_chain".to_string(),
+            "import \"macro_base\"\nexport macro add_two(x)\n  add_one(add_one(x))\nend"
+                .to_string(),
+        ),
+    ]);
+    let source = "import \"macro_chain\"\nadd_two(40)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn macro_free_identifiers_use_the_definition_site_top_level_closure() {
+    let source = "let x = 40\nmacro read_definition()\n  x + 2\nend\n\
+                  task caller(): int\n  let x = 100\n  return read_definition()\nend\n\
+                  caller()\n";
+    assert_eq!(run(source), Value::Int(42));
+}
+
+#[test]
+fn macro_builtin_callees_do_not_capture_caller_local_bindings() {
+    let source = "macro read_builtin()\n  len([1])\nend\n\
+                  task caller(): int\n  let len = fn(x) 100 end\n  return read_builtin()\nend\n\
+                  caller()\n";
+    assert_eq!(run(source), Value::Int(1));
+}
+
+#[test]
+fn imported_macro_free_identifiers_keep_their_definition_module_binding() {
+    let modules = VirtualModules::from([(
+        "macro_definitions".to_string(),
+        "export let OFFSET = 40\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+    )]);
+    let source = "import \"macro_definitions\"\nlet OFFSET = 100\nadd_offset(2)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() {
+    let source = "macro inner(x)\n  x\nend\nmacro outer()\n  inner()\nend\nouter()\n";
+    let error = mora::pipeline::compile_source_with_diagnostics(source, None, OptLevel::None)
+        .expect_err("nested macro arity error must fail compilation");
+    let mora::pipeline::PipelineError::Typeck(errors) = error else {
+        panic!("macro diagnostics must use the production type diagnostic channel: {error:?}");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let diagnostic = errors[0]
+        .diagnostic
+        .as_ref()
+        .expect("production type errors must retain the structured macro diagnostic");
+    assert_eq!(diagnostic.code, "E3201");
+    assert_eq!(diagnostic.severity, Severity::Error);
+    assert!(diagnostic.labels.iter().any(|label| label.primary));
+    assert!(diagnostic.labels.iter().any(|label| !label.primary));
+    assert!(
+        diagnostic
+            .labels
+            .iter()
+            .all(|label| label.span.source_id() != SourceId::new(0))
+    );
+    assert!(
+        diagnostic
+            .notes
+            .iter()
+            .any(|note| note.contains("expansion backtrace")),
+        "{diagnostic:?}"
+    );
+    assert!(
+        diagnostic.notes.iter().any(|note| note.contains("outer")),
+        "{diagnostic:?}"
+    );
+    let rendered = mora::typeck::format_error(&errors[0]);
+    assert!(rendered.contains("E3201"), "{rendered}");
+    assert!(rendered.contains("macro definition"), "{rendered}");
+    assert!(rendered.contains("outer"), "{rendered}");
+    assert!(rendered.contains("expansion backtrace"), "{rendered}");
+
+    let document = mora::lsp::server::DocumentState::for_test("file:///macro_error.mora", source);
+    let diagnostic = document
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("E3201"))
+        .expect("LSP must publish the structured macro diagnostic");
+    assert!(
+        diagnostic.message.contains("macro definition"),
+        "{diagnostic:?}"
+    );
+    assert!(diagnostic.message.contains("outer"), "{diagnostic:?}");
+    assert!(
+        diagnostic.message.contains("expansion backtrace"),
+        "{diagnostic:?}"
+    );
+
+    let unified = mora::pipeline::compile_source(source, None, OptLevel::None)
+        .expect_err("the unified pipeline error must retain macro diagnostics");
+    assert_eq!(unified.diagnostics().len(), 1, "{unified:?}");
+    assert_eq!(unified.diagnostics()[0].code, "E3201");
+    assert!(
+        unified.diagnostics()[0]
+            .notes
+            .iter()
+            .any(|note| note.contains("expansion backtrace"))
+    );
+}
+
+#[test]
+fn spawn_target_macro_calls_expand_before_typechecking_and_lowering() {
+    let source = "macro worker(value)\n  fn()\n    return value + 1\n  end\nend\n\
+                  let h = spawn worker(41)\nh.join()\n";
+    assert_eq!(run(source), Value::Int(42));
+}
+
+#[test]
+fn total_expansion_budget_fails_closed_with_structured_diagnostics() {
+    let source = format!(
+        "macro identity(x)\n  x\nend\n{}",
+        "identity(1)\n".repeat(4_097)
+    );
+    let mut ids = NodeIdGen::new();
+    let errors = expand_macros(
+        parse_hir(&source, &mut ids).expect("budget fixture must lower"),
+        &mut ids,
+    )
+    .err()
+    .expect("expansion budget exhaustion must fail compilation");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let error = &errors[0];
+    assert_eq!(error.code, "E3204");
+    assert_eq!(error.severity, Severity::Error);
+    assert!(error.message.contains("4096"), "{error:?}");
+    assert!(
+        error
+            .notes
+            .iter()
+            .any(|note| note.contains("4096") && note.contains("budget")),
+        "{error:?}"
+    );
+    assert!(error.labels.iter().any(|label| label.primary));
+    assert!(error.labels.iter().any(|label| !label.primary));
 }

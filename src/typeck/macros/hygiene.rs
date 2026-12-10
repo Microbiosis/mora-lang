@@ -20,22 +20,30 @@ const PARAM_PREFIX: &str = "$mora_param_";
 enum Binding {
     Local(String),
     Param(usize),
+    Global,
 }
 
-pub(super) struct Hygiene<'a> {
+pub(super) struct Hygiene {
     scopes: Vec<HashMap<String, Binding>>,
     scope: MacroScopeId,
     next: u32,
-    global_callees: &'a HashSet<String>,
+    definition_bindings: HashSet<String>,
+    macro_names: HashSet<String>,
+    caller_mode: bool,
+    top_level_renames: HashSet<String>,
 }
 
-impl<'a> Hygiene<'a> {
+impl Hygiene {
     pub(super) fn new(
         params: &[String],
         scope: MacroScopeId,
-        global_callees: &'a HashSet<String>,
+        definition_bindings: HashSet<String>,
+        macro_names: HashSet<String>,
     ) -> Self {
         let mut base = HashMap::new();
+        for name in &definition_bindings {
+            base.insert(name.clone(), Binding::Global);
+        }
         for (index, param) in params.iter().enumerate() {
             base.insert(param.clone(), Binding::Param(index));
         }
@@ -43,17 +51,40 @@ impl<'a> Hygiene<'a> {
             scopes: vec![base],
             scope,
             next: 0,
-            global_callees,
+            definition_bindings,
+            macro_names,
+            caller_mode: false,
+            top_level_renames: HashSet::new(),
+        }
+    }
+
+    fn new_caller(
+        scope: MacroScopeId,
+        protected: HashSet<String>,
+        top_level_renames: HashSet<String>,
+    ) -> Self {
+        let mut base = HashMap::new();
+        for name in &top_level_renames {
+            base.insert(name.clone(), Binding::Global);
+        }
+        Self {
+            scopes: vec![base],
+            scope,
+            next: 0,
+            definition_bindings: protected,
+            macro_names: HashSet::new(),
+            caller_mode: true,
+            top_level_renames,
         }
     }
 
     fn fresh(&mut self, original: &str) -> String {
-        let name = format!(
-            "$mora_macro_{}_{}_{}",
-            self.scope.get(),
-            self.next,
-            original
-        );
+        let prefix = if self.caller_mode {
+            "$mora_caller"
+        } else {
+            "$mora_macro"
+        };
+        let name = format!("{prefix}_{}_{}_{}", self.scope.get(), self.next, original);
         self.next += 1;
         name
     }
@@ -74,7 +105,15 @@ impl<'a> Hygiene<'a> {
     }
 
     fn bind(&mut self, original: &str) -> String {
-        let fresh = self.fresh(original);
+        let at_top_level = self.scopes.len() == 1;
+        let rename = !self.caller_mode
+            || (self.definition_bindings.contains(original)
+                && (!at_top_level || self.top_level_renames.contains(original)));
+        let fresh = if rename {
+            self.fresh(original)
+        } else {
+            original.to_string()
+        };
         self.scopes
             .last_mut()
             .expect("hygiene always has a base scope")
@@ -86,6 +125,8 @@ impl<'a> Hygiene<'a> {
         match self.lookup(name) {
             Some(Binding::Local(fresh)) => fresh,
             Some(Binding::Param(index)) => Self::param_name(index),
+            Some(Binding::Global) => name.to_string(),
+            None if self.caller_mode => name.to_string(),
             None => self.fresh(name),
         }
     }
@@ -99,7 +140,7 @@ impl<'a> Hygiene<'a> {
     }
 
     fn is_global_callee(&self, name: &str) -> bool {
-        self.global_callees.contains(name) || crate::typeck::methods::lookup_builtin(name).is_some()
+        self.macro_names.contains(name) || crate::typeck::methods::lookup_builtin(name).is_some()
     }
 
     pub(super) fn stmt(&mut self, stmt: &mut HirStmt) {
@@ -483,6 +524,8 @@ impl<'a> Hygiene<'a> {
                 match self.lookup(name) {
                     Some(Binding::Local(fresh)) => *name = fresh,
                     Some(Binding::Param(index)) => *name = Self::param_name(index),
+                    Some(Binding::Global) => {}
+                    None if self.caller_mode => {}
                     None if self.is_global_callee(name) => {}
                     None => *name = self.fresh(name),
                 }
@@ -545,5 +588,17 @@ impl<'a> Hygiene<'a> {
                 }
             }
         }
+    }
+}
+
+pub(super) fn deconflict_caller(
+    stmts: &mut [HirStmt],
+    protected: HashSet<String>,
+    top_level_renames: HashSet<String>,
+    scope: MacroScopeId,
+) {
+    let mut hygiene = Hygiene::new_caller(scope, protected, top_level_renames);
+    for stmt in stmts {
+        hygiene.stmt(stmt);
     }
 }

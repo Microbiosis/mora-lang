@@ -140,9 +140,14 @@ impl CachedDocumentTree {
                     )
                 }
             };
+        let (hir, macro_errors) = match crate::typeck::elaborate::expand_macros_for_typeck(hir) {
+            Ok(hir) => (hir, Vec::new()),
+            Err(errors) => (crate::hir::HirProgram::new(Vec::new()), errors),
+        };
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
-        let (snapshot, type_errors, mut hir_diagnostics) =
+        let (snapshot, mut type_errors, mut hir_diagnostics) =
             crate::typeck::elaborate::analyze_for_lsp(&hir, None);
+        type_errors.extend(macro_errors);
         hir_diagnostics.extend(lowering_diagnostics);
         Self {
             cst,

@@ -28,7 +28,7 @@ use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, NodeIdRef};
 use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
-use crate::typeck::macros::expand_macros;
+use crate::typeck::macros::{expand_macros, expand_macros_with_imports};
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
@@ -83,7 +83,20 @@ fn elaborate_graph_module(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let hir = expand_macros_for_typeck(hir)?;
+    let imported_templates = graph.imported_macro_templates(module);
+    let imported_bindings = graph.imported_macro_bindings(module);
+    let hir = expand_macros_with_imports(
+        hir,
+        &mut NodeIdGen::new(),
+        &imported_templates,
+        &imported_bindings,
+    )
+    .map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(TypeError::from_diagnostic)
+            .collect::<Vec<_>>()
+    })?;
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
     let mut output = hir_hm::infer_program_with_imported(&hir, imported);
@@ -91,25 +104,13 @@ fn elaborate_graph_module(
     finish_elaborate(hir, output)
 }
 
-/// Expand macros before any production type inference. The structured
-/// diagnostics are projected into the existing type-error channel at this
-/// boundary; direct macro API callers still receive `Diagnostic` values.
+/// Expand macros before any production type inference while retaining each
+/// structured diagnostic in the public type-error channel.
 pub(crate) fn expand_macros_for_typeck(hir: HirProgram) -> Result<HirProgram, Vec<TypeError>> {
     expand_macros(hir, &mut NodeIdGen::new()).map_err(|diagnostics| {
         diagnostics
-            .iter()
-            .map(|diagnostic| {
-                TypeError::new(
-                    0,
-                    format!(
-                        "{} at bytes {}..{}: {}",
-                        diagnostic.code,
-                        diagnostic.span.start(),
-                        diagnostic.span.end(),
-                        diagnostic.message
-                    ),
-                )
-            })
+            .into_iter()
+            .map(TypeError::from_diagnostic)
             .collect()
     })
 }
@@ -388,19 +389,9 @@ fn export_kind(stmt: &HirStmt) -> ExportKind {
     }
 }
 
-/// 把 HIR 边界诊断映射到旧类型诊断通道；完整结构化诊断仍保留在 `HirProgram`。
+/// 把 HIR 边界诊断映射到旧类型诊断通道，并保留完整结构化载荷。
 fn hir_diagnostic_to_type_error(diagnostic: &Diagnostic) -> TypeError {
-    let span = diagnostic.span;
-    TypeError::new(
-        0,
-        format!(
-            "{} at bytes {}..{}: {}",
-            diagnostic.code,
-            span.start(),
-            span.end(),
-            diagnostic.message
-        ),
-    )
+    TypeError::from_diagnostic(diagnostic.clone())
 }
 
 fn constant_value(literal: &crate::common::Literal) -> ConstantValue {

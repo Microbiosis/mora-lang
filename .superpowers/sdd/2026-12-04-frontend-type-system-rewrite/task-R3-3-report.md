@@ -2,7 +2,7 @@
 
 ## Status
 
-DONE_WITH_CONCERNS. Compile-time hygienic macro expansion is implemented over owned HIR, integrated before production typechecking/lowering, covered by Contract tests, and verified by the required serialized full suite. Runtime macro symbols and the language-level `macroexpand` builtin are removed.
+DONE. Compile-time hygienic macro expansion is implemented over owned HIR, integrated before production typechecking/lowering, covered by Contract tests, and verified by the required serialized full suite. Fix Round 1 closes imported-template, bidirectional-hygiene, structured-diagnostic, spawn-target, and total-budget findings. Runtime macro symbols and the language-level `macroexpand` builtin are removed.
 
 Base HEAD: `8a0adcb7e89cc82582b0c39e4cdf6969cb38eec5`.
 
@@ -154,8 +154,99 @@ PASS
 
 The complete serialized all-target log is retained at `target/r3-3-all-targets.log`.
 
-## Concerns
+## Original concerns (resolved by Fix Round 1)
 
-- **Diagnostic projection:** `expand_macros` returns structured `Diagnostic` values, but `expand_macros_for_typeck` projects them into the existing `TypeError` channel as code/byte-range/message text. Labels, notes, and source identities remain available to direct macro API callers but are flattened at the production typecheck boundary.
-- **Cross-module macro templates:** expansion is currently per `HirProgram`. Exported macro metadata remains visible to ModuleGraph, but invoking an imported macro from another module is not yet wired to import the template body into the caller's expansion table. Local and same-module nested macros are fully covered.
-- **Free identifier policy:** template-local binders and parameters are hygienic, and free identifiers cannot capture caller bindings. The current implementation treats unresolved free identifiers as hygienically unbound unless they name known global callables; it does not model a definition-site lexical closure over arbitrary outer local variables.
+- **Diagnostic projection — resolved:** structured `Diagnostic` values now remain attached to `TypeError` and `MoraError::TypeckDiagnostics`; CLI formatting and LSP publication retain labels, notes, `SourceId`, and expansion backtraces.
+- **Cross-module macro templates — resolved:** `ModuleGraph` owns exported template clones and publishes direct/transitive visible templates to graph-aware elaboration before typechecking and lowering.
+- **Free identifier policy — resolved:** templates capture the sequential definition-site top-level environment, caller-local binders are deconflicted in both directions, and identifiers absent from that environment remain hygienically unbound.
+
+## Fix Round 1
+
+Base HEAD: `8d86badcb95a700cf5acdd0fcb88b7fa2926066d`.
+
+### Root-cause fixes
+
+- **Imported macros:** `ModuleGraph` now clones exported macro bodies into graph-owned `MacroTemplate` storage, publishes deterministic direct/transitive visible template maps, and augments them with the definition module's imported binding environment. Graph-aware elaboration merges those templates with local templates before inference and lowering, so imported calls never become runtime-undefined calls.
+- **Bidirectional hygiene and definition-site closure:** template collection records the sequential top-level environment visible at each macro definition. Template hygiene resolves free identifiers against that environment, preserves known macro/builtin callees, and gensyms genuinely unbound identifiers. A caller deconfliction pass alpha-renames shadowing caller binders while preserving their references, preventing both caller-to-macro and macro-to-caller capture.
+- **Structured diagnostics:** `TypeError` carries an optional full `Diagnostic`; `MoraError::TypeckDiagnostics` preserves structured payloads through the unified pipeline error. Imported-module prefixes update both text and structured messages. CLI formatting renders primary/secondary labels, notes, source identities, and suggestions. LSP expands macros during cached tree construction and publishes structured diagnostics with exact source ranges and expansion backtraces.
+- **Spawn targets:** a direct macro invocation used as a `spawn` target is normalized to an expression target and passes through the ordinary macro expansion traversal before typechecking/lowering.
+- **Total budget:** deterministic `E3204` exhaustion now includes an explicit budget note and fails closed; the regression performs 4,097 expansions against the 4,096 limit.
+
+### Failing-first evidence
+
+`tests/macro_hygiene.rs` gained seven regressions before production changes. The retained red run at `target/r3-3-fix-round-1-red.log` reports:
+
+```text
+running 16 tests
+9 passed; 7 failed; 0 ignored
+```
+
+The failures reproduced imported runtime-undefined calls, both hygiene counterexamples, flattened production diagnostics, unexpanded spawn targets, and the missing structured budget note.
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 422
+new_passed      = 2173 - 0 + 422 = 2595
+```
+
+The seven Fix Round 1 additions are:
+
+- `imported_macros_expand_across_transitive_module_graph`
+- `macro_free_identifiers_use_the_definition_site_top_level_closure`
+- `macro_builtin_callees_do_not_capture_caller_local_bindings`
+- `imported_macro_free_identifiers_keep_their_definition_module_binding`
+- `macro_diagnostics_keep_structure_and_traceability_in_production_boundaries`
+- `spawn_target_macro_calls_expand_before_typechecking_and_lowering`
+- `total_expansion_budget_fails_closed_with_structured_diagnostics`
+
+`tests/macro_hygiene.rs` remains classified as `Contract`; its classification note now names imported templates, definition-site hygiene, structured diagnostics, spawn targets, and budgets.
+
+### Focused verification
+
+```text
+cargo test --test macro_hygiene --test module_graph --test library_module_rules \
+  --test core_architecture_guard --test lsp_syntax_diagnostics \
+  --test lsp_diagnostic_positions_e2e
+70 passed; 0 failed; 0 ignored
+log: target/r3-3-fix-round-1-related.log
+
+cargo test --test frontend_rewrite_test_migration --test test_classification
+11 passed; 0 failed; 0 ignored
+log: target/r3-3-fix-round-1-a10.log
+```
+
+The first full run exposed one obsolete caller-capture assertion in `macro_body_typeck.rs` and a public-API census overrun caused by five new internal helpers. The assertion was migrated to the definition-site closure contract, the helpers were narrowed to `pub(crate)`, and the census bound was left unchanged.
+
+### Final verification
+
+```text
+cargo fmt --all
+PASS
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-3-fix-round-1-clippy.log
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-3-fix-round-1-all-targets.log
+exit code: 0
+result groups: 296
+passed: 2595
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+
+git diff --check
+PASS
+```
+
+The complete serialized all-target log is retained at `target/r3-3-fix-round-1-all-targets.log`.
+
+No normative conflict was found between the Accepted ADR, the fix brief, and the existing contracts. No R3-4 or later work was implemented.

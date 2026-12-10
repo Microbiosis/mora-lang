@@ -13,7 +13,7 @@ use crate::hir::{
     HirStmt, HirStmtKind, NodeIdGen,
 };
 
-use super::hygiene::Hygiene;
+use super::hygiene::{Hygiene, deconflict_caller};
 use super::template::{MacroTemplate, collect_templates};
 
 /// Maximum number of nested macro expansions along one expansion chain.
@@ -24,12 +24,32 @@ pub const MAX_TOTAL_EXPANSIONS: usize = 4096;
 
 /// Expand all macro calls in `hir` and remove macro definitions from the
 /// executable tree. Non-macro nodes retain their original identities.
-pub fn expand_macros(
+pub fn expand_macros(hir: HirProgram, ids: &mut NodeIdGen) -> Result<HirProgram, Vec<Diagnostic>> {
+    expand_macros_with_imports(hir, ids, &BTreeMap::new(), &HashSet::new())
+}
+
+/// Expand local and graph-imported macro templates in one deterministic
+/// environment. Imported templates retain their definition-module bindings.
+pub(crate) fn expand_macros_with_imports(
     mut hir: HirProgram,
     ids: &mut NodeIdGen,
+    imported_templates: &BTreeMap<String, &MacroTemplate>,
+    imported_bindings: &HashSet<String>,
 ) -> Result<HirProgram, Vec<Diagnostic>> {
     let stmts = mem::take(&mut hir.stmts);
-    let (mut stmts, templates, mut diagnostics) = collect_templates(stmts);
+    let (mut stmts, mut local_templates, mut diagnostics) = collect_templates(stmts);
+    for template in local_templates.values_mut() {
+        template
+            .definition_bindings
+            .extend(imported_bindings.iter().cloned());
+    }
+    let mut templates = BTreeMap::new();
+    for (name, template) in &local_templates {
+        templates.insert(name.clone(), template);
+    }
+    for (name, template) in imported_templates {
+        templates.entry(name.clone()).or_insert(*template);
+    }
     if templates.is_empty() {
         hir.stmts = stmts;
         return if diagnostics.is_empty() {
@@ -38,13 +58,29 @@ pub fn expand_macros(
             Err(diagnostics)
         };
     }
-    let global_callees = collect_global_callees(&stmts, &templates);
+
+    let mut protected = HashSet::new();
+    let mut top_level_renames = imported_bindings.clone();
+    for template in templates.values() {
+        protected.extend(template.definition_bindings.iter().cloned());
+        if imported_templates.contains_key(&template.name) {
+            top_level_renames.extend(template.definition_bindings.iter().cloned());
+        }
+    }
+    protected.extend(
+        crate::typeck::methods::builtin_signatures()
+            .into_iter()
+            .map(|(name, _)| name),
+    );
+    let caller_scope = hir.macro_scopes.push(None);
+    deconflict_caller(&mut stmts, protected, top_level_renames, caller_scope);
+    let macro_names = templates.keys().cloned().collect();
     let mut expander = Expander {
         ids,
         expansions: &mut hir.expansions,
         scopes: &mut hir.macro_scopes,
-        templates,
-        global_callees,
+        templates: &templates,
+        macro_names,
         diagnostics: Vec::new(),
         total_expansions: 0,
     };
@@ -73,8 +109,8 @@ struct Expander<'a> {
     ids: &'a mut NodeIdGen,
     expansions: &'a mut crate::hir::ExpansionTable,
     scopes: &'a mut crate::hir::MacroScopeTable,
-    templates: BTreeMap<String, MacroTemplate>,
-    global_callees: HashSet<String>,
+    templates: &'a BTreeMap<String, &'a MacroTemplate>,
+    macro_names: HashSet<String>,
     diagnostics: Vec<Diagnostic>,
     total_expansions: usize,
 }
@@ -87,12 +123,13 @@ impl Expander<'_> {
                     if self.is_macro_call(expr) {
                         self.expand_call(expr, depth, stack);
                     } else {
+                        self.normalize_macro_spawn_target(expr);
                         push_expr_children(expr, stack, depth);
                     }
                 }
                 NodeMut::Stmt(stmt) => {
                     if matches!(&stmt.kind, HirStmtKind::MacroDef { .. }) {
-                        self.diagnostics.push(with_labels(
+                        let mut diagnostic = with_labels(
                             Diagnostic::new(
                                 "E3203",
                                 Severity::Error,
@@ -103,7 +140,13 @@ impl Expander<'_> {
                                 stmt.span.source_span,
                                 "nested macro definition",
                             )],
-                        ));
+                        );
+                        Self::attach_expansion_backtrace(
+                            self.expansions,
+                            &mut diagnostic,
+                            stmt.span.expansion,
+                        );
+                        self.diagnostics.push(diagnostic);
                         stmt.kind = HirStmtKind::Commit;
                     } else {
                         push_stmt_children(stmt, stack, depth);
@@ -111,6 +154,49 @@ impl Expander<'_> {
                 }
             }
         }
+    }
+
+    fn normalize_macro_spawn_target(&mut self, expr: &mut HirExpr) {
+        let is_macro_target = matches!(
+            &expr.kind,
+            HirExprKind::Spawn {
+                target: HirSpawnTarget::Call {
+                    callee: HirCallee::Name(name),
+                    ..
+                }
+            } if self.templates.contains_key(name)
+        );
+        if !is_macro_target {
+            return;
+        }
+        let HirExprKind::Spawn { target } = &mut expr.kind else {
+            unreachable!("spawn target shape checked above");
+        };
+        let span = expr.span;
+        let scopes = expr.scopes;
+        let call = HirExpr::new(
+            self.ids.alloc(),
+            span,
+            scopes,
+            HirExprKind::Literal(Literal::Nil(span.span)),
+        );
+        let previous = mem::replace(target, HirSpawnTarget::Expr(Box::new(call)));
+        let HirSpawnTarget::Call {
+            callee,
+            args,
+            named_args,
+        } = previous
+        else {
+            unreachable!("macro spawn target was a direct call");
+        };
+        let HirSpawnTarget::Expr(call) = target else {
+            unreachable!("macro spawn target was normalized to an expression");
+        };
+        call.kind = HirExprKind::Call {
+            callee,
+            args,
+            named_args,
+        };
     }
 
     fn is_macro_call(&self, expr: &HirExpr) -> bool {
@@ -146,13 +232,14 @@ impl Expander<'_> {
             diagnostic
                 .notes
                 .push(format!("maximum recursion depth is {MAX_RECURSION_DEPTH}"));
+            Self::attach_expansion_backtrace(self.expansions, &mut diagnostic, expr.span.expansion);
             self.diagnostics.push(diagnostic);
             expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
             return;
         }
         if self.total_expansions >= MAX_TOTAL_EXPANSIONS {
             let (name, def_site) = self.call_name_and_def(expr);
-            self.diagnostics.push(with_labels(
+            let mut diagnostic = with_labels(
                 Diagnostic::new(
                     "E3204",
                     Severity::Error,
@@ -165,7 +252,12 @@ impl Expander<'_> {
                     Label::primary(expr.span.source_span, "expansion budget exceeded"),
                     Label::secondary(def_site, "macro definition"),
                 ],
+            );
+            diagnostic.notes.push(format!(
+                "total expansion budget is {MAX_TOTAL_EXPANSIONS}; compilation fails closed"
             ));
+            Self::attach_expansion_backtrace(self.expansions, &mut diagnostic, expr.span.expansion);
+            self.diagnostics.push(diagnostic);
             expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
             return;
         }
@@ -205,10 +297,14 @@ impl Expander<'_> {
             self.run(&mut arg_stack);
         }
 
+        let diagnostic_start = self.diagnostics.len();
         let slots =
             match self.align_arguments(&name, &params, args, named_args, call_site, def_site) {
                 Some(slots) => slots,
                 None => {
+                    for diagnostic in &mut self.diagnostics[diagnostic_start..] {
+                        Self::attach_expansion_backtrace(self.expansions, diagnostic, parent);
+                    }
                     expr.kind = HirExprKind::Literal(Literal::Nil(expr.span.span));
                     return;
                 }
@@ -233,7 +329,16 @@ impl Expander<'_> {
             .scopes
             .head()
             .expect("template clone receives a fresh scope");
-        let mut hygiene = Hygiene::new(&params, body_scope, &self.global_callees);
+        let mut hygiene = Hygiene::new(
+            &params,
+            body_scope,
+            self.templates
+                .get(&name)
+                .expect("macro template remains registered")
+                .definition_bindings
+                .clone(),
+            self.macro_names.clone(),
+        );
         hygiene.stmt(&mut body);
         substitute_parameters(&mut body, &slots, self.ids, self.scopes, expansion);
 
@@ -247,6 +352,42 @@ impl Expander<'_> {
         );
         *expr = wrapper;
         push_expr_children(expr, stack, depth + 1);
+    }
+
+    fn attach_expansion_backtrace(
+        expansions: &crate::hir::ExpansionTable,
+        diagnostic: &mut Diagnostic,
+        parent: Option<ExpansionId>,
+    ) {
+        let Some(parent) = parent else {
+            return;
+        };
+        let frames = expansions.backtrace(parent);
+        if frames.is_empty() {
+            return;
+        }
+        diagnostic.notes.push("expansion backtrace:".to_string());
+        for (depth, frame) in frames.iter().enumerate() {
+            diagnostic.labels.push(Label::secondary(
+                frame.call_site,
+                format!("expansion call {} ({})", depth + 1, frame.macro_name),
+            ));
+            diagnostic.labels.push(Label::secondary(
+                frame.def_site,
+                format!("expansion definition {} ({})", depth + 1, frame.macro_name),
+            ));
+            diagnostic.notes.push(format!(
+                "  {}: {} call at {} {}..{}; definition at {} {}..{}",
+                depth + 1,
+                frame.macro_name,
+                frame.call_site.source_id().get(),
+                frame.call_site.start(),
+                frame.call_site.end(),
+                frame.def_site.source_id().get(),
+                frame.def_site.start(),
+                frame.def_site.end()
+            ));
+        }
     }
 
     fn call_name_and_def(&self, expr: &HirExpr) -> (String, crate::common::span::SourceSpan) {
@@ -384,53 +525,6 @@ fn arity_diagnostic(
         .notes
         .push(format!("expected {expected} arguments, got {actual}"));
     diagnostic
-}
-
-fn collect_global_callees(
-    stmts: &[HirStmt],
-    templates: &BTreeMap<String, MacroTemplate>,
-) -> HashSet<String> {
-    let mut names = HashSet::new();
-    for stmt in stmts {
-        match &stmt.kind {
-            HirStmtKind::Let { name, .. }
-            | HirStmtKind::FnDef { name, .. }
-            | HirStmtKind::StructDef { name, .. }
-            | HirStmtKind::EnumDef { name, .. }
-            | HirStmtKind::TraitDef { name, .. }
-            | HirStmtKind::TypeAlias { name, .. }
-            | HirStmtKind::EffectSig { name, .. }
-            | HirStmtKind::Worker { name, .. } => {
-                names.insert(name.clone());
-            }
-            HirStmtKind::Import(path) => {
-                if let Some(name) = path.rsplit("::").next() {
-                    names.insert(name.to_string());
-                }
-            }
-            HirStmtKind::Export { decl, .. } => collect_decl_callee(decl, &mut names),
-            _ => {}
-        }
-    }
-    names.extend(templates.keys().cloned());
-    names
-}
-
-fn collect_decl_callee(stmt: &HirStmt, names: &mut HashSet<String>) {
-    match &stmt.kind {
-        HirStmtKind::Let { name, .. }
-        | HirStmtKind::FnDef { name, .. }
-        | HirStmtKind::StructDef { name, .. }
-        | HirStmtKind::EnumDef { name, .. }
-        | HirStmtKind::TraitDef { name, .. }
-        | HirStmtKind::TypeAlias { name, .. }
-        | HirStmtKind::EffectSig { name, .. }
-        | HirStmtKind::Worker { name, .. } => {
-            names.insert(name.clone());
-        }
-        HirStmtKind::Export { decl, .. } => collect_decl_callee(decl, names),
-        _ => {}
-    }
 }
 
 fn substitute_parameters(

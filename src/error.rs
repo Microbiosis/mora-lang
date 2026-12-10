@@ -7,6 +7,7 @@
 use std::fmt;
 
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
 
 /// Unified error type across Mora compilation, typechecking, VM, concurrency, and async I/O layers.
 ///
@@ -21,6 +22,11 @@ pub enum MoraError {
     Parse(String),
     /// Typechecker internal or constraint error.
     Typeck(String),
+    /// Typechecker failure that retains structured frontend diagnostics.
+    TypeckDiagnostics {
+        message: String,
+        diagnostics: Vec<Diagnostic>,
+    },
     /// VM execution, lookup, arity, or domain runtime failure.
     Runtime(String),
     /// Asynchronous / spawned task panic, join failure, or lifecycle error.
@@ -58,10 +64,26 @@ impl MoraError {
         }
     }
 
+    /// Structured frontend diagnostics retained by a typechecker failure.
+    pub fn diagnostics(&self) -> &[Diagnostic] {
+        match self {
+            Self::TypeckDiagnostics { diagnostics, .. } => diagnostics,
+            Self::Spanned { source, .. } => source.diagnostics(),
+            _ => &[],
+        }
+    }
+
     /// Convert a structured [`crate::typeck::TypeError`] into a spanned [`MoraError`].
     pub fn from_type_error(err: &crate::typeck::TypeError) -> Self {
         let formatted = crate::typeck::format_error(err);
-        let base = Self::Typeck(formatted);
+        let base = if let Some(diagnostic) = &err.diagnostic {
+            Self::TypeckDiagnostics {
+                message: formatted,
+                diagnostics: vec![diagnostic.clone()],
+            }
+        } else {
+            Self::Typeck(formatted)
+        };
         if err.line > 0 {
             base.with_span(Span::new(err.line, err.column))
         } else {
@@ -80,7 +102,18 @@ impl MoraError {
             .map(crate::typeck::format_error)
             .collect::<Vec<_>>()
             .join("\n");
-        let base = Self::Typeck(joined);
+        let diagnostics = errs
+            .iter()
+            .filter_map(|error| error.diagnostic.clone())
+            .collect::<Vec<_>>();
+        let base = if diagnostics.is_empty() {
+            Self::Typeck(joined)
+        } else {
+            Self::TypeckDiagnostics {
+                message: joined,
+                diagnostics,
+            }
+        };
         if let Some(first) = errs.first()
             && first.line > 0
         {
@@ -94,7 +127,7 @@ impl MoraError {
     pub fn kind_name(&self) -> &'static str {
         match self {
             Self::Parse(_) => "parse",
-            Self::Typeck(_) => "typeck",
+            Self::Typeck(_) | Self::TypeckDiagnostics { .. } => "typeck",
             Self::Runtime(_) => "runtime",
             Self::Task(_) => "task",
             Self::Channel(_) => "channel",
@@ -112,6 +145,7 @@ impl MoraError {
         match self {
             Self::Parse(msg)
             | Self::Typeck(msg)
+            | Self::TypeckDiagnostics { message: msg, .. }
             | Self::Runtime(msg)
             | Self::Task(msg)
             | Self::Channel(msg)
@@ -135,6 +169,7 @@ impl MoraError {
         match self {
             Self::Spanned { span, source } => match source.as_ref() {
                 Self::Typeck(_) => Self::Typeck(format!("{prefix}{}", source.message())),
+                Self::TypeckDiagnostics { .. } => source.with_prefix(prefix),
                 _ => Self::Spanned {
                     span: *span,
                     source: Box::new(source.with_prefix(prefix)),
@@ -145,6 +180,17 @@ impl MoraError {
                 match self {
                     Self::Parse(_) => Self::Parse(prefixed),
                     Self::Typeck(_) => Self::Typeck(prefixed),
+                    Self::TypeckDiagnostics { diagnostics, .. } => Self::TypeckDiagnostics {
+                        message: prefixed,
+                        diagnostics: diagnostics
+                            .iter()
+                            .cloned()
+                            .map(|mut diagnostic| {
+                                diagnostic.message = format!("{prefix}{}", diagnostic.message);
+                                diagnostic
+                            })
+                            .collect(),
+                    },
                     Self::Runtime(_) => Self::Runtime(prefixed),
                     Self::Task(_) => Self::Task(prefixed),
                     Self::Channel(_) => Self::Channel(prefixed),
@@ -174,6 +220,7 @@ impl fmt::Display for MoraError {
         match self {
             Self::Parse(msg) => write!(f, "parse error: {}", msg),
             Self::Typeck(msg) => write!(f, "typeck error: {}", msg),
+            Self::TypeckDiagnostics { message, .. } => write!(f, "typeck error: {}", message),
             Self::Runtime(msg) => write!(f, "{}", msg),
             Self::Task(msg) => write!(f, "task error: {}", msg),
             Self::Channel(msg) => write!(f, "channel error: {}", msg),

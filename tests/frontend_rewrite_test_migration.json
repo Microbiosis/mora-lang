@@ -2905,6 +2905,55 @@
       "reason": "R3-3 adds compile-time hygienic macro contract coverage for non macro program identity and diagnostics are preserved.",
       "related_item": "Task R3-3",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macros_expand_across_transitive_module_graph",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies exported macro bodies expand through direct and transitive ModuleGraph imports before lowering.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::macro_free_identifiers_use_the_definition_site_top_level_closure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies free identifiers resolve in the macro definition-site top-level closure instead of capturing caller locals.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::macro_builtin_callees_do_not_capture_caller_local_bindings",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies known builtin callees remain hygienically distinct from caller-local bindings.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_macro_free_identifiers_keep_their_definition_module_binding",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies imported macros retain definition-module bindings when the caller shadows the same name.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::macro_diagnostics_keep_structure_and_traceability_in_production_boundaries",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies structured labels, notes, SourceIds, and expansion backtraces survive typecheck, pipeline, unified error, CLI formatting, and LSP boundaries.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::spawn_target_macro_calls_expand_before_typechecking_and_lowering",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies spawn treats a macro invocation as its target and expands it before typechecking and lowering.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::total_expansion_budget_fails_closed_with_structured_diagnostics",
+      "category": "added",
+      "reason": "R3-3 Fix Round 1 verifies deterministic total expansion budget exhaustion returns structured E3204 diagnostics.",
+      "related_item": "Task R3-3 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

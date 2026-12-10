@@ -860,7 +860,15 @@ fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnosti
         out.extend(
             tree.type_errors
                 .iter()
-                .map(|error| type_error_diagnostic(error, text, positions)),
+                .map(|error| match &error.diagnostic {
+                    Some(diagnostic) => source_diagnostic(
+                        diagnostic,
+                        tree.cst.source_id(),
+                        positions,
+                        "mora-typeck",
+                    ),
+                    None => type_error_diagnostic(error, text, positions),
+                }),
         );
     }
     out
@@ -881,6 +889,20 @@ fn source_diagnostic(
         ((0, 0), (0, 0))
     };
     let mut message = format!("{}: {}", diagnostic.code, diagnostic.message);
+    for label in &diagnostic.labels {
+        message.push_str(&format!(
+            "; {} {} {}..{}: {}",
+            if label.primary {
+                "primary"
+            } else {
+                "secondary"
+            },
+            label.span.source_id().get(),
+            label.span.start(),
+            label.span.end(),
+            label.message
+        ));
+    }
     for note in &diagnostic.notes {
         message.push_str(&format!("; {note}"));
     }

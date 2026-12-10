@@ -1,11 +1,14 @@
 //! Owned HIR macro templates and deterministic template collection.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 use std::mem;
 
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
 use crate::common::span::SourceSpan;
-use crate::hir::{HirStmt, HirStmtKind, MacroScopeSet, NodeIdRef};
+use crate::hir::clone::{CloneCtx, clone_stmt};
+use crate::hir::{
+    HirProgram, HirStmt, HirStmtKind, MacroScopeSet, MacroScopeTable, NodeIdGen, NodeIdRef,
+};
 
 use super::hygiene::MAX_TEMPLATE_DEPTH;
 
@@ -18,6 +21,7 @@ pub struct MacroTemplate {
     pub def_site: SourceSpan,
     pub definition: NodeIdRef,
     pub definition_scope: MacroScopeSet,
+    pub definition_bindings: HashSet<String>,
 }
 
 /// Remove macro definitions from executable HIR while retaining their owned
@@ -29,10 +33,21 @@ pub fn collect_templates(
     BTreeMap<String, MacroTemplate>,
     Vec<Diagnostic>,
 ) {
+    let mut visible_bindings = HashSet::new();
     let mut executable = Vec::with_capacity(stmts.len());
     let mut templates: BTreeMap<String, MacroTemplate> = BTreeMap::new();
     let mut diagnostics = Vec::new();
     for mut stmt in stmts {
+        let binding_name = stmt_binding_name(&stmt).map(str::to_string);
+        let is_macro_def = matches!(&stmt.kind, HirStmtKind::MacroDef { .. })
+            || matches!(
+                &stmt.kind,
+                HirStmtKind::Export { decl, .. } if matches!(&decl.kind, HirStmtKind::MacroDef { .. })
+            );
+        let definition_bindings = visible_bindings.clone();
+        if !is_macro_def && let Some(name) = &binding_name {
+            visible_bindings.insert(name.clone());
+        }
         let def_site = stmt.span.source_span;
         let definition = stmt.id();
         let definition_scope = stmt.scopes;
@@ -59,6 +74,7 @@ pub fn collect_templates(
             executable.push(stmt);
             continue;
         };
+        visible_bindings.insert(name.clone());
         let template = MacroTemplate {
             name: name.clone(),
             params: params.clone(),
@@ -66,6 +82,7 @@ pub fn collect_templates(
             def_site,
             definition,
             definition_scope,
+            definition_bindings: definition_bindings.clone(),
         };
         if let Some(previous) = templates.get(&name) {
             diagnostics.push(with_labels(
@@ -94,6 +111,64 @@ pub fn collect_templates(
 fn with_labels(mut diagnostic: Diagnostic, labels: Vec<Label>) -> Diagnostic {
     diagnostic.labels = labels;
     diagnostic
+}
+
+fn stmt_binding_name(stmt: &HirStmt) -> Option<&str> {
+    match &stmt.kind {
+        HirStmtKind::Let { name, .. }
+        | HirStmtKind::FnDef { name, .. }
+        | HirStmtKind::StructDef { name, .. }
+        | HirStmtKind::EnumDef { name, .. }
+        | HirStmtKind::TraitDef { name, .. }
+        | HirStmtKind::TypeAlias { name, .. }
+        | HirStmtKind::EffectSig { name, .. }
+        | HirStmtKind::Worker { name, .. }
+        | HirStmtKind::KernelDef { name, .. }
+        | HirStmtKind::MacroDef { name, .. } => Some(name),
+        HirStmtKind::Export { decl, .. } => stmt_binding_name(decl),
+        _ => None,
+    }
+}
+
+/// Clone exported macro templates into graph-owned storage without executing or
+/// expanding them. The source module keeps its original HIR for symbol projection.
+pub(crate) fn collect_exported_templates(
+    program: &HirProgram,
+    ids: &mut NodeIdGen,
+    scopes: &mut MacroScopeTable,
+) -> BTreeMap<String, MacroTemplate> {
+    let mut visible_bindings = HashSet::new();
+    let mut templates = BTreeMap::new();
+    for stmt in &program.stmts {
+        let HirStmtKind::Export { decl, .. } = &stmt.kind else {
+            if let Some(name) = stmt_binding_name(stmt) {
+                visible_bindings.insert(name.to_string());
+            }
+            continue;
+        };
+        let HirStmtKind::MacroDef { name, params, body } = &decl.kind else {
+            if let Some(name) = stmt_binding_name(stmt) {
+                visible_bindings.insert(name.to_string());
+            }
+            continue;
+        };
+        let mut ctx = CloneCtx::new(ids, scopes, None, None);
+        let body = clone_stmt(body, &mut ctx);
+        templates.insert(
+            name.clone(),
+            MacroTemplate {
+                name: name.clone(),
+                params: params.clone(),
+                definition: body.id(),
+                definition_scope: stmt.scopes,
+                def_site: stmt.span.source_span,
+                body,
+                definition_bindings: visible_bindings.clone(),
+            },
+        );
+        visible_bindings.insert(name.clone());
+    }
+    templates
 }
 
 fn validate_template(template: &MacroTemplate) -> Option<Diagnostic> {

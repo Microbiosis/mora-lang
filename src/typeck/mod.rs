@@ -44,6 +44,7 @@ use std::collections::HashMap;
 // 共享类型（Span 等）统一来自 crate::common；语言类型数据模型统一来自
 // crate::common::types（定义唯一 home），本模块只保留诊断与符号表。
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
 use crate::common::types::Type;
 
 // ===================================================================
@@ -62,6 +63,9 @@ pub struct TypeError {
     pub actual: Option<String>,
     /// 修复建议（可选）
     pub hint: Option<String>,
+    /// Full frontend diagnostic when the producer has one. Legacy type errors
+    /// keep this empty; macro and HIR diagnostics must not be flattened.
+    pub diagnostic: Option<Diagnostic>,
 }
 
 impl TypeError {
@@ -73,6 +77,26 @@ impl TypeError {
             expected: None,
             actual: None,
             hint: None,
+            diagnostic: None,
+        }
+    }
+
+    pub(crate) fn from_diagnostic(diagnostic: Diagnostic) -> Self {
+        Self {
+            line: 0,
+            column: 0,
+            message: diagnostic.message.clone(),
+            expected: None,
+            actual: None,
+            hint: None,
+            diagnostic: Some(diagnostic),
+        }
+    }
+
+    pub(crate) fn prefix_message(&mut self, prefix: &str) {
+        self.message = format!("{prefix}{}", self.message);
+        if let Some(diagnostic) = &mut self.diagnostic {
+            diagnostic.message = format!("{prefix}{}", diagnostic.message);
         }
     }
 
@@ -85,6 +109,7 @@ impl TypeError {
             expected: None,
             actual: None,
             hint: None,
+            diagnostic: None,
         }
     }
 
@@ -103,6 +128,7 @@ impl TypeError {
             expected: Some(expected.into()),
             actual: Some(actual.into()),
             hint: Some(hint.into()),
+            diagnostic: None,
         }
     }
 
@@ -121,6 +147,7 @@ impl TypeError {
             expected: Some(expected.into()),
             actual: Some(actual.into()),
             hint: Some(hint.into()),
+            diagnostic: None,
         }
     }
 
@@ -133,6 +160,36 @@ impl TypeError {
 
 /// 格式化错误信息（含修复建议）
 pub fn format_error(err: &TypeError) -> String {
+    if let Some(diagnostic) = &err.diagnostic {
+        let mut rendered = format!("{}: {}", diagnostic.code, diagnostic.message);
+        for label in &diagnostic.labels {
+            let kind = if label.primary {
+                "primary"
+            } else {
+                "secondary"
+            };
+            rendered.push_str(&format!(
+                "\n  {kind} {} at {}..{}: {}",
+                label.span.source_id().get(),
+                label.span.start(),
+                label.span.end(),
+                label.message
+            ));
+        }
+        for note in &diagnostic.notes {
+            rendered.push_str(&format!("\n  note: {note}"));
+        }
+        for suggestion in &diagnostic.suggestions {
+            rendered.push_str(&format!(
+                "\n  suggestion {} at {}..{}: {}",
+                suggestion.span.source_id().get(),
+                suggestion.span.start(),
+                suggestion.span.end(),
+                suggestion.message
+            ));
+        }
+        return rendered;
+    }
     // v0.104.6 D126：`line == 0` 表示这条诊断**没有可用的位置**（`Span::default()`），
     // 典型来源是约束求解阶段 —— `Constraint` 不携带 span，于是
     // `unify` 失败时只能报 `span: None`，一路渲染成「line 0」。

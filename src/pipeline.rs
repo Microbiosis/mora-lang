@@ -343,7 +343,7 @@ fn compile_graph_modules(
         let typed = elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
             .map_err(|mut errors| {
                 for error in &mut errors {
-                    error.message = format!("in imported module '{path}': {}", error.message);
+                    error.prefix_message(&format!("in imported module '{path}': "));
                 }
                 PipelineError::Typeck(errors)
             })?;
@@ -382,7 +382,7 @@ fn validate_graph_modules(graph: &mut ModuleGraph) -> Vec<TypeError> {
             elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
         {
             for error in &mut module_errors {
-                error.message = format!("in imported module '{path}': {}", error.message);
+                error.prefix_message(&format!("in imported module '{path}': "));
             }
             errors.extend(module_errors);
         }

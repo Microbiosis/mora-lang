@@ -173,3 +173,12 @@ The complete serialized all-target log is retained at `target/r3-2-all-targets.l
 
 - The Accepted frontend rewrite ADR targets v2 `fn`/`pub`/`const` syntax, while the current production CST/HIR still enters through legacy `task`/`export` syntax. R3-2 enforces the semantic boundary on the real current HIR shapes and does not implement the later syntax cutover. The current legacy parser also lowers `let mut` to a `Let` plus assignment statement, so validation can emit `E3101` plus `E3100`; the module is still rejected before typechecking/lowering.
 - `validate_library_module` and `ModuleGraphError::Syntax` retain structured diagnostics and `SourceSpan`, but the existing `PipelineError::Syntax(String)` boundary renders them into text. Preserving structured library diagnostics through CLI/LSP is an existing pipeline-wide limitation outside R3-2's stated file scope.
+
+## Final acceptance verdict
+
+Verdict: **APPROVE**. The independent R3-2 acceptance review has no open High or Critical findings. Verified full-suite baseline: 295 result groups; 2579 passed; 0 failed; 2 ignored.
+
+Non-blocking findings:
+
+- **Medium — diagnostic flattening.** `validate_library_module` and `ModuleGraphError::Syntax` retain structured diagnostics and `SourceSpan`, but the existing `PipelineError::Syntax(String)` boundary renders them into text. Preserving structured library diagnostics through CLI/LSP remains an existing pipeline-wide limitation outside R3-2's stated scope.
+- **Low — legacy `let mut` diagnostic noise.** The current legacy parser lowers `let mut` to `Let` plus an assignment statement, so validation can emit both `E3101` and `E3100`. The module is still rejected before typechecking or lowering; the duplicate diagnostic noise is non-blocking for the current HIR semantics.

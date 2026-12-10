@@ -3094,6 +3094,13 @@
       "reason": "R3-3 Fix Round 4 verifies imported definition-site bindings remain module-local through closure aliases forwarded across transitive macro imports.",
       "related_item": "Task R3-3 Fix Round 4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_definition_site_binding_is_captured_through_private_macro_helper",
+      "category": "added",
+      "reason": "R3-3 Fix Round 5 verifies imported definition-site bindings are captured through private helper macro templates instead of resolving to a later caller-visible binding.",
+      "related_item": "Task R3-3 Fix Round 5",
+      "added_kind": "regression_test"
     }
   ]
 }

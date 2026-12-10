@@ -519,3 +519,80 @@ The complete serialized all-target log is retained at `target/r3-3-fix-round-4-a
 ### Concerns
 
 None. No R3-4 or later work was implemented. No push or merge was performed.
+
+## Fix Round 5
+
+Base HEAD: `8f22d1fdbd3b0a10672a494ec135c7640660e10e`.
+
+### Root-cause fixes
+
+- **Private-helper imported capture:** imported binding discovery now scans every local macro template in the definition module, not only exported templates. A private helper that references an imported definition-site value therefore causes the defining module to create the same module-local closure alias as a direct exported reference.
+- **Private-helper closure publication:** closure-alias metadata and runtime closure-export publication now include private helper templates. The existing all-template rename propagation and environment refresh then rewrite helper references to the published module-local closure identity before expansion.
+- **Definition-module isolation preserved:** imported templates are not recaptured against the importing module. They retain their own definition-module closure identities, while direct imported capture, private task/value/macro helpers, public callable contracts, sequential identity, graph traversal, and diagnostics remain unchanged.
+
+### Failing-first evidence
+
+The retained RED run at `target/r3-3-fix-round-5-red.log` reports:
+
+```text
+tests/macro_hygiene.rs
+running 34 tests
+33 passed; 1 failed; 0 ignored
+```
+
+The failure reproduced an imported `OFFSET` referenced only by a private helper macro resolving to the later caller-visible value:
+
+```text
+left: Int(102)
+right: Int(42)
+```
+
+The Fix Round 5 regression is:
+
+- `imported_definition_site_binding_is_captured_through_private_macro_helper`
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 443
+new_passed      = 2173 - 0 + 443 = 2616
+```
+
+`tests/frontend_rewrite_test_migration.json` registers the Fix Round 5 test as a `regression_test` entry for `Task R3-3 Fix Round 5`; the A10 guard expects 443 additions and 2616 passed tests. `tests/test_classification.json` keeps `tests/macro_hygiene.rs` as `Contract` and records imported definition-site capture through private helper macro templates.
+
+### Final verification
+
+```text
+cargo test --test macro_hygiene --test frontend_rewrite_test_migration --test test_classification
+34 macro_hygiene + 11 A10/classification passed; 0 failed; 0 ignored
+
+cargo fmt --all
+PASS
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-3-fix-round-5-clippy.log
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-3-fix-round-5-all-targets.log
+result groups: 296
+passed: 2616
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+
+git diff --check
+PASS
+```
+
+The complete serialized all-target log is retained at `target/r3-3-fix-round-5-all-targets.log`.
+
+### Concerns
+
+None. No R3-4 or later work was implemented. No push or merge was performed.

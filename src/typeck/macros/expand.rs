@@ -132,10 +132,7 @@ pub(crate) fn prepare_macros_with_imports(
         }
     }
     if let Some(module) = closure_namespace {
-        for template in local_templates
-            .values()
-            .filter(|template| template.exported)
-        {
+        for template in local_templates.values() {
             for original in &template.closure_bindings {
                 let internal = template
                     .definition_binding_ids
@@ -248,10 +245,7 @@ fn capture_imported_bindings(
     module: ModuleId,
 ) {
     let mut captured = BTreeSet::new();
-    for template in local_templates
-        .values()
-        .filter(|template| template.exported)
-    {
+    for template in local_templates.values() {
         captured.extend(
             template
                 .definition_bindings
@@ -302,9 +296,6 @@ fn capture_imported_bindings(
             .write()
             .expect("macro environment lock must not be poisoned");
         for (name, template) in local_templates.iter() {
-            if !template.exported {
-                continue;
-            }
             let captured: Vec<String> = aliases
                 .keys()
                 .filter(|original| {

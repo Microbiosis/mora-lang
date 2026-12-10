@@ -770,3 +770,21 @@ fn imported_definition_site_binding_gets_module_local_closure() {
     let source = "import \"offset_b\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
+
+#[test]
+fn imported_definition_site_binding_is_captured_through_private_macro_helper() {
+    let modules = VirtualModules::from([
+        ("offset_d".to_string(), "export let OFFSET = 40".to_string()),
+        (
+            "offset_a".to_string(),
+            "import \"offset_d\"\nmacro helper()\n  OFFSET\nend\nexport macro add_offset(x)\n  x + helper()\nend"
+                .to_string(),
+        ),
+        (
+            "offset_b".to_string(),
+            "import \"offset_a\"\nexport let OFFSET = 100".to_string(),
+        ),
+    ]);
+    let source = "import \"offset_b\"\nadd_offset(2)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}

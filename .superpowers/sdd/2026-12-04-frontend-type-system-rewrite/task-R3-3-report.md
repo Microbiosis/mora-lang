@@ -603,3 +603,11 @@ None. No R3-4 or later work was implemented. No push or merge was performed.
 - Final HEAD: `60669c27698c9975816e59ab6801fceaf43c6dc5`
 - Full suite: 296 groups, 2616 passed, 0 failed, 2 ignored
 - Final re-review: `task-R3-3-fix-round-5-rereview.md`
+
+## Final gate and cleanup
+
+- Final plan gate: exit code 0; verdict **PASS / clean** (`pre-R4-4` profile).
+- Gate log: `task-R3-3-gate.log`.
+- Cleanup: exit code 0; removed 23,123 files, 13.2 GiB total.
+- Cleanup log: `.superpowers/sdd/cleanup.log`.
+- Post-cleanup `target/`: absent.

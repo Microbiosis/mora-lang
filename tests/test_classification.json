@@ -836,7 +836,7 @@
     },
     "tests/macro_hygiene.rs": {
       "class": "Contract",
-      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, imported and transitive templates, later-import-wins nested environments, sequential caller-rename propagation, module-scoped private and exported definition-site closures, export-name preservation, builtin and macro lexical shadowing, path-sensitive diamond ordering, bidirectional hygiene, fresh identity, scope/span propagation, structured production and graph-aware LSP diagnostics, spawn targets, expansion budgets, and runtime-symbol absence."
+      "note": "Contract tests for owned-HIR compile-time hygienic macro expansion, imported and transitive templates, later-import-wins nested environments, public callable metadata beside closure aliases, sequential top-level declaration identity, module-scoped private, exported, and imported definition-site closures with transitive forwarding, export-name preservation, builtin and macro lexical shadowing, path-sensitive diamond ordering, bidirectional hygiene, fresh identity, scope/span propagation, structured production and graph-aware LSP diagnostics, spawn targets, expansion budgets, and runtime-symbol absence."
     },
     "tests/match_numeric_patterns.rs": {
       "class": "Contract",

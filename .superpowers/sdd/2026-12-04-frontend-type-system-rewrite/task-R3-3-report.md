@@ -444,3 +444,78 @@ The complete serialized all-target log is retained at `target/r3-3-fix-round-3-a
 ### Concerns
 
 None. No R3-4 or later work was implemented. No push or merge was performed.
+
+## Fix Round 4
+
+Base HEAD: `a80cf1512387ba179ca2e304f71466853f6e8599`.
+
+### Root-cause fixes
+
+- **Public callable contracts beside closure aliases:** module projection no longer replaces a public callable declaration with its runtime closure-export identity. It publishes both names with the same arity, parameter specification, and effect row, so captured exported callables retain their public contract while closure aliases remain runtime-reachable.
+- **Sequential same-name declaration identity:** caller deconfliction now records the exact declaring `NodeIdRef` for every visible top-level binding, including consecutive declarations with the same source name. Public export aliases are still created only when the internal name actually changes.
+- **Module-local imported definition-site closures:** imported macro closure targets are forwarded into the importing module, and referenced imported bindings are captured through module-local closure aliases before template refresh. Transitive macro imports therefore retain the definition module's binding instead of resolving a same-named binding in a later importing module.
+
+### Failing-first evidence
+
+The retained RED run at `target/r3-3-fix-round-4-red.log` reports:
+
+```text
+tests/macro_hygiene.rs
+running 33 tests
+30 passed; 3 failed; 0 ignored
+```
+
+The three failures reproduced the missing public callable metadata, sequential same-name declarations collapsing to the later value (`4` instead of `3`), and an imported definition-site binding resolving to the importer's value (`102` instead of `42`).
+
+The three Fix Round 4 regressions are:
+
+- `exported_captured_callable_keeps_its_public_contract`
+- `sequential_same_name_bindings_keep_definition_identity`
+- `imported_definition_site_binding_gets_module_local_closure`
+
+### A10 accounting
+
+```text
+baseline_passed = 2173
+removed         = 0
+added           = 442
+new_passed      = 2173 - 0 + 442 = 2615
+```
+
+`tests/frontend_rewrite_test_migration.json` registers all three Fix Round 4 tests as `regression_test` entries for `Task R3-3 Fix Round 4`; the A10 guard expects 442 additions and 2615 passed tests. `tests/test_classification.json` keeps `tests/macro_hygiene.rs` as `Contract` and records public callable metadata, sequential declaration identity, and module-local imported closure forwarding.
+
+### Final verification
+
+```text
+cargo test --test macro_hygiene
+33 passed; 0 failed; 0 ignored
+
+cargo test --test frontend_rewrite_test_migration --test test_classification
+11 passed; 0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-3-fix-round-4-clippy.log
+
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-3-fix-round-4-all-targets.log
+exit code: 0
+result groups: 296
+passed: 2615
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+
+git diff --check
+PASS
+```
+
+The complete serialized all-target log is retained at `target/r3-3-fix-round-4-all-targets.log`.
+
+### Concerns
+
+None. No R3-4 or later work was implemented. No push or merge was performed.

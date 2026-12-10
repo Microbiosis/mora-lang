@@ -112,7 +112,9 @@ impl Hygiene {
 
     fn bind(&mut self, original: &str) -> String {
         let at_top_level = self.scopes.len() == 1;
+        let shadows_top_level = at_top_level && self.scopes[0].contains_key(original);
         let rename = !self.caller_mode
+            || shadows_top_level
             || (self.definition_bindings.contains(original)
                 && (!at_top_level || self.top_level_renames.contains(original)));
         let fresh = if rename {
@@ -618,10 +620,10 @@ pub(super) fn deconflict_caller(
         hygiene.stmt(stmt);
         if let Some(previous) = previous
             && let Some(current) = declaration_name(stmt)
-            && previous != current
         {
+            let renamed = previous != current;
             binding_renames.insert(previous_id, (previous, current.to_string()));
-            if let Some(public) = public_names.into_iter().next() {
+            if renamed && let Some(public) = public_names.into_iter().next() {
                 export_aliases.insert(current.to_string(), public);
             }
         }

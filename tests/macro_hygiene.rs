@@ -5,12 +5,14 @@ use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
 use mora::common::ids::SourceId;
+use mora::common::types::EffectRow;
 use mora::hir::{ExpansionId, HirChildRef, HirExprKind, HirProgram, NodeIdGen, parse_hir};
 use mora::mir::control::{BuiltinFnId, OptLevel};
 use mora::runtime::vm::execute_program;
 use mora::typeck::elaborate::elaborate;
 use mora::typeck::macros::{MAX_RECURSION_DEPTH, expand_macros};
 use mora::typeck::modules::VirtualModules;
+use mora::typeck::modules::graph::ModuleGraph;
 use mora::value::Value;
 
 fn expand(source: &str) -> HirProgram {
@@ -712,5 +714,59 @@ fn imported_macro_exported_binding_stays_in_its_definition_module() {
         ),
     ]);
     let source = "import \"offset_a\"\nimport \"offset_b\"\nadd_offset(2)\n";
+    assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
+}
+
+#[test]
+fn exported_captured_callable_keeps_its_public_contract() {
+    let module = "export task helper(x: int): int\n  return x + 1\nend\n\
+                  export macro add_one(x)\n  helper(x)\nend";
+    let modules = VirtualModules::from([("callable_contract".to_string(), module.to_string())]);
+    let graph = ModuleGraph::from_sources(&[("callable_contract", module)])
+        .expect("graph with a captured exported callable must resolve");
+    let symbols = graph
+        .imported_symbols(graph.root())
+        .expect("root imported symbols");
+    assert_eq!(symbols.fn_arities.get("helper"), Some(&1));
+    let spec = symbols
+        .fn_param_specs
+        .get("helper")
+        .expect("public callable must retain its parameter spec");
+    assert_eq!(spec.names, vec!["x".to_string()]);
+    assert_eq!(
+        symbols.fn_effect_rows.get("helper"),
+        Some(&EffectRow::Empty)
+    );
+
+    mora::pipeline::compile_source_with_diagnostics(
+        "import \"callable_contract\"\nhelper(y=41)\n",
+        Some(&modules),
+        OptLevel::None,
+    )
+    .expect_err("the public callable must reject an unknown named argument");
+}
+
+#[test]
+fn sequential_same_name_bindings_keep_definition_identity() {
+    let source = "let x = 1\nmacro a()\n  x\nend\n\
+                  let x = 2\nmacro b()\n  x\nend\n\
+                  a() + b()\n";
+    assert_eq!(run(source), Value::Int(3));
+}
+
+#[test]
+fn imported_definition_site_binding_gets_module_local_closure() {
+    let modules = VirtualModules::from([
+        ("offset_d".to_string(), "export let OFFSET = 40".to_string()),
+        (
+            "offset_a".to_string(),
+            "import \"offset_d\"\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+        ),
+        (
+            "offset_b".to_string(),
+            "import \"offset_a\"\nexport let OFFSET = 100".to_string(),
+        ),
+    ]);
+    let source = "import \"offset_b\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }

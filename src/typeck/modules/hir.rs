@@ -649,13 +649,13 @@ fn project_module(
         else {
             continue;
         };
-        let closure_export = program.closure_exports().get(name).cloned();
-        let projected_name = closure_export.clone().unwrap_or_else(|| name.clone());
-        if !callable_seen.insert(projected_name.clone()) {
-            continue; // 与 HM 的 entry().or_insert 同口径：同名先出现者生效。
-        }
         let has_default: Vec<bool> = params.iter().map(|param| param.default.is_some()).collect();
         let min_arity = has_default.iter().filter(|has| !**has).count();
+        let param_spec = FnParamSpec {
+            names: params.iter().map(|param| param.name.clone()).collect(),
+            has_default,
+            min_arity,
+        };
         // 效果行优先取 HIR HM 的推断结果（注解声明行或体行不动点）；
         // 推断器未登记该名字时退回注解，保证投影不丢信息。
         let effect_row = inferred
@@ -663,19 +663,24 @@ fn project_module(
             .get(name)
             .cloned()
             .or_else(|| effect_annotation.clone());
-        decls.push(ModuleDecl {
-            exported: *exported || closure_export.is_some(),
-            name: projected_name,
-            kind: ModuleDeclKind::Callable {
-                arity: Some(params.len()),
-                param_spec: Some(FnParamSpec {
-                    names: params.iter().map(|param| param.name.clone()).collect(),
-                    has_default,
-                    min_arity,
-                }),
-                effect_row,
-            },
-        });
+        let mut projected = vec![(name.clone(), *exported)];
+        if let Some(runtime) = program.closure_exports().get(name).cloned() {
+            projected.push((runtime, true));
+        }
+        for (projected_name, exported) in projected {
+            if !callable_seen.insert(projected_name.clone()) {
+                continue; // 与 HM 的 entry().or_insert 同口径：同名先出现者生效。
+            }
+            decls.push(ModuleDecl {
+                exported,
+                name: projected_name,
+                kind: ModuleDeclKind::Callable {
+                    arity: Some(params.len()),
+                    param_spec: Some(param_spec.clone()),
+                    effect_row: effect_row.clone(),
+                },
+            });
+        }
     }
 
     // 8) effect 声明：HIR lowering 已为 effect 声明建 `HirStmtKind::EffectSig`

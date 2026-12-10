@@ -3073,6 +3073,27 @@
       "reason": "R3-3 Fix Round 3 verifies a 45-module empty diamond DAG resolves quickly without exponential macro or metadata revisitation.",
       "related_item": "Task R3-3 Fix Round 3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::exported_captured_callable_keeps_its_public_contract",
+      "category": "added",
+      "reason": "R3-3 Fix Round 4 verifies captured exported callables retain public arity, parameter, and effect-row contracts and reject unknown named arguments.",
+      "related_item": "Task R3-3 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::sequential_same_name_bindings_keep_definition_identity",
+      "category": "added",
+      "reason": "R3-3 Fix Round 4 verifies ordinary sequential same-name top-level declarations capture their exact definition-site NodeIdRef.",
+      "related_item": "Task R3-3 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/macro_hygiene.rs::imported_definition_site_binding_gets_module_local_closure",
+      "category": "added",
+      "reason": "R3-3 Fix Round 4 verifies imported definition-site bindings remain module-local through closure aliases forwarded across transitive macro imports.",
+      "related_item": "Task R3-3 Fix Round 4",
+      "added_kind": "regression_test"
     }
   ]
 }

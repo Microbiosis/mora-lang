@@ -7,7 +7,10 @@ use std::sync::{Arc, RwLock};
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
 use crate::common::span::SourceSpan;
 use crate::hir::clone::{CloneCtx, clone_stmt};
-use crate::hir::{HirStmt, HirStmtKind, MacroScopeSet, MacroScopeTable, NodeIdGen, NodeIdRef};
+use crate::hir::{
+    HirCallee, HirChildRef, HirExprKind, HirSpawnTarget, HirStmt, HirStmtKind, MacroScopeSet,
+    MacroScopeTable, NodeIdGen, NodeIdRef, children_of_expr, children_of_stmt,
+};
 
 use super::hygiene::MAX_TEMPLATE_DEPTH;
 
@@ -70,6 +73,79 @@ impl MacroTemplate {
             .collect()
     }
 
+    pub(crate) fn closure_targets(&self) -> HashSet<String> {
+        let mut targets = HashSet::new();
+        let mut visited = HashSet::new();
+        let mut stack = vec![self.clone()];
+        while let Some(template) = stack.pop() {
+            if !visited.insert(template.def_site) {
+                continue;
+            }
+            targets.extend(
+                template
+                    .binding_renames
+                    .values()
+                    .filter(|name| name.starts_with("$mora_macro_closure_"))
+                    .cloned(),
+            );
+            let environment = template
+                .definition_macros
+                .read()
+                .expect("macro environment lock must not be poisoned");
+            stack.extend(environment.values().map(|template| (**template).clone()));
+        }
+        targets
+    }
+
+    pub(crate) fn referenced_bindings(&self, candidates: &HashSet<String>) -> HashSet<String> {
+        let mut found = HashSet::new();
+        let mut record = |name: &str| {
+            if candidates.contains(name) && !self.params.iter().any(|param| param == name) {
+                found.insert(name.to_string());
+            }
+        };
+        let mut stack = vec![HirChildRef::Stmt(&self.body)];
+        let mut children = Vec::new();
+        while let Some(node) = stack.pop() {
+            match node {
+                HirChildRef::Expr(expr) => match &expr.kind {
+                    HirExprKind::Variable(name) => record(name),
+                    HirExprKind::Call { callee, .. } => match callee {
+                        HirCallee::Name(name)
+                        | HirCallee::GenericName { name, .. }
+                        | HirCallee::Var(name) => record(name),
+                        HirCallee::Method(_, _)
+                        | HirCallee::Evaluated(_)
+                        | HirCallee::Builtin(_) => {}
+                    },
+                    HirExprKind::Spawn {
+                        target: HirSpawnTarget::Call { callee, .. },
+                    } => match callee {
+                        HirCallee::Name(name)
+                        | HirCallee::GenericName { name, .. }
+                        | HirCallee::Var(name) => record(name),
+                        HirCallee::Method(_, _)
+                        | HirCallee::Evaluated(_)
+                        | HirCallee::Builtin(_) => {}
+                    },
+                    _ => {}
+                },
+                HirChildRef::Stmt(stmt) => {
+                    if let HirStmtKind::Assign { target, .. } = &stmt.kind {
+                        record(target);
+                    }
+                }
+            }
+            children.clear();
+            match node {
+                HirChildRef::Expr(expr) => children_of_expr(expr, &mut children),
+                HirChildRef::Stmt(stmt) => children_of_stmt(stmt, &mut children),
+            }
+            stack.extend(children.drain(..).rev());
+        }
+        found
+    }
+
     pub(crate) fn add_imported_macros(
         &self,
         imported: &BTreeMap<String, MacroTemplate>,
@@ -97,9 +173,10 @@ impl MacroTemplate {
             .expect("macro environment lock must not be poisoned");
         for (name, template) in environment.iter_mut() {
             if local_names.contains(name) {
+                let referenced = template.referenced_bindings(names);
                 Arc::make_mut(template)
                     .definition_bindings
-                    .extend(names.iter().cloned());
+                    .extend(referenced);
             }
         }
     }

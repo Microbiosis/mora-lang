@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_612;
+const EXPECTED_NEW_PASSED: u64 = 2_615;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,7 +204,7 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 439);
+    assert_eq!(ledger.entries.len(), 442);
     assert!(
         ledger
             .entries
@@ -658,6 +658,9 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/macro_hygiene.rs::imported_macro_exported_binding_stays_in_its_definition_module",
         "tests/module_graph.rs::graph_projection_reverses_export_aliases_for_bindings_and_callables",
         "tests/module_graph.rs::diamond_macro_visibility_traversal_is_bounded",
+        "tests/macro_hygiene.rs::exported_captured_callable_keeps_its_public_contract",
+        "tests/macro_hygiene.rs::sequential_same_name_bindings_keep_definition_identity",
+        "tests/macro_hygiene.rs::imported_definition_site_binding_gets_module_local_closure",
     ];
     expected.sort();
     assert_eq!(actual, expected);

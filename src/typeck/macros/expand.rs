@@ -1,6 +1,6 @@
 //! Deterministic compile-time expansion of macro calls over owned HIR.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::mem;
 use std::sync::Arc;
 
@@ -57,6 +57,9 @@ pub(crate) fn prepare_macros_with_imports(
     imported_bindings: &HashSet<String>,
     closure_namespace: Option<ModuleId>,
 ) -> Result<MacroPreparation, Vec<Diagnostic>> {
+    if let Some(module) = closure_namespace {
+        forward_imported_macro_closures(&mut hir, imported_templates, module);
+    }
     let stmts = mem::take(&mut hir.stmts);
     let (mut stmts, mut local_templates, diagnostics) =
         collect_templates(stmts, hir.closure_exports().clone());
@@ -73,6 +76,9 @@ pub(crate) fn prepare_macros_with_imports(
         for template in local_templates.values_mut() {
             template.refresh_from_environment();
         }
+    }
+    if let Some(module) = closure_namespace {
+        capture_imported_bindings(&mut stmts, &mut local_templates, imported_bindings, module);
     }
 
     let imported_names = imported_templates.keys().cloned().collect::<HashSet<_>>();
@@ -186,6 +192,148 @@ pub(crate) fn prepare_macros_with_imports(
         local_templates,
         templates,
     })
+}
+
+fn forward_imported_macro_closures(
+    hir: &mut HirProgram,
+    imported_templates: &BTreeMap<String, &MacroTemplate>,
+    module: ModuleId,
+) {
+    let targets = imported_templates
+        .values()
+        .filter(|template| template.exported)
+        .flat_map(|template| template.closure_targets())
+        .collect::<BTreeSet<_>>();
+    if targets.is_empty() {
+        return;
+    }
+    let import_index = hir
+        .stmts
+        .iter()
+        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Import(_)))
+        .expect("imported macro closures require an import statement");
+    let anchor = &hir.stmts[import_index];
+    let span = anchor.span;
+    let scopes = anchor.scopes;
+    let insert_at = import_index + 1;
+    let mut ids = NodeIdGen::new();
+    for (index, target) in targets.into_iter().enumerate() {
+        let internal = format!("$mora_forward_{}_{}", module.get(), index);
+        let value = HirExpr::new(
+            ids.alloc(),
+            span,
+            scopes,
+            HirExprKind::Variable(target.clone()),
+        );
+        let stmt = HirStmt::new(
+            ids.alloc(),
+            span,
+            scopes,
+            HirStmtKind::Let {
+                name: internal.clone(),
+                type_hint: None,
+                value: Some(value),
+                init_body: None,
+            },
+        );
+        hir.closure_exports.insert(internal, target);
+        hir.stmts.insert(insert_at + index, stmt);
+    }
+}
+
+fn capture_imported_bindings(
+    stmts: &mut Vec<HirStmt>,
+    local_templates: &mut BTreeMap<String, MacroTemplate>,
+    imported_bindings: &HashSet<String>,
+    module: ModuleId,
+) {
+    let mut captured = BTreeSet::new();
+    for template in local_templates
+        .values()
+        .filter(|template| template.exported)
+    {
+        captured.extend(
+            template
+                .definition_bindings
+                .intersection(imported_bindings)
+                .cloned(),
+        );
+    }
+    if captured.is_empty() {
+        return;
+    }
+
+    let import_index = stmts
+        .iter()
+        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Import(_)))
+        .expect("imported macro bindings require an import statement");
+    let anchor = &stmts[import_index];
+    let span = anchor.span;
+    let scopes = anchor.scopes;
+    let insert_at = import_index + 1;
+    let mut ids = NodeIdGen::new();
+    let mut aliases = BTreeMap::new();
+    for original in captured {
+        let internal = format!("$mora_import_{}_{}", module.get(), original);
+        let value = HirExpr::new(
+            ids.alloc(),
+            span,
+            scopes,
+            HirExprKind::Variable(original.clone()),
+        );
+        let stmt = HirStmt::new(
+            ids.alloc(),
+            span,
+            scopes,
+            HirStmtKind::Let {
+                name: internal,
+                type_hint: None,
+                value: Some(value),
+                init_body: None,
+            },
+        );
+        aliases.insert(original, stmt.id());
+        stmts.insert(insert_at + aliases.len() - 1, stmt);
+    }
+
+    if let Some(shared) = local_templates.values().next() {
+        let mut environment = shared
+            .definition_macros
+            .write()
+            .expect("macro environment lock must not be poisoned");
+        for (name, template) in local_templates.iter() {
+            if !template.exported {
+                continue;
+            }
+            let captured: Vec<String> = aliases
+                .keys()
+                .filter(|original| {
+                    template.definition_bindings.contains(*original)
+                        && !template.definition_binding_ids.contains_key(*original)
+                })
+                .cloned()
+                .collect();
+            if captured.is_empty() {
+                continue;
+            }
+            if let Some(environment_template) = environment.get_mut(name) {
+                let environment_template = Arc::make_mut(environment_template);
+                for original in captured {
+                    if let Some(id) = aliases.get(&original) {
+                        environment_template
+                            .closure_bindings
+                            .insert(original.clone());
+                        environment_template
+                            .definition_binding_ids
+                            .insert(original, *id);
+                    }
+                }
+            }
+        }
+    }
+    for template in local_templates.values_mut() {
+        template.refresh_from_environment();
+    }
 }
 
 /// Expand a program whose caller binders and macro environments are already

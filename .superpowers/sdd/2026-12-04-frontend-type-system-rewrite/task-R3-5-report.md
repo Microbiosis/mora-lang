@@ -613,3 +613,10 @@ log: target/r3-5-fix-round-4-diff-check-final.log
 ## Fix Round 4 concerns
 
 None. No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+## Final Acceptance
+
+- Final verdict: **APPROVE / clean**
+- Final HEAD: `f3da9b7a6b4975ed740ae61166a5befb903286bd`
+- Serialized full suite: 295 result blocks, 2627 passed, 0 failed, 2 ignored
+- Final re-review: `task-R3-5-fix-round-4-rereview.md`

@@ -617,23 +617,15 @@ impl<'a> Lower<'a> {
         };
         let params_ctx = generics.all_names();
         let trait_generics = shape
-            .arg_groups
-            .first()
+            .trait_arg_group
+            .as_ref()
             .map(|clause| self.lower_generic_args(clause, &params_ctx))
             .unwrap_or_default();
-        let target_generics = if shape.saw_for {
-            shape
-                .arg_groups
-                .get(1)
-                .map(|clause| self.lower_generic_args(clause, &params_ctx))
-                .unwrap_or_default()
-        } else {
-            shape
-                .arg_groups
-                .first()
-                .map(|clause| self.lower_generic_args(clause, &params_ctx))
-                .unwrap_or_default()
-        };
+        let target_generics = shape
+            .target_arg_group
+            .as_ref()
+            .map(|clause| self.lower_generic_args(clause, &params_ctx))
+            .unwrap_or_default();
         let saved = self.replace_generics(params_ctx);
         let mut methods = Vec::new();
         for element in node.children() {

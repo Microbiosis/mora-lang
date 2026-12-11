@@ -461,11 +461,12 @@ fn project_module(
                                 has_default: method.default_body.is_some(),
                                 effect_row: inferred
                                     .results
-                                    .method_effect_row(&(
-                                        name.clone(),
-                                        name.clone(),
-                                        method.name.clone(),
-                                    ))
+                                    .method_effect_row(
+                                        &crate::typeck::rules::traits::MethodEffectKey::trait_default(
+                                            name,
+                                            &method.name,
+                                        ),
+                                    )
                                     .cloned()
                                     .or_else(|| method.effect_annotation.clone()),
                             })
@@ -579,6 +580,15 @@ fn project_module(
                 })
             })
             .unwrap_or_else(|| type_params.clone());
+        let binders =
+            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let impl_identity = crate::typeck::rules::traits::impl_key(
+            trait_name.as_deref().unwrap_or_default(),
+            target_type,
+            trait_generics,
+            target_generics,
+            &binders,
+        );
         let mut signatures = Vec::with_capacity(methods.len());
         for method in methods {
             let mut params = Vec::with_capacity(method.params.len());
@@ -622,10 +632,22 @@ fn project_module(
                 // 推断器未登记该方法时退回 lowering 保留的注解，避免投影丢信息。
                 effect_row: inferred
                     .method_effect_rows
-                    .get(&(
-                        trait_name.clone().unwrap_or_default(),
-                        target_type.clone(),
-                        method.name.clone(),
+                    .get(&crate::typeck::rules::traits::MethodEffectKey::Impl(
+                        match &trait_name {
+                            Some(trait_name) => {
+                                crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                                    trait_name,
+                                    target_type,
+                                    &method.name,
+                                    &impl_identity,
+                                )
+                            }
+                            None => crate::typeck::rules::traits::ImplMethodKey::inherent(
+                                target_type,
+                                &method.name,
+                                &impl_identity,
+                            ),
+                        },
                     ))
                     .cloned()
                     .or_else(|| method.effect_annotation.clone())
@@ -640,11 +662,7 @@ fn project_module(
                 trait_generics: trait_generics.clone(),
                 target_type: target_type.clone(),
                 target_generics: target_generics.clone(),
-                binders: crate::typeck::rules::traits::impl_binders(
-                    type_params,
-                    const_params,
-                    param_kinds,
-                ),
+                binders,
                 methods: signatures,
             },
         });
@@ -900,21 +918,21 @@ mod tests {
         );
         assert!(errors.is_empty(), "{errors:?}");
         assert!(
-            symbols
-                .inherent_impls
-                .contains_key(&("Box".to_string(), "get".to_string())),
+            symbols.inherent_impls.keys().any(|key| {
+                key.target_type == "Box" && key.method == "get" && key.trait_name.is_empty()
+            }),
             "导出结构体的 impl 必须可见"
         );
         assert!(
-            !symbols
-                .inherent_impls
-                .contains_key(&("Hidden".to_string(), "peek".to_string())),
+            !symbols.inherent_impls.keys().any(|key| {
+                key.target_type == "Hidden" && key.method == "peek" && key.trait_name.is_empty()
+            }),
             "私有结构体的私有 impl 不得传播"
         );
         assert!(
-            symbols
-                .inherent_impls
-                .contains_key(&("Mystery".to_string(), "reveal".to_string())),
+            symbols.inherent_impls.keys().any(|key| {
+                key.target_type == "Mystery" && key.method == "reveal" && key.trait_name.is_empty()
+            }),
             "export impl 必须可见（即使目标类型未导出）"
         );
     }

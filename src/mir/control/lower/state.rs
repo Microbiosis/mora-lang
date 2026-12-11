@@ -345,12 +345,10 @@ impl<'a> ProgramLowerer<'a> {
             MethodOwner::Trait(trait_name) => Some(trait_name.as_str()),
             MethodOwner::External => return Ok(()),
         };
-        let key = (
-            trait_name.unwrap_or_default().to_string(),
-            target.clone(),
-            method.to_string(),
-        );
-        if self.results.method_effect_row(&key).is_none() {
+        if !self
+            .results
+            .has_method_effect_row(trait_name, target, method)
+        {
             return Err(missing_conclusion(
                 spawn,
                 "method_effect_rows",
@@ -578,13 +576,15 @@ impl<'a> ProgramLowerer<'a> {
         trait_name: Option<&str>,
         target: &str,
         method: &str,
+        impl_key: &str,
         span: Span,
     ) -> MoraResult<()> {
-        let key = (
-            trait_name.unwrap_or_default().to_string(),
-            target.to_string(),
-            method.to_string(),
-        );
+        let key = crate::typeck::rules::traits::MethodEffectKey::Impl(match trait_name {
+            Some(trait_name) => crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                trait_name, target, method, impl_key,
+            ),
+            None => crate::typeck::rules::traits::ImplMethodKey::inherent(target, method, impl_key),
+        });
         if self.results.method_effect_row(&key).is_none() {
             let declaration = match trait_name {
                 Some(trait_name) => format!("impl<{trait_name} for {target}>::{method}"),
@@ -605,11 +605,7 @@ impl<'a> ProgramLowerer<'a> {
         method: &str,
         span: Span,
     ) -> MoraResult<()> {
-        let key = (
-            trait_name.to_string(),
-            trait_name.to_string(),
-            method.to_string(),
-        );
+        let key = crate::typeck::rules::traits::MethodEffectKey::trait_default(trait_name, method);
         if self.results.method_effect_row(&key).is_none() {
             return Err(MoraError::Other(format!(
                 "internal error: lowering requires `method_effect_rows` conclusion for trait default `trait {trait_name}::{method}` at line {} column {}",

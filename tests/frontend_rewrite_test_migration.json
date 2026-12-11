@@ -3532,6 +3532,41 @@
       "reason": "R3-5 Fix Round 1 allocates deterministic fresh open effect tails that cannot alias user row variables.",
       "related_item": "Task R3-5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::alpha_equivalent_two_binder_impls_are_rejected_locally",
+      "category": "added",
+      "reason": "R3-5 Fix Round 2 canonicalizes multi-binder impl variables by declaration position so alpha-equivalent local duplicates are rejected.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::alpha_equivalent_two_binder_default_only_impls_are_rejected_across_modules",
+      "category": "added",
+      "reason": "R3-5 Fix Round 2 rejects alpha-equivalent empty/default-only multi-binder impls across module boundaries.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::generic_impl_effect_rows_follow_the_receiver_instantiation",
+      "category": "added",
+      "reason": "R3-5 Fix Round 2 keeps effect dispatch keyed by canonical generic impl identity for each receiver instantiation.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::generic_child_override_does_not_suppress_another_instantiations_default",
+      "category": "added",
+      "reason": "R3-5 Fix Round 2 projects inherited default effects per impl identity without letting one generic override suppress another instantiation.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::imported_inherent_generic_impls_keep_distinct_signatures_and_effects",
+      "category": "added",
+      "reason": "R3-5 Fix Round 2 preserves distinct imported inherent impl identities, signatures, and effect rows.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
     }
   ]
 }

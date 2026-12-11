@@ -82,6 +82,7 @@
 //! 只有操作数/规则本身含开放成分（Any / Unknown / TypeVar / 未建模形态）时
 //! 才静默；`Unknown` 只作内部恢复值，不作为对外「接受」的依据。
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
@@ -331,9 +332,13 @@ struct Inferencer {
     imported_effect_rows: HashMap<String, EffectRow>,
     /// 导入模块的方法效果行：只作为分派初始表与中立结论使用，不参与本模块
     /// impl/trait 契约诊断，避免把导出声明误当成本模块定义。
-    imported_method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    imported_method_effect_rows: HashMap<crate::typeck::rules::traits::MethodEffectKey, EffectRow>,
+    /// 导入 impl 方法的完整身份与接收者形状，供效果行按实例分派。
+    imported_effect_methods: Vec<effect_row::EffectImplMethod>,
     /// 可见的导入 impl 声明；与本模块 impl 一起参与 coherence 检查。
     imported_impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
+    /// 本模块与导入的完整 trait impl 身份，供默认效果行按实例投影。
+    visible_impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
     /// 本模块固有 impl 方法签名（按声明顺序，先出现者优先）。
     inherent_methods: Vec<MethodSignature>,
     /// 本模块 trait impl 方法签名（按声明顺序）。
@@ -348,14 +353,14 @@ struct Inferencer {
     trait_table: TraitMethodTable,
     /// trait 名 → 父 trait 名（supertrait 链，方法分派按链匹配）。
     trait_parents: HashMap<String, Vec<String>>,
-    /// impl 方法 → 效果行（键 (trait 名或空串, 目标类型, 方法)），供预扫描填签名
-    /// 的效果行与 import 投影。
-    method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// impl 方法与 trait 默认方法 → 效果行；impl 键保留完整规范泛型身份。
+    method_effect_rows: HashMap<crate::typeck::rules::traits::MethodEffectKey, EffectRow>,
     /// trait 默认方法 → 效果行（键 (trait 名, 方法名)）；收尾时并入中立结论表。
     trait_default_effect_rows: HashMap<(String, String), EffectRow>,
-    /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。效果行树行走与
-    /// 闭包体行走用它合并被调方法的效果。
-    method_dispatch_rows: HashMap<(String, String), EffectRow>,
+    /// 最终身份感知的方法效果行，供边界检查与结论行走复用。
+    effect_impl_methods: Vec<effect_row::EffectImplMethod>,
+    /// 方法分派结论：(接收者类型键小写, 方法名小写) → 行并集。
+    method_dispatch_rows: RefCell<HashMap<(String, String), EffectRow>>,
     /// 程序内名义类型名（识别 `let 绑定 = 构造(...)` 的接收者类型）。
     nominal_names: HashSet<String>,
     /// 效果行接收者解析所需的声明类型事实。

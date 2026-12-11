@@ -1280,67 +1280,96 @@ impl Inferencer {
             .is_none()
             .then(|| receiver_target_key(receiver))
             .flatten();
-        if let Some(receiver_key) = &receiver_key
-            && let Some(signature) = crate::common::method_dispatch::select_target_method(
-                receiver_key,
-                self.inherent_methods
+        if receiver_key.is_some()
+            && let Some(signature) = self
+                .inherent_methods
+                .iter()
+                .filter(|signature| {
+                    signature.has_self
+                        && signature.name == method
+                        && impl_receiver_matches(&signature.receiver_ty, receiver)
+                })
+                .min_by(|left, right| {
+                    let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                        &left.receiver_ty,
+                        receiver,
+                    )
+                    .unwrap_or(u8::MAX);
+                    let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                        &right.receiver_ty,
+                        receiver,
+                    )
+                    .unwrap_or(u8::MAX);
+                    left_rank
+                        .cmp(&right_rank)
+                        .then_with(|| left.impl_key.cmp(&right.impl_key))
+                })
+                .cloned()
+        {
+            return Some(MethodResolution::Registered(Box::new(signature)));
+        }
+        let parents = |trait_name: &str| {
+            self.trait_parents
+                .get(trait_name)
+                .cloned()
+                .unwrap_or_default()
+        };
+        let declares = |trait_name: &str| {
+            self.trait_method_sigs.iter().any(|signature| {
+                signature.has_self
+                    && signature.name == method
+                    && signature.trait_name.as_deref() == Some(trait_name)
+            })
+        };
+        let explicit = |trait_name: &str| {
+            if static_trait.is_some() {
+                return None;
+            }
+            receiver_key.as_deref().and_then(|_| {
+                self.trait_impl_methods
                     .iter()
                     .filter(|signature| {
                         signature.has_self
                             && signature.name == method
+                            && signature.trait_name.as_deref() == Some(trait_name)
                             && impl_receiver_matches(&signature.receiver_ty, receiver)
                     })
-                    .map(|signature| (signature.target_key.as_str(), signature.clone())),
-            )
-        {
-            return Some(MethodResolution::Registered(Box::new(signature)));
-        }
-        let dispatch = crate::typeck::rules::traits::resolve_trait_method(
-            static_trait,
-            receiver_key.as_deref(),
-            &self.impl_trait_pairs,
-            |trait_name| {
-                self.trait_parents
-                    .get(trait_name)
+                    .min_by(|left, right| {
+                        let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                            &left.receiver_ty,
+                            receiver,
+                        )
+                        .unwrap_or(u8::MAX);
+                        let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                            &right.receiver_ty,
+                            receiver,
+                        )
+                        .unwrap_or(u8::MAX);
+                        left_rank
+                            .cmp(&right_rank)
+                            .then_with(|| left.impl_key.cmp(&right.impl_key))
+                    })
                     .cloned()
-                    .unwrap_or_default()
-            },
-            |trait_name| {
-                self.trait_method_sigs.iter().any(|signature| {
+            })
+        };
+        let default = |trait_name: &str| {
+            self.trait_method_sigs
+                .iter()
+                .find(|signature| {
                     signature.has_self
                         && signature.name == method
                         && signature.trait_name.as_deref() == Some(trait_name)
                 })
-            },
-            |trait_name| {
-                if static_trait.is_some() {
-                    return None;
-                }
-                receiver_key.as_deref().and_then(|receiver_key| {
-                    crate::common::method_dispatch::select_target_method(
-                        receiver_key,
-                        self.trait_impl_methods
-                            .iter()
-                            .filter(|signature| {
-                                signature.has_self
-                                    && signature.name == method
-                                    && signature.trait_name.as_deref() == Some(trait_name)
-                                    && impl_receiver_matches(&signature.receiver_ty, receiver)
-                            })
-                            .map(|signature| (signature.target_key.as_str(), signature.clone())),
-                    )
-                })
-            },
-            |trait_name| {
-                self.trait_method_sigs
-                    .iter()
-                    .find(|signature| {
-                        signature.has_self
-                            && signature.name == method
-                            && signature.trait_name.as_deref() == Some(trait_name)
-                    })
-                    .cloned()
-            },
+                .cloned()
+        };
+        let dispatch = crate::typeck::rules::traits::resolve_trait_method(
+            static_trait,
+            receiver_key.is_some().then_some(receiver),
+            &self.visible_impl_records,
+            parents,
+            declares,
+            explicit,
+            default,
         );
         match dispatch {
             crate::common::method_dispatch::TraitMethodDispatch::Explicit {

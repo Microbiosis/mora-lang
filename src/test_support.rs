@@ -110,7 +110,7 @@ pub fn set_lowering_cast_conclusion(
 /// removal. Test-only; the production contract stays read-only.
 pub fn clear_lowering_method_effect_row(
     typed: &mut crate::hir::TypedHirProgram,
-    key: (String, String, String),
+    key: crate::common::results::MethodEffectKey,
 ) {
     typed.results_mut().clear_method_effect_row_for_test(&key);
 }

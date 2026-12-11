@@ -372,9 +372,9 @@ fn graph_exports_direct_and_transitive_impl_methods() {
     }
     let symbols = graph.imported_symbols("a").expect("graph symbol table");
     assert!(
-        symbols
-            .inherent_impls
-            .contains_key(&("Box".to_string(), "get".to_string())),
+        symbols.inherent_impls.keys().any(|key| {
+            key.trait_name.is_empty() && key.target_type == "Box" && key.method == "get"
+        }),
         "graph-aware typechecking must receive transitive impl method signatures"
     );
 }
@@ -560,43 +560,46 @@ fn graph_projects_computed_imported_trait_default_effect_rows() {
     let symbols = graph
         .imported_symbols(graph.root())
         .expect("root symbol table must exist");
-    for key in [
-        (
-            "Observed".to_string(),
-            "Observed".to_string(),
-            "observe".to_string(),
-        ),
-        (
-            "Observed".to_string(),
-            "Target".to_string(),
-            "observe".to_string(),
-        ),
-    ] {
-        assert_eq!(
-            symbols.method_effect_rows.get(&key).map(|row| row.labels()),
-            Some(vec!["io"]),
-            "graph projection must retain the computed trait-default row for {key:?}: {:?}",
-            symbols.method_effect_rows
-        );
-    }
+    assert_eq!(
+        symbols
+            .method_effect_rows
+            .get(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default("Observed", "observe",)
+            )
+            .map(|row| row.labels()),
+        Some(vec!["io"]),
+        "graph projection must retain the trait-default declaration row: {:?}",
+        symbols.method_effect_rows
+    );
     assert!(
-        !symbols.method_effect_rows.contains_key(&(
-            "Observed".to_string(),
-            "Override".to_string(),
-            "observe".to_string(),
-        )),
+        symbols.method_effect_rows.iter().any(|(key, row)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Observed"
+                    && key.target_type == "Target"
+                    && key.method == "observe")
+                && row.labels() == ["io"]
+        }),
+        "graph projection must retain the computed default row for Target: {:?}",
+        symbols.method_effect_rows
+    );
+    assert!(
+        !symbols.method_effect_rows.iter().any(|(key, _)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Observed"
+                    && key.target_type == "Override"
+                    && key.method == "observe")
+        }),
         "an explicit override must not be replaced by the imported default: {:?}",
         symbols.method_effect_rows
     );
     assert!(
-        symbols
-            .method_effect_rows
-            .get(&(
-                "Child".to_string(),
-                "Override".to_string(),
-                "observe".to_string(),
-            ))
-            .is_some_and(|row| row.labels().is_empty()),
+        symbols.method_effect_rows.iter().any(|(key, row)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Child"
+                    && key.target_type == "Override"
+                    && key.method == "observe")
+                && row.labels().is_empty()
+        }),
         "the explicit override must retain its pure row: {:?}",
         symbols.method_effect_rows
     );

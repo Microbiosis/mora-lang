@@ -545,19 +545,30 @@ impl Inferencer {
             BinaryOp::Equal | BinaryOp::NotEqual => ("Eq", "eq"),
             _ => return None,
         };
-        let Type::Concrete { name, .. } = left else {
+        let Type::Concrete { .. } = left else {
             return None;
         };
         let signature = self
             .trait_impl_methods
             .iter()
-            .find(|signature| {
+            .filter(|signature| {
                 signature.has_self
                     && signature.name == method
                     && signature.trait_name.as_deref().is_some_and(|implemented| {
                         self.trait_chain_contains(implemented, trait_name)
                     })
-                    && signature.target_key.eq_ignore_ascii_case(name)
+                    && impl_receiver_matches(&signature.receiver_ty, left)
+            })
+            .min_by(|lhs, rhs| {
+                let left_rank =
+                    crate::typeck::rules::traits::impl_type_match_rank(&lhs.receiver_ty, left)
+                        .unwrap_or(u8::MAX);
+                let right_rank =
+                    crate::typeck::rules::traits::impl_type_match_rank(&rhs.receiver_ty, left)
+                        .unwrap_or(u8::MAX);
+                left_rank
+                    .cmp(&right_rank)
+                    .then_with(|| lhs.impl_key.cmp(&rhs.impl_key))
             })
             .cloned()?;
         Some(self.apply_method_signature(
@@ -595,13 +606,24 @@ impl Inferencer {
         let signature = self
             .trait_impl_methods
             .iter()
-            .find(|signature| {
+            .filter(|signature| {
                 signature.has_self
                     && signature.name == method
                     && signature.trait_name.as_deref().is_some_and(|implemented| {
                         self.trait_chain_contains(implemented, trait_name)
                     })
-                    && receiver_matches_target_key(operand, &signature.target_key)
+                    && impl_receiver_matches(&signature.receiver_ty, operand)
+            })
+            .min_by(|lhs, rhs| {
+                let left_rank =
+                    crate::typeck::rules::traits::impl_type_match_rank(&lhs.receiver_ty, operand)
+                        .unwrap_or(u8::MAX);
+                let right_rank =
+                    crate::typeck::rules::traits::impl_type_match_rank(&rhs.receiver_ty, operand)
+                        .unwrap_or(u8::MAX);
+                left_rank
+                    .cmp(&right_rank)
+                    .then_with(|| lhs.impl_key.cmp(&rhs.impl_key))
             })
             .cloned()?;
         Some(self.apply_method_signature(&signature, operand, &[], &[], &[]))

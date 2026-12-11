@@ -2,7 +2,7 @@
 
 ## Status
 
-**DONE.** Trait coherence, deterministic method resolution, effect-row set semantics, residual rows, namespace-collision rejection, and cross-module effect signatures are implemented and verified. A10 and classification metadata now match the 2601-pass suite.
+**DONE.** Trait coherence, deterministic method resolution, effect-row set semantics, residual rows, namespace-collision rejection, and cross-module effect signatures are implemented and verified. A10 and classification metadata now match the 2616-pass suite after Fix Round 2.
 
 Base HEAD: `0d36f92992384cf9c0c3a294adeab920fe0cbcdb`.
 
@@ -14,7 +14,7 @@ No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or m
 - `src/typeck/rules/effects.rs` owns effect-row normalization, unordered union, open-tail preservation, residual computation, effective rows, forbidden-label checks, and effect/type namespace collisions.
 - `src/typeck/hir_hm/**` delegates trait and effect decisions to those owners instead of embedding duplicate policy in inference, dispatch, prescan, or signature code.
 - `src/typeck/modules/**` preserves exported impl identities and generic arguments, reports cross-module coherence/namespace conflicts, and sanitizes imported effect rows through the effect-rule owner.
-- `tests/trait_effect_v2.rs` adds 8 Contract tests covering the complete R3-5 semantics matrix.
+- `tests/trait_effect_v2.rs` adds 23 Contract tests covering the complete R3-5 semantics matrix and both fix rounds.
 
 ## Semantics completed
 
@@ -270,5 +270,99 @@ log: target/r3-5-fix-round-1-diff-check-final.log
 ```
 
 ## Fix Round 1 concerns
+
+None. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+## Fix Round 2 — Generic Impl Identity
+
+**DONE.** Fix Round 2 resolves the remaining multi-binder alpha-equivalence and generic effect/inherent impl identity findings. The full serialized suite now passes 2616 tests. No R4-1 or later task was implemented.
+
+### Position-based multi-binder alpha-equivalence
+
+- Impl binders retain declaration order instead of being sorted by source name, and the canonical impl key includes binder arity.
+- HIR impl-header lowering now assigns generic argument groups to the trait or target by their position around `for`; a concrete target such as `Holder<int>` is no longer misread as a trait argument when the trait itself is non-generic.
+- Two-binder alpha-equivalent impls are rejected locally and across modules, including empty/default-only impls.
+
+### Canonical identity through effects, projection, and inherent imports
+
+- Neutral `ImplMethodKey` / `MethodEffectKey` values now carry the same canonical generic impl identity through signature registration, export, import merge, method lookup, effect rows, lowering, and default projection.
+- Effect dispatch selects applicable impls from full receiver shapes and resolves explicit/default rows through the shared trait dispatcher. Constructor receiver inference retains generic arguments, while dynamic receivers do not guess an impl row.
+- Explicit/default selection and override projection are per impl identity, so a pure `Child` override for one instantiation cannot suppress another instantiation's inherited `io` default.
+- Imported inherent impls are keyed by canonical identity rather than `(target, method)`. `Holder<int>.get()` and `Holder<string>.get()` retain distinct signatures and effect rows.
+- Method return conclusions and lowering's declaration requirements also carry the impl identity.
+
+### Classification, A10, and Any census
+
+- `tests/test_classification.json` already classifies `tests/trait_effect_v2.rs` as `Contract`; the five new Fix Round 2 regressions are covered by that file-level classification.
+- The A10 ledger now contains 515 entries: 477 additions, 34 removals, and 4 count-neutral semantic replacements. All five new regressions are registered as `added` / `regression_test`.
+
+```text
+baseline_passed = 2173
+removed         = 34   (20 eval_removed + 14 repl_removed)
+added           = 477
+new_passed      = 2173 - 34 + 477 = 2616
+```
+
+- `src/typeck/lint/any_census.json` and `tests/any_policy.rs` retain the required line-reference refresh. The census remains 364 occurrences; the reviewed file count moves from 51 to 52 because the existing dispatch wildcard moved from `type_util.rs` to `rules/traits.rs`. The fixed baseline remains 354 occurrences across 46 files, and Fix Round 2 introduces no net new `Any` occurrence.
+
+### Verification
+
+Red evidence was retained before implementation:
+
+```text
+cargo test --test trait_effect_v2 --no-fail-fast
+log: target/r3-5-fix-round-2-red.log
+result: 18 passed; 5 failed; 0 ignored
+```
+
+Focused trait/effect/type-soundness/module/lowering and guard matrix:
+
+```text
+cargo test --test trait_effect_v2 --test algebraic_effects --test type_soundness \
+  --test module_graph --test lowering_typed_results \
+  --test effect_row_receiver_environments --test hir_hm_family4 \
+  --test typeck_results_contract --test frontend_rewrite_test_migration \
+  --test test_classification --test any_policy --no-fail-fast
+log: target/r3-5-fix-round-2-focused-final-2.log
+exit code: 0
+result blocks: 11
+passed: 169
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Full serialized all-target suite:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-5-fix-round-2-all-targets.log
+exit code: 0
+result blocks: 295
+passed: 2616
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+Final static gates:
+
+```text
+cargo fmt --all -- --check
+PASS
+log: target/r3-5-fix-round-2-fmt-final.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-5-fix-round-2-clippy-final-2.log
+
+git diff --check
+PASS
+log: target/r3-5-fix-round-2-diff-check-final.log
+```
+
+## Fix Round 2 concerns
 
 None. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.

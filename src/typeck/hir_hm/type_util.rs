@@ -185,49 +185,7 @@ pub(crate) fn receiver_matches_target_key(receiver: &Type, target_key: &str) -> 
 /// instantiations such as `impl Trait for Holder<int>` and
 /// `impl Trait for Holder<string>` from collapsing onto the same target key.
 pub(crate) fn impl_receiver_matches(registered: &Type, actual: &Type) -> bool {
-    match (registered, actual) {
-        (Type::Any, _) | (_, Type::Any) => true,
-        (Type::TypeVar(_), _) | (_, Type::TypeVar(_)) => true,
-        (Type::Union(members), _) => members
-            .iter()
-            .any(|member| impl_receiver_matches(member, actual)),
-        (
-            Type::Concrete {
-                name: left,
-                generics: left_generics,
-                ..
-            },
-            Type::Concrete {
-                name: right,
-                generics: right_generics,
-                ..
-            },
-        ) => {
-            left.eq_ignore_ascii_case(right)
-                && left_generics.len() == right_generics.len()
-                && left_generics
-                    .iter()
-                    .zip(right_generics)
-                    .all(|(left, right)| impl_receiver_matches(left, right))
-        }
-        (Type::List(left), Type::List(right))
-        | (Type::Channel(left), Type::Channel(right))
-        | (Type::TaskHandle(left), Type::TaskHandle(right)) => impl_receiver_matches(left, right),
-        (Type::Dict(lk, lv), Type::Dict(rk, rv)) => {
-            impl_receiver_matches(lk, rk) && impl_receiver_matches(lv, rv)
-        }
-        (Type::Result_(lok, le), Type::Result_(rok, re)) => {
-            impl_receiver_matches(lok, rok) && impl_receiver_matches(le, re)
-        }
-        (Type::Tuple(left), Type::Tuple(right)) => {
-            left.len() == right.len()
-                && left
-                    .iter()
-                    .zip(right)
-                    .all(|(left, right)| impl_receiver_matches(left, right))
-        }
-        _ => registered == actual,
-    }
+    crate::typeck::rules::traits::impl_type_matches(registered, actual)
 }
 
 /// 接收者的泛型实参（impl 方法签名代换用：目标类型参数 ← 这一列）。

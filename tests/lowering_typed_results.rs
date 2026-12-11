@@ -788,12 +788,7 @@ fn clearing_spawn_expression_effect_row_fails_closed() {
 fn clearing_spawned_method_effect_row_fails_at_the_spawn_node() {
     let (program, spawn) = spawn_fixture();
     let output = mora::typeck::hir_hm::infer_program(&program);
-    assert!(
-        output
-            .results
-            .method_effect_row(&(String::new(), "Point".to_string(), "get".to_string()))
-            .is_some()
-    );
+    assert!(output.results.has_method_effect_row(None, "Point", "get"));
     let typed = elaborate_with_cleared(program, Some("method_effect_rows"));
     let error = lower_typed(&typed, typed.results())
         .expect_err("spawned method effect row must be required");
@@ -813,11 +808,11 @@ fn clearing_trait_default_method_effect_row_fails_closed() {
     assert!(
         output
             .results
-            .method_effect_row(&(
-                "Describe".to_string(),
-                "Describe".to_string(),
-                "describe".to_string(),
-            ))
+            .method_effect_row(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default(
+                    "Describe", "describe",
+                ),
+            )
             .is_some()
     );
     let typed = elaborate_with_cleared(program, Some("method_effect_rows"));
@@ -836,21 +831,17 @@ fn spawn_uses_trait_default_method_effect_row() {
     assert!(
         output
             .results
-            .method_effect_row(&(
-                "Describe".to_string(),
-                "Describe".to_string(),
-                "describe".to_string(),
-            ))
+            .method_effect_row(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default(
+                    "Describe", "describe",
+                ),
+            )
             .is_some()
     );
     assert!(
         output
             .results
-            .method_effect_row(&(
-                "Describe".to_string(),
-                "Point".to_string(),
-                "describe".to_string(),
-            ))
+            .method_effect_row_for(Some("Describe"), "Point", "describe")
             .is_some()
     );
 
@@ -863,14 +854,18 @@ fn spawn_uses_trait_default_method_effect_row() {
     // 所以节点 id 必须取自本次构建的 fixture。
     let (program, spawn) = trait_default_spawn_fixture();
     let mut typed = elaborate(program, None).expect("trait-default spawn fixture must elaborate");
-    mora::test_support::clear_lowering_method_effect_row(
-        &mut typed,
-        (
-            "Describe".to_string(),
-            "Point".to_string(),
-            "describe".to_string(),
-        ),
-    );
+    let projected_key = typed
+        .results()
+        .method_effect_rows()
+        .find(|(key, _)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Describe"
+                    && key.target_type == "Point"
+                    && key.method == "describe")
+        })
+        .map(|(key, _)| key.clone())
+        .expect("projected trait-default effect row");
+    mora::test_support::clear_lowering_method_effect_row(&mut typed, projected_key);
     let error = lower_typed(&typed, typed.results())
         .expect_err("inherited trait-default spawn effect row must be required");
     assert_internal_conclusion_error(&error, "method_effect_rows", spawn);
@@ -901,23 +896,22 @@ h.join()
     .expect("parse supertrait-default spawn fixture");
     let output = mora::typeck::hir_hm::infer_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    for key in [
-        (
-            "Parent".to_string(),
-            "Parent".to_string(),
-            "describe".to_string(),
-        ),
-        (
-            "Parent".to_string(),
-            "Point".to_string(),
-            "describe".to_string(),
-        ),
-    ] {
-        assert!(
-            output.results.method_effect_row(&key).is_some(),
-            "supertrait default effect row {key:?} must be projected"
-        );
-    }
+    assert!(
+        output
+            .results
+            .method_effect_row(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default("Parent", "describe",),
+            )
+            .is_some(),
+        "supertrait default declaration row must be present"
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row_for(Some("Parent"), "Point", "describe")
+            .is_some(),
+        "supertrait default effect row must be projected to Point"
+    );
 
     let typed = elaborate(program, None).expect("supertrait-default spawn fixture must elaborate");
     let control =
@@ -989,33 +983,33 @@ h.join()
         "imported Child impl pair must be visible"
     );
     assert!(
-        symbols.method_effect_rows.contains_key(&(
-            "Parent".to_string(),
-            "Point".to_string(),
-            "describe".to_string(),
-        )),
+        symbols.method_effect_rows.iter().any(|(key, _)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Parent"
+                    && key.target_type == "Point"
+                    && key.method == "describe")
+        }),
         "import pre-scan must project the Parent default row to Point: {:?}",
         symbols.method_effect_rows
     );
     let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    for key in [
-        (
-            "Parent".to_string(),
-            "Parent".to_string(),
-            "describe".to_string(),
-        ),
-        (
-            "Parent".to_string(),
-            "Point".to_string(),
-            "describe".to_string(),
-        ),
-    ] {
-        assert!(
-            output.results.method_effect_row(&key).is_some(),
-            "imported supertrait default effect row {key:?} must be projected"
-        );
-    }
+    assert!(
+        output
+            .results
+            .method_effect_row(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default("Parent", "describe",),
+            )
+            .is_some(),
+        "imported supertrait default declaration row must be present"
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row_for(Some("Parent"), "Point", "describe")
+            .is_some(),
+        "imported supertrait default effect row must be projected to Point"
+    );
 
     let typed =
         TypedHirProgram::elaborate_with_imports(program, output.results, output.imported_infos)
@@ -1096,11 +1090,17 @@ h.join()
 
     let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    let default_key = (
-        "Parent".to_string(),
-        "Point".to_string(),
-        "describe".to_string(),
-    );
+    let default_key = output
+        .results
+        .method_effect_rows()
+        .find(|(key, _)| {
+            matches!(key, mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "Parent"
+                    && key.target_type == "Point"
+                    && key.method == "describe")
+        })
+        .map(|(key, _)| key.clone())
+        .expect("imported supertrait default row must be projected to Point");
     let default_row = output
         .results
         .method_effect_row(&default_key)
@@ -1109,26 +1109,17 @@ h.join()
         });
     assert_eq!(default_row.labels(), vec!["async".to_string()]);
 
-    let override_key = (
-        "Child".to_string(),
-        "Override".to_string(),
-        "describe".to_string(),
-    );
     assert!(
         output
             .results
-            .method_effect_row(&override_key)
+            .method_effect_row_for(Some("Child"), "Override", "describe")
             .is_some_and(|row| row.labels().is_empty()),
         "the explicit local override must retain its own pure effect row"
     );
     assert!(
         output
             .results
-            .method_effect_row(&(
-                "Parent".to_string(),
-                "Override".to_string(),
-                "describe".to_string(),
-            ))
+            .method_effect_row_for(Some("Parent"), "Override", "describe")
             .is_none(),
         "the imported default must not overwrite an explicit local override"
     );
@@ -1200,24 +1191,30 @@ let description = spawn router.describe()
     .expect("parse imported-method spawn fixture");
     let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    for key in [
-        (String::new(), "Router".to_string(), "serve".to_string()),
-        (
-            "Describe".to_string(),
-            "Describe".to_string(),
-            "describe".to_string(),
-        ),
-        (
-            "Describe".to_string(),
-            "Router".to_string(),
-            "describe".to_string(),
-        ),
-    ] {
-        assert!(
-            output.results.method_effect_row(&key).is_some(),
-            "imported method effect row {key:?} must reach TypeckResults"
-        );
-    }
+    assert!(
+        output
+            .results
+            .has_method_effect_row(None, "Router", "serve"),
+        "imported inherent method effect row must reach TypeckResults"
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row(
+                &mora::typeck::rules::traits::MethodEffectKey::trait_default(
+                    "Describe", "describe",
+                ),
+            )
+            .is_some(),
+        "imported trait-default declaration row must reach TypeckResults"
+    );
+    assert!(
+        output
+            .results
+            .method_effect_row_for(Some("Describe"), "Router", "describe")
+            .is_some(),
+        "imported trait-default projection must reach TypeckResults"
+    );
 
     let typed =
         TypedHirProgram::elaborate_with_imports(program, output.results, output.imported_infos)

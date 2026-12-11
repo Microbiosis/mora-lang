@@ -142,7 +142,7 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
     assert_eq!(census.occurrences.len(), 364);
-    assert_eq!(census.file_counts.len(), 51);
+    assert_eq!(census.file_counts.len(), 52);
     assert!(
         census
             .occurrences
@@ -179,7 +179,7 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
 
     assert_eq!(census.occurrences.len(), 364);
     assert_eq!(census.file_counts.values().sum::<usize>(), 364);
-    assert_eq!(census.file_counts.len(), 51);
+    assert_eq!(census.file_counts.len(), 52);
 }
 
 #[test]
@@ -531,9 +531,9 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1519,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1872, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1301, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1330, "return Type::Any;"),
+        ("src/mir/control/lower/state.rs", 1868, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1323, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1352, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
         (
             "src/typeck/hir_hm/expr/unpack.rs",
@@ -557,17 +557,17 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/modules/hir.rs",
-            976,
+            994,
             "assert_eq!(**input, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            979,
+            997,
             "assert_eq!(*current, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            985,
+            1003,
             "&& **output == Type::Any),",
         ),
         (

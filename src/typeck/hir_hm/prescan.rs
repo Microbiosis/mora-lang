@@ -56,8 +56,11 @@ impl Inferencer {
 
     /// Check trait-impl coherence through the dedicated trait rule owner.
     pub(crate) fn check_impl_coherence(&mut self, program: &HirProgram) -> HashSet<String> {
+        let local = crate::typeck::rules::traits::local_impl_records(program);
+        self.visible_impl_records = self.imported_impl_records.clone();
+        self.visible_impl_records.extend(local.iter().cloned());
         let duplicates = crate::typeck::rules::traits::duplicate_impls(
-            crate::typeck::rules::traits::local_impl_records(program)
+            local
                 .into_iter()
                 .chain(self.imported_impl_records.iter().cloned()),
         );

@@ -493,7 +493,9 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::ImplDef {
+            type_params,
             const_params,
+            param_kinds,
             trait_name,
             trait_generics,
             target_type,
@@ -506,6 +508,15 @@ pub(super) fn lower_stmt(
             let t_gens: Vec<String> = trait_generics.iter().map(|g| g.to_type().name()).collect();
             let tgt_gens: Vec<String> =
                 target_generics.iter().map(|g| g.to_type().name()).collect();
+            let binders =
+                crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+            let impl_key = crate::typeck::rules::traits::impl_key(
+                trait_name.as_deref().unwrap_or_default(),
+                target_type,
+                trait_generics,
+                target_generics,
+                &binders,
+            );
             let mut active_consts = const_params.clone();
             if let Some((stp, scp)) = prog.struct_const_meta.get(target_type).cloned() {
                 for (idx, tg) in target_generics.iter().enumerate() {
@@ -526,6 +537,7 @@ pub(super) fn lower_stmt(
                     trait_name.as_deref(),
                     target_type,
                     &m.name,
+                    &impl_key,
                     stmt.span.span,
                 )?;
                 let label = match trait_name {

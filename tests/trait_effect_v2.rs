@@ -340,7 +340,17 @@ end
         labels(
             symbols
                 .method_effect_rows
-                .get(&("Render".into(), "Widget".into(), "render".into(),))
+                .iter()
+                .find_map(|(key, row)| match key {
+                    mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                        if key.trait_name == "Render"
+                            && key.target_type == "Widget"
+                            && key.method == "render" =>
+                    {
+                        Some(row)
+                    }
+                    _ => None,
+                })
                 .expect("impl method row")
         ),
         BTreeSet::from(["async".to_string(), "io".to_string()])
@@ -349,11 +359,12 @@ end
         labels(
             symbols
                 .method_effect_rows
-                .get(&(
-                    "DefaultRender".into(),
-                    "DefaultWidget".into(),
-                    "render".into(),
-                ))
+                .get(
+                    &mora::typeck::rules::traits::MethodEffectKey::trait_default(
+                        "DefaultRender",
+                        "render",
+                    )
+                )
                 .expect("default method row")
         ),
         BTreeSet::from(["io".to_string()])
@@ -769,6 +780,263 @@ fn duplicate_impls_inside_one_imported_module_remain_distinct() {
             .any(|message| message.contains("duplicate") || message.contains("conflicting")),
         "duplicate declarations inside one imported module must remain distinct: {:?}",
         output.errors
+    );
+}
+
+#[test]
+fn alpha_equivalent_two_binder_impls_are_rejected_locally() {
+    let (_, output) = infer(
+        "trait Pair<A, B>\n  task combine(self, a: A, b: B): int\n    return 1\n  end\nend\n\
+         struct Holder<A, B>\n  first: A\n  second: B\nend\n\
+         impl<Z, A> Pair<Z, A> for Holder<Z, A>\nend\n\
+         impl<B, Y> Pair<B, Y> for Holder<B, Y>\nend\n",
+    );
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "two-binder alpha-equivalent local impls must be rejected: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn alpha_equivalent_two_binder_default_only_impls_are_rejected_across_modules() {
+    let errors = graph_errors(&[
+        (
+            "api",
+            "export trait Pair<A, B>\n  task combine(self, a: A, b: B): int\n    return 1\n  end\nend\n\
+             export struct Holder<A, B>\n  first: A\n  second: B\nend\n",
+        ),
+        (
+            "left",
+            "import \"api\"\nexport impl<Z, A> Pair<Z, A> for Holder<Z, A>\nend\n",
+        ),
+        (
+            "right",
+            "import \"api\"\nexport impl<B, Y> Pair<B, Y> for Holder<B, Y>\nend\n",
+        ),
+    ]);
+    assert!(
+        errors
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "two-binder alpha-equivalent cross-module impls must be rejected: {errors:?}"
+    );
+}
+
+#[test]
+fn generic_impl_effect_rows_follow_the_receiver_instantiation() {
+    let source = r#"
+trait Read<T>
+  task read(self): T ! ..e
+end
+struct Holder<T>
+  value: T
+end
+impl Read<int> for Holder<int>
+  task read(self): int ! pure
+    return self.value
+  end
+end
+impl Read<string> for Holder<string>
+  task read(self): string ! io
+    return perform io()
+  end
+end
+task read_int(): int ! pure
+  let holder = Holder(value = 1)
+  return holder.read()
+end
+task read_string(): string ! pure
+  let holder = Holder(value = "ok")
+  return holder.read()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("forbidden effect") && message.contains("io")),
+        "the io string instantiation must reject a pure caller: {:?}",
+        output.errors
+    );
+    assert!(
+        !messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("read_int") && message.contains("forbidden effect")),
+        "the pure int instantiation must not inherit the string io row: {:?}",
+        output.errors
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<int>".into(), "read".into()))
+                .expect("int generic dispatch")
+        ),
+        BTreeSet::new()
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<string>".into(), "read".into()))
+                .expect("string generic dispatch")
+        ),
+        BTreeSet::from(["io".to_string()])
+    );
+}
+
+#[test]
+fn generic_child_override_does_not_suppress_another_instantiations_default() {
+    let source = r#"
+trait Parent
+  task value(self): int ! io
+    return perform io()
+  end
+end
+trait Child: Parent
+end
+struct Holder<T>
+  value: T
+end
+impl Child for Holder<int>
+  task value(self): int ! pure
+    return 1
+  end
+end
+impl Child for Holder<string>
+end
+task pure_int(): int ! pure
+  let holder = Holder(value = 1)
+  return holder.value()
+end
+task pure_string(): int ! pure
+  let holder = Holder(value = "ok")
+  return holder.value()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("forbidden effect") && message.contains("io")),
+        "the non-overridden instantiation must retain the inherited io default: {:?}",
+        output.errors
+    );
+    assert!(
+        !messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("pure_int") && message.contains("forbidden effect")),
+        "the pure child override must remain pure: {:?}",
+        output.errors
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<int>".into(), "value".into()))
+                .expect("overridden generic dispatch")
+        ),
+        BTreeSet::new()
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<string>".into(), "value".into()))
+                .expect("inherited generic default dispatch")
+        ),
+        BTreeSet::from(["io".to_string()])
+    );
+}
+
+#[test]
+fn imported_inherent_generic_impls_keep_distinct_signatures_and_effects() {
+    let graph = ModuleGraph::from_sources(&[(
+        "api",
+        r#"
+export struct Holder<T>
+  value: T
+end
+export impl Holder<int>
+  task get(self): int ! pure
+    return self.value
+  end
+end
+export impl Holder<string>
+  task get(self): string ! io
+    return perform io()
+  end
+end
+"#,
+    )])
+    .expect("generic inherent impl exports must resolve");
+    let symbols = graph
+        .imported_symbols(graph.root())
+        .expect("imported inherent impl symbols");
+    assert_eq!(
+        symbols.inherent_impls.len(),
+        2,
+        "both generic inherent impl identities must survive import: {:?}",
+        symbols.inherent_impls
+    );
+
+    let root = parse(
+        r#"
+import "api"
+let int_holder = Holder(value = 1)
+let int_value = int_holder.get()
+let string_holder = Holder(value = "ok")
+let string_value = string_holder.get()
+task pure_int(): int ! pure
+  let holder = Holder(value = 1)
+  return holder.get()
+end
+task pure_string(): string ! pure
+  let holder = Holder(value = "ok")
+  return holder.get()
+end
+"#,
+    );
+    let output = infer_program_with_imported(&root, symbols);
+    assert_eq!(binding_type(&root, &output, "int_value"), Some(Type::Int));
+    assert_eq!(
+        binding_type(&root, &output, "string_value"),
+        Some(Type::String)
+    );
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("forbidden effect") && message.contains("io")),
+        "the imported string inherent impl must retain io: {:?}",
+        output.errors
+    );
+    assert!(
+        !messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("pure_int") && message.contains("forbidden effect")),
+        "the imported int inherent impl must remain pure: {:?}",
+        output.errors
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<int>".into(), "get".into()))
+                .expect("imported int inherent dispatch")
+        ),
+        BTreeSet::new()
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("holder<string>".into(), "get".into()))
+                .expect("imported string inherent dispatch")
+        ),
+        BTreeSet::from(["io".to_string()])
     );
 }
 

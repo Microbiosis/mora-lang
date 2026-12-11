@@ -495,6 +495,10 @@ pub(super) struct HeaderShape {
     pub(super) parents: Vec<String>,
     /// 名字后面的泛型实参子句，按出现顺序。
     pub(super) arg_groups: Vec<SyntaxNode>,
+    /// impl trait 名后的泛型实参；固有 impl 为空。
+    pub(super) trait_arg_group: Option<SyntaxNode>,
+    /// impl 目标类型后的泛型实参。
+    pub(super) target_arg_group: Option<SyntaxNode>,
     /// impl 头部是否出现 `for`。
     pub(super) saw_for: bool,
 }
@@ -503,6 +507,8 @@ pub(super) struct HeaderShape {
 pub(super) fn impl_header_shape(header: &SyntaxNode) -> HeaderShape {
     let mut shape = HeaderShape::default();
     let mut first_element = true;
+    let mut pre_for_groups = Vec::new();
+    let mut post_for_groups = Vec::new();
     for element in header.children() {
         if is_trivia_element(&element) {
             continue;
@@ -513,6 +519,11 @@ pub(super) fn impl_header_shape(header: &SyntaxNode) -> HeaderShape {
                     shape.clause = Some((**child).clone());
                 } else {
                     shape.arg_groups.push((**child).clone());
+                    if shape.saw_for {
+                        post_for_groups.push((**child).clone());
+                    } else {
+                        pre_for_groups.push((**child).clone());
+                    }
                 }
             }
             SyntaxElement::Token(token) => {
@@ -526,6 +537,12 @@ pub(super) fn impl_header_shape(header: &SyntaxNode) -> HeaderShape {
             _ => {}
         }
         first_element = false;
+    }
+    if shape.saw_for {
+        shape.trait_arg_group = pre_for_groups.into_iter().next();
+        shape.target_arg_group = post_for_groups.into_iter().next();
+    } else {
+        shape.target_arg_group = pre_for_groups.into_iter().next();
     }
     shape
 }

@@ -630,6 +630,7 @@ fn real_producers_populate_every_required_conclusion_table() {
             target: "Point".to_string(),
             method: "get".to_string(),
             trait_name: None,
+            impl_key: "<>::point<>@0".to_string(),
         }),
         Some(&Type::Int)
     );
@@ -640,11 +641,7 @@ fn real_producers_populate_every_required_conclusion_table() {
             Box::new(EffectRow::Empty)
         ))
     );
-    assert!(
-        results
-            .method_effect_row(&(String::new(), "Point".to_string(), "get".to_string()))
-            .is_some()
-    );
+    assert!(results.has_method_effect_row(None, "Point", "get"));
     let method = results
         .method_resolution(nodes["method"])
         .expect("inherent method resolution");
@@ -863,6 +860,7 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
             target: "Point".to_string(),
             method: "times".to_string(),
             trait_name: None,
+            impl_key: "<>::point<>@0".to_string(),
         }),
         Some(&Type::Int),
         "the deferred numeric method return must survive final substitution as a concrete type"
@@ -941,6 +939,7 @@ fn return_contract_filter_rejects_nested_recovery_and_metavariables() {
                 target: "Point".to_string(),
                 method: "nested".to_string(),
                 trait_name: None,
+                impl_key: "<>::point<>@0".to_string(),
             })
             .is_none(),
         "nested method recovery/open conclusions must be filtered"
@@ -1052,15 +1051,19 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
                 ..
             } => {
                 for method in methods {
-                    let key = (
-                        trait_name.clone().unwrap_or_default(),
-                        target_type.clone(),
-                        method.name.clone(),
-                    );
                     let expected = output
                         .method_effect_rows
-                        .get(&key)
-                        .cloned()
+                        .iter()
+                        .find_map(|(key, row)| match key {
+                            mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                                if key.trait_name == trait_name.clone().unwrap_or_default()
+                                    && key.target_type == *target_type
+                                    && key.method == method.name =>
+                            {
+                                Some(row.clone())
+                            }
+                            _ => None,
+                        })
                         .unwrap_or(EffectRow::Empty);
                     assert_eq!(
                         body_labels(&method.body),
@@ -1386,13 +1389,22 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
         );
     }
     for (target, method) in [("Leaf", "call"), ("Box", "call")] {
+        let row = output
+            .method_effect_rows
+            .iter()
+            .find_map(|(key, row)| match key {
+                mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                    if key.trait_name.is_empty()
+                        && key.target_type == target
+                        && key.method == method =>
+                {
+                    Some(row)
+                }
+                _ => None,
+            })
+            .unwrap_or_else(|| panic!("{target}::{method} effect row"));
         assert_eq!(
-            row_labels(
-                output
-                    .method_effect_rows
-                    .get(&(String::new(), target.to_string(), method.to_string()))
-                    .unwrap_or_else(|| panic!("{target}::{method} effect row"))
-            ),
+            row_labels(row),
             expected,
             "method effect row for {target}::{method}"
         );

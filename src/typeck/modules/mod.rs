@@ -52,7 +52,7 @@ pub struct ImportedModuleSymbols {
     pub struct_defs: NominalRegistry<StructTypeDef>,
     pub enum_defs: NominalRegistry<EnumTypeDef>,
     pub trait_defs: HashMap<String, TraitTypeDef>,
-    pub inherent_impls: HashMap<(String, String), ImplMethodTypeSig>,
+    pub inherent_impls: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_methods: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_pairs: HashSet<(String, String)>,
     /// Exported trait impl identities with module provenance for coherence checks.
@@ -60,10 +60,9 @@ pub struct ImportedModuleSymbols {
     pub fn_param_specs: HashMap<String, FnParamSpec>,
     pub fn_arities: HashMap<String, usize>,
     pub fn_effect_rows: HashMap<String, EffectRow>,
-    /// 已导出 impl 方法与 trait 默认方法的效果行，键为
-    /// `(trait 名或空串, 目标类型名, 方法名)`；trait 默认声明使用
-    /// `(trait, trait, method)`，并投影到可见的实现类型。
-    pub method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// 已导出 impl 方法与 trait 默认方法的效果行。impl 行以规范泛型身份
+    /// 寻址；trait 默认声明在投影前保持独立声明键。
+    pub method_effect_rows: HashMap<crate::typeck::rules::traits::MethodEffectKey, EffectRow>,
     /// 导出的类型别名名（标注校验用：别名是可写标注名）。
     pub type_alias_names: HashSet<String>,
 }
@@ -141,35 +140,45 @@ impl ImportedModuleSymbols {
     /// live in different modules. An explicit impl method always overrides the
     /// default projection for the same key.
     pub(crate) fn project_trait_default_effect_rows(&mut self) {
-        let trait_defaults: Vec<((String, String, String), EffectRow)> = self
+        let trait_defaults: Vec<(String, String, EffectRow)> = self
             .method_effect_rows
             .iter()
-            .filter(|((trait_name, target, _), _)| {
-                !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+            .filter_map(|(key, row)| match key {
+                crate::typeck::rules::traits::MethodEffectKey::TraitDefault {
+                    trait_name,
+                    method,
+                } => Some((trait_name.clone(), method.clone(), row.clone())),
+                crate::typeck::rules::traits::MethodEffectKey::Impl(_) => None,
             })
-            .map(|(key, row)| (key.clone(), row.clone()))
             .collect();
         let trait_parents: HashMap<String, Vec<String>> = self
             .trait_defs
             .iter()
             .map(|(name, def)| (name.clone(), def.parents.clone()))
             .collect();
-        for ((trait_name, _, method), row) in trait_defaults {
-            for (implemented, target) in &self.trait_impl_pairs {
+        for (trait_name, method, row) in trait_defaults {
+            for record in &self.impl_records {
+                let implemented = &record.trait_name;
                 if !crate::typeck::solver::trait_chain_contains(
                     &trait_parents,
                     implemented,
                     &trait_name,
                 ) || self.trait_impl_methods.keys().any(|key| {
-                    key.target_type.eq_ignore_ascii_case(target)
-                        && key.method == *method
+                    key.impl_key == record.key
+                        && key.method == method
                         && (key.trait_name.eq_ignore_ascii_case(implemented)
                             || key.trait_name.eq_ignore_ascii_case(&trait_name))
                 }) {
                     continue;
                 }
+                let projected = crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                    &trait_name,
+                    &record.target_type,
+                    &method,
+                    &record.key,
+                );
                 self.method_effect_rows.insert(
-                    (trait_name.clone(), target.clone(), method.clone()),
+                    crate::typeck::rules::traits::MethodEffectKey::Impl(projected),
                     row.clone(),
                 );
             }
@@ -508,7 +517,10 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                             && let Some(row) = &method.effect_row
                         {
                             symbols.method_effect_rows.insert(
-                                (def.name.clone(), def.name.clone(), method.name.clone()),
+                                crate::typeck::rules::traits::MethodEffectKey::trait_default(
+                                    &def.name,
+                                    &method.name,
+                                ),
                                 row.clone(),
                             );
                         }
@@ -546,35 +558,44 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                             key: impl_identity.clone(),
                             trait_name: trait_name.clone(),
                             target_type: target_type.clone(),
+                            receiver_ty: crate::typeck::rules::traits::impl_receiver_type(
+                                &target_type,
+                                &target_generics,
+                            ),
+                            trait_generics: trait_generics
+                                .iter()
+                                .map(|hint| hint.to_type().clone())
+                                .collect(),
                             origin: module_path.to_string(),
                             span: None,
                         });
                 }
                 for method in methods {
-                    symbols.method_effect_rows.insert(
-                        (
-                            trait_name.clone().unwrap_or_default(),
-                            target_type.clone(),
-                            method.name.clone(),
+                    let method_key = match &trait_name {
+                        Some(trait_name) => {
+                            crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                                trait_name,
+                                &target_type,
+                                &method.name,
+                                &impl_identity,
+                            )
+                        }
+                        None => crate::typeck::rules::traits::ImplMethodKey::inherent(
+                            &target_type,
+                            &method.name,
+                            &impl_identity,
                         ),
+                    };
+                    symbols.method_effect_rows.insert(
+                        crate::typeck::rules::traits::MethodEffectKey::Impl(method_key.clone()),
                         method.effect_row.clone(),
                     );
                     match &trait_name {
-                        Some(trait_name) => {
-                            symbols.trait_impl_methods.insert(
-                                crate::typeck::rules::traits::ImplMethodKey {
-                                    trait_name: trait_name.clone(),
-                                    target_type: target_type.clone(),
-                                    method: method.name.clone(),
-                                    impl_key: impl_identity.clone(),
-                                },
-                                method,
-                            );
+                        Some(_) => {
+                            symbols.trait_impl_methods.insert(method_key, method);
                         }
                         None => {
-                            symbols
-                                .inherent_impls
-                                .insert((target_type.clone(), method.name.clone()), method);
+                            symbols.inherent_impls.insert(method_key, method);
                         }
                     }
                 }

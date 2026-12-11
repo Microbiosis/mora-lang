@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_611;
+const EXPECTED_NEW_PASSED: u64 = 2_616;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 510);
+    assert_eq!(ledger.entries.len(), 515);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 472);
+    assert_eq!(additions.len(), 477);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -691,6 +691,11 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/trait_effect_v2.rs::local_impls_are_checked_against_visible_imports",
         "tests/trait_effect_v2.rs::duplicate_impls_inside_one_imported_module_remain_distinct",
         "tests/trait_effect_v2.rs::unrelated_open_effect_tails_get_a_fresh_non_user_identifier",
+        "tests/trait_effect_v2.rs::alpha_equivalent_two_binder_impls_are_rejected_locally",
+        "tests/trait_effect_v2.rs::alpha_equivalent_two_binder_default_only_impls_are_rejected_across_modules",
+        "tests/trait_effect_v2.rs::generic_impl_effect_rows_follow_the_receiver_instantiation",
+        "tests/trait_effect_v2.rs::generic_child_override_does_not_suppress_another_instantiations_default",
+        "tests/trait_effect_v2.rs::imported_inherent_generic_impls_keep_distinct_signatures_and_effects",
     ];
     expected.sort();
     assert_eq!(actual, expected);

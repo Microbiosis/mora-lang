@@ -42,6 +42,7 @@ pub struct ExportSignature {
 pub struct ImplExportOwner {
     pub target_type: String,
     pub trait_name: Option<String>,
+    pub impl_key: String,
 }
 
 /// One visible export and the module that originally declared it.
@@ -967,6 +968,7 @@ fn collect_exports(
                     impl_owner: Some(ImplExportOwner {
                         target_type: target_type.clone(),
                         trait_name: trait_name.clone(),
+                        impl_key: impl_identity.clone(),
                     }),
                 },
             );

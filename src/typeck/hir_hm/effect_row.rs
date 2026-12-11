@@ -1,7 +1,10 @@
 //! 效果行分析：函数/方法效果行不动点、dispatch 行、闭包体效果行。
 
+use std::cell::RefCell;
+
 use super::*;
 use crate::typeck::rules::effects as effect_rules;
+use crate::typeck::rules::traits::{ImplMethodKey, ImplRecord, MethodEffectKey};
 
 impl Inferencer {
     /// 当前词法环境里可用于效果行接收者解析的绑定类型。
@@ -31,14 +34,16 @@ impl Inferencer {
             program,
             &self.imported_effect_rows,
             &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
             &self.trait_parents,
             &self.effect_receiver_tables,
-            &self.impl_trait_pairs,
+            &self.imported_impl_records,
         );
         self.effect_rows = analysis.fn_rows;
-        self.method_effect_rows = analysis.impl_rows;
+        self.method_effect_rows = analysis.method_rows;
         self.trait_default_effect_rows = analysis.trait_default_rows;
-        self.method_dispatch_rows = analysis.dispatch_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
         self.expr_effect_rows = analysis.expr_rows;
     }
 
@@ -62,14 +67,16 @@ impl Inferencer {
             program,
             &self.imported_effect_rows,
             &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
             &self.trait_parents,
             &self.effect_receiver_tables,
-            &self.impl_trait_pairs,
+            &self.imported_impl_records,
         );
         self.effect_rows = analysis.fn_rows;
-        self.method_effect_rows = analysis.impl_rows;
+        self.method_effect_rows = analysis.method_rows;
         self.trait_default_effect_rows = analysis.trait_default_rows;
-        self.method_dispatch_rows = analysis.dispatch_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
         self.expr_effect_rows = analysis.expr_rows;
         self.errors.extend(analysis.errors);
         self.refresh_fn_effect_bindings(program);
@@ -156,11 +163,24 @@ impl Inferencer {
 /// 查 `dispatch_rows`（行的并集）。表在不动点每轮重建，行走只读。
 pub(crate) struct RowTables<'a> {
     pub(crate) fn_rows: &'a HashMap<String, EffectRow>,
-    pub(crate) dispatch_rows: &'a HashMap<(String, String), EffectRow>,
+    /// Explicit/inherent method rows retain their canonical impl identity.
+    pub(crate) impl_methods: &'a [EffectImplMethod],
+    pub(crate) trait_defaults: &'a HashMap<(String, String), EffectRow>,
+    pub(crate) impl_records: &'a [ImplRecord],
+    pub(crate) trait_parents: &'a HashMap<String, Vec<String>>,
+    /// Observable dispatch conclusions, recorded from the same identity-aware lookup.
+    pub(crate) dispatch_rows: &'a RefCell<HashMap<(String, String), EffectRow>>,
     /// 程序内名义类型名：识别 `let 绑定 = 构造(...)` 的接收者类型。
     pub(crate) nominal_names: &'a HashSet<String>,
     /// 声明头里的接收者类型事实；所有接收者形态共用这一份投影。
     pub(crate) receivers: &'a EffectReceiverTables,
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct EffectImplMethod {
+    pub(crate) key: ImplMethodKey,
+    pub(crate) receiver_ty: Type,
+    pub(crate) row: EffectRow,
 }
 
 /// 效果行接收者解析所需的声明类型事实。
@@ -170,6 +190,8 @@ pub(crate) struct EffectReceiverTables {
     method_returns: HashMap<(String, String), Type>,
     trait_returns: HashMap<(String, String), Type>,
     struct_fields: HashMap<String, HashMap<String, Type>>,
+    struct_field_order: HashMap<String, Vec<String>>,
+    struct_type_params: HashMap<String, Vec<String>>,
     /// 推断器实际记录的表达式类型；存在即权威，包括开放/未知类型。
     expr_types: HashMap<NodeIdRef, Type>,
     /// `let` 语句 id → 推断后的绑定类型，供词法环境按求值顺序绑定。
@@ -181,10 +203,12 @@ pub(crate) struct EffectReceiverTables {
 pub(crate) struct EffectAnalysis {
     /// FnDef 名 → 最终效果行。
     fn_rows: HashMap<String, EffectRow>,
-    /// impl 方法体最终行：键 (trait 名或空串, 目标类型, 方法名)。
-    impl_rows: HashMap<(String, String, String), EffectRow>,
+    /// impl 方法与 trait 默认方法最终行；impl 键保留规范泛型身份。
+    method_rows: HashMap<MethodEffectKey, EffectRow>,
     /// trait 默认方法体最终行：键 (trait 名, 方法名)。
     trait_default_rows: HashMap<(String, String), EffectRow>,
+    /// Final identity-aware method rows used by boundary and conclusion walks.
+    impl_methods: Vec<EffectImplMethod>,
     /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。
     dispatch_rows: HashMap<(String, String), EffectRow>,
     /// 每个表达式节点的直接效果贡献（与 fn/impl 行同一遍推导）。
@@ -212,6 +236,8 @@ pub(crate) struct MethodEffectDef<'a> {
     trait_name: Option<&'a str>,
     /// 目标类型名（impl 的 target_type；trait 默认体为 trait 名）。
     target_type: &'a str,
+    /// impl 声明的规范泛型身份；trait 默认体为空。
+    impl_key: String,
     method: &'a str,
     /// 是否是 trait 默认体（行落到 trait 默认表，而不是 impl 表）。
     is_default: bool,
@@ -223,10 +249,21 @@ pub(crate) struct MethodEffectDef<'a> {
     self_ty: Type,
 }
 
+impl MethodEffectDef<'_> {
+    fn method_key(&self) -> ImplMethodKey {
+        match self.trait_name {
+            Some(trait_name) => {
+                ImplMethodKey::trait_impl(trait_name, self.target_type, self.method, &self.impl_key)
+            }
+            None => ImplMethodKey::inherent(self.target_type, self.method, &self.impl_key),
+        }
+    }
+}
+
 /// 不动点的一轮更新（按三类表分开，避免在只读表借用期间写表）。
 pub(crate) enum RowUpdate {
     Fn(String, EffectRow),
-    Impl((String, String, String), EffectRow),
+    Impl(ImplMethodKey, EffectRow),
     TraitDefault((String, String), EffectRow),
 }
 
@@ -515,12 +552,13 @@ pub(crate) fn effect_row_of_body(
                         } else {
                             // 方法分派：接收者能静态确定类型时并入该方法的派发行与
                             // 接收者类型自带的 ambient 效果（io / async）。
-                            let receiver_key = receiver_key_for_expr(receiver, &locals, tables);
-                            if let Some(key) = &receiver_key
-                                && let Some(row) = dispatch_row(tables.dispatch_rows, key, method)
+                            let receiver_ty = receiver_type_for_expr(receiver, &locals, tables);
+                            if let Some(ty) = &receiver_ty
+                                && let Some(row) = effect_method_row(tables, ty, method)
                             {
-                                direct = union_effect_rows(&direct, row);
+                                direct = union_effect_rows(&direct, &row);
                             }
+                            let receiver_key = receiver_ty.as_ref().and_then(tracked_receiver_key);
                             direct = union_effect_rows(
                                 &direct,
                                 &ambient_method_row(receiver_key.as_deref(), method),
@@ -647,16 +685,14 @@ fn let_binding_type(
     locals: &HashMap<String, Type>,
     tables: &RowTables<'_>,
 ) -> Option<Type> {
-    if let Some(ty) = tables.receivers.binding_types.get(&stmt.id()) {
-        return Some(ty.clone());
-    }
-    let HirStmtKind::Let {
+    if let HirStmtKind::Let {
         type_hint, value, ..
     } = &stmt.kind
-    else {
-        return None;
-    };
-    let_receiver_type(type_hint.as_ref(), value.as_ref(), locals, tables)
+        && let Some(ty) = let_receiver_type(type_hint.as_ref(), value.as_ref(), locals, tables)
+    {
+        return Some(ty);
+    }
+    tables.receivers.binding_types.get(&stmt.id()).cloned()
 }
 
 /// `let` 绑定的接收者类型：注解 → 表达式声明类型 → 变量别名。
@@ -686,6 +722,17 @@ fn receiver_type_for_expr(
         return Some(ty.clone());
     }
     match &expr.kind {
+        HirExprKind::Literal(literal) => Some(match literal {
+            Literal::String(_, _) => Type::String,
+            Literal::Bytes(_, _) => Type::Bytes,
+            Literal::Char(_, _) => Type::Char,
+            Literal::Int(_, _) => Type::Int,
+            Literal::Float(_, _) => Type::Float,
+            Literal::TypedInt(_, dtype, _) => Type::from_dtype(*dtype),
+            Literal::TypedFloat(_, dtype, _) => Type::from_dtype(*dtype),
+            Literal::Bool(_, _) => Type::Bool,
+            Literal::Nil(_) => Type::Nil,
+        }),
         HirExprKind::Variable(name) => locals.get(name).cloned(),
         HirExprKind::Field { object, field } => {
             let object_ty = receiver_type_for_expr(object, locals, tables)?;
@@ -717,18 +764,18 @@ fn receiver_type_for_expr(
         }
         HirExprKind::Call {
             callee: HirCallee::Name(name) | HirCallee::GenericName { name, .. },
-            ..
+            args,
+            named_args,
         } => tables
             .receivers
             .fn_returns
             .get(name)
             .cloned()
             .or_else(|| {
-                tables.nominal_names.contains(name).then(|| Type::Concrete {
-                    name: name.clone(),
-                    generics: Vec::new(),
-                    traits: Vec::new(),
-                })
+                tables
+                    .nominal_names
+                    .contains(name)
+                    .then(|| constructor_receiver_type(name, args, named_args, locals, tables))
             })
             .or_else(|| {
                 crate::typeck::methods::lookup_builtin(name).map(|signature| signature.return_type)
@@ -762,13 +809,107 @@ fn receiver_type_for_expr(
     }
 }
 
-/// 方法调用接收者的唯一键规则：先取声明/注解类型，再投影为方法分派键。
-pub(crate) fn receiver_key_for_expr(
-    expr: &HirExpr,
+fn constructor_receiver_type(
+    name: &str,
+    args: &[HirExpr],
+    named_args: &[(String, HirExpr)],
     locals: &HashMap<String, Type>,
     tables: &RowTables<'_>,
-) -> Option<String> {
-    receiver_type_for_expr(expr, locals, tables).and_then(|ty| tracked_receiver_key(&ty))
+) -> Type {
+    let mut mapping = HashMap::new();
+    if let Some(order) = tables.receivers.struct_field_order.get(name) {
+        for (index, arg) in args.iter().enumerate() {
+            let Some(field) = order.get(index) else {
+                continue;
+            };
+            let (Some(pattern), Some(actual)) = (
+                tables
+                    .receivers
+                    .struct_fields
+                    .get(name)
+                    .and_then(|fields| fields.get(field)),
+                receiver_type_for_expr(arg, locals, tables),
+            ) else {
+                continue;
+            };
+            bind_constructor_generics(pattern, &actual, &mut mapping);
+        }
+    }
+    for (field, arg) in named_args {
+        let (Some(pattern), Some(actual)) = (
+            tables
+                .receivers
+                .struct_fields
+                .get(name)
+                .and_then(|fields| fields.get(field)),
+            receiver_type_for_expr(arg, locals, tables),
+        ) else {
+            continue;
+        };
+        bind_constructor_generics(pattern, &actual, &mut mapping);
+    }
+    let generics = tables
+        .receivers
+        .struct_type_params
+        .get(name)
+        .map(|params| {
+            params
+                .iter()
+                .map(|param| {
+                    mapping
+                        .get(param)
+                        .cloned()
+                        .unwrap_or_else(|| Type::TypeVar(TypeVarId::Rigid(param.clone())))
+                })
+                .collect()
+        })
+        .unwrap_or_default();
+    Type::Concrete {
+        name: name.to_string(),
+        generics,
+        traits: Vec::new(),
+    }
+}
+
+fn bind_constructor_generics(pattern: &Type, actual: &Type, mapping: &mut HashMap<String, Type>) {
+    match (pattern, actual) {
+        (Type::TypeVar(TypeVarId::Rigid(name)), _) => {
+            mapping
+                .entry(name.clone())
+                .or_insert_with(|| actual.clone());
+        }
+        (
+            Type::Concrete {
+                name: left,
+                generics: left_generics,
+                ..
+            },
+            Type::Concrete {
+                name: right,
+                generics: right_generics,
+                ..
+            },
+        ) if left.eq_ignore_ascii_case(right) => {
+            for (left, right) in left_generics.iter().zip(right_generics) {
+                bind_constructor_generics(left, right, mapping);
+            }
+        }
+        (Type::List(left), Type::List(right))
+        | (Type::Channel(left), Type::Channel(right))
+        | (Type::TaskHandle(left), Type::TaskHandle(right)) => {
+            bind_constructor_generics(left, right, mapping);
+        }
+        (Type::Dict(lk, lv), Type::Dict(rk, rv)) => {
+            bind_constructor_generics(lk, rk, mapping);
+            bind_constructor_generics(lv, rv, mapping);
+        }
+        (Type::Tuple(left), Type::Tuple(right)) => {
+            for (left, right) in left.iter().zip(right) {
+                bind_constructor_generics(left, right, mapping);
+            }
+        }
+        _ => {}
+    }
 }
 
 /// 形参类型注解 → 接收者类型（供效果行树行走识别 `p.read_text()` 这类调用）。
@@ -906,21 +1047,154 @@ pub(crate) fn ambient_method_row(receiver_key: Option<&str>, method: &str) -> Ef
     row
 }
 
-/// 查方法派发行；键统一小写，`number` 目标同时接受 `int` / `float` 接收者。
-pub(crate) fn dispatch_row<'a>(
-    dispatch_rows: &'a HashMap<(String, String), EffectRow>,
-    receiver_key: &str,
-    method: &str,
-) -> Option<&'a EffectRow> {
-    let method = method.to_ascii_lowercase();
-    let receiver = receiver_key.to_ascii_lowercase();
-    if let Some(row) = dispatch_rows.get(&(receiver.clone(), method.clone())) {
-        return Some(row);
+/// Effect dispatch uses the same canonical impl identities as coherence and
+/// signature lookup. The concrete receiver shape selects applicable impls;
+/// target/method strings are used only for the observable conclusion key.
+fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> Option<EffectRow> {
+    receiver_target_key(receiver)?;
+    let selected = match receiver {
+        Type::Trait { name, .. }
+        | Type::TraitObject {
+            trait_name: name, ..
+        } => {
+            let default = tables
+                .trait_defaults
+                .iter()
+                .find(|((trait_name, candidate), _)| {
+                    trait_name.eq_ignore_ascii_case(name) && candidate.eq_ignore_ascii_case(method)
+                })
+                .map(|(_, row)| row.clone());
+            let implied = tables
+                .impl_methods
+                .iter()
+                .filter(|entry| {
+                    entry.key.trait_name.eq_ignore_ascii_case(name)
+                        && entry.key.method.eq_ignore_ascii_case(method)
+                })
+                .map(|entry| entry.row.clone())
+                .reduce(|left, right| union_effect_rows(&left, &right));
+            default.or(implied)
+        }
+        _ => {
+            let inherent = tables
+                .impl_methods
+                .iter()
+                .filter(|entry| {
+                    entry.key.trait_name.is_empty()
+                        && entry.key.method.eq_ignore_ascii_case(method)
+                        && crate::typeck::rules::traits::impl_type_matches(
+                            &entry.receiver_ty,
+                            receiver,
+                        )
+                })
+                .min_by(|left, right| {
+                    let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                        &left.receiver_ty,
+                        receiver,
+                    )
+                    .unwrap_or(u8::MAX);
+                    let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                        &right.receiver_ty,
+                        receiver,
+                    )
+                    .unwrap_or(u8::MAX);
+                    left_rank
+                        .cmp(&right_rank)
+                        .then_with(|| left.key.impl_key.cmp(&right.key.impl_key))
+                })
+                .map(|entry| entry.row.clone());
+            if inherent.is_some() {
+                inherent
+            } else {
+                let dispatch = crate::typeck::rules::traits::resolve_trait_method(
+                    None,
+                    Some(receiver),
+                    tables.impl_records,
+                    |trait_name| {
+                        tables
+                            .trait_parents
+                            .get(trait_name)
+                            .cloned()
+                            .unwrap_or_default()
+                    },
+                    |_| true,
+                    |trait_name| {
+                        tables
+                            .impl_methods
+                            .iter()
+                            .filter(|entry| {
+                                entry.key.trait_name.eq_ignore_ascii_case(trait_name)
+                                    && entry.key.method.eq_ignore_ascii_case(method)
+                                    && crate::typeck::rules::traits::impl_type_matches(
+                                        &entry.receiver_ty,
+                                        receiver,
+                                    )
+                            })
+                            .min_by(|left, right| {
+                                let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
+                                    &left.receiver_ty,
+                                    receiver,
+                                )
+                                .unwrap_or(u8::MAX);
+                                let right_rank =
+                                    crate::typeck::rules::traits::impl_type_match_rank(
+                                        &right.receiver_ty,
+                                        receiver,
+                                    )
+                                    .unwrap_or(u8::MAX);
+                                left_rank
+                                    .cmp(&right_rank)
+                                    .then_with(|| left.key.impl_key.cmp(&right.key.impl_key))
+                            })
+                            .map(|entry| entry.row.clone())
+                    },
+                    |trait_name| {
+                        tables
+                            .trait_defaults
+                            .iter()
+                            .find_map(|((candidate, name), row)| {
+                                (candidate.eq_ignore_ascii_case(trait_name)
+                                    && name.eq_ignore_ascii_case(method))
+                                .then(|| row.clone())
+                            })
+                    },
+                );
+                match dispatch {
+                    crate::common::method_dispatch::TraitMethodDispatch::Explicit {
+                        method: row,
+                        ..
+                    }
+                    | crate::common::method_dispatch::TraitMethodDispatch::Default {
+                        method: row,
+                        ..
+                    } => Some(row),
+                    crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { .. }
+                    | crate::common::method_dispatch::TraitMethodDispatch::Missing => None,
+                }
+            }
+        }
+    };
+    if let Some(row) = &selected {
+        let key = (effect_receiver_key(receiver), method.to_ascii_lowercase());
+        merge_dispatch_row(&mut tables.dispatch_rows.borrow_mut(), key, row);
     }
-    if receiver == "int" || receiver == "float" {
-        return dispatch_rows.get(&("number".to_string(), method));
+    selected
+}
+
+/// Canonical concrete receiver key used by observable dispatch conclusions.
+fn effect_receiver_key(ty: &Type) -> String {
+    match ty {
+        Type::Concrete { name, generics, .. } if !generics.is_empty() => format!(
+            "{name}<{}>",
+            generics
+                .iter()
+                .map(Type::name)
+                .collect::<Vec<_>>()
+                .join(",")
+        )
+        .to_ascii_lowercase(),
+        _ => tracked_receiver_key(ty).unwrap_or_else(|| ty.name().to_ascii_lowercase()),
     }
-    None
 }
 
 /// 能作为方法接收者使用的类型键（小写）。只在语法上确定时返回，避免猜测。
@@ -944,21 +1218,17 @@ pub(crate) fn tracked_receiver_key(ty: &Type) -> Option<String> {
 pub(crate) fn precompute_fn_effect_rows(
     program: &HirProgram,
     seed: &HashMap<String, EffectRow>,
-    imported_method_rows: &HashMap<(String, String, String), EffectRow>,
+    imported_method_rows: &HashMap<MethodEffectKey, EffectRow>,
+    imported_effect_methods: &[EffectImplMethod],
     imported_trait_parents: &HashMap<String, Vec<String>>,
     receivers: &EffectReceiverTables,
-    imported_impl_pairs: &[(String, String)],
+    imported_impl_records: &[ImplRecord],
 ) -> EffectAnalysis {
     let defs = collect_effect_defs(program);
     let method_defs = collect_method_effect_defs(program);
     let nominal_names = collect_nominal_names(program);
-    let local_impl_trait_pairs = collect_impl_trait_pairs(program);
-    let mut impl_trait_pairs = imported_impl_pairs.to_vec();
-    for pair in local_impl_trait_pairs {
-        if !impl_trait_pairs.contains(&pair) {
-            impl_trait_pairs.push(pair);
-        }
-    }
+    let mut impl_records = imported_impl_records.to_vec();
+    impl_records.extend(crate::typeck::rules::traits::local_impl_records(program));
     let mut trait_parents = imported_trait_parents.clone();
     walk_stmts(program, &mut |stmt| {
         if let HirStmtKind::TraitDef { name, parents, .. } = &stmt.kind {
@@ -967,28 +1237,39 @@ pub(crate) fn precompute_fn_effect_rows(
     });
     let imported_trait_defaults = imported_method_rows
         .iter()
-        .filter(|((trait_name, target, _), _)| {
-            !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+        .filter_map(|(key, row)| match key {
+            MethodEffectKey::TraitDefault { trait_name, method } => {
+                Some(((trait_name.clone(), method.clone()), row.clone()))
+            }
+            MethodEffectKey::Impl(_) => None,
         })
-        .map(|((trait_name, _, method), row)| ((trait_name.clone(), method.clone()), row.clone()))
-        .collect::<HashMap<_, _>>();
-    let imported_impl_rows = imported_method_rows
-        .iter()
-        .filter(|((trait_name, target, _), _)| {
-            trait_name.is_empty() || !trait_name.eq_ignore_ascii_case(target)
-        })
-        .map(|(key, row)| (key.clone(), row.clone()))
         .collect::<HashMap<_, _>>();
     let mut fn_table: HashMap<String, EffectRow> = seed.clone();
-    let mut impl_rows: HashMap<(String, String, String), EffectRow> = HashMap::new();
+    let mut impl_rows: HashMap<ImplMethodKey, EffectRow> = HashMap::new();
     let mut trait_default_rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    let mut dispatch_rows: HashMap<(String, String), EffectRow> = HashMap::new();
+    let dispatch_rows = RefCell::new(HashMap::new());
     const MAX_ROUNDS: usize = 64;
     for _round in 0..MAX_ROUNDS {
+        let mut round_impl_methods = imported_effect_methods.to_vec();
+        for def in method_defs.iter().filter(|def| !def.is_default) {
+            if let Some(row) = impl_rows.get(&def.method_key()) {
+                round_impl_methods.push(EffectImplMethod {
+                    key: def.method_key(),
+                    receiver_ty: def.self_ty.clone(),
+                    row: row.clone(),
+                });
+            }
+        }
+        let mut round_trait_defaults = imported_trait_defaults.clone();
+        round_trait_defaults.extend(trait_default_rows.clone());
         let mut updates: Vec<RowUpdate> = Vec::new();
         {
             let tables = RowTables {
                 fn_rows: &fn_table,
+                impl_methods: &round_impl_methods,
+                trait_defaults: &round_trait_defaults,
+                impl_records: &impl_records,
+                trait_parents: &trait_parents,
                 dispatch_rows: &dispatch_rows,
                 nominal_names: &nominal_names,
                 receivers,
@@ -1020,11 +1301,7 @@ pub(crate) fn precompute_fn_effect_rows(
                         updates.push(RowUpdate::TraitDefault(key, merged));
                     }
                 } else {
-                    let key = (
-                        def.trait_name.unwrap_or_default().to_string(),
-                        def.target_type.to_string(),
-                        def.method.to_string(),
-                    );
+                    let key = def.method_key();
                     let merged = match impl_rows.get(&key) {
                         Some(previous) => union_effect_rows(previous, &row),
                         None => row,
@@ -1046,30 +1323,30 @@ pub(crate) fn precompute_fn_effect_rows(
                 }
             }
         }
-        let mut round_impl_rows = imported_impl_rows.clone();
-        for (key, row) in &impl_rows {
-            round_impl_rows.insert(key.clone(), row.clone());
-        }
-        let mut round_trait_defaults = imported_trait_defaults.clone();
-        round_trait_defaults.extend(trait_default_rows.clone());
-        let next_dispatch = build_dispatch_rows(
-            &round_impl_rows,
-            &round_trait_defaults,
-            &impl_trait_pairs,
-            &trait_parents,
-        );
-        if next_dispatch != dispatch_rows {
-            dispatch_rows = next_dispatch;
-            changed = true;
-        }
         if !changed {
             break;
         }
     }
+    let mut final_impl_methods = imported_effect_methods.to_vec();
+    for def in method_defs.iter().filter(|def| !def.is_default) {
+        if let Some(row) = impl_rows.get(&def.method_key()) {
+            final_impl_methods.push(EffectImplMethod {
+                key: def.method_key(),
+                receiver_ty: def.self_ty.clone(),
+                row: row.clone(),
+            });
+        }
+    }
+    let mut final_trait_defaults = imported_trait_defaults.clone();
+    final_trait_defaults.extend(trait_default_rows.clone());
     let mut errors = Vec::new();
     {
         let tables = RowTables {
             fn_rows: &fn_table,
+            impl_methods: &final_impl_methods,
+            trait_defaults: &final_trait_defaults,
+            impl_records: &impl_records,
+            trait_parents: &trait_parents,
             dispatch_rows: &dispatch_rows,
             nominal_names: &nominal_names,
             receivers,
@@ -1108,6 +1385,10 @@ pub(crate) fn precompute_fn_effect_rows(
     let expr_rows = {
         let tables = RowTables {
             fn_rows: &fn_table,
+            impl_methods: &final_impl_methods,
+            trait_defaults: &final_trait_defaults,
+            impl_records: &impl_records,
+            trait_parents: &trait_parents,
             dispatch_rows: &dispatch_rows,
             nominal_names: &nominal_names,
             receivers,
@@ -1120,11 +1401,19 @@ pub(crate) fn precompute_fn_effect_rows(
         .into_iter()
         .filter(|(name, _row)| defined.contains(name.as_str()))
         .collect();
+    let mut method_rows = impl_rows
+        .into_iter()
+        .map(|(key, row)| (MethodEffectKey::Impl(key), row))
+        .collect::<HashMap<_, _>>();
+    for ((trait_name, method), row) in trait_default_rows {
+        method_rows.insert(MethodEffectKey::trait_default(&trait_name, &method), row);
+    }
     EffectAnalysis {
         fn_rows,
-        impl_rows,
-        trait_default_rows,
-        dispatch_rows,
+        method_rows,
+        trait_default_rows: final_trait_defaults,
+        impl_methods: final_impl_methods,
+        dispatch_rows: dispatch_rows.into_inner(),
         expr_rows,
         errors,
     }
@@ -1149,121 +1438,6 @@ pub(crate) fn merge_row_into<K: std::hash::Hash + Eq>(
         None => row,
     };
     table.insert(key, merged);
-}
-
-/// 由 impl 行与 trait 默认行拼装方法分派对表。
-///
-/// 静态 trait 键保留给 `dyn Trait`；具体接收者键通过与类型分派相同的
-/// [`crate::typeck::rules::traits::resolve_trait_method`] 选择唯一显式或默认行，
-/// 不合并被覆盖的父 trait 行，也不让精确默认行遮蔽泛型显式行。
-pub(crate) fn build_dispatch_rows(
-    impl_rows: &HashMap<(String, String, String), EffectRow>,
-    trait_default_rows: &HashMap<(String, String), EffectRow>,
-    impl_trait_pairs: &[(String, String)],
-    trait_parents: &HashMap<String, Vec<String>>,
-) -> HashMap<(String, String), EffectRow> {
-    let mut rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    for ((trait_name, _, method), row) in impl_rows {
-        if !trait_name.is_empty() {
-            merge_dispatch_row(
-                &mut rows,
-                (trait_name.to_ascii_lowercase(), method.to_ascii_lowercase()),
-                row,
-            );
-        }
-    }
-    for ((trait_name, method), row) in trait_default_rows {
-        merge_dispatch_row(
-            &mut rows,
-            (trait_name.to_ascii_lowercase(), method.to_ascii_lowercase()),
-            row,
-        );
-    }
-
-    let mut methods = std::collections::BTreeSet::new();
-    for (_, _, method) in impl_rows.keys() {
-        methods.insert(method.to_ascii_lowercase());
-    }
-    for (_, method) in trait_default_rows.keys() {
-        methods.insert(method.to_ascii_lowercase());
-    }
-    let mut targets = std::collections::BTreeSet::new();
-    for (_, target, _) in impl_rows.keys() {
-        if target.eq_ignore_ascii_case("number") {
-            targets.insert("int".to_string());
-            targets.insert("float".to_string());
-        } else {
-            targets.insert(target.to_ascii_lowercase());
-        }
-    }
-    for (_, target) in impl_trait_pairs {
-        if target.eq_ignore_ascii_case("number") {
-            targets.insert("int".to_string());
-            targets.insert("float".to_string());
-        } else {
-            targets.insert(target.to_ascii_lowercase());
-        }
-    }
-
-    for target in targets {
-        for method in &methods {
-            let inherent = crate::common::method_dispatch::select_target_method(
-                &target,
-                impl_rows
-                    .iter()
-                    .filter(|((trait_name, _, candidate), _)| {
-                        trait_name.is_empty() && candidate.eq_ignore_ascii_case(method)
-                    })
-                    .map(|((_, registered, _), row)| (registered.as_str(), row.clone())),
-            );
-            if let Some(row) = inherent {
-                rows.insert((target.clone(), method.clone()), row);
-                continue;
-            }
-            let dispatch = crate::typeck::rules::traits::resolve_trait_method(
-                None,
-                Some(&target),
-                impl_trait_pairs,
-                |trait_name| trait_parents.get(trait_name).cloned().unwrap_or_default(),
-                |_| true,
-                |trait_name| {
-                    crate::common::method_dispatch::select_target_method(
-                        &target,
-                        impl_rows
-                            .iter()
-                            .filter(|((candidate, _, candidate_method), _)| {
-                                candidate == trait_name
-                                    && candidate_method.eq_ignore_ascii_case(method)
-                            })
-                            .map(|((_, registered, _), row)| (registered.as_str(), row.clone())),
-                    )
-                },
-                |trait_name| {
-                    trait_default_rows
-                        .iter()
-                        .find(|((candidate, candidate_method), _)| {
-                            candidate == trait_name && candidate_method.eq_ignore_ascii_case(method)
-                        })
-                        .map(|(_, row)| row.clone())
-                },
-            );
-            match dispatch {
-                crate::common::method_dispatch::TraitMethodDispatch::Explicit {
-                    method: row,
-                    ..
-                }
-                | crate::common::method_dispatch::TraitMethodDispatch::Default {
-                    method: row,
-                    ..
-                } => {
-                    rows.insert((target.clone(), method.clone()), row);
-                }
-                crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { .. }
-                | crate::common::method_dispatch::TraitMethodDispatch::Missing => {}
-            }
-        }
-    }
-    rows
 }
 
 /// 派发行的并集写入。
@@ -1332,6 +1506,7 @@ pub(crate) fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffe
                     params: &method.params,
                     trait_name: Some(name),
                     target_type: name,
+                    impl_key: String::new(),
                     method: &method.name,
                     is_default: true,
                     span: stmt.span.span,
@@ -1342,25 +1517,33 @@ pub(crate) fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffe
             }
         }
         HirStmtKind::ImplDef {
+            type_params,
+            const_params,
+            param_kinds,
             trait_name,
+            trait_generics,
             target_type,
             target_generics,
             methods,
             ..
         } => {
-            let self_ty = Type::Concrete {
-                name: target_type.clone(),
-                generics: target_generics
-                    .iter()
-                    .map(|hint| hint.to_type().clone())
-                    .collect(),
-                traits: Vec::new(),
-            };
+            let binders =
+                crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+            let impl_key = crate::typeck::rules::traits::impl_key(
+                trait_name.as_deref().unwrap_or_default(),
+                target_type,
+                trait_generics,
+                target_generics,
+                &binders,
+            );
+            let self_ty =
+                crate::typeck::rules::traits::impl_receiver_type(target_type, target_generics);
             for method in methods {
                 out.push(MethodEffectDef {
                     params: &method.params,
                     trait_name: trait_name.as_deref(),
                     target_type,
+                    impl_key: impl_key.clone(),
                     method: &method.name,
                     is_default: false,
                     span: stmt.span.span,
@@ -1389,12 +1572,29 @@ fn collect_effect_receiver_tables(program: &HirProgram) -> EffectReceiverTables 
                 .fn_returns
                 .insert(name.clone(), hint.to_type().clone());
         }
-        HirStmtKind::StructDef { name, fields, .. } => {
-            let fields = fields
+        HirStmtKind::StructDef {
+            name,
+            type_params,
+            const_params,
+            param_kinds,
+            fields,
+            ..
+        } => {
+            let field_types = fields
                 .iter()
                 .map(|field| (field.name.clone(), field.type_hint.to_type().clone()))
                 .collect();
-            tables.struct_fields.insert(name.clone(), fields);
+            tables.struct_fields.insert(name.clone(), field_types);
+            tables.struct_field_order.insert(
+                name.clone(),
+                fields.iter().map(|field| field.name.clone()).collect(),
+            );
+            let params = if param_kinds.is_empty() {
+                type_params.iter().chain(const_params).cloned().collect()
+            } else {
+                param_kinds.iter().map(|(name, _)| name.clone()).collect()
+            };
+            tables.struct_type_params.insert(name.clone(), params);
         }
         HirStmtKind::TraitDef {
             name,
@@ -1431,14 +1631,8 @@ fn collect_effect_receiver_tables(program: &HirProgram) -> EffectReceiverTables 
         else {
             return;
         };
-        let self_ty = Type::Concrete {
-            name: target_type.clone(),
-            generics: target_generics
-                .iter()
-                .map(|hint| hint.to_type().clone())
-                .collect(),
-            traits: Vec::new(),
-        };
+        let self_ty =
+            crate::typeck::rules::traits::impl_receiver_type(target_type, target_generics);
         for method in methods {
             let ty = method
                 .return_type
@@ -1481,22 +1675,6 @@ pub(crate) fn collect_nominal_names(program: &HirProgram) -> HashSet<String> {
         _ => {}
     });
     names
-}
-
-/// 收集 (trait, 目标类型) 的 impl 关系，供 trait 默认方法分派。
-pub(crate) fn collect_impl_trait_pairs(program: &HirProgram) -> Vec<(String, String)> {
-    let mut pairs = Vec::new();
-    walk_stmts(program, &mut |stmt| {
-        if let HirStmtKind::ImplDef {
-            trait_name: Some(trait_name),
-            target_type,
-            ..
-        } = &stmt.kind
-        {
-            pairs.push((trait_name.clone(), target_type.clone()));
-        }
-    });
-    pairs
 }
 
 /// 检查体推断行是否被闭注解声明行接受；不满足时返回与旧管线同文案的诊断。

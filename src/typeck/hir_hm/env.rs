@@ -30,7 +30,9 @@ impl Inferencer {
             effect_rows: HashMap::new(),
             imported_effect_rows: HashMap::new(),
             imported_method_effect_rows: HashMap::new(),
+            imported_effect_methods: Vec::new(),
             imported_impl_records: Vec::new(),
+            visible_impl_records: Vec::new(),
             inherent_methods: Vec::new(),
             trait_impl_methods: Vec::new(),
             trait_method_sigs: Vec::new(),
@@ -39,7 +41,8 @@ impl Inferencer {
             trait_parents: HashMap::new(),
             method_effect_rows: HashMap::new(),
             trait_default_effect_rows: HashMap::new(),
-            method_dispatch_rows: HashMap::new(),
+            effect_impl_methods: Vec::new(),
+            method_dispatch_rows: RefCell::new(HashMap::new()),
             nominal_names: HashSet::new(),
             effect_receiver_tables: EffectReceiverTables::default(),
             active_const_params: HashSet::new(),
@@ -84,6 +87,24 @@ impl Inferencer {
         inferencer.imported_effect_rows = imported.fn_effect_rows.clone();
         inferencer.imported_method_effect_rows = imported.method_effect_rows.clone();
         inferencer.imported_impl_records = imported.impl_records.clone();
+        inferencer.imported_effect_methods = imported
+            .inherent_impls
+            .iter()
+            .chain(imported.trait_impl_methods.iter())
+            .filter_map(|(key, signature)| {
+                let row = imported
+                    .method_effect_rows
+                    .get(&crate::typeck::rules::traits::MethodEffectKey::Impl(
+                        key.clone(),
+                    ))?
+                    .clone();
+                Some(effect_row::EffectImplMethod {
+                    key: key.clone(),
+                    receiver_ty: signature.receiver_ty.clone(),
+                    row,
+                })
+            })
+            .collect();
         // effect 签名与 enum 变体表随 import 注入：Perform 的结果类型、Try 的
         // 名义 Result/Option 解包需要被导入模块的声明。
         for (label, signature) in &imported.effect_signatures {
@@ -152,13 +173,11 @@ impl Inferencer {
             self.struct_layouts.insert(name.clone(), layout);
         }
         for (key, signature) in &imported.inherent_impls {
-            let (target, method) = key.clone();
-            let impl_key = format!("{target}::{method}");
             self.inherent_methods.push(MethodSignature {
-                name: method,
+                name: key.method.clone(),
                 trait_name: None,
-                target_key: target,
-                impl_key,
+                target_key: key.target_type.clone(),
+                impl_key: key.impl_key.clone(),
                 receiver_ty: signature.receiver_ty.clone(),
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
@@ -334,29 +353,33 @@ impl Inferencer {
         }
         // Import pre-scan cannot see root-local impls. Project both imported and
         // local default declarations only after the complete impl set is known.
-        let imported_trait_defaults = self
-            .imported_method_effect_rows
-            .iter()
-            .filter(|((trait_name, target, _), _)| {
-                !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
-            })
-            .map(|((trait_name, _, method), row)| (trait_name, method, row));
+        let imported_trait_defaults =
+            self.imported_method_effect_rows
+                .iter()
+                .filter_map(|(key, row)| match key {
+                    crate::typeck::rules::traits::MethodEffectKey::TraitDefault {
+                        trait_name,
+                        method,
+                    } => Some((trait_name, method, row)),
+                    crate::typeck::rules::traits::MethodEffectKey::Impl(_) => None,
+                });
         let local_trait_defaults = self
             .trait_default_effect_rows
             .iter()
             .map(|((trait_name, method), row)| (trait_name, method, row));
         for (trait_name, method, row) in imported_trait_defaults.chain(local_trait_defaults) {
             let _ = results.insert_method_effect_row(
-                (trait_name.clone(), trait_name.clone(), method.clone()),
+                crate::typeck::rules::traits::MethodEffectKey::trait_default(trait_name, method),
                 row.clone(),
             );
-            for (implemented, target) in &self.impl_trait_pairs {
+            for record in &self.visible_impl_records {
+                let implemented = &record.trait_name;
                 if !crate::typeck::solver::trait_chain_contains(
                     &self.trait_parents,
                     implemented,
                     trait_name,
                 ) || self.trait_impl_methods.iter().any(|signature| {
-                    signature.target_key.eq_ignore_ascii_case(target)
+                    signature.impl_key == record.key
                         && signature.name == *method
                         && signature.trait_name.as_deref().is_some_and(|owner| {
                             owner.eq_ignore_ascii_case(implemented)
@@ -365,8 +388,14 @@ impl Inferencer {
                 }) {
                     continue;
                 }
+                let projected = crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                    trait_name,
+                    &record.target_type,
+                    method,
+                    &record.key,
+                );
                 let _ = results.insert_method_effect_row(
-                    (trait_name.clone(), target.clone(), method.clone()),
+                    crate::typeck::rules::traits::MethodEffectKey::Impl(projected),
                     row.clone(),
                 );
             }
@@ -417,7 +446,7 @@ impl Inferencer {
             top_bindings,
             fn_effect_rows: self.effect_rows,
             method_effect_rows: self.method_effect_rows,
-            method_dispatch_rows: self.method_dispatch_rows,
+            method_dispatch_rows: self.method_dispatch_rows.into_inner(),
             imported_infos: Vec::new(),
             known_named_types: std::collections::HashSet::new(),
         }
@@ -518,6 +547,10 @@ impl Inferencer {
     pub(crate) fn row_tables(&self) -> RowTables<'_> {
         RowTables {
             fn_rows: &self.effect_rows,
+            impl_methods: &self.effect_impl_methods,
+            trait_defaults: &self.trait_default_effect_rows,
+            impl_records: &self.visible_impl_records,
+            trait_parents: &self.trait_parents,
             dispatch_rows: &self.method_dispatch_rows,
             nominal_names: &self.nominal_names,
             receivers: &self.effect_receiver_tables,

@@ -13,9 +13,9 @@ pub struct HirInferOutput {
     pub top_bindings: Vec<(String, Type)>,
     /// FnDef 名 → 效果行（HIR 侧不动点推断结果，供 import 投影与测试读取）。
     pub fn_effect_rows: HashMap<String, EffectRow>,
-    /// impl 方法 → 效果行，键为 (trait 名或空串, 目标类型名, 方法名)。
-    /// 供 import 投影把方法签名里的效果行从「恒 Empty」改成体推断 / 注解行。
-    pub method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// impl 方法与 trait 默认方法 → 效果行。impl 行使用与 coherence/签名/导出
+    /// 相同的规范泛型身份；trait 默认声明在投影前保持独立的声明键。
+    pub method_effect_rows: HashMap<crate::typeck::rules::traits::MethodEffectKey, EffectRow>,
     /// 方法分派对表：(目标类型键小写, 方法名小写) → 行并集。
     /// 结论投影直接消费不动点结果，不重建第二套派发规则。
     pub method_dispatch_rows: HashMap<(String, String), EffectRow>,

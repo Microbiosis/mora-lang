@@ -118,15 +118,32 @@ impl Inferencer {
             ) {
                 impl_stmts.push(stmt);
                 if let HirStmtKind::ImplDef {
+                    type_params,
+                    const_params,
+                    param_kinds,
                     trait_name: Some(trait_name),
+                    trait_generics,
                     target_type,
+                    target_generics,
                     methods,
                     ..
                 } = &stmt.kind
                 {
+                    let binders = crate::typeck::rules::traits::impl_binders(
+                        type_params,
+                        const_params,
+                        param_kinds,
+                    );
+                    let impl_key = crate::typeck::rules::traits::impl_key(
+                        trait_name,
+                        target_type,
+                        trait_generics,
+                        target_generics,
+                        &binders,
+                    );
                     for method in methods {
                         impl_spans.insert(
-                            (trait_name.clone(), target_type.clone(), method.name.clone()),
+                            (trait_name.clone(), impl_key.clone(), method.name.clone()),
                             stmt.span.span,
                         );
                     }
@@ -188,7 +205,7 @@ impl Inferencer {
             let span = impl_spans
                 .get(&(
                     trait_name.to_string(),
-                    impl_sig.target_key.clone(),
+                    impl_sig.impl_key.clone(),
                     impl_sig.name.clone(),
                 ))
                 .copied();
@@ -256,21 +273,28 @@ impl Inferencer {
 
     /// impl 方法体行必须被 trait 声明的方法效果行接受（旧 HM 对 trait 契约的检查）。
     pub(crate) fn check_impl_trait_effect_contracts(&mut self) {
-        let keys: Vec<(String, String, String)> = self
+        let keys: Vec<crate::typeck::rules::traits::MethodEffectKey> = self
             .method_effect_rows
             .keys()
-            .filter(|(trait_name, _, _)| !trait_name.is_empty())
+            .filter(|key| {
+                matches!(key, crate::typeck::rules::traits::MethodEffectKey::Impl(key) if !key.trait_name.is_empty())
+            })
             .cloned()
             .collect();
         let mut errors: Vec<TypeError> = Vec::new();
-        for (trait_name, target, method) in keys {
-            let Some(def) = self.hm.trait_defs.get(&trait_name) else {
+        for key in keys {
+            let crate::typeck::rules::traits::MethodEffectKey::Impl(impl_key) = key else {
+                continue;
+            };
+            let trait_name = &impl_key.trait_name;
+            let method = &impl_key.method;
+            let Some(def) = self.hm.trait_defs.get(trait_name) else {
                 continue;
             };
             let Some(declared) = def
                 .methods
                 .iter()
-                .find(|method_def| method_def.name == method)
+                .find(|method_def| method_def.name == *method)
                 .and_then(|method_def| method_def.effect_row.clone())
             else {
                 continue;
@@ -280,7 +304,9 @@ impl Inferencer {
             }
             let Some(row) =
                 self.method_effect_rows
-                    .get(&(trait_name.clone(), target, method.clone()))
+                    .get(&crate::typeck::rules::traits::MethodEffectKey::Impl(
+                        impl_key.clone(),
+                    ))
             else {
                 continue;
             };

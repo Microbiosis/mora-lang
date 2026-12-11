@@ -136,7 +136,7 @@ pub struct HMInference {
     pub struct_defs: HashMap<String, StructTypeDef>,
     pub enum_defs: HashMap<String, EnumTypeDef>,
     pub trait_defs: HashMap<String, TraitTypeDef>,
-    pub inherent_impls: HashMap<(String, String), ImplMethodTypeSig>,
+    pub inherent_impls: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_methods: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_pairs: HashSet<(String, String)>,
     pub type_aliases: HashMap<String, Type>,

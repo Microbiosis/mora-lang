@@ -655,6 +655,7 @@ impl Inferencer {
                         target: target_key.clone(),
                         method: method.name.clone(),
                         trait_name: trait_name.clone(),
+                        impl_key: impl_identity.clone(),
                     },
                     inferred.clone(),
                 ));
@@ -719,6 +720,7 @@ impl Inferencer {
                         target: name.clone(),
                         method: method.name.clone(),
                         trait_name: Some(name.clone()),
+                        impl_key: format!("trait:{name}"),
                     },
                     inferred,
                 ));

@@ -91,6 +91,57 @@ pub struct MethodReturnKey {
     pub target: String,
     pub method: String,
     pub trait_name: Option<String>,
+    pub impl_key: String,
+}
+
+/// Identity of one impl method. The plain trait/target/method tuple is
+/// insufficient because distinct generic instantiations may share all three.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct ImplMethodKey {
+    pub trait_name: String,
+    pub target_type: String,
+    pub method: String,
+    pub impl_key: String,
+}
+
+impl ImplMethodKey {
+    pub fn inherent(target_type: &str, method: &str, impl_key: &str) -> Self {
+        Self {
+            trait_name: String::new(),
+            target_type: target_type.to_string(),
+            method: method.to_string(),
+            impl_key: impl_key.to_string(),
+        }
+    }
+
+    pub fn trait_impl(trait_name: &str, target_type: &str, method: &str, impl_key: &str) -> Self {
+        Self {
+            trait_name: trait_name.to_string(),
+            target_type: target_type.to_string(),
+            method: method.to_string(),
+            impl_key: impl_key.to_string(),
+        }
+    }
+}
+
+/// Declaration key for an inferred or exported method effect row.
+///
+/// Explicit and inherent methods use the same canonical impl identity as
+/// coherence and signatures. Trait defaults have no impl identity until they are
+/// projected onto a concrete impl declaration.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum MethodEffectKey {
+    Impl(ImplMethodKey),
+    TraitDefault { trait_name: String, method: String },
+}
+
+impl MethodEffectKey {
+    pub fn trait_default(trait_name: &str, method: &str) -> Self {
+        Self::TraitDefault {
+            trait_name: trait_name.to_string(),
+            method: method.to_string(),
+        }
+    }
 }
 
 /// Explicit conversion forms currently represented by HIR method/coercion nodes.
@@ -347,7 +398,7 @@ typeck_result_tables! {
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_fn_return_type(", 1);
         method_return_types: MethodReturnKey => Type
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_return_type(", 1);
-        method_effect_rows: (String, String, String) => EffectRow
+        method_effect_rows: MethodEffectKey => EffectRow
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 3);
     }
     registries {
@@ -409,20 +460,55 @@ impl<K: Eq + Hash> TypeckResults<K> {
         self.expr_effects.get(&id)
     }
 
-    /// Impl methods and inherited trait-default projections use
-    /// `(trait_or_empty, target, method)`; trait-default declarations use
-    /// `(trait, trait, method)` so lowering can require the declaration row.
-    /// Imported declarations use the same keys as their exported module conclusions.
+    /// Impl methods and inherited trait-default projections use the canonical
+    /// impl identity; trait-default declarations keep their own declaration key.
+    /// Imported declarations use the same keys as their exported conclusions.
     pub(crate) fn insert_method_effect_row(
         &mut self,
-        key: (String, String, String),
+        key: MethodEffectKey,
         row: EffectRow,
     ) -> Option<EffectRow> {
         self.method_effect_rows.insert(key, row)
     }
 
-    pub fn method_effect_row(&self, key: &(String, String, String)) -> Option<&EffectRow> {
+    pub fn method_effect_row(&self, key: &MethodEffectKey) -> Option<&EffectRow> {
         self.method_effect_rows.get(key)
+    }
+
+    pub fn method_effect_rows(&self) -> impl Iterator<Item = (&MethodEffectKey, &EffectRow)> {
+        self.method_effect_rows.iter()
+    }
+
+    pub fn method_effect_row_for(
+        &self,
+        trait_name: Option<&str>,
+        target: &str,
+        method: &str,
+    ) -> Option<&EffectRow> {
+        self.method_effect_rows
+            .iter()
+            .find_map(|(key, row)| match key {
+                MethodEffectKey::Impl(key)
+                    if key.target_type.eq_ignore_ascii_case(target)
+                        && key.method == method
+                        && key
+                            .trait_name
+                            .eq_ignore_ascii_case(trait_name.unwrap_or_default()) =>
+                {
+                    Some(row)
+                }
+                _ => None,
+            })
+    }
+
+    pub fn has_method_effect_row(
+        &self,
+        trait_name: Option<&str>,
+        target: &str,
+        method: &str,
+    ) -> bool {
+        self.method_effect_row_for(trait_name, target, method)
+            .is_some()
     }
 
     pub(crate) fn insert_method_resolution(
@@ -551,7 +637,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
     /// Table-wide clearing cannot isolate the trait-default projection from the
     /// trait-default declaration row, so fail-closed probes for an inherited
     /// default method need key-level removal.
-    pub(crate) fn clear_method_effect_row_for_test(&mut self, key: &(String, String, String)) {
+    pub(crate) fn clear_method_effect_row_for_test(&mut self, key: &MethodEffectKey) {
         self.method_effect_rows.remove(key);
     }
 

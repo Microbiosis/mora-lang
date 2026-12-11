@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use crate::common::Span;
-use crate::common::method_dispatch::{TraitMethodDispatch, target_key_matches};
+use crate::common::method_dispatch::TraitMethodDispatch;
 use crate::common::types::{GenericParamKind, Type, TypeHint};
 use crate::hir::walk::{HirChildRef, children_of_stmt};
 use crate::hir::{HirProgram, HirStmt, HirStmtKind};
@@ -14,6 +14,10 @@ pub struct ImplRecord {
     pub key: String,
     pub trait_name: String,
     pub target_type: String,
+    /// Receiver shape used to select this impl for a concrete instantiation.
+    pub receiver_ty: Type,
+    /// Trait arguments are retained alongside the receiver for identity-aware dispatch.
+    pub trait_generics: Vec<Type>,
     /// Module path for imports, or a source position for local declarations.
     pub origin: String,
     /// Source position when the record belongs to the current compilation unit.
@@ -26,15 +30,7 @@ pub struct DuplicateImpl {
     pub second: ImplRecord,
 }
 
-/// Identity of one exported impl method. The plain trait/target/method tuple is
-/// insufficient because distinct generic instantiations may share all three.
-#[derive(Debug, Clone, PartialEq, Eq, Hash)]
-pub struct ImplMethodKey {
-    pub trait_name: String,
-    pub target_type: String,
-    pub method: String,
-    pub impl_key: String,
-}
+pub use crate::common::results::{ImplMethodKey, MethodEffectKey};
 
 /// Binder order used by alpha-equivalence. `param_kinds` is the declaration
 /// order when present; the split vectors are the fallback for older HIR.
@@ -43,7 +39,7 @@ pub(crate) fn impl_binders(
     const_params: &[String],
     param_kinds: &[(String, GenericParamKind)],
 ) -> Vec<String> {
-    let mut binders = if param_kinds.is_empty() {
+    if param_kinds.is_empty() {
         type_params
             .iter()
             .chain(const_params)
@@ -51,10 +47,7 @@ pub(crate) fn impl_binders(
             .collect::<Vec<_>>()
     } else {
         param_kinds.iter().map(|(name, _)| name.clone()).collect()
-    };
-    binders.sort();
-    binders.dedup();
-    binders
+    }
 }
 
 /// Build the coherence identity of an impl, including generic arguments.
@@ -77,11 +70,12 @@ pub(crate) fn impl_key(
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{}<{}>::{}<{}>",
+        "{}<{}>::{}<{}>@{}",
         trait_name.to_ascii_lowercase(),
         trait_args.to_ascii_lowercase(),
         target_type.to_ascii_lowercase(),
         target_args.to_ascii_lowercase(),
+        binders.len(),
     )
     .to_ascii_lowercase()
 }
@@ -147,6 +141,7 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
         } = &decl.kind
         {
             let binders = impl_binders(type_params, const_params, param_kinds);
+            let receiver_ty = impl_receiver_type(target_type, target_generics);
             records.push(ImplRecord {
                 key: impl_key(
                     trait_name,
@@ -157,6 +152,11 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
                 ),
                 trait_name: trait_name.clone(),
                 target_type: target_type.clone(),
+                receiver_ty,
+                trait_generics: trait_generics
+                    .iter()
+                    .map(|hint| hint.to_type().clone())
+                    .collect(),
                 origin: local_origin(stmt),
                 span: Some(decl.span.span),
             });
@@ -207,6 +207,128 @@ pub(crate) fn duplicate_impls(records: impl IntoIterator<Item = ImplRecord>) -> 
     duplicates
 }
 
+pub(crate) fn impl_receiver_type(target_type: &str, target_generics: &[TypeHint]) -> Type {
+    if target_generics.is_empty() && Type::is_builtin_type_name(target_type) {
+        return Type::from_hint(target_type);
+    }
+    let generics = target_generics
+        .iter()
+        .map(|hint| hint.to_type().clone())
+        .collect::<Vec<_>>();
+    match target_type.to_ascii_lowercase().as_str() {
+        "list" => Type::List(Box::new(
+            generics
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| Type::Union(Vec::new())),
+        )),
+        "dict" => {
+            let mut generics = generics.into_iter();
+            Type::Dict(
+                Box::new(generics.next().unwrap_or_else(|| Type::Union(Vec::new()))),
+                Box::new(generics.next().unwrap_or_else(|| Type::Union(Vec::new()))),
+            )
+        }
+        "channel" => Type::Channel(Box::new(
+            generics
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| Type::Union(Vec::new())),
+        )),
+        "task_handle" | "taskhandle" => Type::TaskHandle(Box::new(
+            generics
+                .into_iter()
+                .next()
+                .unwrap_or_else(|| Type::Union(Vec::new())),
+        )),
+        _ => Type::Concrete {
+            name: target_type.to_string(),
+            generics,
+            traits: Vec::new(),
+        },
+    }
+}
+
+/// Match an impl receiver or trait argument against a concrete type.
+///
+/// Rigid variables are wildcards for dispatch selection; concrete generic
+/// arguments must match structurally. The rank prefers an exact instantiation
+/// over a generic fallback when both apply.
+pub(crate) fn impl_type_match_rank(registered: &Type, actual: &Type) -> Option<u8> {
+    match (registered, actual) {
+        _ if registered == actual => Some(0),
+        (Type::Any, _) | (_, Type::Any) => Some(2),
+        (Type::TypeVar(_), _) | (_, Type::TypeVar(_)) => Some(1),
+        (Type::Union(members), _) if members.is_empty() => Some(2),
+        (Type::Union(members), _) => members
+            .iter()
+            .filter_map(|member| impl_type_match_rank(member, actual))
+            .min()
+            .map(|rank| rank + 1),
+        (
+            Type::Concrete {
+                name: left,
+                generics: left_generics,
+                ..
+            },
+            Type::Concrete {
+                name: right,
+                generics: right_generics,
+                ..
+            },
+        ) => {
+            if !left.eq_ignore_ascii_case(right) || left_generics.len() != right_generics.len() {
+                return None;
+            }
+            let mut rank = 0;
+            for (left, right) in left_generics.iter().zip(right_generics) {
+                rank = rank.max(impl_type_match_rank(left, right)?);
+            }
+            Some(rank)
+        }
+        (Type::List(left), Type::List(right))
+        | (Type::Channel(left), Type::Channel(right))
+        | (Type::TaskHandle(left), Type::TaskHandle(right)) => impl_type_match_rank(left, right),
+        (Type::Dict(lk, lv), Type::Dict(rk, rv)) => {
+            let key_rank = impl_type_match_rank(lk, rk)?;
+            let value_rank = impl_type_match_rank(lv, rv)?;
+            Some(key_rank.max(value_rank))
+        }
+        (Type::Result_(lok, le), Type::Result_(rok, re)) => {
+            let ok_rank = impl_type_match_rank(lok, rok)?;
+            let err_rank = impl_type_match_rank(le, re)?;
+            Some(ok_rank.max(err_rank))
+        }
+        (Type::Tuple(left), Type::Tuple(right)) => {
+            if left.len() != right.len() {
+                return None;
+            }
+            let mut rank = 0;
+            for (left, right) in left.iter().zip(right) {
+                rank = rank.max(impl_type_match_rank(left, right)?);
+            }
+            Some(rank)
+        }
+        _ if registered == actual => Some(0),
+        _ => None,
+    }
+}
+
+pub(crate) fn impl_type_matches(registered: &Type, actual: &Type) -> bool {
+    impl_type_match_rank(registered, actual).is_some()
+}
+
+pub(crate) fn trait_roots_for_receiver(records: &[ImplRecord], receiver: &Type) -> Vec<String> {
+    let mut roots = records
+        .iter()
+        .filter(|record| impl_type_matches(&record.receiver_ty, receiver))
+        .map(|record| record.trait_name.clone())
+        .collect::<Vec<_>>();
+    roots.sort();
+    roots.dedup();
+    roots
+}
+
 /// Resolve user-trait methods according to the receiver surface.
 ///
 /// Static trait contracts select the most-derived declaration first. Concrete
@@ -215,8 +337,8 @@ pub(crate) fn duplicate_impls(records: impl IntoIterator<Item = ImplRecord>) -> 
 /// ambiguity handling; this owner chooses the applicable receiver semantics.
 pub(crate) fn resolve_trait_method<T>(
     static_trait: Option<&str>,
-    receiver_key: Option<&str>,
-    impl_pairs: &[(String, String)],
+    receiver: Option<&Type>,
+    impl_records: &[ImplRecord],
     mut parents: impl FnMut(&str) -> Vec<String>,
     mut declares: impl FnMut(&str) -> bool,
     mut explicit: impl FnMut(&str) -> Option<T>,
@@ -225,16 +347,9 @@ pub(crate) fn resolve_trait_method<T>(
     let roots = if let Some(trait_name) = static_trait {
         vec![trait_name.to_string()]
     } else {
-        let mut roots = impl_pairs
-            .iter()
-            .filter(|(_, target)| {
-                receiver_key.is_some_and(|actual| target_key_matches(target, actual))
-            })
-            .map(|(trait_name, _)| trait_name.clone())
-            .collect::<Vec<_>>();
-        roots.sort();
-        roots.dedup();
-        roots
+        receiver
+            .map(|receiver| trait_roots_for_receiver(impl_records, receiver))
+            .unwrap_or_default()
     };
     if static_trait.is_some() {
         crate::common::method_dispatch::resolve_trait_object_method(

@@ -76,7 +76,7 @@ fn fn_row_labels(output: &HirInferOutput, name: &str) -> Vec<String> {
         .unwrap_or_default()
 }
 
-/// impl 方法名对应的最终效果行标签（键：(trait 名或空串, 目标类型, 方法名)）。
+/// impl 方法名对应的最终效果行标签（按规范身份中的声明字段查询）。
 fn method_row_labels(
     output: &HirInferOutput,
     trait_name: &str,
@@ -85,12 +85,17 @@ fn method_row_labels(
 ) -> Vec<String> {
     output
         .method_effect_rows
-        .get(&(
-            trait_name.to_string(),
-            target.to_string(),
-            method.to_string(),
-        ))
-        .map(|row| row.labels().into_iter().map(String::from).collect())
+        .iter()
+        .find_map(|(key, row)| match key {
+            mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == trait_name
+                    && key.target_type == target
+                    && key.method == method =>
+            {
+                Some(row.labels().into_iter().map(String::from).collect())
+            }
+            _ => None,
+        })
         .unwrap_or_default()
 }
 
@@ -350,7 +355,9 @@ fn impl_method_effect_rows_project_through_imports() {
     assert!(errors.is_empty(), "导入预扫描不应报错: {errors:?}");
     let emit = symbols
         .inherent_impls
-        .get(&("S".to_string(), "emit".to_string()))
+        .iter()
+        .find(|(key, _)| key.target_type == "S" && key.method == "emit")
+        .map(|(_, signature)| signature)
         .expect("export impl 的方法必须可见");
     assert_eq!(
         emit.effect_row.labels(),
@@ -359,7 +366,9 @@ fn impl_method_effect_rows_project_through_imports() {
     );
     let twice = symbols
         .inherent_impls
-        .get(&("S".to_string(), "twice".to_string()))
+        .iter()
+        .find(|(key, _)| key.target_type == "S" && key.method == "twice")
+        .map(|(_, signature)| signature)
         .expect("export impl 的第二个方法必须可见");
     assert_eq!(
         twice.effect_row.labels(),

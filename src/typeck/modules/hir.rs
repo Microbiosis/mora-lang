@@ -535,6 +535,7 @@ fn project_module(
         let HirStmtKind::ImplDef {
             type_params,
             trait_name,
+            trait_generics,
             target_type,
             target_generics,
             methods,
@@ -629,7 +630,9 @@ fn project_module(
             name: target_type.clone(),
             kind: ModuleDeclKind::Impl {
                 trait_name: trait_name.clone(),
+                trait_generics: trait_generics.clone(),
                 target_type: target_type.clone(),
+                target_generics: target_generics.clone(),
                 methods: signatures,
             },
         });

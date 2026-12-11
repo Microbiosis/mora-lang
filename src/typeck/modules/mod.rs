@@ -55,6 +55,8 @@ pub struct ImportedModuleSymbols {
     pub inherent_impls: HashMap<(String, String), ImplMethodTypeSig>,
     pub trait_impl_methods: HashMap<(String, String, String), ImplMethodTypeSig>,
     pub trait_impl_pairs: HashSet<(String, String)>,
+    /// Exported trait impl identities with module provenance for coherence checks.
+    pub impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
     pub fn_param_specs: HashMap<String, FnParamSpec>,
     pub fn_arities: HashMap<String, usize>,
     pub fn_effect_rows: HashMap<String, EffectRow>,
@@ -76,6 +78,7 @@ impl ImportedModuleSymbols {
         self.inherent_impls.extend(other.inherent_impls);
         self.trait_impl_methods.extend(other.trait_impl_methods);
         self.trait_impl_pairs.extend(other.trait_impl_pairs);
+        self.impl_records.extend(other.impl_records);
         self.fn_param_specs.extend(other.fn_param_specs);
         self.fn_arities.extend(other.fn_arities);
         self.fn_effect_rows.extend(other.fn_effect_rows);
@@ -107,6 +110,7 @@ impl ImportedModuleSymbols {
         );
         self.trait_impl_pairs
             .extend(other.trait_impl_pairs.iter().cloned());
+        self.impl_records.extend(other.impl_records.iter().cloned());
         self.fn_param_specs.extend(
             other
                 .fn_param_specs
@@ -264,7 +268,9 @@ pub enum ModuleDeclKind {
     /// impl 声明：trait_name 为 None 表示固有 impl。
     Impl {
         trait_name: Option<String>,
+        trait_generics: Vec<crate::common::types::TypeHint>,
         target_type: String,
+        target_generics: Vec<crate::common::types::TypeHint>,
         methods: Vec<ImplMethodTypeSig>,
     },
     /// effect 声明：既有规则是不论是否 export 都随 import 传播。
@@ -414,8 +420,8 @@ fn collect_imported_symbols_cached<P: ModuleProducer>(
         active_stack.remove(&canon);
     }
     out.symbols.project_trait_default_effect_rows();
-    // 跨模块同名名义类型：合并阶段已记录冲突，这里统一转成类型错误。
-    report_nominal_collisions(&out.symbols, errors);
+    // 跨模块命名空间与 coherence 冲突：合并阶段已记录，这里统一转成类型错误。
+    report_symbol_collisions(&out.symbols, errors);
     out
 }
 
@@ -514,7 +520,9 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
             }
             ModuleDeclKind::Impl {
                 trait_name,
+                trait_generics,
                 target_type,
+                target_generics,
                 methods,
             } => {
                 let visible = decl.exported
@@ -524,6 +532,22 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                         .is_some_and(|trait_name| exported_names.contains(trait_name));
                 if !visible {
                     continue;
+                }
+                if let Some(trait_name) = &trait_name {
+                    symbols
+                        .impl_records
+                        .push(crate::typeck::rules::traits::ImplRecord {
+                            key: crate::typeck::rules::traits::impl_key(
+                                trait_name,
+                                &target_type,
+                                &trait_generics,
+                                &target_generics,
+                            ),
+                            trait_name: trait_name.clone(),
+                            target_type: target_type.clone(),
+                            origin: module_path.to_string(),
+                            span: None,
+                        });
                 }
                 for method in methods {
                     symbols.method_effect_rows.insert(
@@ -561,8 +585,8 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
     symbols
 }
 
-/// 共享核心：把合并阶段记录的名义类型冲突转成类型错误。
-fn report_nominal_collisions(out: &ImportedModuleSymbols, errors: &mut Vec<TypeError>) {
+/// 共享核心：把合并阶段记录的命名空间与 coherence 冲突转成类型错误。
+pub(crate) fn report_symbol_collisions(out: &ImportedModuleSymbols, errors: &mut Vec<TypeError>) {
     for collision in out.struct_defs.collisions() {
         errors.push(crate::typeck::solver::error::to_external(
             crate::typeck::solver::error::TypeError::DuplicateNominalType {
@@ -581,6 +605,35 @@ fn report_nominal_collisions(out: &ImportedModuleSymbols, errors: &mut Vec<TypeE
                 first: None,
                 duplicate: None,
             },
+        ));
+    }
+    let type_names = out
+        .struct_defs
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .chain(out.enum_defs.iter().map(|(name, _)| name.as_str()))
+        .chain(out.trait_defs.keys().map(String::as_str))
+        .chain(out.type_alias_names.iter().map(String::as_str))
+        .collect::<Vec<_>>();
+    let effect_names = out
+        .effect_signatures
+        .iter()
+        .map(|(name, _)| name.as_str())
+        .collect::<Vec<_>>();
+    for name in crate::typeck::rules::effects::name_collisions(type_names, effect_names) {
+        errors.push(TypeError::new(
+            0,
+            format!("effect/type name collision for `{name}`"),
+        ));
+    }
+    for duplicate in crate::typeck::rules::traits::duplicate_impls(out.impl_records.iter().cloned())
+    {
+        errors.push(TypeError::new(
+            0,
+            format!(
+                "duplicate or conflicting impl `{}` in `{}` and `{}`",
+                duplicate.second.key, duplicate.first.origin, duplicate.second.origin
+            ),
         ));
     }
 }
@@ -626,13 +679,7 @@ fn sanitize(ty: &Type) -> Type {
 }
 
 fn sanitize_row(row: &EffectRow) -> EffectRow {
-    match row {
-        EffectRow::Empty => EffectRow::Empty,
-        EffectRow::Var(_) => row.clone(),
-        EffectRow::Cons(label, tail) => {
-            EffectRow::Cons(label.clone(), Box::new(sanitize_row(tail)))
-        }
-    }
+    crate::typeck::rules::effects::normalize(row)
 }
 
 fn sanitize_param(ty: &Type) -> Type {

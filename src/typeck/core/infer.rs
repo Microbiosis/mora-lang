@@ -548,7 +548,9 @@ impl Checker<'_> {
             Some(hint) => self.annotation_type(hint, stmt.span.span)?,
             None => self.fresh_meta(),
         };
-        let effect_row = effect_annotation.clone().unwrap_or(EffectRow::Empty);
+        let effect_row = crate::typeck::rules::effects::normalize(
+            &effect_annotation.clone().unwrap_or(EffectRow::Empty),
+        );
         let provisional = Type::curried_arrow(&param_types, ret.clone(), &effect_row);
         self.functions.insert(
             name.clone(),

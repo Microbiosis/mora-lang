@@ -3406,6 +3406,62 @@
       "category": "eval_removed",
       "reason": "R3-4 removes the legacy runtime homoiconicity fixture translation test.",
       "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::duplicate_impl_coherence_is_rejected_locally_and_across_modules",
+      "category": "added",
+      "reason": "R3-5 rejects duplicate or conflicting trait impls locally and across module boundaries.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::function_effect_rows_infer_annotations_and_reject_pure_perform",
+      "category": "added",
+      "reason": "R3-5 normalizes annotated function effect rows and rejects forbidden effects in pure functions.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::effect_label_unification_is_unordered_deduplicated_and_residual",
+      "category": "added",
+      "reason": "R3-5 unifies effect labels as unordered deduplicated sets while preserving residual rows.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::open_effect_row_tail_survives_inference_and_import",
+      "category": "added",
+      "reason": "R3-5 preserves open effect-row tails through inference and imported signatures.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::handlers_compute_the_unordered_residual_effect_row",
+      "category": "added",
+      "reason": "R3-5 computes the unordered residual effect row after handlers absorb labels.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::effect_and_type_names_cannot_collide_locally_or_across_modules",
+      "category": "added",
+      "reason": "R3-5 rejects effect/type namespace collisions locally and across modules.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::concrete_method_effects_do_not_inherit_generic_number_effects",
+      "category": "added",
+      "reason": "R3-5 keeps concrete method effect rows authoritative instead of inheriting generic number fallbacks.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::cross_module_signatures_and_dispatch_keep_their_effect_rows",
+      "category": "added",
+      "reason": "R3-5 preserves cross-module function, trait, impl, and default-method effect signatures and deterministic dispatch.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -91,9 +91,37 @@ pub fn infer_module(program: &HirProgram, imported: &ImportedModuleSymbols) -> H
 /// 历史上这里按「是否导入模块体」分叉（旧管线只投影模块导出签名、不检查模块体），
 /// 现在模块体与根程序使用完全相同的检查规则；不再有宽松模式开关。
 fn run_inference(program: &HirProgram, imported: &ImportedModuleSymbols) -> HirInferOutput {
+    let (local_types, local_effects) =
+        crate::typeck::rules::effects::program_type_and_effect_names(program);
+    let imported_types = imported
+        .struct_defs
+        .iter()
+        .map(|(name, _)| name.clone())
+        .chain(imported.enum_defs.iter().map(|(name, _)| name.clone()))
+        .chain(imported.trait_defs.keys().cloned())
+        .chain(imported.type_alias_names.iter().cloned())
+        .collect::<Vec<_>>();
+    let imported_effects = imported
+        .effect_signatures
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    let collisions = crate::typeck::rules::effects::visible_name_collisions(
+        &local_types,
+        &local_effects,
+        &imported_types,
+        &imported_effects,
+    );
+
     let mut inferencer = Inferencer::with_imports(imported);
     inferencer.run(program);
     let mut output = inferencer.finish();
+    output.errors.splice(
+        0..0,
+        collisions
+            .into_iter()
+            .map(|name| TypeError::new(0, format!("effect/type name collision for `{name}`"))),
+    );
     output.diagnostics =
         crate::typeck::rules::numeric::lint_untrusted_conversions(program, &output.results);
     output

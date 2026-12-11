@@ -1338,6 +1338,10 @@
       "class": "Contract",
       "note": "Contract tests for tier2_mir_expr_pipeline."
     },
+    "tests/trait_effect_v2.rs": {
+      "class": "Contract",
+      "note": "R3-5 contracts for trait coherence, deterministic dispatch, effect-row normalization, residual handling, imports, and namespace collisions."
+    },
     "tests/type_arena.rs": {
       "class": "Contract",
       "note": "Contract tests for deterministic type interning and stable TypeId resolution."

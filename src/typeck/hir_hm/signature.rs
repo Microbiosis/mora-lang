@@ -384,17 +384,6 @@ impl Inferencer {
             })
             .unwrap_or_else(|| type_params.clone());
         if let Some(trait_name) = trait_name {
-            if self.impl_trait_pairs.iter().any(|(implemented, target)| {
-                implemented.eq_ignore_ascii_case(trait_name)
-                    && target.eq_ignore_ascii_case(target_type)
-            }) {
-                self.push_hm_error(HmTypeError::UnificationFailure {
-                    expected: format!("unique impl for trait `{trait_name}` on `{target_type}`"),
-                    got: "duplicate or conflicting impl".to_string(),
-                    span: Some(stmt.span.span),
-                });
-                return;
-            }
             self.impl_trait_pairs
                 .push((trait_name.clone(), target_type.clone()));
         }

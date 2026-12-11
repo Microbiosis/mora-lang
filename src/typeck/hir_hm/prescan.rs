@@ -54,6 +54,26 @@ impl Inferencer {
         }
     }
 
+    /// Check trait-impl coherence through the dedicated trait rule owner.
+    pub(crate) fn check_impl_coherence(&mut self, program: &HirProgram) -> HashSet<String> {
+        let duplicates = crate::typeck::rules::traits::duplicate_impls(
+            crate::typeck::rules::traits::local_impl_records(program),
+        );
+        let mut skipped = HashSet::new();
+        for duplicate in duplicates {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: format!("unique impl `{}`", duplicate.second.key),
+                got: format!(
+                    "duplicate or conflicting impl in {} and {}",
+                    duplicate.first.origin, duplicate.second.origin
+                ),
+                span: duplicate.second.span,
+            });
+            skipped.insert(duplicate.second.origin);
+        }
+        skipped
+    }
+
     /// 把内建函数名与内建模块对象登记为 Unknown。
     ///
     /// 这是**内建值名环境**，不是上下文关键字白名单：名字全部来自现有注册表
@@ -338,7 +358,11 @@ impl Inferencer {
     /// 顺序要求：trait 声明先于 impl 声明登记，这样 trait impl 的方法分派能查到
     /// trait 默认方法；struct 字段布局已在前一步登记，目标类型的类型参数名取自
     /// 布局（与旧 HM precompute_type_defs 的 target_tp 口径一致）。
-    pub(crate) fn prescan_method_signatures(&mut self, program: &HirProgram) {
+    pub(crate) fn prescan_method_signatures(
+        &mut self,
+        program: &HirProgram,
+        duplicate_impl_origins: &HashSet<String>,
+    ) {
         let mut trait_defs: Vec<&HirStmt> = Vec::new();
         let mut impl_defs: Vec<&HirStmt> = Vec::new();
         walk_stmts(program, &mut |stmt| match &stmt.kind {
@@ -350,6 +374,9 @@ impl Inferencer {
             self.register_trait_signatures(stmt);
         }
         for stmt in impl_defs {
+            if duplicate_impl_origins.contains(&crate::typeck::rules::traits::local_origin(stmt)) {
+                continue;
+            }
             self.register_impl_signatures(stmt);
         }
     }

@@ -259,6 +259,7 @@ impl Inferencer {
         self.seed_ambient_effect_signatures();
         // 同名名义类型检查先于任何登记：重复声明时后写者的定义不得覆盖先写者。
         self.check_duplicate_nominal_declarations(program);
+        let duplicate_impl_origins = self.check_impl_coherence(program);
         self.seed_builtin_value_names();
         // 效果行先于签名预扫描计算：注册签名时要用推断结果填充箭头行。
         self.compute_effect_rows(program);
@@ -275,7 +276,7 @@ impl Inferencer {
         self.nominal_names = collect_nominal_names(program);
         // 方法签名依赖 struct 布局（目标类型的类型参数名）与效果行（方法体行），
         // 因此排在两者之后、语句推断之前。
-        self.prescan_method_signatures(program);
+        self.prescan_method_signatures(program, &duplicate_impl_origins);
         // trait 继承图与 impl 完整性在语句推断之前检查：环会让方法分派的上溯
         // 递归失去不动点，缺方法则应在编译期就给出具体诊断。
         self.check_trait_hierarchy(program);

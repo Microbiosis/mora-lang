@@ -320,6 +320,9 @@ impl ModuleGraph {
             infos,
             macro_templates: macro_templates_by_module,
         } = graph_symbol_tables(root, &mut nodes, &order, &mut errors);
+        if let Some(root_symbols) = symbols.get(&root) {
+            super::report_symbol_collisions(root_symbols, &mut errors);
+        }
         if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
@@ -1395,6 +1398,22 @@ fn transitive_exports(
                             format!(
                                 "import error: impl signature mismatch for '{name}' in '{}' between '{}' and '{}'",
                                 node.info.path,
+                                module_path(nodes, existing.origin),
+                                module_path(nodes, incoming.origin)
+                            ),
+                        ));
+                        continue;
+                    }
+                    if existing.origin != incoming.origin
+                        && crate::typeck::rules::effects::declaration_kinds_collide(
+                            existing.signature.kind,
+                            incoming.signature.kind,
+                        )
+                    {
+                        errors.push(TypeError::new(
+                            0,
+                            format!(
+                                "effect/type name collision for `{name}` from '{}' and '{}'",
                                 module_path(nodes, existing.origin),
                                 module_path(nodes, incoming.origin)
                             ),

@@ -1,6 +1,7 @@
 //! 效果行分析：函数/方法效果行不动点、dispatch 行、闭包体效果行。
 
 use super::*;
+use crate::typeck::rules::effects as effect_rules;
 
 impl Inferencer {
     /// 当前词法环境里可用于效果行接收者解析的绑定类型。
@@ -32,6 +33,7 @@ impl Inferencer {
             &self.imported_method_effect_rows,
             &self.trait_parents,
             &self.effect_receiver_tables,
+            &self.impl_trait_pairs,
         );
         self.effect_rows = analysis.fn_rows;
         self.method_effect_rows = analysis.impl_rows;
@@ -62,6 +64,7 @@ impl Inferencer {
             &self.imported_method_effect_rows,
             &self.trait_parents,
             &self.effect_receiver_tables,
+            &self.impl_trait_pairs,
         );
         self.effect_rows = analysis.fn_rows;
         self.method_effect_rows = analysis.impl_rows;
@@ -236,6 +239,7 @@ pub(crate) enum RowTask<'a> {
         saved: EffectRow,
         effect: String,
         handler: &'a HirStmt,
+        expr: &'a HirExpr,
         was_present: bool,
     },
     /// 退出一个词法块：恢复进入前的「变量名 → 接收者类型」表。
@@ -350,12 +354,17 @@ pub(crate) fn effect_row_of_body(
                 saved,
                 effect,
                 handler,
+                expr,
                 was_present,
             } => {
-                let absorbed = cur.remove(&effect);
+                let absorbed = effect_rules::residual(
+                    &cur,
+                    &std::collections::BTreeSet::from([effect.clone()]),
+                );
                 if !was_present {
                     ambient.remove(&effect);
                 }
+                sink(expr, absorbed.clone());
                 cur = union_effect_rows(&saved, &absorbed);
                 stack.push(RowTask::Stmt(handler));
             }
@@ -401,6 +410,7 @@ pub(crate) fn effect_row_of_body(
                 // 本节点的直接贡献先收集到 `direct`，分支结束后再并入 `cur`：子节点
                 // 只压栈不求值，因此并入时机不影响既有语义。
                 let mut direct = EffectRow::Empty;
+                let mut defer_sink = false;
                 match &expr.kind {
                     HirExprKind::Perform { effect, args } => {
                         if !ambient.contains(effect) {
@@ -418,10 +428,12 @@ pub(crate) fn effect_row_of_body(
                     } => {
                         let was_present = !ambient.insert(effect.clone());
                         let saved = std::mem::take(&mut cur);
+                        defer_sink = true;
                         stack.push(RowTask::FinishHandle {
                             saved,
                             effect: effect.clone(),
                             handler,
+                            expr,
                             was_present,
                         });
                         stack.push(RowTask::Stmt(body));
@@ -536,7 +548,9 @@ pub(crate) fn effect_row_of_body(
                     }
                 }
                 cur = union_effect_rows(&cur, &direct);
-                sink(expr, direct);
+                if !defer_sink {
+                    sink(expr, direct);
+                }
             }
         }
     }
@@ -933,11 +947,18 @@ pub(crate) fn precompute_fn_effect_rows(
     imported_method_rows: &HashMap<(String, String, String), EffectRow>,
     imported_trait_parents: &HashMap<String, Vec<String>>,
     receivers: &EffectReceiverTables,
+    imported_impl_pairs: &[(String, String)],
 ) -> EffectAnalysis {
     let defs = collect_effect_defs(program);
     let method_defs = collect_method_effect_defs(program);
     let nominal_names = collect_nominal_names(program);
-    let impl_trait_pairs = collect_impl_trait_pairs(program);
+    let local_impl_trait_pairs = collect_impl_trait_pairs(program);
+    let mut impl_trait_pairs = imported_impl_pairs.to_vec();
+    for pair in local_impl_trait_pairs {
+        if !impl_trait_pairs.contains(&pair) {
+            impl_trait_pairs.push(pair);
+        }
+    }
     let imported_method_rows = project_imported_trait_default_rows(
         imported_method_rows,
         imported_trait_parents,
@@ -948,8 +969,7 @@ pub(crate) fn precompute_fn_effect_rows(
     let mut fn_table: HashMap<String, EffectRow> = seed.clone();
     let mut impl_rows: HashMap<(String, String, String), EffectRow> = HashMap::new();
     let mut trait_default_rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    let imported_dispatch_rows = build_dispatch_rows(&imported_method_rows, &HashMap::new(), &[]);
-    let mut dispatch_rows = imported_dispatch_rows.clone();
+    let mut dispatch_rows: HashMap<(String, String), EffectRow> = HashMap::new();
     const MAX_ROUNDS: usize = 64;
     for _round in 0..MAX_ROUNDS {
         let mut updates: Vec<RowUpdate> = Vec::new();
@@ -1013,11 +1033,12 @@ pub(crate) fn precompute_fn_effect_rows(
                 }
             }
         }
-        let mut next_dispatch =
-            build_dispatch_rows(&impl_rows, &trait_default_rows, &impl_trait_pairs);
-        for (key, row) in &imported_dispatch_rows {
-            merge_dispatch_row(&mut next_dispatch, key.clone(), row);
+        let mut round_impl_rows = imported_method_rows.clone();
+        for (key, row) in &impl_rows {
+            round_impl_rows.insert(key.clone(), row.clone());
         }
+        let next_dispatch =
+            build_dispatch_rows(&round_impl_rows, &trait_default_rows, &impl_trait_pairs);
         if next_dispatch != dispatch_rows {
             dispatch_rows = next_dispatch;
             changed = true;
@@ -1095,11 +1116,7 @@ pub(crate) fn effective_effect_row(
     annotation: Option<&EffectRow>,
     body_row: &EffectRow,
 ) -> EffectRow {
-    match annotation {
-        Some(declaration) if !declaration.is_open() => declaration.clone(),
-        Some(declaration) => union_effect_rows(declaration, body_row),
-        None => body_row.clone(),
-    }
+    effect_rules::effective_row(annotation, body_row)
 }
 
 /// 把一行并入表的既有行（键已存在时取并集）。
@@ -1186,8 +1203,17 @@ pub(crate) fn build_dispatch_rows(
     impl_trait_pairs: &[(String, String)],
 ) -> HashMap<(String, String), EffectRow> {
     let mut rows: HashMap<(String, String), EffectRow> = HashMap::new();
+    let mut number_fallbacks: HashMap<(String, String), EffectRow> = HashMap::new();
     for ((trait_name, target, method), row) in impl_rows {
         let method = method.to_ascii_lowercase();
+        if target.eq_ignore_ascii_case("number") {
+            merge_dispatch_row(
+                &mut number_fallbacks,
+                (target.to_ascii_lowercase(), method.clone()),
+                row,
+            );
+            continue;
+        }
         merge_dispatch_row(
             &mut rows,
             (target.to_ascii_lowercase(), method.clone()),
@@ -1199,11 +1225,6 @@ pub(crate) fn build_dispatch_rows(
                 (trait_name.to_ascii_lowercase(), method.clone()),
                 row,
             );
-        }
-        if target.eq_ignore_ascii_case("number") {
-            for numeric in ["int", "float"] {
-                merge_dispatch_row(&mut rows, (numeric.to_string(), method.clone()), row);
-            }
         }
     }
     for ((trait_name, method), row) in trait_default_rows {
@@ -1218,10 +1239,13 @@ pub(crate) fn build_dispatch_rows(
                 continue;
             }
             let key = (target.to_ascii_lowercase(), method.clone());
-            if rows.contains_key(&key) {
-                continue;
-            }
-            merge_dispatch_row(&mut rows, key, row);
+            rows.entry(key).or_insert_with(|| row.clone());
+        }
+    }
+    for ((_, method), row) in number_fallbacks {
+        for numeric in ["int", "float"] {
+            rows.entry((numeric.to_string(), method.clone()))
+                .or_insert_with(|| row.clone());
         }
     }
     rows
@@ -1477,12 +1501,7 @@ pub(crate) fn check_body_row_against_annotation(
         return None;
     }
     let body_row = effect_row_only(body, &mut HashSet::new(), tables, implicit_locals);
-    let allowed = annotation.labels();
-    let forbidden: Vec<&str> = body_row
-        .labels()
-        .into_iter()
-        .filter(|label| !allowed.contains(label))
-        .collect();
+    let forbidden = effect_rules::forbidden_labels(annotation, &body_row);
     if forbidden.is_empty() {
         return None;
     }
@@ -1516,22 +1535,9 @@ fn replace_arrow_effect_rows(ty: &Type, row: &EffectRow, layers: usize) -> Optio
     }
 }
 
-/// 效果行并集：具名标签保序去重；未知行只在全空时保留（与 witness 管线同口径）。
+/// 效果行并集：具名标签保序去重，开放尾变量由效果规则所有者保留。
 pub(crate) fn union_effect_rows(left: &EffectRow, right: &EffectRow) -> EffectRow {
-    let mut labels: Vec<String> = left.labels().into_iter().map(String::from).collect();
-    for label in right.labels() {
-        if !labels.iter().any(|existing| existing == label) {
-            labels.push(label.to_string());
-        }
-    }
-    let mut row = EffectRow::Empty;
-    for label in labels {
-        row.extend(&label);
-    }
-    if row.is_empty() && (matches!(left, EffectRow::Var(_)) || matches!(right, EffectRow::Var(_))) {
-        row = EffectRow::Var("rho".to_string());
-    }
-    row
+    effect_rules::union(left, right)
 }
 
 /// 单个具名标签的效果行。

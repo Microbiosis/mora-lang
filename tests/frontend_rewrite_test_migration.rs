@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_593;
+const EXPECTED_NEW_PASSED: u64 = 2_601;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 492);
+    assert_eq!(ledger.entries.len(), 500);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 454);
+    assert_eq!(additions.len(), 462);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -673,6 +673,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/control_quasiquote_and_match.rs::d366_runtime_quasiquote_is_rejected",
         "tests/hir_lowering_regression.rs::runtime_quote_is_rejected_during_hir_lowering",
         "tests/spec_ebnf_surface.rs::removed_runtime_homoiconicity_forms_are_rejected",
+        "tests/trait_effect_v2.rs::duplicate_impl_coherence_is_rejected_locally_and_across_modules",
+        "tests/trait_effect_v2.rs::function_effect_rows_infer_annotations_and_reject_pure_perform",
+        "tests/trait_effect_v2.rs::effect_label_unification_is_unordered_deduplicated_and_residual",
+        "tests/trait_effect_v2.rs::open_effect_row_tail_survives_inference_and_import",
+        "tests/trait_effect_v2.rs::handlers_compute_the_unordered_residual_effect_row",
+        "tests/trait_effect_v2.rs::effect_and_type_names_cannot_collide_locally_or_across_modules",
+        "tests/trait_effect_v2.rs::concrete_method_effects_do_not_inherit_generic_number_effects",
+        "tests/trait_effect_v2.rs::cross_module_signatures_and_dispatch_keep_their_effect_rows",
     ];
     expected.sort();
     assert_eq!(actual, expected);

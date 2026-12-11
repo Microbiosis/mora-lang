@@ -209,7 +209,7 @@ impl<'arena> Checker<'arena> {
             Type::Arrow(input, output, row) => Type::Arrow(
                 Box::new(self.import_foreign_type(input)),
                 Box::new(self.import_foreign_type(output)),
-                row.clone(),
+                crate::typeck::rules::effects::normalize(row),
             ),
             Type::Trait { name, generics } => Type::Trait {
                 name: name.clone(),

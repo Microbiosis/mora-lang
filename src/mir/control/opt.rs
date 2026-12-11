@@ -23,7 +23,7 @@ use super::liveness::{
     SlotLiveness, collect_pattern_globals, compute_private_main_globals, compute_slot_liveness,
     compute_terminator_kill_mask, compute_vreg_live_in, inst_clobbers_local, inst_local_uses,
     is_borrowing_builtin, is_projecting_method, is_valid_borrow_inst, is_valid_borrow_terminator,
-    method_arg_borrows, method_receiver_borrows, pattern_mentions_local, program_mentions_eval,
+    method_arg_borrows, method_receiver_borrows, pattern_mentions_local,
 };
 
 /// Optimization level for Control SSA optimization passes.
@@ -1181,25 +1181,14 @@ fn infer_param_borrows(prog: &mut ControlProgram) {
 /// 2. Upgrades final live `LoadLocal`s of unshared locals to ownership-transferring `MoveLocal`
 ///    and inserts `DropLocal` on asymmetric branch edges.
 /// 3. Upgrades the final live read of a `<main>`-private global to `MoveGlobal`, transferring
-///    ownership out of its slot — unless an embedding environment captures the program globals
-///    after `<main>` returns (REPL chunk / `eval`), in which case they must stay in place.
+///    ownership out of its slot once it is dead.
 /// 4. Inserts `DropReg` for unused effectful destination registers and asymmetric branch edges,
 ///    then computes exact arbitrary-arity `inst_kill_masks` and `term_kill_mask` bitsets.
 pub fn perceus_ownership_pass(prog: &mut ControlProgram) {
     strip_perceus_annotations(prog);
     infer_param_borrows(prog);
 
-    let uses_eval = program_mentions_eval(prog);
-    let private_main_globals = if uses_eval {
-        HashSet::new()
-    } else {
-        compute_private_main_globals(prog)
-    };
-    let exit_globals: HashSet<GlobalSlot> = if prog.preserve_globals_at_exit {
-        private_main_globals.clone()
-    } else {
-        HashSet::new()
-    };
+    let private_main_globals = compute_private_main_globals(prog);
     let entry_fn = prog.entry;
 
     for f_idx in 0..prog.functions.len() {
@@ -1210,7 +1199,6 @@ pub fn perceus_ownership_pass(prog: &mut ControlProgram) {
             params: prog.functions[f_idx].params.clone(),
             param_has_default: Vec::new(),
             param_borrows: prog.functions[f_idx].param_borrows.clone(),
-            local_names: Vec::new(),
             upvalues: Vec::new(),
             n_locals: 0,
             shared_locals: Vec::new(),
@@ -1226,10 +1214,8 @@ pub fn perceus_ownership_pass(prog: &mut ControlProgram) {
             &mut func,
             &prog.functions,
             &prog.symbols,
-            !uses_eval,
             is_main,
             &private_main_globals,
-            &exit_globals,
         );
         prog.functions[f_idx] = func;
     }
@@ -1542,10 +1528,8 @@ fn apply_perceus_to_function(
     func: &mut ControlFunction,
     all_funcs: &[ControlFunction],
     symbols: &SymbolTable,
-    allow_slot_moves: bool,
     is_main: bool,
     private_main_globals: &HashSet<GlobalSlot>,
-    exit_globals: &HashSet<GlobalSlot>,
 ) {
     let rpo = func.rpo_order();
     let reachable: HashSet<BlockId> = rpo.iter().copied().collect();
@@ -1553,12 +1537,12 @@ fn apply_perceus_to_function(
     // ── Phase 0: coalesce sibling struct field projections so that the single
     //    remaining load of the struct can become an ownership transfer. This must run
     //    before Phase A, which decides which loads become transfers. ──
-    if allow_slot_moves {
+    {
         coalesce_struct_projection_loads(func, is_main, private_main_globals);
     }
 
     // ── Phase A: LocalSlot & private-<main> GlobalSlot backward liveness ──
-    if allow_slot_moves {
+    {
         let is_eligible_local = |s: LocalSlot| -> bool {
             (s.0 as usize) < (func.n_locals as usize)
                 && !func
@@ -1573,18 +1557,13 @@ fn apply_perceus_to_function(
                     .unwrap_or(false)
         };
 
-        let no_exit_globals: HashSet<GlobalSlot> = HashSet::new();
-        let exit_seed: &HashSet<GlobalSlot> = if is_main {
-            exit_globals
-        } else {
-            &no_exit_globals
-        };
+        let exit_seed: HashSet<GlobalSlot> = HashSet::new();
         let SlotLiveness {
             local_live_in,
             local_live_out,
             global_live_out,
             ..
-        } = compute_slot_liveness(func, &is_eligible_local, private_main_globals, exit_seed);
+        } = compute_slot_liveness(func, &is_eligible_local, private_main_globals, &exit_seed);
 
         let preds = func.predecessors();
         for &bid in &rpo {
@@ -1805,10 +1784,8 @@ fn apply_perceus_to_function(
                 live.remove(&d);
             }
             let inputs = inst.input_regs();
-            let suppress_kill = matches!(
-                inst,
-                ControlInst::Quasiquote(..) | ControlInst::Assert(..) | ControlInst::KeepAlive(..)
-            );
+            let suppress_kill =
+                matches!(inst, ControlInst::Assert(..) | ControlInst::KeepAlive(..));
             let mut m = KillMask::Empty;
             for (k, &r) in inputs.iter().enumerate().rev() {
                 if !suppress_kill && !live.contains(&r) {

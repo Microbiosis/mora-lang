@@ -100,8 +100,6 @@ impl std::fmt::Display for Value {
                 Value::Nil => write!(f, "({})", car),
                 _ => write!(f, "({} . {})", car, cdr),
             },
-            // v0.86: Code — 显示为 "code:source_text"，与 eval/quote 配对可读。
-            Value::Code(s) => write!(f, "code:{s}"),
             Value::Continuation(_) => write!(f, "<continuation>"),
             Value::External(obj) => obj.display(f),
             Value::Channel(ch) => {

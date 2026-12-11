@@ -13,7 +13,7 @@ use std::time::Instant;
 
 use crate::mir::control::OptLevel;
 use crate::runtime::profiler::{format_chrome_trace_json, global_handle};
-use crate::runtime::vm::{execute_program_with_compiler, run_main_task_with_compiler};
+use crate::runtime::vm::{execute_program, run_main_task};
 use crate::typeck::format_error;
 
 fn print_profile_usage() {
@@ -125,18 +125,14 @@ pub fn run_profile(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
         }
     };
 
-    let compiler = crate::cli::source_compiler(opt_level);
     let prof = global_handle();
     prof.start();
     let wall_start = Instant::now();
     let (entry, modules) = compiled.into_runtime_parts();
     let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let prog_arc = Arc::new(entry);
-    let run_res =
-        execute_program_with_compiler(Arc::clone(&prog_arc), &mut core, Arc::clone(&compiler))
-            .and_then(|(_top, globals)| {
-                run_main_task_with_compiler(prog_arc, globals, &mut core, compiler)
-            });
+    let run_res = execute_program(Arc::clone(&prog_arc), &mut core)
+        .and_then(|(_top, globals)| run_main_task(prog_arc, globals, &mut core));
     let wall_elapsed = wall_start.elapsed();
     prof.stop();
 

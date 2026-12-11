@@ -177,40 +177,50 @@ fn json_preserves_flow_vs_lsp_number_wire_formats() {
 // ─── 3. Cross-Module Import Typeck Closure ──────────────────────────────────────
 
 #[test]
-fn typeck_and_vm_import_both_reject_type_errors_in_imported_module() {
+fn imported_module_type_errors_fail_at_compile_time_and_missing_modules_fail_closed_at_runtime() {
     let dir = TempDir::new("w2_5_import_typeck");
-    let bad_mod = dir.join("bad_mod.mora");
-    std::fs::write(
-        &bad_mod,
-        "export task broken(): int\n  file.write_text(\"executed.txt\", \"should_not_run\")\n  return 1i + \"oops\"\nend\n",
-    )
-    .expect("write bad_mod.mora");
+    let main = "import \"bad_mod.mora\"\n1i\n";
+    let invalid_modules = mora::typeck::modules::VirtualModules::from([(
+        "bad_mod.mora".to_string(),
+        "export task broken(): int\n  file.write_text(\"executed.txt\", \"should_not_run\")\n  return 1i + \"oops\"\nend\n".to_string(),
+    )]);
 
-    // 3a. Compile-time / `--check` path (`typeck::imports`)
-    let abs_for_mora = bad_mod.to_string_lossy().replace('\\', "/");
-    let main_abs = format!("import \"{abs_for_mora}\"\n1i\n");
-    let (_prog, witnesses) =
-        mora::test_support::pipeline::compile(&main_abs).expect("compile main");
-    let type_errs = mora::test_support::pipeline::errors_of(&witnesses);
+    let error = mora::test_support::pipeline::compile_bundle_with_modules(
+        main,
+        Some(&invalid_modules),
+        None,
+    )
+    .expect_err("imported module type errors must fail at compile time");
     assert!(
-        !type_errs.is_empty(),
-        "旧类型检查器 must report type error inside imported module"
+        error
+            .to_string()
+            .contains("in imported module 'bad_mod.mora'"),
+        "expected an imported-module type diagnostic, got: {error}"
     );
 
-    // 3b. Runtime `ControlInst::Import` gate even when caller executes directly without pre-typeck
+    let valid_modules = mora::typeck::modules::VirtualModules::from([(
+        "bad_mod.mora".to_string(),
+        "export task broken(): int\n  return 1\nend\n".to_string(),
+    )]);
+    let (entry, precompiled) =
+        mora::test_support::pipeline::compile_bundle_with_modules(main, Some(&valid_modules), None)
+            .expect("valid imported module must compile");
+    assert!(precompiled.contains_key("bad_mod.mora"));
+
+    // Runtime consumes only the registered module table; executing the entry without it must
+    // fail before any imported body can run.
     let mut core = mora::test_support::pipeline::runtime()
         .with_fs_root(dir.path())
         .expect("confined root");
-    let main_rel = "import \"bad_mod.mora\"\n1i\n";
-    let err = eval_with_core(main_rel, &mut core)
-        .expect_err("ControlInst::Import must reject untypechecked module before execution");
+    let err = execute_program(Arc::new(entry), &mut core)
+        .expect_err("runtime must reject an absent precompiled module");
     assert!(
-        matches!(err, MoraError::Typeck(_)),
-        "expected MoraError::Typeck, got: {err:?}"
+        matches!(&err, MoraError::Runtime(message) if message.contains("missing precompiled module") && message.contains("bad_mod.mora")),
+        "expected a fail-closed precompiled-module error, got: {err:?}"
     );
     assert!(
         !dir.join("executed.txt").exists(),
-        "imported module body must not execute when its typeck fails"
+        "imported module body must not execute when its precompiled program is absent"
     );
 }
 
@@ -236,7 +246,8 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
         .with_fs_root(&sandbox)
         .expect("confine B");
 
-    // Lexical traversal escapes, NUL injection, and home_dir leak blocked across file.* and import
+    // Lexical traversal escapes, NUL injection, and home_dir leaks are blocked for file.*.
+    // Imports are source-free at runtime and fail closed unless precompiled and registered.
     let err = eval_with_core("file.read_text(\"../outside.txt\")", &mut core_a)
         .expect_err(".. escape read_text must fail");
     assert!(
@@ -253,9 +264,9 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
     assert!(!dir.join("pwn.txt").exists());
 
     let err = eval_with_core("import \"../outside.mora\"\n1i", &mut core_a)
-        .expect_err(".. escape import must fail");
+        .expect_err("unregistered import must fail");
     assert!(
-        matches!(&err, MoraError::Runtime(m) if m.contains("escapes")),
+        matches!(&err, MoraError::Runtime(m) if m.contains("missing precompiled module") && m.contains("../outside.mora")),
         "got: {err:?}"
     );
 

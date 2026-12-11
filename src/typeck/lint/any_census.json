@@ -193,7 +193,7 @@
       "path": "src/mir/control/lower/state.rs",
       "constructor": "type_any",
       "snippet": "Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),",
-      "line": 1776,
+      "line": 1765,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Guard explicitly recognizes dynamic any as an open operand.",
@@ -203,21 +203,11 @@
       "path": "src/mir/control/lower/state.rs",
       "constructor": "type_any",
       "snippet": "Type::Any",
-      "line": 1883,
+      "line": 1872,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Predicate explicitly recognizes dynamic any as an open operand.",
       "baseline": false
-    },
-    {
-      "path": "src/pipeline.rs",
-      "constructor": "type_any",
-      "snippet": ".push((name.clone(), crate::common::types::Type::Any));",
-      "line": 461,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Eval host bindings are an explicit dynamic interoperability boundary.",
-      "baseline": true
     },
     {
       "path": "src/typeck/builtin_methods/dict.rs",
@@ -1694,56 +1684,6 @@
       "constructor": "type_any",
       "snippet": "return_type: Type::Any,",
       "line": 211,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "return_type: Type::Any,",
-      "line": 242,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "params: vec![Type::Any],",
-      "line": 245,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "return_type: Type::Any,",
-      "line": 248,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "params: vec![Type::Union(vec![Type::String, Type::Any])],",
-      "line": 251,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "return_type: Type::Any,",
-      "line": 254,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",

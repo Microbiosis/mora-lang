@@ -216,7 +216,6 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
         8 => BuiltinFnId::Context,
         9 => BuiltinFnId::Curry,
         10 => BuiltinFnId::Deref,
-        11 => BuiltinFnId::Eval,
         12 => BuiltinFnId::Float,
         13 => BuiltinFnId::Gensym,
         14 => BuiltinFnId::Grad,
@@ -231,9 +230,7 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
         24 => BuiltinFnId::MethodsOf,
         25 => BuiltinFnId::Partial,
         26 => BuiltinFnId::Print,
-        27 => BuiltinFnId::Quote,
         28 => BuiltinFnId::Range,
-        29 => BuiltinFnId::Read,
         30 => BuiltinFnId::Sleep,
         31 => BuiltinFnId::Str,
         32 => BuiltinFnId::Swap,
@@ -274,7 +271,6 @@ pub(super) fn read_builtin_kind(r: &mut ByteReader<'_>) -> MoraResult<BuiltinKin
         3 => BuiltinKind::Json,
         4 => BuiltinKind::File,
         5 => BuiltinKind::Exec,
-        6 => BuiltinKind::Eval,
         7 => BuiltinKind::Math,
         8 => BuiltinKind::Stats,
         9 => BuiltinKind::Linalg,
@@ -520,20 +516,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
         ),
         4 => ControlInst::ListLit(r.read_reg()?, r.read_regs()?),
         5 => ControlInst::DictLit(r.read_reg()?, r.read_named_regs()?),
-        6 => {
-            let d = r.read_reg()?;
-            let n = r.read_len(MAX_COLLECTION_LEN)?;
-            let mut segs = Vec::with_capacity(n);
-            for _ in 0..n {
-                segs.push(match r.read_u8()? {
-                    0 => ControlQqSegment::Quote(r.read_str()?),
-                    1 => ControlQqSegment::Unquote(r.read_reg()?),
-                    2 => ControlQqSegment::UnquoteSplice(r.read_reg()?),
-                    other => return Err(corrupt(format!("invalid ControlQqSegment tag {other}"))),
-                });
-            }
-            ControlInst::Quasiquote(d, segs)
-        }
         7 => ControlInst::MakeClosure {
             dst: r.read_reg()?,
             fn_id: r.read_fn()?,
@@ -1048,9 +1030,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
     // 2. Entry function ID
     let entry = r.read_fn()?;
 
-    // 2b. P6-1: global ownership policy.
-    let preserve_globals_at_exit = r.read_bool()?;
-
     // 3. Global metadata
     let n_globals = r.read_len(MAX_COLLECTION_LEN)?;
     let mut globals = Vec::with_capacity(n_globals);
@@ -1123,11 +1102,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
         for _ in 0..n_sh {
             shared_locals.push(r.read_bool()?);
         }
-        let n_ln = r.read_len(MAX_COLLECTION_LEN)?;
-        let mut local_names = Vec::with_capacity(n_ln);
-        for _ in 0..n_ln {
-            local_names.push(r.read_sym()?);
-        }
         let n_locals = r.read_u16()?;
         let n_regs = r.read_var_u32()?;
         let fn_entry = r.read_block()?;
@@ -1195,7 +1169,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
             param_borrows,
             upvalues,
             shared_locals,
-            local_names,
             n_locals,
             n_regs,
             blocks,
@@ -1210,7 +1183,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
         functions,
         entry,
         globals,
-        preserve_globals_at_exit,
     };
     verify_program(&prog)?;
     Ok(prog)

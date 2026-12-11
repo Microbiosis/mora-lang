@@ -2,7 +2,7 @@
 //!
 //! 按 concern 拆分：本模块只承载各 `call_builtin_*` 的实现，运行期路由
 //! （`BuiltinFnId` → 实现）由 `src/runtime/vm/builtins.rs` 承担。无法在此
-//! 直接求值的 builtin（`eval` / `apply` / `swap` / `into` /
+//! 直接求值的 builtin（`apply` / `swap` / `into` /
 //! `tcp_connect` / `tcp_listen` / `jvp` / `trace_dag` / `kv_allocator` /
 //! `memory_pool`）在此返回 `None`，交回 VM 自行分派。
 //! `testcase!` 宏定义在本模块根（`builtins/mod.rs`）。
@@ -68,8 +68,6 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::Cons => Some(call_builtin_cons_owned(args)),
         BuiltinFnId::Car => Some(call_builtin_car(args)),
         BuiltinFnId::Cdr => Some(call_builtin_cdr(args)),
-        BuiltinFnId::Quote => Some(call_builtin_quote(args)),
-        BuiltinFnId::Read => Some(call_builtin_read(args)),
         BuiltinFnId::Channel => Some(call_builtin_channel(args)),
         BuiltinFnId::Context => Some(call_builtin_context(args)),
         BuiltinFnId::Sleep => Some(call_builtin_sleep_core(core, args)),
@@ -82,7 +80,6 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::Err => Some(call_builtin_result_variant_owned("Err", args)),
         BuiltinFnId::Swap
         | BuiltinFnId::Into
-        | BuiltinFnId::Eval
         | BuiltinFnId::Apply
         | BuiltinFnId::TcpConnect
         | BuiltinFnId::TcpListen
@@ -703,18 +700,6 @@ pub(crate) fn call_builtin_cdr(args: &[Value]) -> MoraResult<Value> {
     }
 }
 
-pub(crate) fn call_builtin_quote(args: &[Value]) -> MoraResult<Value> {
-    let source = match args.first() {
-        Some(Value::String(s)) => s.clone(),
-        _ => {
-            return Err(MoraError::Runtime(
-                "quote(source: string) expects a string argument".to_string(),
-            ));
-        }
-    };
-    Ok(Value::Code(source))
-}
-
 pub(crate) fn call_builtin_gensym_core(
     core: &mut CoreRuntime,
     args: &[Value],
@@ -727,19 +712,6 @@ pub(crate) fn call_builtin_gensym_core(
     let n = core.session.gensym_counter;
     core.session.gensym_counter += 1;
     Ok(Value::String(format!("g{n}")))
-}
-
-pub(crate) fn call_builtin_read(args: &[Value]) -> MoraResult<Value> {
-    let source = match args.first() {
-        Some(Value::String(s)) => s.clone(),
-        Some(Value::Code(s)) => s.clone(),
-        _ => {
-            return Err(MoraError::Runtime(
-                "read(source: string|code) expects a string or code argument".to_string(),
-            ));
-        }
-    };
-    Ok(Value::Code(source))
 }
 
 pub(crate) fn call_builtin_channel(args: &[Value]) -> MoraResult<Value> {

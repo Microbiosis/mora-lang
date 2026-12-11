@@ -11,7 +11,6 @@ pub enum ControlInst {
     Binary(VReg, VReg, BinaryOp, VReg),
     ListLit(VReg, Vec<VReg>),
     DictLit(VReg, Vec<(SymId, VReg)>),
-    Quasiquote(VReg, Vec<ControlQqSegment>),
     MakeClosure {
         dst: VReg,
         fn_id: FnId,
@@ -238,7 +237,6 @@ impl ControlInst {
             | Self::Binary(d, _, _, _)
             | Self::ListLit(d, _)
             | Self::DictLit(d, _)
-            | Self::Quasiquote(d, _)
             | Self::MakeClosure { dst: d, .. }
             | Self::MakeDynTrait { dst: d, .. }
             | Self::LoadLocal(d, _)
@@ -370,13 +368,6 @@ impl ControlInst {
             }
             Self::ListLit(_, items) => items.clone(),
             Self::DictLit(_, pairs) => pairs.iter().map(|(_, r)| *r).collect(),
-            Self::Quasiquote(_, segs) => segs
-                .iter()
-                .filter_map(|s| match s {
-                    ControlQqSegment::Quote(_) => None,
-                    ControlQqSegment::Unquote(r) | ControlQqSegment::UnquoteSplice(r) => Some(*r),
-                })
-                .collect(),
             Self::Call {
                 target,
                 args,
@@ -552,17 +543,6 @@ impl ControlInst {
                     *r = f(*r);
                 }
             }
-            Self::Quasiquote(d, segs) => {
-                *d = f(*d);
-                for s in segs {
-                    match s {
-                        ControlQqSegment::Quote(_) => {}
-                        ControlQqSegment::Unquote(r) | ControlQqSegment::UnquoteSplice(r) => {
-                            *r = f(*r);
-                        }
-                    }
-                }
-            }
             Self::StoreLocal(_, s)
             | Self::DropReg(s)
             | Self::StoreUpvalue(_, s)
@@ -725,7 +705,6 @@ impl ControlInst {
             | Self::IndexAssign(..)
             | Self::TensorSlice { .. }
             | Self::GetConstGeneric { .. }
-            | Self::Quasiquote(..)
             | Self::TryProbe(..)
             | Self::TryUnwrap(..)
             | Self::Assert(..) => Purity::Fallible,

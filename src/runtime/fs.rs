@@ -1,6 +1,6 @@
 //! v0.110.0: 文件系统隔离策略（`FsPolicy`）与不可绕过路径凭证（`CheckedPath`）。
 //!
-//! 所有经过运行时执行的文件操作（`file.*` 与 `ControlInst::Import`）必须先经由
+//! 所有经过运行时执行的文件操作（`file.*`）必须先经由
 //! [`FsContext::resolve_path`] 验证并构造 [`CheckedPath`]，再交由
 //! [`crate::runtime::reactor::AsyncIoReactor`] 在调度器的阻塞线程池上执行：
 //! - 拒绝 NUL 字节与空路径，消除路径截断漏洞；

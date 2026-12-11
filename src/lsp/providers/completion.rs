@@ -42,7 +42,6 @@ const CANONICAL_KEYWORDS: &[&str] = &[
     "loop",
     "as",
     "macro",
-    "quote",
     "dyn",
     "self",
     "type",

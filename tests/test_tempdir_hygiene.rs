@@ -41,10 +41,6 @@ const ALLOWED: &[(&str, &str)] = &[
         "守卫自身：它的文档与断言里必须提到 temp_dir() 这个名字",
     ),
     (
-        "tests/repl_eof_exit.rs",
-        "把 %TEMP% 当子进程 cwd（只跑 REPL，不创建文件）",
-    ),
-    (
         "tests/spec_builtin_surface.rs",
         "只读一个既有路径（builtin 面盘点），不创建",
     ),

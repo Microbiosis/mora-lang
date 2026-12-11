@@ -8,10 +8,10 @@
 use std::process::Command;
 use std::sync::Arc;
 
-use mora::mir::control::{ControlInst, OptLevel, optimize_program};
+use mora::mir::control::{ControlInst, OptLevel};
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::test_support::pipeline::{compile, errors_of, runtime};
+use mora::test_support::pipeline::{compile, compile_bundle_with_opt, errors_of, runtime};
 use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<String> {
@@ -24,12 +24,9 @@ fn typecheck_errors(src: &str) -> Vec<String> {
 }
 
 fn check_and_run_with_opt(src: &str, opt: OptLevel) -> Value {
-    let (mut prog, witnesses) =
-        compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = errors_of(&witnesses);
-    assert!(errs.is_empty(), "unexpected type errors:\n{src}\n{errs:?}");
-    optimize_program(&mut prog, opt);
-    let mut core = runtime();
+    let (prog, modules) = compile_bundle_with_opt(src, Some(opt))
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let mut core = runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("unexpected runtime error:\n{src}\n{e}"));
     val
@@ -61,10 +58,8 @@ assert_eq(total, 20)
 rec
 "#;
 
-    let (mut prog, witnesses) = compile(src).expect("compile struct program");
-    let errs = errors_of(&witnesses);
-    assert!(errs.is_empty(), "expected 0 type errors, got: {errs:?}");
-    optimize_program(&mut prog, OptLevel::Basic);
+    let (prog, modules) =
+        compile_bundle_with_opt(src, Some(OptLevel::Basic)).expect("compile struct program");
 
     // Inspect IR: every `ProjectField` inside `sum_fields` must carry a compile-time `slot: Some(idx)`.
     let sum_fn = prog
@@ -103,7 +98,7 @@ rec
     );
 
     // Inspect runtime `StructInstance`: contiguous slot slice matches declaration order.
-    let mut core = runtime();
+    let mut core = runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("run struct program");
     let Value::StructInstance { def, fields, .. } = val else {
         panic!("expected StructInstance, got {val:?}");

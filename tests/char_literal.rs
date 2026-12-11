@@ -111,7 +111,7 @@ fn char_literal_parses_in_ordinary_expressions() {
 
 #[test]
 fn char_literal_goes_through_both_compile_paths() {
-    // D15 修的是主表达式**发射器**，而 `import` / `eval()` 走的是 witness
+    // D15 修的是主表达式**发射器**，而 `import` 模块走的是 witness
     // 重 lower 路径 —— 两条都得能用 char 字面量，否则同一个字面量在
     // 不同入口行为不同。
     let src = "let c = 'x'\nc\n";

@@ -1,4 +1,4 @@
-//! v0.110.0: CLI 共享编译/路径辅助与 REPL 入口。
+//! v0.110.0: CLI 共享编译与路径辅助。
 //! main.rs 保留 dispatch + 执行入口。
 
 pub mod bench;
@@ -6,7 +6,6 @@ pub mod bundle;
 pub mod fmt;
 pub mod install;
 pub mod profile;
-pub mod repl;
 pub mod test_runner;
 pub mod vendor;
 
@@ -16,27 +15,12 @@ use std::process;
 
 use crate::error::{MoraError, MoraResult};
 
-/// 运行时源码编译闭包（`eval` / REPL 片段）：注入给 VM，运行时不依赖前端模块。
-///
-/// 闭包捕获优化等级：每次编译都按 CLI 的 `--opt` 决定 SSA 优化级别。
-pub fn source_compiler(
-    opt_level: Option<crate::mir::control::OptLevel>,
-) -> crate::runtime::vm::SourceCompiler {
-    let opt = opt_level.unwrap_or_default();
-    std::sync::Arc::new(move |source: &str, dyn_names: &[String]| {
-        crate::pipeline::compile_eval_source(source, dyn_names, opt)
-    })
-}
-
 /// v0.104.6 D191：读源码时**剥掉开头的 UTF-8 BOM**。
 ///
 /// BOM（U+FEFF）是**编码产物**，不是源码内容 —— 但 CST 词法层会如实拒绝它：
 /// `Unexpected character '\u{feff}' at line 1, column 1`。于是：
 ///
-/// - 文件：整个程序解析失败；
-/// - REPL / 管道：**第一行被静默丢弃**（实测：本会话的 PowerShell 探针
-///   往 stdin 注入 BOM，`print("hi")` 直接消失、无任何提示，
-///   我据此在 D190 把它误记成「REPL 首行必然 parse error」的**产品缺陷**）。
+/// - 文件：整个程序解析失败。
 ///
 /// 触发面很常见：Windows PowerShell 的 `Set-Content`/`Out-File`（默认 UTF-8
 /// 带 BOM）、部分编辑器/工具链的「另存为」。**在工具边界容忍它**是对的：

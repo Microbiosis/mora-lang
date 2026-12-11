@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_616;
+const EXPECTED_NEW_PASSED: u64 = 2_593;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,16 +204,16 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 443);
-    assert!(
-        ledger
-            .entries
-            .iter()
-            .all(|entry| entry.category == "added" && entry.added_kind.is_some())
-    );
-
-    let mut actual: Vec<&str> = ledger
+    assert_eq!(ledger.entries.len(), 492);
+    let additions: Vec<&TestMigrationEntry> = ledger
         .entries
+        .iter()
+        .filter(|entry| entry.category == "added")
+        .collect();
+    assert_eq!(additions.len(), 454);
+    assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
+
+    let mut actual: Vec<&str> = additions
         .iter()
         .map(|entry| entry.test_name.as_str())
         .collect();
@@ -492,7 +492,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lowering_typed_results.rs::missing_expression_effect_row_fails_closed",
         "tests/lowering_typed_results.rs::missing_constant_conclusion_fails_closed",
         "tests/lowering_typed_results.rs::missing_method_effect_row_reports_the_declaration",
-        "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent",
+        "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_execute",
         "tests/lowering_typed_results.rs::field_and_method_name_collision_uses_checked_member_resolution",
         "tests/lowering_typed_results.rs::dynamic_any_field_collision_projects_field_without_static_slot",
         "tests/lowering_typed_results.rs::clearing_spawn_expression_effect_row_fails_closed",
@@ -662,9 +662,82 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/macro_hygiene.rs::sequential_same_name_bindings_keep_definition_identity",
         "tests/macro_hygiene.rs::imported_definition_site_binding_gets_module_local_closure",
         "tests/macro_hygiene.rs::imported_definition_site_binding_is_captured_through_private_macro_helper",
+        "tests/runtime_precompiled_only.rs::runtime_has_no_source_compiler_or_dynamic_code_entry",
+        "tests/runtime_precompiled_only.rs::cli_has_no_repl_entrypoint",
+        "tests/runtime_precompiled_only.rs::pipeline_and_lowering_have_no_dynamic_source_entrypoints",
+        "tests/runtime_precompiled_only.rs::value_and_builtin_registries_have_no_runtime_code_values",
+        "tests/runtime_precompiled_only.rs::control_program_and_codec_have_no_preserve_globals_switch",
+        "tests/runtime_precompiled_only.rs::dynamic_code_builtins_are_not_resolvable",
+        "tests/runtime_precompiled_only.rs::runtime_import_requires_a_precompiled_module",
+        "tests/runtime_precompiled_only.rs::precompiled_module_execution_remains_the_single_runtime_path",
+        "tests/control_quasiquote_and_match.rs::d366_runtime_quasiquote_is_rejected",
+        "tests/hir_lowering_regression.rs::runtime_quote_is_rejected_during_hir_lowering",
+        "tests/spec_ebnf_surface.rs::removed_runtime_homoiconicity_forms_are_rejected",
     ];
     expected.sort();
     assert_eq!(actual, expected);
+
+    let mut removed: Vec<&str> = ledger
+        .entries
+        .iter()
+        .filter(|entry| matches!(entry.category.as_str(), "eval_removed" | "repl_removed"))
+        .map(|entry| entry.test_name.as_str())
+        .collect();
+    removed.sort();
+    let mut expected_removed = [
+        "tests/diag_eval.rs::diag_eval_simple_fn",
+        "tests/diag_eval.rs::diag_eval_fn_and_call",
+        "tests/diag_eval.rs::diag_eval_fn_inner_call",
+        "tests/repl_eof_exit.rs::d190_repl_exits_on_eof",
+        "tests/repl_eof_exit.rs::d190_repl_exits_on_eof_with_no_input_at_all",
+        "tests/repl_eof_exit.rs::d190_repl_exits_on_eof_after_many_lines",
+        "tests/repl_eof_exit.rs::d190_repl_still_honours_the_exit_word",
+        "tests/repl_multiline.rs::repl_accepts_multiline_for_loop",
+        "tests/repl_multiline.rs::repl_accepts_multiline_task_definition",
+        "tests/repl_multiline.rs::repl_accepts_multiline_if_block",
+        "tests/repl_multiline.rs::repl_single_line_and_state_carryover_still_work",
+        "tests/repl_multiline.rs::repl_handle_index_works",
+        "tests/repl_multiline.rs::repl_recovers_after_a_type_error",
+        "tests/repl_multiline.rs::repl_blank_line_abandons_pending_input",
+        "tests/repl_multiline.rs::repl_continuation_is_not_fooled_by_keywords_in_strings",
+        "tests/repl_multiline.rs::repl_handle_brace_form_is_understood",
+        "tests/bom_tolerance.rs::d191_bom_prefixed_repl_input_keeps_the_first_line",
+        "tests/control_quasiquote_and_match.rs::d366_quote_captures_source_text_and_roundtrips",
+        "tests/control_quasiquote_and_match.rs::d366_quasiquote_unquote_at_top_level",
+        "tests/control_quasiquote_and_match.rs::d366_quasiquote_unquote_splice_with_double_comma",
+        "tests/control_quasiquote_and_match.rs::d366_comma_inside_brackets_is_static",
+        "tests/control_quasiquote_and_match.rs::d366_splice_on_non_list_errors_with_type_name",
+        "tests/e2e.rs::e2e_eval_runs",
+        "tests/e2e.rs::e2e_quasiquote_runs",
+        "tests/e2e_builtins_v087.rs::v087_read_returns_code",
+        "tests/e2e_builtins_v087.rs::v087_read_empty_string",
+        "tests/e2e_builtins_v087.rs::v087_read_preserves_multiline",
+        "tests/e2e_builtins_v087.rs::v087_read_rejects_non_string",
+        "tests/e2e_builtins_v087.rs::v087_eval_read_roundtrip_arithmetic",
+        "tests/e2e_builtins_v087.rs::v087_eval_read_conditional",
+        "tests/e2e_builtins_v087.rs::v087_eval_read_task_definition",
+        "tests/e2e_builtins_v087.rs::v087_eval_read_roundtrip_list",
+        "tests/hir_lowering_regression.rs::quote_captures_source_text_as_a_quote_call",
+        "tests/hir_lowering_regression.rs::legacy_homoiconicity_fixtures_still_translate",
+    ];
+    expected_removed.sort();
+    assert_eq!(removed, expected_removed);
+
+    let mut replacements: Vec<&str> = ledger
+        .entries
+        .iter()
+        .filter(|entry| entry.category == "semantic_change_replacement")
+        .map(|entry| entry.test_name.as_str())
+        .collect();
+    replacements.sort();
+    let mut expected_replacements = [
+        "tests/bom_tolerance.rs::d191_bomless_input_is_unaffected",
+        "tests/p6_perceus_fbip_reuse.rs::p6_1_repl_chunk_keeps_main_globals_in_their_slots",
+        "tests/p6_perceus_fbip_reuse.rs::p6_1_borrowed_param_survives_first_class_eval_snapshot",
+        "tests/w2_5_closure_and_safety.rs::typeck_and_vm_import_both_reject_type_errors_in_imported_module",
+    ];
+    expected_replacements.sort();
+    assert_eq!(replacements, expected_replacements);
 }
 
 #[test]

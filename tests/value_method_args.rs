@@ -134,7 +134,7 @@ fn d153_crush_json_and_tail_accept_int_max() {
 /// ```
 ///
 /// 即：修复后的运行期消息是**正确的**，但它只在**不过 typeck 的入口**
-/// （库 API / REPL / LSP 运行时）可见。保留本条是为了钉住那条路径的
+/// （库 API / LSP 运行时）可见。保留本条是为了钉住那条路径的
 /// 归因正确性；配套的 `d154_cli_rejects_wrong_typed_arg_before_runtime`
 /// 钉住 CLI 路径的行为。两条合起来才是不完整的反面。
 #[test]

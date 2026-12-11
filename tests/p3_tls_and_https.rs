@@ -23,28 +23,18 @@ use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)
         .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errors = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errors.is_empty(),
-        "unexpected type errors for:\n{src}\ngot: {errors:?}"
-    );
-    let mut core = mora::test_support::pipeline::runtime();
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
 }
 
 fn compile_check_expect_runtime_err(src: &str) -> String {
-    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)
         .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errors = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errors.is_empty(),
-        "unexpected type errors for:\n{src}\ngot: {errors:?}"
-    );
-    let mut core = mora::test_support::pipeline::runtime();
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     match execute_program(Arc::new(prog), &mut core) {
         Ok((v, _)) => panic!("expected runtime error, got Ok({v:?}) for:\n{src}"),
         Err(e) => e.to_string(),

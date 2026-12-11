@@ -642,8 +642,6 @@ pub fn type_name(value: &Value) -> &'static str {
         Value::Curry { .. } => "curry",
         // v0.86: Cons — Lisp 链式列表单元
         Value::Cons { .. } => "cons",
-        // v0.86: Code — quote(expr) 捕获的源码文本值
-        Value::Code(_) => "code",
         Value::Continuation(_) => "continuation",
         Value::External(obj) => obj.type_name(),
         Value::Channel(_) => "channel",

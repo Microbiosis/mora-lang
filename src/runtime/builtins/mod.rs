@@ -3,8 +3,8 @@
 //!
 //! Pure built-ins and value methods are dispatched by `src/runtime/vm/builtins.rs`,
 //! which delegates to the canonical helpers in this module tree (`impls` / `method`
-//! / `traits`); builtins that need the VM stack (callbacks, `eval`, ambient
-//! effects, trait mediation) are left to the VM's own dispatch instead.
+//! / `traits`); builtins that need the VM stack (callbacks, ambient effects,
+//! trait mediation) are left to the VM's own dispatch instead.
 //! `registry::RUNTIME_BUILTIN_NAMES` remains the single source of truth for the
 //! runtime free-function name list.
 

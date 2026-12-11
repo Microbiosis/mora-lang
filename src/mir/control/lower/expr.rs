@@ -13,9 +13,8 @@ use crate::hir::{
     HirSpawnTarget, HirStmt,
 };
 use crate::mir::control::ir::{
-    BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlQqSegment,
-    ControlSelectArm, ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId,
-    UnaryOp, VReg,
+    BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlSelectArm,
+    ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId, UnaryOp, VReg,
 };
 
 use super::function_kind::expr_function_kind;
@@ -611,45 +610,10 @@ fn lower_expr_single(
             Ok(FlowState::Active(dst))
         }
 
-        HirExprKind::Quasiquote { segments } => {
-            // 与前端既有编码一致：Literal(String) 是冻结片段，
-            // Literal(Bool(true)) 是 unquote-splice 标记位，其余表达式是 unquote。
-            let mut out_segs = Vec::new();
-            let mut pending_splice = false;
-            for seg in segments {
-                if !pending_splice
-                    && matches!(
-                        seg.kind,
-                        HirExprKind::Literal(crate::common::Literal::Bool(true, _))
-                    )
-                {
-                    pending_splice = true;
-                    continue;
-                }
-                if pending_splice {
-                    pending_splice = false;
-                    let r = match lower_expr(stack, prog, seg, false)? {
-                        FlowState::Active(r) => r,
-                        FlowState::Terminated => return Ok(FlowState::Terminated),
-                    };
-                    out_segs.push(ControlQqSegment::UnquoteSplice(r));
-                } else if let HirExprKind::Literal(crate::common::Literal::String(s, _)) = &seg.kind
-                {
-                    out_segs.push(ControlQqSegment::Quote(s.clone()));
-                } else {
-                    let r = match lower_expr(stack, prog, seg, false)? {
-                        FlowState::Active(r) => r,
-                        FlowState::Terminated => return Ok(FlowState::Terminated),
-                    };
-                    out_segs.push(ControlQqSegment::Unquote(r));
-                }
-            }
-            let dst = stack.current_mut().alloc_reg();
-            stack
-                .current_mut()
-                .emit(ControlInst::Quasiquote(dst, out_segs));
-            Ok(FlowState::Active(dst))
-        }
+        HirExprKind::Quasiquote { .. } => Err(MoraError::Parse(
+            "runtime quasiquote is not supported; quasiquote templates are compile-time macro data"
+                .to_string(),
+        )),
 
         HirExprKind::Call {
             callee,

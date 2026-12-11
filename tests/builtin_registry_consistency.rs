@@ -34,11 +34,9 @@
 //! | 内建 | 为何无法声明 |
 //! |---|---|
 //! | `deref` | `Type::Atom` 是**单元变体、无载荷**，类型域里没有位置放「这个原子装什么」 |
-//! | `quote` / `read` | 运行期返 `Value::Code`，而 `Type` **没有 `Code` 变体**（扩枚举是 v1.0 决策）⇒ 只能 `Any` |
-//! | `eval` | 结果是被求值表达式的类型，需要真正的递归推断 |
 //! | `conde` | 是 `both` 的别名（`both` 已在权威表），自身无需单列 |
 //!
-//! 若将来 `Type` 增补 `Code` 变体 / `Atom` 载荷等，这几条逐条从表移除 ——
+//! 若将来 `Type` 增补 `Atom` 载荷，`deref` 逐条从表移除 ——
 //! 本测试会让「漏移除」变红。
 //!
 //! **结论订正（v0.104.6）**：早先一轮曾据「只看权威表」误报「24 条静默
@@ -54,12 +52,8 @@ use std::collections::BTreeSet;
 ///
 /// 这些不是「漏补签名」—— 给它们编一个窄签名会**拒绝合法程序**。故显式
 /// 登记为刻意宽松，保持可见可回归。见文件头的逐条理由表。
-const KNOWN_UNTYPABLE: &[(&str, &str)] = &[
-    ("deref", "Type::Atom 是单元变体、无载荷，放不下元素类型"),
-    ("eval", "返回值是被求值表达式的类型，需递归推断"),
-    ("quote", "返回 Value::Code，Type 无 Code 变体"),
-    ("read", "返回 Value::Code，Type 无 Code 变体"),
-];
+const KNOWN_UNTYPABLE: &[(&str, &str)] =
+    &[("deref", "Type::Atom 是单元变体、无载荷，放不下元素类型")];
 
 /// 每个运行期自由函数对应的「故意用错」探针源码（仅对**具体返回类型**者
 /// 有效，见 [`CONCRETE_RETURN`]）。
@@ -116,7 +110,7 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "swap" | "compose" | "partial"
         | "merge_with" | "tail" | "curry" => "let v = NAME_PLACEHOLDER\n",
         // 已知刻意宽松 —— 探针必然「通过」，登记在 KNOWN_UNTYPABLE。
-        "deref" | "quote" | "read" | "eval" => "let v: bool = NAME_PLACEHOLDER\n",
+        "deref" => "let v: bool = NAME_PLACEHOLDER\n",
         _ => return None,
     })
 }
@@ -177,9 +171,6 @@ fn render(name: &str, template: &str) -> String {
 fn call_expr(name: &str) -> String {
     match name {
         "deref" => "deref(atom(1))".to_string(),
-        "quote" => "quote(\"x\")".to_string(),
-        "read" => "read(\"x\")".to_string(),
-        "eval" => "eval(\"x\")".to_string(),
         "car" | "cdr" => format!("{name}([1, 2, 3])"),
         "cons" => "cons(1, [2])".to_string(),
         "uncurry" => "uncurry(fn(x) x)".to_string(),

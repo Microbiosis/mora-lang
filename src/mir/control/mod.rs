@@ -11,20 +11,20 @@ pub mod opt;
 
 pub use ir::{
     BasicBlock, BlockId, BuiltinFnId, CalleeTarget, CaptureSource, CompiledPattern, ControlConst,
-    ControlFunction, ControlImplMethod, ControlInst, ControlProgram, ControlQqSegment,
-    ControlSelectArm, ControlSliceAxis, ControlSpawnTarget, ControlStructField, ControlTerminator,
+    ControlFunction, ControlImplMethod, ControlInst, ControlProgram, ControlSelectArm,
+    ControlSliceAxis, ControlSpawnTarget, ControlStructField, ControlTerminator,
     ControlTraitMethod, FnId, FunctionKind, GlobalKind, GlobalMeta, GlobalSlot, KillMask,
     LocalSlot, ParallelSegment, PatternTarget, Purity, SymId, SymbolTable, UnaryOp, UpvalueDesc,
     UpvalueSlot, VReg, verify_program,
 };
-pub use lower::{lower_typed, lower_typed_with_dyn_globals};
+pub use lower::lower_typed;
 pub use opt::{OptLevel, optimize_program, perceus_ownership_pass};
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
-    /// 用单一管线把源码编译成 ControlProgram（与 CLI / VM 完全同一条路径）。
+    /// 用单一管线把源码编译成 ControlProgram（与 CLI 完全同一条路径）。
     fn compile_ctrl(src: &str, opt: OptLevel) -> ControlProgram {
         let compiled = crate::pipeline::compile_source(src, None, opt).expect("compile program");
         let prog = compiled.control;

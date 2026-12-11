@@ -1,63 +1,7 @@
-//! v0.104.6 D366 —— `control.rs` 的 **quasiquote** 与 **match 无匹配分支**
-//! （否定轮，无产品变更）
+//! Runtime quasiquote removal and match exhaustiveness contracts.
 //!
-//! D360 只扫了 `src/mir/handlers/` 的 panic 面，D361 钉了 `values.rs` 的索引，
-//! D362/D363 钉了 `effects.rs`。本轮钉 `control.rs`（148 行）里两个
-//! 完整机制：`h_quasiquote`（L112，Lisp 同源语法）与
-//! `h_match_expr`（L17）的「无 arm 匹配」分支。
-//!
-//! ⚠ **历史快照**：上文引用的 `src/mir/handlers/`（`control.rs` / `values.rs` /
-//! `effects.rs`）与 `h_quasiquote` / `h_match_expr` 属**已退役**的 9 层 IR
-//! （v0.110.0 删除）。今天 quasiquote 由 `WitnessKind::Quasiquote` →
-//! `mir::control::lower` 处理，match/guard 由 merge 块 + 模式绑定后的求值守卫
-//! 实现；本文件保留的断言（现行语义）仍然有效。
-//!
-//! ## quasiquote 的记号是 `,,`（**不是** `,@`）
-//!
-//! `docs/mora-spec.md:916` 明写：
-//!
-//! ```text
-//! let code = `(sum ,,items)    -- `,,` 是 unquote-splice，items 被展开
-//! ```
-//!
-//! 实测（**零缺陷**）：
-//!
-//! | 形态 | 实测 |
-//! |---|---|
-//! | `` `,x `` | `code:3` ✅ unquote |
-//! | `` `,,xs ``（xs = `[1,2,3]`）| `code:1, 2, 3` ✅ splice 展开 |
-//! | `` `,@[xs] `` | **parse 失败** |
-//! | `` `,@ [xs] `` | **parse 失败** |
-//!
-//! ⇒ 后两条**不是缺陷**：lexer 只切 `,,` → `TokenType::CommaComma`
-//! （`lexer.rs:379` 注释原文：`v0.88: `,,` → CommaComma`），
-//! `,@` 里的 `@` 让表达式解析失败。spec 承诺的就是 `,,`。
-//!
-//! **教训**：我第一反应是按 **Lisp 习惯**写 `,@`，
-//! 测出「parse 失败」后差一步就写成缺陷。
-//! 是 grep `docs/mora-spec.md` + `lexer.rs` 才确认 `,,` 才是 Mora 的记号。
-//!
-//! ## 括号深度决定 `,` 是不是 unquote（设计如此）
-//!
-//! `emit.rs:1070` 的 `_ if depth == 0` 守卫 + 注释第 5 条
-//! 「深度 > 0 时，逗号为**静态源码**的一部分」：
-//!
-//! ```text
-//! `(+ 1 ,,ys)   →  code:(+ ,,ys)      ← 括号内 ⇒ 静态
-//! `,,ys         →  code:1, 2, 3       ← 顶层 ⇒ splice
-//! ```
-//!
-//! ## `h_match_expr` 无 arm 匹配 → Nil，且**后续语句继续执行**
-//!
-//! ```rust
-//! // control.rs:57
-//! if !matched && let Some((_pat, _guard, _func, output_reg)) = arms.first() {
-//!     regs[*output_reg] = Value::Nil;
-//! }
-//! ```
-//!
-//! 实测 `match 99 { 1 => "one" }` → `nil` + 后续 `print` 正常（exit 0），
-//! 即**不吞并后续语句**（D35 修过同一族：match 后语句被饿死）。
+//! Quasiquote remains compile-time macro data, but it must not lower to a
+//! runtime code value. Match exhaustiveness is still enforced before lowering.
 
 use mora::test_support::TempDir;
 use std::process::Command;
@@ -115,87 +59,14 @@ fn d366_harness_collects_print_output() {
     assert_eq!(got.trim(), "1", "采集器失效（本文件全部断言依赖它）");
 }
 
-/// **`quote(expr)` 捕获的是**源码文本**，不是求值结果**。
-///
-/// `tests/fixtures/e2e/lisp.mora:49` 的注释明写「`quote(expr)` 在解析期
-/// 捕获 expr **源码文本**」。本条钉住这一点 + 往返不变式
-/// `eval(quote(expr)) == expr`。
+/// Runtime quasiquote is compile-time macro data only.
 #[test]
-fn d366_quote_captures_source_text_and_roundtrips() {
-    // 求值路径
-    let (code, got) = ev("print(eval(quote(2 + 3)))\n");
-    assert_eq!(code, 0, "应正常; 实得 exit={code} out={got}");
-    assert_eq!(got.trim(), "5", "eval(quote(2+3)) 应为 5; 实得: {got}");
-
-    // 冻结路径：闭包源码原样保留
-    let (code, got) = ev("let q = quote(fn(z) z + 1 end)\nprint(q)\n");
-    assert_eq!(code, 0, "应正常; 实得 exit={code} out={got}");
-    assert!(
-        got.contains("fn(z) z + 1 end"),
-        "quote 应冻结**源码文本**; 实得: {got}"
-    );
-
-    // 冻结出来的东西能 eval 回去
-    let (code, got) = ev("let f = eval(quote(fn(y) y * 2 end))\nprint(f(5))\n");
-    assert_eq!(code, 0, "往返应成立; 实得 exit={code} out={got}");
-    assert_eq!(
-        got.trim(),
-        "10",
-        "eval(quote(fn)) 作用于 5 应得 10; 实得: {got}"
-    );
-}
-
-/// **quasiquote unquote**（depth 0 的 `,expr`）。
-#[test]
-fn d366_quasiquote_unquote_at_top_level() {
+fn d366_runtime_quasiquote_is_rejected() {
     let (code, got) = ev("let x = 3\nlet q = `,x\nprint(q)\n");
-    assert_eq!(code, 0, "应正常; 实得 exit={code} out={got}");
-    assert!(got.contains("3"), "`,x` 应把 x 的值 3 插进去; 实得: {got}");
+    assert_eq!(code, 2, "运行期 quasiquote 必须编译期拒绝; 实得: {got}");
     assert!(
-        !got.contains(",x"),
-        "unquote 后不应再留 `,x` 记号; 实得: {got}"
-    );
-}
-
-/// **quasiquote unquote-splice**（`,,expr`，**spec §11.7 承诺的记号**）。
-#[test]
-fn d366_quasiquote_unquote_splice_with_double_comma() {
-    let (code, got) = ev("let xs = [1, 2, 3]\nlet q = `,,xs\nprint(q)\n");
-    assert_eq!(
-        code, 0,
-        "`` `,,xs `` 应正常（spec §11.7 的写法）; 实得 exit={code} out={got}"
-    );
-    assert!(
-        got.contains("1, 2, 3"),
-        "splice 应把 [1,2,3] 展开为 `1, 2, 3`; 实得: {got}"
-    );
-}
-
-/// **括号深度 > 0 时逗号是静态的**（`emit.rs:1070` 的 `_ if depth == 0` 守卫）。
-///
-/// 这是**设计**（注释第 5 条：「深度 > 0 时，逗号为静态源码的一部分」），
-/// 本条钉住它，防止将来有人「顺手放宽」成 Lisp 那样处处插值。
-#[test]
-fn d366_comma_inside_brackets_is_static() {
-    let (code, got) = ev("let ys = [1, 2]\nlet q = `(+ 1 ,,ys)\nprint(q)\n");
-    assert_eq!(code, 0, "应正常; 实得 exit={code} out={got}");
-    assert!(
-        got.contains("(+ 1 ,,ys)"),
-        "括号内的 `,,` 应保持静态; 实得: {got}"
-    );
-}
-
-/// **splice 的操作数必须�� List** —— 非 List 明确报错。
-///
-/// `control.rs:136-141` 的错误信息用 `type_name` 而**不是** `{:?}`
-/// （`Value::Dict` 的 Debug 键序每进程随机，会让同一条消息跨进程不同）。
-#[test]
-fn d366_splice_on_non_list_errors_with_type_name() {
-    let (code, got) = ev("let n = 5\nlet q = `,,n\nprint(q)\n");
-    assert_eq!(code, 1, "splice 非 List 应报错; 实得 exit={code} out={got}");
-    assert!(
-        got.contains("expected List") && (got.contains("int") || got.contains("float")),
-        "诊断应点名期望类型与实际类型名; 实得: {got}"
+        got.contains("runtime quasiquote is not supported"),
+        "诊断应明确说明 quasiquote 仅保留为编译期 macro 数据: {got}"
     );
 }
 

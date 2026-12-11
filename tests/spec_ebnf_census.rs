@@ -1,4 +1,7 @@
-//! v0.104.6 D109：spec §14.2 **每一条**产生式的最小实例是否真能解析。
+//! v0.104.6 D109：spec §14.2 中仍受支持的编译产生式的最小实例是否真能解析。
+//!
+//! R3-4 移除了运行期 `eval` / `quote` / `read` 与 runtime quasiquote；这些形态
+//! 由 `runtime_precompiled_only` 的移除契约覆盖，不再列入正例普查。
 //!
 //! ## 为什么做这件事
 //!
@@ -84,8 +87,6 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     // 表达式类
     ("closure", "let f = fn(x) x + 1\nprint(f(1))\n"),
     ("pipe", "print([1, 2, 3] |> len())\n"),
-    ("eval_expr", "print(eval(1 + 1))\n"),
-    ("quote_expr", "print(quote(1))\n"),
     ("list_literal", "print([1, 2])\n"),
     ("dict_literal", "print({a: 1})\n"),
     // v0.104.6 D163：为 D162 补进 §14.2 的非终结符各配一个最小实例。

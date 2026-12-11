@@ -579,8 +579,6 @@ pub enum CallFrame {
         child_program: Arc<ControlProgram>,
         child_globals: ModuleGlobals,
     },
-    /// Dynamic `eval(...)` boundary restoring outer `Environment` after sub-program exit.
-    EvalRestore { saved_env: Environment },
     /// Parallel block driver executing worker batches and sequential slices.
     Parallel(ParallelFrame),
     /// Wraps propagated errors with a diagnostic prefix (e.g. macro invocation errors).

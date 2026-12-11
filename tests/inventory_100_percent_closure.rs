@@ -31,20 +31,12 @@ fn walk_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
 }
 
 fn eval_typechecked(src: &str, workers: usize) -> Result<Value, String> {
-    let witnesses =
-        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    if !errs.is_empty() {
-        return Err(errs
-            .iter()
-            .map(|e| format!("line {}: {}", e.line, e.message))
-            .collect::<Vec<_>>()
-            .join("\n"));
-    }
-    let (prog, _) =
-        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)
+        .map_err(|e| format!("compile error: {e}"))?;
     let sched = Arc::new(TaskScheduler::with_worker_threads(workers).expect("scheduler"));
-    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(sched);
+    let mut rt = mora::test_support::pipeline::runtime()
+        .with_scheduler(sched)
+        .with_precompiled_modules(modules);
     let (v, _) = execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime: {e}"))?;
     Ok(v)
 }

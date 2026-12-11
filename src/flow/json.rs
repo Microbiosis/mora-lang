@@ -564,7 +564,7 @@ pub fn value_to_json(value: &Value) -> String {
                 out.push_str("\":");
             }
             SerStep::Val(cow, atom_depth) => match cow.as_ref() {
-                Value::String(s) | Value::Code(s) => {
+                Value::String(s) => {
                     out.push('"');
                     write_escaped_json_string(&mut out, s);
                     out.push('"');

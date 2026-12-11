@@ -235,24 +235,6 @@ pub(crate) fn builtin_call_spec(
                 return_type: Type::Bool,
             })
         }
-        "eval" => Some(BuiltinCallSpec {
-            params: vec![Type::String],
-            min_arity: 1,
-            variadic: false,
-            return_type: Type::Any,
-        }),
-        "quote" => Some(BuiltinCallSpec {
-            params: vec![Type::Any],
-            min_arity: 1,
-            variadic: false,
-            return_type: Type::Any,
-        }),
-        "read" => Some(BuiltinCallSpec {
-            params: vec![Type::Union(vec![Type::String, Type::Any])],
-            min_arity: 1,
-            variadic: false,
-            return_type: Type::Any,
-        }),
         _ => None,
     }
 }

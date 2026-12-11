@@ -127,7 +127,6 @@ pub enum BuiltinFnId {
     Curry,
     Deref,
     Err,
-    Eval,
     FbipResetStats,
     FbipStats,
     Float,
@@ -147,9 +146,7 @@ pub enum BuiltinFnId {
     Print,
     ProcessGroup,
     Profiler,
-    Quote,
     Range,
-    Read,
     Sleep,
     Str,
     Swap,
@@ -190,7 +187,6 @@ impl BuiltinFnId {
             "curry" => Some(Self::Curry),
             "deref" => Some(Self::Deref),
             "Err" => Some(Self::Err),
-            "eval" => Some(Self::Eval),
             "fbip_reset_stats" => Some(Self::FbipResetStats),
             "fbip_stats" => Some(Self::FbipStats),
             "float" => Some(Self::Float),
@@ -210,9 +206,7 @@ impl BuiltinFnId {
             "print" => Some(Self::Print),
             "process_group" => Some(Self::ProcessGroup),
             "profiler" => Some(Self::Profiler),
-            "quote" => Some(Self::Quote),
             "range" => Some(Self::Range),
-            "read" => Some(Self::Read),
             "sleep" => Some(Self::Sleep),
             "str" => Some(Self::Str),
             "swap" => Some(Self::Swap),
@@ -254,7 +248,6 @@ impl BuiltinFnId {
             Self::Curry => "curry",
             Self::Deref => "deref",
             Self::Err => "Err",
-            Self::Eval => "eval",
             Self::FbipResetStats => "fbip_reset_stats",
             Self::FbipStats => "fbip_stats",
             Self::Float => "float",
@@ -274,9 +267,7 @@ impl BuiltinFnId {
             Self::Print => "print",
             Self::ProcessGroup => "process_group",
             Self::Profiler => "profiler",
-            Self::Quote => "quote",
             Self::Range => "range",
-            Self::Read => "read",
             Self::Sleep => "sleep",
             Self::Str => "str",
             Self::Swap => "swap",
@@ -344,7 +335,6 @@ impl ControlConst {
                 BuiltinFnId::Print => BuiltinKind::Print,
                 BuiltinFnId::Range => BuiltinKind::Range,
                 BuiltinFnId::Len => BuiltinKind::Len,
-                BuiltinFnId::Eval => BuiltinKind::Eval,
                 BuiltinFnId::Tail => BuiltinKind::Tail,
                 _ => BuiltinKind::FreeFn(id.name()),
             }),
@@ -429,14 +419,6 @@ pub enum CalleeTarget {
     Value(VReg),
     /// Dynamic symbol fallback for imported names or `Trait::new("...")`.
     DynGlobal(SymId),
-}
-
-/// Segments of a compiled quasiquote expression.
-#[derive(Debug, Clone)]
-pub enum ControlQqSegment {
-    Quote(String),
-    Unquote(VReg),
-    UnquoteSplice(VReg),
 }
 
 /// Structured binding destination for a compiled pattern.

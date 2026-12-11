@@ -28,9 +28,8 @@
 //! 每条期望值都来自**语义推导 + 真实 CLI 实测**双向确认，不是「把当前输出
 //! 抄下来」—— 凡与推导不符的，以推导为准并修实现。
 //!
-//! ⚠ 浮点打印格式：Mora 的 `print` 把数值渲染成 `1.0`（带 `.0`），
-//! 而 quasiquote 插值走 `value_ops::value_to_string`（Rust `f64::to_string`
-//! ⇒ 整数值渲染成 `1`）。两条路径的差异是**既有事实**，本表按实测钉住。
+//! R3-4 后，运行期 quasiquote / 动态 eval 不再属于正例；本表用拒绝契约钉住
+//! 其移除，语句位静态 `eval` 断言仍保留。
 
 use mora::test_support::TempDir;
 use std::process::Command;
@@ -114,12 +113,12 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
         "effect MyEff(number) : number\nprint(1)\n",
         Expect::Out("1"),
     ),
-    // ── 同像性（eval / quote / quasiquote）──
+    // ── 同像性移除契约 / 静态 eval 断言 ──
     (
         "eval",
         "print(eval(\"1 + 1\"))\n",
-        // spec §14.2：`eval(code)` 运行时编译并执行 Mora 代码 ⇒ `2`。
-        Expect::Out("2"),
+        // 表达式位动态 eval 已移除，必须在编译期失败。
+        Expect::TypeErr("Unbound variable"),
     ),
     (
         "eval_bare",
@@ -137,7 +136,8 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     (
         "quasiquote",
         "let q = `(10+20)\nprint(q)\n",
-        Expect::Out("code:(10+20)"),
+        // quasiquote 仅保留为编译期 macro 数据，不能再降低为运行期代码值。
+        Expect::TypeErr("runtime quasiquote is not supported"),
     ),
     // ── 绑定 / 赋值 / 控制流 ──
     ("let", "let x = 1\nprint(x)\n", Expect::Out("1")),
@@ -249,9 +249,8 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     (
         "quasiquote_unquote",
         "let n = 1\nlet q = `v=,n\nprint(q)\n",
-        // v0.110.0 W2.6 移除了 `p"..."` 模板字面量；模板插值统一由 quasiquote (`,expr`) 承担。
-        // unquote 走 `value_to_string`（Rust `f64::to_string`）⇒ 整数值是 `1`。
-        Expect::Out("code:v=1"),
+        // 运行期 unquote 随 quasiquote 一并移除。
+        Expect::TypeErr("runtime quasiquote is not supported"),
     ),
     (
         "dyn_coerce",

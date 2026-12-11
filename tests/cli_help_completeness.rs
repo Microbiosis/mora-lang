@@ -85,7 +85,6 @@ fn d185_help_still_lists_the_original_entries() {
     for needle in [
         "mora <file.mora>",
         "mora --check <file>",
-        "mora --repl",
         "mora run <file.mora>",
         "mora build <file.mora>",
         "mora install <url>",

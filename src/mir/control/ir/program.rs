@@ -33,8 +33,6 @@ pub struct ControlFunction {
     pub upvalues: Vec<UpvalueDesc>,
     /// For `LocalSlot(i)`: true if an inner closure/handler captures it as a shared mutable cell.
     pub shared_locals: Vec<bool>,
-    /// Mapping `LocalSlot(i) -> SymId` for runtime `eval` scope materialization and diagnostics.
-    pub local_names: Vec<SymId>,
     pub n_locals: u16,
     pub n_regs: u32,
     pub blocks: Vec<BasicBlock>,
@@ -170,18 +168,6 @@ pub struct ControlProgram {
     pub functions: Vec<ControlFunction>,
     pub entry: FnId,
     pub globals: Vec<GlobalMeta>,
-    /// P6-1 Perceus/FBIP: whether `<main>`-private global slots must keep their values after
-    /// `<main>` returns.
-    ///
-    /// `true` when an embedding environment captures the program globals after execution (the
-    /// REPL copies every global of a chunk into the session environment; `eval` restores the
-    /// caller's environment). `false` for scripts, AOT binaries and module initializers, whose
-    /// globals are dead once `<main>` returns.
-    ///
-    /// This is exactly what decides whether the Perceus pass may transfer a private global's
-    /// ownership out of its slot (`MoveGlobal`) at its last use — the difference between
-    /// `let x = …; f(x)` reusing `x`'s buffer in place and cloning it.
-    pub preserve_globals_at_exit: bool,
 }
 
 impl ControlProgram {
@@ -202,14 +188,8 @@ pub fn verify_program(prog: &ControlProgram) -> MoraResult<()> {
         )));
     }
     // P6-1 Perceus/FBIP: the `<main>`-private globals whose ownership may be transferred out
-    // of their slot, and the subset that must survive `<main>` because the embedding
-    // environment captures program globals after execution.
+    // of their slot.
     let private_main_globals = crate::mir::control::liveness::compute_private_main_globals(prog);
-    let exit_globals: HashSet<GlobalSlot> = if prog.preserve_globals_at_exit {
-        private_main_globals.clone()
-    } else {
-        HashSet::new()
-    };
 
     for (idx, func) in prog.functions.iter().enumerate() {
         if func.id.0 as usize != idx {
@@ -225,7 +205,6 @@ pub fn verify_program(prog: &ControlProgram) -> MoraResult<()> {
             prog.globals.len(),
             func.id == prog.entry,
             &private_main_globals,
-            &exit_globals,
         )?;
     }
     Ok(())
@@ -238,7 +217,6 @@ fn verify_function(
     n_globals: usize,
     is_main: bool,
     private_main_globals: &HashSet<GlobalSlot>,
-    exit_globals: &HashSet<GlobalSlot>,
 ) -> MoraResult<()> {
     let n_funcs = all_funcs.len();
     let n_blocks = func.blocks.len();
@@ -389,7 +367,6 @@ fn verify_function(
         &reachable,
         is_main,
         private_main_globals,
-        exit_globals,
     )?;
     Ok(())
 }
@@ -505,7 +482,6 @@ fn verify_perceus_slot_moves(
     reachable: &HashSet<BlockId>,
     is_main: bool,
     private_main_globals: &HashSet<GlobalSlot>,
-    exit_globals: &HashSet<GlobalSlot>,
 ) -> MoraResult<()> {
     use crate::mir::control::liveness;
 
@@ -537,15 +513,10 @@ fn verify_perceus_slot_moves(
                 .copied()
                 .unwrap_or(false)
     };
-    // Same exit seed as the optimizer: only `<main>` can own a `<main>`-private global.
-    let no_exit_globals: HashSet<GlobalSlot> = HashSet::new();
-    let exit_seed: &HashSet<GlobalSlot> = if is_main {
-        exit_globals
-    } else {
-        &no_exit_globals
-    };
+    // Script and module globals die with `<main>`; no exit seed is required.
+    let exit_seed: HashSet<GlobalSlot> = HashSet::new();
     let live =
-        liveness::compute_slot_liveness(func, &eligible_local, private_main_globals, exit_seed);
+        liveness::compute_slot_liveness(func, &eligible_local, private_main_globals, &exit_seed);
 
     for &bid in reachable {
         let block = &func.blocks[bid.0 as usize];

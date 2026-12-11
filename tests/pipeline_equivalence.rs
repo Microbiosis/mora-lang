@@ -38,9 +38,8 @@
 //! | `mora run` 顶层 | 直接 emit → `Index` | ✅ 正常 |
 //! | `handle` body / handler | `lower_block_witness_to_mir`（witness） | ❌ |
 //! | `import` 进来的模块 | `旧前端 compile` 的 witness 路径 | ❌ |
-//! | `eval()` 编译的代码 | 同上 | ❌ |
 //!
-//! `import` / `eval` 之所以中招，是因为它们**不过 9 层管线**
+//! `import` 之所以中招，是因为它**不过 9 层管线**
 //! （`pipeline::compile_source` 才跑 `run_pipeline`），直接用裸
 //! `旧前端 compile` 的 witness 产出。
 //!
@@ -478,7 +477,7 @@ const UNIMPLEMENTED: &[(&str, &str)] = &[("expr question", "[1,2]?\n")];
 /// | `mora run <file>` | `pipeline::compile_source`（9 层管线） |
 /// | `mora --check <file>` | 裸 `旧前端 compile` |
 /// | LSP `check_diagnostics` | 裸 `旧前端 compile` |
-/// | REPL / `import` | 裸 `旧前端 compile` |
+/// | `import` | 裸 `旧前端 compile` |
 ///
 /// 实测 36 条构造两路判定完全相同（0 分叉）。
 fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
@@ -520,7 +519,7 @@ fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
         ("char 字面量", "'a'\n"),
         ("pipe", "[1,2] |> len()\n"),
         ("quasiquote", "`(1)\n"),
-        ("eval", "eval(\"1\")\n"),
+        ("eval", "let _ = eval(\"1\")\n"),
         ("quote", "quote(1)\n"),
         ("嵌套闭包", "let o = fn(a) fn(b) a + b end end\no(1)(2)\n"),
         // 应当两路**一致拒绝**的：类型错误
@@ -552,8 +551,8 @@ fn accept_check_path(src: &str) -> Result<usize, String> {
 ///
 /// 期望集合取自**实测基线**（`mora --check` 路径）。
 /// ⚠ 「拒绝」的那些**不是** bug —— 它们是当前 typeck 的**已知边界**
-/// （显式类型错误、未实现的 `?` 运算符）。若某条被改成「接受」或反之，
-/// 本测试会要求**同步更新**这份清单 —— 那正是要发生的事。
+/// （显式类型错误、未实现的 `?` 运算符）或 R3-4 已移除的运行期同像性入口。
+/// 若某条被改成「接受」或反之，本测试会要求**同步更新**这份清单。
 ///
 /// C4 更新：`perform` 用例已从「拒绝」移入「接受」。handler 体里的 `perform`
 /// 现在按效果签名推断（签名缺失时结果按未知收口），handler 体不再是整段静默；
@@ -565,6 +564,9 @@ fn typeck_verdicts_match_the_pinned_expectation() {
         "类型错误 String=int",
         "类型错误 Bool=float",
         "expr question",
+        "quasiquote",
+        "eval",
+        "quote",
     ];
 
     let all = path_agreement_cases();

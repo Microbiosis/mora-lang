@@ -70,11 +70,8 @@ fn d420_ssa_output_never_uses_dot_tmp_env_names() {
             .filter(|g| g.name.starts_with(".tmp_"))
             .map(|g| g.name.as_str())
             .collect();
-        let local_offenders: Vec<&str> = out
-            .functions
-            .iter()
-            .flat_map(|f| f.local_names.iter())
-            .map(|sym| out.symbols.resolve(*sym))
+        let local_offenders: Vec<&str> = (0..out.symbols.len())
+            .map(|index| out.symbols.resolve(mora::mir::control::SymId(index as u32)))
             .filter(|n| n.starts_with(".tmp_"))
             .collect();
         assert!(

@@ -2,7 +2,7 @@
 //!
 //! Pure builtins and value methods delegate directly to the canonical shared helpers in
 //! `crate::runtime::builtins::{impls, method, traits}`. Higher-order combinators, closures,
-//! continuations, ambient random effects, and `eval` yield [`CallAction`] descriptors
+//! continuations and ambient random effects yield [`CallAction`] descriptors
 //! executed iteratively by [`super::engine::VmEngine`] on its explicit heap call stack.
 //!
 //! Every stackful call is expressed as a [`CallAction`] descriptor rather than as a nested
@@ -51,8 +51,6 @@ pub enum CallAction {
         callee: Value,
         args: Vec<Value>,
     },
-    /// Dynamically compile and evaluate Mora source inside an isolated child `Environment`.
-    EvalSource { source: String },
     /// Perform an ambient `random.*` effect (intercepted by active `HandleBarrier` or `Xoshiro256`).
     AmbientRandom {
         label: &'static str,
@@ -72,7 +70,6 @@ pub fn builtin_kind_to_fn_id(kind: BuiltinKind) -> Option<BuiltinFnId> {
         BuiltinKind::Print => Some(BuiltinFnId::Print),
         BuiltinKind::Range => Some(BuiltinFnId::Range),
         BuiltinKind::Len => Some(BuiltinFnId::Len),
-        BuiltinKind::Eval => Some(BuiltinFnId::Eval),
         BuiltinKind::Tail => Some(BuiltinFnId::Tail),
         BuiltinKind::FreeFn(name) => BuiltinFnId::from_name(name),
         BuiltinKind::Json
@@ -506,17 +503,6 @@ pub fn resolve_builtin_call_named(
                 other => vec![other.clone()],
             };
             resolve_value_call(fn_val, expanded, core)
-        }
-        BuiltinFnId::Eval => {
-            let source = match args.first() {
-                Some(Value::String(s)) | Some(Value::Code(s)) => s.clone(),
-                _ => {
-                    return Err(MoraError::Runtime(
-                        "eval(source: string|code) expects a string or code argument".to_string(),
-                    ));
-                }
-            };
-            Ok(CallAction::EvalSource { source })
         }
         BuiltinFnId::Sleep => {
             let ms_val = args.first().ok_or_else(|| {
@@ -4800,7 +4786,7 @@ pub fn resolve_value_call_named(
     }
 }
 
-/// Resolve a dynamic global symbol call (imported functions, `Trait::new(...)`, REPL vars, macros).
+/// Resolve a dynamic global symbol call (imported functions, `Trait::new(...)`, host bindings).
 pub fn resolve_dyn_call(
     name: &str,
     args: Vec<Value>,

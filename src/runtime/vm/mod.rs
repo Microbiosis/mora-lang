@@ -5,11 +5,11 @@
 //! `旧前端::compile → 见证树 → mir::control::lower_typed → ControlProgram →
 //! elaborate → runtime::vm::execute_program`.
 //! - Zero C-stack recursion across nested Mora calls, combinators (`map`/`filter`/`reduce`),
-//!   `eval` and `import`
+//!   and precompiled module imports
 //! - True O(1)-frame tail call optimization (`ControlTerminator::TailCall`)
 //! - Native deep multi-shot delimited continuations (`ControlTerminator::Perform` + `HandleBarrier`)
-//! - Exactly one compilation tier and one execution kernel: there is no AST, interpreter, or
-//!   JIT tier left to fall back to.
+//! - Exactly one compilation tier and one execution kernel: there is no AST, interpreter,
+//!   runtime source compiler, or JIT tier left to fall back to.
 
 pub mod builtins;
 pub mod continuation;
@@ -32,82 +32,32 @@ pub use continuation::{
     CallFrame, CapturedContinuation, CapturedFrames, ModuleGlobals, RegSlot, UpvalueValue,
     init_globals, materialize_frame,
 };
-pub use engine::{VmEngine, VmOutcome, VmYield, collect_env_names};
+pub use engine::{VmEngine, VmOutcome, VmYield};
 pub use value_ops::{index_assign_value, index_value};
 
-/// Execute a compiled [`ControlProgram`] entry function (`<main>`) and return `(result, globals)`.
+/// Execute a precompiled [`ControlProgram`] entry function (`<main>`) and return `(result, globals)`.
 ///
-/// The returned globals hold **the values that remain after `<main>` returned**. A script's
-/// top-level binding dies with `<main>`: the P6-1 Perceus ownership pass transfers its
-/// ownership out of the global slot at the binding's final read, so the slot is empty once the
-/// value has been consumed. A host that must observe the globals' values after execution (the
-/// REPL captures every global of a chunk into the session environment) compiles with
-/// [`ControlProgram::preserve_globals_at_exit`], which keeps every `<main>`-private global in
-/// its slot.
-/// 运行时源码编译闭包：`eval` 与未预编译的 `import` 用它把源码编成 [`ControlProgram`]。
-///
-/// 入参：源码 + 必须按动态名解析的绑定名（`eval` 的词法可见名；`import` 传空切片）。
-/// 由宿主在构造期注入（CLI 提供 `pipeline` 的编译闭包），运行时不依赖任何前端模块。
-pub type SourceCompiler = Arc<dyn Fn(&str, &[String]) -> MoraResult<ControlProgram> + Send + Sync>;
-
+/// The returned globals hold the values that remain after `<main>` returns. Runtime execution
+/// never reads or compiles source text; imported modules must already be attached to the
+/// runtime through [`CoreRuntime::with_precompiled_modules`].
 pub fn execute_program(
     prog: Arc<ControlProgram>,
     core: &mut CoreRuntime,
-) -> MoraResult<(Value, ModuleGlobals)> {
-    execute_program_with(prog, core, None)
-}
-
-/// 注入源码编译闭包的 [`execute_program`]：`eval` 走新编译管线而不是运行时内置路径。
-pub fn execute_program_with_compiler(
-    prog: Arc<ControlProgram>,
-    core: &mut CoreRuntime,
-    compiler: SourceCompiler,
-) -> MoraResult<(Value, ModuleGlobals)> {
-    execute_program_with(prog, core, Some(compiler))
-}
-
-fn execute_program_with(
-    prog: Arc<ControlProgram>,
-    core: &mut CoreRuntime,
-    compiler: Option<SourceCompiler>,
 ) -> MoraResult<(Value, ModuleGlobals)> {
     crate::mir::control::verify_program(&prog)?;
     let globals = init_globals(&prog);
     let entry = prog.entry;
     let frame = materialize_frame(prog, entry, Arc::clone(&globals), Arc::new(Vec::new()), &[])?;
-    let injected = compiler.or_else(|| core.source_compiler.clone());
     let mut vm = VmEngine::new(core);
-    if let Some(compiler) = injected {
-        vm = vm.with_source_compiler(compiler);
-    }
     let val = vm.run_frame(frame)?;
     Ok((val, globals))
 }
 
-/// Find and execute a zero-argument `task main()` inside `prog` sharing the module's `globals`.
+/// Find and execute a zero-argument `task main()` inside a precompiled program.
 pub fn run_main_task(
     prog: Arc<ControlProgram>,
     globals: ModuleGlobals,
     core: &mut CoreRuntime,
-) -> MoraResult<Value> {
-    run_main_task_with(prog, globals, core, None)
-}
-
-/// 注入源码编译闭包的 [`run_main_task`]。
-pub fn run_main_task_with_compiler(
-    prog: Arc<ControlProgram>,
-    globals: ModuleGlobals,
-    core: &mut CoreRuntime,
-    compiler: SourceCompiler,
-) -> MoraResult<Value> {
-    run_main_task_with(prog, globals, core, Some(compiler))
-}
-
-fn run_main_task_with(
-    prog: Arc<ControlProgram>,
-    globals: ModuleGlobals,
-    core: &mut CoreRuntime,
-    compiler: Option<SourceCompiler>,
 ) -> MoraResult<Value> {
     let main_fn_id = prog.globals.iter().find_map(|meta| match meta.kind {
         GlobalKind::Task(fn_id) if meta.name == "main" && prog.func(fn_id).params.is_empty() => {
@@ -119,11 +69,7 @@ fn run_main_task_with(
         return Ok(Value::Nil);
     };
     let frame = materialize_frame(prog, fn_id, globals, Arc::new(Vec::new()), &[])?;
-    let injected = compiler.or_else(|| core.source_compiler.clone());
     let mut vm = VmEngine::new(core);
-    if let Some(compiler) = injected {
-        vm = vm.with_source_compiler(compiler);
-    }
     vm.run_frame(frame)
 }
 

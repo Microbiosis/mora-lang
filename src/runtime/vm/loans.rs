@@ -147,20 +147,6 @@ impl ScriptFrame {
         !self.loans.parameters.is_empty()
     }
 
-    /// Resolve `local` for reflective `eval` snapshots, following an active parameter loan
-    /// rather than reading the `Nil` placeholder stored in `self.locals`.
-    pub(crate) fn snapshot_local_value(
-        &self,
-        local: LocalSlot,
-        parents: &[CallFrame],
-    ) -> crate::value::Value {
-        if let Some((_, source)) = self.loans.parameters.iter().find(|(p, _)| *p == local) {
-            source.resolve(parents, self).to_value()
-        } else {
-            self.locals[local.0 as usize].get()
-        }
-    }
-
     /// 续延可能离开创建它的调用栈，先把外部引用解析为可独立复制的值。
     pub(crate) fn snapshot_loans(&mut self, parents: &[CallFrame]) {
         while let Some(&(p, _)) = self.loans.parameters.last() {

@@ -11,13 +11,11 @@
 //! 「两条路径不一致」（两条一起错到同一个错值时反而绿），新判据直接钉住
 //! **正确值**。
 //!
-//! ## 为什么只取 11 个样本
+//! ## 为什么只取 5 个样本
 //!
-//! 全部 57 个 e2e fixture 的「跑得通」由
-//! `tests/nine_layer_unblocked.rs::every_e2e_fixture_runs_successfully`
-//! 覆盖；本文件只负责**逐值**钉住**代表性**样本 —— 曾经出过值语义分歧的
-//! （`quasiquote`）、D276 教训的主角（`rel_*`）、模块边界（import/export）、
-//! TEA、以及各类基础控制流。
+//! 全部 e2e fixture 的「跑得通」由 `tests/nine_layer_unblocked.rs` 覆盖；
+//! 本文件只负责**逐值**钉住**代表性**样本 —— D276 教训的主角（`rel_*`）、
+//! 模块边界（import/export）、TEA、以及各类基础控制流。
 //!
 //! ## 判定必须**同时**看 stdout 与退出码
 //!
@@ -46,12 +44,6 @@ fn run(path: &str) -> (String, i32) {
 
 /// 代表性样本 → 期望 stdout（**逐行**）。
 const SAMPLES: &[(&str, &str)] = &[
-    // 曾经出过值语义分歧的（D277/D278）：`` `,,splice `` 此前被渲染成
-    // `List([…])`（正确值是 `1, 2, 3`）。
-    (
-        "quasiquote.mora",
-        "30\n15\ncode:1, 2, 3\ncode:hello world\n30",
-    ),
     // import / 模块边界
     ("import_handle_index_main.mora", "20"),
     ("export_visibility.mora", "hi\n1.0"),

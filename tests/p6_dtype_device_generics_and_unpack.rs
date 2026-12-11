@@ -11,7 +11,7 @@ use std::sync::Arc;
 use mora::mir::control::{OptLevel, optimize_program};
 use mora::runtime::vm::execute_program;
 use mora::syntax::format::format_document;
-use mora::test_support::pipeline::{compile, errors_of, runtime};
+use mora::test_support::pipeline::{compile, compile_bundle_with_opt, errors_of, runtime};
 use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<String> {
@@ -24,27 +24,18 @@ fn typecheck_errors(src: &str) -> Vec<String> {
 }
 
 fn check_and_run(src: &str) -> Value {
-    let (mut prog, witnesses) =
-        compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = errors_of(&witnesses);
-    assert!(errs.is_empty(), "unexpected type errors:\n{src}\n{errs:?}");
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = runtime();
+    let (prog, modules) = compile_bundle_with_opt(src, Some(OptLevel::Basic))
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let mut core = runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("expected execute_program success, got {e:?}\nsource:\n{src}"));
     val
 }
 
 fn check_and_run_err(src: &str) -> String {
-    let (mut prog, witnesses) =
-        compile(src).unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = errors_of(&witnesses);
-    assert!(
-        errs.is_empty(),
-        "expected clean typecheck before runtime fail:\n{src}\n{errs:?}"
-    );
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = runtime();
+    let (prog, modules) = compile_bundle_with_opt(src, Some(OptLevel::Basic))
+        .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
+    let mut core = runtime().with_precompiled_modules(modules);
     let err = execute_program(Arc::new(prog), &mut core)
         .expect_err("expected runtime failure, but program succeeded");
     format!("{err}")

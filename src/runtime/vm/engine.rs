@@ -22,15 +22,13 @@ use crate::common::{BinaryOp, DType, ScalarValue, Span};
 use crate::error::{MoraError, MoraResult};
 use crate::flow::is_truthy;
 use crate::mir::control::{
-    CalleeTarget, ControlConst, ControlInst, ControlProgram, ControlSelectArm, ControlSliceAxis,
-    ControlSpawnTarget, ControlTerminator, FnId, KillMask, OptLevel, ParallelSegment,
-    PatternTarget, UnaryOp,
+    CalleeTarget, ControlConst, ControlInst, ControlSelectArm, ControlSliceAxis,
+    ControlSpawnTarget, ControlTerminator, FnId, KillMask, ParallelSegment, PatternTarget, UnaryOp,
 };
 use crate::runtime::CoreRuntime;
 use crate::value::tensor::RuntimeSliceAxis;
 use crate::value::{
-    BuiltinKind, EnumDefRuntime, Environment, MergeStrategy, StructDefRuntime, StructFieldRuntime,
-    Value,
+    BuiltinKind, EnumDefRuntime, MergeStrategy, StructDefRuntime, StructFieldRuntime, Value,
 };
 
 use super::builtins::{
@@ -46,9 +44,7 @@ use super::continuation::{
     snapshot_globals,
 };
 use super::loans::{CallArg, PendingArg};
-use super::value_ops::{
-    eval_assert, eval_quasiquote, index_value_tracked, make_dyn_trait, match_pattern_slot,
-};
+use super::value_ops::{eval_assert, index_value_tracked, make_dyn_trait, match_pattern_slot};
 
 /// P4-2: Reason why a cooperative M:N VM execution suspended and yielded its heap call stack.
 pub enum VmYield {
@@ -93,8 +89,6 @@ pub struct VmEngine<'a> {
     step_budget: Option<usize>,
     /// Deferred cooperative yield (preemption or async future) emitted by the most recent step.
     pending_yield: Option<VmYield>,
-    /// 宿主注入的源码编译闭包（`eval` 用）；None 时走过渡期旧前端回退（C2b 删除）。
-    source_compiler: Option<super::SourceCompiler>,
 }
 
 impl<'a> VmEngine<'a> {
@@ -106,23 +100,7 @@ impl<'a> VmEngine<'a> {
             active_handler_barriers: 0,
             step_budget: None,
             pending_yield: None,
-            source_compiler: None,
         }
-    }
-
-    /// 注入源码编译闭包（`eval` / 未预编译 `import` 走宿主提供的编译管线）。
-    pub fn with_source_compiler(mut self, compiler: super::SourceCompiler) -> Self {
-        self.source_compiler = Some(compiler);
-        self
-    }
-
-    /// 继承父引擎的编译闭包（事务补偿、并行 worker 等子 VM 使用）。
-    pub fn with_optional_source_compiler(
-        mut self,
-        compiler: Option<super::SourceCompiler>,
-    ) -> Self {
-        self.source_compiler = compiler;
-        self
     }
 
     /// Create a VM initialized with a previously suspended [`CapturedFrames`] stack.
@@ -137,7 +115,6 @@ impl<'a> VmEngine<'a> {
             active_handler_barriers,
             step_budget: None,
             pending_yield: None,
-            source_compiler: None,
         }
     }
 
@@ -218,7 +195,7 @@ impl<'a> VmEngine<'a> {
         self.run_loop_budgeted()
     }
 
-    /// Synchronous execution driver (top-level `execute_program` / REPL): drives any emitted
+    /// Synchronous execution driver (top-level `execute_program`): drives any emitted
     /// [`VmYield::AwaitFuture`] inline via `scheduler().block_on(...)` until completion.
     fn run_loop(&mut self) -> MoraResult<Value> {
         self.step_budget = None;
@@ -310,9 +287,6 @@ impl<'a> VmEngine<'a> {
                 CallFrame::ImportFinalize { .. } => {
                     unreachable!("ImportFinalize popped directly without return delivery")
                 }
-                CallFrame::EvalRestore { .. } => {
-                    unreachable!("EvalRestore popped directly without return delivery")
-                }
                 CallFrame::Parallel(_) => {
                     unreachable!("Parallel popped directly without return delivery")
                 }
@@ -395,10 +369,6 @@ impl<'a> VmEngine<'a> {
                 CallFrame::Transaction(_) => {
                     // Transaction body succeeded cleanly; mutations remain committed.
                     val = Value::Nil;
-                    continue;
-                }
-                CallFrame::EvalRestore { saved_env } => {
-                    self.core.environment = saved_env;
                     continue;
                 }
                 CallFrame::ImportFinalize {
@@ -924,10 +894,6 @@ impl<'a> VmEngine<'a> {
                     self.frames.push(CallFrame::Combinator(*combinator));
                     action = resolve_value_call(callee, args, self.core)?;
                 }
-                CallAction::EvalSource { source } => {
-                    self.schedule_eval(&source)?;
-                    return Ok(());
-                }
                 CallAction::AmbientRandom {
                     label,
                     method,
@@ -989,10 +955,6 @@ impl<'a> VmEngine<'a> {
                     self.frames.push(CallFrame::Combinator(*combinator));
                     cur = resolve_value_call(callee, args, self.core)?;
                 }
-                CallAction::EvalSource { source } => {
-                    self.schedule_eval(&source)?;
-                    return Ok(());
-                }
                 CallAction::AmbientRandom { .. } => {
                     unreachable!(
                         "ambient random is only reachable via method resolution inside a frame"
@@ -1012,8 +974,7 @@ impl<'a> VmEngine<'a> {
                 CallFrame::ErrorContext { prefix } => {
                     err = err.with_prefix(&prefix);
                 }
-                CallFrame::EvalRestore { saved_env }
-                | CallFrame::ImportFinalize { saved_env, .. } => {
+                CallFrame::ImportFinalize { saved_env, .. } => {
                     self.core.environment = saved_env;
                 }
                 CallFrame::Transaction(tx) if !tx.in_compensation => {
@@ -1027,9 +988,7 @@ impl<'a> VmEngine<'a> {
                         &[],
                     );
                     if let Ok(cf) = comp_frame {
-                        let compiler = self.source_compiler.clone();
-                        let mut sub_vm =
-                            VmEngine::new(self.core).with_optional_source_compiler(compiler);
+                        let mut sub_vm = VmEngine::new(self.core);
                         if let Err(ce) = sub_vm.run_frame(cf) {
                             eprintln!("[warn] transaction compensation failed: {ce}");
                         }
@@ -1122,65 +1081,6 @@ impl<'a> VmEngine<'a> {
             }
         }
         Err(err)
-    }
-
-    fn schedule_eval(&mut self, source: &str) -> MoraResult<()> {
-        let mut child_env = Environment::with_parent_of(Arc::new(self.core.environment.clone()));
-        // Snapshot any visible lexical globals/locals/upvalues from nearest active ScriptFrame.
-        let caller = self.frames.iter().enumerate().rev().find_map(|(idx, f)| {
-            if let CallFrame::Script(sf) = f {
-                Some((idx, sf))
-            } else {
-                None
-            }
-        });
-        if let Some((caller_idx, sf)) = caller {
-            for (idx, meta) in sf.program.globals.iter().enumerate() {
-                child_env.define(meta.name.clone(), sf.globals[idx].lock().0.clone(), false);
-            }
-            let func = sf.func();
-            for (idx, uv_desc) in func.upvalues.iter().enumerate() {
-                let name = sf.program.symbols.resolve(uv_desc.sym);
-                child_env.define(name.to_string(), sf.upvalues[idx].get(), false);
-            }
-            let parents = &self.frames[..caller_idx];
-            for (idx, sym) in func.local_names.iter().enumerate() {
-                let name = sf.program.symbols.resolve(*sym);
-                if idx < sf.locals.len() {
-                    let val = sf
-                        .snapshot_local_value(crate::mir::control::LocalSlot(idx as u16), parents);
-                    child_env.define(name.to_string(), val, false);
-                }
-            }
-        }
-        let dyn_names: Vec<String> = collect_env_names(&child_env);
-        let prog_arc = Arc::new(self.compile_eval_source(source, &dyn_names)?);
-        let entry = prog_arc.entry;
-        let globals = super::continuation::init_globals(&prog_arc);
-        let saved_env = std::mem::replace(&mut self.core.environment, child_env);
-        let frame = materialize_frame(prog_arc, entry, globals, Arc::new(Vec::new()), &[])?;
-        self.frames.push(CallFrame::EvalRestore { saved_env });
-        self.frames.push(CallFrame::Script(Box::new(frame)));
-        Ok(())
-    }
-    /// 编译 `eval` 源码：只接受宿主注入的编译闭包（CLI / REPL 在启动时注入）。
-    ///
-    /// 运行时不持有前端：没有注入编译器时显式报错，而不是在运行时回退到另一个
-    /// 编译路径 —— 那会绕过单一管线与类型检查。`dyn_names` 是调用方环境里可见的
-    /// 绑定名，由注入的闭包（`pipeline::compile_eval_source`）注入推断环境。
-    fn compile_eval_source(
-        &self,
-        source: &str,
-        dyn_names: &[String],
-    ) -> MoraResult<ControlProgram> {
-        let Some(compiler) = self.source_compiler.clone() else {
-            return Err(MoraError::Runtime(
-                "eval: 运行时未注入源码编译器（CoreRuntime::with_source_compiler）；\
-                 编译管线只允许由宿主注入，运行时不提供回退路径"
-                    .to_string(),
-            ));
-        };
-        compiler(source, dyn_names).map_err(|e| e.with_prefix("eval: compile error: "))
     }
 
     fn lookup_visible_binding(&self, name: &str) -> Option<Value> {
@@ -1374,7 +1274,6 @@ impl<'a> VmEngine<'a> {
                 let mut w_cell_map: HashMap<usize, UpvalueCell> = HashMap::new();
                 let w_uvs = clone_worker_upvalues(p_uvs, w_prog.func(*fn_id), &mut w_cell_map);
                 let fn_id = *fn_id;
-                let worker_compiler = self.source_compiler.clone();
                 move |task_ctx: crate::runtime::scheduler::TaskContext| -> MoraResult<ParallelWorkerOutput> {
                     task_ctx.status()?;
                     let mut w_core = w_core.with_task_context(task_ctx);
@@ -1385,8 +1284,7 @@ impl<'a> VmEngine<'a> {
                         Arc::new(w_uvs),
                         &[],
                     )?;
-                    let mut vm =
-                        VmEngine::new(&mut w_core).with_optional_source_compiler(worker_compiler);
+                    let mut vm = VmEngine::new(&mut w_core);
                     let _ = vm.run_frame(frame)?;
                     Ok((w_core, w_globals, w_cell_map))
                 }
@@ -2205,13 +2103,6 @@ impl<'a> VmEngine<'a> {
                 frame.set_val(dst, Value::Dict(map.into()));
                 StepOutcome::NextInst
             }
-            ControlInst::Quasiquote(dst, segs) => match eval_quasiquote(&segs, &frame.regs) {
-                Ok(v) => {
-                    frame.set_val(dst, v);
-                    StepOutcome::NextInst
-                }
-                Err(e) => StepOutcome::Err(e),
-            },
             ControlInst::MakeClosure {
                 dst,
                 fn_id,
@@ -3140,39 +3031,13 @@ impl<'a> VmEngine<'a> {
                 StepOutcome::Yielded
             }
             ControlInst::Import { path } => {
-                let child_prog = if let Some(precompiled) =
-                    self.core.registry.precompiled_modules.get(&path).cloned()
-                {
-                    precompiled
-                } else {
-                    let source = if let Some(std_src) = crate::resolve_std_module(&path) {
-                        std_src.to_string()
-                    } else {
-                        let checked = match self.core.fs_context().resolve_path(&path, "import") {
-                            Ok(p) => p,
-                            Err(e) => return StepOutcome::Err(e),
-                        };
-                        let ctx = self.core.session.task_context.as_ref();
-                        match self.core.reactor().run_fs(ctx, move || {
-                            std::fs::read_to_string(checked.as_path()).map_err(MoraError::from)
-                        }) {
-                            Ok(s) => s,
-                            Err(e) => return StepOutcome::Err(e.with_prefix("import error: ")),
-                        }
-                    };
-                    // 单一管线：解析 → HIR → elaborate → lower_typed → 优化/校验一次完成。
-                    // 被导入模块自己的 import 在运行期按需递归加载（本分支再次进入）。
-                    let compiled = match crate::pipeline::compile_source(
-                        &source,
-                        None,
-                        OptLevel::from_env(),
-                    ) {
-                        Ok(program) => program,
-                        Err(e) => {
-                            return StepOutcome::Err(e.with_prefix(&format!("import '{path}': ")));
-                        }
-                    };
-                    Arc::new(compiled.control)
+                let child_prog = match self.core.registry.precompiled_modules.get(&path).cloned() {
+                    Some(precompiled) => precompiled,
+                    None => {
+                        return StepOutcome::Err(MoraError::Runtime(format!(
+                            "import '{path}': missing precompiled module; runtime source compilation is not available"
+                        )));
+                    }
                 };
                 let entry = child_prog.entry;
                 let child_globals = super::continuation::init_globals(&child_prog);
@@ -3827,22 +3692,6 @@ impl<'a> VmEngine<'a> {
             self.core.environment.define(name, val, false);
         }
     }
-}
-
-/// Collect all visible symbol names across the `Environment` parent chain.
-pub fn collect_env_names(env: &Environment) -> Vec<String> {
-    let mut names = Vec::new();
-    let mut seen = std::collections::HashSet::new();
-    let mut cur = Some(env);
-    while let Some(layer) = cur {
-        for (k, _) in layer.iter() {
-            if seen.insert(k.clone()) {
-                names.push(k);
-            }
-        }
-        cur = layer.parent.as_deref();
-    }
-    names
 }
 
 fn value_to_slice_isize(val: &Value) -> MoraResult<isize> {

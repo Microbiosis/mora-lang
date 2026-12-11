@@ -7,26 +7,20 @@
 
 use std::sync::Arc;
 
-use mora::mir::control::{OptLevel, optimize_program};
 use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
 use mora::value::Value;
 
 fn compile_check_and_run_with(src: &str, core: &mut CoreRuntime) -> Result<Value, String> {
-    let (mut prog, witnesses) =
-        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile: {e}"))?;
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    if !errs.is_empty() {
-        let formatted = errs
-            .iter()
-            .map(mora::typeck::format_error)
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(format!("typeck:\n{formatted}"));
-    }
-    optimize_program(&mut prog, OptLevel::Basic);
-    let (val, _) = execute_program(Arc::new(prog), core).map_err(|e| format!("runtime: {e}"))?;
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_opt(
+        src,
+        Some(mora::mir::control::OptLevel::Basic),
+    )
+    .map_err(|e| format!("compile: {e}"))?;
+    let mut runtime = core.clone().with_precompiled_modules(modules);
+    let (val, _) =
+        execute_program(Arc::new(prog), &mut runtime).map_err(|e| format!("runtime: {e}"))?;
     Ok(val)
 }
 

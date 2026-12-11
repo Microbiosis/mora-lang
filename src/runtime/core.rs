@@ -10,7 +10,7 @@
 //! 3. [`ExecSession`]（轻量按纤程独立持有）：每条纤程的可变执行会话（`gensym_counter` /
 //!    `random_state` / `task_context` / `fs_context` / `autograd`），通过
 //!    [`CoreRuntime::fork_for_fiber`] O(1) 隔离出新纤程并重置独立 `AutogradContext`。
-//! 4. `environment: Environment`：显式收窄为动态 `eval()` / REPL / 模块导出的符号边界。
+//! 4. `environment: Environment`：模块导出与宿主动态调用使用的符号边界。
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -152,7 +152,7 @@ impl ExecSession {
 }
 
 /// 语言执行必需的薄核心：由不可变 [`EngineShared`] + 单 `Arc` [`TypeMetadataRegistry`] +
-/// 轻量每纤程 [`ExecSession`] + 显式动态 `eval`/REPL/导出边界 `environment` 构成。
+/// 轻量每纤程 [`ExecSession`] + 模块导出边界 `environment` 构成。
 #[derive(Clone)]
 pub struct CoreRuntime {
     /// Immutable process-level shared services (`scheduler`, `reactor`, `dag_cache`).
@@ -161,10 +161,8 @@ pub struct CoreRuntime {
     pub(crate) registry: Arc<TypeMetadataRegistry>,
     /// Lightweight per-fiber execution session (`gensym`, `random`, `task_context`, `fs_context`, `autograd`).
     pub(crate) session: ExecSession,
-    /// Explicit dynamic namespace strictly for `eval()`, REPL sessions, and module export bridges.
+    /// Module export and host-invocation symbol boundary.
     pub(crate) environment: Environment,
-    /// 宿主注入的源码编译闭包（`eval` / 未预编译 `import` 用）；运行时不依赖前端模块。
-    pub(crate) source_compiler: Option<crate::runtime::vm::SourceCompiler>,
 }
 
 fn default_environment() -> Environment {
@@ -207,7 +205,6 @@ impl Default for CoreRuntime {
             registry: Arc::new(TypeMetadataRegistry::default()),
             session: ExecSession::default(),
             environment: default_environment(),
-            source_compiler: None,
         }
     }
 }
@@ -221,15 +218,7 @@ impl CoreRuntime {
             registry: Arc::clone(&self.registry),
             session: self.session.fork_for_fiber(),
             environment: self.environment.clone(),
-            source_compiler: self.source_compiler.clone(),
         }
-    }
-
-    /// 注入源码编译闭包（`eval` / 未预编译 `import`）：宿主（CLI / REPL / 测试驱动）
-    /// 提供 `pipeline` 的编译入口，运行时只持有闭包，不依赖任何前端模块。
-    pub fn with_source_compiler(mut self, compiler: crate::runtime::vm::SourceCompiler) -> Self {
-        self.source_compiler = Some(compiler);
-        self
     }
 
     /// 只读访问当前运行时环境（供测试与诊断检查内置绑定）。

@@ -6,9 +6,8 @@
 //! 测试用过 char 字面量** —— 而 spec 在 :109 与 EBNF :1270 **两处**都定义了
 //! 它。也就是说「spec 写了、没人试过」是一种独立于任何代码路径的缺陷来源。
 //!
-//! 本文件直接把 spec §14.2 的产生式清单（23 种 statement、11 种 expr 形式、
-//! 8 种 literal）逐条实例化跑一遍，覆盖面由 spec 语法本身决定，
-//! 而不是靠人回忆「该测什么」。
+//! 本文件直接把 spec §14.2 中仍受支持的产生式逐条实例化跑一遍。
+//! R3-4 已移除的运行期同像性形态单独由移除契约测试覆盖。
 //!
 //! ## 实测结果（2026-11-26 复核）
 //!
@@ -29,8 +28,8 @@
 //! 2. `1 |> str()` —— spec 从未这样用。`|>` 的解析目标是**模块或具名函数**
 //!    （`|> map(...)`、`|> upper()`），`str` 是自由 builtin，不是 pipe 目标。
 //!
-//! 本表全部通过，含 TEA 的 `model`/`msg`/`update`/`app` 四个声明、
-//! 代数效果的 `handle`/`perform`、准引号与同像性 `eval`/`quote`。
+//! 本表覆盖 TEA 的 `model`/`msg`/`update`/`app` 四个声明与代数效果的
+//! `handle`/`perform` 等仍受支持的运行期表面。
 
 use std::sync::Arc;
 
@@ -105,19 +104,16 @@ const STATEMENT_CASES: &[(&str, &str, &str)] = &[
     ("no_grad_stmt", "no_grad\n  1 + 2\nend\n", "OK:Int(3)"),
 ];
 
-/// spec §14.2 `expr` 的 10 种形式（BigInt / `p"..."` Prompt 字面量已在 v0.110.0 移除）。
+/// spec §14.2 `expr` 中仍受支持的运行期形式。
 const EXPR_CASES: &[(&str, &str, &str)] = &[
     // expr = literal | variable | binary | call | method_call | index
-    //       | closure | pipe | question | quasiquote | eval | quote
+    //       | closure | pipe | question
     ("expr variable", "let a = 1\na\n", "OK:Int(1)"),
     ("expr binary", "1 + 2\n", "OK:Int(3)"),
     ("expr call", "len([1,2])\n", "OK:Int(2)"),
     ("expr method_call", "[1,2].len()\n", "OK:Int(2)"),
     ("expr index", "[1,2][0]\n", "OK:Int(1)"),
     ("expr closure", "let g = fn(x) x end\ng(1)\n", "OK:Int(1)"),
-    ("expr quasiquote", "`(1)\n", "OK:Code(\"(1)\")"),
-    ("expr eval_expr", "eval(\"1\")\n", "OK:String(\"1\")"),
-    ("expr quote_expr", "quote(1)\n", "OK:Code(\"1\")"),
     // pipe：用 spec 自己的例子
     (
         "pipe (spec:88 map)",
@@ -182,6 +178,17 @@ fn every_spec_expr_production_works() {
         failures.len(),
         failures.join("\n")
     );
+}
+
+#[test]
+fn removed_runtime_homoiconicity_forms_are_rejected() {
+    for source in ["`(1)\n", "let _ = eval(\"1\")\n", "quote(1)\n"] {
+        let got = pipe(source);
+        assert!(
+            got.starts_with("COMPILE-ERR") || got.starts_with("RUN-ERR"),
+            "removed runtime form must fail closed: {source:?} -> {got}"
+        );
+    }
 }
 
 #[test]

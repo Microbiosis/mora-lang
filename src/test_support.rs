@@ -397,7 +397,6 @@ pub mod pipeline {
             param_borrows: Vec::new(),
             upvalues: Vec::new(),
             shared_locals: Vec::new(),
-            local_names: Vec::new(),
             n_locals: 0,
             n_regs: 0,
             blocks: vec![BasicBlock {
@@ -417,7 +416,6 @@ pub mod pipeline {
             functions: vec![main],
             entry: main_id,
             globals: Vec::new(),
-            preserve_globals_at_exit: false,
         }
     }
 
@@ -468,14 +466,52 @@ pub mod pipeline {
         Ok(control)
     }
 
-    /// 测试用运行时：注入单一管线的源码编译器（eval / 宏展开需要）。
-    ///
-    /// 生产入口由 CLI 注入；测试里用 crate::test_support::pipeline::runtime() 时没有注入，运行期会
-    /// 显式报错（本仓禁止运行期回退到第二条编译路径）。
+    /// Test runtime for executing precompiled ControlProgram values.
     pub fn runtime() -> crate::runtime::CoreRuntime {
         crate::runtime::CoreRuntime::default()
-            .with_source_compiler(crate::cli::source_compiler(None))
     }
+
+    /// Compile an entry point together with every imported module required at runtime.
+    ///
+    /// Runtime execution never resolves source text. Tests that execute imports must attach the
+    /// returned module table to [`Self::runtime`] with `CoreRuntime::with_precompiled_modules`.
+    pub fn compile_bundle_with_opt(
+        src: &str,
+        opt: Option<OptLevel>,
+    ) -> MoraResult<(
+        ControlProgram,
+        std::collections::HashMap<String, std::sync::Arc<ControlProgram>>,
+    )> {
+        compile_bundle_with_modules(src, None, opt)
+    }
+
+    /// Compile an entry point and its import closure from an explicit module source table.
+    ///
+    /// This is the shared test path for fixtures that register virtual modules. The returned
+    /// module map must still be attached to the runtime before execution; compilation never
+    /// installs a runtime source compiler.
+    pub fn compile_bundle_with_modules(
+        src: &str,
+        modules: Option<&crate::typeck::modules::VirtualModules>,
+        opt: Option<OptLevel>,
+    ) -> MoraResult<(
+        ControlProgram,
+        std::collections::HashMap<String, std::sync::Arc<ControlProgram>>,
+    )> {
+        let compiled = crate::pipeline::compile_source(src, modules, opt.unwrap_or_default())?;
+        Ok(compiled.into_runtime_parts())
+    }
+
+    /// Compile an entry point and its import closure at the default optimization level.
+    pub fn compile_bundle(
+        src: &str,
+    ) -> MoraResult<(
+        ControlProgram,
+        std::collections::HashMap<String, std::sync::Arc<ControlProgram>>,
+    )> {
+        compile_bundle_with_opt(src, None)
+    }
+
     /// 默认优化等级（`OptLevel::default()`）的单一管线编译。
     pub fn compile(src: &str) -> MoraResult<(ControlProgram, Vec<TypeError>)> {
         compile_with_opt(src, None)

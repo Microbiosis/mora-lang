@@ -621,7 +621,7 @@ fn missing_method_effect_row_reports_the_declaration() {
 }
 
 #[test]
-fn valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent() {
+fn valid_specialized_conclusions_lower_and_execute() {
     let (dyn_program, cast) = dyn_trait_fixture();
     let dyn_typed = elaborate(dyn_program, None).expect("dyn fixture must elaborate");
     assert!(dyn_typed.results().cast_conclusion(cast).is_some());
@@ -648,20 +648,11 @@ fn valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent() {
     let (method_program, _) = method_fixture("get");
     let method_typed = elaborate(method_program, None).expect("method fixture must elaborate");
     let direct = lower_typed(&method_typed, method_typed.results()).expect("direct lowering");
-    let dynamic = mora::mir::control::lower_typed_with_dyn_globals(
-        &method_typed,
-        method_typed.results(),
-        &[],
-    )
-    .expect("dynamic-global lowering");
-    let mut direct_runtime = mora::test_support::pipeline::runtime();
-    let mut dynamic_runtime = mora::test_support::pipeline::runtime();
+    let mut runtime = mora::test_support::pipeline::runtime();
     let (direct_value, _) =
-        execute_program(Arc::new(direct), &mut direct_runtime).expect("direct run");
-    let (dynamic_value, _) =
-        execute_program(Arc::new(dynamic), &mut dynamic_runtime).expect("dynamic run");
-    assert_eq!(format!("{direct_value:?}"), format!("{dynamic_value:?}"));
+        execute_program(Arc::new(direct), &mut runtime).expect("precompiled run");
     assert!(!format!("{dyn_control:?}").is_empty());
+    assert!(!format!("{direct_value:?}").is_empty());
 }
 
 #[test]

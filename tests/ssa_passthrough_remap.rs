@@ -144,7 +144,6 @@ fn d417_roundtrip_preserves_the_dependency_graph() {
             "handle/perform",
             "let global_result = \"init\"\nhandle Ai {\n  global_result = perform Ai(\"hello\")\n} {\n  \"mocked:\" + __arg0\n}\nglobal_result\n",
         ),
-        ("quasiquote", "let x = 5\nlet q = `10+,x\neval(q)\n"),
     ] {
         let base = run_control(src, OptLevel::None);
         for level in [OptLevel::Basic, OptLevel::Aggressive] {

@@ -428,22 +428,6 @@ fn e2e_macro_advanced_runs() {
     assert_ok("macro_advanced.mora");
 }
 
-/// eval.mora：runtime eval(code) — 从 Mora 内部动态执行 Mora 源码。
-/// v0.86: Lisp homoiconicity + eval-apply loop 的落地。
-/// 覆盖：算术 / 字符串 / 条件 / 闭包绑定外层变量。
-#[test]
-fn e2e_eval_runs() {
-    assert_ok("eval.mora");
-}
-
-/// quasiquote.mora：v0.88 Lisp 系 quasiquote/unquote/unquote-splice。
-/// 覆盖：纯 quasiquote（静态 Code）、unquote（,x 求值插入）、
-/// unquote-splice（,,items 展开 List）、括号深度解析。
-#[test]
-fn e2e_quasiquote_runs() {
-    assert_ok("quasiquote.mora");
-}
-
 // ===================================================================
 // 5. 错误注入
 // ===================================================================

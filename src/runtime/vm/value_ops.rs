@@ -1,5 +1,5 @@
 //! v0.110.0: Pure value helpers for indexing, compiled pattern matching, trait boxing,
-//! quasiquote interpolation, and `eval` assertions.
+//! and `eval` assertions.
 //!
 //! These helpers never push VM frames and never touch the runtime environment: the only
 //! optional side effect is recording onto the autograd tape the caller passes in.
@@ -11,7 +11,6 @@ pub(crate) use pattern::match_pattern_slot;
 
 use crate::error::{MoraError, MoraResult};
 use crate::flow::{dynamic_type_name, type_name, values_equal};
-use crate::mir::control::ControlQqSegment;
 use crate::runtime::autograd::AutogradContext;
 use crate::value::Value;
 
@@ -184,53 +183,6 @@ pub fn make_dyn_trait(val: Value, trait_name: &str, generics: &[String]) -> Valu
         trait_name: trait_name.to_string(),
         data: Box::new(val),
     }
-}
-
-/// Render a runtime value for quasiquote template interpolation.
-///
-/// Mirrors Rust `f64::to_string` for whole-number floats (`1.0` -> `"1"`) and
-/// extracts `Value::Code` source text verbatim so nested quasiquotes splice cleanly.
-pub fn value_to_string(v: &Value) -> String {
-    match v {
-        Value::String(s) | Value::Code(s) => s.clone(),
-        Value::Int(i) => i.to_string(),
-        Value::Float(f) => f.to_string(),
-        Value::Scalar(s) => s.to_string(),
-        Value::Bool(b) => b.to_string(),
-        Value::Nil => "nil".to_string(),
-        Value::Char(c) => c.to_string(),
-        other => format!("{other:?}"),
-    }
-}
-
-/// Render quasiquote template segments into a `Value::Code` source string.
-pub fn eval_quasiquote(
-    segs: &[ControlQqSegment],
-    regs: &[super::continuation::RegSlot],
-) -> MoraResult<Value> {
-    let mut out = String::new();
-    for seg in segs {
-        match seg {
-            ControlQqSegment::Quote(s) => out.push_str(s),
-            ControlQqSegment::Unquote(r) => {
-                out.push_str(&value_to_string(&regs[r.0 as usize].to_value()))
-            }
-            ControlQqSegment::UnquoteSplice(r) => match regs[r.0 as usize].as_heap() {
-                Some(Value::List(items)) => {
-                    let rendered: Vec<String> = items.iter().map(value_to_string).collect();
-                    out.push_str(&rendered.join(", "));
-                }
-                _ => {
-                    let val = regs[r.0 as usize].to_value();
-                    return Err(MoraError::Runtime(format!(
-                        "quasiquote unquote-splicing (,,): expected List, got {}",
-                        type_name(&val)
-                    )));
-                }
-            },
-        }
-    }
-    Ok(Value::Code(out))
 }
 
 /// Evaluate `eval "..." given: expr expect: expr1, ...` assertions.

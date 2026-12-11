@@ -1,5 +1,5 @@
 //! HIR 前端缺口回归：复合模式 / TensorSlice / Try / DynTrait / Pipe / Quasiquote /
-//! Quote / Worker.name / Transaction.compensation / Select 全部臂。
+//! runtime Quote 拒绝 / Worker.name / Transaction.compensation / Select 全部臂。
 //!
 //! 每项同时断言 CST 结构形状与 HIR 变体语义：CST 侧固定 token 归属与节点种类，
 //! HIR 侧固定翻译后的结构。只看「parse_hir 零错误」不够——token 落进错误产生式
@@ -771,32 +771,16 @@ fn quasiquote_comma_at_bracket_depth_stays_static() {
 }
 
 #[test]
-fn quote_captures_source_text_as_a_quote_call() {
+fn runtime_quote_is_rejected_during_hir_lowering() {
     let source = "let q = quote(fn(z) z + 1 end)\n";
     let root = parse_cst(source);
     assert_no_error_nodes(&root);
     assert_eq!(
         nodes_of_kind(&root, SyntaxKind::QuoteExpr).len(),
         1,
-        "quote(...) 必须落成 QuoteExpr"
+        "quote(...) 仍应形成 QuoteExpr CST 节点"
     );
-
-    let program = lower(source);
-    let HirExprKind::Call {
-        callee,
-        args,
-        named_args,
-    } = &let_value(&program, 0).kind
-    else {
-        panic!("quote 必须落成内建调用: {:?}", let_value(&program, 0).kind);
-    };
-    assert!(matches!(callee, HirCallee::Name(name) if name == "quote"));
-    assert!(named_args.is_empty());
-    assert_eq!(args.len(), 1);
-    assert!(matches!(
-        &args[0].kind,
-        HirExprKind::Literal(Literal::String(text, _)) if text == "fn(z) z + 1 end"
-    ));
+    lower_err(source, "runtime quote is not supported");
 }
 
 // ── 缺口 3a：Worker.name ────────────────────────────────────────
@@ -1008,24 +992,6 @@ fn invalid_select_arm_condition_is_reported() {
         "select\n  case foo(1) => print(1)\nend\n",
         "无法识别的 select 臂条件",
     );
-}
-
-// ── 能力保留证据：旧管线的 quasiquote / 同像性 fixture ─────────────
-
-/// 旧 witness 管线的 e2e fixture 在新 HIR 前端必须仍可翻译（0 错误）。
-///
-/// fixture 在 cutover 中可能迁走，因此文件不存在时跳过；存在时它覆盖的是
-/// 反引号模板的行终止形态、双逗号 splice 与 quote(expr) 源码冻结。
-#[test]
-fn legacy_homoiconicity_fixtures_still_translate() {
-    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/e2e");
-    for name in ["quasiquote.mora", "lisp.mora"] {
-        let path = dir.join(name);
-        let Ok(source) = std::fs::read_to_string(&path) else {
-            continue;
-        };
-        lower(&source);
-    }
 }
 
 // ── `defer` 内联单语句形态（第三形态）─────────────────────────────

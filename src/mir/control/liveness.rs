@@ -176,7 +176,6 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::Binary(..)
         | ControlInst::ListLit(..)
         | ControlInst::DictLit(..)
-        | ControlInst::Quasiquote(..)
         | ControlInst::MakeDynTrait { .. }
         | ControlInst::StoreLocal(..)
         | ControlInst::DropLocal(..)
@@ -223,49 +222,11 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
     out
 }
 
-/// True when `prog` mentions the `eval` builtin, whose dynamic environment capture makes
-/// storage-slot ownership transfer unsafe to infer (the evaluated code can observe any binding).
-pub(crate) fn program_mentions_eval(prog: &super::ir::ControlProgram) -> bool {
-    use super::ir::{BuiltinFnId, CalleeTarget, ControlConst};
-    use crate::value::BuiltinKind;
-    for func in &prog.functions {
-        for b in &func.blocks {
-            for inst in &b.insts {
-                match inst {
-                    ControlInst::Const(
-                        _,
-                        ControlConst::BuiltinFn(BuiltinFnId::Eval)
-                        | ControlConst::BuiltinModule(BuiltinKind::Eval),
-                    ) => return true,
-                    ControlInst::Call {
-                        target: CalleeTarget::Builtin(BuiltinFnId::Eval),
-                        ..
-                    }
-                    | ControlInst::CallGeneric {
-                        target: CalleeTarget::Builtin(BuiltinFnId::Eval),
-                        ..
-                    } => return true,
-                    _ => {}
-                }
-            }
-            if let ControlTerminator::TailCall {
-                target: CalleeTarget::Builtin(BuiltinFnId::Eval),
-                ..
-            } = &b.terminator
-            {
-                return true;
-            }
-        }
-    }
-    false
-}
-
 /// Compute the `<main>`-private global slots of `prog`: plain (non-exported) variables that no
 /// other function of the same program reads or writes.
 ///
 /// Such a global is invisible outside the program, so the Perceus pass may transfer its
-/// ownership out of its slot once it is dead — unless the embedding environment captures
-/// program globals after `<main>` returns (see `ControlProgram::preserve_globals_at_exit`).
+/// ownership out of its slot once it is dead.
 pub(crate) fn compute_private_main_globals(
     prog: &super::ir::ControlProgram,
 ) -> HashSet<GlobalSlot> {

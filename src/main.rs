@@ -1,4 +1,4 @@
-//! CLI 二进制入口 — dispatch + run_file / run_check / run_repl + install / banner。
+//! CLI 二进制入口 — dispatch + run_file / run_check + install / banner。
 //! 共享编译与路径辅助位于 `mora::cli`，本文件保留顶层入口与命令分派。
 
 use std::env;
@@ -8,7 +8,7 @@ use std::process;
 use mora::typeck::format_error;
 
 /// 编译与优化管线入口位于 `mora::cli::compile_and_opt`；
-/// 本文件提供 run_file / run_check / run_repl 与 CLI dispatch。
+/// 本文件提供 run_file / run_check 与 CLI dispatch。
 fn main() {
     // 前端是递归树（CST -> HIR -> HM 推断），深度上限见 `hir::MAX_EXPR_NESTING = 512`。
     // Windows 主线程默认 OS 栈只有 1 MiB，450 层一元表达式的合法程序会在此超限；
@@ -63,7 +63,6 @@ fn dispatch() -> i32 {
                 println!(
                     "  mora --opt=1 file.mora     Run with SSA optimization (0=off/1=basic/>=2=aggressive)"
                 );
-                println!("  mora --repl                Interactive REPL");
                 println!("  mora --check <file>        Type check only");
                 println!("  mora run <file.mora>       Run a script (explicit form)");
                 println!(
@@ -102,7 +101,7 @@ fn dispatch() -> i32 {
                 return mora::cli::bench::run_bench(&args[2..], None);
             }
             // 仅看 `args[1]` 是否为 `--version` / `--help` / `fmt` / `test`；
-            // 其余子命令（`run`、`build`、`install`、`--repl`、`--check`）和脚本路径继续正常分派。
+            // 其余子命令（`run`、`build`、`install`、`--check`）和脚本路径继续正常分派。
             _ => {}
         }
     }
@@ -111,8 +110,8 @@ fn dispatch() -> i32 {
     print_banner();
 
     if args.len() < 2 {
-        run_repl();
-        return 0;
+        eprintln!("Usage: mora <file.mora> | mora run <file.mora> | mora --help");
+        return 1;
     }
 
     // v0.75.30: 显式编译选项 `--opt=N`（0=关/1=Basic/>=2=Aggressive）—
@@ -130,7 +129,6 @@ fn dispatch() -> i32 {
     }
 
     match args[1].as_str() {
-        "--repl" => run_repl(),
         "--check" => {
             if args.len() < 3 {
                 eprintln!("Usage: mora --check <file.mora>");
@@ -242,25 +240,19 @@ fn run_file(path: &str, opt_level: Option<mora::mir::control::OptLevel>) {
         }
     };
 
-    let compiler = mora::cli::source_compiler(opt_level);
     let (entry, modules) = compiled.into_runtime_parts();
     let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let prog_arc = std::sync::Arc::new(entry);
-    let (_top_val, globals) = match mora::runtime::vm::execute_program_with_compiler(
-        std::sync::Arc::clone(&prog_arc),
-        &mut core,
-        std::sync::Arc::clone(&compiler),
-    ) {
-        Ok(v) => v,
-        Err(e) => {
-            eprintln!("Runtime error (VM): {}", e);
-            process::exit(1);
-        }
-    };
+    let (_top_val, globals) =
+        match mora::runtime::vm::execute_program(std::sync::Arc::clone(&prog_arc), &mut core) {
+            Ok(v) => v,
+            Err(e) => {
+                eprintln!("Runtime error (VM): {}", e);
+                process::exit(1);
+            }
+        };
     // 执行完顶层语句后查找并调用 main task
-    if let Err(e) =
-        mora::runtime::vm::run_main_task_with_compiler(prog_arc, globals, &mut core, compiler)
-    {
+    if let Err(e) = mora::runtime::vm::run_main_task(prog_arc, globals, &mut core) {
         eprintln!("Runtime error (VM main): {}", e);
         process::exit(1);
     }
@@ -298,10 +290,6 @@ fn run_check(path: &str) {
             process::exit(2);
         }
     }
-}
-
-fn run_repl() {
-    mora::cli::repl::run_repl();
 }
 
 fn run_build(rest: &[String], opt_level: Option<mora::mir::control::OptLevel>) {

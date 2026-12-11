@@ -184,7 +184,6 @@ fn dummy_program(
             param_borrows: Vec::new(),
             upvalues: Vec::new(),
             shared_locals: Vec::new(),
-            local_names: Vec::new(),
             n_locals: 0,
             n_regs,
             blocks: vec![BasicBlock {
@@ -201,7 +200,6 @@ fn dummy_program(
         }],
         entry: FnId(0),
         globals: Vec::new(),
-        preserve_globals_at_exit: false,
     }
 }
 

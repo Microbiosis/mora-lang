@@ -1913,10 +1913,10 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_dynamic_entrypoint_is_equivalent",
+      "test_name": "tests/lowering_typed_results.rs::valid_specialized_conclusions_lower_and_execute",
       "category": "added",
-      "reason": "R2-3 preserves valid cast/tensor lowering and equivalent dynamic-global entrypoint behavior.",
-      "related_item": "Task R2-3",
+      "reason": "R2-3 preserves valid cast/tensor lowering; R3-4 removes the dynamic-entrypoint comparison and keeps precompiled execution.",
+      "related_item": "Task R2-3 / Task R3-4",
       "added_kind": "new_coverage"
     },
     {
@@ -3101,6 +3101,311 @@
       "reason": "R3-3 Fix Round 5 verifies imported definition-site bindings are captured through private helper macro templates instead of resolving to a later caller-visible binding.",
       "related_item": "Task R3-3 Fix Round 5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::runtime_has_no_source_compiler_or_dynamic_code_entry",
+      "category": "added",
+      "reason": "R3-4 guards the removal of runtime source compilers and dynamic code entry points.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::cli_has_no_repl_entrypoint",
+      "category": "added",
+      "reason": "R3-4 guards the removal of the REPL module and CLI entry point.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::pipeline_and_lowering_have_no_dynamic_source_entrypoints",
+      "category": "added",
+      "reason": "R3-4 guards the removal of eval and REPL compilation APIs from pipeline and lowering.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::value_and_builtin_registries_have_no_runtime_code_values",
+      "category": "added",
+      "reason": "R3-4 guards the removal of runtime code values, eval/quote/read builtins, and quasiquote IR.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::control_program_and_codec_have_no_preserve_globals_switch",
+      "category": "added",
+      "reason": "R3-4 guards the removal of the preserve-globals program field and codec switch.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::dynamic_code_builtins_are_not_resolvable",
+      "category": "added",
+      "reason": "R3-4 verifies expression-position eval, read, and quote no longer resolve.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::runtime_import_requires_a_precompiled_module",
+      "category": "added",
+      "reason": "R3-4 verifies runtime imports fail closed when no precompiled module is registered.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/runtime_precompiled_only.rs::precompiled_module_execution_remains_the_single_runtime_path",
+      "category": "added",
+      "reason": "R3-4 verifies registered precompiled modules remain the sole runtime import execution path.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/diag_eval.rs::diag_eval_simple_fn",
+      "category": "eval_removed",
+      "reason": "R3-4 removes dynamic eval and its diagnostic fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/diag_eval.rs::diag_eval_fn_and_call",
+      "category": "eval_removed",
+      "reason": "R3-4 removes dynamic eval and its diagnostic fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/diag_eval.rs::diag_eval_fn_inner_call",
+      "category": "eval_removed",
+      "reason": "R3-4 removes dynamic eval and its diagnostic fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_eof_exit.rs::d190_repl_exits_on_eof",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its EOF regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_eof_exit.rs::d190_repl_exits_on_eof_with_no_input_at_all",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its EOF regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_eof_exit.rs::d190_repl_exits_on_eof_after_many_lines",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its EOF regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_eof_exit.rs::d190_repl_still_honours_the_exit_word",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its EOF regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_accepts_multiline_for_loop",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_accepts_multiline_task_definition",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_accepts_multiline_if_block",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_single_line_and_state_carryover_still_work",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_handle_index_works",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_recovers_after_a_type_error",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_blank_line_abandons_pending_input",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_continuation_is_not_fooled_by_keywords_in_strings",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/repl_multiline.rs::repl_handle_brace_form_is_understood",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its multiline regression fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_runtime_quasiquote_is_rejected",
+      "category": "added",
+      "reason": "R3-4 replaces runtime quasiquote execution coverage with a static rejection contract.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::runtime_quote_is_rejected_during_hir_lowering",
+      "category": "added",
+      "reason": "R3-4 replaces runtime quote execution coverage with a HIR-lowering rejection contract.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/spec_ebnf_surface.rs::removed_runtime_homoiconicity_forms_are_rejected",
+      "category": "added",
+      "reason": "R3-4 verifies the source surface no longer exposes removed runtime homoiconicity forms.",
+      "related_item": "Task R3-4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/bom_tolerance.rs::d191_bomless_input_is_unaffected",
+      "category": "semantic_change_replacement",
+      "reason": "R3-4 renames the BOM-less file fixture after removing the REPL-specific BOM test.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/p6_perceus_fbip_reuse.rs::p6_1_repl_chunk_keeps_main_globals_in_their_slots",
+      "category": "semantic_change_replacement",
+      "reason": "R3-4 replaces REPL chunk global-preservation coverage with script dead-global ownership transfer.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/p6_perceus_fbip_reuse.rs::p6_1_borrowed_param_survives_first_class_eval_snapshot",
+      "category": "semantic_change_replacement",
+      "reason": "R3-4 replaces the eval callback snapshot with a first-class closure snapshot.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/w2_5_closure_and_safety.rs::typeck_and_vm_import_both_reject_type_errors_in_imported_module",
+      "category": "semantic_change_replacement",
+      "reason": "R3-4 separates compile-time imported-module type errors from runtime missing-precompiled-module failure.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/bom_tolerance.rs::d191_bom_prefixed_repl_input_keeps_the_first_line",
+      "category": "repl_removed",
+      "reason": "R3-4 removes the REPL entry point and its BOM-prefixed input regression.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_quote_captures_source_text_and_roundtrips",
+      "category": "eval_removed",
+      "reason": "R3-4 removes runtime quote capture and roundtrip execution.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_quasiquote_unquote_at_top_level",
+      "category": "eval_removed",
+      "reason": "R3-4 removes runtime quasiquote and unquote execution.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_quasiquote_unquote_splice_with_double_comma",
+      "category": "eval_removed",
+      "reason": "R3-4 removes runtime quasiquote splice execution.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_comma_inside_brackets_is_static",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime quasiquote comma-in-brackets fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/control_quasiquote_and_match.rs::d366_splice_on_non_list_errors_with_type_name",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime quasiquote splice error fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e.rs::e2e_eval_runs",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the end-to-end dynamic eval fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e.rs::e2e_quasiquote_runs",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the end-to-end runtime quasiquote fixture.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_read_returns_code",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime read-to-code builtin contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_read_empty_string",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime read-to-code builtin contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_read_preserves_multiline",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime read-to-code builtin contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_read_rejects_non_string",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime read-to-code builtin contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_eval_read_roundtrip_arithmetic",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime eval/read roundtrip contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_eval_read_conditional",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime eval/read roundtrip contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_eval_read_task_definition",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime eval/read roundtrip contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/e2e_builtins_v087.rs::v087_eval_read_roundtrip_list",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the runtime eval/read roundtrip contract.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::quote_captures_source_text_as_a_quote_call",
+      "category": "eval_removed",
+      "reason": "R3-4 removes runtime quote capture during HIR lowering.",
+      "related_item": "Task R3-4"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::legacy_homoiconicity_fixtures_still_translate",
+      "category": "eval_removed",
+      "reason": "R3-4 removes the legacy runtime homoiconicity fixture translation test.",
+      "related_item": "Task R3-4"
     }
   ]
 }

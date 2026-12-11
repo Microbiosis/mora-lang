@@ -173,7 +173,6 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Context => 8,
         BuiltinFnId::Curry => 9,
         BuiltinFnId::Deref => 10,
-        BuiltinFnId::Eval => 11,
         BuiltinFnId::Float => 12,
         BuiltinFnId::Gensym => 13,
         BuiltinFnId::Grad => 14,
@@ -188,9 +187,7 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::MethodsOf => 24,
         BuiltinFnId::Partial => 25,
         BuiltinFnId::Print => 26,
-        BuiltinFnId::Quote => 27,
         BuiltinFnId::Range => 28,
-        BuiltinFnId::Read => 29,
         BuiltinFnId::Sleep => 30,
         BuiltinFnId::Str => 31,
         BuiltinFnId::Swap => 32,
@@ -230,7 +227,6 @@ pub(super) fn write_builtin_kind(w: &mut ByteWriter, kind: BuiltinKind) -> MoraR
         BuiltinKind::Json => w.write_u8(3),
         BuiltinKind::File => w.write_u8(4),
         BuiltinKind::Exec => w.write_u8(5),
-        BuiltinKind::Eval => w.write_u8(6),
         BuiltinKind::Math => w.write_u8(7),
         BuiltinKind::Stats => w.write_u8(8),
         BuiltinKind::Linalg => w.write_u8(9),
@@ -587,27 +583,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<(
             w.write_u8(5);
             w.write_reg(*d);
             w.write_named_regs(pairs)?;
-        }
-        ControlInst::Quasiquote(d, segs) => {
-            w.write_u8(6);
-            w.write_reg(*d);
-            w.write_len(segs.len())?;
-            for seg in segs {
-                match seg {
-                    ControlQqSegment::Quote(s) => {
-                        w.write_u8(0);
-                        w.write_str(s)?;
-                    }
-                    ControlQqSegment::Unquote(r) => {
-                        w.write_u8(1);
-                        w.write_reg(*r);
-                    }
-                    ControlQqSegment::UnquoteSplice(r) => {
-                        w.write_u8(2);
-                        w.write_reg(*r);
-                    }
-                }
-            }
         }
         ControlInst::MakeClosure {
             dst,
@@ -1299,10 +1274,6 @@ pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> MoraRe
     // 2. Entry function ID
     w.write_fn(prog.entry);
 
-    // 2b. P6-1: global ownership policy — whether `<main>`-private globals must keep their
-    // value after `<main>` returns (embedding environment capture).
-    w.write_bool(prog.preserve_globals_at_exit);
-
     // 3. Global metadata
     w.write_len(prog.globals.len())?;
     for g in &prog.globals {
@@ -1365,10 +1336,6 @@ pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> MoraRe
         w.write_len(f.shared_locals.len())?;
         for &sh in &f.shared_locals {
             w.write_bool(sh);
-        }
-        w.write_len(f.local_names.len())?;
-        for &ln in &f.local_names {
-            w.write_sym(ln);
         }
         w.write_u16(f.n_locals);
         w.write_var_u32(f.n_regs);

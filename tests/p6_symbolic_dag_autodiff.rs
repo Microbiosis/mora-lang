@@ -24,13 +24,8 @@ use mora::runtime::vm;
 use mora::value::Value;
 
 fn eval_source(src: &str) -> MoraResult<Value> {
-    let (prog, witnesses) = mora::test_support::pipeline::compile(src)?;
-    let errors = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errors.is_empty(),
-        "unexpected typeck errors: {errors:?}\nsource:\n{src}"
-    );
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)?;
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = vm::execute_program(Arc::new(prog), &mut core)?;
     Ok(val)
 }

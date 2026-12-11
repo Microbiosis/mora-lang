@@ -17,12 +17,9 @@ use mora::test_support::TempDir;
 use mora::value::Value;
 
 fn run_at(src: &str, level: OptLevel) -> Value {
-    let (mut prog, witnesses) = mora::test_support::pipeline::compile(src)
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_opt(src, Some(level))
         .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(errs.is_empty(), "type errors for:\n{src}\ngot: {errs:?}");
-    optimize_program(&mut prog, level);
-    let mut core = mora::test_support::pipeline::runtime();
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
@@ -484,11 +481,9 @@ out.push(x.to_list()).push(y.to_list()).push(fbip_stats().get("tensor_host_reuse
 }
 
 #[test]
-fn p6_1_repl_chunk_keeps_main_globals_in_their_slots() {
-    // The REPL captures every global of a chunk into the session environment, so a chunk's
-    // `<main>`-private globals must keep their value — the Perceus pass may not transfer their
-    // ownership out of their slots. A plain script's globals die with `<main>`, so there the
-    // ownership transfer is allowed and is what makes in-place reuse possible at all.
+fn p6_1_script_transfers_dead_main_global_ownership() {
+    // A plain script's globals die with `<main>`, so dead global ownership may be transferred
+    // out of its slot to enable in-place reuse.
     let src = r#"
 let x = tensor([1.0, 2.0])
 let y = x + 1.0
@@ -501,19 +496,7 @@ let y = x + 1.0
             .any(|i| matches!(i, ControlInst::MoveGlobal(..)))
     };
 
-    let chunk =
-        mora::pipeline::compile_eval_source(src, &[], OptLevel::None).expect("compile REPL chunk");
-    assert!(
-        chunk.preserve_globals_at_exit,
-        "REPL chunks capture their globals after execution"
-    );
-    assert!(
-        !has_move_global(&chunk),
-        "a chunk whose globals are captured must not transfer global ownership out of its slot"
-    );
-
     let mut script = mora::test_support::pipeline::compile_control(src).expect("compile script");
-    assert!(!script.preserve_globals_at_exit);
     optimize_program(&mut script, OptLevel::None);
     assert!(
         has_move_global(&script),
@@ -1892,34 +1875,36 @@ extract(Pair(a = 1, b = 2))
 }
 
 #[test]
-fn p6_1_borrowed_param_survives_first_class_eval_snapshot() {
-    let dir = TempDir::new("p6_borrowed_eval");
-    let helper_path = dir.path().join("helper.mora");
+fn p6_1_borrowed_param_survives_first_class_closure_snapshot() {
     let helper_src = r#"
 export task inner(d: dict<string, int>, cb: any): int
   let n = d.len()
-  return n + cb("d.len()")
+  return n + cb()
 end
 
-export task outer(cb: any): int
+export task outer(): int
   let d = {"a": 1, "b": 2}
+  let cb = fn() d.len() end
   let r = inner(d, cb)
   return r + d.len()
 end
 "#;
-    std::fs::write(&helper_path, helper_src).expect("write helper.mora");
-    let helper_lit = helper_path.to_string_lossy().replace('\\', "/");
-    let main_src = format!(
-        r#"
-import "{helper_lit}"
-outer(eval)
-"#
-    );
-    let (mut prog, _witnesses) =
-        mora::test_support::pipeline::compile(&main_src).expect("compile main");
-    optimize_program(&mut prog, OptLevel::None);
-    let mut core = mora::test_support::pipeline::runtime();
-    let (val, _) =
-        execute_program(Arc::new(prog), &mut core).expect("execute eval with borrowed param");
+    let module_sources = mora::typeck::modules::VirtualModules::from([(
+        "helper".to_string(),
+        helper_src.to_string(),
+    )]);
+    let main_src = r#"
+import "helper"
+outer()
+"#;
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_modules(
+        main_src,
+        Some(&module_sources),
+        None,
+    )
+    .expect("compile main");
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let (val, _) = execute_program(Arc::new(prog), &mut core)
+        .expect("execute first-class closure with borrowed param");
     assert_eq!(int(&val), 6);
 }

@@ -47,7 +47,6 @@ pub(super) struct ProgramLowerer<'a> {
     pub(super) globals: Vec<GlobalMeta>,
     pub(super) global_by_name: HashMap<String, GlobalSlot>,
     pub(super) exports: ExportBindings,
-    pub(super) dyn_names: HashSet<String>,
     /// (parent_fn, child_fn) 边，用于全部函数降低完后统一传播 shared = true。
     pub(super) parent_edges: Vec<(FnId, FnId)>,
     /// 预扫描到的顶层 task 形参签名 (name, has_default)，用于静态关键字重排与默认槽填充。
@@ -63,8 +62,8 @@ pub(super) struct ProgramLowerer<'a> {
 }
 
 impl<'a> ProgramLowerer<'a> {
-    /// 构造降低器：`dyn_names` 是运行期按动态名解析的绑定名集合（REPL / eval）。
-    pub(super) fn new_with_dyn_globals(dyn_names: &[String], results: &'a TypeckResults) -> Self {
+    /// Construct the statically scoped program lowerer.
+    pub(super) fn new(results: &'a TypeckResults) -> Self {
         Self {
             results,
             symbols: SymbolTable::new(),
@@ -72,7 +71,6 @@ impl<'a> ProgramLowerer<'a> {
             globals: Vec::new(),
             global_by_name: HashMap::new(),
             exports: ExportBindings::default(),
-            dyn_names: dyn_names.iter().cloned().collect(),
             parent_edges: Vec::new(),
             task_param_specs: HashMap::new(),
             struct_const_meta: HashMap::new(),
@@ -665,7 +663,6 @@ impl<'a> ProgramLowerer<'a> {
             param_borrows: Vec::new(),
             upvalues: Vec::new(),
             shared_locals: Vec::new(),
-            local_names: Vec::new(),
             n_locals: 0,
             n_regs: 0,
             blocks: Vec::new(),
@@ -918,7 +915,6 @@ pub(super) enum VarBinding {
     Local(LocalSlot),
     Upvalue(UpvalueSlot),
     Global(GlobalSlot),
-    Dyn(SymId),
 }
 
 /// 单函数降低状态：基本块、SSA 寄存器、局部槽、upvalue 与循环栈。
@@ -1131,7 +1127,6 @@ impl FuncScope {
             param_borrows,
             upvalues: self.upvalues,
             shared_locals: self.shared_locals,
-            local_names: self.local_names.clone(),
             n_locals: self.local_names.len() as u16,
             n_regs: self.next_reg,
             blocks: self.blocks,
@@ -1544,10 +1539,6 @@ fn resolve_var_binding(
     if let Some(&g_slot) = prog.global_by_name.get(name) {
         return Some(VarBinding::Global(g_slot));
     }
-    if prog.dyn_names.contains(name) {
-        let sym = prog.intern(name);
-        return Some(VarBinding::Dyn(sym));
-    }
     None
 }
 
@@ -1638,7 +1629,6 @@ pub(super) fn emit_load_binding(
             }
             scope.emit(ControlInst::LoadGlobal(dst, slot));
         }
-        VarBinding::Dyn(sym) => scope.emit(ControlInst::LoadDyn(dst, sym)),
     }
     dst
 }
@@ -1668,7 +1658,6 @@ pub(super) fn emit_store_binding(
             }
             scope.emit(ControlInst::StoreGlobal(slot, val));
         }
-        VarBinding::Dyn(sym) => scope.emit(ControlInst::AssignDyn(sym, val)),
     }
 }
 

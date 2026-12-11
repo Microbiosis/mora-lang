@@ -17,20 +17,12 @@ use mora::runtime::vm::execute_program;
 use mora::value::Value;
 
 fn eval_typechecked_with_workers(src: &str, workers: usize) -> Result<Value, String> {
-    let witnesses =
-        mora::test_support::pipeline::parse_errors(src).map_err(|e| format!("parse error: {e}"))?;
-    let errors = mora::test_support::pipeline::errors_of(&witnesses);
-    if !errors.is_empty() {
-        return Err(errors
-            .iter()
-            .map(|e| format!("line {}: {}", e.line, e.message))
-            .collect::<Vec<_>>()
-            .join("\n"));
-    }
-    let (prog, _) =
-        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile error: {e}"))?;
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)
+        .map_err(|e| format!("compile error: {e}"))?;
     let sched = Arc::new(TaskScheduler::with_worker_threads(workers).expect("create scheduler"));
-    let mut rt = mora::test_support::pipeline::runtime().with_scheduler(sched);
+    let mut rt = mora::test_support::pipeline::runtime()
+        .with_scheduler(sched)
+        .with_precompiled_modules(modules);
     let (val, _) =
         execute_program(Arc::new(prog), &mut rt).map_err(|e| format!("runtime error: {e}"))?;
     Ok(val)

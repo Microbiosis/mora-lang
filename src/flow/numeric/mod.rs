@@ -75,7 +75,7 @@ pub fn eval_order(op: &BinaryOp, left: &Value, right: &Value) -> Result<Value, M
 ///
 /// 返回 `None` 表示 `NaN` 参与比较（IEEE：与任何值的比较都无序）。
 ///
-/// 与 `eval` 同一套守卫策略：装不下就报错，不静默降级。
+/// 与算术求值同一套守卫策略：装不下就报错，不静默降级。
 pub fn compare(left: &Value, right: &Value) -> Result<Ord, MoraError> {
     use Value::*;
     match (left, right) {

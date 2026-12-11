@@ -71,8 +71,6 @@ pub enum BuiltinKind {
     File,
     // v0.43.0: exec.* — parallel subprocess execution
     Exec,
-    // v0.86: eval(code) — runtime eval, Mora 源码动态执行
-    Eval,
     // v0.91: math.* — 标量数学
     Math,
     // v0.91: stats.* — 统计
@@ -107,7 +105,6 @@ impl std::fmt::Display for BuiltinKind {
             BuiltinKind::Json => "json",
             BuiltinKind::File => "file",
             BuiltinKind::Exec => "Exec::new",
-            BuiltinKind::Eval => "eval",
             BuiltinKind::Math => "math",
             BuiltinKind::Stats => "stats",
             BuiltinKind::Linalg => "linalg",
@@ -126,7 +123,6 @@ impl BuiltinKind {
             "print" => return Some(BuiltinKind::Print),
             "range" => return Some(BuiltinKind::Range),
             "len" => return Some(BuiltinKind::Len),
-            "eval" => return Some(BuiltinKind::Eval),
             "tail" => return Some(BuiltinKind::Tail),
             _ => {}
         }
@@ -303,8 +299,6 @@ pub enum Value {
         car: Box<Value>,
         cdr: Box<Value>,
     },
-    /// v0.86: Lisp homoiconicity — `quote(expr)` captures source text.
-    Code(String),
     /// W2.3: 一等定界续延（multi-shot handler resume）
     Continuation(std::sync::Arc<crate::runtime::vm::CapturedContinuation>),
     /// W2.5: 外部宿主不透明对象（通过 `HostObject` trait 暴露方法、显示与 JSON 投影）
@@ -399,7 +393,6 @@ impl PartialEq for Value {
             (Value::Cons { car: a1, cdr: a2 }, Value::Cons { car: b1, cdr: b2 }) => {
                 a1 == b1 && a2 == b2
             }
-            (Value::Code(a), Value::Code(b)) => a == b,
             (Value::External(a), Value::External(b)) => Arc::ptr_eq(a, b) || a.dyn_eq(b.as_ref()),
             (Value::Channel(a), Value::Channel(b)) => Arc::ptr_eq(a, b),
             (Value::TaskHandle(a), Value::TaskHandle(b)) => Arc::ptr_eq(a, b),

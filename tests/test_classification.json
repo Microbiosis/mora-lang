@@ -457,10 +457,6 @@
       "class": "Contract",
       "note": "Contract tests for diag_compile_closure."
     },
-    "tests/diag_eval.rs": {
-      "class": "Contract",
-      "note": "Contract tests for diag_eval."
-    },
     "tests/diagnostic_position_fallback.rs": {
       "class": "Contract",
       "note": "Contract tests for diagnostic_position_fallback."
@@ -1158,14 +1154,6 @@
       "class": "Contract",
       "note": "Contract tests for readme_code_block_census."
     },
-    "tests/repl_eof_exit.rs": {
-      "class": "Contract",
-      "note": "Contract tests for repl_eof_exit."
-    },
-    "tests/repl_multiline.rs": {
-      "class": "Contract",
-      "note": "Contract tests for repl_multiline."
-    },
     "tests/reshape_no_silent_drop.rs": {
       "class": "Regression",
       "note": "Regression tests for reshape_no_silent_drop."
@@ -1177,6 +1165,10 @@
     "tests/runtime_boundaries.rs": {
       "class": "Contract",
       "note": "Contract tests for runtime_boundaries."
+    },
+    "tests/runtime_precompiled_only.rs": {
+      "class": "Contract",
+      "note": "Contracts for precompiled-only runtime imports and the removal of dynamic eval, REPL, code-value, and global-preservation entry points."
     },
     "tests/saturating_cast_sweep.rs": {
       "class": "Contract",

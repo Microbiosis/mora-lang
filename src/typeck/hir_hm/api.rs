@@ -86,7 +86,7 @@ pub fn infer_module(program: &HirProgram, imported: &ImportedModuleSymbols) -> H
     run_inference(program, imported)
 }
 
-/// 统一推断入口：根程序、导入模块体、REPL/eval 片段走同一条严格口径。
+/// 统一推断入口：根程序与导入模块体走同一条严格口径。
 ///
 /// 历史上这里按「是否导入模块体」分叉（旧管线只投影模块导出签名、不检查模块体），
 /// 现在模块体与根程序使用完全相同的检查规则；不再有宽松模式开关。

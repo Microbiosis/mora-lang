@@ -1159,46 +1159,10 @@ impl<'a> Lower<'a> {
         Some(self.expr_node(offset, HirExprKind::Quasiquote { segments }))
     }
 
-    /// `quote(<expr>)`：解析期把表达式来源文本冻结成字符串，再走内建 `quote` 调用。
-    ///
-    /// 与 旧前端::emit_quote_w 同一语义：HIR 是
-    /// `Call("quote", [Literal(String(括号间源码原文))])`；运行期由内建 quote 把
-    /// 字符串转成 Code，从而保持 eval(quote(expr)) == expr 的往返不变式。
+    /// Runtime source quoting is removed; macro templates use owned HIR quasiquote data.
     pub(super) fn lower_quote(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
-        let offset = node.text_range().0;
-        let tokens = significant_tokens(node);
-        let open = tokens
-            .iter()
-            .position(|token| token.kind() == SyntaxKind::LParen);
-        let close = tokens
-            .iter()
-            .rposition(|token| token.kind() == SyntaxKind::RParen);
-        let (Some(open), Some(close)) = (open, close) else {
-            self.fail(node, "quote 需要括号包住被冻结的表达式");
-            return None;
-        };
-        if close <= open {
-            self.fail(node, "quote 的括号不配对");
-            return None;
-        }
-        let (start, end) = (tokens[open].text_range().1, tokens[close].text_range().0);
-        let text = self
-            .source
-            .get(start as usize..end as usize)
-            .unwrap_or_default()
-            .to_string();
-        let literal = self.expr_node(
-            start,
-            HirExprKind::Literal(Literal::String(text, self.span(start))),
-        );
-        Some(self.expr_node(
-            offset,
-            HirExprKind::Call {
-                callee: HirCallee::Name("quote".to_string()),
-                args: vec![literal],
-                named_args: Vec::new(),
-            },
-        ))
+        self.fail(node, "runtime quote is not supported");
+        None
     }
 
     /// `spawn <expr>` → `HirExprKind::Spawn`。

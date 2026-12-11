@@ -1,6 +1,6 @@
 //! 单一编译管线：CST -> HIR -> elaborate -> lower_typed -> ControlProgram。
 //!
-//! 生产入口（CLI、REPL、`mora test`/`bench`/`profile`、bundle 预编译）只允许走本模块；
+//! 生产入口（CLI、`mora test`/`bench`/`profile`、bundle 预编译）只允许走本模块；
 //! 解析器、检查器、lowering 都是本模块的内部步骤，不再被单独调用。
 //!
 //! 段与 owner（与 docs/core-kernel-contract.md §2 对应）：
@@ -24,7 +24,7 @@ use crate::error::{MoraError, MoraResult};
 use crate::hir::program::HirProgram;
 use crate::hir::typed::TypedHirProgram;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
-use crate::mir::control::lower::{lower_typed, lower_typed_with_dyn_globals};
+use crate::mir::control::lower::lower_typed;
 use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_program};
 use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
@@ -439,59 +439,6 @@ pub fn check_source(
             Err(PipelineError::Typeck(errors))
         }
     }
-}
-
-/// 编译 REPL 片段 / `eval` 源码：动态名按运行期环境解析，其余走正常管线。
-///
-/// 动态名先作为 `any` 绑定注入推断 env（因此片段里引用宿主绑定不会报未绑定），
-/// 再以 [`lower_typed_with_dyn_globals`] 降低：这些名字在 VM 里走动态查找。
-pub fn compile_eval_source(
-    source: &str,
-    dyn_names: &[String],
-    opt: OptLevel,
-) -> MoraResult<ControlProgram> {
-    let hir = parse_source_to_hir(source).map_err(PipelineError::into_mora)?;
-    let mut hir = crate::typeck::elaborate::expand_macros_for_typeck(hir)
-        .map_err(PipelineError::Typeck)
-        .map_err(PipelineError::into_mora)?;
-    let mut imported = crate::typeck::modules::ImportedModuleSymbols::default();
-    for name in dyn_names {
-        imported
-            .env_bindings
-            .push((name.clone(), crate::common::types::Type::Any));
-    }
-    let mut output = crate::typeck::hir_hm::infer_module(&hir, &imported);
-    if !output.errors.is_empty() {
-        return Err(MoraError::from_type_errors(&output.errors));
-    }
-    crate::typeck::elaborate::populate_result_tables(&hir, &mut output);
-    for diagnostic in output.diagnostics {
-        hir.push_diagnostic(diagnostic);
-    }
-    let typed = TypedHirProgram::elaborate_with_imports(hir, output.results, Vec::new()).map_err(
-        |missing| {
-            MoraError::Other(format!(
-                "eval: 内部错误：{} 个表达式节点缺少类型结论",
-                missing.len()
-            ))
-        },
-    )?;
-    let mut control = lower_typed_with_dyn_globals(&typed, typed.results(), dyn_names)?;
-    // 增量片段（REPL / eval）执行后，宿主会把每个全局槽复制回会话环境 ——
-    // Perceus 因此不得把 `<main>` 私有全局的所有权移出槽位。
-    control.preserve_globals_at_exit = true;
-    optimize_program(&mut control, opt);
-    verify_program(&control)?;
-    Ok(control)
-}
-
-/// 编译 REPL 增量片段（语义同 [`compile_eval_source`]，命名表达调用场景）。
-pub fn compile_repl_chunk(
-    source: &str,
-    dyn_names: &[String],
-    opt: OptLevel,
-) -> MoraResult<ControlProgram> {
-    compile_eval_source(source, dyn_names, opt)
 }
 
 #[cfg(test)]

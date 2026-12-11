@@ -151,3 +151,48 @@ Expected R4-4 surfaces include `docs/mora-spec.md`, `docs/core-kernel-contract.m
 ## Concerns
 
 No R3-4 code or verification concern remains. The only pending item is the planned R4-4 documentation migration. No push or merge was performed.
+
+## Fix Round 1 — Codec v7 and Serialized Verification
+
+Status: **DONE**.
+
+R3-4 necessarily introduced the v7 wire layout: it removed `preserve_globals_at_exit` and `local_names` from the codec payload while `BYTECODE_VERSION` was still 6. Fix Round 1 advances `BYTECODE_VERSION` to 7 without placeholder fields or compatibility decoding branches. Older artifacts are rejected at the version gate and must be rebuilt from source.
+
+Changes:
+
+- Added `tests/fixtures/r2_3_ssa_equivalence_v6.morac`, the real v6 artifact from `fbda7ff`, and strengthened `stale_bytecode_version_is_rejected_before_any_decode` to require the exact version-gate diagnosis before payload decoding. RED evidence is retained at `target/r3-4-fix-round-1-red.log`; against v6 the fixture reached incompatible payload decoding instead of the version gate.
+- Updated codec round-trip/header assertions and the CLI header test to v7, regenerated `tests/fixtures/r2_3_ssa_equivalence.morac`, and updated the wire-version comment.
+- A10 and classification metadata are unchanged because no net tests were added or removed; two existing tests were renamed from v6 to v7. The verified baseline remains 2593 passed tests, 492 ledger entries, and 454 additions. Focused A10 and classification guards passed 7/7 and 4/4.
+- R5-1 remains responsible for the final v7 typed-conclusion payload fields, dual-constant synchronization, and full v7 acceptance. Those later-task changes were not implemented here.
+
+Final serialized verification:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-4-fix-round-1-all-targets.log
+exit code: 0
+result blocks: 294
+passed: 2593
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+Final static gates:
+
+```text
+cargo fmt --all -- --check
+PASS
+log: target/r3-4-fix-round-1-fmt.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-4-fix-round-1-clippy.log
+
+git diff --check
+PASS
+log: target/r3-4-fix-round-1-diff-check.log
+```
+
+No R3-5 or later task was implemented. No push or merge was performed.

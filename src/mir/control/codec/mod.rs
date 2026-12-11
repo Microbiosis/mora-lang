@@ -18,10 +18,10 @@ use crate::value::BuiltinKind;
 pub(crate) const BYTECODE_MAGIC: &[u8; 8] = b"MORABC02";
 /// Binary wire format version.
 ///
-/// `6` (v0.113.0 / Foundation #2): adds compile-time `slot: Option<u32>` to `ControlInst::ProjectField`
-/// for fixed-slot indexed `StructInstance` access. Older artifacts are rejected by the version gate
+/// `7`: removes the global-preservation policy and local-name metadata from the payload,
+/// making the layout incompatible with v6. Older artifacts are rejected by the version gate
 /// and must be rebuilt from source.
-pub(crate) const BYTECODE_VERSION: u16 = 6;
+pub(crate) const BYTECODE_VERSION: u16 = 7;
 
 const MAX_COLLECTION_LEN: usize = 1_000_000;
 const MAX_STR_LEN: usize = 64 * 1024 * 1024;
@@ -217,6 +217,7 @@ run_all(7)
         };
         let encoded = encode_package(&pkg).expect("encode MORABC02");
         assert!(is_bytecode_bytes(&encoded));
+        assert_eq!(&encoded[8..10], &7u16.to_le_bytes(), "expected v7 header");
         // Decoded program must verify and execute identically without re-parsing!
         let decoded = decode_package(&encoded).expect("decode MORABC02");
         assert_eq!(decoded.opt_level, 2);
@@ -263,27 +264,20 @@ run_all(7)
 
     #[test]
     fn stale_bytecode_version_is_rejected_before_any_decode() {
-        // P6-1 changed the wire layout (borrow summaries + last-use kill masks), so the format
-        // version moved to 3. A v2 artifact must fail with a version diagnosis instead of decoding
-        // arbitrary bytes as instructions or entry indices.
-        let prog = compile_control("print(42)\n");
-        let pkg = CompiledPackage {
-            opt_level: 1,
-            entry: prog,
-            modules: BTreeMap::new(),
-        };
-        let mut encoded = encode_package(&pkg).expect("encode");
-        let stale_version: u16 = 2;
-        encoded[8..10].copy_from_slice(&stale_version.to_le_bytes());
-        let body_end = encoded.len() - 8;
-        let checksum = fnv1a_64(&encoded[..body_end]);
-        encoded[body_end..].copy_from_slice(&checksum.to_le_bytes());
-        let err = decode_package(&encoded).expect_err("stale bytecode must be rejected");
-        assert!(
-            err.to_string().contains(&format!(
-                "unsupported bytecode version {stale_version} (expected {BYTECODE_VERSION})"
-            )),
-            "unexpected error: {err}"
+        // This fixture was produced at fbda7ff with the real v6 payload, including the
+        // global-preservation policy and local-name metadata. R3-4 removed both fields,
+        // so v6 must fail at the version gate rather than decode an incompatible layout.
+        let old_v6 = include_bytes!("../../../../tests/fixtures/r2_3_ssa_equivalence_v6.morac");
+        assert_eq!(&old_v6[..8], BYTECODE_MAGIC.as_slice());
+        assert_eq!(u16::from_le_bytes([old_v6[8], old_v6[9]]), 6);
+
+        let err = decode_package(old_v6).expect_err("old v6 bytecode must be rejected");
+        assert_eq!(
+            err.to_string(),
+            format!(
+                "serialization error: corrupt MORABC02 bytecode: unsupported bytecode version 6 (expected {BYTECODE_VERSION})"
+            ),
+            "old v6 must be rejected by the version gate, not checksum or payload decoding"
         );
     }
 
@@ -620,7 +614,7 @@ let out = dag.run_multi(x)
     }
 
     #[test]
-    fn morabc02_v6_roundtrips_project_field_slots() {
+    fn morabc02_v7_roundtrips_project_field_slots() {
         let src = r#"
 struct Pair
   left: int
@@ -639,8 +633,8 @@ score(Pair(left = 30, right = "twelve"))
             entry: prog,
             modules: BTreeMap::new(),
         };
-        let encoded = encode_package(&pkg).expect("encode MORABC02 v6");
-        let decoded = decode_package(&encoded).expect("decode MORABC02 v6");
+        let encoded = encode_package(&pkg).expect("encode MORABC02 v7");
+        let decoded = decode_package(&encoded).expect("decode MORABC02 v7");
         let score_fn = decoded
             .entry
             .functions
@@ -661,11 +655,11 @@ score(Pair(left = 30, right = "twelve"))
         assert!(
             slots.contains(&("left".to_string(), Some(0)))
                 && slots.contains(&("right".to_string(), Some(1))),
-            "expected preserved static slots in decoded v6 IR: {slots:?}"
+            "expected preserved static slots in decoded v7 IR: {slots:?}"
         );
         let mut core = crate::test_support::pipeline::runtime();
         let (val, _) =
-            execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v6");
+            execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v7");
         assert_eq!(val, Value::Int(36));
     }
 }

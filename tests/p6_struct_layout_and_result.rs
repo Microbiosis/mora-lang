@@ -3,7 +3,7 @@
 //! - Perceus/FBIP in-place struct field extraction + sibling order independence + multi-shot CoW safety
 //! - First-class `result<T, E>` HM pattern typing, variant/arity validation, and strict `?` propagation
 //! - Cross-stdlib `result<T, string>` composability (`std/math/bigint` + `std/nn/safetensors` + `std/nn/gguf`)
-//! - `MORABC02` v6 bytecode serialization round-trip preserving compile-time struct field slots
+//! - `MORABC02` v7 bytecode serialization round-trip preserving compile-time struct field slots
 
 use std::process::Command;
 use std::sync::Arc;
@@ -423,7 +423,7 @@ end
 }
 
 #[test]
-fn morabc02_v6_bytecode_roundtrip_preserves_struct_project_slots() {
+fn morabc02_v7_bytecode_roundtrip_preserves_struct_project_slots() {
     let src = r#"
 struct Pair
   left: int
@@ -439,8 +439,8 @@ print(res)
 res
 "#;
 
-    // End-to-end CLI `mora build --bytecode` + header v6 check + zero-source `.morac` execution
-    let tmp = TempDir::new("p6_struct_v6_morac");
+    // End-to-end CLI `mora build --bytecode` + header v7 check + zero-source `.morac` execution
+    let tmp = TempDir::new("p6_struct_v7_morac");
     let src_path = tmp.path().join("pair.mora");
     let morac_path = tmp.path().join("pair.morac");
     std::fs::write(&src_path, src).expect("write pair.mora");
@@ -465,7 +465,7 @@ res
     let wire = std::fs::read(&morac_path).expect("read .morac wire bytes");
     assert_eq!(&wire[..8], b"MORABC02", "expected MORABC02 header");
     let ver = u16::from_le_bytes([wire[8], wire[9]]);
-    assert_eq!(ver, 6, "expected MORABC02 version 6");
+    assert_eq!(ver, 7, "expected MORABC02 version 7");
 
     std::fs::remove_file(&src_path).expect("remove source to prove zero-source execution");
 

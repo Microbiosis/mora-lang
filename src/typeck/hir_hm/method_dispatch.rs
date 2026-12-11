@@ -355,6 +355,41 @@ impl Inferencer {
         }
     }
 
+    fn resolved_method_effect_key(
+        &self,
+        receiver: &Type,
+        method: &str,
+        signature: &MethodSignature,
+    ) -> Option<crate::typeck::rules::traits::MethodEffectKey> {
+        let key = signature.method_effect_key.clone()?;
+        let crate::typeck::rules::traits::MethodEffectKey::TraitDefault { trait_name, .. } = &key
+        else {
+            return Some(key);
+        };
+        if matches!(receiver, Type::Trait { .. } | Type::TraitObject { .. }) {
+            return Some(key);
+        }
+        let records = crate::typeck::rules::traits::most_specific_matches(
+            self.visible_impl_records
+                .iter()
+                .filter(|record| self.trait_chain_contains(&record.trait_name, trait_name)),
+            receiver,
+            |record| &record.receiver_ty,
+            |record| record.key.as_str(),
+        );
+        let [record] = records.as_slice() else {
+            return None;
+        };
+        Some(crate::typeck::rules::traits::MethodEffectKey::Impl(
+            crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                trait_name,
+                &record.target_type,
+                method,
+                &record.key,
+            ),
+        ))
+    }
+
     fn record_dispatch_resolution(
         &mut self,
         call_id: NodeIdRef,
@@ -381,6 +416,8 @@ impl Inferencer {
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Trait(trait_name.clone()),
                         member: crate::common::results::MethodMember::Method,
+                        method_effect_key: self
+                            .resolved_method_effect_key(receiver, method, signature),
                     }
                 } else {
                     ResultMethodResolution {
@@ -388,6 +425,8 @@ impl Inferencer {
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Inherent,
                         member: crate::common::results::MethodMember::Method,
+                        method_effect_key: self
+                            .resolved_method_effect_key(receiver, method, signature),
                     }
                 }
             }
@@ -396,6 +435,7 @@ impl Inferencer {
                 method: method.to_string(),
                 owner: crate::common::results::MethodOwner::External,
                 member: crate::common::results::MethodMember::Method,
+                method_effect_key: None,
             },
             MethodResolution::Ambiguous(_) => return,
         };
@@ -415,6 +455,7 @@ impl Inferencer {
                 method: field.to_string(),
                 owner: crate::common::results::MethodOwner::External,
                 member: crate::common::results::MethodMember::Field,
+                method_effect_key: None,
             },
         ));
     }
@@ -592,6 +633,7 @@ impl Inferencer {
                     method: method.to_string(),
                     owner: crate::common::results::MethodOwner::External,
                     member: crate::common::results::MethodMember::Method,
+                    method_effect_key: None,
                 },
             ));
             return self.infer_gpu_kernel_method(
@@ -657,6 +699,7 @@ impl Inferencer {
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::External,
                         member: crate::common::results::MethodMember::Method,
+                        method_effect_key: None,
                     },
                 ));
                 return result;
@@ -677,6 +720,7 @@ impl Inferencer {
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
+                            method_effect_key: None,
                         },
                     ));
                     return result;
@@ -691,6 +735,7 @@ impl Inferencer {
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
+                            method_effect_key: None,
                         },
                     ));
                     return result;
@@ -805,6 +850,7 @@ impl Inferencer {
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Field,
+                            method_effect_key: None,
                         },
                     ));
                     if args.is_empty() && named_args.is_empty() {
@@ -860,6 +906,7 @@ impl Inferencer {
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
+                            method_effect_key: None,
                         },
                     ));
                     return ty;
@@ -1280,33 +1327,31 @@ impl Inferencer {
             .is_none()
             .then(|| receiver_target_key(receiver))
             .flatten();
-        if receiver_key.is_some()
-            && let Some(signature) = self
-                .inherent_methods
-                .iter()
-                .filter(|signature| {
+        if receiver_key.is_some() {
+            let inherent = crate::typeck::rules::traits::most_specific_matches(
+                self.inherent_methods.iter().filter(|signature| {
                     signature.has_self
                         && signature.name == method
                         && impl_receiver_matches(&signature.receiver_ty, receiver)
-                })
-                .min_by(|left, right| {
-                    let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                        &left.receiver_ty,
-                        receiver,
-                    )
-                    .unwrap_or(u8::MAX);
-                    let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                        &right.receiver_ty,
-                        receiver,
-                    )
-                    .unwrap_or(u8::MAX);
-                    left_rank
-                        .cmp(&right_rank)
-                        .then_with(|| left.impl_key.cmp(&right.impl_key))
-                })
-                .cloned()
-        {
-            return Some(MethodResolution::Registered(Box::new(signature)));
+                }),
+                receiver,
+                |signature| &signature.receiver_ty,
+                |signature| signature.impl_key.as_str(),
+            );
+            match inherent.as_slice() {
+                [] => {}
+                [signature] => {
+                    return Some(MethodResolution::Registered(Box::new((*signature).clone())));
+                }
+                candidates => {
+                    return Some(MethodResolution::Ambiguous(
+                        candidates
+                            .iter()
+                            .map(|signature| signature.impl_key.clone())
+                            .collect(),
+                    ));
+                }
+            }
         }
         let parents = |trait_name: &str| {
             self.trait_parents
@@ -1322,35 +1367,23 @@ impl Inferencer {
             })
         };
         let explicit = |trait_name: &str| {
-            if static_trait.is_some() {
-                return None;
+            if static_trait.is_some() || receiver_key.is_none() {
+                return Vec::new();
             }
-            receiver_key.as_deref().and_then(|_| {
-                self.trait_impl_methods
-                    .iter()
-                    .filter(|signature| {
-                        signature.has_self
-                            && signature.name == method
-                            && signature.trait_name.as_deref() == Some(trait_name)
-                            && impl_receiver_matches(&signature.receiver_ty, receiver)
-                    })
-                    .min_by(|left, right| {
-                        let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                            &left.receiver_ty,
-                            receiver,
-                        )
-                        .unwrap_or(u8::MAX);
-                        let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                            &right.receiver_ty,
-                            receiver,
-                        )
-                        .unwrap_or(u8::MAX);
-                        left_rank
-                            .cmp(&right_rank)
-                            .then_with(|| left.impl_key.cmp(&right.impl_key))
-                    })
-                    .cloned()
-            })
+            crate::typeck::rules::traits::most_specific_matches(
+                self.trait_impl_methods.iter().filter(|signature| {
+                    signature.has_self
+                        && signature.name == method
+                        && signature.trait_name.as_deref() == Some(trait_name)
+                        && impl_receiver_matches(&signature.receiver_ty, receiver)
+                }),
+                receiver,
+                |signature| &signature.receiver_ty,
+                |signature| signature.impl_key.as_str(),
+            )
+            .into_iter()
+            .cloned()
+            .collect()
         };
         let default = |trait_name: &str| {
             self.trait_method_sigs

@@ -1053,9 +1053,10 @@ pub(crate) fn ambient_method_row(receiver_key: Option<&str>, method: &str) -> Ef
 fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> Option<EffectRow> {
     receiver_target_key(receiver)?;
     let selected = match receiver {
-        Type::Trait { name, .. }
+        Type::Trait { name, generics }
         | Type::TraitObject {
-            trait_name: name, ..
+            trait_name: name,
+            generics,
         } => {
             let default = tables
                 .trait_defaults
@@ -1068,43 +1069,37 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                 .impl_methods
                 .iter()
                 .filter(|entry| {
-                    entry.key.trait_name.eq_ignore_ascii_case(name)
-                        && entry.key.method.eq_ignore_ascii_case(method)
+                    effect_impl_matches_trait_object(tables, entry, name, generics, method)
                 })
                 .map(|entry| entry.row.clone())
                 .reduce(|left, right| union_effect_rows(&left, &right));
-            default.or(implied)
+            match (default, implied) {
+                (Some(default), Some(implied)) => Some(union_effect_rows(&default, &implied)),
+                (default, implied) => default.or(implied),
+            }
         }
         _ => {
-            let inherent = tables
-                .impl_methods
-                .iter()
-                .filter(|entry| {
+            let inherent = crate::typeck::rules::traits::most_specific_matches(
+                tables.impl_methods.iter().filter(|entry| {
                     entry.key.trait_name.is_empty()
                         && entry.key.method.eq_ignore_ascii_case(method)
                         && crate::typeck::rules::traits::impl_type_matches(
                             &entry.receiver_ty,
                             receiver,
                         )
-                })
-                .min_by(|left, right| {
-                    let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                        &left.receiver_ty,
-                        receiver,
-                    )
-                    .unwrap_or(u8::MAX);
-                    let right_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                        &right.receiver_ty,
-                        receiver,
-                    )
-                    .unwrap_or(u8::MAX);
-                    left_rank
-                        .cmp(&right_rank)
-                        .then_with(|| left.key.impl_key.cmp(&right.key.impl_key))
-                })
-                .map(|entry| entry.row.clone());
-            if inherent.is_some() {
-                inherent
+                }),
+                receiver,
+                |entry| &entry.receiver_ty,
+                |entry| entry.key.impl_key.as_str(),
+            );
+            if !inherent.is_empty() {
+                Some(
+                    inherent
+                        .iter()
+                        .map(|entry| entry.row.clone())
+                        .reduce(|left, right| union_effect_rows(&left, &right))
+                        .expect("non-empty inherent candidates"),
+                )
             } else {
                 let dispatch = crate::typeck::rules::traits::resolve_trait_method(
                     None,
@@ -1119,34 +1114,22 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                     },
                     |_| true,
                     |trait_name| {
-                        tables
-                            .impl_methods
-                            .iter()
-                            .filter(|entry| {
+                        crate::typeck::rules::traits::most_specific_matches(
+                            tables.impl_methods.iter().filter(|entry| {
                                 entry.key.trait_name.eq_ignore_ascii_case(trait_name)
                                     && entry.key.method.eq_ignore_ascii_case(method)
                                     && crate::typeck::rules::traits::impl_type_matches(
                                         &entry.receiver_ty,
                                         receiver,
                                     )
-                            })
-                            .min_by(|left, right| {
-                                let left_rank = crate::typeck::rules::traits::impl_type_match_rank(
-                                    &left.receiver_ty,
-                                    receiver,
-                                )
-                                .unwrap_or(u8::MAX);
-                                let right_rank =
-                                    crate::typeck::rules::traits::impl_type_match_rank(
-                                        &right.receiver_ty,
-                                        receiver,
-                                    )
-                                    .unwrap_or(u8::MAX);
-                                left_rank
-                                    .cmp(&right_rank)
-                                    .then_with(|| left.key.impl_key.cmp(&right.key.impl_key))
-                            })
-                            .map(|entry| entry.row.clone())
+                            }),
+                            receiver,
+                            |entry| &entry.receiver_ty,
+                            |entry| entry.key.impl_key.as_str(),
+                        )
+                        .into_iter()
+                        .map(|entry| entry.row.clone())
+                        .collect()
                     },
                     |trait_name| {
                         tables
@@ -1179,6 +1162,38 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
         merge_dispatch_row(&mut tables.dispatch_rows.borrow_mut(), key, row);
     }
     selected
+}
+
+fn effect_impl_matches_trait_object(
+    tables: &RowTables<'_>,
+    entry: &EffectImplMethod,
+    trait_name: &str,
+    generics: &[Type],
+    method: &str,
+) -> bool {
+    if !entry.key.trait_name.eq_ignore_ascii_case(trait_name)
+        || !entry.key.method.eq_ignore_ascii_case(method)
+    {
+        return false;
+    }
+    if generics.is_empty() {
+        return true;
+    }
+    let Some(record) = tables
+        .impl_records
+        .iter()
+        .find(|record| record.key == entry.key.impl_key)
+    else {
+        return true;
+    };
+    record.trait_generics.len() == generics.len()
+        && record
+            .trait_generics
+            .iter()
+            .zip(generics)
+            .all(|(registered, actual)| {
+                crate::typeck::rules::traits::impl_type_matches(registered, actual)
+            })
 }
 
 /// Canonical concrete receiver key used by observable dispatch conclusions.

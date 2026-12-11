@@ -1268,3 +1268,82 @@ fn pre_change_control_program_golden_matches_current_lowering() {
     assert_eq!(golden_run.stdout, current_run.stdout);
     assert_eq!(golden_run.stderr, current_run.stderr);
 }
+
+#[test]
+fn spawn_effect_lookup_requires_the_selected_generic_impl_identity() {
+    let source = r#"
+import "api"
+import "impls"
+let int_holder: Holder<int> = Holder()
+let string_holder: Holder<string> = Holder()
+let int_task = spawn int_holder.go()
+let string_task = spawn string_holder.go()
+"#;
+    let modules = HashMap::from([
+        (
+            "api".to_string(),
+            "export trait R<T>\n  task go(self): int ! ..e\nend\nexport struct Holder<T>\nend\n"
+                .to_string(),
+        ),
+        (
+            "impls".to_string(),
+            "import \"api\"\nexport impl R<int> for Holder<int>\n  task go(self): int ! pure\n    return 1\n  end\nend\nexport impl R<string> for Holder<string>\n  task go(self): int ! io\n    return perform io()\n  end\nend\n"
+                .to_string(),
+        ),
+    ]);
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(source, &mut ids).expect("parse generic spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let spawns: Vec<NodeIdRef> = program
+        .stmts
+        .iter()
+        .filter_map(|stmt| {
+            let target = match &stmt.kind {
+                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                _ => stmt,
+            };
+            match &target.kind {
+                HirStmtKind::Let {
+                    value:
+                        Some(
+                            value @ HirExpr {
+                                kind: HirExprKind::Spawn { .. },
+                                ..
+                            },
+                        ),
+                    ..
+                } => Some(value.id()),
+                _ => None,
+            }
+        })
+        .collect();
+    assert_eq!(spawns.len(), 2, "both generic impl spawns must be present");
+    let selected_key = output
+        .results
+        .method_effect_rows()
+        .find_map(|(key, row)| match key {
+            mora::typeck::rules::traits::MethodEffectKey::Impl(key)
+                if key.trait_name == "R"
+                    && key.target_type == "Holder"
+                    && key.method == "go"
+                    && row.labels().contains(&"io") =>
+            {
+                Some(key.clone())
+            }
+            _ => None,
+        })
+        .expect("selected string impl io effect row");
+
+    let mut typed =
+        TypedHirProgram::elaborate_with_imports(program, output.results, output.imported_infos)
+            .expect("generic spawn fixture must elaborate");
+    lower_typed(&typed, typed.results()).expect("generic spawns must lower");
+    mora::test_support::clear_lowering_method_effect_row(
+        &mut typed,
+        mora::typeck::rules::traits::MethodEffectKey::Impl(selected_key),
+    );
+    let error = lower_typed(&typed, typed.results())
+        .expect_err("the selected generic impl effect row must be required");
+    assert_internal_conclusion_error(&error, "method_effect_rows", spawns[1]);
+}

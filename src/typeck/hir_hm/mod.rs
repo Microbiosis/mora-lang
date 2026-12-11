@@ -247,6 +247,8 @@ struct MethodSignature {
     target_key: String,
     /// 泛型实例化的 impl 身份；同一目标类型上的不同 impl 借此区分。
     impl_key: String,
+    /// 该方法声明或投影对应的效果行结论键。
+    method_effect_key: Option<crate::typeck::rules::traits::MethodEffectKey>,
     /// 方法接收者的完整类型，用于 trait 契约检查时实例化 `Self`。
     receiver_ty: Type,
     /// 目标类型的类型参数名（`impl Box<T>` 的 T）；分派时按接收者实参代换。

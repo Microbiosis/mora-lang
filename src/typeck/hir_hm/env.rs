@@ -178,6 +178,9 @@ impl Inferencer {
                 trait_name: None,
                 target_key: key.target_type.clone(),
                 impl_key: key.impl_key.clone(),
+                method_effect_key: Some(crate::typeck::rules::traits::MethodEffectKey::Impl(
+                    key.clone(),
+                )),
                 receiver_ty: signature.receiver_ty.clone(),
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
@@ -210,6 +213,9 @@ impl Inferencer {
                 trait_name: Some(trait_name),
                 target_key: target,
                 impl_key: key.impl_key.clone(),
+                method_effect_key: Some(crate::typeck::rules::traits::MethodEffectKey::Impl(
+                    key.clone(),
+                )),
                 receiver_ty: signature.receiver_ty.clone(),
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
@@ -262,6 +268,12 @@ impl Inferencer {
                     trait_name: Some(trait_name.clone()),
                     target_key: trait_name.clone(),
                     impl_key: format!("trait:{trait_name}"),
+                    method_effect_key: Some(
+                        crate::typeck::rules::traits::MethodEffectKey::trait_default(
+                            trait_name,
+                            &method.name,
+                        ),
+                    ),
                     receiver_ty: Type::Any,
                     target_type_params: def.type_params.clone(),
                     method_type_params: method.type_params.clone(),

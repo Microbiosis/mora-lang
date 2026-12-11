@@ -1065,3 +1065,119 @@ end
         "fresh tail aliased a user row: {tail}"
     );
 }
+
+#[test]
+fn generic_trait_arguments_with_one_receiver_shape_are_ambiguous() {
+    let source = r#"
+trait R<T>
+  task go(self): int ! ..e
+end
+struct Holder
+end
+impl R<int> for Holder
+  task go(self): int ! pure
+    return 1
+  end
+end
+impl R<string> for Holder
+  task go(self): int ! io
+    return perform io()
+  end
+end
+task f(): int ! pure
+  let holder = Holder()
+  return holder.go()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("ambiguous method 'go'")),
+        "trait generic arguments must disambiguate impl identity instead of impl_key order: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn dyn_trait_effects_combine_default_and_explicit_override_rows() {
+    let source = r#"
+trait R
+  task go(self): int ! ..e
+    return 1
+  end
+end
+struct Holder
+end
+impl R for Holder
+  task go(self): int ! io
+    return perform io()
+  end
+end
+task f(): int ! pure
+  let holder: dyn R = Holder()
+  return holder.go()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("forbidden effect") && message.contains("io")),
+        "dynamic dispatch must retain an explicit io override beside a pure default: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn overlapping_impl_binder_arities_are_rejected_locally() {
+    let source = r#"
+trait T
+  task go(self): int ! ..e
+end
+struct H
+end
+impl<A> T for H
+  task go(self): int ! pure
+    return 1
+  end
+end
+impl<A, B> T for H
+  task go(self): int ! io
+    return perform io()
+  end
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "different binder arities still overlap and must conflict: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn overlapping_impl_binder_arities_are_rejected_across_modules() {
+    let errors = graph_errors(&[
+        (
+            "api",
+            "export trait T\n  task go(self): int ! ..e\nend\nexport struct H\nend\n",
+        ),
+        (
+            "left",
+            "import \"api\"\nexport impl<A> T for H\n  task go(self): int ! pure\n    return 1\n  end\nend\n",
+        ),
+        (
+            "right",
+            "import \"api\"\nexport impl<A, B> T for H\n  task go(self): int ! io\n    return perform io()\n  end\nend\n",
+        ),
+    ]);
+    assert!(
+        errors
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "cross-module binder-arity overlap must conflict: {errors:?}"
+    );
+}

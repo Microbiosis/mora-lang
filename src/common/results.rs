@@ -40,6 +40,9 @@ pub struct MethodResolution {
     pub method: String,
     pub owner: MethodOwner,
     pub member: MethodMember,
+    /// Exact effect-row declaration selected for a registered method call.
+    /// External members have no user method effect row.
+    pub method_effect_key: Option<MethodEffectKey>,
 }
 
 /// Receiver surface that produced a trait method resolution.

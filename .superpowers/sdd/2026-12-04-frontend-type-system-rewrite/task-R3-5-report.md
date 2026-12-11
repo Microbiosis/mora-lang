@@ -2,7 +2,7 @@
 
 ## Status
 
-**DONE.** Trait coherence, deterministic method resolution, effect-row set semantics, residual rows, namespace-collision rejection, and cross-module effect signatures are implemented and verified. A10 and classification metadata now match the 2616-pass suite after Fix Round 2.
+**DONE.** Trait coherence, deterministic method resolution, effect-row set semantics, residual rows, namespace-collision rejection, and cross-module effect signatures are implemented and verified. A10 and classification metadata now match the 2621-pass suite after Fix Round 3.
 
 Base HEAD: `0d36f92992384cf9c0c3a294adeab920fe0cbcdb`.
 
@@ -14,7 +14,7 @@ No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or m
 - `src/typeck/rules/effects.rs` owns effect-row normalization, unordered union, open-tail preservation, residual computation, effective rows, forbidden-label checks, and effect/type namespace collisions.
 - `src/typeck/hir_hm/**` delegates trait and effect decisions to those owners instead of embedding duplicate policy in inference, dispatch, prescan, or signature code.
 - `src/typeck/modules/**` preserves exported impl identities and generic arguments, reports cross-module coherence/namespace conflicts, and sanitizes imported effect rows through the effect-rule owner.
-- `tests/trait_effect_v2.rs` adds 23 Contract tests covering the complete R3-5 semantics matrix and both fix rounds.
+- `tests/trait_effect_v2.rs` adds 27 Contract tests covering the complete R3-5 semantics matrix and all three fix rounds.
 
 ## Semantics completed
 
@@ -366,3 +366,119 @@ log: target/r3-5-fix-round-2-diff-check-final.log
 ## Fix Round 2 concerns
 
 None. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+## Fix Round 3 — Generic Trait Selection and Overlap
+
+Fix Round 3 resolves the four remaining R3-5 review findings without implementing R4-1 or later work.
+
+### Identity-complete method and effect selection
+
+- Explicit method candidates now retain every most-specific applicable canonical impl identity instead of breaking equal-rank ties by `impl_key`.
+- Trait generic arguments remain part of that identity, so distinct `R<int> for Holder` and `R<string> for Holder` declarations cannot collapse when the receiver shape is identical; the shared dispatcher reports ambiguity.
+- Dynamic trait-object effect lookup filters explicit impl rows by available trait generic arguments and conservatively unions the selected default and override rows.
+- Inherent method ties use the same candidate selector and fail as ambiguity rather than choosing by declaration key.
+
+### Identity-specific spawn lowering
+
+- Checked method resolutions now carry the exact `MethodEffectKey` selected for the call.
+- Explicit and inherent methods use their canonical `ImplMethodKey`; concrete trait defaults use the projected impl key, while static trait objects retain the trait-default declaration key.
+- Spawn lowering requires that exact row and no longer accepts any row with a matching coarse target/method tuple. Clearing the selected generic row while another instantiation's row remains now fails at the spawn node.
+
+### Coherence overlap and dynamic effect rows
+
+- Coherence keys no longer include binder arity. `impl<A> T for H` and `impl<A, B> T for H` therefore conflict, while position-based alpha-equivalence remains intact.
+- Cross-module export merging reports same-owner, different-origin impl collisions as duplicate/conflicting coherence identities before a generic signature-mismatch diagnostic.
+- `dyn R` effect selection unions an open-row pure default with explicit `io` overrides, so a `! pure` caller is rejected.
+
+### Classification, A10, and Any census
+
+- The five new regressions are covered by the existing file-level `Contract` classifications for `tests/trait_effect_v2.rs` and `tests/lowering_typed_results.rs`.
+- The A10 ledger now contains 520 entries: 482 additions, 34 removals, and 4 count-neutral semantic replacements. All five Fix Round 3 regressions are registered as `added` / `regression_test`.
+
+```text
+baseline_passed = 2173
+removed         = 34   (20 eval_removed + 14 repl_removed)
+added           = 482
+new_passed      = 2173 - 34 + 482 = 2621
+```
+
+- `src/typeck/lint/any_census.json` and `tests/any_policy.rs` received the required line-reference refresh. The census remains 364 occurrences across 52 files; Fix Round 3 introduces no new `Any` occurrence.
+
+### Verification
+
+Red evidence was retained before implementation:
+
+```text
+cargo test --test trait_effect_v2 --test lowering_typed_results --no-fail-fast
+log: target/r3-5-fix-round-3-red.log
+result blocks: 2
+passed: 44
+failed: 5
+ignored: 0
+```
+
+Focused trait/effect/type-soundness/module/lowering/runtime matrix:
+
+```text
+cargo test --test trait_effect_v2 --test algebraic_effects --test type_soundness \
+  --test module_graph --test lowering_typed_results --test effect_row_receiver_environments \
+  --test hir_hm_family4 --test hir_hm_family6 --test typeck_results_contract \
+  --test mir_trait --test mir_dyntrait --test stage3c_traits_structs_slices_autograd \
+  --no-fail-fast
+log: target/r3-5-fix-round-3-focused-final.log
+exit code: 0
+result blocks: 12
+passed: 183
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Focused A10, classification, and Any-policy guards:
+
+```text
+cargo test --test frontend_rewrite_test_migration --test test_classification --test any_policy --no-fail-fast
+log: target/r3-5-fix-round-3-guards-final.log
+exit code: 0
+result blocks: 3
+passed: 26
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Full serialized all-target suite:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-5-fix-round-3-all-targets.log
+exit code: 0
+result blocks: 295
+passed: 2621
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+Final static gates:
+
+```text
+cargo fmt --all -- --check
+PASS
+log: target/r3-5-fix-round-3-fmt-final.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-5-fix-round-3-clippy-final.log
+
+git diff --check
+PASS
+log: target/r3-5-fix-round-3-diff-check-final.log
+```
+
+## Fix Round 3 concerns
+
+None. No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.

@@ -336,23 +336,21 @@ impl<'a> ProgramLowerer<'a> {
         let Some(resolution) = self.results.method_resolution(spawn.id()) else {
             return Ok(());
         };
-        let target = match &resolution.receiver {
-            Type::Concrete { name, .. } => name,
-            _ => return Ok(()),
-        };
-        let trait_name = match &resolution.owner {
-            MethodOwner::Inherent => None,
-            MethodOwner::Trait(trait_name) => Some(trait_name.as_str()),
-            MethodOwner::External => return Ok(()),
-        };
-        if !self
-            .results
-            .has_method_effect_row(trait_name, target, method)
-        {
+        if resolution.owner == MethodOwner::External {
+            return Ok(());
+        }
+        let Some(key) = &resolution.method_effect_key else {
             return Err(missing_conclusion(
                 spawn,
                 "method_effect_rows",
-                format!("spawned method '{target}::{method}'"),
+                format!("resolved effect identity for spawned method '{method}'"),
+            ));
+        };
+        if self.results.method_effect_row(key).is_none() {
+            return Err(missing_conclusion(
+                spawn,
+                "method_effect_rows",
+                format!("spawned method '{method}' with identity {key:?}"),
             ));
         }
         Ok(())

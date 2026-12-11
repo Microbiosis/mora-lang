@@ -1403,6 +1403,27 @@ fn transitive_exports(
                 if let Some(existing) = exports.get(name) {
                     if existing.signature.kind == "impl_method"
                         && incoming.signature.kind == "impl_method"
+                        && existing.impl_owner.is_some()
+                        && existing.impl_owner == incoming.impl_owner
+                        && existing.origin != incoming.origin
+                    {
+                        errors.push(TypeError::new(
+                            0,
+                            format!(
+                                "duplicate or conflicting impl `{}` in `{}` and `{}`",
+                                existing
+                                    .impl_owner
+                                    .as_ref()
+                                    .map(|owner| owner.impl_key.as_str())
+                                    .unwrap_or_default(),
+                                module_path(nodes, existing.origin),
+                                module_path(nodes, incoming.origin)
+                            ),
+                        ));
+                        continue;
+                    }
+                    if existing.signature.kind == "impl_method"
+                        && incoming.signature.kind == "impl_method"
                         && existing.signature != incoming.signature
                     {
                         errors.push(TypeError::new(

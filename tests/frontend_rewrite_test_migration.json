@@ -3567,6 +3567,41 @@
       "reason": "R3-5 Fix Round 2 preserves distinct imported inherent impl identities, signatures, and effect rows.",
       "related_item": "Task R3-5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::generic_trait_arguments_with_one_receiver_shape_are_ambiguous",
+      "category": "added",
+      "reason": "R3-5 Fix Round 3 rejects arbitrary impl_key selection when trait generic arguments share one receiver shape.",
+      "related_item": "Task R3-5 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::dyn_trait_effects_combine_default_and_explicit_override_rows",
+      "category": "added",
+      "reason": "R3-5 Fix Round 3 keeps explicit dynamic override effects when combining them with a pure open-row default.",
+      "related_item": "Task R3-5 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::overlapping_impl_binder_arities_are_rejected_locally",
+      "category": "added",
+      "reason": "R3-5 Fix Round 3 rejects local coherence overlap across different impl binder arities.",
+      "related_item": "Task R3-5 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::overlapping_impl_binder_arities_are_rejected_across_modules",
+      "category": "added",
+      "reason": "R3-5 Fix Round 3 rejects cross-module coherence overlap across different impl binder arities.",
+      "related_item": "Task R3-5 Fix Round 3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::spawn_effect_lookup_requires_the_selected_generic_impl_identity",
+      "category": "added",
+      "reason": "R3-5 Fix Round 3 makes spawn lowering require the exact resolved generic impl effect row.",
+      "related_item": "Task R3-5 Fix Round 3",
+      "added_kind": "regression_test"
     }
   ]
 }

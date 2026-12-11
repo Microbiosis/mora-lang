@@ -70,12 +70,11 @@ pub(crate) fn impl_key(
         .collect::<Vec<_>>()
         .join(",");
     format!(
-        "{}<{}>::{}<{}>@{}",
+        "{}<{}>::{}<{}>",
         trait_name.to_ascii_lowercase(),
         trait_args.to_ascii_lowercase(),
         target_type.to_ascii_lowercase(),
         target_args.to_ascii_lowercase(),
-        binders.len(),
     )
     .to_ascii_lowercase()
 }
@@ -318,6 +317,38 @@ pub(crate) fn impl_type_matches(registered: &Type, actual: &Type) -> bool {
     impl_type_match_rank(registered, actual).is_some()
 }
 
+/// Retain every most-specific applicable impl identity instead of breaking ties
+/// by declaration key. Distinct trait generic arguments can share one receiver
+/// shape; callers must report that tie as ambiguous.
+pub(crate) fn most_specific_matches<T>(
+    candidates: impl IntoIterator<Item = T>,
+    receiver: &Type,
+    receiver_ty: impl Fn(&T) -> &Type,
+    identity: impl Fn(&T) -> &str,
+) -> Vec<T> {
+    let mut ranked = candidates
+        .into_iter()
+        .filter_map(|candidate| {
+            impl_type_match_rank(receiver_ty(&candidate), receiver).map(|rank| (rank, candidate))
+        })
+        .collect::<Vec<_>>();
+    let Some(best_rank) = ranked.iter().map(|(rank, _)| *rank).min() else {
+        return Vec::new();
+    };
+    ranked.retain(|(rank, _)| *rank == best_rank);
+    ranked.sort_by(|left, right| identity(&left.1).cmp(identity(&right.1)));
+    let mut selected: Vec<T> = Vec::new();
+    for (_, candidate) in ranked {
+        if selected
+            .last()
+            .is_none_or(|previous| identity(previous) != identity(&candidate))
+        {
+            selected.push(candidate);
+        }
+    }
+    selected
+}
+
 pub(crate) fn trait_roots_for_receiver(records: &[ImplRecord], receiver: &Type) -> Vec<String> {
     let mut roots = records
         .iter()
@@ -341,7 +372,7 @@ pub(crate) fn resolve_trait_method<T>(
     impl_records: &[ImplRecord],
     mut parents: impl FnMut(&str) -> Vec<String>,
     mut declares: impl FnMut(&str) -> bool,
-    mut explicit: impl FnMut(&str) -> Option<T>,
+    mut explicit: impl FnMut(&str) -> Vec<T>,
     mut default: impl FnMut(&str) -> Option<T>,
 ) -> TraitMethodDispatch<T> {
     let roots = if let Some(trait_name) = static_trait {

@@ -65,16 +65,23 @@ pub(crate) enum TraitMethodDispatch<T> {
 /// lookup and method lookup are supplied by the caller because type checking and
 /// runtime store their registries separately; the ordering and ambiguity rules
 /// themselves live here.
-pub(crate) fn resolve_trait_method<T>(
+pub(crate) fn resolve_trait_method<T, I>(
     roots: &[String],
     mut parents: impl FnMut(&str) -> Vec<String>,
-    mut explicit: impl FnMut(&str) -> Option<T>,
+    mut explicit: impl FnMut(&str) -> I,
     mut default: impl FnMut(&str) -> Option<T>,
-) -> TraitMethodDispatch<T> {
+) -> TraitMethodDispatch<T>
+where
+    I: IntoIterator<Item = T>,
+{
     let order = trait_dispatch_order(roots, &mut parents);
     let explicit_candidates: Vec<(String, T)> = order
         .iter()
-        .filter_map(|trait_name| explicit(trait_name).map(|method| (trait_name.clone(), method)))
+        .flat_map(|trait_name| {
+            explicit(trait_name)
+                .into_iter()
+                .map(move |method| (trait_name.clone(), method))
+        })
         .collect();
     if !explicit_candidates.is_empty() {
         return select_most_derived(explicit_candidates, TraitMethodKind::Explicit, parents);
@@ -98,13 +105,16 @@ pub(crate) fn resolve_trait_method<T>(
 /// supertrait must not replace a more-derived trait's declaration. Concrete
 /// receivers keep using [`resolve_trait_method`], where explicit impl methods
 /// precede defaults across all implemented traits.
-pub(crate) fn resolve_trait_object_method<T>(
+pub(crate) fn resolve_trait_object_method<T, I>(
     roots: &[String],
     mut parents: impl FnMut(&str) -> Vec<String>,
     mut declares: impl FnMut(&str) -> bool,
-    mut explicit: impl FnMut(&str) -> Option<T>,
+    mut explicit: impl FnMut(&str) -> I,
     mut default: impl FnMut(&str) -> Option<T>,
-) -> TraitMethodDispatch<T> {
+) -> TraitMethodDispatch<T>
+where
+    I: IntoIterator<Item = T>,
+{
     let order = trait_dispatch_order(roots, &mut parents);
     let declarations: Vec<(String, ())> = order
         .iter()
@@ -117,7 +127,12 @@ pub(crate) fn resolve_trait_object_method<T>(
     let selected = select_most_derived(declarations, TraitMethodKind::Default, &mut parents);
     match selected {
         TraitMethodDispatch::Default { trait_name, .. } => {
-            if let Some(explicit_method) = explicit(&trait_name) {
+            let mut explicit_methods = explicit(&trait_name).into_iter().collect::<Vec<_>>();
+            if explicit_methods.len() > 1 {
+                TraitMethodDispatch::Ambiguous {
+                    traits: vec![trait_name],
+                }
+            } else if let Some(explicit_method) = explicit_methods.pop() {
                 TraitMethodDispatch::Explicit {
                     trait_name,
                     method: explicit_method,

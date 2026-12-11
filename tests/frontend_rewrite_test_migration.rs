@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_616;
+const EXPECTED_NEW_PASSED: u64 = 2_621;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 515);
+    assert_eq!(ledger.entries.len(), 520);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 477);
+    assert_eq!(additions.len(), 482);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -503,6 +503,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lowering_typed_results.rs::imported_supertrait_default_method_effect_rows_feed_spawn_lowering",
         "tests/lowering_typed_results.rs::imported_supertrait_default_effect_rows_project_to_local_impls_without_overriding_explicit_methods",
         "tests/lowering_typed_results.rs::imported_method_effect_rows_feed_spawn_lowering",
+        "tests/lowering_typed_results.rs::spawn_effect_lookup_requires_the_selected_generic_impl_identity",
         "tests/lowering_typed_results.rs::pre_change_control_program_golden_matches_current_lowering",
         "tests/numeric_cast_result.rs::checked_cast_has_result_type_and_constants_fail_statically",
         "tests/numeric_cast_result.rs::scalar_matrix_distinguishes_total_and_checked_conversions",
@@ -696,6 +697,10 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/trait_effect_v2.rs::generic_impl_effect_rows_follow_the_receiver_instantiation",
         "tests/trait_effect_v2.rs::generic_child_override_does_not_suppress_another_instantiations_default",
         "tests/trait_effect_v2.rs::imported_inherent_generic_impls_keep_distinct_signatures_and_effects",
+        "tests/trait_effect_v2.rs::generic_trait_arguments_with_one_receiver_shape_are_ambiguous",
+        "tests/trait_effect_v2.rs::dyn_trait_effects_combine_default_and_explicit_override_rows",
+        "tests/trait_effect_v2.rs::overlapping_impl_binder_arities_are_rejected_locally",
+        "tests/trait_effect_v2.rs::overlapping_impl_binder_arities_are_rejected_across_modules",
     ];
     expected.sort();
     assert_eq!(actual, expected);

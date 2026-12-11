@@ -630,7 +630,7 @@ fn real_producers_populate_every_required_conclusion_table() {
             target: "Point".to_string(),
             method: "get".to_string(),
             trait_name: None,
-            impl_key: "<>::point<>@0".to_string(),
+            impl_key: "<>::point<>".to_string(),
         }),
         Some(&Type::Int)
     );
@@ -860,7 +860,7 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
             target: "Point".to_string(),
             method: "times".to_string(),
             trait_name: None,
-            impl_key: "<>::point<>@0".to_string(),
+            impl_key: "<>::point<>".to_string(),
         }),
         Some(&Type::Int),
         "the deferred numeric method return must survive final substitution as a concrete type"
@@ -939,7 +939,7 @@ fn return_contract_filter_rejects_nested_recovery_and_metavariables() {
                 target: "Point".to_string(),
                 method: "nested".to_string(),
                 trait_name: None,
-                impl_key: "<>::point<>@0".to_string(),
+                impl_key: "<>::point<>".to_string(),
             })
             .is_none(),
         "nested method recovery/open conclusions must be filtered"

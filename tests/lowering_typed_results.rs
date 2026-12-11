@@ -1347,3 +1347,175 @@ let string_task = spawn string_holder.go()
         .expect_err("the selected generic impl effect row must be required");
     assert_internal_conclusion_error(&error, "method_effect_rows", spawns[1]);
 }
+
+fn top_level_spawn_ids(program: &HirProgram) -> Vec<NodeIdRef> {
+    program
+        .stmts
+        .iter()
+        .filter_map(|stmt| {
+            let target = match &stmt.kind {
+                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                _ => stmt,
+            };
+            match &target.kind {
+                HirStmtKind::Let {
+                    value:
+                        Some(
+                            value @ HirExpr {
+                                kind: HirExprKind::Spawn { .. },
+                                ..
+                            },
+                        ),
+                    ..
+                } => Some(value.id()),
+                _ => None,
+            }
+        })
+        .collect()
+}
+
+#[test]
+fn required_dyn_trait_method_spawn_uses_declaration_effect_row() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+trait R
+  task go(self): int ! io
+end
+struct Holder
+end
+impl R for Holder
+  task go(self): int ! io
+    return perform io()
+  end
+end
+let holder: dyn R = Holder()
+let h = spawn holder.go()
+h.join()
+"#,
+        &mut ids,
+    )
+    .expect("parse required dyn trait spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let spawn = top_level_spawn_ids(&program)[0];
+    let declaration_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("R", "go");
+    assert_eq!(
+        output
+            .results
+            .method_resolution(spawn)
+            .and_then(|resolution| resolution.method_effect_key.clone()),
+        Some(declaration_key.clone()),
+        "a required dyn method must select its exact declaration effect key"
+    );
+    assert_eq!(
+        output
+            .results
+            .method_effect_row(&declaration_key)
+            .map(|row| row.labels()),
+        Some(vec!["io"])
+    );
+
+    let typed = TypedHirProgram::elaborate(program, output.results)
+        .expect("required dyn trait spawn fixture must elaborate");
+    let control =
+        lower_typed(&typed, typed.results()).expect("required dyn trait method spawn must lower");
+    verify_program(&control).expect("required dyn trait spawn ControlProgram must verify");
+}
+
+#[test]
+fn required_dyn_trait_method_spawn_fails_closed_without_declaration_row() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+trait R
+  task go(self): int ! io
+end
+struct Holder
+end
+impl R for Holder
+  task go(self): int ! io
+    return perform io()
+  end
+end
+let holder: dyn R = Holder()
+let h = spawn holder.go()
+h.join()
+"#,
+        &mut ids,
+    )
+    .expect("parse required dyn trait spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let spawn = top_level_spawn_ids(&program)[0];
+    let declaration_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("R", "go");
+    assert!(
+        output.results.method_effect_row(&declaration_key).is_some(),
+        "the required method declaration row must be registered before fail-closed lowering"
+    );
+
+    let mut typed = TypedHirProgram::elaborate(program, output.results)
+        .expect("required dyn trait spawn fixture must elaborate");
+    mora::test_support::clear_lowering_method_effect_row(&mut typed, declaration_key);
+    let error = lower_typed(&typed, typed.results())
+        .expect_err("the required dyn method declaration row must be required");
+    assert_internal_conclusion_error(&error, "method_effect_rows", spawn);
+}
+
+#[test]
+fn diamond_supertrait_default_spawn_uses_shared_parent_key() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        r#"
+trait Parent
+  task go(self): int ! io
+    return len([])
+  end
+end
+trait Left: Parent
+end
+trait Right: Parent
+end
+struct Holder
+end
+impl Left for Holder
+end
+impl Right for Holder
+end
+let holder = Holder()
+let h = spawn holder.go()
+h.join()
+"#,
+        &mut ids,
+    )
+    .expect("parse diamond-supertrait default spawn fixture");
+    let output = mora::typeck::hir_hm::infer_program(&program);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let spawn = top_level_spawn_ids(&program)[0];
+    let parent_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("Parent", "go");
+    assert_eq!(
+        output
+            .results
+            .method_resolution(spawn)
+            .and_then(|resolution| resolution.method_effect_key.clone()),
+        Some(parent_key.clone()),
+        "diamond paths must select the one shared Parent default identity"
+    );
+    assert_eq!(
+        output
+            .results
+            .method_effect_row(&parent_key)
+            .map(|row| row.labels()),
+        Some(vec!["io"])
+    );
+
+    let typed = TypedHirProgram::elaborate(program, output.results)
+        .expect("diamond-supertrait default spawn fixture must elaborate");
+    let control =
+        lower_typed(&typed, typed.results()).expect("diamond-supertrait default spawn must lower");
+    verify_program(&control).expect("diamond-supertrait default spawn ControlProgram must verify");
+    let mut runtime = mora::test_support::pipeline::runtime();
+    let (value, _) = execute_program(Arc::new(control), &mut runtime)
+        .expect("diamond-supertrait default spawn must run");
+    assert_eq!(format!("{value:?}"), "Int(0)");
+}

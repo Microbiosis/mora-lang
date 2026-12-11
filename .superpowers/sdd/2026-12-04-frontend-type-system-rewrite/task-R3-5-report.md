@@ -482,3 +482,134 @@ log: target/r3-5-fix-round-3-diff-check-final.log
 ## Fix Round 3 concerns
 
 None. No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
+
+## Fix Round 4 — Generic Trait Effect Resolution
+
+**DONE.** Fix Round 4 completes identity-aware explicit/default selection, structural coherence overlap detection, required `dyn` trait declaration effect rows for spawn, and diamond-supertrait default effect-key deduplication. The final serialized all-target suite passes 2627 tests. No R4-1 or later task was implemented.
+
+### Identity-complete explicit/default candidate selection
+
+- `resolve_concrete_trait_method` now selects an explicit method or inherited default independently for every applicable full canonical impl identity before combining candidates across trait roots.
+- An explicit pure `R<int> for Holder` method no longer suppresses the inherited `io` default from an empty `R<string> for Holder` impl; the caller is rejected as ambiguous or for the forbidden `io` effect.
+- Distinct roots that reach the same default declaration through a diamond share that declaration identity instead of creating a false ambiguity.
+
+### Structural coherence overlap in `rules::trait_coherence`
+
+- New `src/typeck/rules/trait_coherence.rs` unifies complete trait generic arguments and receiver shapes while treating each declaration's binders as existential variables.
+- The overlap checker handles nested containers, unions, function effect rows, tensor dtype/shape/device patterns, occurs checks, and deterministic row-tail binding.
+- `duplicate_impls` deduplicates repeated `(key, origin)` projections, then rejects structurally overlapping declarations locally and across modules before method dispatch. Canonical alpha-equivalence remains intact.
+
+### Required `dyn` method declaration effect rows for spawn
+
+- Trait methods without default bodies are retained as declaration definitions with an optional body and are no longer skipped during effect-row collection.
+- Required method annotations are registered and exported as trait declaration rows, so `spawn h.go()` on `dyn R` resolves the exact `MethodEffectKey::trait_default("R", "go")` and its declared effect row.
+- Removing that declaration row makes lowering fail closed at the spawn node.
+
+### Diamond-supertrait shared default effect-key deduplication
+
+- Concrete dispatch recognizes distinct trait roots that reach one shared parent default and preserves the parent declaration's single effect key.
+- The diamond regression proves the selected key is `MethodEffectKey::trait_default("Parent", "go")`, verifies ControlProgram, and executes the spawned default successfully.
+
+### Regressions and classification
+
+The six new Fix Round 4 regressions are:
+
+- `tests/trait_effect_v2.rs::explicit_impl_does_not_suppress_another_identitys_inherited_default`
+- `tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_locally`
+- `tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_across_modules`
+- `tests/lowering_typed_results.rs::required_dyn_trait_method_spawn_uses_declaration_effect_row`
+- `tests/lowering_typed_results.rs::required_dyn_trait_method_spawn_fails_closed_without_declaration_row`
+- `tests/lowering_typed_results.rs::diamond_supertrait_default_spawn_uses_shared_parent_key`
+
+`tests/test_classification.json` already classifies `tests/trait_effect_v2.rs` and `tests/lowering_typed_results.rs` as `Contract`; the six regressions are covered by those file-level classifications.
+
+### A10 and Any census
+
+- The A10 ledger now contains 526 entries: 488 additions, 34 removals, and 4 count-neutral semantic replacements. All six Fix Round 4 regressions are registered as `added` / `regression_test`, and the exact addition list matches 488/488 entries.
+
+```text
+baseline_passed = 2173
+removed         = 34   (20 eval_removed + 14 repl_removed)
+added           = 488
+new_passed      = 2173 - 34 + 488 = 2627
+```
+
+- `src/typeck/lint/any_census.json` and `tests/any_policy.rs` now record 369 occurrences across 53 files; the fixed baseline remains 354 occurrences across 46 files.
+- Fix Round 4 adds five reviewed `explicit_contract` occurrences, all in `src/typeck/rules/trait_coherence.rs`, for dynamic type/device wildcard handling in structural overlap. No unclassified `Any` drift was introduced.
+
+### Verification
+
+Red evidence was retained before implementation:
+
+```text
+cargo test --test trait_effect_v2 --test lowering_typed_results --no-fail-fast
+log: target/r3-5-fix-round-4-red.log
+result: 49 passed; 6 failed; 0 ignored
+```
+
+Focused trait/effect/type-soundness/module/lowering/runtime matrix:
+
+```text
+cargo test --test trait_effect_v2 --test lowering_typed_results --test algebraic_effects \
+  --test type_soundness --test module_graph --test effect_row_receiver_environments \
+  --test hir_hm_family4 --test hir_hm_family6 --test typeck_results_contract \
+  --test mir_trait --test mir_dyntrait --no-fail-fast
+log: target/r3-5-fix-round-4-focused-final.log
+exit code: 0
+result blocks: 11
+passed: 182
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Focused A10, classification, and Any-policy guards:
+
+```text
+cargo test --test frontend_rewrite_test_migration --test test_classification --test any_policy --no-fail-fast
+log: target/r3-5-fix-round-4-guards-final.log
+exit code: 0
+result blocks: 3
+passed: 26   (7 migration ledger + 4 classification + 15 Any policy)
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Because the A10 guard is executable test code, the serialized full suite was rerun after the metadata update:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-5-fix-round-4-all-targets.log
+exit code: 0
+result blocks: 295
+passed: 2627
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+The pre-A10 full-suite log is retained at `target/r3-5-fix-round-4-all-targets-pre-a10.log` and independently aggregates to the same 2627-pass result.
+
+Final static gates:
+
+```text
+cargo fmt --all -- --check
+PASS
+log: target/r3-5-fix-round-4-fmt-final.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-5-fix-round-4-clippy-final.log
+
+git diff --check
+PASS
+log: target/r3-5-fix-round-4-diff-check-final.log
+```
+
+## Fix Round 4 concerns
+
+None. No R4-1 or later task was implemented. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.

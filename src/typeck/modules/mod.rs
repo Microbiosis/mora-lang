@@ -513,9 +513,7 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
             ModuleDeclKind::Trait { def } => {
                 if decl.exported {
                     for method in &def.methods {
-                        if method.has_default
-                            && let Some(row) = &method.effect_row
-                        {
+                        if let Some(row) = &method.effect_row {
                             symbols.method_effect_rows.insert(
                                 crate::typeck::rules::traits::MethodEffectKey::trait_default(
                                     &def.name,
@@ -566,6 +564,7 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                                 .iter()
                                 .map(|hint| hint.to_type().clone())
                                 .collect(),
+                            binders,
                             origin: module_path.to_string(),
                             span: None,
                         });

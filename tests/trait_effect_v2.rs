@@ -1181,3 +1181,92 @@ fn overlapping_impl_binder_arities_are_rejected_across_modules() {
         "cross-module binder-arity overlap must conflict: {errors:?}"
     );
 }
+
+#[test]
+fn explicit_impl_does_not_suppress_another_identitys_inherited_default() {
+    let source = r#"
+trait R<T>
+  task go(self): int ! io
+    return perform io()
+  end
+end
+struct Holder
+end
+impl R<int> for Holder
+  task go(self): int ! pure
+    return 1
+  end
+end
+impl R<string> for Holder
+end
+task f(): int ! pure
+  let holder = Holder()
+  return holder.go()
+end
+"#;
+    let (_, output) = infer(source);
+    let errors = messages(&output.errors);
+    let ambiguous = errors
+        .iter()
+        .any(|message| message.contains("ambiguous method 'go'"));
+    let forbidden = errors
+        .iter()
+        .any(|message| message.contains("forbidden effect") && message.contains("io"));
+    assert!(
+        ambiguous || forbidden,
+        "an explicit pure impl must not suppress another identity's inherited io default: {errors:?}"
+    );
+}
+
+#[test]
+fn structurally_overlapping_generic_impls_are_rejected_locally() {
+    let source = r#"
+trait T<A>
+  task go(self): int ! ..e
+end
+struct H<A>
+end
+impl<A> T<A> for H<A>
+  task go(self): int ! pure
+    return 1
+  end
+end
+impl<A, B> T<B> for H<A>
+  task go(self): int ! io
+    return perform io()
+  end
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "structurally overlapping generic impls must conflict before dispatch: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn structurally_overlapping_generic_impls_are_rejected_across_modules() {
+    let errors = graph_errors(&[
+        (
+            "api",
+            "export trait T<A>\n  task go(self): int ! ..e\nend\nexport struct H<A>\nend\n",
+        ),
+        (
+            "left",
+            "import \"api\"\nexport impl<A> T<A> for H<A>\n  task go(self): int ! pure\n    return 1\n  end\nend\n",
+        ),
+        (
+            "right",
+            "import \"api\"\nexport impl<A, B> T<B> for H<A>\n  task go(self): int ! io\n    return perform io()\n  end\nend\n",
+        ),
+    ]);
+    assert!(
+        errors
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "cross-module structurally overlapping impls must conflict: {errors:?}"
+    );
+}

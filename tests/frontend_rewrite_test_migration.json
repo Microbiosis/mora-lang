@@ -3602,6 +3602,48 @@
       "reason": "R3-5 Fix Round 3 makes spawn lowering require the exact resolved generic impl effect row.",
       "related_item": "Task R3-5 Fix Round 3",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::explicit_impl_does_not_suppress_another_identitys_inherited_default",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 selects explicit and inherited-default candidates per full impl identity so one pure instantiation cannot suppress another instantiation's io default.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_locally",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 rejects structurally overlapping generic impls locally before method dispatch.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_across_modules",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 rejects structurally overlapping generic impls across module boundaries.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::required_dyn_trait_method_spawn_uses_declaration_effect_row",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 registers required dyn trait method declaration effect rows and lowers spawned calls with the exact declaration key.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::required_dyn_trait_method_spawn_fails_closed_without_declaration_row",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 fails closed at the spawn node when a required dyn trait method declaration effect row is missing.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::diamond_supertrait_default_spawn_uses_shared_parent_key",
+      "category": "added",
+      "reason": "R3-5 Fix Round 4 deduplicates diamond-supertrait paths to the shared Parent default effect key and verifies spawned lowering and runtime behavior.",
+      "related_item": "Task R3-5 Fix Round 4",
+      "added_kind": "regression_test"
     }
   ]
 }

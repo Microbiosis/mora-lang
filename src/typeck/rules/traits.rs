@@ -1,9 +1,12 @@
 //! Trait coherence and receiver-sensitive method-resolution rules.
 
-use std::collections::BTreeMap;
+use std::collections::BTreeSet;
 
 use crate::common::Span;
-use crate::common::method_dispatch::TraitMethodDispatch;
+use crate::common::method_dispatch::{
+    TraitMethodDispatch, TraitMethodKind, select_most_derived, trait_chain_contains,
+    trait_dispatch_order,
+};
 use crate::common::types::{GenericParamKind, Type, TypeHint};
 use crate::hir::walk::{HirChildRef, children_of_stmt};
 use crate::hir::{HirProgram, HirStmt, HirStmtKind};
@@ -18,6 +21,8 @@ pub struct ImplRecord {
     pub receiver_ty: Type,
     /// Trait arguments are retained alongside the receiver for identity-aware dispatch.
     pub trait_generics: Vec<Type>,
+    /// Declared generic binders in alpha-renaming order.
+    pub binders: Vec<String>,
     /// Module path for imports, or a source position for local declarations.
     pub origin: String,
     /// Source position when the record belongs to the current compilation unit.
@@ -156,6 +161,7 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
                     .iter()
                     .map(|hint| hint.to_type().clone())
                     .collect(),
+                binders,
                 origin: local_origin(stmt),
                 span: Some(decl.span.span),
             });
@@ -174,34 +180,37 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
     records
 }
 
-/// Find duplicate coherence identities deterministically.
+/// Find structurally overlapping coherence identities deterministically.
 ///
 /// Repeated projections of the same module through a diamond import share an
 /// origin and are deduplicated. Distinct declarations remain visible even when
-/// they occur in the same module.
+/// they occur in the same module, and generic patterns are compared by
+/// satisfiable structural overlap rather than canonical-key equality alone.
 pub(crate) fn duplicate_impls(records: impl IntoIterator<Item = ImplRecord>) -> Vec<DuplicateImpl> {
-    let mut by_key: BTreeMap<String, BTreeMap<String, ImplRecord>> = BTreeMap::new();
+    let mut records = records.into_iter().collect::<Vec<_>>();
+    records.sort_by(|left, right| (&left.key, &left.origin).cmp(&(&right.key, &right.origin)));
+    let mut unique = Vec::new();
     for record in records {
-        by_key
-            .entry(record.key.clone())
-            .or_default()
-            .entry(record.origin.clone())
-            .or_insert(record);
-    }
-    let mut duplicates = Vec::new();
-    for (_, origins) in by_key {
-        let mut records = origins.values().cloned().collect::<Vec<_>>();
-        records.sort_by(|left, right| left.origin.cmp(&right.origin));
-        if records.len() < 2 {
+        if unique.iter().any(|existing: &ImplRecord| {
+            existing.key == record.key && existing.origin == record.origin
+        }) {
             continue;
         }
-        let first = records.remove(0);
-        for second in records {
-            duplicates.push(DuplicateImpl {
-                first: first.clone(),
-                second,
-            });
-        }
+        unique.push(record);
+    }
+
+    let mut duplicates = Vec::new();
+    for (index, second) in unique.iter().enumerate() {
+        let Some(first) = unique[..index]
+            .iter()
+            .find(|first| super::trait_coherence::impls_overlap(first, second))
+        else {
+            continue;
+        };
+        duplicates.push(DuplicateImpl {
+            first: first.clone(),
+            second: second.clone(),
+        });
     }
     duplicates
 }
@@ -358,6 +367,151 @@ pub(crate) fn trait_roots_for_receiver(records: &[ImplRecord], receiver: &Type) 
     roots.sort();
     roots.dedup();
     roots
+}
+
+struct ImplMethodCandidate<T> {
+    trait_name: String,
+    method: T,
+    kind: TraitMethodKind,
+}
+
+struct ImplMethodCandidates<T> {
+    root_trait: String,
+    candidates: Vec<ImplMethodCandidate<T>>,
+}
+
+/// Resolve concrete trait methods per full impl identity.
+///
+/// Each applicable impl first selects its own explicit method or inherited
+/// declaration. Only then are identities combined across traits, so an explicit
+/// method for one generic instantiation cannot hide another instantiation's
+/// default. Distinct roots that reach the same default declaration through a
+/// diamond share that declaration instead of creating a false ambiguity.
+pub(crate) fn resolve_concrete_trait_method<T: Clone>(
+    receiver: &Type,
+    method: &str,
+    impl_records: &[ImplRecord],
+    mut parents: impl FnMut(&str) -> Vec<String>,
+    mut explicit: impl FnMut(&ImplRecord, &str) -> Vec<T>,
+    mut default: impl FnMut(&str) -> Option<T>,
+) -> TraitMethodDispatch<T> {
+    let roots = impl_records
+        .iter()
+        .filter(|record| impl_type_matches(&record.receiver_ty, receiver))
+        .map(|record| record.trait_name.clone())
+        .collect::<BTreeSet<_>>();
+    let mut groups = Vec::new();
+    for root in roots {
+        let records = most_specific_matches(
+            impl_records.iter().filter(|record| {
+                record.trait_name == root && impl_type_matches(&record.receiver_ty, receiver)
+            }),
+            receiver,
+            |record| &record.receiver_ty,
+            |record| record.key.as_str(),
+        );
+        let mut candidates = Vec::new();
+        for record in records {
+            let order =
+                trait_dispatch_order(std::slice::from_ref(&record.trait_name), &mut parents);
+            for trait_name in order {
+                let explicit_methods = explicit(record, &trait_name);
+                if !explicit_methods.is_empty() {
+                    candidates.extend(explicit_methods.into_iter().map(|method| {
+                        ImplMethodCandidate {
+                            trait_name: trait_name.clone(),
+                            method,
+                            kind: TraitMethodKind::Explicit,
+                        }
+                    }));
+                    break;
+                }
+                if let Some(method) = default(&trait_name) {
+                    candidates.push(ImplMethodCandidate {
+                        trait_name: trait_name.clone(),
+                        method,
+                        kind: TraitMethodKind::Default,
+                    });
+                    break;
+                }
+            }
+        }
+        if !candidates.is_empty() {
+            groups.push(ImplMethodCandidates {
+                root_trait: root,
+                candidates,
+            });
+        }
+    }
+
+    let explicit_groups = groups
+        .iter()
+        .filter(|group| {
+            group
+                .candidates
+                .iter()
+                .any(|candidate| matches!(candidate.kind, TraitMethodKind::Explicit))
+        })
+        .collect::<Vec<_>>();
+    let (phase_groups, kind) = if explicit_groups.is_empty() {
+        (groups.iter().collect::<Vec<_>>(), TraitMethodKind::Default)
+    } else {
+        (explicit_groups, TraitMethodKind::Explicit)
+    };
+
+    let active_groups = phase_groups
+        .iter()
+        .copied()
+        .filter(|group| {
+            !phase_groups.iter().any(|other| {
+                other.root_trait != group.root_trait
+                    && group.candidates.iter().all(|candidate| {
+                        other.candidates.iter().any(|other_candidate| {
+                            other_candidate.trait_name != candidate.trait_name
+                                && trait_chain_contains(
+                                    &mut parents,
+                                    &other_candidate.trait_name,
+                                    &candidate.trait_name,
+                                )
+                        })
+                    })
+            })
+        })
+        .collect::<Vec<_>>();
+    let active_groups = if active_groups.is_empty() {
+        phase_groups
+    } else {
+        active_groups
+    };
+
+    if let Some(group) = active_groups
+        .iter()
+        .find(|group| group.candidates.len() > 1)
+    {
+        let mut traits = group
+            .candidates
+            .iter()
+            .map(|candidate| candidate.trait_name.clone())
+            .collect::<Vec<_>>();
+        traits.sort();
+        traits.dedup();
+        return TraitMethodDispatch::Ambiguous { traits };
+    }
+
+    let mut candidates = active_groups
+        .into_iter()
+        .filter_map(|group| group.candidates.first())
+        .map(|candidate| (candidate.trait_name.clone(), candidate.method.clone()))
+        .collect::<Vec<_>>();
+    if matches!(kind, TraitMethodKind::Default) {
+        let mut seen = BTreeSet::new();
+        candidates.retain(|(trait_name, _)| seen.insert((trait_name.clone(), method.to_string())));
+    }
+    if candidates.is_empty() {
+        TraitMethodDispatch::Missing
+    } else {
+        select_most_derived(candidates, kind, &mut parents)
+    }
 }
 
 /// Resolve user-trait methods according to the receiver surface.

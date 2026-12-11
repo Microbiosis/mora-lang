@@ -377,17 +377,30 @@ impl Inferencer {
             |record| &record.receiver_ty,
             |record| record.key.as_str(),
         );
-        let [record] = records.as_slice() else {
-            return None;
-        };
-        Some(crate::typeck::rules::traits::MethodEffectKey::Impl(
-            crate::typeck::rules::traits::ImplMethodKey::trait_impl(
-                trait_name,
-                &record.target_type,
-                method,
-                &record.key,
-            ),
-        ))
+        match records.as_slice() {
+            [record] => Some(crate::typeck::rules::traits::MethodEffectKey::Impl(
+                crate::typeck::rules::traits::ImplMethodKey::trait_impl(
+                    trait_name,
+                    &record.target_type,
+                    method,
+                    &record.key,
+                ),
+            )),
+            records
+                if records
+                    .iter()
+                    .map(|record| record.trait_name.as_str())
+                    .collect::<HashSet<_>>()
+                    .len()
+                    > 1 =>
+            {
+                // Distinct roots that reach the same declaration share one effect
+                // key. Projecting through either diamond path would invent two
+                // identities for one default method body.
+                Some(key)
+            }
+            _ => None,
+        }
     }
 
     fn record_dispatch_resolution(
@@ -1395,15 +1408,42 @@ impl Inferencer {
                 })
                 .cloned()
         };
-        let dispatch = crate::typeck::rules::traits::resolve_trait_method(
-            static_trait,
-            receiver_key.is_some().then_some(receiver),
-            &self.visible_impl_records,
-            parents,
-            declares,
-            explicit,
-            default,
-        );
+        let dispatch = if static_trait.is_some() {
+            crate::typeck::rules::traits::resolve_trait_method(
+                static_trait,
+                Some(receiver),
+                &self.visible_impl_records,
+                parents,
+                declares,
+                explicit,
+                default,
+            )
+        } else if receiver_key.is_some() {
+            let explicit_for_impl = |record: &crate::typeck::rules::traits::ImplRecord,
+                                     trait_name: &str| {
+                self.trait_impl_methods
+                    .iter()
+                    .filter(|signature| {
+                        signature.has_self
+                            && signature.name == method
+                            && signature.trait_name.as_deref() == Some(trait_name)
+                            && signature.impl_key == record.key
+                            && impl_receiver_matches(&signature.receiver_ty, receiver)
+                    })
+                    .cloned()
+                    .collect()
+            };
+            crate::typeck::rules::traits::resolve_concrete_trait_method(
+                receiver,
+                method,
+                &self.visible_impl_records,
+                parents,
+                explicit_for_impl,
+                default,
+            )
+        } else {
+            crate::common::method_dispatch::TraitMethodDispatch::Missing
+        };
         match dispatch {
             crate::common::method_dispatch::TraitMethodDispatch::Explicit {
                 method: signature,

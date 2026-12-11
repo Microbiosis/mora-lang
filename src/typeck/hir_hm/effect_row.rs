@@ -239,11 +239,12 @@ pub(crate) struct MethodEffectDef<'a> {
     /// impl 声明的规范泛型身份；trait 默认体为空。
     impl_key: String,
     method: &'a str,
-    /// 是否是 trait 默认体（行落到 trait 默认表，而不是 impl 表）。
-    is_default: bool,
+    /// 是否是 trait 声明方法（行落到 trait 声明表，而不是 impl 表）。
+    is_trait_declaration: bool,
     /// 定义语句的 span（HIR 的方法节点没有独立 span，定位到所属声明头）。
     span: Span,
-    body: &'a HirStmt,
+    /// 默认方法体；required 方法只有声明行，没有可推断的体。
+    body: Option<&'a HirStmt>,
     annotation: Option<&'a EffectRow>,
     /// 方法体根作用域里 `self` 的接收者类型。
     self_ty: Type,
@@ -654,9 +655,12 @@ fn record_expr_effect_rows(
         let _ = effect_row_of_body(def.body, &mut HashSet::new(), tables, &implicit, &mut sink);
     }
     for def in method_defs {
+        let Some(body) = def.body else {
+            continue;
+        };
         let mut implicit = param_receiver_types(def.params);
         implicit.push(("self".to_string(), def.self_ty.clone()));
-        let _ = effect_row_of_body(def.body, &mut HashSet::new(), tables, &implicit, &mut sink);
+        let _ = effect_row_of_body(body, &mut HashSet::new(), tables, &implicit, &mut sink);
     }
     rows
 }
@@ -1101,9 +1105,9 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                         .expect("non-empty inherent candidates"),
                 )
             } else {
-                let dispatch = crate::typeck::rules::traits::resolve_trait_method(
-                    None,
-                    Some(receiver),
+                let dispatch = crate::typeck::rules::traits::resolve_concrete_trait_method(
+                    receiver,
+                    method,
                     tables.impl_records,
                     |trait_name| {
                         tables
@@ -1112,24 +1116,21 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                             .cloned()
                             .unwrap_or_default()
                     },
-                    |_| true,
-                    |trait_name| {
-                        crate::typeck::rules::traits::most_specific_matches(
-                            tables.impl_methods.iter().filter(|entry| {
-                                entry.key.trait_name.eq_ignore_ascii_case(trait_name)
+                    |record, trait_name| {
+                        tables
+                            .impl_methods
+                            .iter()
+                            .filter(|entry| {
+                                entry.key.impl_key == record.key
+                                    && entry.key.trait_name.eq_ignore_ascii_case(trait_name)
                                     && entry.key.method.eq_ignore_ascii_case(method)
                                     && crate::typeck::rules::traits::impl_type_matches(
                                         &entry.receiver_ty,
                                         receiver,
                                     )
-                            }),
-                            receiver,
-                            |entry| &entry.receiver_ty,
-                            |entry| entry.key.impl_key.as_str(),
-                        )
-                        .into_iter()
-                        .map(|entry| entry.row.clone())
-                        .collect()
+                            })
+                            .map(|entry| entry.row.clone())
+                            .collect()
                     },
                     |trait_name| {
                         tables
@@ -1266,7 +1267,7 @@ pub(crate) fn precompute_fn_effect_rows(
     const MAX_ROUNDS: usize = 64;
     for _round in 0..MAX_ROUNDS {
         let mut round_impl_methods = imported_effect_methods.to_vec();
-        for def in method_defs.iter().filter(|def| !def.is_default) {
+        for def in method_defs.iter().filter(|def| !def.is_trait_declaration) {
             if let Some(row) = impl_rows.get(&def.method_key()) {
                 round_impl_methods.push(EffectImplMethod {
                     key: def.method_key(),
@@ -1304,9 +1305,11 @@ pub(crate) fn precompute_fn_effect_rows(
             for def in &method_defs {
                 let mut implicit = param_receiver_types(def.params);
                 implicit.push(("self".to_string(), def.self_ty.clone()));
-                let body_row = effect_row_only(def.body, &mut HashSet::new(), &tables, &implicit);
+                let body_row = def.body.map_or(EffectRow::Empty, |body| {
+                    effect_row_only(body, &mut HashSet::new(), &tables, &implicit)
+                });
                 let row = effective_effect_row(def.annotation, &body_row);
-                if def.is_default {
+                if def.is_trait_declaration {
                     let key = (def.target_type.to_string(), def.method.to_string());
                     let merged = match trait_default_rows.get(&key) {
                         Some(previous) => union_effect_rows(previous, &row),
@@ -1343,7 +1346,7 @@ pub(crate) fn precompute_fn_effect_rows(
         }
     }
     let mut final_impl_methods = imported_effect_methods.to_vec();
-    for def in method_defs.iter().filter(|def| !def.is_default) {
+    for def in method_defs.iter().filter(|def| !def.is_trait_declaration) {
         if let Some(row) = impl_rows.get(&def.method_key()) {
             final_impl_methods.push(EffectImplMethod {
                 key: def.method_key(),
@@ -1379,10 +1382,10 @@ pub(crate) fn precompute_fn_effect_rows(
             }
         }
         for def in &method_defs {
-            let Some(annotation) = def.annotation else {
+            let (Some(annotation), Some(body)) = (def.annotation, def.body) else {
                 continue;
             };
-            let context = if def.is_default {
+            let context = if def.is_trait_declaration {
                 format!("trait method '{}::{}'", def.target_type, def.method)
             } else {
                 format!("method '{}::{}'", def.target_type, def.method)
@@ -1390,7 +1393,7 @@ pub(crate) fn precompute_fn_effect_rows(
             let mut implicit = param_receiver_types(def.params);
             implicit.push(("self".to_string(), def.self_ty.clone()));
             if let Some(error) = check_body_row_against_annotation(
-                annotation, def.body, &context, def.span, &tables, &implicit,
+                annotation, body, &context, def.span, &tables, &implicit,
             ) {
                 errors.push(error);
             }
@@ -1514,18 +1517,15 @@ pub(crate) fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffe
                     .collect(),
             };
             for method in methods {
-                let Some(body) = method.default_body.as_deref() else {
-                    continue;
-                };
                 out.push(MethodEffectDef {
                     params: &method.params,
                     trait_name: Some(name),
                     target_type: name,
                     impl_key: String::new(),
                     method: &method.name,
-                    is_default: true,
+                    is_trait_declaration: true,
                     span: stmt.span.span,
-                    body,
+                    body: method.default_body.as_deref(),
                     annotation: method.effect_annotation.as_ref(),
                     self_ty: self_ty.clone(),
                 });
@@ -1560,9 +1560,9 @@ pub(crate) fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffe
                     target_type,
                     impl_key: impl_key.clone(),
                     method: &method.name,
-                    is_default: false,
+                    is_trait_declaration: false,
                     span: stmt.span.span,
-                    body: &method.body,
+                    body: Some(&method.body),
                     annotation: method.effect_annotation.as_ref(),
                     self_ty: self_ty.clone(),
                 });

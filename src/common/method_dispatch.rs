@@ -155,12 +155,12 @@ where
 }
 
 #[derive(Clone, Copy)]
-enum TraitMethodKind {
+pub(crate) enum TraitMethodKind {
     Explicit,
     Default,
 }
 
-fn select_most_derived<T>(
+pub(crate) fn select_most_derived<T>(
     candidates: Vec<(String, T)>,
     kind: TraitMethodKind,
     mut parents: impl FnMut(&str) -> Vec<String>,
@@ -232,7 +232,7 @@ fn visit_trait(
     }
 }
 
-fn trait_chain_contains(
+pub(crate) fn trait_chain_contains(
     parents: &mut impl FnMut(&str) -> Vec<String>,
     start: &str,
     wanted: &str,

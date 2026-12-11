@@ -130,8 +130,8 @@ impl ImplMethodKey {
 /// Declaration key for an inferred or exported method effect row.
 ///
 /// Explicit and inherent methods use the same canonical impl identity as
-/// coherence and signatures. Trait defaults have no impl identity until they are
-/// projected onto a concrete impl declaration.
+/// coherence and signatures. Trait declaration methods have no impl identity
+/// until their rows are projected onto a concrete impl declaration.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum MethodEffectKey {
     Impl(ImplMethodKey),

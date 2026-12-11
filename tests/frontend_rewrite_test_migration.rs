@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_601;
+const EXPECTED_NEW_PASSED: u64 = 2_611;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 500);
+    assert_eq!(ledger.entries.len(), 510);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 462);
+    assert_eq!(additions.len(), 472);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -681,6 +681,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/trait_effect_v2.rs::effect_and_type_names_cannot_collide_locally_or_across_modules",
         "tests/trait_effect_v2.rs::concrete_method_effects_do_not_inherit_generic_number_effects",
         "tests/trait_effect_v2.rs::cross_module_signatures_and_dispatch_keep_their_effect_rows",
+        "tests/trait_effect_v2.rs::effect_dispatch_uses_the_resolved_explicit_method_over_an_unrelated_default",
+        "tests/trait_effect_v2.rs::local_supertrait_defaults_project_effects_before_caller_and_boundary_checks",
+        "tests/trait_effect_v2.rs::effect_dispatch_does_not_merge_an_overridden_parent_impl",
+        "tests/trait_effect_v2.rs::alpha_equivalent_blanket_impls_are_rejected_locally",
+        "tests/trait_effect_v2.rs::alpha_equivalent_blanket_impls_are_rejected_across_modules",
+        "tests/trait_effect_v2.rs::distinct_generic_impl_identities_survive_local_dispatch",
+        "tests/trait_effect_v2.rs::distinct_generic_impl_identities_survive_imported_dispatch",
+        "tests/trait_effect_v2.rs::local_impls_are_checked_against_visible_imports",
+        "tests/trait_effect_v2.rs::duplicate_impls_inside_one_imported_module_remain_distinct",
+        "tests/trait_effect_v2.rs::unrelated_open_effect_tails_get_a_fresh_non_user_identifier",
     ];
     expected.sort();
     assert_eq!(actual, expected);

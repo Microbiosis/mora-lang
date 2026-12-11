@@ -53,7 +53,7 @@ pub struct ImportedModuleSymbols {
     pub enum_defs: NominalRegistry<EnumTypeDef>,
     pub trait_defs: HashMap<String, TraitTypeDef>,
     pub inherent_impls: HashMap<(String, String), ImplMethodTypeSig>,
-    pub trait_impl_methods: HashMap<(String, String, String), ImplMethodTypeSig>,
+    pub trait_impl_methods: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_pairs: HashSet<(String, String)>,
     /// Exported trait impl identities with module provenance for coherence checks.
     pub impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
@@ -160,15 +160,12 @@ impl ImportedModuleSymbols {
                     &trait_parents,
                     implemented,
                     &trait_name,
-                ) || self.trait_impl_methods.contains_key(&(
-                    implemented.clone(),
-                    target.clone(),
-                    method.clone(),
-                )) || self.trait_impl_methods.contains_key(&(
-                    trait_name.clone(),
-                    target.clone(),
-                    method.clone(),
-                )) {
+                ) || self.trait_impl_methods.keys().any(|key| {
+                    key.target_type.eq_ignore_ascii_case(target)
+                        && key.method == *method
+                        && (key.trait_name.eq_ignore_ascii_case(implemented)
+                            || key.trait_name.eq_ignore_ascii_case(&trait_name))
+                }) {
                     continue;
                 }
                 self.method_effect_rows.insert(
@@ -271,6 +268,7 @@ pub enum ModuleDeclKind {
         trait_generics: Vec<crate::common::types::TypeHint>,
         target_type: String,
         target_generics: Vec<crate::common::types::TypeHint>,
+        binders: Vec<String>,
         methods: Vec<ImplMethodTypeSig>,
     },
     /// effect 声明：既有规则是不论是否 export 都随 import 传播。
@@ -523,6 +521,7 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                 trait_generics,
                 target_type,
                 target_generics,
+                binders,
                 methods,
             } => {
                 let visible = decl.exported
@@ -533,16 +532,18 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                 if !visible {
                     continue;
                 }
+                let impl_identity = crate::typeck::rules::traits::impl_key(
+                    trait_name.as_deref().unwrap_or_default(),
+                    &target_type,
+                    &trait_generics,
+                    &target_generics,
+                    &binders,
+                );
                 if let Some(trait_name) = &trait_name {
                     symbols
                         .impl_records
                         .push(crate::typeck::rules::traits::ImplRecord {
-                            key: crate::typeck::rules::traits::impl_key(
-                                trait_name,
-                                &target_type,
-                                &trait_generics,
-                                &target_generics,
-                            ),
+                            key: impl_identity.clone(),
                             trait_name: trait_name.clone(),
                             target_type: target_type.clone(),
                             origin: module_path.to_string(),
@@ -561,7 +562,12 @@ fn decls_to_symbols(decls: Vec<ModuleDecl>, module_path: &str) -> ImportedModule
                     match &trait_name {
                         Some(trait_name) => {
                             symbols.trait_impl_methods.insert(
-                                (trait_name.clone(), target_type.clone(), method.name.clone()),
+                                crate::typeck::rules::traits::ImplMethodKey {
+                                    trait_name: trait_name.clone(),
+                                    target_type: target_type.clone(),
+                                    method: method.name.clone(),
+                                    impl_key: impl_identity.clone(),
+                                },
                                 method,
                             );
                         }

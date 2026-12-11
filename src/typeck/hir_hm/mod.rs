@@ -244,6 +244,8 @@ struct MethodSignature {
     /// 目标类型的规范键（接收者匹配用：`Concrete` 取名字、`list` 取 `list`、
     /// 标量取规范类型名）。与 `receiver_target_key` 的输出同构。
     target_key: String,
+    /// 泛型实例化的 impl 身份；同一目标类型上的不同 impl 借此区分。
+    impl_key: String,
     /// 方法接收者的完整类型，用于 trait 契约检查时实例化 `Self`。
     receiver_ty: Type,
     /// 目标类型的类型参数名（`impl Box<T>` 的 T）；分派时按接收者实参代换。
@@ -330,6 +332,8 @@ struct Inferencer {
     /// 导入模块的方法效果行：只作为分派初始表与中立结论使用，不参与本模块
     /// impl/trait 契约诊断，避免把导出声明误当成本模块定义。
     imported_method_effect_rows: HashMap<(String, String, String), EffectRow>,
+    /// 可见的导入 impl 声明；与本模块 impl 一起参与 coherence 检查。
+    imported_impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
     /// 本模块固有 impl 方法签名（按声明顺序，先出现者优先）。
     inherent_methods: Vec<MethodSignature>,
     /// 本模块 trait impl 方法签名（按声明顺序）。

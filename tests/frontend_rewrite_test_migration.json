@@ -3462,6 +3462,76 @@
       "reason": "R3-5 preserves cross-module function, trait, impl, and default-method effect signatures and deterministic dispatch.",
       "related_item": "Task R3-5",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::effect_dispatch_uses_the_resolved_explicit_method_over_an_unrelated_default",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 aligns effect dispatch with the resolved explicit method instead of an unrelated exact-target default.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::local_supertrait_defaults_project_effects_before_caller_and_boundary_checks",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 projects local supertrait default effect rows before caller and boundary checks.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::effect_dispatch_does_not_merge_an_overridden_parent_impl",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 selects the most-derived explicit impl effect row without merging overridden parent effects.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::alpha_equivalent_blanket_impls_are_rejected_locally",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 rejects alpha-equivalent local blanket impl coherence identities.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::alpha_equivalent_blanket_impls_are_rejected_across_modules",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 rejects alpha-equivalent blanket impl coherence identities across modules.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::distinct_generic_impl_identities_survive_local_dispatch",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 preserves distinct generic impl identities through local method dispatch.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::distinct_generic_impl_identities_survive_imported_dispatch",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 preserves distinct generic impl identities through export, import, and dispatch.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::local_impls_are_checked_against_visible_imports",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 checks local impl coherence against visible imported impl records.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::duplicate_impls_inside_one_imported_module_remain_distinct",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 keeps duplicate declarations within one imported module distinct while deduplicating diamond projections by origin.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::unrelated_open_effect_tails_get_a_fresh_non_user_identifier",
+      "category": "added",
+      "reason": "R3-5 Fix Round 1 allocates deterministic fresh open effect tails that cannot alias user row variables.",
+      "related_item": "Task R3-5",
+      "added_kind": "regression_test"
     }
   ]
 }

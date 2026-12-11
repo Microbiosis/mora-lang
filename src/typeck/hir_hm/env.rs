@@ -30,6 +30,7 @@ impl Inferencer {
             effect_rows: HashMap::new(),
             imported_effect_rows: HashMap::new(),
             imported_method_effect_rows: HashMap::new(),
+            imported_impl_records: Vec::new(),
             inherent_methods: Vec::new(),
             trait_impl_methods: Vec::new(),
             trait_method_sigs: Vec::new(),
@@ -82,6 +83,7 @@ impl Inferencer {
         let mut inferencer = Self::new();
         inferencer.imported_effect_rows = imported.fn_effect_rows.clone();
         inferencer.imported_method_effect_rows = imported.method_effect_rows.clone();
+        inferencer.imported_impl_records = imported.impl_records.clone();
         // effect 签名与 enum 变体表随 import 注入：Perform 的结果类型、Try 的
         // 名义 Result/Option 解包需要被导入模块的声明。
         for (label, signature) in &imported.effect_signatures {
@@ -151,11 +153,13 @@ impl Inferencer {
         }
         for (key, signature) in &imported.inherent_impls {
             let (target, method) = key.clone();
+            let impl_key = format!("{target}::{method}");
             self.inherent_methods.push(MethodSignature {
                 name: method,
                 trait_name: None,
                 target_key: target,
-                receiver_ty: Type::Any,
+                impl_key,
+                receiver_ty: signature.receiver_ty.clone(),
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
                 params: signature
@@ -179,12 +183,15 @@ impl Inferencer {
             });
         }
         for (key, signature) in &imported.trait_impl_methods {
-            let (trait_name, target, method) = key.clone();
+            let trait_name = key.trait_name.clone();
+            let target = key.target_type.clone();
+            let method = key.method.clone();
             self.trait_impl_methods.push(MethodSignature {
                 name: method,
                 trait_name: Some(trait_name),
                 target_key: target,
-                receiver_ty: Type::Any,
+                impl_key: key.impl_key.clone(),
+                receiver_ty: signature.receiver_ty.clone(),
                 target_type_params: signature.target_type_params.clone(),
                 method_type_params: signature.type_params.clone(),
                 params: signature
@@ -235,6 +242,7 @@ impl Inferencer {
                     name: method.name.clone(),
                     trait_name: Some(trait_name.clone()),
                     target_key: trait_name.clone(),
+                    impl_key: format!("trait:{trait_name}"),
                     receiver_ty: Type::Any,
                     target_type_params: def.type_params.clone(),
                     method_type_params: method.type_params.clone(),

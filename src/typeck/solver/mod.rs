@@ -93,6 +93,8 @@ pub struct ImplMethodTypeSig {
     pub name: String,
     pub type_params: Vec<String>,
     pub target_type_params: Vec<String>,
+    pub receiver_ty: Type,
+    pub trait_generics: Vec<Type>,
     pub params: Vec<(String, Type, bool)>,
     pub return_type: Type,
     pub has_self: bool,
@@ -135,7 +137,7 @@ pub struct HMInference {
     pub enum_defs: HashMap<String, EnumTypeDef>,
     pub trait_defs: HashMap<String, TraitTypeDef>,
     pub inherent_impls: HashMap<(String, String), ImplMethodTypeSig>,
-    pub trait_impl_methods: HashMap<(String, String, String), ImplMethodTypeSig>,
+    pub trait_impl_methods: HashMap<crate::typeck::rules::traits::ImplMethodKey, ImplMethodTypeSig>,
     pub trait_impl_pairs: HashSet<(String, String)>,
     pub type_aliases: HashMap<String, Type>,
 }

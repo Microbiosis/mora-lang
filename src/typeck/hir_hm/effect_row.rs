@@ -959,13 +959,26 @@ pub(crate) fn precompute_fn_effect_rows(
             impl_trait_pairs.push(pair);
         }
     }
-    let imported_method_rows = project_imported_trait_default_rows(
-        imported_method_rows,
-        imported_trait_parents,
-        &method_defs,
-        &impl_trait_pairs,
-        program,
-    );
+    let mut trait_parents = imported_trait_parents.clone();
+    walk_stmts(program, &mut |stmt| {
+        if let HirStmtKind::TraitDef { name, parents, .. } = &stmt.kind {
+            trait_parents.insert(name.clone(), parents.clone());
+        }
+    });
+    let imported_trait_defaults = imported_method_rows
+        .iter()
+        .filter(|((trait_name, target, _), _)| {
+            !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
+        })
+        .map(|((trait_name, _, method), row)| ((trait_name.clone(), method.clone()), row.clone()))
+        .collect::<HashMap<_, _>>();
+    let imported_impl_rows = imported_method_rows
+        .iter()
+        .filter(|((trait_name, target, _), _)| {
+            trait_name.is_empty() || !trait_name.eq_ignore_ascii_case(target)
+        })
+        .map(|(key, row)| (key.clone(), row.clone()))
+        .collect::<HashMap<_, _>>();
     let mut fn_table: HashMap<String, EffectRow> = seed.clone();
     let mut impl_rows: HashMap<(String, String, String), EffectRow> = HashMap::new();
     let mut trait_default_rows: HashMap<(String, String), EffectRow> = HashMap::new();
@@ -1033,12 +1046,18 @@ pub(crate) fn precompute_fn_effect_rows(
                 }
             }
         }
-        let mut round_impl_rows = imported_method_rows.clone();
+        let mut round_impl_rows = imported_impl_rows.clone();
         for (key, row) in &impl_rows {
             round_impl_rows.insert(key.clone(), row.clone());
         }
-        let next_dispatch =
-            build_dispatch_rows(&round_impl_rows, &trait_default_rows, &impl_trait_pairs);
+        let mut round_trait_defaults = imported_trait_defaults.clone();
+        round_trait_defaults.extend(trait_default_rows.clone());
+        let next_dispatch = build_dispatch_rows(
+            &round_impl_rows,
+            &round_trait_defaults,
+            &impl_trait_pairs,
+            &trait_parents,
+        );
         if next_dispatch != dispatch_rows {
             dispatch_rows = next_dispatch;
             changed = true;
@@ -1132,120 +1151,116 @@ pub(crate) fn merge_row_into<K: std::hash::Hash + Eq>(
     table.insert(key, merged);
 }
 
-/// Project imported trait-default rows onto local implementors before effect
-/// inference, so top-level effect validation sees the same dispatch rows that
-/// conclusion projection publishes after inference.
-fn project_imported_trait_default_rows(
-    imported_method_rows: &HashMap<(String, String, String), EffectRow>,
-    imported_trait_parents: &HashMap<String, Vec<String>>,
-    method_defs: &[MethodEffectDef<'_>],
-    impl_trait_pairs: &[(String, String)],
-    program: &HirProgram,
-) -> HashMap<(String, String, String), EffectRow> {
-    let mut projected = imported_method_rows.clone();
-    let defaults = imported_method_rows
-        .iter()
-        .filter(|((trait_name, target, _), _)| {
-            !trait_name.is_empty() && trait_name.eq_ignore_ascii_case(target)
-        })
-        .map(|(key, row)| (key.clone(), row.clone()))
-        .collect::<Vec<_>>();
-    let mut trait_parents = imported_trait_parents.clone();
-    walk_stmts(program, &mut |stmt| {
-        if let HirStmtKind::TraitDef { name, parents, .. } = &stmt.kind {
-            trait_parents.insert(name.clone(), parents.clone());
-        }
-    });
-    let explicit_methods = method_defs
-        .iter()
-        .filter(|def| !def.is_default)
-        .map(|def| {
-            (
-                def.trait_name.unwrap_or_default().to_string(),
-                def.target_type.to_string(),
-                def.method.to_string(),
-            )
-        })
-        .collect::<HashSet<_>>();
-    for ((trait_name, _, method), row) in defaults {
-        for (implemented, target) in impl_trait_pairs {
-            if !crate::typeck::solver::trait_chain_contains(
-                &trait_parents,
-                implemented,
-                &trait_name,
-            ) || explicit_methods.contains(&(
-                implemented.clone(),
-                target.clone(),
-                method.clone(),
-            )) || explicit_methods.contains(&(
-                trait_name.clone(),
-                target.clone(),
-                method.clone(),
-            )) {
-                continue;
-            }
-            projected
-                .entry((trait_name.clone(), target.clone(), method.clone()))
-                .or_insert_with(|| row.clone());
-        }
-    }
-    projected
-}
-
 /// 由 impl 行与 trait 默认行拼装方法分派对表。
 ///
-/// 键统一小写（与接收者类型键同构）：impl 行按目标类型直接落键；trait 默认行
-/// 落到 trait 名键（`dyn Trait` 的 `self` 用），并给每个实现类型补一份 ——
-/// impl 自己的同名方法覆盖默认行时不并入（先查已有键）。
+/// 静态 trait 键保留给 `dyn Trait`；具体接收者键通过与类型分派相同的
+/// [`crate::typeck::rules::traits::resolve_trait_method`] 选择唯一显式或默认行，
+/// 不合并被覆盖的父 trait 行，也不让精确默认行遮蔽泛型显式行。
 pub(crate) fn build_dispatch_rows(
     impl_rows: &HashMap<(String, String, String), EffectRow>,
     trait_default_rows: &HashMap<(String, String), EffectRow>,
     impl_trait_pairs: &[(String, String)],
+    trait_parents: &HashMap<String, Vec<String>>,
 ) -> HashMap<(String, String), EffectRow> {
     let mut rows: HashMap<(String, String), EffectRow> = HashMap::new();
-    let mut number_fallbacks: HashMap<(String, String), EffectRow> = HashMap::new();
-    for ((trait_name, target, method), row) in impl_rows {
-        let method = method.to_ascii_lowercase();
-        if target.eq_ignore_ascii_case("number") {
-            merge_dispatch_row(
-                &mut number_fallbacks,
-                (target.to_ascii_lowercase(), method.clone()),
-                row,
-            );
-            continue;
-        }
-        merge_dispatch_row(
-            &mut rows,
-            (target.to_ascii_lowercase(), method.clone()),
-            row,
-        );
+    for ((trait_name, _, method), row) in impl_rows {
         if !trait_name.is_empty() {
             merge_dispatch_row(
                 &mut rows,
-                (trait_name.to_ascii_lowercase(), method.clone()),
+                (trait_name.to_ascii_lowercase(), method.to_ascii_lowercase()),
                 row,
             );
         }
     }
     for ((trait_name, method), row) in trait_default_rows {
-        let method = method.to_ascii_lowercase();
         merge_dispatch_row(
             &mut rows,
-            (trait_name.to_ascii_lowercase(), method.clone()),
+            (trait_name.to_ascii_lowercase(), method.to_ascii_lowercase()),
             row,
         );
-        for (implemented, target) in impl_trait_pairs {
-            if !implemented.eq_ignore_ascii_case(trait_name) {
-                continue;
-            }
-            let key = (target.to_ascii_lowercase(), method.clone());
-            rows.entry(key).or_insert_with(|| row.clone());
+    }
+
+    let mut methods = std::collections::BTreeSet::new();
+    for (_, _, method) in impl_rows.keys() {
+        methods.insert(method.to_ascii_lowercase());
+    }
+    for (_, method) in trait_default_rows.keys() {
+        methods.insert(method.to_ascii_lowercase());
+    }
+    let mut targets = std::collections::BTreeSet::new();
+    for (_, target, _) in impl_rows.keys() {
+        if target.eq_ignore_ascii_case("number") {
+            targets.insert("int".to_string());
+            targets.insert("float".to_string());
+        } else {
+            targets.insert(target.to_ascii_lowercase());
         }
     }
-    for ((_, method), row) in number_fallbacks {
-        for numeric in ["int", "float"] {
-            rows.entry((numeric.to_string(), method.clone()))
-                .or_insert_with(|| row.clone());
+    for (_, target) in impl_trait_pairs {
+        if target.eq_ignore_ascii_case("number") {
+            targets.insert("int".to_string());
+            targets.insert("float".to_string());
+        } else {
+            targets.insert(target.to_ascii_lowercase());
+        }
+    }
+
+    for target in targets {
+        for method in &methods {
+            let inherent = crate::common::method_dispatch::select_target_method(
+                &target,
+                impl_rows
+                    .iter()
+                    .filter(|((trait_name, _, candidate), _)| {
+                        trait_name.is_empty() && candidate.eq_ignore_ascii_case(method)
+                    })
+                    .map(|((_, registered, _), row)| (registered.as_str(), row.clone())),
+            );
+            if let Some(row) = inherent {
+                rows.insert((target.clone(), method.clone()), row);
+                continue;
+            }
+            let dispatch = crate::typeck::rules::traits::resolve_trait_method(
+                None,
+                Some(&target),
+                impl_trait_pairs,
+                |trait_name| trait_parents.get(trait_name).cloned().unwrap_or_default(),
+                |_| true,
+                |trait_name| {
+                    crate::common::method_dispatch::select_target_method(
+                        &target,
+                        impl_rows
+                            .iter()
+                            .filter(|((candidate, _, candidate_method), _)| {
+                                candidate == trait_name
+                                    && candidate_method.eq_ignore_ascii_case(method)
+                            })
+                            .map(|((_, registered, _), row)| (registered.as_str(), row.clone())),
+                    )
+                },
+                |trait_name| {
+                    trait_default_rows
+                        .iter()
+                        .find(|((candidate, candidate_method), _)| {
+                            candidate == trait_name && candidate_method.eq_ignore_ascii_case(method)
+                        })
+                        .map(|(_, row)| row.clone())
+                },
+            );
+            match dispatch {
+                crate::common::method_dispatch::TraitMethodDispatch::Explicit {
+                    method: row,
+                    ..
+                }
+                | crate::common::method_dispatch::TraitMethodDispatch::Default {
+                    method: row,
+                    ..
+                } => {
+                    rows.insert((target.clone(), method.clone()), row);
+                }
+                crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { .. }
+                | crate::common::method_dispatch::TraitMethodDispatch::Missing => {}
+            }
         }
     }
     rows

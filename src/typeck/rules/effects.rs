@@ -17,14 +17,14 @@ pub(crate) fn union(left: &EffectRow, right: &EffectRow) -> EffectRow {
             labels.push(label.to_string());
         }
     }
-    let tail = row_tail(left)
-        .into_iter()
-        .chain(row_tail(right))
-        .collect::<BTreeSet<_>>();
+    let mut tail = BTreeSet::new();
+    for candidate in row_tail(left).into_iter().chain(row_tail(right)) {
+        expand_open_tail(&candidate, &mut tail);
+    }
     let tail = match tail.len() {
         0 => EffectRow::Empty,
         1 => EffectRow::Var(tail.into_iter().next().expect("one tail")),
-        _ => EffectRow::Var("rho".to_string()),
+        _ => EffectRow::Var(fresh_open_tail(&tail)),
     };
     labels
         .into_iter()
@@ -148,6 +148,56 @@ pub(crate) fn is_open(row: &EffectRow) -> bool {
         EffectRow::Empty => false,
         EffectRow::Var(_) => true,
         EffectRow::Cons(_, tail) => is_open(tail),
+    }
+}
+
+/// `$` is not legal in a source-level row identifier. Length-prefixing the
+/// unrelated tails makes the generated name deterministic and injective while
+/// keeping it disjoint from every user-written row variable.
+fn fresh_open_tail(tails: &BTreeSet<String>) -> String {
+    let mut fresh = String::from("$mora_row");
+    for tail in tails {
+        fresh.push_str(&tail.len().to_string());
+        fresh.push(':');
+        fresh.push_str(tail);
+    }
+    fresh
+}
+
+/// Expand only compiler-generated tails. This keeps repeated fixed-point unions
+/// canonical instead of nesting a fresh wrapper around the previous wrapper on
+/// every round, while source-level names can never enter this namespace.
+fn expand_open_tail(tail: &str, tails: &mut BTreeSet<String>) {
+    let Some(mut rest) = tail.strip_prefix("$mora_row") else {
+        tails.insert(tail.to_string());
+        return;
+    };
+    let mut pending = Vec::new();
+    let mut expanded = false;
+    while !rest.is_empty() {
+        let Some(separator) = rest.find(':') else {
+            break;
+        };
+        let Ok(len) = rest[..separator].parse::<usize>() else {
+            break;
+        };
+        let name_start = separator + 1;
+        let Some(name_end) = name_start.checked_add(len) else {
+            break;
+        };
+        let Some(name) = rest.get(name_start..name_end) else {
+            break;
+        };
+        pending.push(name.to_string());
+        rest = &rest[name_end..];
+        expanded = true;
+    }
+    if !expanded || !rest.is_empty() {
+        tails.insert(tail.to_string());
+        return;
+    }
+    for name in pending {
+        expand_open_tail(&name, tails);
     }
 }
 

@@ -534,6 +534,8 @@ fn project_module(
     for (exported, stmt) in &top {
         let HirStmtKind::ImplDef {
             type_params,
+            const_params,
+            param_kinds,
             trait_name,
             trait_generics,
             target_type,
@@ -608,6 +610,11 @@ fn project_module(
                 name: method.name.clone(),
                 type_params: all_type_params,
                 target_type_params: target_type_params.clone(),
+                receiver_ty: self_type.clone(),
+                trait_generics: trait_generics
+                    .iter()
+                    .map(|hint| resolver.resolve_type_aliases(hint.to_type()))
+                    .collect(),
                 params,
                 return_type,
                 has_self: method.has_self,
@@ -633,6 +640,11 @@ fn project_module(
                 trait_generics: trait_generics.clone(),
                 target_type: target_type.clone(),
                 target_generics: target_generics.clone(),
+                binders: crate::typeck::rules::traits::impl_binders(
+                    type_params,
+                    const_params,
+                    param_kinds,
+                ),
                 methods: signatures,
             },
         });

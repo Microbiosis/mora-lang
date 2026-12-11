@@ -154,6 +154,7 @@ impl Inferencer {
                 name: method.name.clone(),
                 trait_name: Some(name.clone()),
                 target_key: name.clone(),
+                impl_key: format!("trait:{name}"),
                 receiver_ty: self_ty.clone(),
                 target_type_params: type_params.clone(),
                 method_type_params: method.type_params.clone(),
@@ -335,7 +336,10 @@ impl Inferencer {
     pub(crate) fn register_impl_signatures(&mut self, stmt: &HirStmt) {
         let HirStmtKind::ImplDef {
             type_params,
+            const_params,
+            param_kinds,
             trait_name,
+            trait_generics,
             target_type,
             target_generics,
             methods,
@@ -348,6 +352,15 @@ impl Inferencer {
             .hm
             .resolve_impl_target_type(target_type, target_generics);
         let target_key = receiver_target_key(&self_ty).unwrap_or_else(|| target_type.clone());
+        let binders =
+            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let impl_identity = crate::typeck::rules::traits::impl_key(
+            trait_name.as_deref().unwrap_or_default(),
+            target_type,
+            trait_generics,
+            target_generics,
+            &binders,
+        );
         // 目标类型的参数名：struct 布局优先，其次 impl 头的类型参数（与 HM 的
         // target_tp 取自 struct_defs / enum_defs，再退回 impl type_params 同向）。
         let target_type_params = self
@@ -389,14 +402,11 @@ impl Inferencer {
         }
         for method in methods {
             let duplicate = match trait_name {
-                Some(trait_name) => self.trait_impl_methods.iter().any(|existing| {
-                    existing.trait_name.as_deref() == Some(trait_name.as_str())
-                        && existing.target_key.eq_ignore_ascii_case(&target_key)
-                        && existing.name == method.name
+                Some(_) => self.trait_impl_methods.iter().any(|existing| {
+                    existing.impl_key == impl_identity && existing.name == method.name
                 }),
                 None => self.inherent_methods.iter().any(|existing| {
-                    existing.target_key.eq_ignore_ascii_case(&target_key)
-                        && existing.name == method.name
+                    existing.impl_key == impl_identity && existing.name == method.name
                 }),
             };
             if duplicate {
@@ -504,6 +514,7 @@ impl Inferencer {
                 name: method.name.clone(),
                 trait_name: trait_name.clone(),
                 target_key: target_key.clone(),
+                impl_key: impl_identity.clone(),
                 receiver_ty: self_ty.clone(),
                 target_type_params: target_type_params.clone(),
                 method_type_params: all_type_params,
@@ -527,6 +538,7 @@ impl Inferencer {
         &self,
         trait_name: Option<&str>,
         target_key: &str,
+        impl_key: &str,
         method: &str,
     ) -> Option<MethodSignature> {
         let candidates = if trait_name.is_some() {
@@ -539,6 +551,7 @@ impl Inferencer {
             .find(|signature| {
                 signature.name == method
                     && signature.target_key.eq_ignore_ascii_case(target_key)
+                    && signature.impl_key == impl_key
                     && signature
                         .trait_name
                         .as_deref()
@@ -555,6 +568,7 @@ impl Inferencer {
         &mut self,
         trait_name: Option<&str>,
         target_key: &str,
+        impl_key: &str,
         method: &str,
         inferred: Type,
     ) {
@@ -566,6 +580,7 @@ impl Inferencer {
         for signature in candidates.iter_mut() {
             if signature.name == method
                 && signature.target_key.eq_ignore_ascii_case(target_key)
+                && signature.impl_key == impl_key
                 && signature
                     .trait_name
                     .as_deref()

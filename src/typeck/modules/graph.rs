@@ -914,7 +914,11 @@ fn collect_exports(
             _ => (false, stmt),
         };
         let HirStmtKind::ImplDef {
+            type_params,
+            const_params,
+            param_kinds,
             trait_name,
+            trait_generics,
             target_type,
             target_generics,
             methods,
@@ -931,8 +935,17 @@ fn collect_exports(
         if !visible {
             continue;
         }
+        let binders =
+            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let impl_identity = crate::typeck::rules::traits::impl_key(
+            trait_name.as_deref().unwrap_or_default(),
+            target_type,
+            trait_generics,
+            target_generics,
+            &binders,
+        );
         for method in methods {
-            let key = impl_export_key(trait_name.as_deref(), target_type, &method.name);
+            let key = impl_export_key(&impl_identity, &method.name);
             let signature = signature_for_impl_method(
                 trait_name.as_deref(),
                 target_type,
@@ -976,11 +989,8 @@ fn impl_mismatch(module_path: &str, name: &str) -> TypeError {
     )
 }
 
-fn impl_export_key(trait_name: Option<&str>, target_type: &str, method: &str) -> String {
-    match trait_name {
-        Some(trait_name) => format!("{trait_name}::{target_type}::{method}"),
-        None => format!("{target_type}::{method}"),
-    }
+fn impl_export_key(impl_identity: &str, method: &str) -> String {
+    format!("{impl_identity}::{method}")
 }
 
 fn signature_for_impl_method(

@@ -573,9 +573,11 @@ impl Inferencer {
     /// 注解有无回填调用点返回类型。
     pub(crate) fn infer_impl_def(&mut self, stmt: &HirStmt) -> Type {
         let HirStmtKind::ImplDef {
+            type_params,
             const_params,
             param_kinds,
             trait_name,
+            trait_generics,
             target_type,
             target_generics,
             methods,
@@ -588,6 +590,15 @@ impl Inferencer {
             .hm
             .resolve_impl_target_type(target_type, target_generics);
         let target_key = receiver_target_key(&self_ty).unwrap_or_else(|| target_type.clone());
+        let binders =
+            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let impl_identity = crate::typeck::rules::traits::impl_key(
+            trait_name.as_deref().unwrap_or_default(),
+            target_type,
+            trait_generics,
+            target_generics,
+            &binders,
+        );
         // 方法体作用域里的 const 泛型参数（值语义是 int）。
         let active_consts = self.collect_active_consts(const_params, target_type, target_generics);
         let saved_outer_consts = std::mem::replace(
@@ -611,9 +622,12 @@ impl Inferencer {
             );
         }
         for method in methods {
-            let Some(signature) =
-                self.find_impl_method_signature(trait_name.as_deref(), &target_key, &method.name)
-            else {
+            let Some(signature) = self.find_impl_method_signature(
+                trait_name.as_deref(),
+                &target_key,
+                &impl_identity,
+                &method.name,
+            ) else {
                 // 预扫描应覆盖全部 impl 方法；缺失时保持沉默（不制造第二套签名）。
                 continue;
             };
@@ -647,6 +661,7 @@ impl Inferencer {
                 self.refresh_impl_method_return(
                     trait_name.as_deref(),
                     &target_key,
+                    &impl_identity,
                     &method.name,
                     inferred,
                 );

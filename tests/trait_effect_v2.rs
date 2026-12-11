@@ -38,6 +38,23 @@ fn has_open_tail(row: &EffectRow) -> bool {
     }
 }
 
+fn open_tail(row: &EffectRow) -> Option<&str> {
+    match row {
+        EffectRow::Empty => None,
+        EffectRow::Var(name) => Some(name),
+        EffectRow::Cons(_, tail) => open_tail(tail),
+    }
+}
+
+fn binding_type(program: &HirProgram, output: &HirInferOutput, name: &str) -> Option<Type> {
+    program.stmts.iter().find_map(|stmt| match &stmt.kind {
+        HirStmtKind::Let { name: binding, .. } if binding == name => {
+            output.results.binding(stmt.id()).cloned()
+        }
+        _ => None,
+    })
+}
+
 fn arrow_row(ty: &Type) -> Option<&EffectRow> {
     match ty {
         Type::ForAll(_, inner) => arrow_row(inner),
@@ -442,4 +459,341 @@ let decorated = decorate("ok")
         })
         .expect("value binding");
     assert_eq!(output.results.binding(value.id()), Some(&Type::Int));
+}
+
+#[test]
+fn effect_dispatch_uses_the_resolved_explicit_method_over_an_unrelated_default() {
+    let source = r#"
+trait A
+  task value(self): int ! pure
+    return 1
+  end
+end
+trait B
+  task value(self): int ! io
+end
+impl A for int
+end
+impl B for number
+  task value(self): int ! io
+    return perform io()
+  end
+end
+task f(): int ! pure
+  let n = 1
+  return n.value()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| { message.contains("forbidden effect") && message.contains("io") }),
+        "the resolved explicit number impl must make the pure caller impure: {:?}",
+        output.errors
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("int".into(), "value".into()))
+                .expect("int dispatch")
+        ),
+        BTreeSet::from(["io".to_string()])
+    );
+}
+
+#[test]
+fn local_supertrait_defaults_project_effects_before_caller_and_boundary_checks() {
+    let source = r#"
+trait Parent
+  task value(self): int ! io
+    return perform io()
+  end
+end
+trait Child: Parent
+end
+struct S
+end
+impl Child for S
+end
+task f(): int ! pure
+  let s = S()
+  return s.value()
+end
+let s = S()
+let value = s.value()
+"#;
+    let (program, output) = infer(source);
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| { message.contains("forbidden effect") && message.contains("io") }),
+        "the pure caller must see the inherited default's io effect: {:?}",
+        output.errors
+    );
+    let top_level_call = program
+        .stmts
+        .iter()
+        .find_map(|stmt| match &stmt.kind {
+            HirStmtKind::Let {
+                name,
+                value: Some(expr),
+                ..
+            } if name == "value" => Some(expr),
+            _ => None,
+        })
+        .expect("top-level method call");
+    assert_eq!(
+        labels(
+            output
+                .results
+                .expr_effect(top_level_call.id())
+                .expect("top-level call effect row")
+        ),
+        BTreeSet::from(["io".to_string()]),
+        "the boundary check must receive the inherited default's io row"
+    );
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("s".into(), "value".into()))
+                .expect("concrete supertrait-default dispatch")
+        ),
+        BTreeSet::from(["io".to_string()])
+    );
+}
+
+#[test]
+fn effect_dispatch_does_not_merge_an_overridden_parent_impl() {
+    let source = r#"
+trait Parent
+  task value(self): int ! io
+end
+trait Child: Parent
+end
+struct S
+end
+impl Parent for S
+  task value(self): int ! io
+    return perform io()
+  end
+end
+impl Child for S
+  task value(self): int ! pure
+    return 1
+  end
+end
+task f(): int ! pure
+  let s = S()
+  return s.value()
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    assert_eq!(
+        labels(
+            output
+                .method_dispatch_rows
+                .get(&("s".into(), "value".into()))
+                .expect("most-derived explicit dispatch")
+        ),
+        BTreeSet::new()
+    );
+}
+
+#[test]
+fn alpha_equivalent_blanket_impls_are_rejected_locally() {
+    let (_, local) = infer(
+        "trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
+         struct Holder<T>\n  value: T\nend\n\
+         impl<T> Read<T> for Holder<T>\nend\n\
+         impl<U> Read<U> for Holder<U>\nend\n",
+    );
+    assert!(
+        messages(&local.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "alpha-equivalent local blanket impls must be rejected: {:?}",
+        local.errors
+    );
+}
+
+#[test]
+fn alpha_equivalent_blanket_impls_are_rejected_across_modules() {
+    let errors = graph_errors(&[
+        (
+            "api",
+            "export trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
+             export struct Holder<T>\n  value: T\nend\n",
+        ),
+        (
+            "left",
+            "import \"api\"\nexport impl<T> Read<T> for Holder<T>\nend\n",
+        ),
+        (
+            "right",
+            "import \"api\"\nexport impl<U> Read<U> for Holder<U>\nend\n",
+        ),
+    ]);
+    assert!(
+        errors
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "alpha-equivalent cross-module blanket impls must be rejected: {errors:?}"
+    );
+}
+
+#[test]
+fn distinct_generic_impl_identities_survive_local_dispatch() {
+    let local_source = r#"
+trait Read<T>
+  task read(self): T
+end
+struct Holder<T>
+  value: T
+end
+impl Read<int> for Holder<int>
+  task read(self): int
+    return self.value
+  end
+end
+impl Read<string> for Holder<string>
+  task read(self): string
+    return self.value
+  end
+end
+let int_holder = Holder(value = 1)
+let int_value = int_holder.read()
+let string_holder = Holder(value = "ok")
+let string_value = string_holder.read()
+"#;
+    let (local_program, local) = infer(local_source);
+    assert!(local.errors.is_empty(), "{:?}", local.errors);
+    assert_eq!(
+        binding_type(&local_program, &local, "int_value"),
+        Some(Type::Int)
+    );
+    assert_eq!(
+        binding_type(&local_program, &local, "string_value"),
+        Some(Type::String)
+    );
+}
+
+#[test]
+fn distinct_generic_impl_identities_survive_imported_dispatch() {
+    let graph = ModuleGraph::from_sources(&[
+        (
+            "api",
+            "export trait Read<T>\n  task read(self): T\nend\n\
+             export struct Holder<T>\n  value: T\nend\n",
+        ),
+        (
+            "impls",
+            "import \"api\"\n\
+             export impl Read<int> for Holder<int>\n  task read(self): int\n    return self.value\n  end\nend\n\
+             export impl Read<string> for Holder<string>\n  task read(self): string\n    return self.value\n  end\nend\n",
+        ),
+    ])
+    .expect("distinct generic impl exports must resolve");
+    let symbols = graph
+        .imported_symbols(graph.root())
+        .expect("imported generic impl symbols");
+    assert_eq!(symbols.impl_records.len(), 2);
+    assert_eq!(symbols.trait_impl_methods.len(), 2);
+
+    let root = parse(
+        "import \"api\"\nimport \"impls\"\n\
+         let int_holder = Holder(value = 1)\nlet int_value = int_holder.read()\n\
+         let string_holder = Holder(value = \"ok\")\nlet string_value = string_holder.read()\n",
+    );
+    let output = infer_program_with_imported(&root, symbols);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    assert_eq!(binding_type(&root, &output, "int_value"), Some(Type::Int));
+    assert_eq!(
+        binding_type(&root, &output, "string_value"),
+        Some(Type::String)
+    );
+}
+
+#[test]
+fn local_impls_are_checked_against_visible_imports() {
+    let modules = std::collections::HashMap::from([
+        (
+            "api".to_string(),
+            "export trait T\nend\nexport struct A\nend\n".to_string(),
+        ),
+        (
+            "left".to_string(),
+            "import \"api\"\nexport impl T for A\nend\n".to_string(),
+        ),
+        (
+            "bad".to_string(),
+            "import \"api\"\nexport impl T for A\nend\nexport impl T for A\nend\n".to_string(),
+        ),
+    ]);
+    let root_local = parse("import \"left\"\nimpl T for A\nend\n");
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&root_local, Some(&modules));
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "a root-local impl must conflict with a visible imported impl: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn duplicate_impls_inside_one_imported_module_remain_distinct() {
+    let modules = std::collections::HashMap::from([
+        (
+            "api".to_string(),
+            "export trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
+             export struct Holder<T>\n  value: T\nend\n"
+                .to_string(),
+        ),
+        (
+            "bad".to_string(),
+            "import \"api\"\n\
+             export impl<T> Read<T> for Holder<T>\nend\n\
+             export impl<U> Read<U> for Holder<U>\nend\n"
+                .to_string(),
+        ),
+    ]);
+    let imported_local = parse("import \"bad\"\n");
+    let output = mora::typeck::hir_hm::infer_program_with_modules(&imported_local, Some(&modules));
+    assert!(
+        messages(&output.errors)
+            .iter()
+            .any(|message| message.contains("duplicate") || message.contains("conflicting")),
+        "duplicate declarations inside one imported module must remain distinct: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn unrelated_open_effect_tails_get_a_fresh_non_user_identifier() {
+    let source = r#"
+task left(): int ! {..left}
+  return 1
+end
+task right(): int ! {..right}
+  return 2
+end
+task combined(): int ! {io, ..rho}
+  let a = left()
+  let b = right()
+  return a + b
+end
+"#;
+    let (_, output) = infer(source);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    let row = output.fn_effect_rows.get("combined").expect("combined row");
+    assert_eq!(labels(row), BTreeSet::from(["io".to_string()]));
+    let tail = open_tail(row).expect("fresh open tail");
+    assert!(
+        !matches!(tail, "rho" | "left" | "right"),
+        "fresh tail aliased a user row: {tail}"
+    );
 }

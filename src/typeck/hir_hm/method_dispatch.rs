@@ -1285,7 +1285,11 @@ impl Inferencer {
                 receiver_key,
                 self.inherent_methods
                     .iter()
-                    .filter(|signature| signature.has_self && signature.name == method)
+                    .filter(|signature| {
+                        signature.has_self
+                            && signature.name == method
+                            && impl_receiver_matches(&signature.receiver_ty, receiver)
+                    })
                     .map(|signature| (signature.target_key.as_str(), signature.clone())),
             )
         {
@@ -1321,6 +1325,7 @@ impl Inferencer {
                                 signature.has_self
                                     && signature.name == method
                                     && signature.trait_name.as_deref() == Some(trait_name)
+                                    && impl_receiver_matches(&signature.receiver_ty, receiver)
                             })
                             .map(|signature| (signature.target_key.as_str(), signature.clone())),
                     )

@@ -139,3 +139,136 @@ log: target/r3-5-diff-check-final.log
 ## Concerns
 
 None. The earlier `target/r3-5-focused.log` is a superseded pre-fix failure log; the final focused and full-suite logs above are the acceptance evidence.
+
+## Fix Round 1 — Effect Dispatch and Generic Coherence
+
+**DONE.** Fix Round 1 resolves the seven R3-5 review findings and supersedes the earlier 2601-pass accounting with the 2611-pass result below. No R4-1 or later task was implemented.
+
+### Resolved-method effect dispatch alignment
+
+- Concrete effect dispatch now uses the same `rules::traits::resolve_trait_method` selection as method/type dispatch instead of inserting an exact-target default before resolution.
+- A resolved explicit generic `number` impl therefore contributes its effect row even when an unrelated exact-target default exists.
+- Inherent and trait-impl signature selection now checks the registered receiver header against the concrete receiver, keeping dispatch and effect projection on the same method.
+
+### Local supertrait default projection
+
+- Local trait-parent edges participate in the effect-row fixed point alongside imported parent edges.
+- Imported trait-default rows are separated from explicit impl rows and projected through visible supertrait chains before caller and top-level boundary checks.
+- A local `Child: Parent` implementor now receives the inherited default's effect row even when the child impl is empty.
+
+### Override-aware effect selection
+
+- Effect dispatch selects the most-derived explicit or default declaration through the shared deterministic trait dispatcher.
+- Overridden parent impl rows are no longer merged into the selected child row, so a pure child override remains pure despite an impure parent implementation.
+
+### Alpha-equivalent generic coherence
+
+- Impl coherence keys canonicalize rigid type variables by binder identity rather than source spelling.
+- Alpha-equivalent blanket impls such as `impl<T> Read<T> for Holder<T>` and `impl<U> Read<U> for Holder<U>` are rejected both locally and across modules, including empty/default-only impls.
+
+### Preserved generic impl identities through local/import dispatch and projection
+
+- Impl-method keys now include the full generic impl identity instead of only trait name, target type, and method name.
+- Impl binders, trait/target generic arguments, receiver types, and method signatures survive local registration, graph export, import, and effect projection.
+- Distinct instantiations such as `Read<int> for Holder<int>` and `Read<string> for Holder<string>` remain separate through local and imported dispatch.
+
+### Local/imported coherence merging with diamond-origin deduplication
+
+- Prescan combines local impl records with visible imported records before duplicate detection.
+- Coherence checking deduplicates repeated projections of the same declaration by `(key, origin)`, so diamond imports do not create false duplicates.
+- Distinct declarations from the same imported module remain distinct and are still rejected when their coherence identities match.
+
+### Deterministic fresh open effect tails
+
+- Unrelated open tails are combined into a deterministic `$mora_row...` identifier built from length-prefixed tail names.
+- The generated namespace is disjoint from source-level row identifiers, and compiler-generated tails are expanded on repeated unions to avoid nested wrappers.
+- User tails such as `rho`, `left`, and `right` are preserved without accidental unification or aliasing.
+
+### Classification, A10, and census accounting
+
+- `tests/test_classification.json` already classifies `tests/trait_effect_v2.rs` as `Contract`; the 10 new Fix Round 1 regressions are covered by that file-level classification.
+- The A10 ledger now contains 510 entries: 472 additions, 34 removals, and 4 count-neutral semantic replacements.
+- All 10 Fix Round 1 regressions are registered as `added` / `regression_test`, and the guard's exact addition list matches 472/472 entries.
+
+```text
+baseline_passed = 2173
+removed         = 34   (20 eval_removed + 14 repl_removed)
+added           = 472
+new_passed      = 2173 - 34 + 472 = 2611
+```
+
+- `src/typeck/lint/any_census.json` and `tests/any_policy.rs` retain the required line-reference refresh. The census remains 364 occurrences across 51 files; the fixed baseline remains 354 occurrences across 46 files. Fix Round 1 introduced no new `Any` occurrence.
+
+### Verification
+
+Focused trait/effect/type-soundness matrix:
+
+```text
+cargo test --test trait_effect_v2 --test algebraic_effects --test type_soundness --test lowering_typed_results --test module_graph --no-fail-fast
+log: target/r3-5-fix-round-1-focused-final.log
+exit code: 0
+passed: 95   (18 trait_effect_v2 + 11 algebraic_effects + 22 type_soundness + 21 lowering_typed_results + 23 module_graph)
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+Focused A10, classification, and Any-policy guards:
+
+```text
+cargo test --test frontend_rewrite_test_migration --test test_classification --test any_policy --no-fail-fast
+log: target/r3-5-fix-round-1-a10-classification-final.log
+exit code: 0
+passed: 26   (7 migration ledger + 4 classification + 15 Any policy)
+failed: 0
+ignored: 0
+measured: 0
+filtered: 0
+```
+
+The retained pre-A10 log independently aggregates to the same full-suite result:
+
+```text
+log: target/r3-5-fix-round-1-all-targets.log
+result blocks: 295
+passed: 2611
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+Because the A10 guard is executable test code, the serialized full suite was rerun after the metadata update:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+log: target/r3-5-fix-round-1-all-targets-final.log
+exit code: 0
+result blocks: 295
+passed: 2611
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+```
+
+Final static gates:
+
+```text
+cargo fmt --all -- --check
+PASS
+log: target/r3-5-fix-round-1-fmt-final.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+log: target/r3-5-fix-round-1-clippy-final.log
+
+git diff --check
+PASS
+log: target/r3-5-fix-round-1-diff-check-final.log
+```
+
+## Fix Round 1 concerns
+
+None. No push, merge, branch, tag, rebase, or main-checkout mutation was performed.

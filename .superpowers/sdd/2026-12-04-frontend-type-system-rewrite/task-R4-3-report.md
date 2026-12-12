@@ -318,3 +318,13 @@ Commit message: `fix: enforce pure defaults and LSP place projection`.
 - Flagship example: `cargo run --bin mora -- examples/llm_train_and_serve_e2e.mora`; `E2E LLM Train-Serialize-Serve PASS`; exit 0; log: `target/r4-3-fix-round-2-flagship.log`.
 - Independent Fix Round 2 re-review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-3-fix-round-2-rereview.md`; **APPROVE / clean**.
 - Preconditions: HEAD matches the supplied approved implementation HEAD, the re-review range ends at that HEAD, the worktree is clean before bookkeeping, and no R4-4 work has started.
+
+## Final gate and cleanup
+
+- Final plan gate: **PASS**, exit code `0`, review verdict `clean`, run from acceptance HEAD `5e0825295b68da2d1e02c2da7e953db67f2d6b49`.
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-3-gate.log`.
+- Gate suite: 302 result blocks; 2,684 passed, 0 failed, 2 ignored; exit 0.
+- Cleanup: **PASS**, exit code `0`; removed 24,668 files, 14.3 GiB total.
+- Cleanup log: `.superpowers/sdd/cleanup.log`.
+- Cleanup note: the first cleanup attempt exited `101` because `target/CACHEDIR.TAG` was missing; the standard Cargo cache-directory tag was restored and the cleanup script was rerun successfully. `target/` is absent.
+- Worktree was clean before final gate/cleanup bookkeeping.

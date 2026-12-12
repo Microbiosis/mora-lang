@@ -141,3 +141,44 @@ log: target/r4-4-fix-round-1-all-targets.log (4,482 lines)
 git diff --check
 PASS
 ```
+
+## Fix Round 2
+
+The independent re-review found that the parser-state qualification still grouped `task` and `import` with accepted transitional forms. Source and test evidence shows that the production lossless lexer classifies `task` and `import` as identifiers (`src/syntax/lexer/keywords.rs:86-95`), rejects named `task` declarations (`tests/mora_syntax_forms.rs:39-43`), and retains only `then` branches, unbraced `end`-terminated blocks, and `do … end` blocks as accepted historical forms (`src/syntax/parser.rs:799-864`, `src/syntax/parser.rs:1000-1069`, `src/syntax/parser.rs:1189-1219`, `src/syntax/parser/functions.rs:6-35`, `src/syntax/parser/select.rs:14-60`). Focused test evidence for those forms includes `tests/e2e.rs:674-759` and `tests/w2_4_scheduler_and_reactor.rs:474-526`.
+
+- Narrowed both `docs/mora-spec.md` parser-state passages and both `docs/core-kernel-contract.md` parser-state passages to the accepted `then` / unbraced `end` / `do … end` forms.
+- Explicitly recorded that `task` and `import` are ordinary identifiers in the production lossless lexer and that named `task` declarations and `import` declarations are not accepted.
+- Kept the normative v2 target and the R5-2 production cutover distinct from current parser behavior.
+- Updated `tests/doc_link_hygiene.rs` to lock the narrowed acceptance list, the `task` / `import` classification and rejection, and the removal of the overbroad wording.
+
+Fix Round 2 verification:
+
+```text
+cargo test --test doc_link_hygiene
+RED: 0 passed; 1 failed; 0 ignored
+log: target/r4-4-fix-round-2-red.log
+
+cargo test --test doc_link_hygiene --test mora_syntax_forms --test agent_context_authority --test readme_code_block_census --test spec_code_block_census
+12 passed; 0 failed; 0 ignored
+log: target/r4-4-fix-round-2-focused-docs.log
+
+cargo test --test spec_ebnf_census --test spec_ebnf_parity --test spec_ebnf_surface --test spec_ebnf_wellformedness --test test_classification --test frontend_rewrite_test_migration --test core_architecture_guard
+33 passed; 0 failed; 0 ignored
+log: target/r4-4-fix-round-2-focused-guards.log
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+PASS: 301 result blocks; 2,673 passed; 0 failed; 2 ignored; 0 measured; 0 filtered
+exit: 0
+log: target/r4-4-fix-round-2-all-targets.log (4,482 lines)
+
+git diff --check
+PASS
+```
+
+No new concerns were introduced. The previously recorded R5 dependency-convergence work remains outstanding and is still explicitly documented as future R5 work.

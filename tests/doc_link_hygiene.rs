@@ -167,8 +167,32 @@ fn docs_do_not_advertise_removed_runtime_features() {
     );
 
     assert!(SPEC.contains("生产管线当前仍使用无损解析器"));
-    assert!(SPEC.contains("R5-2 切换前继续接受这些过渡形式"));
+    assert!(SPEC.contains("生产现状（非 v2 契约）"));
+    assert!(CONTRACT.contains("v2 拒绝行为待切换"));
     assert!(!SPEC.contains("生产 v2 前端拒绝"));
+
+    let transitional_forms =
+        "R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态";
+    let removed_declarations =
+        "`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明";
+    for (label, text) in [
+        ("docs/mora-spec.md", SPEC),
+        ("docs/core-kernel-contract.md", CONTRACT),
+    ] {
+        assert!(
+            text.contains(transitional_forms),
+            "{label} must limit transitional parser acceptance to then/end/do forms"
+        );
+        assert!(
+            text.contains(removed_declarations),
+            "{label} must classify task/import as identifiers and reject their declarations"
+        );
+        assert!(
+            !text.contains("接受这些过渡形式"),
+            "{label} must not claim task/import are accepted transitional forms"
+        );
+    }
+
     assert!(SPEC.contains("// 管道链"));
     assert!(!SPEC.contains("-- 管道链"));
     assert!(!INFLUENCES.contains("match expr with"));

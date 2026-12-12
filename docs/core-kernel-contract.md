@@ -27,7 +27,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
   禁把编译期树不变量降级为运行期校验。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
-- 旧前端栈与迁移期对照门禁测试已全部删除；生产仍使用单一无损解析器，R5-2 前接受过渡语法，不保留第二套前端入口。
+- 旧前端栈与迁移期对照门禁测试已全部删除；生产仍使用单一无损解析器，R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态；`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明，不保留第二套前端入口。
 - 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，
   四个超大文件按职责拆分，既有守卫的依赖禁止边清零，旧栈符号/路径严格 0，守卫进入严格口径。
 
@@ -48,7 +48,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 段 | 职责 | 输入 -> 输出 | owner（模块） | 当前状态 |
 |---|---|---|---|---|
 | 1 | 编译期模块闭合 | SourceProvider + mod/use -> ModuleGraph + 稳定依赖序 | src/typeck/modules/{graph,source}.rs | 已落地：循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
-| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产使用无损 CST 解析；R5-2 前仍接受过渡 legacy 形式，v2 拒绝行为待切换 |
+| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产使用无损 CST 解析；R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态；`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明；v2 拒绝行为待切换 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/typeck/macros/ | 已定稿：NodeId/HirSpan/MacroScopeSet/ExpansionTable；宏不重新解析 CST |
 | 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |

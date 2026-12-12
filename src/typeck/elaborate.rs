@@ -281,6 +281,7 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                             device: device.clone(),
                         },
                     );
+                    crate::typeck::rules::tensor::emit_lowering_plan(expr, results);
                 }
                 if let HirExprKind::Literal(literal) = &expr.kind {
                     let ty = results
@@ -538,7 +539,7 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
             }
             Type::Tensor { dtype, shape, .. } => {
                 // 注解与构造/方法规则共用同一个正整数域判定，常量表达式也必须先求值。
-                if let Some(violation) = crate::typeck::tensor_rules::shape_violation(shape) {
+                if let Some(violation) = crate::typeck::rules::tensor::shape_violation(shape) {
                     out.push(crate::typeck::solver::error::to_external(
                         violation.into_type_error(span),
                     ));

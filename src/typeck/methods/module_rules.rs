@@ -13,8 +13,9 @@
 
 use crate::common::Span;
 use crate::common::types::{DeviceType, ShapeType, Type};
+use crate::typeck::rules::tensor as tensor_rules;
+use crate::typeck::rules::tensor::MethodOutcome;
 use crate::typeck::solver::error::TypeError;
-use crate::typeck::tensor_rules::{self, MethodOutcome};
 
 /// 类型保持族：`Int` 进 `Int` 出、`Float` 进 `Float` 出（数值塔过近似）。
 const MATH_PRESERVE: [&str; 6] = ["abs", "sign", "floor", "ceil", "round", "trunc"];

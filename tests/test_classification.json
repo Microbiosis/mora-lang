@@ -1366,6 +1366,10 @@
       "class": "Contract",
       "note": "Contract tests for typeck_diagnostics_matrix."
     },
+    "tests/tensor_rules_v2.rs": {
+      "class": "Contract",
+      "note": "R4-1 contracts for tensor rule ownership, positive dimensions, dtype/device compatibility, matmul shape inference, deterministic method dispatch, and fail-closed witness/plan lowering."
+    },
     "tests/typeck_results_contract.rs": {
       "class": "Contract",
       "note": "Contract tests for the neutral TypeckResults home, exact producer census, real conclusion producers, dependency direction, and fail-closed typed HIR coverage."

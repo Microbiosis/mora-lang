@@ -121,7 +121,7 @@ pub(crate) fn is_arithmetic_op(op: BinaryOp) -> bool {
 
 /// 数值提升：int op int -> int；任一 float -> float；其余数值组合保留 Union。
 pub(crate) fn promote_numeric_rule(left: &Type, right: &Type) -> Type {
-    crate::typeck::tensor_rules::promote_numeric(left, right)
+    crate::typeck::rules::tensor::promote_numeric(left, right)
 }
 
 // ─── 接收者键与方法分派辅助 ──────────────────────────────────────────
@@ -538,7 +538,7 @@ pub(crate) fn join_element_types(left: &Type, right: &Type) -> Option<Type> {
             Type::TaskHandle(Box::new(join_element_types(left_element, right_element)?)),
         ),
         (Type::Tensor { .. }, Type::Tensor { .. }) => {
-            Some(crate::typeck::tensor_rules::promote_list_elem(left, right))
+            Some(crate::typeck::rules::tensor::promote_list_elem(left, right))
         }
         (Type::DynTensor, Type::DynTensor)
         | (Type::DynTensor, Type::Tensor { .. })

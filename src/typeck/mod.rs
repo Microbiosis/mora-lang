@@ -36,7 +36,7 @@ pub mod net_methods;
 pub mod rules;
 /// HM 求解器内核（unify / generalize / env / error / row / omega / HMInference 公共部分）。
 pub mod solver;
-pub mod tensor_rules;
+pub(crate) mod tensor_rules;
 pub mod trait_methods;
 
 use std::collections::HashMap;

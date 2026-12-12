@@ -141,6 +141,7 @@ impl<'a> ProgramLowerer<'a> {
         }
         if let Type::Tensor { .. } = ty {
             self.validate_tensor_witness(expr, ty)?;
+            self.validate_tensor_lowering_plan(expr, ty)?;
         }
         if let HirExprKind::Literal(literal) = &expr.kind {
             self.validate_constant_conclusion(expr, literal, ty)?;
@@ -526,26 +527,24 @@ impl<'a> ProgramLowerer<'a> {
             .results
             .tensor_witness(expr.id())
             .ok_or_else(|| missing_conclusion(expr, "tensor_witnesses", "tensor metadata"))?;
-        let Type::Tensor {
-            dtype,
-            shape,
-            device,
-        } = ty
-        else {
-            return Err(inconsistent_conclusion(
-                expr,
-                "tensor_witnesses",
-                "witness exists for a non-tensor expression",
-            ));
-        };
-        if &witness.dtype != dtype.as_ref() || &witness.shape != shape || &witness.device != device
-        {
-            return Err(inconsistent_conclusion(
-                expr,
-                "tensor_witnesses",
-                "witness metadata does not match the checked tensor type",
-            ));
-        }
+        crate::typeck::rules::tensor::validate_tensor_witness(ty, witness)
+            .map_err(|message| inconsistent_conclusion(expr, "tensor_witnesses", message))?;
+        Ok(())
+    }
+
+    fn validate_tensor_lowering_plan(&self, expr: &HirExpr, ty: &Type) -> MoraResult<()> {
+        let witness = self
+            .results
+            .tensor_witness(expr.id())
+            .ok_or_else(|| missing_conclusion(expr, "tensor_witnesses", "tensor metadata"))?;
+        let plan = self
+            .results
+            .tensor_lowering_plan(expr.id())
+            .ok_or_else(|| {
+                missing_conclusion(expr, "tensor_lowering_plans", "typed tensor lowering plan")
+            })?;
+        crate::typeck::rules::tensor::validate_lowering_plan(expr, ty, witness, plan, self.results)
+            .map_err(|message| inconsistent_conclusion(expr, "tensor_lowering_plans", message))?;
         Ok(())
     }
 

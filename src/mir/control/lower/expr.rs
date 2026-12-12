@@ -5,7 +5,7 @@
 //! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 保持旧语义。
 
 use crate::common::BinaryOp;
-use crate::common::results::MethodMember;
+use crate::common::results::{MethodMember, TensorLoweringOperation};
 use crate::common::types::Type;
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
@@ -68,6 +68,7 @@ fn lower_expr_chain(
         },
         EmitBinary {
             op: BinaryOp,
+            tensor_operation: Option<TensorLoweringOperation>,
         },
         EmitPipe,
         EmitModuleCall {
@@ -84,6 +85,7 @@ fn lower_expr_chain(
             member: Option<MethodMember>,
             numeric_plan: Option<crate::common::CastPlan>,
             builtin_numeric_conversion: bool,
+            tensor_method: Option<String>,
         },
         StartShortCircuit {
             right: &'a HirExpr,
@@ -169,6 +171,13 @@ fn lower_expr_chain(
                             &resolved.receiver,
                         )
                 }),
+                tensor_method: prog
+                    .results
+                    .tensor_lowering_plan(call.id())
+                    .and_then(|plan| match &plan.operation {
+                        TensorLoweringOperation::Method { method } => Some(method.clone()),
+                        _ => None,
+                    }),
             });
             for (_, value) in named_args.iter().rev() {
                 tasks.push(ChainTask::Eval(value));
@@ -206,7 +215,14 @@ fn lower_expr_chain(
                         tasks.push(ChainTask::Eval(&args[0]));
                     }
                     HirExprKind::Binary { left, op, right } => {
-                        tasks.push(ChainTask::EmitBinary { op: *op });
+                        let tensor_operation = prog
+                            .results
+                            .tensor_lowering_plan(expr.id())
+                            .map(|plan| plan.operation.clone());
+                        tasks.push(ChainTask::EmitBinary {
+                            op: *op,
+                            tensor_operation,
+                        });
                         tasks.push(ChainTask::Eval(right));
                         tasks.push(ChainTask::Eval(left));
                     }
@@ -260,7 +276,14 @@ fn lower_expr_chain(
                 stack.current_mut().emit(ControlInst::Unary(dst, op, src));
                 vals.push(dst);
             }
-            ChainTask::EmitBinary { op } => {
+            ChainTask::EmitBinary {
+                op,
+                tensor_operation,
+            } => {
+                let op = match tensor_operation {
+                    Some(TensorLoweringOperation::Binary { op }) => op,
+                    _ => op,
+                };
                 let rhs = vals.pop().expect("rhs reg present");
                 let lhs = vals.pop().expect("lhs reg present");
                 let dst = stack.current_mut().alloc_reg();
@@ -312,7 +335,9 @@ fn lower_expr_chain(
                 member,
                 numeric_plan,
                 builtin_numeric_conversion,
+                tensor_method,
             } => {
+                let method = tensor_method.as_deref().unwrap_or(method);
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
                 let mut named_args: Vec<(SymId, VReg)> = named_keys

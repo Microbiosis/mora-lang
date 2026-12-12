@@ -103,6 +103,24 @@ pub fn set_lowering_cast_conclusion(
         .insert_cast_conclusion_for_test(node, cast);
 }
 
+/// Replace one tensor metadata witness for fail-closed lowering tests.
+pub fn set_lowering_tensor_witness(
+    typed: &mut crate::hir::TypedHirProgram,
+    node: crate::hir::NodeIdRef,
+    witness: crate::common::results::TensorWitness,
+) {
+    let _ = typed.results_mut().insert_tensor_witness(node, witness);
+}
+
+/// Replace one typed tensor lowering plan for fail-closed lowering tests.
+pub fn set_lowering_tensor_plan(
+    typed: &mut crate::hir::TypedHirProgram,
+    node: crate::hir::NodeIdRef,
+    plan: crate::common::results::TensorLoweringPlan,
+) {
+    let _ = typed.results_mut().insert_tensor_lowering_plan(node, plan);
+}
+
 /// Drop exactly one `method_effect_rows` declaration key.
 ///
 /// Table-wide clearing removes the trait-default declaration row together with

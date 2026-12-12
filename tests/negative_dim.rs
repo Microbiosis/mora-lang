@@ -3,7 +3,9 @@
 use mora::common::types::Type;
 use mora::hir::NodeIdGen;
 use mora::test_support::pipeline::type_errors;
-use mora::typeck::tensor_rules::{CallArg, StaticValue, tensor_assoc_type, tensor_assoc_violation};
+use mora::typeck::rules::tensor::{
+    CallArg, StaticValue, tensor_assoc_type, tensor_assoc_violation,
+};
 
 fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()

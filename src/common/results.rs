@@ -12,11 +12,11 @@ use std::fmt;
 use std::hash::Hash;
 use std::sync::Arc;
 
-use crate::common::DType;
 use crate::common::kernel_ir::KernelProgram;
 use crate::common::nominal_registry::NominalRegistry;
 use crate::common::span::SourceSpan;
 use crate::common::types::{DeviceType, EffectRow, EnumTypeDef, ShapeType, StructTypeDef, Type};
+use crate::common::{BinaryOp, DType};
 
 /// Owner evidence for a resolved method call.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
@@ -210,6 +210,26 @@ pub struct TensorWitness {
     pub device: DeviceType,
 }
 
+/// Checked tensor operation selected by the domain rule owner.
+#[derive(Debug, Clone, PartialEq)]
+pub enum TensorLoweringOperation {
+    /// A tensor value with no operation-specific lowering rule.
+    Value,
+    /// A tensor-producing arithmetic binary operator.
+    Binary { op: BinaryOp },
+    /// A tensor-producing method call.
+    Method { method: String },
+    /// A tensor slice expression.
+    Slice,
+}
+
+/// Typed lowering evidence for one tensor-valued expression.
+#[derive(Debug, Clone, PartialEq)]
+pub struct TensorLoweringPlan {
+    pub operation: TensorLoweringOperation,
+    pub result: TensorWitness,
+}
+
 /// Neutral projection of one macro expansion frame.
 ///
 /// Call-site and definition-site provenance are source-aware: a neutral consumer can
@@ -389,6 +409,8 @@ typeck_result_tables! {
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_constant_conclusion(", 2);
         tensor_witnesses: TensorWitness
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_tensor_witness(", 1);
+        tensor_lowering_plans: TensorLoweringPlan
+            => ("typeck::rules::tensor::emit_lowering_plan", "src/typeck/rules/tensor.rs", "results.insert_tensor_lowering_plan(", 1);
         macro_provenance: MacroProvenance
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_macro_provenance(", 1);
         module_exports: ModuleExportConclusion<K>
@@ -574,6 +596,18 @@ impl<K: Eq + Hash> TypeckResults<K> {
         self.tensor_witnesses.get(&id)
     }
 
+    pub(crate) fn insert_tensor_lowering_plan(
+        &mut self,
+        id: K,
+        plan: TensorLoweringPlan,
+    ) -> Option<TensorLoweringPlan> {
+        self.tensor_lowering_plans.insert(id, plan)
+    }
+
+    pub fn tensor_lowering_plan(&self, id: K) -> Option<&TensorLoweringPlan> {
+        self.tensor_lowering_plans.get(&id)
+    }
+
     pub(crate) fn insert_macro_provenance(
         &mut self,
         id: K,
@@ -629,6 +663,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
             "cast_conclusions" => self.cast_conclusions.clear(),
             "constant_conclusions" => self.constant_conclusions.clear(),
             "tensor_witnesses" => self.tensor_witnesses.clear(),
+            "tensor_lowering_plans" => self.tensor_lowering_plans.clear(),
             "expr_effects" => self.expr_effects.clear(),
             "method_effect_rows" => self.method_effect_rows.clear(),
             _ => panic!("unknown TypeckResults table '{table}'"),

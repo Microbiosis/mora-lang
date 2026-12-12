@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_627;
+const EXPECTED_NEW_PASSED: u64 = 2_637;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 526);
+    assert_eq!(ledger.entries.len(), 536);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 488);
+    assert_eq!(additions.len(), 498);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -707,6 +707,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/trait_effect_v2.rs::explicit_impl_does_not_suppress_another_identitys_inherited_default",
         "tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_locally",
         "tests/trait_effect_v2.rs::structurally_overlapping_generic_impls_are_rejected_across_modules",
+        "tests/tensor_rules_v2.rs::tensor_rule_owner_is_the_only_public_domain_entrypoint",
+        "tests/tensor_rules_v2.rs::tensor_rules_reject_non_positive_static_dimensions",
+        "tests/tensor_rules_v2.rs::tensor_rules_reject_cross_device_arithmetic_and_matmul",
+        "tests/tensor_rules_v2.rs::tensor_matmul_infers_static_shape_dtype_device_and_plan",
+        "tests/tensor_rules_v2.rs::tensor_method_dispatch_is_dtype_and_device_sensitive",
+        "tests/tensor_rules_v2.rs::tensor_witness_and_lowering_plan_are_produced_and_consumed",
+        "tests/tensor_rules_v2.rs::missing_tensor_witness_fails_closed_in_lowering",
+        "tests/tensor_rules_v2.rs::missing_tensor_lowering_plan_fails_closed_in_lowering",
+        "tests/tensor_rules_v2.rs::tampered_tensor_witness_fails_closed_in_lowering",
+        "tests/tensor_rules_v2.rs::tampered_tensor_lowering_plan_fails_closed_in_lowering",
     ];
     expected.sort();
     assert_eq!(actual, expected);

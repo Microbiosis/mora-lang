@@ -124,7 +124,7 @@ fn row_labels(row: &EffectRow) -> BTreeSet<String> {
     out
 }
 
-const EXPECTED_TABLES: [&str; 16] = [
+const EXPECTED_TABLES: [&str; 17] = [
     "expr_types",
     "bindings",
     "fn_return_types",
@@ -136,6 +136,7 @@ const EXPECTED_TABLES: [&str; 16] = [
     "cast_conclusions",
     "constant_conclusions",
     "tensor_witnesses",
+    "tensor_lowering_plans",
     "macro_provenance",
     "module_exports",
     "struct_defs",
@@ -673,6 +674,14 @@ fn real_producers_populate_every_required_conclusion_table() {
     assert_eq!(
         tensor.device,
         mora::common::types::DeviceType::Concrete(Device::Cpu)
+    );
+    let tensor_plan = results
+        .tensor_lowering_plan(nodes["tensor"])
+        .expect("tensor lowering plan");
+    assert_eq!(&tensor_plan.result, tensor);
+    assert_eq!(
+        tensor_plan.operation,
+        mora::common::results::TensorLoweringOperation::Value
     );
     let export = results
         .module_export(nodes["export"])

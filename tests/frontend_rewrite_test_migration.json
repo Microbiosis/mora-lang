@@ -3644,6 +3644,76 @@
       "reason": "R3-5 Fix Round 4 deduplicates diamond-supertrait paths to the shared Parent default effect key and verifies spawned lowering and runtime behavior.",
       "related_item": "Task R3-5 Fix Round 4",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_rule_owner_is_the_only_public_domain_entrypoint",
+      "category": "added",
+      "reason": "R4-1 establishes rules::tensor as the only public Tensor/DType/Shape/Device domain entrypoint while retaining the accepted tensor_rules shape-algebra home.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_rules_reject_non_positive_static_dimensions",
+      "category": "added",
+      "reason": "R4-1 verifies positive static dimensions across constructors and reshape under the dedicated tensor rule owner.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_rules_reject_cross_device_arithmetic_and_matmul",
+      "category": "added",
+      "reason": "R4-1 verifies cross-device arithmetic and matmul are rejected without explicit transfer.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_matmul_infers_static_shape_dtype_device_and_plan",
+      "category": "added",
+      "reason": "R4-1 verifies matmul shape/dtype/device inference and the emitted typed lowering plan.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_method_dispatch_is_dtype_and_device_sensitive",
+      "category": "added",
+      "reason": "R4-1 verifies deterministic dtype/device-sensitive tensor method dispatch and floating-point method rejection.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tensor_witness_and_lowering_plan_are_produced_and_consumed",
+      "category": "added",
+      "reason": "R4-1 verifies tensor witnesses and lowering plans are produced together and consumed by MIR lowering.",
+      "related_item": "Task R4-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::missing_tensor_witness_fails_closed_in_lowering",
+      "category": "added",
+      "reason": "R4-1 regresses fail-closed lowering when a required tensor witness is missing.",
+      "related_item": "Task R4-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::missing_tensor_lowering_plan_fails_closed_in_lowering",
+      "category": "added",
+      "reason": "R4-1 regresses fail-closed lowering when a required typed tensor plan is missing.",
+      "related_item": "Task R4-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tampered_tensor_witness_fails_closed_in_lowering",
+      "category": "added",
+      "reason": "R4-1 regresses fail-closed lowering when tensor witness metadata is tampered with.",
+      "related_item": "Task R4-1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/tensor_rules_v2.rs::tampered_tensor_lowering_plan_fails_closed_in_lowering",
+      "category": "added",
+      "reason": "R4-1 regresses fail-closed lowering when a typed tensor plan operation is tampered with.",
+      "related_item": "Task R4-1",
+      "added_kind": "regression_test"
     }
   ]
 }

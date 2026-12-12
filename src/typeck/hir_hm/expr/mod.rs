@@ -399,7 +399,7 @@ impl Inferencer {
         // 容器（list）广播规则复用 `typeck::tensor_rules::container`，本处只施加
         // 子类型约束（与旧 HM 在 apply_binop_types 里的约束同一口径）。
         if let Some(broadcast) =
-            crate::typeck::tensor_rules::list_binary_broadcast(op, &left, &right)
+            crate::typeck::rules::tensor::list_binary_broadcast(op, &left, &right)
         {
             if broadcast.constrain_left
                 && !self.constrain_subtype(

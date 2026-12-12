@@ -104,6 +104,10 @@ use crate::hir::{
 use crate::typeck::TypeError;
 use crate::typeck::kernel::KernelArgExpectation;
 use crate::typeck::modules::ImportedModuleSymbols;
+use crate::typeck::rules::tensor as tensor_rules;
+use crate::typeck::rules::tensor::{
+    MethodArg, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, StaticValue, TensorRule,
+};
 use crate::typeck::solver::error::TypeError as HmTypeError;
 use crate::typeck::solver::error::to_external;
 use crate::typeck::solver::generalize::generalize;
@@ -111,10 +115,6 @@ use crate::typeck::solver::unify::{
     BinaryConstraint, Constraint, SpannedConstraint, solve_spanned,
 };
 use crate::typeck::solver::{EffectSignature, FnParamSpec, HMInference, env as hm_env};
-use crate::typeck::tensor_rules::{
-    self, MethodArg, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, StaticValue,
-    TensorRule,
-};
 use crate::typeck::trait_methods::TraitMethodTable;
 
 /// 一个 FnDef 名字在直接调用点的契约。

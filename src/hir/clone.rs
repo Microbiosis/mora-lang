@@ -678,7 +678,8 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
         HirStmtKind::Defer { .. } => HirStmtKind::Defer {
             body: kids.stmt_box(),
         },
-        HirStmtKind::Import(path) => HirStmtKind::Import(path.clone()),
+        HirStmtKind::Module(path) => HirStmtKind::Module(path.clone()),
+        HirStmtKind::Use(path) => HirStmtKind::Use(path.clone()),
         HirStmtKind::MacroDef { name, params, .. } => HirStmtKind::MacroDef {
             name: name.clone(),
             params: params.clone(),
@@ -696,7 +697,7 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
         HirStmtKind::Parallel { .. } => HirStmtKind::Parallel {
             body: kids.stmt_box(),
         },
-        HirStmtKind::Export { names, .. } => HirStmtKind::Export {
+        HirStmtKind::Public { names, .. } => HirStmtKind::Public {
             names: names.clone(),
             decl: kids.stmt_box(),
         },

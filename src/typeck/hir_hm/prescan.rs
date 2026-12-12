@@ -7,7 +7,7 @@ impl Inferencer {
     pub(crate) fn collect_top_level_names(&mut self, program: &HirProgram) {
         for stmt in &program.stmts {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             match &target.kind {
@@ -179,7 +179,7 @@ impl Inferencer {
     pub(crate) fn prescan_callable_decls(&mut self, program: &HirProgram) {
         for stmt in &program.stmts {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             match &target.kind {

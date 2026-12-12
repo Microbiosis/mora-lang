@@ -11,15 +11,15 @@
 // Run:   mora examples/llm_train_and_serve_e2e.mora
 // Check: mora --check examples/llm_train_and_serve_e2e.mora
 
-import "std/nn/layers"
-import "std/nn/optim"
-import "std/nn/tokenizer"
-import "std/nn/safetensors"
-import "std/nn/gguf"
-import "std/nn/serving"
-import "std/net/http"
-import "std/mcp"
-import "std/trace"
+mod "std/nn/layers"
+mod "std/nn/optim"
+mod "std/nn/tokenizer"
+mod "std/nn/safetensors"
+mod "std/nn/gguf"
+mod "std/nn/serving"
+mod "std/net/http"
+mod "std/mcp"
+mod "std/trace"
 
 trace_clear()
 trace_start()
@@ -39,73 +39,73 @@ let train_ids = tok.encode("mora trains fast", false, false)
 let inp_ids: list<int> = []
 let tgt_ids: list<int> = []
 let k = 0
-while k + 1 < train_ids.len()
-  assign inp_ids = inp_ids.push(train_ids[k])
-  assign tgt_ids = tgt_ids.push(train_ids[k + 1])
-  assign k = k + 1
-end
+while k + 1 < train_ids.len() {
+  inp_ids = inp_ids.push(train_ids[k])
+  tgt_ids = tgt_ids.push(train_ids[k + 1])
+  k = k + 1
+}
 
 let params = model.parameters()
 let opt = adamw_new(params, 0.05, 0.9, 0.999, 0.00000001, 0.001)
 let first_loss = 0.0
 let last_loss = 0.0
 let step = 0
-while step < 10
-  let loss_fn = fn(ps: list<DynTensor>)
+while step < 10 {
+  let loss_fn = fn(ps: list<DynTensor>) {
   let m = model.with_parameters(ps)
   let logits = m.forward(inp_ids)
   return cross_entropy_loss(logits, tgt_ids)
-  end
+  }
   let vg = value_and_grad(loss_fn)(params)
   let loss_v = float(vg[0])
   let grads = clip_grad_norm(vg[1], 5.0)
-  if step == 0 then
-    assign first_loss = loss_v
-  end
-  assign last_loss = loss_v
+  if step == 0 {
+    first_loss = loss_v
+  }
+  last_loss = loss_v
   let lr = cosine_lr_schedule(step, 2, 10, 0.06, 0.01)
   let upd = opt.step(params, grads, lr)
-  assign params = upd.params
-  assign opt = upd.state
-  assign step = step + 1
-end
-assign model = model.with_parameters(params)
+  params = upd.params
+  opt = upd.state
+  step = step + 1
+}
+model = model.with_parameters(params)
 assert(last_loss < first_loss * 0.7, "training must substantially decrease loss")
 print("Training loss:", first_loss, "->", last_loss, "PASS")
 
 print("=== 3. Checkpoint Round-Trip (Safetensors + GGUF v3 w/ BPE Metadata) ===")
 let orig_logits = model.forward(inp_ids)
 let st_meta: dict<string, string> = { "framework": "mora", "version": "0.112.0"}
-let st_buf = match safetensors_encode(model.state_dict(), st_meta) with
+let st_buf = match safetensors_encode(model.state_dict(), st_meta) {
   Ok(b) -> b
   Err(_) -> b""
-end
+}
 assert(st_buf.len() > 1)
 
 let gguf_meta = tok.to_gguf_metadata()
-let gguf_buf = match gguf_encode(model.state_dict(), gguf_meta, 32) with
+let gguf_buf = match gguf_encode(model.state_dict(), gguf_meta, 32) {
   Ok(b) -> b
   Err(_) -> b""
-end
+}
 assert(gguf_buf.len() > 1)
 
 let empty_t: dict<string, DynTensor> = {}
 let empty_m: dict<string, any> = {}
 let dec_res = gguf_decode(gguf_buf, "cpu")
-let reloaded_tensors = match dec_res with
+let reloaded_tensors = match dec_res {
   Ok(f) -> f.tensors
   Err(_) -> empty_t
-end
-let reloaded_meta = match dec_res with
+}
+let reloaded_meta = match dec_res {
   Ok(f) -> f.header.metadata
   Err(_) -> empty_m
-end
+}
 let reloaded_model = causal_lm_from_state_dict(cfg, reloaded_tensors)
 let reloaded_tok = from_gguf_metadata(reloaded_meta)
 let reloaded_logits = reloaded_model.forward(inp_ids)
-let reload_diff = unpack orig_logits as a: Tensor<D, S, Dev>, reloaded_logits as b: Tensor<D, S, Dev> in
+let reload_diff = unpack orig_logits as a: Tensor<D, S, Dev>, reloaded_logits as b: Tensor<D, S, Dev> {
   float((a - b).abs().max())
-end
+}
 assert(reload_diff < 0.00001, "GGUF reloaded weights must match exactly")
 print("Safetensors bytes:", st_buf.len(), "GGUF v3 bytes:", gguf_buf.len(), "max_diff:", reload_diff)
 
@@ -131,17 +131,17 @@ let r2_body = "{\"model\":\"mora-e2e-mini\",\"messages\":[{\"role\":\"system\",\
 let sse = open_sse_post(addr, "/v1/chat/completions", r2_body)
 let chunks = 0
 let got_done = false
-while true
+while true {
   let ev = sse_read_event(sse)
-  if ev.data == "" then
+  if ev.data == "" {
     break
-  end
-  if ev.data == "[DONE]" then
-    assign got_done = true
+  }
+  if ev.data == "[DONE]" {
+    got_done = true
     break
-  end
-  assign chunks = chunks + 1
-end
+  }
+  chunks = chunks + 1
+}
 sse.close()
 assert(got_done and chunks >= 2)
 

@@ -136,11 +136,6 @@ impl TokenKind {
         match self {
             Self::Identifier
             | Self::Let
-            | Self::Mut
-            | Self::Fn
-            | Self::Mod
-            | Self::Use
-            | Self::Pub
             | Self::Const
             | Self::Struct
             | Self::Enum
@@ -185,6 +180,11 @@ impl TokenKind {
             | Self::As
             | Self::With
             | Self::Where => SyntaxKind::Ident,
+            Self::Mut => SyntaxKind::MutKw,
+            Self::Fn => SyntaxKind::FnKw,
+            Self::Mod => SyntaxKind::ModKw,
+            Self::Use => SyntaxKind::UseKw,
+            Self::Pub => SyntaxKind::PubKw,
             Self::IntLiteral => SyntaxKind::IntLit,
             Self::FloatLiteral => SyntaxKind::FloatLit,
             Self::TypedIntLiteral => SyntaxKind::TypedIntLit,
@@ -233,7 +233,8 @@ impl TokenKind {
             Self::Semicolon => SyntaxKind::Semicolon,
             Self::Amp => SyntaxKind::Amp,
             Self::AmpMut => SyntaxKind::AmpMut,
-            Self::Hash | Self::Error => SyntaxKind::Error,
+            Self::Hash => SyntaxKind::Hash,
+            Self::Error => SyntaxKind::Error,
             Self::Whitespace => SyntaxKind::Whitespace,
             Self::Newline => SyntaxKind::Newline,
             Self::Comment => SyntaxKind::Comment,

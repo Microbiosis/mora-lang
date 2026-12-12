@@ -226,7 +226,7 @@ fn collect_assign_targets(stmts: &[mora::hir::HirStmt], out: &mut Vec<String>) {
     for stmt in stmts {
         match &stmt.kind {
             HirStmtKind::Assign { target, .. } => out.push(target.clone()),
-            HirStmtKind::Export { decl, .. } => {
+            HirStmtKind::Public { decl, .. } => {
                 let one = std::slice::from_ref(decl.as_ref());
                 collect_assign_targets(one, out);
             }

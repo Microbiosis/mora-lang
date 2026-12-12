@@ -76,7 +76,7 @@ pub(crate) fn program_type_and_effect_names(program: &HirProgram) -> (Vec<String
     let mut effect_names = Vec::new();
     for stmt in &program.stmts {
         let decl = match &stmt.kind {
-            HirStmtKind::Export { decl, .. } => decl.as_ref(),
+            HirStmtKind::Public { decl, .. } => decl.as_ref(),
             _ => stmt,
         };
         match &decl.kind {

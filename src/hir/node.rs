@@ -466,7 +466,8 @@ pub enum HirStmtKind {
     Defer {
         body: Box<HirStmt>,
     },
-    Import(String),
+    Module(String),
+    Use(String),
     MacroDef {
         name: String,
         params: Vec<String>,
@@ -480,7 +481,7 @@ pub enum HirStmtKind {
     Parallel {
         body: Box<HirStmt>,
     },
-    Export {
+    Public {
         names: Vec<String>,
         decl: Box<HirStmt>,
     },
@@ -590,7 +591,7 @@ impl HirStmt {
             | HirStmtKind::MacroDef { body, .. }
             | HirStmtKind::Parallel { body }
             | HirStmtKind::Worker { body, .. } => out.push(Work::Stmt(*body)),
-            HirStmtKind::Export { decl, .. } => out.push(Work::Stmt(*decl)),
+            HirStmtKind::Public { decl, .. } => out.push(Work::Stmt(*decl)),
             HirStmtKind::Transaction { body, compensation } => {
                 out.push(Work::Stmt(*body));
                 out.push(Work::Stmt(*compensation));
@@ -629,7 +630,8 @@ impl HirStmt {
             | HirStmtKind::Continue { .. }
             | HirStmtKind::TypeAlias { .. }
             | HirStmtKind::EnumDef { .. }
-            | HirStmtKind::Import(_)
+            | HirStmtKind::Module(_)
+            | HirStmtKind::Use(_)
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
             | HirStmtKind::Rollback => {}

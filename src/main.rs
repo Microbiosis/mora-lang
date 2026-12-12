@@ -72,6 +72,9 @@ fn dispatch() -> i32 {
                     "  mora fmt [paths...]        Format Mora source files [--check] [--stdout]"
                 );
                 println!(
+                    "  mora migrate [paths...]    Migrate legacy Mora syntax [--check | --apply]"
+                );
+                println!(
                     "  mora test [paths...]       Discover & run *_test.mora / test_*.mora [--filter <pat>] [--jobs <N>]"
                 );
                 println!(
@@ -87,9 +90,12 @@ fn dispatch() -> i32 {
                 println!("  mora --help                Show this help");
                 return 0;
             }
-            // `fmt`, `test`, `profile`, and `bench` skip the interactive banner so stdout/stderr stay pipe-clean.
+            // `fmt`, `migrate`, `test`, `profile`, and `bench` skip the interactive banner so stdout/stderr stay pipe-clean.
             "fmt" => {
                 return mora::cli::fmt::run_fmt(&args[2..]);
+            }
+            "migrate" => {
+                return mora::cli::migrate::run_migrate(&args[2..]);
             }
             "test" => {
                 return mora::cli::test_runner::run_test(&args[2..], None);

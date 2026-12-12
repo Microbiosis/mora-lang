@@ -164,7 +164,7 @@ impl<'a> SymbolBuilder<'a> {
     fn predeclare_functions(&mut self, stmts: &'a [HirStmt]) {
         for stmt in stmts {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             if let HirStmtKind::FnDef { name, .. } = &target.kind

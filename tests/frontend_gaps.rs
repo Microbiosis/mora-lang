@@ -349,11 +349,11 @@ fn export_wraps_trait_macro_and_kernel_declarations() {
     assert_eq!(
         top,
         vec![
-            SyntaxKind::ExportDecl,
+            SyntaxKind::PublicDecl,
             SyntaxKind::TraitDef,
-            SyntaxKind::ExportDecl,
+            SyntaxKind::PublicDecl,
             SyntaxKind::MacroDef,
-            SyntaxKind::ExportDecl,
+            SyntaxKind::PublicDecl,
             SyntaxKind::KernelDef,
         ],
         "export 包裹器与被导出声明必须是两个兄弟节点（与 export task 同一形状）: {top:?}"
@@ -367,7 +367,7 @@ fn export_wraps_trait_macro_and_kernel_declarations() {
         ("k", "KernelDef"),
     ];
     for (index, (name, kind)) in expected.iter().enumerate() {
-        let HirStmtKind::Export { names, decl } = &stmt_of_kind(&program, index).kind else {
+        let HirStmtKind::Public { names, decl } = &stmt_of_kind(&program, index).kind else {
             panic!(
                 "第 {index} 条语句必须是 Export: {:?}",
                 stmt_of_kind(&program, index).kind
@@ -384,7 +384,7 @@ fn export_wraps_trait_macro_and_kernel_declarations() {
     }
 
     // 形参信息在 export 包裹后仍然完整。
-    let HirStmtKind::Export { decl, .. } = &stmt_of_kind(&program, 1).kind else {
+    let HirStmtKind::Public { decl, .. } = &stmt_of_kind(&program, 1).kind else {
         panic!("第 1 条语句必须是 Export");
     };
     let HirStmtKind::MacroDef { params, .. } = &decl.kind else {

@@ -117,7 +117,7 @@ fn replace_rigid_name(rendered: &str, binder: &str, replacement: &str) -> String
 /// Stable identity for a local impl declaration.
 pub(crate) fn local_origin(stmt: &HirStmt) -> String {
     let decl = match &stmt.kind {
-        HirStmtKind::Export { decl, .. } => decl.as_ref(),
+        HirStmtKind::Public { decl, .. } => decl.as_ref(),
         _ => stmt,
     };
     format!("<local>:{}:{}", decl.span.span.line, decl.span.span.column)
@@ -130,7 +130,7 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
     let mut children = Vec::new();
     while let Some(stmt) = stack.pop() {
         let decl = match &stmt.kind {
-            HirStmtKind::Export { decl, .. } => decl.as_ref(),
+            HirStmtKind::Public { decl, .. } => decl.as_ref(),
             _ => stmt,
         };
         if let HirStmtKind::ImplDef {
@@ -166,7 +166,7 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
                 span: Some(decl.span.span),
             });
         }
-        if matches!(stmt.kind, HirStmtKind::Export { .. }) {
+        if matches!(stmt.kind, HirStmtKind::Public { .. }) {
             continue;
         }
         children.clear();

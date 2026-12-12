@@ -211,11 +211,11 @@ pub fn collect_templates(
     let mut diagnostics = Vec::new();
     for mut stmt in stmts {
         let binding_name = stmt_binding_name(&stmt).map(str::to_string);
-        let exported = matches!(&stmt.kind, HirStmtKind::Export { .. });
+        let exported = matches!(&stmt.kind, HirStmtKind::Public { .. });
         let is_macro_def = matches!(&stmt.kind, HirStmtKind::MacroDef { .. })
             || matches!(
                 &stmt.kind,
-                HirStmtKind::Export { decl, .. } if matches!(&decl.kind, HirStmtKind::MacroDef { .. })
+                HirStmtKind::Public { decl, .. } if matches!(&decl.kind, HirStmtKind::MacroDef { .. })
             );
         let definition_bindings: HashSet<String> = visible_bindings.keys().cloned().collect();
         let definition_binding_ids: BTreeMap<String, NodeIdRef> = visible_bindings
@@ -235,13 +235,13 @@ pub fn collect_templates(
         let kind = mem::replace(&mut stmt.kind, HirStmtKind::Commit);
         let extracted = match kind {
             HirStmtKind::MacroDef { name, params, body } => Some((name, params, *body)),
-            HirStmtKind::Export { names, mut decl } => {
+            HirStmtKind::Public { names, mut decl } => {
                 let decl_kind = mem::replace(&mut decl.kind, HirStmtKind::Commit);
                 match decl_kind {
                     HirStmtKind::MacroDef { name, params, body } => Some((name, params, *body)),
                     other => {
                         decl.kind = other;
-                        stmt.kind = HirStmtKind::Export { names, decl };
+                        stmt.kind = HirStmtKind::Public { names, decl };
                         None
                     }
                 }
@@ -318,7 +318,7 @@ fn stmt_binding_name(stmt: &HirStmt) -> Option<&str> {
         | HirStmtKind::Worker { name, .. }
         | HirStmtKind::KernelDef { name, .. }
         | HirStmtKind::MacroDef { name, .. } => Some(name),
-        HirStmtKind::Export { decl, .. } => stmt_binding_name(decl),
+        HirStmtKind::Public { decl, .. } => stmt_binding_name(decl),
         _ => None,
     }
 }

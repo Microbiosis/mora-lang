@@ -40,7 +40,7 @@ impl Inferencer {
             } => Some(self.infer_loop(var, iterable, body)),
             // export 只影响跨模块可见性，类型与效果和不加 export 时相同：透明遍历
             // 被包裹声明。否则 `export let` 的绑定不会登记、其值也不会被遍历。
-            HirStmtKind::Export { decl, .. } => self.infer_stmt(decl),
+            HirStmtKind::Public { decl, .. } => self.infer_stmt(decl),
             // 构造族 6：其余语句/声明的子表达式遍历。声明本身没有值类型，
             // 统一返回 nil；子表达式逐个推断并登记结论。
             HirStmtKind::StructDef { name, fields, .. } => {
@@ -225,7 +225,8 @@ impl Inferencer {
             // 纯声明/空语句：没有子表达式（或子表达式已由预扫描消费）。
             HirStmtKind::TypeAlias { .. }
             | HirStmtKind::EnumDef { .. }
-            | HirStmtKind::Import(_)
+            | HirStmtKind::Module(_)
+            | HirStmtKind::Use(_)
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
             | HirStmtKind::Rollback

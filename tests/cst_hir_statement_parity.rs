@@ -37,7 +37,7 @@ fn cst_top_level_statements(root: &SyntaxNode) -> usize {
     root.children()
         .iter()
         .filter(|element| match element {
-            SyntaxElement::Node(node) => node.kind() != SyntaxKind::ExportDecl,
+            SyntaxElement::Node(node) => node.kind() != SyntaxKind::PublicDecl,
             SyntaxElement::Token(_) => false,
         })
         .count()
@@ -108,7 +108,7 @@ fn std_net_http_keeps_every_top_level_task() {
     let mut task_names = Vec::new();
     for stmt in program.stmts.iter() {
         let kind = match &stmt.kind {
-            HirStmtKind::Export { decl, .. } => &decl.kind,
+            HirStmtKind::Public { decl, .. } => &decl.kind,
             other => other,
         };
         if let HirStmtKind::FnDef { name, .. } = kind {

@@ -231,7 +231,7 @@ pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
     }
 }
 
-fn nesting_diagnostic(tokens: &[LosslessLexeme]) -> Option<MigrationDiagnostic> {
+pub(super) fn nesting_diagnostic(tokens: &[LosslessLexeme]) -> Option<MigrationDiagnostic> {
     let mut depth = 0usize;
     for token in tokens {
         match token.kind {
@@ -815,12 +815,26 @@ impl<'a> ExpressionParser<'a> {
     }
 }
 
-fn valid_expression_tokens(tokens: &[LosslessLexeme], start: usize, end: usize) -> bool {
+pub(super) fn valid_expression_tokens(tokens: &[LosslessLexeme], start: usize, end: usize) -> bool {
     let indices = significant_indices(tokens, start, end);
     ExpressionParser::parse(tokens, &indices)
 }
 
-fn valid_decoded_literal(text: &str) -> bool {
+pub(super) fn valid_tag_token_range(tokens: &[LosslessLexeme], open: usize, close: usize) -> bool {
+    let mut edits = Vec::new();
+    let mut covered = vec![false; tokens.len()];
+    valid_tag_arguments(
+        &RuleContext {
+            tokens,
+            edits: &mut edits,
+            covered: &mut covered,
+        },
+        open,
+        close,
+    )
+}
+
+pub(super) fn valid_decoded_literal(text: &str) -> bool {
     let tokens = Lexer::new(text).scan_tokens();
     tokens.len() == 2
         && matches!(
@@ -834,7 +848,7 @@ fn valid_decoded_literal(text: &str) -> bool {
         && matches!(&tokens[1].token_type, TokenType::EOF)
 }
 
-fn valid_string_literal(text: &str) -> bool {
+pub(super) fn valid_string_literal(text: &str) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() < 2 || bytes[0] != b'"' || bytes[bytes.len() - 1] != b'"' {
         return false;
@@ -860,7 +874,7 @@ fn valid_string_literal(text: &str) -> bool {
     true
 }
 
-fn valid_bytes_literal(text: &str) -> bool {
+pub(super) fn valid_bytes_literal(text: &str) -> bool {
     let bytes = text.as_bytes();
     if bytes.len() < 3 || !text.starts_with("b\"") || bytes[bytes.len() - 1] != b'"' {
         return false;
@@ -895,7 +909,7 @@ fn valid_bytes_literal(text: &str) -> bool {
     true
 }
 
-fn valid_lifetime_literal(text: &str) -> bool {
+pub(super) fn valid_lifetime_literal(text: &str) -> bool {
     let mut chars = text.chars();
     chars.next() == Some('\'')
         && chars.next().is_some_and(|ch| ch.is_alphabetic())

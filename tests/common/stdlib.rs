@@ -34,6 +34,7 @@
 //! （「删掉它程序就写不出来吗」）是设计判断，由清单里的 `why` 记录，不自动判定。
 
 use mora::hir::node::{HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use mora::hir::{NodeIdGen, parse_hir};
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -422,24 +423,24 @@ pub fn std_modules_on_disk() -> BTreeSet<String> {
     out
 }
 
-/// 模块源码里的 `import "..."` 列表。
+/// 模块源码里的 v2 `mod "..."` / `use "..."` 依赖列表。
 pub fn imports_of(spec: &str) -> Vec<String> {
     let rel = spec.strip_prefix("std/").unwrap_or(spec);
     let path = manifest_dir().join("std").join(format!("{rel}.mora"));
     let Ok(text) = std::fs::read_to_string(&path) else {
         return Vec::new();
     };
-    let mut out = Vec::new();
-    for line in text.lines() {
-        let line = line.trim();
-        if let Some(rest) = line.strip_prefix("import ")
-            && let Some(inner) = rest.trim().strip_prefix('"')
-            && let Some(end) = inner.find('"')
-        {
-            out.push(inner[..end].to_string());
-        }
-    }
-    out
+    let mut ids = NodeIdGen::new();
+    let program = parse_hir(&text, &mut ids)
+        .unwrap_or_else(|errors| panic!("parse {spec} for dependency scan: {errors:?}"));
+    program
+        .stmts
+        .iter()
+        .filter_map(|stmt| match &stmt.kind {
+            HirStmtKind::Module(path) | HirStmtKind::Use(path) => Some(path.clone()),
+            _ => None,
+        })
+        .collect()
 }
 
 // ── 声明/常量判定（库的顶层规则）──
@@ -470,11 +471,12 @@ pub fn is_declaration(stmt: &HirStmt) -> bool {
         | HirStmtKind::TraitDef { .. }
         | HirStmtKind::ImplDef { .. }
         | HirStmtKind::KernelDef { .. }
-        | HirStmtKind::Import(_)
+        | HirStmtKind::Module(_)
+        | HirStmtKind::Use(_)
         | HirStmtKind::MacroDef { .. }
         | HirStmtKind::EffectSig { .. } => true,
         // `export` 包着的必须本身也是声明，或是**导出的常量**（编译期常量）。
-        HirStmtKind::Export { decl, .. } => {
+        HirStmtKind::Public { decl, .. } => {
             is_declaration(decl)
                 || match &decl.kind {
                     HirStmtKind::Let { value, .. } => {

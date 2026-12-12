@@ -618,7 +618,7 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
-        HirStmtKind::Import(path) => {
+        HirStmtKind::Module(path) | HirStmtKind::Use(path) => {
             stack
                 .current_mut()
                 .emit(ControlInst::Import { path: path.clone() });
@@ -633,7 +633,7 @@ pub(super) fn lower_stmt(
 
         HirStmtKind::Parallel { body } => lower_parallel(stack, prog, body),
 
-        HirStmtKind::Export { names, decl } => {
+        HirStmtKind::Public { names, decl } => {
             let outcome = lower_stmt(stack, prog, decl, false)?;
             for n in names {
                 let internal = prog.exports.internal_name(n);

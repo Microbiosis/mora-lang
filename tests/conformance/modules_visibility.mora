@@ -1,25 +1,25 @@
--- 范式 9：模块与可见性。
--- 覆盖：import 声明、export 包裹的声明、私有声明、跨声明引用。
--- 边界：HIR import 预扫描（collect_imported_symbols_hir）只投影 export 声明；
--- 跨模块可见性由 tests/frontend_gaps.rs 与 hir_hm 的 import 测试覆盖。
+// 范式 9：模块与可见性。
+// 覆盖：import 声明、export 包裹的声明、私有声明、跨声明引用。
+// 边界：HIR import 预扫描（collect_imported_symbols_hir）只投影 export 声明；
+// 跨模块可见性由 tests/frontend_gaps.rs 与 hir_hm 的 import 测试覆盖。
 
-import "std/io"
+mod "std/io"
 
-struct Point
+struct Point {
   x: int
   y: int
-end
+}
 
-task private_helper(p: Point): int
+fn private_helper(p: Point): int {
   return p.x + p.y
-end
+}
 
-export task origin(): Point
-  return Point(x=0, y=0)
-end
+pub fn origin(): Point {
+  return Point(x = 0, y = 0)
+}
 
-export let version: string = "w0"
+pub let version: string = "w0"
 
-let p = Point(x=1, y=2)
+let p = Point(x = 1, y = 2)
 let sum = private_helper(p)
 [sum, origin(), version]

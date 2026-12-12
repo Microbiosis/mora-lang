@@ -5,7 +5,7 @@
 //! - runtime::builtins::RUNTIME_BUILTIN_NAMES —— 10（Property）；
 //! - value::MODULE_OBJECTS —— 9（Module）；
 //! - STAGE3B_TYPES_AND_CTORS（Stage 3B 数值类型与 Tensor 构造子）—— 7（Class）；
-//! - CANONICAL_KEYWORDS —— 14（Keyword）。
+//! - CANONICAL_KEYWORDS —— v2 关键字（Keyword）。
 //!
 //! 所有条目按名称去重，先到先得；请求期只读 AnalysisSnapshot。
 
@@ -17,26 +17,23 @@ use crate::lsp::server::DocumentState;
 
 const CANONICAL_KEYWORDS: &[&str] = &[
     "let",
-    "task",
+    "mut",
+    "fn",
     "if",
-    "then",
     "else",
-    "end",
     "for",
     "in",
     "return",
-    "fn",
     "true",
     "false",
     "nil",
     "match",
-    "with",
-    "import",
-    "export",
+    "mod",
+    "use",
+    "pub",
     "parallel",
     "break",
     "continue",
-    "do",
     "while",
     "loop",
     "as",
@@ -58,7 +55,6 @@ const CANONICAL_KEYWORDS: &[&str] = &[
     "default",
     "timeout",
     "when",
-    "assign",
     "unpack",
     "transaction",
     "worker",

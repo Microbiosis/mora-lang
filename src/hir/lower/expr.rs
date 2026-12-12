@@ -863,7 +863,7 @@ impl<'a> Lower<'a> {
         for element in node.children() {
             match element {
                 SyntaxElement::Token(token) => {
-                    if token.kind() == SyntaxKind::InKw {
+                    if token.kind() == SyntaxKind::InKw || token.kind() == SyntaxKind::LBrace {
                         saw_in = true;
                     }
                 }

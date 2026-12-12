@@ -367,7 +367,7 @@ impl Checker<'_> {
             HirStmtKind::Let { .. } => self.infer_let(stmt, None),
             HirStmtKind::Expr(expr) => self.infer_expr(expr),
             HirStmtKind::FnDef { .. } => self.infer_fn_def(stmt),
-            HirStmtKind::Export { decl, .. } => self.infer_stmt(decl),
+            HirStmtKind::Public { decl, .. } => self.infer_stmt(decl),
             HirStmtKind::Return(value) => {
                 let target = self.return_targets.last().cloned().ok_or_else(|| {
                     CoreError::unsupported_stmt(
@@ -488,7 +488,7 @@ impl Checker<'_> {
         for stmt in &program.stmts {
             match &stmt.kind {
                 HirStmtKind::FnDef { .. } => self.prepare_fn_def(stmt)?,
-                HirStmtKind::Export { decl, .. }
+                HirStmtKind::Public { decl, .. }
                     if matches!(decl.kind, HirStmtKind::FnDef { .. }) =>
                 {
                     self.prepare_fn_def(decl)?;

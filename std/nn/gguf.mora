@@ -10,51 +10,51 @@
 // - Automatic GGML reversed-dimension ↔ Mora row-major shape conversion
 // - Lazy header-only `inspect(path)` and single-tensor range `load_tensor(path, name, device?)`
 
-export let GGUF_DEFAULT_ALIGNMENT: int = 32
+pub let GGUF_DEFAULT_ALIGNMENT: int = 32
 
 // Official GGUF metadata value type tags (`gguf_type`)
-export let GGUF_TYPE_UINT8: int = 0
-export let GGUF_TYPE_INT8: int = 1
-export let GGUF_TYPE_UINT16: int = 2
-export let GGUF_TYPE_INT16: int = 3
-export let GGUF_TYPE_UINT32: int = 4
-export let GGUF_TYPE_INT32: int = 5
-export let GGUF_TYPE_FLOAT32: int = 6
-export let GGUF_TYPE_BOOL: int = 7
-export let GGUF_TYPE_STRING: int = 8
-export let GGUF_TYPE_ARRAY: int = 9
-export let GGUF_TYPE_UINT64: int = 10
-export let GGUF_TYPE_INT64: int = 11
-export let GGUF_TYPE_FLOAT64: int = 12
+pub let GGUF_TYPE_UINT8: int = 0
+pub let GGUF_TYPE_INT8: int = 1
+pub let GGUF_TYPE_UINT16: int = 2
+pub let GGUF_TYPE_INT16: int = 3
+pub let GGUF_TYPE_UINT32: int = 4
+pub let GGUF_TYPE_INT32: int = 5
+pub let GGUF_TYPE_FLOAT32: int = 6
+pub let GGUF_TYPE_BOOL: int = 7
+pub let GGUF_TYPE_STRING: int = 8
+pub let GGUF_TYPE_ARRAY: int = 9
+pub let GGUF_TYPE_UINT64: int = 10
+pub let GGUF_TYPE_INT64: int = 11
+pub let GGUF_TYPE_FLOAT64: int = 12
 
 // Official GGML tensor type IDs (`ggml_type`)
-export let GGML_TYPE_F32: int = 0
-export let GGML_TYPE_F16: int = 1
-export let GGML_TYPE_Q4_0: int = 2
-export let GGML_TYPE_Q8_0: int = 8
-export let GGML_TYPE_I8: int = 24
-export let GGML_TYPE_I16: int = 25
-export let GGML_TYPE_I32: int = 26
-export let GGML_TYPE_I64: int = 27
-export let GGML_TYPE_F64: int = 28
-export let GGML_TYPE_BF16: int = 30
+pub let GGML_TYPE_F32: int = 0
+pub let GGML_TYPE_F16: int = 1
+pub let GGML_TYPE_Q4_0: int = 2
+pub let GGML_TYPE_Q8_0: int = 8
+pub let GGML_TYPE_I8: int = 24
+pub let GGML_TYPE_I16: int = 25
+pub let GGML_TYPE_I32: int = 26
+pub let GGML_TYPE_I64: int = 27
+pub let GGML_TYPE_F64: int = 28
+pub let GGML_TYPE_BF16: int = 30
 
-export struct GgufMetaValue
+pub struct GgufMetaValue {
   value_type: int = 8
   value: any = ""
   elem_type: int = -1
-end
+}
 
-export struct GgufTensorInfo
+pub struct GgufTensorInfo {
   name: string = ""
   dims: list<int>
   ggml_type: int = 0
   type_name: string = "F32"
   offset: int = 0
   nbytes: int = 0
-end
+}
 
-export struct GgufHeader
+pub struct GgufHeader {
   version: int = 3
   tensor_count: int = 0
   kv_count: int = 0
@@ -63,468 +63,468 @@ export struct GgufHeader
   metadata: dict<string, any>
   metadata_types: dict<string, int>
   tensors: dict<string, GgufTensorInfo>
-end
+}
 
-export struct GgufFile
+pub struct GgufFile {
   header: GgufHeader
   metadata: dict<string, any>
   tensors: dict<string, DynTensor>
-end
+}
 
-struct ReadResult
+struct ReadResult {
   ok: bool
   val: any
   next_pos: int
   error: string
-end
+}
 
 // Typed metadata constructors for full 13-type GGUF v3 metadata control
-export task meta_u8(v: int): GgufMetaValue
+pub fn meta_u8(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_UINT8, value = v, elem_type = -1)
-end
-export task meta_i8(v: int): GgufMetaValue
+}
+pub fn meta_i8(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_INT8, value = v, elem_type = -1)
-end
-export task meta_u16(v: int): GgufMetaValue
+}
+pub fn meta_u16(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_UINT16, value = v, elem_type = -1)
-end
-export task meta_i16(v: int): GgufMetaValue
+}
+pub fn meta_i16(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_INT16, value = v, elem_type = -1)
-end
-export task meta_u32(v: int): GgufMetaValue
+}
+pub fn meta_u32(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_UINT32, value = v, elem_type = -1)
-end
-export task meta_i32(v: int): GgufMetaValue
+}
+pub fn meta_i32(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_INT32, value = v, elem_type = -1)
-end
-export task meta_u64(v: int): GgufMetaValue
+}
+pub fn meta_u64(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_UINT64, value = v, elem_type = -1)
-end
-export task meta_i64(v: int): GgufMetaValue
+}
+pub fn meta_i64(v: int): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_INT64, value = v, elem_type = -1)
-end
-export task meta_f32(v: float): GgufMetaValue
+}
+pub fn meta_f32(v: float): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_FLOAT32, value = v, elem_type = -1)
-end
-export task meta_f64(v: float): GgufMetaValue
+}
+pub fn meta_f64(v: float): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_FLOAT64, value = v, elem_type = -1)
-end
-export task meta_bool(v: bool): GgufMetaValue
+}
+pub fn meta_bool(v: bool): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_BOOL, value = v, elem_type = -1)
-end
-export task meta_string(v: string): GgufMetaValue
+}
+pub fn meta_string(v: string): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_STRING, value = v, elem_type = -1)
-end
-export task meta_array(elem_type: int, items: list<any>): GgufMetaValue
+}
+pub fn meta_array(elem_type: int, items: list<any>): GgufMetaValue {
   return GgufMetaValue(value_type = GGUF_TYPE_ARRAY, value = items, elem_type = elem_type)
-end
+}
 
-export task ggml_type_name(tid: int): string
-  if tid == GGML_TYPE_F32 then return "F32" end
-  if tid == GGML_TYPE_F16 then return "F16" end
-  if tid == GGML_TYPE_Q4_0 then return "Q4_0" end
-  if tid == GGML_TYPE_Q8_0 then return "Q8_0" end
-  if tid == GGML_TYPE_I8 then return "I8" end
-  if tid == GGML_TYPE_I16 then return "I16" end
-  if tid == GGML_TYPE_I32 then return "I32" end
-  if tid == GGML_TYPE_I64 then return "I64" end
-  if tid == GGML_TYPE_F64 then return "F64" end
-  if tid == GGML_TYPE_BF16 then return "BF16" end
+pub fn ggml_type_name(tid: int): string {
+  if tid == GGML_TYPE_F32 { return "F32"}
+  if tid == GGML_TYPE_F16 { return "F16"}
+  if tid == GGML_TYPE_Q4_0 { return "Q4_0"}
+  if tid == GGML_TYPE_Q8_0 { return "Q8_0"}
+  if tid == GGML_TYPE_I8 { return "I8"}
+  if tid == GGML_TYPE_I16 { return "I16"}
+  if tid == GGML_TYPE_I32 { return "I32"}
+  if tid == GGML_TYPE_I64 { return "I64"}
+  if tid == GGML_TYPE_F64 { return "F64"}
+  if tid == GGML_TYPE_BF16 { return "BF16"}
   return "UNKNOWN(" + str(tid) + ")"
-end
+}
 
-export task mora_to_ggml_type(dt: string): int
-  if dt == "f32" then return GGML_TYPE_F32 end
-  if dt == "f16" then return GGML_TYPE_F16 end
-  if dt == "bf16" then return GGML_TYPE_BF16 end
-  if dt == "f64" then return GGML_TYPE_F64 end
-  if dt == "i8" then return GGML_TYPE_I8 end
-  if dt == "i16" then return GGML_TYPE_I16 end
-  if dt == "i32" then return GGML_TYPE_I32 end
-  if dt == "i64" then return GGML_TYPE_I64 end
+pub fn mora_to_ggml_type(dt: string): int {
+  if dt == "f32" { return GGML_TYPE_F32}
+  if dt == "f16" { return GGML_TYPE_F16}
+  if dt == "bf16" { return GGML_TYPE_BF16}
+  if dt == "f64" { return GGML_TYPE_F64}
+  if dt == "i8" { return GGML_TYPE_I8}
+  if dt == "i16" { return GGML_TYPE_I16}
+  if dt == "i32" { return GGML_TYPE_I32}
+  if dt == "i64" { return GGML_TYPE_I64}
   return -1
-end
+}
 
-export task ggml_to_mora_dtype(tid: int): string
-  if tid == GGML_TYPE_F32 then return "f32" end
-  if tid == GGML_TYPE_F16 then return "f16" end
-  if tid == GGML_TYPE_BF16 then return "bf16" end
-  if tid == GGML_TYPE_F64 then return "f64" end
-  if tid == GGML_TYPE_I8 then return "i8" end
-  if tid == GGML_TYPE_I16 then return "i16" end
-  if tid == GGML_TYPE_I32 then return "i32" end
-  if tid == GGML_TYPE_I64 then return "i64" end
+pub fn ggml_to_mora_dtype(tid: int): string {
+  if tid == GGML_TYPE_F32 { return "f32"}
+  if tid == GGML_TYPE_F16 { return "f16"}
+  if tid == GGML_TYPE_BF16 { return "bf16"}
+  if tid == GGML_TYPE_F64 { return "f64"}
+  if tid == GGML_TYPE_I8 { return "i8"}
+  if tid == GGML_TYPE_I16 { return "i16"}
+  if tid == GGML_TYPE_I32 { return "i32"}
+  if tid == GGML_TYPE_I64 { return "i64"}
   return ""
-end
+}
 
-task ggml_tensor_nbytes(tid: int, numel: int): int
-  if tid == GGML_TYPE_F32 or tid == GGML_TYPE_I32 then return numel * 4 end
-  if tid == GGML_TYPE_F16 or tid == GGML_TYPE_BF16 or tid == GGML_TYPE_I16 then return numel * 2 end
-  if tid == GGML_TYPE_F64 or tid == GGML_TYPE_I64 then return numel * 8 end
-  if tid == GGML_TYPE_I8 then return numel end
-  if tid == GGML_TYPE_Q8_0 then
-    if numel % 32 != 0 then return -1 end
-    return(numel / 32) * 34
-  end
-  if tid == GGML_TYPE_Q4_0 then
-    if numel % 32 != 0 then return -1 end
-    return(numel / 32) * 18
-  end
+fn ggml_tensor_nbytes(tid: int, numel: int): int {
+  if tid == GGML_TYPE_F32 or tid == GGML_TYPE_I32 { return numel * 4}
+  if tid == GGML_TYPE_F16 or tid == GGML_TYPE_BF16 or tid == GGML_TYPE_I16 { return numel * 2}
+  if tid == GGML_TYPE_F64 or tid == GGML_TYPE_I64 { return numel * 8}
+  if tid == GGML_TYPE_I8 { return numel}
+  if tid == GGML_TYPE_Q8_0 {
+    if numel % 32 != 0 { return -1}
+    return (numel / 32) * 34
+  }
+  if tid == GGML_TYPE_Q4_0 {
+    if numel % 32 != 0 { return -1}
+    return (numel / 32) * 18
+  }
   return -1
-end
+}
 
-task align_up(offset: int, alignment: int): int
+fn align_up(offset: int, alignment: int): int {
   let rem = offset % alignment
-  if rem == 0 then return offset end
+  if rem == 0 { return offset}
   return offset + (alignment - rem)
-end
+}
 
-task reverse_int_list(xs: list<int>): list<int>
+fn reverse_int_list(xs: list<int>): list<int> {
   let out: list<int> = []
   let i = xs.len() - 1
-  while i >= 0
-    assign out = out.push(xs.get(i))
-    assign i = i - 1
-  end
+  while i >= 0 {
+    out = out.push(xs.get(i))
+    i = i - 1
+  }
   return out
-end
+}
 
 // Little-endian primitive encoders over first-class `bytes`
-task enc_u8(v: int): bytes
+fn enc_u8(v: int): bytes {
   return b"".push(v & 255)
-end
-task enc_i8(v: int): bytes
-  let u = if v < 0 then v + 256 else v end
+}
+fn enc_i8(v: int): bytes {
+  let u = if v < 0 { v + 256} else { v}
   return b"".push(u & 255)
-end
-task enc_u16(v: int): bytes
+}
+fn enc_u16(v: int): bytes {
   return b"".push_u16_le(v)
-end
-task enc_i16(v: int): bytes
+}
+fn enc_i16(v: int): bytes {
   return b"".push_i16_le(v)
-end
-task enc_u32(v: int): bytes
+}
+fn enc_u32(v: int): bytes {
   return b"".push_u32_le(v)
-end
-task enc_i32(v: int): bytes
+}
+fn enc_i32(v: int): bytes {
   return b"".push_i32_le(v)
-end
-task enc_u64(v: int): bytes
+}
+fn enc_u64(v: int): bytes {
   return b"".push_i64_le(v)
-end
-task enc_i64(v: int): bytes
+}
+fn enc_i64(v: int): bytes {
   return b"".push_i64_le(v)
-end
-task enc_f32(v: float): bytes
+}
+fn enc_f32(v: float): bytes {
   return b"".push_f32_le(v)
-end
-task enc_f64(v: float): bytes
+}
+fn enc_f64(v: float): bytes {
   return b"".push_f64_le(v)
-end
+}
 
-task enc_gguf_string(s: string): bytes
+fn enc_gguf_string(s: string): bytes {
   let raw = s.to_bytes()
   return enc_u64(raw.len()).concat(raw)
-end
+}
 
 // Little-endian primitive decoders with bounds checking
-task read_scalar_int(buf: bytes, pos: int, width: int, dt: string): ReadResult
+fn read_scalar_int(buf: bytes, pos: int, width: int, dt: string): ReadResult {
   let total = buf.len()
-  if pos + width > total then
+  if pos + width > total {
     return ReadResult(ok = false, val = 0, next_pos = pos, error = "gguf: unexpected EOF reading " + dt)
-  end
-  if dt == "u8" then
+  }
+  if dt == "u8" {
     return ReadResult(ok = true, val = buf[pos], next_pos = pos + 1, error = "")
-  end
-  if dt == "i8" then
+  }
+  if dt == "i8" {
     let b = buf[pos]
-    let sv = if b >= 128 then b - 256 else b end
+    let sv = if b >= 128 { b - 256} else { b}
     return ReadResult(ok = true, val = sv, next_pos = pos + 1, error = "")
-  end
-  if dt == "u16" then
+  }
+  if dt == "u16" {
     return ReadResult(ok = true, val = buf.read_u16_le(pos), next_pos = pos + 2, error = "")
-  end
-  if dt == "i16" then
+  }
+  if dt == "i16" {
     return ReadResult(ok = true, val = buf.read_i16_le(pos), next_pos = pos + 2, error = "")
-  end
-  if dt == "u32" then
+  }
+  if dt == "u32" {
     return ReadResult(ok = true, val = buf.read_u32_le(pos), next_pos = pos + 4, error = "")
-  end
-  if dt == "i32" then
+  }
+  if dt == "i32" {
     return ReadResult(ok = true, val = buf.read_i32_le(pos), next_pos = pos + 4, error = "")
-  end
+  }
   return ReadResult(ok = true, val = buf.read_i64_le(pos), next_pos = pos + 8, error = "")
-end
+}
 
-task read_scalar_float(buf: bytes, pos: int, width: int, dt: string): ReadResult
+fn read_scalar_float(buf: bytes, pos: int, width: int, dt: string): ReadResult {
   let total = buf.len()
-  if pos + width > total then
+  if pos + width > total {
     return ReadResult(ok = false, val = 0.0, next_pos = pos, error = "gguf: unexpected EOF reading " + dt)
-  end
-  if dt == "f32" then
+  }
+  if dt == "f32" {
     return ReadResult(ok = true, val = buf.read_f32_le(pos), next_pos = pos + 4, error = "")
-  end
+  }
   return ReadResult(ok = true, val = buf.read_f64_le(pos), next_pos = pos + 8, error = "")
-end
+}
 
-task read_gguf_string(buf: bytes, pos: int): ReadResult
+fn read_gguf_string(buf: bytes, pos: int): ReadResult {
   let len_r = read_scalar_int(buf, pos, 8, "i64")
-  if ! len_r.ok then return len_r end
+  if ! len_r.ok { return len_r}
   let n = int(len_r.val)
   let s_start = len_r.next_pos
-  if n < 0 or s_start + n > buf.len() then
+  if n < 0 or s_start + n > buf.len() {
     return ReadResult(ok = false, val = "", next_pos = pos, error = "gguf: string length out of bounds")
-  end
-  if n == 0 then
+  }
+  if n == 0 {
     return ReadResult(ok = true, val = "", next_pos = s_start, error = "")
-  end
+  }
   let utf8_res = buf[s_start .. s_start + n].try_to_utf8()
-  if utf8_res.is_err() then
+  if utf8_res.is_err() {
     return ReadResult(ok = false, val = "", next_pos = pos, error = "gguf: invalid UTF-8 string: " + utf8_res.unwrap_err())
-  end
+  }
   return ReadResult(ok = true, val = utf8_res.unwrap(), next_pos = s_start + n, error = "")
-end
+}
 
-task read_meta_value(buf: bytes, pos: int, vtype: int): ReadResult
-  if vtype == GGUF_TYPE_UINT8 then return read_scalar_int(buf, pos, 1, "u8") end
-  if vtype == GGUF_TYPE_INT8 then return read_scalar_int(buf, pos, 1, "i8") end
-  if vtype == GGUF_TYPE_UINT16 then return read_scalar_int(buf, pos, 2, "u16") end
-  if vtype == GGUF_TYPE_INT16 then return read_scalar_int(buf, pos, 2, "i16") end
-  if vtype == GGUF_TYPE_UINT32 then return read_scalar_int(buf, pos, 4, "u32") end
-  if vtype == GGUF_TYPE_INT32 then return read_scalar_int(buf, pos, 4, "i32") end
-  if vtype == GGUF_TYPE_FLOAT32 then return read_scalar_float(buf, pos, 4, "f32") end
-  if vtype == GGUF_TYPE_BOOL then
+fn read_meta_value(buf: bytes, pos: int, vtype: int): ReadResult {
+  if vtype == GGUF_TYPE_UINT8 { return read_scalar_int(buf, pos, 1, "u8")}
+  if vtype == GGUF_TYPE_INT8 { return read_scalar_int(buf, pos, 1, "i8")}
+  if vtype == GGUF_TYPE_UINT16 { return read_scalar_int(buf, pos, 2, "u16")}
+  if vtype == GGUF_TYPE_INT16 { return read_scalar_int(buf, pos, 2, "i16")}
+  if vtype == GGUF_TYPE_UINT32 { return read_scalar_int(buf, pos, 4, "u32")}
+  if vtype == GGUF_TYPE_INT32 { return read_scalar_int(buf, pos, 4, "i32")}
+  if vtype == GGUF_TYPE_FLOAT32 { return read_scalar_float(buf, pos, 4, "f32")}
+  if vtype == GGUF_TYPE_BOOL {
     let br = read_scalar_int(buf, pos, 1, "u8")
-    if ! br.ok then return br end
+    if ! br.ok { return br}
     return ReadResult(ok = true, val = int(br.val) != 0, next_pos = br.next_pos, error = "")
-  end
-  if vtype == GGUF_TYPE_STRING then return read_gguf_string(buf, pos) end
-  if vtype == GGUF_TYPE_UINT64 then return read_scalar_int(buf, pos, 8, "i64") end
-  if vtype == GGUF_TYPE_INT64 then return read_scalar_int(buf, pos, 8, "i64") end
-  if vtype == GGUF_TYPE_FLOAT64 then return read_scalar_float(buf, pos, 8, "f64") end
-  if vtype == GGUF_TYPE_ARRAY then
+  }
+  if vtype == GGUF_TYPE_STRING { return read_gguf_string(buf, pos)}
+  if vtype == GGUF_TYPE_UINT64 { return read_scalar_int(buf, pos, 8, "i64")}
+  if vtype == GGUF_TYPE_INT64 { return read_scalar_int(buf, pos, 8, "i64")}
+  if vtype == GGUF_TYPE_FLOAT64 { return read_scalar_float(buf, pos, 8, "f64")}
+  if vtype == GGUF_TYPE_ARRAY {
     let et_r = read_scalar_int(buf, pos, 4, "u32")
-    if ! et_r.ok then return et_r end
+    if ! et_r.ok { return et_r}
     let cnt_r = read_scalar_int(buf, et_r.next_pos, 8, "i64")
-    if ! cnt_r.ok then return cnt_r end
+    if ! cnt_r.ok { return cnt_r}
     let et = int(et_r.val)
     let cnt = int(cnt_r.val)
-    if cnt < 0 then
+    if cnt < 0 {
       return ReadResult(ok = false, val = [], next_pos = pos, error = "gguf: negative array length")
-    end
+    }
     let items: list<any> = []
     let cur = cnt_r.next_pos
     let i = 0
-    while i < cnt
+    while i < cnt {
       let ir = read_meta_value(buf, cur, et)
-      if ! ir.ok then return ir end
-      assign items = items.push(ir.val)
-      assign cur = ir.next_pos
-      assign i = i + 1
-    end
+      if ! ir.ok { return ir}
+      items = items.push(ir.val)
+      cur = ir.next_pos
+      i = i + 1
+    }
     return ReadResult(ok = true, val = items, next_pos = cur, error = "")
-  end
+  }
   return ReadResult(ok = false, val = nil, next_pos = pos, error = "gguf: unknown metadata type tag " + str(vtype))
-end
+}
 
-task encode_meta_payload(vtype: int, val: any, elem_type: int): result<bytes, string>
-  if vtype == GGUF_TYPE_UINT8 then return Ok(enc_u8(int(val))) end
-  if vtype == GGUF_TYPE_INT8 then return Ok(enc_i8(int(val))) end
-  if vtype == GGUF_TYPE_UINT16 then return Ok(enc_u16(int(val))) end
-  if vtype == GGUF_TYPE_INT16 then return Ok(enc_i16(int(val))) end
-  if vtype == GGUF_TYPE_UINT32 then return Ok(enc_u32(int(val))) end
-  if vtype == GGUF_TYPE_INT32 then return Ok(enc_i32(int(val))) end
-  if vtype == GGUF_TYPE_UINT64 then return Ok(enc_u64(int(val))) end
-  if vtype == GGUF_TYPE_INT64 then return Ok(enc_i64(int(val))) end
-  if vtype == GGUF_TYPE_FLOAT32 then return Ok(enc_f32(float(val))) end
-  if vtype == GGUF_TYPE_FLOAT64 then return Ok(enc_f64(float(val))) end
-  if vtype == GGUF_TYPE_BOOL then
-    let b = if bool(val) then 1 else 0 end
+fn encode_meta_payload(vtype: int, val: any, elem_type: int): result<bytes, string> {
+  if vtype == GGUF_TYPE_UINT8 { return Ok(enc_u8(int(val)))}
+  if vtype == GGUF_TYPE_INT8 { return Ok(enc_i8(int(val)))}
+  if vtype == GGUF_TYPE_UINT16 { return Ok(enc_u16(int(val)))}
+  if vtype == GGUF_TYPE_INT16 { return Ok(enc_i16(int(val)))}
+  if vtype == GGUF_TYPE_UINT32 { return Ok(enc_u32(int(val)))}
+  if vtype == GGUF_TYPE_INT32 { return Ok(enc_i32(int(val)))}
+  if vtype == GGUF_TYPE_UINT64 { return Ok(enc_u64(int(val)))}
+  if vtype == GGUF_TYPE_INT64 { return Ok(enc_i64(int(val)))}
+  if vtype == GGUF_TYPE_FLOAT32 { return Ok(enc_f32(float(val)))}
+  if vtype == GGUF_TYPE_FLOAT64 { return Ok(enc_f64(float(val)))}
+  if vtype == GGUF_TYPE_BOOL {
+    let b = if bool(val) { 1} else { 0}
     return Ok(enc_u8(b))
-  end
-  if vtype == GGUF_TYPE_STRING then return Ok(enc_gguf_string(str(val))) end
-  if vtype == GGUF_TYPE_ARRAY then
+  }
+  if vtype == GGUF_TYPE_STRING { return Ok(enc_gguf_string(str(val)))}
+  if vtype == GGUF_TYPE_ARRAY {
     let parts: list<bytes> = [enc_u32(elem_type), enc_u64(len(val))]
-    for elem in val
+    for elem in val {
       let chunk: bytes = encode_meta_payload(elem_type, elem, -1)?
-      assign parts = parts.push(chunk)
-    end
+      parts = parts.push(chunk)
+    }
     return Ok(bytes_concat(parts))
-  end
+  }
   return Err("gguf: unsupported metadata value type " + str(vtype))
-end
+}
 
-task normalize_meta_entry(raw: any): result<GgufMetaValue, string>
-  if is_instance(raw, "GgufMetaValue") then
+fn normalize_meta_entry(raw: any): result<GgufMetaValue, string> {
+  if is_instance(raw, "GgufMetaValue") {
     return Ok(raw)
-  end
+  }
   let ty = type_of(raw)
-  if ty == "string" then return Ok(meta_string(str(raw))) end
-  if ty == "int" then return Ok(meta_i64(int(raw))) end
-  if ty == "float" then return Ok(meta_f64(float(raw))) end
-  if ty == "bool" then return Ok(meta_bool(bool(raw))) end
-  if ty == "list" then
-    if len(raw) == 0 then
+  if ty == "string" { return Ok(meta_string(str(raw)))}
+  if ty == "int" { return Ok(meta_i64(int(raw)))}
+  if ty == "float" { return Ok(meta_f64(float(raw)))}
+  if ty == "bool" { return Ok(meta_bool(bool(raw)))}
+  if ty == "list" {
+    if len(raw) == 0 {
       return Ok(meta_array(GGUF_TYPE_STRING, []))
-    end
+    }
     let first_ty = type_of(raw.get(0))
     let et = GGUF_TYPE_STRING
-    if first_ty == "int" then assign et = GGUF_TYPE_INT64 end
-    if first_ty == "float" then assign et = GGUF_TYPE_FLOAT64 end
-    if first_ty == "bool" then assign et = GGUF_TYPE_BOOL end
+    if first_ty == "int" { et = GGUF_TYPE_INT64}
+    if first_ty == "float" { et = GGUF_TYPE_FLOAT64}
+    if first_ty == "bool" { et = GGUF_TYPE_BOOL}
     return Ok(meta_array(et, raw))
-  end
+  }
   return Err("gguf: unsupported metadata value of Mora type '" + ty + "'")
-end
+}
 
 // Dequantize GGML `Q8_0` blocks (each 34 bytes = [f16 scale (2B), 32 x i8 quants (32B)]) into Tensor<f32>.
-export task dequantize_q8_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string>
+pub fn dequantize_q8_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string> {
   let numel = 1
-  for d in shape
-    assign numel = numel * d
-  end
-  if numel % 32 != 0 then
+  for d in shape {
+    numel = numel * d
+  }
+  if numel % 32 != 0 {
     return Err("gguf: Q8_0 tensor numel must be a multiple of 32")
-  end
+  }
   let nblocks = numel / 32
-  if raw.len() != nblocks * 34 then
+  if raw.len() != nblocks * 34 {
     return Err("gguf: Q8_0 byte size mismatch")
-  end
+  }
   let out_vals: list<float> = []
   let b = 0
-  while b < nblocks
+  while b < nblocks {
     let base = b * 34
     let scale = float(Tensor ::from_bytes(raw[base .. base + 2], [1], "f16").item())
     let i = 0
-    while i < 32
+    while i < 32 {
       let u = raw[base + 2 + i]
-      let q = float(if u >= 128 then u - 256 else u end)
-      assign out_vals = out_vals.push(q * scale)
-      assign i = i + 1
-    end
-    assign b = b + 1
-  end
+      let q = float(if u >= 128 { u - 256} else { u})
+      out_vals = out_vals.push(q * scale)
+      i = i + 1
+    }
+    b = b + 1
+  }
   let flat = Tensor ::from_list(out_vals, dtype = "f32", device = device)
   return Ok(flat.reshape(shape).into_dyn())
-end
+}
 
 // Dequantize GGML `Q4_0` blocks (each 18 bytes = [f16 scale (2B), 16B packed low/high nibbles]) into Tensor<f32>.
 // GGML Q4_0 layout: first 16 values = (byte & 0x0F) - 8; next 16 values = (byte >> 4) - 8.
-export task dequantize_q4_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string>
+pub fn dequantize_q4_0(raw: bytes, shape: list<int>, device: string = "cpu"): result<DynTensor, string> {
   let numel = 1
-  for d in shape
-    assign numel = numel * d
-  end
-  if numel % 32 != 0 then
+  for d in shape {
+    numel = numel * d
+  }
+  if numel % 32 != 0 {
     return Err("gguf: Q4_0 tensor numel must be a multiple of 32")
-  end
+  }
   let nblocks = numel / 32
-  if raw.len() != nblocks * 18 then
+  if raw.len() != nblocks * 18 {
     return Err("gguf: Q4_0 byte size mismatch")
-  end
+  }
   let out_vals: list<float> = []
   let b = 0
-  while b < nblocks
+  while b < nblocks {
     let base = b * 18
     let scale = float(Tensor ::from_bytes(raw[base .. base + 2], [1], "f16").item())
     let lo_vals: list<float> = []
     let hi_vals: list<float> = []
     let j = 0
-    while j < 16
+    while j < 16 {
       let byte_v = raw[base + 2 + j]
       let lo = (byte_v & 15) - 8
       let hi = (byte_v >> 4) - 8
-      assign lo_vals = lo_vals.push(float(lo) * scale)
-      assign hi_vals = hi_vals.push(float(hi) * scale)
-      assign j = j + 1
-    end
-    for v in lo_vals
-      assign out_vals = out_vals.push(v)
-    end
-    for v in hi_vals
-      assign out_vals = out_vals.push(v)
-    end
-    assign b = b + 1
-  end
+      lo_vals = lo_vals.push(float(lo) * scale)
+      hi_vals = hi_vals.push(float(hi) * scale)
+      j = j + 1
+    }
+    for v in lo_vals {
+      out_vals = out_vals.push(v)
+    }
+    for v in hi_vals {
+      out_vals = out_vals.push(v)
+    }
+    b = b + 1
+  }
   let flat = Tensor ::from_list(out_vals, dtype = "f32", device = device)
   return Ok(flat.reshape(shape).into_dyn())
-end
+}
 
 // Quantize a float tensor (numel % 32 == 0) into raw GGML `Q8_0` block `bytes`.
-export task quantize_q8_0(t: DynTensor): result<bytes, string>
+pub fn quantize_q8_0(t: DynTensor): result<bytes, string> {
   let numel = t.numel()
-  if numel % 32 != 0 then
+  if numel % 32 != 0 {
     return Err("gguf: quantize_q8_0 requires numel divisible by 32")
-  end
+  }
   let f32_dyn = t.to_dtype("f32")
-  unpack f32_dyn as x: Tensor<f32, _, _> in
+  unpack f32_dyn as x: Tensor<f32, _, _> {
     let flat = x.reshape([numel])
     let nblocks = numel / 32
     let parts: list<bytes> = []
     let b = 0
-    while b < nblocks
+    while b < nblocks {
       let base = b * 32
       let blk = flat[base .. base + 32]
       let amax = float(blk.abs().max())
-      let scale = if amax == 0.0 then 0.0 else amax / 127.0 end
-      let inv_scale = if scale == 0.0 then 0.0 else 1.0 / scale end
+      let scale = if amax == 0.0 { 0.0} else { amax / 127.0}
+      let inv_scale = if scale == 0.0 { 0.0} else { 1.0 / scale}
       let blk_bytes: bytes = Tensor ::full([1], scale, dtype = "f16").to_bytes()
       let i = 0
-      while i < 32
+      while i < 32 {
         let v = float(blk[i]) * inv_scale
-        let rounded = if v >= 0.0 then int(v + 0.5) else int(v - 0.5) end
+        let rounded = if v >= 0.0 { int(v + 0.5)} else { int(v - 0.5)}
         let clamped = rounded
-        if clamped > 127 then assign clamped = 127 end
-        if clamped < -127 then assign clamped = -127 end
-        let u = if clamped < 0 then clamped + 256 else clamped end
-        assign blk_bytes = blk_bytes.push(u)
-        assign i = i + 1
-      end
-      assign parts = parts.push(blk_bytes)
-      assign b = b + 1
-    end
+        if clamped > 127 { clamped = 127}
+        if clamped < -127 { clamped = -127}
+        let u = if clamped < 0 { clamped + 256} else { clamped}
+        blk_bytes = blk_bytes.push(u)
+        i = i + 1
+      }
+      parts = parts.push(blk_bytes)
+      b = b + 1
+    }
     Ok(bytes_concat(parts))
-  end
-end
+  }
+}
 
-task decode_tensor_payload(raw: bytes, name: string, dims: list<int>, ggml_type: int, device: string): result<DynTensor, string>
-  if ggml_type == GGML_TYPE_Q8_0 then
+fn decode_tensor_payload(raw: bytes, name: string, dims: list<int>, ggml_type: int, device: string): result<DynTensor, string> {
+  if ggml_type == GGML_TYPE_Q8_0 {
     return dequantize_q8_0(raw, dims, device)
-  end
-  if ggml_type == GGML_TYPE_Q4_0 then
+  }
+  if ggml_type == GGML_TYPE_Q4_0 {
     return dequantize_q4_0(raw, dims, device)
-  end
+  }
   let mora_dt = ggml_to_mora_dtype(ggml_type)
-  if mora_dt == "" then
+  if mora_dt == "" {
     return Err("gguf: unsupported ggml_type " + str(ggml_type) + " for tensor '" + name + "'")
-  end
+  }
   return Ok(Tensor ::from_bytes(raw, dims, mora_dt, device).into_dyn())
-end
+}
 
 // Parse GGUF v2/v3 header from a `bytes` buffer (header prefix or complete file).
-export task gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string>
-  if raw_buf.len() < 24 then
+pub fn gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string> {
+  if raw_buf.len() < 24 {
     return Err("gguf: buffer shorter than 24-byte GGUF header")
-  end
+  }
   // Verify ASCII magic "GGUF"
-  if raw_buf[0 .. 4] != b"GGUF" then
+  if raw_buf[0 .. 4] != b"GGUF" {
     return Err("gguf: invalid magic header (expected 'GGUF')")
-  end
+  }
   let ver_r = read_scalar_int(raw_buf, 4, 4, "u32")
-  if ! ver_r.ok then return Err(ver_r.error) end
+  if ! ver_r.ok { return Err(ver_r.error)}
   let version = int(ver_r.val)
-  if version != 2 and version != 3 then
+  if version != 2 and version != 3 {
     return Err("gguf: unsupported GGUF version " + str(version) + " (expected 2 or 3)")
-  end
+  }
   let tc_r = read_scalar_int(raw_buf, 8, 8, "i64")
-  if ! tc_r.ok then return Err(tc_r.error) end
+  if ! tc_r.ok { return Err(tc_r.error)}
   let kvc_r = read_scalar_int(raw_buf, 16, 8, "i64")
-  if ! kvc_r.ok then return Err(kvc_r.error) end
+  if ! kvc_r.ok { return Err(kvc_r.error)}
   let tensor_count = int(tc_r.val)
   let kv_count = int(kvc_r.val)
-  if tensor_count < 0 or kv_count < 0 then
+  if tensor_count < 0 or kv_count < 0 {
     return Err("gguf: negative tensor_count or metadata_kv_count")
-  end
+  }
 
   let pos = 24
   let meta: dict<string, any> = {}
@@ -532,85 +532,85 @@ export task gguf_inspect_bytes(raw_buf: bytes): result<GgufHeader, string>
   let alignment = GGUF_DEFAULT_ALIGNMENT
 
   let ki = 0
-  while ki < kv_count
+  while ki < kv_count {
     let kr = read_gguf_string(raw_buf, pos)
-    if ! kr.ok then return Err(kr.error) end
+    if ! kr.ok { return Err(kr.error)}
     let key = str(kr.val)
     let tr = read_scalar_int(raw_buf, kr.next_pos, 4, "u32")
-    if ! tr.ok then return Err(tr.error) end
+    if ! tr.ok { return Err(tr.error)}
     let vtype = int(tr.val)
     let vr = read_meta_value(raw_buf, tr.next_pos, vtype)
-    if ! vr.ok then return Err(vr.error) end
-    assign meta = meta.set(key, vr.val)
-    assign meta_types = meta_types.set(key, vtype)
-    if key == "general.alignment" then
+    if ! vr.ok { return Err(vr.error)}
+    meta = meta.set(key, vr.val)
+    meta_types = meta_types.set(key, vtype)
+    if key == "general.alignment" {
       let custom_a = int(vr.val)
-      if custom_a <= 0 or(custom_a % 8) != 0 then
+      if custom_a <= 0 or(custom_a % 8) != 0 {
         return Err("gguf: invalid general.alignment " + str(custom_a))
-      end
-      assign alignment = custom_a
-    end
-    assign pos = vr.next_pos
-    assign ki = ki + 1
-  end
+      }
+      alignment = custom_a
+    }
+    pos = vr.next_pos
+    ki = ki + 1
+  }
 
   let tensors: dict<string, GgufTensorInfo> = {}
   let ti = 0
-  while ti < tensor_count
+  while ti < tensor_count {
     let nr = read_gguf_string(raw_buf, pos)
-    if ! nr.ok then return Err(nr.error) end
+    if ! nr.ok { return Err(nr.error)}
     let name = str(nr.val)
     let nd_r = read_scalar_int(raw_buf, nr.next_pos, 4, "u32")
-    if ! nd_r.ok then return Err(nd_r.error) end
+    if ! nd_r.ok { return Err(nd_r.error)}
     let ndims = int(nd_r.val)
     let cur = nd_r.next_pos
     let ggml_dims: list<int> = []
     let numel = 1
     let di = 0
-    while di < ndims
+    while di < ndims {
       let dr = read_scalar_int(raw_buf, cur, 8, "i64")
-      if ! dr.ok then return Err(dr.error) end
+      if ! dr.ok { return Err(dr.error)}
       let d = int(dr.val)
-      if d < 0 then
+      if d < 0 {
         return Err("gguf: negative dimension in tensor '" + name + "'")
-      end
-      assign ggml_dims = ggml_dims.push(d)
-      assign numel = numel * d
-      assign cur = dr.next_pos
-      assign di = di + 1
-    end
+      }
+      ggml_dims = ggml_dims.push(d)
+      numel = numel * d
+      cur = dr.next_pos
+      di = di + 1
+    }
     let ty_r = read_scalar_int(raw_buf, cur, 4, "u32")
-    if ! ty_r.ok then return Err(ty_r.error) end
+    if ! ty_r.ok { return Err(ty_r.error)}
     let tid = int(ty_r.val)
     let off_r = read_scalar_int(raw_buf, ty_r.next_pos, 8, "i64")
-    if ! off_r.ok then return Err(off_r.error) end
+    if ! off_r.ok { return Err(off_r.error)}
     let rel_off = int(off_r.val)
     let nbytes = ggml_tensor_nbytes(tid, numel)
-    if nbytes < 0 then
+    if nbytes < 0 {
       return Err("gguf: unsupported or misaligned ggml_type " + str(tid) + " for tensor '" + name + "'")
-    end
+    }
     // Reverse GGML inner-first dims into Mora row-major shape
     let mora_shape = reverse_int_list(ggml_dims)
     let info = GgufTensorInfo(name = name, dims = mora_shape, ggml_type = tid, type_name = ggml_type_name(tid), offset = rel_off, nbytes = nbytes)
-    assign tensors = tensors.set(name, info)
-    assign pos = off_r.next_pos
-    assign ti = ti + 1
-  end
+    tensors = tensors.set(name, info)
+    pos = off_r.next_pos
+    ti = ti + 1
+  }
 
   let data_offset = align_up(pos, alignment)
   return Ok(GgufHeader(version = version, tensor_count = tensor_count, kv_count = kv_count, alignment = alignment, data_offset = data_offset, metadata = meta, metadata_types = meta_types, tensors = tensors))
-end
+}
 
 // Encode tensors + metadata into a compliant GGUF v3 binary `bytes` buffer.
-export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<bytes, string>
-  if alignment <= 0 or(alignment % 8) != 0 then
+pub fn gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<bytes, string> {
+  if alignment <= 0 or(alignment % 8) != 0 {
     return Err("gguf: alignment must be a positive multiple of 8")
-  end
+  }
 
   let eff_meta = metadata
-  if alignment != GGUF_DEFAULT_ALIGNMENT and eff_meta.get("general.alignment") == nil then
-    assign eff_meta = eff_meta.set("general.alignment", meta_u32(alignment))
-  end
+  if alignment != GGUF_DEFAULT_ALIGNMENT and eff_meta.get("general.alignment") == nil {
+    eff_meta = eff_meta.set("general.alignment", meta_u32(alignment))
+  }
 
   let meta_keys = eff_meta.keys().sort()
   let tensor_names = tensors.keys().sort()
@@ -618,176 +618,176 @@ export task gguf_encode(tensors: dict<string, DynTensor>, metadata: dict<string,
   let parts: list<bytes> = [b"GGUF", enc_u32(3), enc_u64(tensor_names.len()), enc_u64(meta_keys.len())]
 
   // Write KV metadata section
-  for raw_k in meta_keys
+  for raw_k in meta_keys {
     let k = str(raw_k)
     let mv: GgufMetaValue = normalize_meta_entry(eff_meta.get(k))?
-    assign parts = parts.push(enc_gguf_string(k))
-    assign parts = parts.push(enc_u32(mv.value_type))
+    parts = parts.push(enc_gguf_string(k))
+    parts = parts.push(enc_u32(mv.value_type))
     let payload_chunk: bytes = encode_meta_payload(mv.value_type, mv.value, mv.elem_type)?
-    assign parts = parts.push(payload_chunk)
-  end
+    parts = parts.push(payload_chunk)
+  }
 
   // Prepare tensor payloads and write tensor info directory
   let payload_chunks: list<bytes> = []
   let rel_offset = 0
-  for raw_name in tensor_names
+  for raw_name in tensor_names {
     let name = str(raw_name)
     let t = tensors.get(name)
-    if t == nil then
+    if t == nil {
       return Err("gguf: missing tensor '" + name + "'")
-    end
-    if t != nil then
+    }
+    if t != nil {
       let tid = mora_to_ggml_type(t.dtype())
-      if tid < 0 then
+      if tid < 0 {
         return Err("gguf: dtype '" + t.dtype() + "' is not directly supported in GGUF")
-      end
+      }
       let raw_bytes: bytes = t.to_bytes()
       let nbytes = raw_bytes.len()
       let aligned_off = align_up(rel_offset, alignment)
       let gap = aligned_off - rel_offset
-      if gap > 0 then
-        assign payload_chunks = payload_chunks.push(bytes(gap))
-      end
-      if nbytes > 0 then
-        assign payload_chunks = payload_chunks.push(raw_bytes)
-      end
+      if gap > 0 {
+        payload_chunks = payload_chunks.push(bytes(gap))
+      }
+      if nbytes > 0 {
+        payload_chunks = payload_chunks.push(raw_bytes)
+      }
 
       let ggml_dims = reverse_int_list(t.shape())
-      assign parts = parts.push(enc_gguf_string(name))
-      assign parts = parts.push(enc_u32(ggml_dims.len()))
-      for d in ggml_dims
-        assign parts = parts.push(enc_u64(d))
-      end
-      assign parts = parts.push(enc_u32(tid))
-      assign parts = parts.push(enc_u64(aligned_off))
-      assign rel_offset = aligned_off + nbytes
-    end
-  end
+      parts = parts.push(enc_gguf_string(name))
+      parts = parts.push(enc_u32(ggml_dims.len()))
+      for d in ggml_dims {
+        parts = parts.push(enc_u64(d))
+      }
+      parts = parts.push(enc_u32(tid))
+      parts = parts.push(enc_u64(aligned_off))
+      rel_offset = aligned_off + nbytes
+    }
+  }
 
   let header_buf = bytes_concat(parts)
   let data_start = align_up(header_buf.len(), alignment)
   let hdr_pad = data_start - header_buf.len()
   let final_parts: list<bytes> = [header_buf]
-  if hdr_pad > 0 then
-    assign final_parts = final_parts.push(bytes(hdr_pad))
-  end
-  for chunk in payload_chunks
-    assign final_parts = final_parts.push(chunk)
-  end
+  if hdr_pad > 0 {
+    final_parts = final_parts.push(bytes(hdr_pad))
+  }
+  for chunk in payload_chunks {
+    final_parts = final_parts.push(chunk)
+  }
   return Ok(bytes_concat(final_parts))
-end
+}
 
 // Decode an in-memory GGUF `bytes` buffer into tensors on `device` (default `"cpu"`).
-export task gguf_decode(raw_buf: bytes, device: string = "cpu"): result<GgufFile, string>
+pub fn gguf_decode(raw_buf: bytes, device: string = "cpu"): result<GgufFile, string> {
   let hdr: GgufHeader = gguf_inspect_bytes(raw_buf)?
   let out_tensors: dict<string, DynTensor> = {}
   let total = raw_buf.len()
-  for raw_name in hdr.tensors.keys()
+  for raw_name in hdr.tensors.keys() {
     let name = str(raw_name)
     let info = hdr.tensors.get(name)
-    if info == nil then
+    if info == nil {
       return Err("gguf: missing tensor info for '" + name + "'")
-    end
-    if info != nil then
+    }
+    if info != nil {
       let abs_start = hdr.data_offset + info.offset
       let abs_end = abs_start + info.nbytes
-      if abs_end > total then
+      if abs_end > total {
         return Err("gguf: tensor '" + name + "' data range exceeds buffer length")
-      end
-      if info.nbytes == 0 then
+      }
+      if info.nbytes == 0 {
         return Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
-      end
+      }
       let slice = raw_buf[abs_start .. abs_end]
       let dec = decode_tensor_payload(slice, info.name, info.dims, info.ggml_type, device)?
-      assign out_tensors = out_tensors.set(name, dec)
-    end
-  end
+      out_tensors = out_tensors.set(name, dec)
+    }
+  }
   return Ok(GgufFile(header = hdr, metadata = hdr.metadata, tensors = out_tensors))
-end
+}
 
 // Save tensors + metadata as a GGUF v3 checkpoint file on disk.
-export task gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<int, string>
+pub fn gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<int, string> {
   let buf: bytes = gguf_encode(tensors, metadata, alignment)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
-end
+}
 
 // Lazily inspect a `.gguf` file header from disk using exponentially growing prefix range reads
 // (reads ONLY the metadata/tensor-directory prefix, never the bulk tensor weight blob!).
-export task gguf_inspect(path: string): result<GgufHeader, string>
-  if ! file.exists(path) then
+pub fn gguf_inspect(path: string): result<GgufHeader, string> {
+  if ! file.exists(path) {
     return Err("gguf: file not found: " + path)
-  end
+  }
   let total = int(file.size(path))
-  if total < 24 then
+  if total < 24 {
     return Err("gguf: file shorter than 24 bytes")
-  end
+  }
   let win = 65536
-  while true
-    let take = if win > total then total else win end
+  while true {
+    let take = if win > total { total} else { win}
     let chunk = file.read_bytes_range(path, 0, take)
     let res = gguf_inspect_bytes(chunk)
-    if res.is_ok() then
+    if res.is_ok() {
       return res
-    end
+    }
     let msg = res.unwrap_err()
-    if take >= total or(!msg.contains("EOF") and ! msg.contains("out of bounds")) then
+    if take >= total or(!msg.contains("EOF") and ! msg.contains("out of bounds")) {
       return Err(msg)
-    end
-    assign win = win * 4
-  end
+    }
+    win = win * 4
+  }
   return Err("gguf: failed to inspect header")
-end
+}
 
 // Lazily load a SINGLE named tensor from a `.gguf` file on disk via exact range I/O.
-export task gguf_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
+pub fn gguf_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string> {
   let hdr: GgufHeader = gguf_inspect(path)?
   let info = hdr.tensors.get(name)
-  if info == nil then
+  if info == nil {
     return Err("gguf: tensor '" + name + "' not found in '" + path + "'")
-  else
-    if info.nbytes == 0 then
+  } else {
+    if info.nbytes == 0 {
       return Err("gguf: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
-    end
+    }
     let raw = file.read_bytes_range(path, hdr.data_offset + info.offset, info.nbytes)
     return decode_tensor_payload(raw, info.name, info.dims, info.ggml_type, device)
-  end
-end
+  }
+}
 
 // Load an entire `.gguf` checkpoint from disk onto `device` (default `"cpu"`).
-export task gguf_load(path: string, device: string = "cpu"): result<GgufFile, string>
-  if ! file.exists(path) then
+pub fn gguf_load(path: string, device: string = "cpu"): result<GgufFile, string> {
+  if ! file.exists(path) {
     return Err("gguf: file not found: " + path)
-  end
+  }
   let buf = file.read_bytes(path)
   return gguf_decode(buf, device)
-end
+}
 
 // Short aliases for single-module callers (`import "std/nn/gguf"`).
-export task inspect_bytes(buf: bytes): result<GgufHeader, string>
+pub fn inspect_bytes(buf: bytes): result<GgufHeader, string> {
   return gguf_inspect_bytes(buf)
-end
+}
 
-export task encode(tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<bytes, string>
+pub fn encode(tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<bytes, string> {
   return gguf_encode(tensors, metadata, alignment)
-end
+}
 
-export task decode(buf: bytes, device: string = "cpu"): result<GgufFile, string>
+pub fn decode(buf: bytes, device: string = "cpu"): result<GgufFile, string> {
   return gguf_decode(buf, device)
-end
+}
 
-export task save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<int, string>
+pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32): result<int, string> {
   return gguf_save(path, tensors, metadata, alignment)
-end
+}
 
-export task inspect(path: string): result<GgufHeader, string>
+pub fn inspect(path: string): result<GgufHeader, string> {
   return gguf_inspect(path)
-end
+}
 
-export task load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
+pub fn load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string> {
   return gguf_load_tensor(path, name, device)
-end
+}
 
-export task load(path: string, device: string = "cpu"): result<GgufFile, string>
+pub fn load(path: string, device: string = "cpu"): result<GgufFile, string> {
   return gguf_load(path, device)
-end
+}

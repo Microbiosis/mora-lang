@@ -792,7 +792,7 @@ impl<'a> ProgramLowerer<'a> {
                     self.alloc_global(name, GlobalKind::Var);
                 }
             }
-            HirStmtKind::Export { names, decl } => {
+            HirStmtKind::Public { names, decl } => {
                 self.pre_scan_stmt(decl, in_loop);
                 for public in names {
                     let internal = self.exports.internal_name(public);

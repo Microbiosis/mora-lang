@@ -5,766 +5,766 @@
 // all limb-level additions, subtractions, multiplications, and short divisions
 // are exact in 64-bit `int` without overflow.
 
-export let BIGINT_BASE = 1000000000
+pub let BIGINT_BASE = 1000000000
 
-export struct BigInt
+pub struct BigInt {
   sign: int = 0
   limbs: list<int>
-end
+}
 
-export struct LimbSmallDivRem
+pub struct LimbSmallDivRem {
   q: list<int>
   r: int = 0
-end
+}
 
-export struct LimbDivRem
+pub struct LimbDivRem {
   q: list<int>
   r: list<int>
-end
+}
 
-export struct BigIntDivRem
+pub struct BigIntDivRem {
   q: BigInt
   r: BigInt
-end
+}
 
 // Internal helper: strip trailing zero limbs (most-significant zeros in little-endian order).
-export task bigint_normalize_limbs(raw: list<int>): list<int>
+pub fn bigint_normalize_limbs(raw: list<int>): list<int> {
   let n = len(raw)
   let keep = n
-  while keep > 0 and raw.get(keep - 1) == 0
-    assign keep = keep - 1
-  end
-  if keep == n then
+  while keep > 0 and raw.get(keep - 1) == 0 {
+    keep = keep - 1
+  }
+  if keep == n {
     return raw
-  end
+  }
   return raw.take(keep)
-end
+}
 
-export task bigint_from_parts(sign: int, raw_limbs: list<int>): BigInt
+pub fn bigint_from_parts(sign: int, raw_limbs: list<int>): BigInt {
   let norm = bigint_normalize_limbs(raw_limbs)
-  if len(norm) == 0 or sign == 0 then
+  if len(norm) == 0 or sign == 0 {
     let empty: list<int> = []
     return BigInt(sign = 0, limbs = empty)
-  end
-  let s = if sign < 0 then -1 else 1 end
+  }
+  let s = if sign < 0 { -1} else { 1}
   return BigInt(sign = s, limbs = norm)
-end
+}
 
-export task bigint_zero(): BigInt
+pub fn bigint_zero(): BigInt {
   let empty: list<int> = []
   return BigInt(sign = 0, limbs = empty)
-end
+}
 
-export task bigint_one(): BigInt
+pub fn bigint_one(): BigInt {
   return BigInt(sign = 1, limbs = [1])
-end
+}
 
-export task bigint_from_int(val: int): BigInt
-  if val == 0 then
+pub fn bigint_from_int(val: int): BigInt {
+  if val == 0 {
     return bigint_zero()
-  end
-  let sign = if val < 0 then -1 else 1 end
+  }
+  let sign = if val < 0 { -1} else { 1}
   // Handle i64::MIN (-9223372036854775808) without negating overflow
-  if val == -9223372036854775807 - 1 then
+  if val == -9223372036854775807 - 1 {
     return BigInt(sign = -1, limbs = [854775808, 223372036, 9])
-  end
-  let mag = if val < 0 then -val else val end
+  }
+  let mag = if val < 0 { -val} else { val}
   let limbs: list<int> = []
-  while mag > 0
-    assign limbs = limbs.push(mag % BIGINT_BASE)
-    assign mag = mag / BIGINT_BASE
-  end
+  while mag > 0 {
+    limbs = limbs.push(mag % BIGINT_BASE)
+    mag = mag / BIGINT_BASE
+  }
   return BigInt(sign = sign, limbs = limbs)
-end
+}
 
-export task bigint_is_zero(a: BigInt): bool
+pub fn bigint_is_zero(a: BigInt): bool {
   return a.sign == 0 or len(a.limbs) == 0
-end
+}
 
-export task bigint_is_positive(a: BigInt): bool
+pub fn bigint_is_positive(a: BigInt): bool {
   return a.sign > 0 and len(a.limbs) > 0
-end
+}
 
-export task bigint_is_negative(a: BigInt): bool
+pub fn bigint_is_negative(a: BigInt): bool {
   return a.sign < 0 and len(a.limbs) > 0
-end
+}
 
-export task bigint_signum(a: BigInt): int
-  if bigint_is_zero(a) then
+pub fn bigint_signum(a: BigInt): int {
+  if bigint_is_zero(a) {
     return 0
-  end
+  }
   return a.sign
-end
+}
 
-export task bigint_abs(a: BigInt): BigInt
-  if bigint_is_zero(a) then
+pub fn bigint_abs(a: BigInt): BigInt {
+  if bigint_is_zero(a) {
     return bigint_zero()
-  end
+  }
   return BigInt(sign = 1, limbs = a.limbs)
-end
+}
 
-export task bigint_neg(a: BigInt): BigInt
-  if bigint_is_zero(a) then
+pub fn bigint_neg(a: BigInt): BigInt {
+  if bigint_is_zero(a) {
     return bigint_zero()
-  end
+  }
   return BigInt(sign = -a.sign, limbs = a.limbs)
-end
+}
 
 // Compare unsigned limb magnitudes: returns -1 if a < b, 0 if a == b, 1 if a > b.
-export task bigint_cmp_limbs(a: list<int>, b: list<int>): int
+pub fn bigint_cmp_limbs(a: list<int>, b: list<int>): int {
   let la = len(a)
   let lb = len(b)
-  if la < lb then
+  if la < lb {
     return -1
-  end
-  if la > lb then
+  }
+  if la > lb {
     return 1
-  end
+  }
   let i = la - 1
-  while i >= 0
+  while i >= 0 {
     let va = a.get(i)
     let vb = b.get(i)
-    if va < vb then
+    if va < vb {
       return -1
-    end
-    if va > vb then
+    }
+    if va > vb {
       return 1
-    end
-    assign i = i - 1
-  end
+    }
+    i = i - 1
+  }
   return 0
-end
+}
 
-export task bigint_cmp(a: BigInt, b: BigInt): int
+pub fn bigint_cmp(a: BigInt, b: BigInt): int {
   let sa = bigint_signum(a)
   let sb = bigint_signum(b)
-  if sa < sb then
+  if sa < sb {
     return -1
-  end
-  if sa > sb then
+  }
+  if sa > sb {
     return 1
-  end
-  if sa == 0 then
+  }
+  if sa == 0 {
     return 0
-  end
+  }
   let mc = bigint_cmp_limbs(a.limbs, b.limbs)
-  return if sa > 0 then mc else -mc end
-end
+  return if sa > 0 { mc} else { -mc}
+}
 
-export task bigint_eq(a: BigInt, b: BigInt): bool
+pub fn bigint_eq(a: BigInt, b: BigInt): bool {
   return bigint_cmp(a, b) == 0
-end
+}
 
-export task bigint_lt(a: BigInt, b: BigInt): bool
+pub fn bigint_lt(a: BigInt, b: BigInt): bool {
   return bigint_cmp(a, b) < 0
-end
+}
 
-export task bigint_le(a: BigInt, b: BigInt): bool
+pub fn bigint_le(a: BigInt, b: BigInt): bool {
   return bigint_cmp(a, b) <= 0
-end
+}
 
-export task bigint_gt(a: BigInt, b: BigInt): bool
+pub fn bigint_gt(a: BigInt, b: BigInt): bool {
   return bigint_cmp(a, b) > 0
-end
+}
 
-export task bigint_ge(a: BigInt, b: BigInt): bool
+pub fn bigint_ge(a: BigInt, b: BigInt): bool {
   return bigint_cmp(a, b) >= 0
-end
+}
 
 // Add unsigned limb magnitudes.
-export task bigint_add_limbs(a: list<int>, b: list<int>): list<int>
+pub fn bigint_add_limbs(a: list<int>, b: list<int>): list<int> {
   let la = len(a)
   let lb = len(b)
-  let n = if la > lb then la else lb end
+  let n = if la > lb { la} else { lb}
   let out: list<int> = []
   let carry = 0
   let i = 0
-  while i < n or carry > 0
-    let va = if i < la then a.get(i) else 0 end
-    let vb = if i < lb then b.get(i) else 0 end
+  while i < n or carry > 0 {
+    let va = if i < la { a.get(i)} else { 0}
+    let vb = if i < lb { b.get(i)} else { 0}
     let sum = va + vb + carry
-    assign out = out.push(sum % BIGINT_BASE)
-    assign carry = sum / BIGINT_BASE
-    assign i = i + 1
-  end
+    out = out.push(sum % BIGINT_BASE)
+    carry = sum / BIGINT_BASE
+    i = i + 1
+  }
   return bigint_normalize_limbs(out)
-end
+}
 
 // Subtract unsigned limb magnitudes where `a >= b`.
-export task bigint_sub_limbs(a: list<int>, b: list<int>): list<int>
+pub fn bigint_sub_limbs(a: list<int>, b: list<int>): list<int> {
   let la = len(a)
   let lb = len(b)
   let out: list<int> = []
   let borrow = 0
   let i = 0
-  while i < la
+  while i < la {
     let va = a.get(i)
-    let vb = if i < lb then b.get(i) else 0 end
+    let vb = if i < lb { b.get(i)} else { 0}
     let diff = va - vb - borrow
-    if diff < 0 then
-      assign diff = diff + BIGINT_BASE
-      assign borrow = 1
-    else
-      assign borrow = 0
-    end
-    assign out = out.push(diff)
-    assign i = i + 1
-  end
+    if diff < 0 {
+      diff = diff + BIGINT_BASE
+      borrow = 1
+    } else {
+      borrow = 0
+    }
+    out = out.push(diff)
+    i = i + 1
+  }
   return bigint_normalize_limbs(out)
-end
+}
 
-export task bigint_add(a: BigInt, b: BigInt): BigInt
-  if bigint_is_zero(a) then
+pub fn bigint_add(a: BigInt, b: BigInt): BigInt {
+  if bigint_is_zero(a) {
     return b
-  end
-  if bigint_is_zero(b) then
+  }
+  if bigint_is_zero(b) {
     return a
-  end
-  if a.sign == b.sign then
+  }
+  if a.sign == b.sign {
     return bigint_from_parts(a.sign, bigint_add_limbs(a.limbs, b.limbs))
-  end
+  }
   let cmp = bigint_cmp_limbs(a.limbs, b.limbs)
-  if cmp == 0 then
+  if cmp == 0 {
     return bigint_zero()
-  end
-  if cmp > 0 then
+  }
+  if cmp > 0 {
     return bigint_from_parts(a.sign, bigint_sub_limbs(a.limbs, b.limbs))
-  end
+  }
   return bigint_from_parts(b.sign, bigint_sub_limbs(b.limbs, a.limbs))
-end
+}
 
-export task bigint_sub(a: BigInt, b: BigInt): BigInt
+pub fn bigint_sub(a: BigInt, b: BigInt): BigInt {
   return bigint_add(a, bigint_neg(b))
-end
+}
 
 // Multiply unsigned limbs by a single small integer `0 <= m < BIGINT_BASE`.
-export task bigint_mul_limbs_small(a: list<int>, m: int): list<int>
-  if m == 0 or len(a) == 0 then
+pub fn bigint_mul_limbs_small(a: list<int>, m: int): list<int> {
+  if m == 0 or len(a) == 0 {
     let empty: list<int> = []
     return empty
-  end
-  if m == 1 then
+  }
+  if m == 1 {
     return a
-  end
+  }
   let out: list<int> = []
   let carry = 0
   let i = 0
   let la = len(a)
-  while i < la or carry > 0
-    let va = if i < la then a.get(i) else 0 end
+  while i < la or carry > 0 {
+    let va = if i < la { a.get(i)} else { 0}
     let prod = va * m + carry
-    assign out = out.push(prod % BIGINT_BASE)
-    assign carry = prod / BIGINT_BASE
-    assign i = i + 1
-  end
+    out = out.push(prod % BIGINT_BASE)
+    carry = prod / BIGINT_BASE
+    i = i + 1
+  }
   return bigint_normalize_limbs(out)
-end
+}
 
 // Add a single small integer `0 <= addend < BIGINT_BASE` to unsigned limbs.
-export task bigint_add_limbs_small(a: list<int>, addend: int): list<int>
-  if addend == 0 then
+pub fn bigint_add_limbs_small(a: list<int>, addend: int): list<int> {
+  if addend == 0 {
     return a
-  end
-  if len(a) == 0 then
-    return[addend]
-  end
+  }
+  if len(a) == 0 {
+    return [addend]
+  }
   let out: list<int> = []
   let carry = addend
   let i = 0
   let la = len(a)
-  while i < la or carry > 0
-    let va = if i < la then a.get(i) else 0 end
+  while i < la or carry > 0 {
+    let va = if i < la { a.get(i)} else { 0}
     let sum = va + carry
-    assign out = out.push(sum % BIGINT_BASE)
-    assign carry = sum / BIGINT_BASE
-    assign i = i + 1
-  end
+    out = out.push(sum % BIGINT_BASE)
+    carry = sum / BIGINT_BASE
+    i = i + 1
+  }
   return bigint_normalize_limbs(out)
-end
+}
 
 // Multiply two unsigned limb arrays (`O(N * M)` schoolbook with 64-bit accumulators).
-export task bigint_mul_limbs(a: list<int>, b: list<int>): list<int>
+pub fn bigint_mul_limbs(a: list<int>, b: list<int>): list<int> {
   let la = len(a)
   let lb = len(b)
-  if la == 0 or lb == 0 then
+  if la == 0 or lb == 0 {
     let empty: list<int> = []
     return empty
-  end
+  }
   let acc: list<int> = []
   let i = 0
-  while i < la
+  while i < la {
     let ai = a.get(i)
-    if ai != 0 then
+    if ai != 0 {
       let term: list<int> = []
       let z = 0
-      while z < i
-        assign term = term.push(0)
-        assign z = z + 1
-      end
+      while z < i {
+        term = term.push(0)
+        z = z + 1
+      }
       let carry = 0
       let j = 0
-      while j < lb or carry > 0
-        let bj = if j < lb then b.get(j) else 0 end
+      while j < lb or carry > 0 {
+        let bj = if j < lb { b.get(j)} else { 0}
         let prod = ai * bj + carry
-        assign term = term.push(prod % BIGINT_BASE)
-        assign carry = prod / BIGINT_BASE
-        assign j = j + 1
-      end
-      assign acc = bigint_add_limbs(acc, term)
-    end
-    assign i = i + 1
-  end
+        term = term.push(prod % BIGINT_BASE)
+        carry = prod / BIGINT_BASE
+        j = j + 1
+      }
+      acc = bigint_add_limbs(acc, term)
+    }
+    i = i + 1
+  }
   return bigint_normalize_limbs(acc)
-end
+}
 
-export task bigint_mul(a: BigInt, b: BigInt): BigInt
-  if bigint_is_zero(a) or bigint_is_zero(b) then
+pub fn bigint_mul(a: BigInt, b: BigInt): BigInt {
+  if bigint_is_zero(a) or bigint_is_zero(b) {
     return bigint_zero()
-  end
-  let sign = if a.sign == b.sign then 1 else -1 end
+  }
+  let sign = if a.sign == b.sign { 1} else { -1}
   return bigint_from_parts(sign, bigint_mul_limbs(a.limbs, b.limbs))
-end
+}
 
 // Divide unsigned limbs by a small integer `1 <= d < BIGINT_BASE`.
-export task bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem
+pub fn bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem {
   let la = len(a)
-  if la == 0 then
+  if la == 0 {
     let empty: list<int> = []
     return LimbSmallDivRem(q = empty, r = 0)
-  end
+  }
   let q_rev: list<int> = []
   let rem = 0
   let i = la - 1
-  while i >= 0
+  while i >= 0 {
     let cur = rem * BIGINT_BASE + a.get(i)
-    assign q_rev = q_rev.push(cur / d)
-    assign rem = cur % d
-    assign i = i - 1
-  end
+    q_rev = q_rev.push(cur / d)
+    rem = cur % d
+    i = i - 1
+  }
   let q: list<int> = []
   let k = len(q_rev) - 1
-  while k >= 0
-    assign q = q.push(q_rev.get(k))
-    assign k = k - 1
-  end
+  while k >= 0 {
+    q = q.push(q_rev.get(k))
+    k = k - 1
+  }
   return LimbSmallDivRem(q = bigint_normalize_limbs(q), r = rem)
-end
+}
 
 // Unsigned multi-limb division `a / b` (`b != []`).
 // Uses exact limb-wise shift + binary search over `[0, BIGINT_BASE - 1]` ($\le 30$ steps per limb).
-export task bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem
+pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
   let cmp = bigint_cmp_limbs(a, b)
-  if cmp < 0 then
+  if cmp < 0 {
     let empty: list<int> = []
     return LimbDivRem(q = empty, r = a)
-  end
-  if len(b) == 1 then
+  }
+  if len(b) == 1 {
     let small = bigint_div_rem_limbs_small(a, b.get(0))
     let empty_r: list<int> = []
-    let r_limbs = if small.r == 0 then empty_r else[small.r] end
+    let r_limbs = if small.r == 0 { empty_r} else {[small.r]}
     return LimbDivRem(q = small.q, r = r_limbs)
-  end
+  }
 
   let rem: list<int> = []
   let q_rev: list<int> = []
   let i = len(a) - 1
-  while i >= 0
+  while i >= 0 {
     let d = a.get(i)
-    if len(rem) == 0 then
-      if d != 0 then
-        assign rem = [d]
-      end
-    else
+    if len(rem) == 0 {
+      if d != 0 {
+        rem = [d]
+      }
+    } else {
       let shifted: list<int> = [d]
-      for x in rem
-        assign shifted = shifted.push(x)
-      end
-      assign rem = shifted
-    end
+      for x in rem {
+        shifted = shifted.push(x)
+      }
+      rem = shifted
+    }
 
-    if bigint_cmp_limbs(rem, b) < 0 then
-      assign q_rev = q_rev.push(0)
-    else
+    if bigint_cmp_limbs(rem, b) < 0 {
+      q_rev = q_rev.push(0)
+    } else {
       let lo = 1
       let hi = BIGINT_BASE - 1
-      while lo < hi
+      while lo < hi {
         let mid = (lo + hi + 1) / 2
         let prod = bigint_mul_limbs_small(b, mid)
-        if bigint_cmp_limbs(prod, rem) <= 0 then
-          assign lo = mid
-        else
-          assign hi = mid - 1
-        end
-      end
-      assign q_rev = q_rev.push(lo)
+        if bigint_cmp_limbs(prod, rem) <= 0 {
+          lo = mid
+        } else {
+          hi = mid - 1
+        }
+      }
+      q_rev = q_rev.push(lo)
       let sub_prod = bigint_mul_limbs_small(b, lo)
-      assign rem = bigint_sub_limbs(rem, sub_prod)
-    end
-    assign i = i - 1
-  end
+      rem = bigint_sub_limbs(rem, sub_prod)
+    }
+    i = i - 1
+  }
 
   let q: list<int> = []
   let k = len(q_rev) - 1
-  while k >= 0
-    assign q = q.push(q_rev.get(k))
-    assign k = k - 1
-  end
+  while k >= 0 {
+    q = q.push(q_rev.get(k))
+    k = k - 1
+  }
   return LimbDivRem(q = bigint_normalize_limbs(q), r = bigint_normalize_limbs(rem))
-end
+}
 
 // Truncating division and remainder `(q, r)` such that `q * rhs + r == self` and `r` has the sign of `self`.
-export task bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string>
-  if bigint_is_zero(b) then
+pub fn bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string> {
+  if bigint_is_zero(b) {
     return Err("division by zero")
-  end
-  if bigint_is_zero(a) then
+  }
+  if bigint_is_zero(a) {
     return Ok(BigIntDivRem(q = bigint_zero(), r = bigint_zero()))
-  end
+  }
   let qr = bigint_div_rem_limbs(a.limbs, b.limbs)
-  let q_sign = if a.sign == b.sign then 1 else -1 end
+  let q_sign = if a.sign == b.sign { 1} else { -1}
   let q = bigint_from_parts(q_sign, qr.q)
   let r = bigint_from_parts(a.sign, qr.r)
   return Ok(BigIntDivRem(q = q, r = r))
-end
+}
 
-export task bigint_checked_div(a: BigInt, b: BigInt): result<BigInt, string>
+pub fn bigint_checked_div(a: BigInt, b: BigInt): result<BigInt, string> {
   let pair = bigint_div_rem(a, b)?
   return Ok(pair.q)
-end
+}
 
-export task bigint_checked_rem(a: BigInt, b: BigInt): result<BigInt, string>
-  if bigint_is_zero(b) then
+pub fn bigint_checked_rem(a: BigInt, b: BigInt): result<BigInt, string> {
+  if bigint_is_zero(b) {
     return Err("modulo by zero")
-  end
+  }
   let pair = bigint_div_rem(a, b)?
   return Ok(pair.r)
-end
+}
 
-export task bigint_pow(base: BigInt, exp: int): BigInt
-  if exp <= 0 then
+pub fn bigint_pow(base: BigInt, exp: int): BigInt {
+  if exp <= 0 {
     return bigint_one()
-  end
+  }
   let result = bigint_one()
   let cur = base
   let e = exp
-  while e > 0
-    if e % 2 == 1 then
-      assign result = bigint_mul(result, cur)
-    end
-    assign e = e / 2
-    if e > 0 then
-      assign cur = bigint_mul(cur, cur)
-    end
-  end
+  while e > 0 {
+    if e % 2 == 1 {
+      result = bigint_mul(result, cur)
+    }
+    e = e / 2
+    if e > 0 {
+      cur = bigint_mul(cur, cur)
+    }
+  }
   return result
-end
+}
 
-export task bigint_gcd(a: BigInt, b: BigInt): BigInt
+pub fn bigint_gcd(a: BigInt, b: BigInt): BigInt {
   let x = bigint_abs(a)
   let y = bigint_abs(b)
-  while ! bigint_is_zero(y)
+  while ! bigint_is_zero(y) {
     let qr = bigint_div_rem_limbs(x.limbs, y.limbs)
-    assign x = y
-    assign y = bigint_from_parts(1, qr.r)
-  end
+    x = y
+    y = bigint_from_parts(1, qr.r)
+  }
   return x
-end
+}
 
-export task bigint_lcm(a: BigInt, b: BigInt): BigInt
-  if bigint_is_zero(a) or bigint_is_zero(b) then
+pub fn bigint_lcm(a: BigInt, b: BigInt): BigInt {
+  if bigint_is_zero(a) or bigint_is_zero(b) {
     return bigint_zero()
-  end
+  }
   let g = bigint_gcd(a, b)
   let qr = bigint_div_rem_limbs(a.limbs, g.limbs)
   let q = bigint_from_parts(1, qr.q)
   return bigint_mul(q, bigint_abs(b))
-end
+}
 
-export task bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt, string>
-  if ! bigint_is_positive(modulus) then
+pub fn bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt, string> {
+  if ! bigint_is_positive(modulus) {
     return Err("modular exponentiation requires a positive modulus")
-  end
-  if bigint_is_negative(exp) then
+  }
+  if bigint_is_negative(exp) {
     return Err("modular exponentiation requires a non-negative exponent")
-  end
-  if bigint_eq(modulus, bigint_one()) then
+  }
+  if bigint_eq(modulus, bigint_one()) {
     return Ok(bigint_zero())
-  end
+  }
   let result = bigint_one()
   let b_rem = bigint_div_rem_limbs(base.limbs, modulus.limbs).r
   let cur = bigint_from_parts(1, b_rem)
-  if bigint_is_negative(base) and ! bigint_is_zero(cur) then
-    assign cur = bigint_sub(modulus, cur)
-  end
+  if bigint_is_negative(base) and ! bigint_is_zero(cur) {
+    cur = bigint_sub(modulus, cur)
+  }
   let e_limbs = exp.limbs
-  while len(e_limbs) > 0
-    if e_limbs.get(0) % 2 == 1 then
+  while len(e_limbs) > 0 {
+    if e_limbs.get(0) % 2 == 1 {
       let prod = bigint_mul(result, cur)
       let r_limbs = bigint_div_rem_limbs(prod.limbs, modulus.limbs).r
-      assign result = bigint_from_parts(1, r_limbs)
-    end
+      result = bigint_from_parts(1, r_limbs)
+    }
     let step = bigint_div_rem_limbs_small(e_limbs, 2)
-    assign e_limbs = step.q
-    if len(e_limbs) > 0 then
+    e_limbs = step.q
+    if len(e_limbs) > 0 {
       let sq = bigint_mul(cur, cur)
       let sq_rem = bigint_div_rem_limbs(sq.limbs, modulus.limbs).r
-      assign cur = bigint_from_parts(1, sq_rem)
-    end
-  end
+      cur = bigint_from_parts(1, sq_rem)
+    }
+  }
   return Ok(result)
-end
+}
 
-export let BIGINT_DIGIT_LIST = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
+pub let BIGINT_DIGIT_LIST = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
 
-task bigint_byte_to_digit(b: int): int
-  if b >= 48 and b <= 57 then
+fn bigint_byte_to_digit(b: int): int {
+  if b >= 48 and b <= 57 {
     return b - 48
-  end
-  if b >= 97 and b <= 122 then
+  }
+  if b >= 97 and b <= 122 {
     return b - 87
-  end
-  if b >= 65 and b <= 90 then
+  }
+  if b >= 65 and b <= 90 {
     return b - 55
-  end
+  }
   return -1
-end
+}
 
-export task bigint_char_to_digit(ch: string): int
-  if ch.byte_len() != 1 then
+pub fn bigint_char_to_digit(ch: string): int {
+  if ch.byte_len() != 1 {
     return -1
-  end
+  }
   return bigint_byte_to_digit(ch.byte_at(0))
-end
+}
 
-export task bigint_from_str_radix(input: string, radix: int): result<BigInt, string>
-  if radix < 2 or radix > 36 then
+pub fn bigint_from_str_radix(input: string, radix: int): result<BigInt, string> {
+  if radix < 2 or radix > 36 {
     return Err("invalid radix " + str(radix) + ": expected 2..=36")
-  end
+  }
   let trimmed = input.trim().replace("_", "")
   let n = trimmed.byte_len()
-  if n == 0 or trimmed == "+" or trimmed == "-" then
+  if n == 0 or trimmed == "+" or trimmed == "-" {
     return Err("invalid bigint literal: " + input)
-  end
+  }
   let sign = 1
   let start = 0
   let first = trimmed.byte_at(0)
-  if first == 45 then
-    assign sign = -1
-    assign start = 1
-  end
-  if first == 43 then
-    assign start = 1
-  end
-  if start >= n then
+  if first == 45 {
+    sign = -1
+    start = 1
+  }
+  if first == 43 {
+    start = 1
+  }
+  if start >= n {
     return Err("invalid bigint literal: " + input)
-  end
+  }
   let limbs: list<int> = []
   let i = start
-  while i < n
+  while i < n {
     let d = bigint_byte_to_digit(trimmed.byte_at(i))
-    if d < 0 or d >= radix then
+    if d < 0 or d >= radix {
       return Err("invalid bigint literal: " + input)
-    end
-    assign limbs = bigint_mul_limbs_small(limbs, radix)
-    assign limbs = bigint_add_limbs_small(limbs, d)
-    assign i = i + 1
-  end
+    }
+    limbs = bigint_mul_limbs_small(limbs, radix)
+    limbs = bigint_add_limbs_small(limbs, d)
+    i = i + 1
+  }
   return Ok(bigint_from_parts(sign, limbs))
-end
+}
 
-export task bigint_parse(input: string): result<BigInt, string>
+pub fn bigint_parse(input: string): result<BigInt, string> {
   return bigint_from_str_radix(input, 10)
-end
+}
 
-export task bigint_pad9(limb: int): string
+pub fn bigint_pad9(limb: int): string {
   let s = str(limb)
-  while len(s) < 9
-    assign s = "0" + s
-  end
+  while len(s) < 9 {
+    s = "0" + s
+  }
   return s
-end
+}
 
-export task bigint_to_string(a: BigInt): string
-  if bigint_is_zero(a) then
+pub fn bigint_to_string(a: BigInt): string {
+  if bigint_is_zero(a) {
     return "0"
-  end
-  let prefix = if a.sign < 0 then "-" else "" end
+  }
+  let prefix = if a.sign < 0 { "-"} else { ""}
   let k = len(a.limbs) - 1
   let out = prefix + str(a.limbs.get(k))
-  assign k = k - 1
-  while k >= 0
-    assign out = out + bigint_pad9(a.limbs.get(k))
-    assign k = k - 1
-  end
+  k = k - 1
+  while k >= 0 {
+    out = out + bigint_pad9(a.limbs.get(k))
+    k = k - 1
+  }
   return out
-end
+}
 
-export task bigint_to_radix_string(a: BigInt, radix: int): result<string, string>
-  if radix < 2 or radix > 36 then
+pub fn bigint_to_radix_string(a: BigInt, radix: int): result<string, string> {
+  if radix < 2 or radix > 36 {
     return Err("invalid radix " + str(radix) + ": expected 2..=36")
-  end
-  if radix == 10 then
+  }
+  if radix == 10 {
     return Ok(bigint_to_string(a))
-  end
-  if bigint_is_zero(a) then
+  }
+  if bigint_is_zero(a) {
     return Ok("0")
-  end
-  let prefix = if a.sign < 0 then "-" else "" end
+  }
+  let prefix = if a.sign < 0 { "-"} else { ""}
   let cur = a.limbs
   let chars: list<string> = []
-  while len(cur) > 0
+  while len(cur) > 0 {
     let qr = bigint_div_rem_limbs_small(cur, radix)
-    assign cur = qr.q
+    cur = qr.q
     let rem = qr.r
-    assign chars = chars.push(BIGINT_DIGIT_LIST.get(rem))
-  end
+    chars = chars.push(BIGINT_DIGIT_LIST.get(rem))
+  }
   let out = prefix
   let i = len(chars) - 1
-  while i >= 0
-    assign out = out + chars.get(i)
-    assign i = i - 1
-  end
+  while i >= 0 {
+    out = out + chars.get(i)
+    i = i - 1
+  }
   return Ok(out)
-end
+}
 
-export task bigint_to_i64_checked(a: BigInt): result<int, string>
-  if bigint_is_zero(a) then
+pub fn bigint_to_i64_checked(a: BigInt): result<int, string> {
+  if bigint_is_zero(a) {
     return Ok(0)
-  end
+  }
   let max_limbs = [854775807, 223372036, 9]
   let min_limbs = [854775808, 223372036, 9]
-  if a.sign > 0 then
-    if bigint_cmp_limbs(a.limbs, max_limbs) > 0 then
+  if a.sign > 0 {
+    if bigint_cmp_limbs(a.limbs, max_limbs) > 0 {
       return Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
-    end
+    }
     let val = 0
     let i = len(a.limbs) - 1
-    while i >= 0
-      assign val = val * BIGINT_BASE + a.limbs.get(i)
-      assign i = i - 1
-    end
+    while i >= 0 {
+      val = val * BIGINT_BASE + a.limbs.get(i)
+      i = i - 1
+    }
     return Ok(val)
-  end
+  }
   let cmp = bigint_cmp_limbs(a.limbs, min_limbs)
-  if cmp > 0 then
+  if cmp > 0 {
     return Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
-  end
-  if cmp == 0 then
+  }
+  if cmp == 0 {
     return Ok(-9223372036854775807 - 1)
-  end
+  }
   let val = 0
   let i = len(a.limbs) - 1
-  while i >= 0
-    assign val = val * BIGINT_BASE + a.limbs.get(i)
-    assign i = i - 1
-  end
+  while i >= 0 {
+    val = val * BIGINT_BASE + a.limbs.get(i)
+    i = i - 1
+  }
   return Ok(-val)
-end
+}
 
-export task bigint_to_f64_lossy(a: BigInt): float
-  if bigint_is_zero(a) then
+pub fn bigint_to_f64_lossy(a: BigInt): float {
+  if bigint_is_zero(a) {
     return 0.0
-  end
+  }
   // 10^308 overflows IEEE-754 f64 (> 35 base-10^9 limbs)
-  if len(a.limbs) > 35 then
-    return if a.sign < 0 then -math.INF else math.INF end
-  end
+  if len(a.limbs) > 35 {
+    return if a.sign < 0 { -math.INF} else { math.INF}
+  }
   let acc = 0.0
   let base_f = 1000000000.0
   let i = len(a.limbs) - 1
-  while i >= 0
-    assign acc = acc * base_f + a.limbs.get(i) * 1.0
-    assign i = i - 1
-  end
-  return if a.sign < 0 then -acc else acc end
-end
+  while i >= 0 {
+    acc = acc * base_f + a.limbs.get(i) * 1.0
+    i = i - 1
+  }
+  return if a.sign < 0 { -acc} else { acc}
+}
 
-export impl BigInt
-  task to_string(self): string
+pub impl BigInt {
+  fn to_string(self): string {
     return bigint_to_string(self)
-  end
+  }
 
-  task to_radix(self, radix: int): result<string, string>
+  fn to_radix(self, radix: int): result<string, string> {
     return bigint_to_radix_string(self, radix)
-  end
+  }
 
-  task is_zero(self): bool
+  fn is_zero(self): bool {
     return bigint_is_zero(self)
-  end
+  }
 
-  task is_positive(self): bool
+  fn is_positive(self): bool {
     return bigint_is_positive(self)
-  end
+  }
 
-  task is_negative(self): bool
+  fn is_negative(self): bool {
     return bigint_is_negative(self)
-  end
+  }
 
-  task signum(self): int
+  fn signum(self): int {
     return bigint_signum(self)
-  end
+  }
 
-  task abs(self): BigInt
+  fn abs(self): BigInt {
     return bigint_abs(self)
-  end
+  }
 
-  task neg(self): BigInt
+  fn neg(self): BigInt {
     return bigint_neg(self)
-  end
+  }
 
-  task cmp(self, other: BigInt): int
+  fn cmp(self, other: BigInt): int {
     return bigint_cmp(self, other)
-  end
+  }
 
-  task eq(self, other: BigInt): bool
+  fn eq(self, other: BigInt): bool {
     return bigint_eq(self, other)
-  end
+  }
 
-  task add(self, other: BigInt): BigInt
+  fn add(self, other: BigInt): BigInt {
     return bigint_add(self, other)
-  end
+  }
 
-  task sub(self, other: BigInt): BigInt
+  fn sub(self, other: BigInt): BigInt {
     return bigint_sub(self, other)
-  end
+  }
 
-  task mul(self, other: BigInt): BigInt
+  fn mul(self, other: BigInt): BigInt {
     return bigint_mul(self, other)
-  end
+  }
 
-  task div_rem(self, other: BigInt): result<BigIntDivRem, string>
+  fn div_rem(self, other: BigInt): result<BigIntDivRem, string> {
     return bigint_div_rem(self, other)
-  end
+  }
 
-  task checked_div(self, other: BigInt): result<BigInt, string>
+  fn checked_div(self, other: BigInt): result<BigInt, string> {
     return bigint_checked_div(self, other)
-  end
+  }
 
-  task checked_rem(self, other: BigInt): result<BigInt, string>
+  fn checked_rem(self, other: BigInt): result<BigInt, string> {
     return bigint_checked_rem(self, other)
-  end
+  }
 
-  task pow(self, exp: int): BigInt
+  fn pow(self, exp: int): BigInt {
     return bigint_pow(self, exp)
-  end
+  }
 
-  task gcd(self, other: BigInt): BigInt
+  fn gcd(self, other: BigInt): BigInt {
     return bigint_gcd(self, other)
-  end
+  }
 
-  task lcm(self, other: BigInt): BigInt
+  fn lcm(self, other: BigInt): BigInt {
     return bigint_lcm(self, other)
-  end
+  }
 
-  task mod_pow(self, exp: BigInt, modulus: BigInt): result<BigInt, string>
+  fn mod_pow(self, exp: BigInt, modulus: BigInt): result<BigInt, string> {
     return bigint_mod_pow(self, exp, modulus)
-  end
+  }
 
-  task to_i64_checked(self): result<int, string>
+  fn to_i64_checked(self): result<int, string> {
     return bigint_to_i64_checked(self)
-  end
+  }
 
-  task to_f64_lossy(self): float
+  fn to_f64_lossy(self): float {
     return bigint_to_f64_lossy(self)
-  end
-end
+  }
+}

@@ -45,8 +45,14 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     (
         "具名 fn 定义",
         "fn d()\n  print(1)\nend\n",
+        Form::Ok,
+        "R4-3 起 v2 具名定义使用 `fn`；旧 `task` 拼写仍由非版本化测试覆盖",
+    ),
+    (
+        "具名 fn 箭头返回类型（旧语法）",
+        "fn d() -> int\n  return 1\nend\n",
         Form::Rejected,
-        "D118 实测：语句位置只认 `task`；`fn` 仅作闭包表达式",
+        "v2 具名函数使用 `: int`；`->` 不是返回类型分隔符",
     ),
     (
         "闭包（单表达式 + end）",

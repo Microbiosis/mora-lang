@@ -106,7 +106,7 @@ fn exported_fn(return_type: Option<TypeHint>, body: HirStmt) -> HirProgram {
         ids.alloc(),
         span,
         MacroScopeSet::empty(),
-        HirStmtKind::Export {
+        HirStmtKind::Public {
             names: vec!["f".to_string()],
             decl: Box::new(function),
         },

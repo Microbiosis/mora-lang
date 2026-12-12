@@ -14,6 +14,7 @@ use super::kind::SyntaxKind;
 use super::lexer::{LosslessLexeme, tokenize};
 
 mod decorators;
+mod functions;
 mod lookahead;
 mod loops;
 mod recovery;
@@ -261,6 +262,9 @@ impl<'a> Parser<'a> {
                     | SyntaxKind::EnumKw
                     | SyntaxKind::TypeKw
                     | SyntaxKind::ImportKw
+                    | SyntaxKind::ModKw
+                    | SyntaxKind::UseKw
+                    | SyntaxKind::PubKw
                     | SyntaxKind::MacroKw
             )
         {
@@ -269,6 +273,23 @@ impl<'a> Parser<'a> {
         }
         match kind {
             SyntaxKind::TaskKw => self.fn_def(),
+            SyntaxKind::FnKw => {
+                let named = self
+                    .next_sig_same_line(self.pos + 1)
+                    .is_some_and(|index| self.kind_at(index) == Some(SyntaxKind::Ident));
+                if named {
+                    if self.declarations_allowed() {
+                        self.fn_def();
+                    } else {
+                        self.error_node();
+                    }
+                } else {
+                    self.expr_stmt();
+                }
+            }
+            SyntaxKind::PubKw => self.public_decl(),
+            SyntaxKind::ModKw => self.module_decl(),
+            SyntaxKind::UseKw => self.use_decl(),
             SyntaxKind::LetKw => self.let_stmt(),
             SyntaxKind::IfKw => self.if_expr(),
             SyntaxKind::ForKw => self.for_stmt(),
@@ -280,7 +301,7 @@ impl<'a> Parser<'a> {
             SyntaxKind::TypeKw => self.type_alias(),
             SyntaxKind::EnumKw => self.enum_def(),
             SyntaxKind::StructKw => self.struct_def(),
-            SyntaxKind::ImportKw => self.import_decl(),
+            SyntaxKind::ImportKw => self.module_decl(),
             SyntaxKind::MacroKw => self.macro_def(),
             SyntaxKind::Ident => self.ident_led_stmt(),
             _ => self.expr_stmt(),
@@ -307,7 +328,7 @@ impl<'a> Parser<'a> {
             }
             match word {
                 "while" => return self.while_stmt(),
-                "export" => return self.export_decl(),
+                "export" => return self.public_decl(),
                 // trait / kernel 在词法层只是标识符；带前瞻守卫（对齐 旧前端 的
                 // is_trait_form / is_kernel_form），名为 trait / kernel 的变量赋值
                 // 仍走普通表达式语句。
@@ -341,74 +362,6 @@ impl<'a> Parser<'a> {
 
     // ── 声明 ──────────────────────────────────────────────────────────
 
-    fn fn_def(&mut self) {
-        self.start(SyntaxKind::FnDef);
-        self.bump(); // task
-        if self.at(SyntaxKind::Ident) {
-            self.bump();
-        }
-        if self.at(SyntaxKind::Less) {
-            self.generic_params();
-        }
-        if self.at(SyntaxKind::LParen) {
-            self.param_list();
-        }
-        if self.eat(SyntaxKind::Colon) {
-            self.type_ref();
-        }
-        if self.eat(SyntaxKind::Bang) {
-            // effect row: ! pure / ! io, async / ! {io, ..r}
-            self.effect_row_spec();
-        }
-        self.eat(SyntaxKind::Newline);
-        self.stmt_list(&[SyntaxKind::EndKw]);
-        self.eat(SyntaxKind::EndKw);
-        self.finish();
-    }
-
-    fn param_list(&mut self) {
-        self.start(SyntaxKind::ParamList);
-        self.bump(); // (
-        loop {
-            self.flush_all();
-            match self.cur() {
-                None | Some(SyntaxKind::RParen) => break,
-                Some(SyntaxKind::Comma) => self.bump(),
-                Some(SyntaxKind::Newline) => self.bump_all(),
-                _ => {
-                    self.start(SyntaxKind::Param);
-                    let before = self.pos;
-                    self.param();
-                    if self.pos == before {
-                        self.error_node_with_message("expected a parameter name or pattern");
-                    }
-                    self.finish();
-                    self.flush_all();
-                    if !self.at(SyntaxKind::Comma) && !self.at(SyntaxKind::RParen) {
-                        self.error_node();
-                    }
-                }
-            }
-        }
-        self.eat(SyntaxKind::RParen);
-        self.finish();
-    }
-
-    fn param(&mut self) {
-        self.flush_all();
-        match self.cur() {
-            Some(SyntaxKind::Ident | SyntaxKind::SelfKw) => self.bump_all(),
-            Some(SyntaxKind::LParen | SyntaxKind::LBracket) => self.pattern_ref(),
-            _ => return,
-        }
-        if self.eat(SyntaxKind::Colon) {
-            self.type_ref();
-        }
-        if self.eat(SyntaxKind::Assign) {
-            self.expr(0);
-        }
-    }
-
     fn struct_def(&mut self) {
         self.start(SyntaxKind::StructDef);
         self.bump();
@@ -418,11 +371,19 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::Less) {
             self.generic_params();
         }
-        self.eat(SyntaxKind::Newline);
+        let brace_form = self.at(SyntaxKind::LBrace);
+        if brace_form {
+            self.bump();
+        } else {
+            self.eat(SyntaxKind::Newline);
+        }
         loop {
             self.flush_ws();
             match self.cur() {
-                None | Some(SyntaxKind::EndKw) | Some(SyntaxKind::Newline) => {
+                None
+                | Some(SyntaxKind::EndKw)
+                | Some(SyntaxKind::RBrace)
+                | Some(SyntaxKind::Newline) => {
                     if matches!(self.cur(), Some(SyntaxKind::Newline)) {
                         self.bump();
                         continue;
@@ -435,7 +396,7 @@ impl<'a> Parser<'a> {
                         self.bump();
                     } else {
                         self.error_node_with_message(
-                            "expected a struct field name or '@tag' decorator",
+                            "expected a struct field name or '#[tag]' decorator",
                         );
                         self.finish();
                         continue;
@@ -444,16 +405,11 @@ impl<'a> Parser<'a> {
                         self.bump();
                         self.type_ref();
                         if self.eat(SyntaxKind::Assign) {
-                            // 默认值表达式里 `@tag(...)` 是字段元数据而不是矩阵乘：
-                            // 置位后 infix_op 在 `@ tag (` 处终止表达式，交给下面的
-                            // field_tag_decorators 消费。旧前端用同一标志位。
                             let saved_default = self.in_struct_field_default;
                             self.in_struct_field_default = true;
                             self.expr(0);
                             self.in_struct_field_default = saved_default;
                         }
-                        // 字段装饰器（@tag(...)）属于本字段：整段 token 留在
-                        // FieldDef 内，HIR lowering 从中解出 tags。
                         self.field_tag_decorators();
                     } else {
                         self.error_node_with_message("expected ':' after struct field name");
@@ -462,7 +418,11 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.eat(SyntaxKind::EndKw);
+        if brace_form {
+            self.eat(SyntaxKind::RBrace);
+        } else {
+            self.eat(SyntaxKind::EndKw);
+        }
         self.finish();
     }
 
@@ -475,41 +435,52 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::Less) {
             self.generic_params();
         }
-        self.eat(SyntaxKind::Newline);
+        let brace_form = self.at(SyntaxKind::LBrace);
+        if brace_form {
+            self.bump();
+        } else {
+            self.eat(SyntaxKind::Newline);
+        }
         loop {
             self.flush_ws();
             match self.cur() {
-                None | Some(SyntaxKind::EndKw) => break,
+                None | Some(SyntaxKind::EndKw) | Some(SyntaxKind::RBrace) => break,
                 Some(SyntaxKind::Newline) => {
                     self.bump();
                 }
                 _ => {
                     self.start(SyntaxKind::VariantDef);
                     let before = self.pos;
-                    // 变体名必须是标识符；`@tag(...)` 装饰器仍是合法变体注解，
-                    // 其余 token 落 ErrorNode —— 否则 `@@@` 会被静默接受成无名变体。
                     if self.at(SyntaxKind::Ident) {
                         self.bump();
                     } else if self.at_tag_decorator() {
                         self.field_tag_decorators();
                     } else {
-                        self.error_node_with_message(
-                            "expected an enum variant name or '@tag' decorator",
-                        );
+                        self.error_node_with_message(if brace_form {
+                            "expected an enum variant name or '#[tag]' decorator"
+                        } else {
+                            "expected an enum variant name or '@tag' decorator"
+                        });
                     }
                     if self.at(SyntaxKind::LParen) {
                         self.type_group(SyntaxKind::RParen);
                     }
                     if self.pos == before {
-                        self.error_node_with_message(
-                            "expected an enum variant name or '@tag' decorator",
-                        );
+                        self.error_node_with_message(if brace_form {
+                            "expected an enum variant name or '#[tag]' decorator"
+                        } else {
+                            "expected an enum variant name or '@tag' decorator"
+                        });
                     }
                     self.finish();
                 }
             }
         }
-        self.eat(SyntaxKind::EndKw);
+        if brace_form {
+            self.eat(SyntaxKind::RBrace);
+        } else {
+            self.eat(SyntaxKind::EndKw);
+        }
         self.finish();
     }
 
@@ -517,10 +488,16 @@ impl<'a> Parser<'a> {
         self.start(SyntaxKind::TraitDef);
         self.bump(); // trait
         self.skip_header_to_block();
+        let brace_form = self.at(SyntaxKind::LBrace);
+        if brace_form {
+            self.bump();
+        } else {
+            self.eat(SyntaxKind::Newline);
+        }
         loop {
             self.flush_ws();
             match self.cur() {
-                None | Some(SyntaxKind::EndKw) => break,
+                None | Some(SyntaxKind::EndKw) | Some(SyntaxKind::RBrace) => break,
                 Some(SyntaxKind::Newline) => self.bump(),
                 Some(SyntaxKind::TaskKw) | Some(SyntaxKind::FnKw) => self.trait_method(),
                 _ => {
@@ -532,7 +509,11 @@ impl<'a> Parser<'a> {
                 }
             }
         }
-        self.eat(SyntaxKind::EndKw);
+        if brace_form {
+            self.eat(SyntaxKind::RBrace);
+        } else {
+            self.eat(SyntaxKind::EndKw);
+        }
         self.finish();
     }
 
@@ -560,11 +541,19 @@ impl<'a> Parser<'a> {
         }
         let has_body = !matches!(
             self.cur(),
-            Some(SyntaxKind::TaskKw) | Some(SyntaxKind::FnKw) | Some(SyntaxKind::EndKw) | None
+            Some(SyntaxKind::TaskKw)
+                | Some(SyntaxKind::FnKw)
+                | Some(SyntaxKind::EndKw)
+                | Some(SyntaxKind::RBrace)
+                | None
         );
         if has_body {
-            self.stmt_list(&[SyntaxKind::EndKw]);
-            self.eat(SyntaxKind::EndKw);
+            if self.at(SyntaxKind::LBrace) {
+                self.brace_stmt_block();
+            } else {
+                self.stmt_list(&[SyntaxKind::EndKw]);
+                self.eat(SyntaxKind::EndKw);
+            }
         }
         self.finish();
     }
@@ -584,8 +573,13 @@ impl<'a> Parser<'a> {
             }
             self.finish();
         }
-        self.stmt_list(&[SyntaxKind::EndKw]);
-        self.eat(SyntaxKind::EndKw);
+        if self.at(SyntaxKind::LBrace) {
+            self.brace_stmt_block();
+        } else {
+            self.eat(SyntaxKind::Newline);
+            self.stmt_list(&[SyntaxKind::EndKw]);
+            self.eat(SyntaxKind::EndKw);
+        }
         self.finish();
     }
 
@@ -603,7 +597,10 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::LParen) {
             self.param_list();
         }
-        self.eat(SyntaxKind::Newline);
+        let brace_form = self.at(SyntaxKind::LBrace);
+        if !brace_form {
+            self.eat(SyntaxKind::Newline);
+        }
         // kernel 体允许把 `shared` 声明放在任意语句位置（旧前端 的
         // emit_kernel_def_w 在语句循环里逐个识别，不要求集中在体首）。
         // 下标赋值（`buf[i] = v`）只允许出现在 kernel 体内：普通程序里 list 等
@@ -611,9 +608,15 @@ impl<'a> Parser<'a> {
         // in_kernel_body 守卫同口径）。
         let saved_in_kernel_body = self.in_kernel_body;
         self.in_kernel_body = true;
-        self.stmt_list_with(&[SyntaxKind::EndKw], true);
+        if brace_form {
+            self.bump();
+            self.stmt_list_with(&[SyntaxKind::RBrace], true);
+            self.eat(SyntaxKind::RBrace);
+        } else {
+            self.stmt_list_with(&[SyntaxKind::EndKw], true);
+            self.eat(SyntaxKind::EndKw);
+        }
         self.in_kernel_body = saved_in_kernel_body;
-        self.eat(SyntaxKind::EndKw);
         self.finish();
     }
 
@@ -630,16 +633,20 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::LParen) {
             self.param_list();
         }
-        self.eat(SyntaxKind::Newline);
-        self.stmt_list(&[SyntaxKind::EndKw]);
-        self.eat(SyntaxKind::EndKw);
+        if self.at(SyntaxKind::LBrace) {
+            self.brace_stmt_block();
+        } else {
+            self.eat(SyntaxKind::Newline);
+            self.stmt_list(&[SyntaxKind::EndKw]);
+            self.eat(SyntaxKind::EndKw);
+        }
         self.finish();
     }
 
     /// 声明头（`impl ... for ... where ...` 等）整体作为类型结构子树保留，直到换行为止。
     fn skip_header_to_block(&mut self) {
         self.start(SyntaxKind::TypeRef);
-        while !self.at_stmt_end() {
+        while !self.at_stmt_end() && !self.at(SyntaxKind::LBrace) {
             if self.at(SyntaxKind::LParen) {
                 self.type_group(SyntaxKind::RParen);
                 continue;
@@ -656,11 +663,11 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    fn export_decl(&mut self) {
-        self.start(SyntaxKind::ExportDecl);
-        self.bump(); // export
+    fn public_decl(&mut self) {
+        self.start(SyntaxKind::PublicDecl);
+        self.bump(); // pub / export
         match self.cur() {
-            Some(SyntaxKind::TaskKw) => {
+            Some(SyntaxKind::TaskKw | SyntaxKind::FnKw) => {
                 self.finish();
                 self.fn_def();
                 return;
@@ -728,8 +735,15 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    fn import_decl(&mut self) {
-        self.start(SyntaxKind::ImportDecl);
+    fn module_decl(&mut self) {
+        self.start(SyntaxKind::ModuleDecl);
+        self.bump();
+        self.expr(0);
+        self.finish();
+    }
+
+    fn use_decl(&mut self) {
+        self.start(SyntaxKind::UseDecl);
         self.bump();
         self.expr(0);
         self.finish();
@@ -743,9 +757,15 @@ impl<'a> Parser<'a> {
         // 「不支持解构模式」，后者会让 HIR 静默接受无名字绑定 —— 两者都让
         // 同一条语法错误在 LSP 里显示成 0 条或 2 条诊断（D101 计数判据）。
         // 绑定名判定看 let 之后的同一行 token：换行是语句分隔符，不能跨。
-        let binding = self
-            .next_sig_same_line(self.pos + 1)
-            .and_then(|index| self.kind_at(index));
+        let binding_index = self.next_sig_same_line(self.pos + 1);
+        let binding = binding_index.and_then(|index| {
+            if self.kind_at(index) == Some(SyntaxKind::MutKw) {
+                self.next_sig_same_line(index + 1)
+                    .and_then(|next| self.kind_at(next))
+            } else {
+                self.kind_at(index)
+            }
+        });
         if !matches!(
             binding,
             Some(SyntaxKind::Ident | SyntaxKind::LParen | SyntaxKind::LBracket)
@@ -759,6 +779,7 @@ impl<'a> Parser<'a> {
         }
         self.start(SyntaxKind::LetStmt);
         self.bump(); // let
+        self.eat(SyntaxKind::MutKw);
         // 名字或解构模式。
         if self.at(SyntaxKind::Ident) {
             self.bump();
@@ -1129,7 +1150,10 @@ impl<'a> Parser<'a> {
     /// ErrorNode，不让它漏回语句层或成为静默接受的无结构 token。
     fn effect_row_items(&mut self, stop: SyntaxKind) {
         loop {
-            if self.cur() == Some(stop) || self.at_stmt_end() {
+            if self.cur() == Some(stop)
+                || self.at_stmt_end()
+                || (stop == SyntaxKind::Newline && self.at(SyntaxKind::LBrace))
+            {
                 break;
             }
             match self.cur() {
@@ -1366,6 +1390,7 @@ impl<'a> Parser<'a> {
         while let Some(kind) = self.cur() {
             match kind {
                 SyntaxKind::Newline | SyntaxKind::EndKw => break,
+                SyntaxKind::LBrace | SyntaxKind::Hash if depth == 0 => break,
                 SyntaxKind::Comma | SyntaxKind::Assign | SyntaxKind::Bang | SyntaxKind::InKw
                     if depth == 0 =>
                 {

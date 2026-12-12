@@ -483,10 +483,29 @@ fn stage3c_lsp_completion_exposes_new_keywords() {
         .iter()
         .filter_map(|item| item.get("label").and_then(|v| v.as_str()))
         .collect();
-    for expected in ["trait", "impl", "no_grad", "grad", "value_and_grad"] {
+    for expected in [
+        "trait",
+        "impl",
+        "no_grad",
+        "grad",
+        "value_and_grad",
+        "fn",
+        "mod",
+        "use",
+        "pub",
+        "mut",
+    ] {
         assert!(
             labels.contains(&expected),
-            "LSP completion missing Stage 3C entry {expected:?}"
+            "LSP completion missing v2 entry {expected:?}"
+        );
+    }
+    for removed in [
+        "task", "import", "export", "assign", "then", "end", "do", "with",
+    ] {
+        assert!(
+            !labels.contains(&removed),
+            "LSP completion still recommends removed syntax {removed:?}"
         );
     }
 }

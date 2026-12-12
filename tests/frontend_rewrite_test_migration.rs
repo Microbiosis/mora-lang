@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_651;
+const EXPECTED_NEW_PASSED: u64 = 2_659;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 550);
+    assert_eq!(ledger.entries.len(), 558);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 512);
+    assert_eq!(additions.len(), 520);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -731,6 +731,14 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover",
         "tests/lsp_no_reparse.rs::multiline_closure_parameters_support_rename_references_definition_and_hover",
         "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged",
+        "tests/corpus_migration.rs::all_versioned_mora_files_parse_and_format_idempotently",
+        "tests/corpus_migration.rs::migration_diagnostics_retain_old_and_new_spans",
+        "tests/corpus_migration.rs::migration_never_silently_drops_unsupported_significant_tokens",
+        "tests/corpus_migration.rs::mechanical_migration_covers_every_exported_declaration_kind",
+        "tests/corpus_migration.rs::cli_migrate_check_and_apply_are_deterministic",
+        "tests/corpus_migration.rs::v2_module_visibility_and_attribute_syntax_parses",
+        "tests/corpus_migration.rs::v2_module_and_use_dependencies_close_in_module_graph",
+        "tests/corpus_migration.rs::unpack_brace_block_is_followed_by_statements",
     ];
     expected.sort();
     assert_eq!(actual, expected);

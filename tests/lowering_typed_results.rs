@@ -1301,7 +1301,7 @@ let string_task = spawn string_holder.go()
         .iter()
         .filter_map(|stmt| {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             match &target.kind {
@@ -1355,7 +1355,7 @@ fn top_level_spawn_ids(program: &HirProgram) -> Vec<NodeIdRef> {
         .iter()
         .filter_map(|stmt| {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             match &target.kind {

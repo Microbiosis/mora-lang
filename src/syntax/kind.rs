@@ -21,12 +21,13 @@ pub enum SyntaxKind {
     TraitDef,
     ImplDef,
     TypeAliasDef,
-    ImportDecl,
+    ModuleDecl,
+    UseDecl,
     MacroDef,
     KernelDef,
     /// `shared name: [dtype; len]`：kernel 体的工作组共享内存声明。
     KernelSharedDecl,
-    ExportDecl,
+    PublicDecl,
 
     // 语句
     LetStmt,
@@ -126,6 +127,10 @@ pub enum SyntaxKind {
     ImportKw,
     MatchKw,
     FnKw,
+    ModKw,
+    UseKw,
+    PubKw,
+    MutKw,
     AsKw,
     DoKw,
     BreakKw,
@@ -192,6 +197,7 @@ pub enum SyntaxKind {
     Semicolon,
     Amp,
     AmpMut,
+    Hash,
 }
 
 impl SyntaxKind {

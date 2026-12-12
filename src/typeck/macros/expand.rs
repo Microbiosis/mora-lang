@@ -207,7 +207,7 @@ fn forward_imported_macro_closures(
     let import_index = hir
         .stmts
         .iter()
-        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Import(_)))
+        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Module(_) | HirStmtKind::Use(_)))
         .expect("imported macro closures require an import statement");
     let anchor = &hir.stmts[import_index];
     let span = anchor.span;
@@ -259,7 +259,7 @@ fn capture_imported_bindings(
 
     let import_index = stmts
         .iter()
-        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Import(_)))
+        .rposition(|stmt| matches!(&stmt.kind, HirStmtKind::Module(_) | HirStmtKind::Use(_)))
         .expect("imported macro bindings require an import statement");
     let anchor = &stmts[import_index];
     let span = anchor.span;
@@ -1126,7 +1126,7 @@ fn push_stmt_children<'a>(
         | HirStmtKind::MacroDef { body, .. }
         | HirStmtKind::Parallel { body }
         | HirStmtKind::Worker { body, .. } => stack.push((NodeMut::Stmt(body), depth)),
-        HirStmtKind::Export { decl, .. } => stack.push((NodeMut::Stmt(decl), depth)),
+        HirStmtKind::Public { decl, .. } => stack.push((NodeMut::Stmt(decl), depth)),
         HirStmtKind::Transaction { body, compensation } => {
             stack.push((NodeMut::Stmt(compensation), depth));
             stack.push((NodeMut::Stmt(body), depth));
@@ -1170,7 +1170,8 @@ fn push_stmt_children<'a>(
         | HirStmtKind::Continue { .. }
         | HirStmtKind::TypeAlias { .. }
         | HirStmtKind::EnumDef { .. }
-        | HirStmtKind::Import(_)
+        | HirStmtKind::Module(_)
+        | HirStmtKind::Use(_)
         | HirStmtKind::EffectSig { .. }
         | HirStmtKind::Commit
         | HirStmtKind::Rollback => {}

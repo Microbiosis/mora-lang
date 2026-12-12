@@ -3,9 +3,9 @@
 // implemented in pure Mora over first-class zero-copy `bytes` buffers and
 // `CheckedPath`-confined range I/O (`file.read_bytes_range` / `file.write_bytes`).
 
-export let MAX_HEADER_SIZE: int = 100000000
+pub let MAX_HEADER_SIZE: int = 100000000
 
-export struct TensorInfo
+pub struct TensorInfo {
   name: string = ""
   dtype: string = "F32"
   mora_dtype: string = "f32"
@@ -13,413 +13,413 @@ export struct TensorInfo
   data_start: int = 0
   data_end: int = 0
   nbytes: int = 0
-end
+}
 
-export struct SafetensorsHeader
+pub struct SafetensorsHeader {
   header_len: int = 0
   data_offset: int = 8
   metadata: dict<string, string>
   tensors: dict<string, TensorInfo>
-end
+}
 
-export struct SafetensorsFile
+pub struct SafetensorsFile {
   metadata: dict<string, string>
   headers: dict<string, TensorInfo>
   tensors: dict<string, DynTensor>
-end
+}
 
-export task mora_to_safetensors_dtype(dt: string): string
-  if dt == "f64" then return "F64" end
-  if dt == "f32" then return "F32" end
-  if dt == "f16" then return "F16" end
-  if dt == "bf16" then return "BF16" end
-  if dt == "fp8_e4m3" or dt == "fp8" then return "F8_E4M3" end
-  if dt == "fp8_e5m2" then return "F8_E5M2" end
-  if dt == "i64" then return "I64" end
-  if dt == "i32" then return "I32" end
-  if dt == "i16" then return "I16" end
-  if dt == "i8" then return "I8" end
-  if dt == "u64" then return "U64" end
-  if dt == "u32" then return "U32" end
-  if dt == "u16" then return "U16" end
-  if dt == "u8" then return "U8" end
-  if dt == "bool" then return "BOOL" end
+pub fn mora_to_safetensors_dtype(dt: string): string {
+  if dt == "f64" { return "F64"}
+  if dt == "f32" { return "F32"}
+  if dt == "f16" { return "F16"}
+  if dt == "bf16" { return "BF16"}
+  if dt == "fp8_e4m3" or dt == "fp8" { return "F8_E4M3"}
+  if dt == "fp8_e5m2" { return "F8_E5M2"}
+  if dt == "i64" { return "I64"}
+  if dt == "i32" { return "I32"}
+  if dt == "i16" { return "I16"}
+  if dt == "i8" { return "I8"}
+  if dt == "u64" { return "U64"}
+  if dt == "u32" { return "U32"}
+  if dt == "u16" { return "U16"}
+  if dt == "u8" { return "U8"}
+  if dt == "bool" { return "BOOL"}
   return ""
-end
+}
 
-export task safetensors_to_mora_dtype(st: string): string
-  if st == "F64" then return "f64" end
-  if st == "F32" then return "f32" end
-  if st == "F16" then return "f16" end
-  if st == "BF16" then return "bf16" end
-  if st == "F8_E4M3" then return "fp8_e4m3" end
-  if st == "F8_E5M2" then return "fp8_e5m2" end
-  if st == "I64" then return "i64" end
-  if st == "I32" then return "i32" end
-  if st == "I16" then return "i16" end
-  if st == "I8" then return "i8" end
-  if st == "U64" then return "u64" end
-  if st == "U32" then return "u32" end
-  if st == "U16" then return "u16" end
-  if st == "U8" then return "u8" end
-  if st == "BOOL" then return "bool" end
+pub fn safetensors_to_mora_dtype(st: string): string {
+  if st == "F64" { return "f64"}
+  if st == "F32" { return "f32"}
+  if st == "F16" { return "f16"}
+  if st == "BF16" { return "bf16"}
+  if st == "F8_E4M3" { return "fp8_e4m3"}
+  if st == "F8_E5M2" { return "fp8_e5m2"}
+  if st == "I64" { return "i64"}
+  if st == "I32" { return "i32"}
+  if st == "I16" { return "i16"}
+  if st == "I8" { return "i8"}
+  if st == "U64" { return "u64"}
+  if st == "U32" { return "u32"}
+  if st == "U16" { return "u16"}
+  if st == "U8" { return "u8"}
+  if st == "BOOL" { return "bool"}
   return ""
-end
+}
 
-task dtype_elem_bytes(mora_dt: string): int
-  if mora_dt == "f64" or mora_dt == "i64" or mora_dt == "u64" then return 8 end
-  if mora_dt == "f32" or mora_dt == "i32" or mora_dt == "u32" then return 4 end
-  if mora_dt == "f16" or mora_dt == "bf16" or mora_dt == "i16" or mora_dt == "u16" then return 2 end
-  if mora_dt == "fp8_e4m3" or mora_dt == "fp8_e5m2" or mora_dt == "i8" or mora_dt == "u8" or mora_dt == "bool" then return 1 end
+fn dtype_elem_bytes(mora_dt: string): int {
+  if mora_dt == "f64" or mora_dt == "i64" or mora_dt == "u64" { return 8}
+  if mora_dt == "f32" or mora_dt == "i32" or mora_dt == "u32" { return 4}
+  if mora_dt == "f16" or mora_dt == "bf16" or mora_dt == "i16" or mora_dt == "u16" { return 2}
+  if mora_dt == "fp8_e4m3" or mora_dt == "fp8_e5m2" or mora_dt == "i8" or mora_dt == "u8" or mora_dt == "bool" { return 1}
   return -1
-end
+}
 
-task encode_u64_le(n: int): bytes
+fn encode_u64_le(n: int): bytes {
   return b"".push_i64_le(n)
-end
+}
 
-task decode_u64_le(buf: bytes, offset: int): int
+fn decode_u64_le(buf: bytes, offset: int): int {
   return buf.read_i64_le(offset)
-end
+}
 
-task spaces_str(n: int): string
+fn spaces_str(n: int): string {
   let out = ""
   let i = 0
-  while i < n
-    assign out = out + " "
-    assign i = i + 1
-  end
+  while i < n {
+    out = out + " "
+    i = i + 1
+  }
   return out
-end
+}
 
-task sort_ranges_by_start(entries: list<TensorInfo>): list<TensorInfo>
+fn sort_ranges_by_start(entries: list<TensorInfo>): list<TensorInfo> {
   let arr = entries
   let n = arr.len()
   let i = 1
-  while i < n
+  while i < n {
     let cur = arr.get(i)
     let j = i - 1
     let inserted = false
     let next_arr: list<TensorInfo> = []
     let k = 0
-    while k < i
+    while k < i {
       let ek = arr.get(k)
-      if ! inserted and cur.data_start < ek.data_start then
-        assign next_arr = next_arr.push(cur)
-        assign inserted = true
-      end
-      assign next_arr = next_arr.push(ek)
-      assign k = k + 1
-    end
-    if ! inserted then
-      assign next_arr = next_arr.push(cur)
-    end
+      if ! inserted and cur.data_start < ek.data_start {
+        next_arr = next_arr.push(cur)
+        inserted = true
+      }
+      next_arr = next_arr.push(ek)
+      k = k + 1
+    }
+    if ! inserted {
+      next_arr = next_arr.push(cur)
+    }
     let tail_k = i + 1
-    while tail_k < n
-      assign next_arr = next_arr.push(arr.get(tail_k))
-      assign tail_k = tail_k + 1
-    end
-    assign arr = next_arr
-    assign i = i + 1
-  end
+    while tail_k < n {
+      next_arr = next_arr.push(arr.get(tail_k))
+      tail_k = tail_k + 1
+    }
+    arr = next_arr
+    i = i + 1
+  }
   return arr
-end
+}
 
-task parse_and_validate_header(header_bytes: bytes, header_len: int, trailing_data_len: int): result<SafetensorsHeader, string>
-  if header_len < 2 then
+fn parse_and_validate_header(header_bytes: bytes, header_len: int, trailing_data_len: int): result<SafetensorsHeader, string> {
+  if header_len < 2 {
     return Err("safetensors: invalid header length (< 2 bytes)")
-  end
-  if header_len > MAX_HEADER_SIZE then
+  }
+  if header_len > MAX_HEADER_SIZE {
     return Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
-  end
+  }
   let first_byte = header_bytes[0]
-  if first_byte != 123 then
+  if first_byte != 123 {
     return Err("safetensors: JSON header must start with '{' (0x7B)")
-  end
+  }
 
   let utf8_res = header_bytes.try_to_utf8()
-  if utf8_res.is_err() then
+  if utf8_res.is_err() {
     return Err("safetensors: invalid UTF-8 JSON header: " + utf8_res.unwrap_err())
-  end
+  }
   let hdr_text = utf8_res.unwrap()
   let parsed = json.parse(hdr_text)
-  if type_of(parsed) != "dict" then
+  if type_of(parsed) != "dict" {
     return Err("safetensors: header JSON root must be an object")
-  end
+  }
 
   let meta: dict<string, string> = {}
   let infos: dict<string, TensorInfo> = {}
   let info_list: list<TensorInfo> = []
 
-  for raw_key in parsed.keys()
+  for raw_key in parsed.keys() {
     let k = str(raw_key)
     let entry = parsed.get(k)
-    if k == "__metadata__" then
-      if type_of(entry) != "dict" then
+    if k == "__metadata__" {
+      if type_of(entry) != "dict" {
         return Err("safetensors: __metadata__ must be an object")
-      end
-      for mk in entry.keys()
+      }
+      for mk in entry.keys() {
         let mkey = str(mk)
         let mval = entry.get(mkey)
-        if type_of(mval) != "string" then
+        if type_of(mval) != "string" {
           return Err("safetensors: __metadata__ values must be strings")
-        end
-        assign meta = meta.set(mkey, str(mval))
-      end
+        }
+        meta = meta.set(mkey, str(mval))
+      }
       let _branch_done = 0
-    else
-      if type_of(entry) != "dict" then
+    } else {
+      if type_of(entry) != "dict" {
         return Err("safetensors: tensor entry '" + k + "' must be an object")
-      end
+      }
       let st_dt_val = entry.get("dtype")
       let shape_val = entry.get("shape")
       let offsets_val = entry.get("data_offsets")
-      if type_of(st_dt_val) != "string" then
+      if type_of(st_dt_val) != "string" {
         return Err("safetensors: tensor '" + k + "' missing string 'dtype'")
-      end
+      }
       let st_dt = str(st_dt_val)
       let mora_dt = safetensors_to_mora_dtype(st_dt)
-      if mora_dt == "" then
+      if mora_dt == "" {
         return Err("safetensors: unsupported dtype '" + st_dt + "' for tensor '" + k + "'")
-      end
-      if type_of(shape_val) != "list" then
+      }
+      if type_of(shape_val) != "list" {
         return Err("safetensors: tensor '" + k + "' missing list 'shape'")
-      end
+      }
       let shape: list<int> = []
       let numel = 1
-      for dim_v in shape_val
-        if type_of(dim_v) != "int" then
+      for dim_v in shape_val {
+        if type_of(dim_v) != "int" {
           return Err("safetensors: tensor '" + k + "' has non-integer dimension")
-        end
+        }
         let d = int(dim_v)
-        if d < 0 then
+        if d < 0 {
           return Err("safetensors: tensor '" + k + "' has negative dimension")
-        end
-        assign shape = shape.push(d)
-        assign numel = numel * d
-      end
-      if type_of(offsets_val) != "list" or len(offsets_val) != 2 then
+        }
+        shape = shape.push(d)
+        numel = numel * d
+      }
+      if type_of(offsets_val) != "list" or len(offsets_val) != 2 {
         return Err("safetensors: tensor '" + k + "' must have data_offsets [begin, end]")
-      end
+      }
       let ob = offsets_val.get(0)
       let oe = offsets_val.get(1)
-      if type_of(ob) != "int" or type_of(oe) != "int" then
+      if type_of(ob) != "int" or type_of(oe) != "int" {
         return Err("safetensors: tensor '" + k + "' data_offsets must be integers")
-      end
+      }
       let begin = int(ob)
       let end_pos = int(oe)
-      if begin < 0 or end_pos < begin then
+      if begin < 0 or end_pos < begin {
         return Err("safetensors: tensor '" + k + "' has invalid data_offsets range")
-      end
+      }
       let eb = dtype_elem_bytes(mora_dt)
       let expected_bytes = numel * eb
       let actual_bytes = end_pos - begin
-      if actual_bytes != expected_bytes then
+      if actual_bytes != expected_bytes {
         return Err("safetensors: tensor '" + k + "' byte length mismatch: expected " + str(expected_bytes) + ", got " + str(actual_bytes))
-      end
+      }
       let tinfo = TensorInfo(name = k, dtype = st_dt, mora_dtype = mora_dt, shape = shape, data_start = begin, data_end = end_pos, nbytes = actual_bytes)
-      assign infos = infos.set(k, tinfo)
-      assign info_list = info_list.push(tinfo)
+      infos = infos.set(k, tinfo)
+      info_list = info_list.push(tinfo)
       let _branch_done = 0
-    end
-  end
+    }
+  }
 
   // Strict security verification: non-overlapping, contiguous, zero-hole byte coverage
   let sorted = sort_ranges_by_start(info_list)
   let cursor = 0
-  for ti in sorted
-    if ti.data_start < cursor then
+  for ti in sorted {
+    if ti.data_start < cursor {
       return Err("safetensors: overlapping data_offsets at tensor '" + ti.name + "'")
-    end
-    if ti.data_start > cursor then
+    }
+    if ti.data_start > cursor {
       return Err("safetensors: unmapped gap/hole before tensor '" + ti.name + "'")
-    end
-    assign cursor = ti.data_end
-  end
-  if trailing_data_len >= 0 and cursor != trailing_data_len then
+    }
+    cursor = ti.data_end
+  }
+  if trailing_data_len >= 0 and cursor != trailing_data_len {
     return Err("safetensors: data buffer size mismatch: header covers " + str(cursor) + " bytes, file has " + str(trailing_data_len) + " bytes")
-  end
+  }
 
   return Ok(SafetensorsHeader(header_len = header_len, data_offset = 8 + header_len, metadata = meta, tensors = infos))
-end
+}
 
 // Serialize a dict<string, DynTensor> (+ optional string metadata) into a compliant Safetensors `bytes` buffer.
-export task safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string>
+pub fn safetensors_encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string> {
   let names = tensors.keys().sort()
   let hdr_obj: dict<string, any> = {}
-  if metadata.len() > 0 then
-    assign hdr_obj = hdr_obj.set("__metadata__", metadata)
-  end
+  if metadata.len() > 0 {
+    hdr_obj = hdr_obj.set("__metadata__", metadata)
+  }
 
   let payload_parts: list<bytes> = []
   let offset = 0
-  for raw_name in names
+  for raw_name in names {
     let name = str(raw_name)
-    if name == "__metadata__" then
+    if name == "__metadata__" {
       return Err("safetensors: tensor cannot be named '__metadata__'")
-    end
+    }
     let t = tensors.get(name)
-    if t == nil then
+    if t == nil {
       return Err("safetensors: missing tensor '" + name + "'")
-    end
-    if t != nil then
+    }
+    if t != nil {
       let mora_dt = t.dtype()
       let st_dt = mora_to_safetensors_dtype(mora_dt)
-      if st_dt == "" then
+      if st_dt == "" {
         return Err("safetensors: dtype '" + mora_dt + "' is not representable in safetensors")
-      end
+      }
       let raw_bytes: bytes = t.to_bytes()
       let nbytes = raw_bytes.len()
       let entry: dict<string, any> = {}
-      assign entry = entry.set("dtype", st_dt)
-      assign entry = entry.set("shape", t.shape())
-      assign entry = entry.set("data_offsets", [offset, offset + nbytes])
-      assign hdr_obj = hdr_obj.set(name, entry)
-      if nbytes > 0 then
-        assign payload_parts = payload_parts.push(raw_bytes)
-      end
-      assign offset = offset + nbytes
-    end
-  end
+      entry = entry.set("dtype", st_dt)
+      entry = entry.set("shape", t.shape())
+      entry = entry.set("data_offsets", [offset, offset + nbytes])
+      hdr_obj = hdr_obj.set(name, entry)
+      if nbytes > 0 {
+        payload_parts = payload_parts.push(raw_bytes)
+      }
+      offset = offset + nbytes
+    }
+  }
 
   let hdr_json = json.stringify(hdr_obj)
   let raw_len = hdr_json.byte_len()
   // Pad JSON header with ASCII spaces (0x20) so 8 + header_len is 8-byte aligned
   let rem = raw_len % 8
-  let pad = if rem == 0 then 0 else 8 - rem end
-  let padded_hdr = if pad > 0 then(hdr_json + spaces_str(pad)).to_bytes() else hdr_json.to_bytes() end
+  let pad = if rem == 0 { 0} else { 8 - rem}
+  let padded_hdr = if pad > 0 {(hdr_json + spaces_str(pad)).to_bytes()} else { hdr_json.to_bytes()}
   let final_hdr_len = padded_hdr.len()
-  if final_hdr_len > MAX_HEADER_SIZE then
+  if final_hdr_len > MAX_HEADER_SIZE {
     return Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
-  end
+  }
 
   let prefix = encode_u64_le(final_hdr_len)
   let all_parts: list<bytes> = [prefix, padded_hdr]
-  for part in payload_parts
-    assign all_parts = all_parts.push(part)
-  end
+  for part in payload_parts {
+    all_parts = all_parts.push(part)
+  }
   return Ok(bytes_concat(all_parts))
-end
+}
 
 // Inspect ONLY the header metadata from an in-memory `bytes` buffer (no tensor deserialization).
-export task safetensors_inspect_bytes(raw_buf: bytes): result<SafetensorsHeader, string>
+pub fn safetensors_inspect_bytes(raw_buf: bytes): result<SafetensorsHeader, string> {
   let total = raw_buf.len()
-  if total < 8 then
+  if total < 8 {
     return Err("safetensors: buffer shorter than 8-byte header length prefix")
-  end
+  }
   let header_len = decode_u64_le(raw_buf, 0)
-  if header_len < 0 or header_len > MAX_HEADER_SIZE then
+  if header_len < 0 or header_len > MAX_HEADER_SIZE {
     return Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
-  end
-  if 8 + header_len > total then
+  }
+  if 8 + header_len > total {
     return Err("safetensors: truncated header (buffer smaller than 8 + header_len)")
-  end
+  }
   let hdr_bytes = raw_buf[8 .. 8 + header_len]
   let trailing = total - (8 + header_len)
   return parse_and_validate_header(hdr_bytes, header_len, trailing)
-end
+}
 
 // Decode an in-memory `bytes` Safetensors buffer into tensors on `device` (default `"cpu"`).
-export task safetensors_decode(raw_buf: bytes, device: string = "cpu"): result<SafetensorsFile, string>
+pub fn safetensors_decode(raw_buf: bytes, device: string = "cpu"): result<SafetensorsFile, string> {
   let hdr: SafetensorsHeader = safetensors_inspect_bytes(raw_buf)?
   let out_tensors: dict<string, DynTensor> = {}
-  for raw_name in hdr.tensors.keys()
+  for raw_name in hdr.tensors.keys() {
     let name = str(raw_name)
     let info = hdr.tensors.get(name)
-    if info == nil then
+    if info == nil {
       return Err("safetensors: missing tensor info for '" + name + "'")
-    end
-    if info != nil then
-      if info.nbytes == 0 then
+    }
+    if info != nil {
+      if info.nbytes == 0 {
         return Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
-      end
+      }
       let slice = raw_buf[hdr.data_offset + info.data_start .. hdr.data_offset + info.data_end]
       let t = Tensor ::from_bytes(slice, info.shape, info.mora_dtype, device)
-      assign out_tensors = out_tensors.set(name, t.into_dyn())
-    end
-  end
+      out_tensors = out_tensors.set(name, t.into_dyn())
+    }
+  }
   return Ok(SafetensorsFile(metadata = hdr.metadata, headers = hdr.tensors, tensors = out_tensors))
-end
+}
 
 // Save tensors directly to disk using CheckedPath-confined binary I/O; returns total bytes written.
-export task safetensors_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<int, string>
+pub fn safetensors_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<int, string> {
   let buf: bytes = safetensors_encode(tensors, metadata)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
-end
+}
 
 // Lazily inspect a `.safetensors` file header from disk (reads ONLY 8 + header_len bytes).
-export task safetensors_inspect(path: string): result<SafetensorsHeader, string>
-  if ! file.exists(path) then
+pub fn safetensors_inspect(path: string): result<SafetensorsHeader, string> {
+  if ! file.exists(path) {
     return Err("safetensors: file not found: " + path)
-  end
+  }
   let total = int(file.size(path))
-  if total < 8 then
+  if total < 8 {
     return Err("safetensors: file shorter than 8 bytes")
-  end
+  }
   let prefix = file.read_bytes_range(path, 0, 8)
   let header_len = decode_u64_le(prefix, 0)
-  if header_len < 0 or header_len > MAX_HEADER_SIZE then
+  if header_len < 0 or header_len > MAX_HEADER_SIZE {
     return Err("safetensors: HeaderTooLarge (exceeds 100MB limit)")
-  end
-  if 8 + header_len > total then
+  }
+  if 8 + header_len > total {
     return Err("safetensors: truncated header in file '" + path + "'")
-  end
+  }
   let hdr_bytes = file.read_bytes_range(path, 8, header_len)
   let trailing = total - (8 + header_len)
   return parse_and_validate_header(hdr_bytes, header_len, trailing)
-end
+}
 
 // Lazily load a SINGLE named tensor from disk (reads ONLY header + that tensor's byte slice!).
-export task safetensors_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
+pub fn safetensors_load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string> {
   let hdr: SafetensorsHeader = safetensors_inspect(path)?
   let info = hdr.tensors.get(name)
-  if info == nil then
+  if info == nil {
     return Err("safetensors: tensor '" + name + "' not found in '" + path + "'")
-  else
-    if info.nbytes == 0 then
+  } else {
+    if info.nbytes == 0 {
       return Err("safetensors: tensor '" + name + "' has 0 bytes, which Mora cannot represent (tensor dimensions must be >= 1)")
-    end
+    }
     let raw = file.read_bytes_range(path, hdr.data_offset + info.data_start, info.nbytes)
     let t = Tensor ::from_bytes(raw, info.shape, info.mora_dtype, device)
     return Ok(t.into_dyn())
-  end
-end
+  }
+}
 
 // Load an entire `.safetensors` checkpoint from disk onto `device` (default `"cpu"`).
-export task safetensors_load(path: string, device: string = "cpu"): result<SafetensorsFile, string>
-  if ! file.exists(path) then
+pub fn safetensors_load(path: string, device: string = "cpu"): result<SafetensorsFile, string> {
+  if ! file.exists(path) {
     return Err("safetensors: file not found: " + path)
-  end
+  }
   let buf = file.read_bytes(path)
   return safetensors_decode(buf, device)
-end
+}
 
 // Short aliases for single-module callers (`import "std/nn/safetensors"`).
-export task encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string>
+pub fn encode(tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<bytes, string> {
   return safetensors_encode(tensors, metadata)
-end
+}
 
-export task inspect_bytes(buf: bytes): result<SafetensorsHeader, string>
+pub fn inspect_bytes(buf: bytes): result<SafetensorsHeader, string> {
   return safetensors_inspect_bytes(buf)
-end
+}
 
-export task decode(buf: bytes, device: string = "cpu"): result<SafetensorsFile, string>
+pub fn decode(buf: bytes, device: string = "cpu"): result<SafetensorsFile, string> {
   return safetensors_decode(buf, device)
-end
+}
 
-export task save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<int, string>
+pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}): result<int, string> {
   return safetensors_save(path, tensors, metadata)
-end
+}
 
-export task inspect(path: string): result<SafetensorsHeader, string>
+pub fn inspect(path: string): result<SafetensorsHeader, string> {
   return safetensors_inspect(path)
-end
+}
 
-export task load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string>
+pub fn load_tensor(path: string, name: string, device: string = "cpu"): result<DynTensor, string> {
   return safetensors_load_tensor(path, name, device)
-end
+}
 
-export task load(path: string, device: string = "cpu"): result<SafetensorsFile, string>
+pub fn load(path: string, device: string = "cpu"): result<SafetensorsFile, string> {
   return safetensors_load(path, device)
-end
+}

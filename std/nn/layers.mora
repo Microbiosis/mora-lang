@@ -8,141 +8,141 @@
 // - `GroupedQueryAttention`: GQA/MHA with causal mask + `KVPageAllocator` RadixAttention cache
 // - `TransformerBlock` & `CausalLM`: full autoregressive decoder with Safetensors & GGUF I/O
 
-import "std/nn/safetensors"
-import "std/nn/gguf"
+mod "std/nn/safetensors"
+mod "std/nn/gguf"
 
 // Compile-time dtype/device/shape-checked Linear projection using Mora DType/Device/Const Generics.
-export struct Linear<dtype D, device Dev, const IN: int, const OUT: int>
+pub struct Linear<dtype D, device Dev, const IN: int, const OUT: int> {
   weight: Tensor<D, [IN, OUT], Dev>
   bias: Tensor<D, [OUT], Dev>
   has_bias: bool = true
-end
+}
 
-export impl<dtype D, device Dev, const IN: int, const OUT: int> Linear<D, Dev, IN, OUT>
-  task forward<B> (self, x: Tensor<D, [B, IN], Dev>): Tensor<D, [B, OUT], Dev>
+pub impl<dtype D, device Dev, const IN: int, const OUT: int> Linear<D, Dev, IN, OUT> {
+  fn forward<B> (self, x: Tensor<D, [B, IN], Dev>): Tensor<D, [B, OUT], Dev> {
     let y = x @ self.weight
-    if self.has_bias then
+    if self.has_bias {
       return y + self.bias
-    end
+    }
     return y
-  end
+  }
 
-  task dims(self): list<int>
-    return[IN, OUT]
-  end
-end
+  fn dims(self): list<int> {
+    return [IN, OUT]
+  }
+}
 
 // Build an additive causal attention mask `[seq_q, seq_k]` (0 on allowed positions, -1e9 above diagonal).
-export task causal_mask(seq_q: int, seq_k: int, pos_offset: int = 0, dtype: string = "f32", device: string = "cpu"): DynTensor
+pub fn causal_mask(seq_q: int, seq_k: int, pos_offset: int = 0, dtype: string = "f32", device: string = "cpu"): DynTensor {
   let rows: list<list<float>> = []
   let i = 0
-  while i < seq_q
+  while i < seq_q {
     let row: list<float> = []
     let q_pos = pos_offset + i
     let j = 0
-    while j < seq_k
-      if j <= q_pos then
-        assign row = row.push(0.0)
-      else
-        assign row = row.push(-1000000000.0)
-      end
-      assign j = j + 1
-    end
-    assign rows = rows.push(row)
-    assign i = i + 1
-  end
+    while j < seq_k {
+      if j <= q_pos {
+        row = row.push(0.0)
+      } else {
+        row = row.push(-1000000000.0)
+      }
+      j = j + 1
+    }
+    rows = rows.push(row)
+    i = i + 1
+  }
   return Tensor ::from_list(rows, dtype, device).into_dyn()
-end
+}
 
 // Differentiable token embedding lookup (`[seq_len] -> [seq_len, d_model]`).
-export struct Embedding
+pub struct Embedding {
   weight: DynTensor
   vocab_size: int
   d_model: int
   dtype: string = "f32"
   device: string = "cpu"
-end
+}
 
-export task embedding_init(vocab_size: int, d_model: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): Embedding
+pub fn embedding_init(vocab_size: int, d_model: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): Embedding {
   let w = Tensor ::randn([vocab_size, d_model], dtype, device) * Tensor ::full([1], scale, dtype, device)
   return Embedding(weight = w.into_dyn(), vocab_size = vocab_size, d_model = d_model, dtype = dtype, device = device)
-end
+}
 
-export impl Embedding
-  task forward(self, token_ids: list<int>): DynTensor
-    unpack self.weight as w: Tensor<D, [V, E], Dev> in
+pub impl Embedding {
+  fn forward(self, token_ids: list<int>): DynTensor {
+    unpack self.weight as w: Tensor<D, [V, E], Dev> {
       Tensor ::embedding(w, token_ids).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 
 // Root Mean Square Layer Normalization (`x.rms_norm(eps) * weight`).
-export struct RMSNorm
+pub struct RMSNorm {
   weight: DynTensor
   eps: float = 0.00001
-end
+}
 
-export task rms_norm_init(dim: int, eps: float = 0.00001, dtype: string = "f32", device: string = "cpu"): RMSNorm
+pub fn rms_norm_init(dim: int, eps: float = 0.00001, dtype: string = "f32", device: string = "cpu"): RMSNorm {
   let w = Tensor ::ones([dim], dtype, device)
   return RMSNorm(weight = w.into_dyn(), eps = eps)
-end
+}
 
-export impl RMSNorm
-  task forward(self, x: DynTensor): DynTensor
-    unpack x as xt: Tensor<D, [S, E], Dev>, self.weight as w: Tensor<D, [E], Dev> in
+pub impl RMSNorm {
+  fn forward(self, x: DynTensor): DynTensor {
+    unpack x as xt: Tensor<D, [S, E], Dev>, self.weight as w: Tensor<D, [E], Dev> {
       (xt.rms_norm(self.eps) * w).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 
 // Differentiable Rotary Position Embeddings (RoPE) for `[..., seq_len, head_dim]` tensors.
-export task apply_rope<dtype D, S, device Dev> (x: Tensor<D, S, Dev>, pos_offset: int = 0, theta: float = 10000.0): Tensor<D, S, Dev>
+pub fn apply_rope<dtype D, S, device Dev> (x: Tensor<D, S, Dev>, pos_offset: int = 0, theta: float = 10000.0): Tensor<D, S, Dev> {
   return x.rope(pos_offset, theta)
-end
+}
 
 // SwiGLU Feed-Forward Network: `(silu(x @ w_gate) * (x @ w_up)) @ w_down`.
-export struct SwiGLU
+pub struct SwiGLU {
   w_gate: DynTensor
   w_up: DynTensor
   w_down: DynTensor
-end
+}
 
-export task swiglu_init(d_model: int, d_ff: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): SwiGLU
+pub fn swiglu_init(d_model: int, d_ff: int, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): SwiGLU {
   let sc = Tensor ::full([1], scale, dtype, device)
   let wg = Tensor ::randn([d_model, d_ff], dtype, device) * sc
   let wu = Tensor ::randn([d_model, d_ff], dtype, device) * sc
   let wd = Tensor ::randn([d_ff, d_model], dtype, device) * sc
   return SwiGLU(w_gate = wg.into_dyn(), w_up = wu.into_dyn(), w_down = wd.into_dyn())
-end
+}
 
-export impl SwiGLU
-  task forward(self, x: DynTensor): DynTensor
-    unpack x as xt: Tensor<D, [S, E], Dev>, self.w_gate as wg: Tensor<D, [E, F], Dev>, self.w_up as wu: Tensor<D, [E, F], Dev>, self.w_down as wd: Tensor<D, [F, E], Dev> in
+pub impl SwiGLU {
+  fn forward(self, x: DynTensor): DynTensor {
+    unpack x as xt: Tensor<D, [S, E], Dev>, self.w_gate as wg: Tensor<D, [E, F], Dev>, self.w_up as wu: Tensor<D, [E, F], Dev>, self.w_down as wd: Tensor<D, [F, E], Dev> {
       let gate = (xt @ wg).silu()
       let up = xt @ wu
       ((gate * up) @ wd).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 
 // Expand GQA KV heads `[n_kv_heads, kv_len, head_dim]` to `[n_heads, kv_len, head_dim]` differentiably.
-task expand_kv_heads<dtype D, device Dev> (kv: Tensor<D, _, Dev>, n_heads: int, n_kv_heads: int, kv_len: int, head_dim: int): Tensor<D, _, Dev>
+fn expand_kv_heads<dtype D, device Dev> (kv: Tensor<D, _, Dev>, n_heads: int, n_kv_heads: int, kv_len: int, head_dim: int): Tensor<D, _, Dev> {
   // GQA 契约：`n_heads` 必须是 `n_kv_heads` 的整数倍（否则分组展开会静默截断）。
   // 这两个值是运行期整数，编译期不可判定 → 在运行期显式拒绝，而不是让除法悄悄取整。
   assert(n_kv_heads > 0, "std/nn/layers: expand_kv_heads requires n_kv_heads > 0")
   assert(n_heads % n_kv_heads == 0, "std/nn/layers: expand_kv_heads requires n_heads to be a multiple of n_kv_heads")
-  if n_kv_heads == n_heads then
+  if n_kv_heads == n_heads {
     return kv
-  end
+  }
   let group = n_heads / n_kv_heads
   let kv_4d = kv.reshape([n_kv_heads, 1, kv_len, head_dim])
   let broadcast_zero = Tensor ::zeros([1, group, 1, 1], kv.dtype(), kv.device())
   let rep = kv_4d + broadcast_zero
   return rep.reshape([n_heads, kv_len, head_dim])
-end
+}
 
 // Grouped-Query Attention (GQA) with RoPE, causal mask, and optional `KVPageAllocator` RadixAttention cache.
-export struct GroupedQueryAttention
+pub struct GroupedQueryAttention {
   w_q: DynTensor
   w_k: DynTensor
   w_v: DynTensor
@@ -151,9 +151,9 @@ export struct GroupedQueryAttention
   n_kv_heads: int
   head_dim: int
   rope_theta: float = 10000.0
-end
+}
 
-export task gqa_init(d_model: int, n_heads: int, n_kv_heads: int, rope_theta: float = 10000.0, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): GroupedQueryAttention
+pub fn gqa_init(d_model: int, n_heads: int, n_kv_heads: int, rope_theta: float = 10000.0, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): GroupedQueryAttention {
   // GQA 契约：`d_model` 必须是 `n_heads` 的整数倍（否则 `head_dim` 会被静默截断）。
   assert(n_heads > 0, "std/nn/layers: gqa_init requires n_heads > 0")
   assert(d_model % n_heads == 0, "std/nn/layers: gqa_init requires d_model to be a multiple of n_heads")
@@ -165,14 +165,14 @@ export task gqa_init(d_model: int, n_heads: int, n_kv_heads: int, rope_theta: fl
   let wv = Tensor ::randn([d_model, kv_dim], dtype, device) * sc
   let wo = Tensor ::randn([d_model, d_model], dtype, device) * sc
   return GroupedQueryAttention(w_q = wq.into_dyn(), w_k = wk.into_dyn(), w_v = wv.into_dyn(), w_o = wo.into_dyn(), n_heads = n_heads, n_kv_heads = n_kv_heads, head_dim = head_dim, rope_theta = rope_theta)
-end
+}
 
-export impl GroupedQueryAttention
+pub impl GroupedQueryAttention {
   // Full differentiable forward pass on `[seq_len, d_model]`.
-  task forward(self, x: DynTensor, pos_offset: int = 0): DynTensor
+  fn forward(self, x: DynTensor, pos_offset: int = 0): DynTensor {
     let seq_len = x.shape()[0]
     let raw_mask = causal_mask(seq_len, seq_len, 0, x.dtype(), x.device())
-    unpack x as xt: Tensor<D, [S, E], Dev>, self.w_q as wq: Tensor<D, [E, E], Dev>, self.w_k as wk: Tensor<D, [E, KVD], Dev>, self.w_v as wv: Tensor<D, [E, KVD], Dev>, self.w_o as wo: Tensor<D, [E, E], Dev>, raw_mask as mask2d: Tensor<D, [S, S], Dev> in
+    unpack x as xt: Tensor<D, [S, E], Dev>, self.w_q as wq: Tensor<D, [E, E], Dev>, self.w_k as wk: Tensor<D, [E, KVD], Dev>, self.w_v as wv: Tensor<D, [E, KVD], Dev>, self.w_o as wo: Tensor<D, [E, E], Dev>, raw_mask as mask2d: Tensor<D, [S, S], Dev> {
       let d_model = self.n_heads * self.head_dim
       let q_proj = (xt @ wq).reshape([S, self.n_heads, self.head_dim]).transpose(0, 1).contiguous()
       let k_proj = (xt @ wk).reshape([S, self.n_kv_heads, self.head_dim]).transpose(0, 1).contiguous()
@@ -189,16 +189,16 @@ export impl GroupedQueryAttention
       let probs = (scores + mask).softmax()
       let ctx = (probs @ v).transpose(0, 1).contiguous().reshape([S, d_model])
       (ctx @ wo).into_dyn()
-    end
-  end
+    }
+  }
 
   // Incremental prefill/decode forward wired directly into `KVPageAllocator` + RadixAttention cache.
   // `x_new` has shape `[new_len, d_model]` starting at absolute position `pos_offset`.
-  task forward_cached(self, x_new: DynTensor, kv_alloc: kv_allocator, seq_id: int, pos_offset: int): DynTensor
+  fn forward_cached(self, x_new: DynTensor, kv_alloc: kv_allocator, seq_id: int, pos_offset: int): DynTensor {
     let new_len = x_new.shape()[0]
     let d_model = self.n_heads * self.head_dim
 
-    let q_dyn: DynTensor = unpack x_new as xt: Tensor<D, [S, E], Dev>, self.w_q as wq: Tensor<D, [E, E], Dev>, self.w_k as wk: Tensor<D, [E, KVD], Dev>, self.w_v as wv: Tensor<D, [E, KVD], Dev> in
+    let q_dyn: DynTensor = unpack x_new as xt: Tensor<D, [S, E], Dev>, self.w_q as wq: Tensor<D, [E, E], Dev>, self.w_k as wk: Tensor<D, [E, KVD], Dev>, self.w_v as wv: Tensor<D, [E, KVD], Dev> {
       let q_proj = (xt @ wq).reshape([S, self.n_heads, self.head_dim]).transpose(0, 1).contiguous()
       let k_proj = (xt @ wk).reshape([S, self.n_kv_heads, self.head_dim]).transpose(0, 1).contiguous()
       let v_proj = (xt @ wv).reshape([S, self.n_kv_heads, self.head_dim]).transpose(0, 1).contiguous()
@@ -211,14 +211,14 @@ export impl GroupedQueryAttention
       let v_by_tok = v_proj.transpose(0, 1).contiguous()
       kv_alloc.append_tokens(seq_id, S)
       let t = 0
-      while t < S
+      while t < S {
         let kt = k_by_tok[t].contiguous()
         let vt = v_by_tok[t].contiguous()
         kv_alloc.write_kv(seq_id, pos_offset + t, kt, vt)
-        assign t = t + 1
-      end
+        t = t + 1
+      }
       q.into_dyn()
-    end
+    }
 
     // Read full cached prefix + suffix KV `[total_len, n_kv_heads, head_dim]`
     let pair = kv_alloc.read_kv(seq_id)
@@ -227,7 +227,7 @@ export impl GroupedQueryAttention
     let total_len = k_full_tok.shape()[0]
     let raw_mask = causal_mask(new_len, total_len, pos_offset, x_new.dtype(), x_new.device())
 
-    unpack q_dyn as q: Tensor<D, [H, S, HD], Dev>, k_full_tok as kf: Tensor<D, [TL, KVH, HD], Dev>, v_full_tok as vf: Tensor<D, [TL, KVH, HD], Dev>, raw_mask as mask2d: Tensor<D, [S, TL], Dev>, self.w_o as wo: Tensor<D, [E, E], Dev> in
+    unpack q_dyn as q: Tensor<D, [H, S, HD], Dev>, k_full_tok as kf: Tensor<D, [TL, KVH, HD], Dev>, v_full_tok as vf: Tensor<D, [TL, KVH, HD], Dev>, raw_mask as mask2d: Tensor<D, [S, TL], Dev>, self.w_o as wo: Tensor<D, [E, E], Dev> {
       let k_full = expand_kv_heads(kf.transpose(0, 1).contiguous(), self.n_heads, self.n_kv_heads, TL, self.head_dim)
       let v_full = expand_kv_heads(vf.transpose(0, 1).contiguous(), self.n_heads, self.n_kv_heads, TL, self.head_dim)
 
@@ -237,51 +237,51 @@ export impl GroupedQueryAttention
       let probs = (scores + mask).softmax()
       let ctx = (probs @ v_full).transpose(0, 1).contiguous().reshape([S, d_model])
       (ctx @ wo).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 
 // Pre-Norm Transformer Decoder Block (RMSNorm -> GQA + residual -> RMSNorm -> SwiGLU + residual).
-export struct TransformerBlock
+pub struct TransformerBlock {
   attn_norm: RMSNorm
   attn: GroupedQueryAttention
   ffn_norm: RMSNorm
   ffn: SwiGLU
-end
+}
 
-export task transformer_block_init(d_model: int, n_heads: int, n_kv_heads: int, d_ff: int, eps: float = 0.00001, rope_theta: float = 10000.0, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): TransformerBlock
+pub fn transformer_block_init(d_model: int, n_heads: int, n_kv_heads: int, d_ff: int, eps: float = 0.00001, rope_theta: float = 10000.0, dtype: string = "f32", device: string = "cpu", scale: float = 0.08): TransformerBlock {
   let an = rms_norm_init(d_model, eps, dtype, device)
   let att = gqa_init(d_model, n_heads, n_kv_heads, rope_theta, dtype, device, scale)
   let fn_norm = rms_norm_init(d_model, eps, dtype, device)
   let ffn = swiglu_init(d_model, d_ff, dtype, device, scale)
   return TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn)
-end
+}
 
-export impl TransformerBlock
-  task forward(self, x: DynTensor, pos_offset: int = 0): DynTensor
+pub impl TransformerBlock {
+  fn forward(self, x: DynTensor, pos_offset: int = 0): DynTensor {
     let attn_out = self.attn.forward(self.attn_norm.forward(x), pos_offset)
-    let h: DynTensor = unpack x as xt: Tensor<D, S, Dev>, attn_out as ao: Tensor<D, S, Dev> in
+    let h: DynTensor = unpack x as xt: Tensor<D, S, Dev>, attn_out as ao: Tensor<D, S, Dev> {
       (xt + ao).into_dyn()
-    end
+    }
     let ffn_out = self.ffn.forward(self.ffn_norm.forward(h))
-    unpack h as ht: Tensor<D, S, Dev>, ffn_out as fo: Tensor<D, S, Dev> in
+    unpack h as ht: Tensor<D, S, Dev>, ffn_out as fo: Tensor<D, S, Dev> {
       (ht + fo).into_dyn()
-    end
-  end
+    }
+  }
 
-  task forward_cached(self, x_new: DynTensor, kv_alloc: kv_allocator, seq_id: int, pos_offset: int): DynTensor
+  fn forward_cached(self, x_new: DynTensor, kv_alloc: kv_allocator, seq_id: int, pos_offset: int): DynTensor {
     let attn_out = self.attn.forward_cached(self.attn_norm.forward(x_new), kv_alloc, seq_id, pos_offset)
-    let h: DynTensor = unpack x_new as xt: Tensor<D, S, Dev>, attn_out as ao: Tensor<D, S, Dev> in
+    let h: DynTensor = unpack x_new as xt: Tensor<D, S, Dev>, attn_out as ao: Tensor<D, S, Dev> {
       (xt + ao).into_dyn()
-    end
+    }
     let ffn_out = self.ffn.forward(self.ffn_norm.forward(h))
-    unpack h as ht: Tensor<D, S, Dev>, ffn_out as fo: Tensor<D, S, Dev> in
+    unpack h as ht: Tensor<D, S, Dev>, ffn_out as fo: Tensor<D, S, Dev> {
       (ht + fo).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 
-export struct ModelConfig
+pub struct ModelConfig {
   vocab_size: int = 259
   d_model: int = 32
   n_layers: int = 1
@@ -292,292 +292,292 @@ export struct ModelConfig
   rope_theta: float = 10000.0
   dtype: string = "f32"
   device: string = "cpu"
-end
+}
 
 // Autoregressive Causal Language Model (Llama / Qwen architecture) with Safetensors & GGUF I/O.
-export struct CausalLM
+pub struct CausalLM {
   config: ModelConfig
   embed: Embedding
   blocks: list<TransformerBlock>
   final_norm: RMSNorm
   lm_head: DynTensor
-end
+}
 
-export task causal_lm_init(cfg: ModelConfig, scale: float = 0.08): CausalLM
+pub fn causal_lm_init(cfg: ModelConfig, scale: float = 0.08): CausalLM {
   let emb = embedding_init(cfg.vocab_size, cfg.d_model, cfg.dtype, cfg.device, scale)
   let blks: list<TransformerBlock> = []
   let i = 0
-  while i < cfg.n_layers
+  while i < cfg.n_layers {
     let b = transformer_block_init(cfg.d_model, cfg.n_heads, cfg.n_kv_heads, cfg.d_ff, cfg.rms_eps, cfg.rope_theta, cfg.dtype, cfg.device, scale)
-    assign blks = blks.push(b)
-    assign i = i + 1
-  end
+    blks = blks.push(b)
+    i = i + 1
+  }
   let fnorm = rms_norm_init(cfg.d_model, cfg.rms_eps, cfg.dtype, cfg.device)
   let head = Tensor ::randn([cfg.d_model, cfg.vocab_size], cfg.dtype, cfg.device) * Tensor ::full([1], scale, cfg.dtype, cfg.device)
   return CausalLM(config = cfg, embed = emb, blocks = blks, final_norm = fnorm, lm_head = head.into_dyn())
-end
+}
 
 // Extract the greedy argmax token ID from the final row of a `[seq_len, vocab_size]` logits tensor.
-export task argmax_last_row(logits: DynTensor): int
+pub fn argmax_last_row(logits: DynTensor): int {
   let rows = logits.to("cpu").to_list()
   let last_row = rows[rows.len() - 1]
   let best_idx = 0
   let best_val = float(last_row[0])
   let i = 1
-  while i < last_row.len()
+  while i < last_row.len() {
     let v = float(last_row[i])
-    if v > best_val then
-      assign best_val = v
-      assign best_idx = i
-    end
-    assign i = i + 1
-  end
+    if v > best_val {
+      best_val = v
+      best_idx = i
+    }
+    i = i + 1
+  }
   return best_idx
-end
+}
 
-export impl CausalLM
+pub impl CausalLM {
   // Differentiable forward pass producing `[seq_len, vocab_size]` logits.
-  task forward(self, token_ids: list<int>): DynTensor
+  fn forward(self, token_ids: list<int>): DynTensor {
     let h = self.embed.forward(token_ids)
-    for blk in self.blocks
-      assign h = blk.forward(h, 0)
-    end
+    for blk in self.blocks {
+      h = blk.forward(h, 0)
+    }
     let normed = self.final_norm.forward(h)
-    unpack normed as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> in
+    unpack normed as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> {
       (n @ lh).into_dyn()
-    end
-  end
+    }
+  }
 
   // Flatten all trainable parameters into an ordered `list<DynTensor>` for `value_and_grad` / `AdamW`.
   // Order: `[embed.weight, (block_i: attn_norm, w_q, w_k, w_v, w_o, ffn_norm, w_gate, w_up, w_down)*, final_norm, lm_head]`.
-  task parameters(self): list<DynTensor>
+  fn parameters(self): list<DynTensor> {
     let ps: list<DynTensor> = []
-    assign ps = ps.push(self.embed.weight)
-    for blk in self.blocks
-      assign ps = ps.push(blk.attn_norm.weight)
-      assign ps = ps.push(blk.attn.w_q)
-      assign ps = ps.push(blk.attn.w_k)
-      assign ps = ps.push(blk.attn.w_v)
-      assign ps = ps.push(blk.attn.w_o)
-      assign ps = ps.push(blk.ffn_norm.weight)
-      assign ps = ps.push(blk.ffn.w_gate)
-      assign ps = ps.push(blk.ffn.w_up)
-      assign ps = ps.push(blk.ffn.w_down)
-    end
-    assign ps = ps.push(self.final_norm.weight)
-    assign ps = ps.push(self.lm_head)
+    ps = ps.push(self.embed.weight)
+    for blk in self.blocks {
+      ps = ps.push(blk.attn_norm.weight)
+      ps = ps.push(blk.attn.w_q)
+      ps = ps.push(blk.attn.w_k)
+      ps = ps.push(blk.attn.w_v)
+      ps = ps.push(blk.attn.w_o)
+      ps = ps.push(blk.ffn_norm.weight)
+      ps = ps.push(blk.ffn.w_gate)
+      ps = ps.push(blk.ffn.w_up)
+      ps = ps.push(blk.ffn.w_down)
+    }
+    ps = ps.push(self.final_norm.weight)
+    ps = ps.push(self.lm_head)
     return ps
-  end
+  }
 
   // Rebuild a `CausalLM` bound to an updated flat parameter list (e.g. after `AdamW.step` or inside `value_and_grad`).
-  task with_parameters(self, ps: list<DynTensor>): CausalLM
+  fn with_parameters(self, ps: list<DynTensor>): CausalLM {
     let cfg = self.config
     let emb = Embedding(weight = ps[0], vocab_size = cfg.vocab_size, d_model = cfg.d_model, dtype = cfg.dtype, device = cfg.device)
     let blks: list<TransformerBlock> = []
     let idx = 1
     let i = 0
-    while i < cfg.n_layers
+    while i < cfg.n_layers {
       let an = RMSNorm(weight = ps[idx], eps = cfg.rms_eps)
       let att = GroupedQueryAttention(w_q = ps[idx + 1], w_k = ps[idx + 2], w_v = ps[idx + 3], w_o = ps[idx + 4], n_heads = cfg.n_heads, n_kv_heads = cfg.n_kv_heads, head_dim = cfg.d_model / cfg.n_heads, rope_theta = cfg.rope_theta)
       let fn_norm = RMSNorm(weight = ps[idx + 5], eps = cfg.rms_eps)
       let ffn = SwiGLU(w_gate = ps[idx + 6], w_up = ps[idx + 7], w_down = ps[idx + 8])
-      assign blks = blks.push(TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn))
-      assign idx = idx + 9
-      assign i = i + 1
-    end
+      blks = blks.push(TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn))
+      idx = idx + 9
+      i = i + 1
+    }
     let fnorm = RMSNorm(weight = ps[idx], eps = cfg.rms_eps)
     let head = ps[idx + 1]
     return CausalLM(config = cfg, embed = emb, blocks = blks, final_norm = fnorm, lm_head = head)
-  end
+  }
 
   // Export Hugging Face / Llama-canonical tensor name dictionary for Safetensors or GGUF checkpoints.
-  task state_dict(self): dict<string, DynTensor>
+  fn state_dict(self): dict<string, DynTensor> {
     let sd: dict<string, DynTensor> = {}
-    assign sd = sd.set("model.embed_tokens.weight", self.embed.weight)
+    sd = sd.set("model.embed_tokens.weight", self.embed.weight)
     let i = 0
-    while i < self.blocks.len()
+    while i < self.blocks.len() {
       let blk = self.blocks[i]
       let p = "model.layers." + str(i) + "."
-      assign sd = sd.set(p + "input_layernorm.weight", blk.attn_norm.weight)
-      assign sd = sd.set(p + "self_attn.q_proj.weight", blk.attn.w_q)
-      assign sd = sd.set(p + "self_attn.k_proj.weight", blk.attn.w_k)
-      assign sd = sd.set(p + "self_attn.v_proj.weight", blk.attn.w_v)
-      assign sd = sd.set(p + "self_attn.o_proj.weight", blk.attn.w_o)
-      assign sd = sd.set(p + "post_attention_layernorm.weight", blk.ffn_norm.weight)
-      assign sd = sd.set(p + "mlp.gate_proj.weight", blk.ffn.w_gate)
-      assign sd = sd.set(p + "mlp.up_proj.weight", blk.ffn.w_up)
-      assign sd = sd.set(p + "mlp.down_proj.weight", blk.ffn.w_down)
-      assign i = i + 1
-    end
-    assign sd = sd.set("model.norm.weight", self.final_norm.weight)
-    assign sd = sd.set("lm_head.weight", self.lm_head)
+      sd = sd.set(p + "input_layernorm.weight", blk.attn_norm.weight)
+      sd = sd.set(p + "self_attn.q_proj.weight", blk.attn.w_q)
+      sd = sd.set(p + "self_attn.k_proj.weight", blk.attn.w_k)
+      sd = sd.set(p + "self_attn.v_proj.weight", blk.attn.w_v)
+      sd = sd.set(p + "self_attn.o_proj.weight", blk.attn.w_o)
+      sd = sd.set(p + "post_attention_layernorm.weight", blk.ffn_norm.weight)
+      sd = sd.set(p + "mlp.gate_proj.weight", blk.ffn.w_gate)
+      sd = sd.set(p + "mlp.up_proj.weight", blk.ffn.w_up)
+      sd = sd.set(p + "mlp.down_proj.weight", blk.ffn.w_down)
+      i = i + 1
+    }
+    sd = sd.set("model.norm.weight", self.final_norm.weight)
+    sd = sd.set("lm_head.weight", self.lm_head)
     return sd
-  end
+  }
 
   // Save all weights to a standard Hugging Face `.safetensors` file via `std/nn/safetensors`.
-  task save_safetensors(self, path: string): result<int, string>
+  fn save_safetensors(self, path: string): result<int, string> {
     let meta: dict<string, string> = {}
-    assign meta = meta.set("format", "mora-causal-lm")
-    assign meta = meta.set("vocab_size", str(self.config.vocab_size))
-    assign meta = meta.set("d_model", str(self.config.d_model))
-    assign meta = meta.set("n_layers", str(self.config.n_layers))
-    assign meta = meta.set("n_heads", str(self.config.n_heads))
-    assign meta = meta.set("n_kv_heads", str(self.config.n_kv_heads))
-    assign meta = meta.set("d_ff", str(self.config.d_ff))
+    meta = meta.set("format", "mora-causal-lm")
+    meta = meta.set("vocab_size", str(self.config.vocab_size))
+    meta = meta.set("d_model", str(self.config.d_model))
+    meta = meta.set("n_layers", str(self.config.n_layers))
+    meta = meta.set("n_heads", str(self.config.n_heads))
+    meta = meta.set("n_kv_heads", str(self.config.n_kv_heads))
+    meta = meta.set("d_ff", str(self.config.d_ff))
     return safetensors_save(path, self.state_dict(), meta)
-  end
+  }
 
   // Save all weights & architecture metadata to a standard GGUF v3 file via `std/nn/gguf`.
-  task save_gguf(self, path: string, extra_meta: dict<string, any> = {}): result<int, string>
+  fn save_gguf(self, path: string, extra_meta: dict<string, any> = {}): result<int, string> {
     let meta = extra_meta
-    assign meta = meta.set("general.architecture", meta_string("mora-llama"))
-    assign meta = meta.set("llama.vocab_size", meta_u32(self.config.vocab_size))
-    assign meta = meta.set("llama.embedding_length", meta_u32(self.config.d_model))
-    assign meta = meta.set("llama.block_count", meta_u32(self.config.n_layers))
-    assign meta = meta.set("llama.attention.head_count", meta_u32(self.config.n_heads))
-    assign meta = meta.set("llama.attention.head_count_kv", meta_u32(self.config.n_kv_heads))
-    assign meta = meta.set("llama.feed_forward_length", meta_u32(self.config.d_ff))
+    meta = meta.set("general.architecture", meta_string("mora-llama"))
+    meta = meta.set("llama.vocab_size", meta_u32(self.config.vocab_size))
+    meta = meta.set("llama.embedding_length", meta_u32(self.config.d_model))
+    meta = meta.set("llama.block_count", meta_u32(self.config.n_layers))
+    meta = meta.set("llama.attention.head_count", meta_u32(self.config.n_heads))
+    meta = meta.set("llama.attention.head_count_kv", meta_u32(self.config.n_kv_heads))
+    meta = meta.set("llama.feed_forward_length", meta_u32(self.config.d_ff))
     return gguf_save(path, self.state_dict(), meta)
-  end
+  }
 
   // Single-layer KV-cached autoregressive greedy generation with RadixAttention prefix reuse.
   // When `kv_alloc != nil` and `config.n_layers == 1`, reuses cached prefix pages via
   // `attach_prefix` and registers the prompt into the RadixAttention trie via `cache_prefix`!
-  task generate_greedy(self, prompt_ids: list<int>, max_new_tokens: int, eos_id: int = -1, kv_alloc: kv_allocator | nil = nil, seq_id: int = 1): list<int>
+  fn generate_greedy(self, prompt_ids: list<int>, max_new_tokens: int, eos_id: int = -1, kv_alloc: kv_allocator | nil = nil, seq_id: int = 1): list<int> {
     let generated: list<int> = []
-    if prompt_ids.len() == 0 or max_new_tokens <= 0 then
+    if prompt_ids.len() == 0 or max_new_tokens <= 0 {
       return generated
-    end
+    }
 
-    if kv_alloc != nil and self.blocks.len() == 1 then
+    if kv_alloc != nil and self.blocks.len() == 1 {
       let blk = self.blocks[0]
       kv_alloc.alloc_seq(seq_id)
       let matched = kv_alloc.attach_prefix(seq_id, prompt_ids)
       // Always compute at least the last prompt token so we obtain next-token logits
       let start_pos = matched
-      if start_pos >= prompt_ids.len() then
-        assign start_pos = prompt_ids.len() - 1
-      end
+      if start_pos >= prompt_ids.len() {
+        start_pos = prompt_ids.len() - 1
+      }
       let suffix_ids: list<int> = []
       let p = start_pos
-      while p < prompt_ids.len()
-        assign suffix_ids = suffix_ids.push(prompt_ids[p])
-        assign p = p + 1
-      end
+      while p < prompt_ids.len() {
+        suffix_ids = suffix_ids.push(prompt_ids[p])
+        p = p + 1
+      }
       // Only append/write KV for tokens strictly beyond `matched`
-      let cur_logits: DynTensor = if matched < prompt_ids.len() then
+      let cur_logits: DynTensor = if matched < prompt_ids.len() {
         let emb_suf = self.embed.forward(suffix_ids)
         let h_suf = blk.forward_cached(emb_suf, kv_alloc, seq_id, matched)
         let normed_suf = self.final_norm.forward(h_suf)
         kv_alloc.cache_prefix(seq_id, prompt_ids)
-        unpack normed_suf as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> in
+        unpack normed_suf as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> {
           (n @ lh).into_dyn()
-        end
-      else
+        }
+      } else {
         // Entire prompt was cached in RadixAttention! Compute logits for final token without duplicating KV
         self.forward(prompt_ids)
-      end
+      }
 
       let next_tok = argmax_last_row(cur_logits)
       let cur_pos = prompt_ids.len()
       let step = 0
-      while step < max_new_tokens
-        assign generated = generated.push(next_tok)
-        if eos_id >= 0 and next_tok == eos_id then
+      while step < max_new_tokens {
+        generated = generated.push(next_tok)
+        if eos_id >= 0 and next_tok == eos_id {
           break
-        end
-        if step + 1 >= max_new_tokens then
+        }
+        if step + 1 >= max_new_tokens {
           break
-        end
+        }
         let emb_one = self.embed.forward([next_tok])
         let h_one = blk.forward_cached(emb_one, kv_alloc, seq_id, cur_pos)
         let normed_one = self.final_norm.forward(h_one)
-        let step_logits: DynTensor = unpack normed_one as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> in
+        let step_logits: DynTensor = unpack normed_one as n: Tensor<D, [S, E], Dev>, self.lm_head as lh: Tensor<D, [E, V], Dev> {
           (n @ lh).into_dyn()
-        end
-        assign next_tok = argmax_last_row(step_logits)
-        assign cur_pos = cur_pos + 1
-        assign step = step + 1
-      end
+        }
+        next_tok = argmax_last_row(step_logits)
+        cur_pos = cur_pos + 1
+        step = step + 1
+      }
       kv_alloc.free_seq(seq_id)
       return generated
-    end
+    }
 
     // General multi-layer greedy decoding path
     let seq = prompt_ids
     let step = 0
-    while step < max_new_tokens
+    while step < max_new_tokens {
       let logits = self.forward(seq)
       let next_tok = argmax_last_row(logits)
-      assign generated = generated.push(next_tok)
-      assign seq = seq.push(next_tok)
-      if eos_id >= 0 and next_tok == eos_id then
+      generated = generated.push(next_tok)
+      seq = seq.push(next_tok)
+      if eos_id >= 0 and next_tok == eos_id {
         break
-      end
-      assign step = step + 1
-    end
+      }
+      step = step + 1
+    }
     return generated
-  end
-end
+  }
+}
 
-task state_dict_tensor(tensors: dict<string, DynTensor>, name: string): DynTensor
+fn state_dict_tensor(tensors: dict<string, DynTensor>, name: string): DynTensor {
   let value = tensors[name]
-  if value == nil then
+  if value == nil {
     assert(false, "missing state_dict tensor: " + name)
     return Tensor ::zeros([1], "f32", "cpu").into_dyn()
-  else
+  } else {
     return value
-  end
-end
+  }
+}
 
 // Construct a `CausalLM` from a loaded tensor dictionary (`safetensors` or `gguf`).
-export task causal_lm_from_state_dict(cfg: ModelConfig, tensors: dict<string, DynTensor>): CausalLM
+pub fn causal_lm_from_state_dict(cfg: ModelConfig, tensors: dict<string, DynTensor>): CausalLM {
   let emb_w = state_dict_tensor(tensors, "model.embed_tokens.weight")
   let emb = Embedding(weight = emb_w, vocab_size = cfg.vocab_size, d_model = cfg.d_model, dtype = cfg.dtype, device = cfg.device)
   let blks: list<TransformerBlock> = []
   let i = 0
-  while i < cfg.n_layers
+  while i < cfg.n_layers {
     let p = "model.layers." + str(i) + "."
     let an = RMSNorm(weight = state_dict_tensor(tensors, p + "input_layernorm.weight"), eps = cfg.rms_eps)
     let att = GroupedQueryAttention(w_q = state_dict_tensor(tensors, p + "self_attn.q_proj.weight"), w_k = state_dict_tensor(tensors, p + "self_attn.k_proj.weight"), w_v = state_dict_tensor(tensors, p + "self_attn.v_proj.weight"), w_o = state_dict_tensor(tensors, p + "self_attn.o_proj.weight"), n_heads = cfg.n_heads, n_kv_heads = cfg.n_kv_heads, head_dim = cfg.d_model / cfg.n_heads, rope_theta = cfg.rope_theta)
     let fn_norm = RMSNorm(weight = state_dict_tensor(tensors, p + "post_attention_layernorm.weight"), eps = cfg.rms_eps)
     let ffn = SwiGLU(w_gate = state_dict_tensor(tensors, p + "mlp.gate_proj.weight"), w_up = state_dict_tensor(tensors, p + "mlp.up_proj.weight"), w_down = state_dict_tensor(tensors, p + "mlp.down_proj.weight"))
-    assign blks = blks.push(TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn))
-    assign i = i + 1
-  end
+    blks = blks.push(TransformerBlock(attn_norm = an, attn = att, ffn_norm = fn_norm, ffn = ffn))
+    i = i + 1
+  }
   let fnorm = RMSNorm(weight = state_dict_tensor(tensors, "model.norm.weight"), eps = cfg.rms_eps)
   let head = state_dict_tensor(tensors, "lm_head.weight")
   return CausalLM(config = cfg, embed = emb, blocks = blks, final_norm = fnorm, lm_head = head)
-end
+}
 
 // Load a `CausalLM` directly from a `.safetensors` checkpoint file.
-export task causal_lm_from_safetensors(path: string, cfg: ModelConfig): CausalLM
+pub fn causal_lm_from_safetensors(path: string, cfg: ModelConfig): CausalLM {
   let res = safetensors_load(path, cfg.device)
-  let err_msg = match res with
+  let err_msg = match res {
     Ok(_) -> ""
     Err(msg) -> msg
-  end
+  }
   assert(err_msg == "", "causal_lm_from_safetensors failed: " + err_msg)
   let empty_t: dict<string, DynTensor> = {}
-  let tensors = match res with
+  let tensors = match res {
     Ok(v) -> v.tensors
     Err(_) -> empty_t
-  end
+  }
   return causal_lm_from_state_dict(cfg, tensors)
-end
+}
 
 // Load a `CausalLM` directly from a `.gguf` checkpoint file.
-export task causal_lm_from_gguf(path: string, cfg: ModelConfig): CausalLM
+pub fn causal_lm_from_gguf(path: string, cfg: ModelConfig): CausalLM {
   let res = gguf_load(path, cfg.device)
-  let err_msg = match res with
+  let err_msg = match res {
     Ok(_) -> ""
     Err(msg) -> msg
-  end
+  }
   assert(err_msg == "", "causal_lm_from_gguf failed: " + err_msg)
   let empty_t: dict<string, DynTensor> = {}
-  let tensors = match res with
+  let tensors = match res {
     Ok(v) -> v.tensors
     Err(_) -> empty_t
-  end
+  }
   return causal_lm_from_state_dict(cfg, tensors)
-end
+}

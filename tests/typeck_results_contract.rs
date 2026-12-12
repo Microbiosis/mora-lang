@@ -553,7 +553,7 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
     nodes.insert("binding", exported.id());
     let export = stmt(
         &mut ids,
-        HirStmtKind::Export {
+        HirStmtKind::Public {
             names: vec!["answer".to_string()],
             decl: Box::new(exported),
         },
@@ -1171,7 +1171,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     );
     statements.push(stmt(
         &mut ids,
-        HirStmtKind::Export {
+        HirStmtKind::Public {
             names: vec!["Leaf".to_string()],
             decl: Box::new(leaf_impl),
         },
@@ -1212,7 +1212,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     );
     statements.push(stmt(
         &mut ids,
-        HirStmtKind::Export {
+        HirStmtKind::Public {
             names: vec!["Box".to_string()],
             decl: Box::new(box_impl),
         },
@@ -1256,7 +1256,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     );
     statements.push(stmt(
         &mut ids,
-        HirStmtKind::Export {
+        HirStmtKind::Public {
             names: vec!["Touch".to_string()],
             decl: Box::new(trait_def),
         },

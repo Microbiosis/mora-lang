@@ -65,7 +65,7 @@ impl<'a> Lower<'a> {
                 continue;
             }
             // export 是独立节点：被导出的声明是它的下一个兄弟。
-            if child.kind() == SyntaxKind::ExportDecl {
+            if child.kind() == SyntaxKind::PublicDecl {
                 let offset = child.text_range().0;
                 if let Some(SyntaxElement::Node(decl)) = elements.get(index + 1) {
                     let decl = (*decl).clone();
@@ -73,7 +73,7 @@ impl<'a> Lower<'a> {
                         let names = export_names(&stmt);
                         out.push(self.stmt_node(
                             offset,
-                            HirStmtKind::Export {
+                            HirStmtKind::Public {
                                 names,
                                 decl: Box::new(stmt),
                             },
@@ -371,12 +371,13 @@ impl<'a> Lower<'a> {
                 let body = Box::new(self.body_block(node));
                 Some(self.stmt_node(offset, HirStmtKind::MacroDef { name, params, body }))
             }
-            SyntaxKind::ImportDecl => {
-                // 三种历史形态（对齐 旧前端 emit_import_w）：引号字符串、
-                // 裸多组件路径（/ 与 . 分隔）、单标识符。裸路径在 CST 里是普通
-                // 表达式 token 序列，按源码顺序拼接；换行是语句分隔符，不会进来。
+            SyntaxKind::ModuleDecl | SyntaxKind::UseDecl => {
                 let path = import_path_text(node);
-                Some(self.stmt_node(offset, HirStmtKind::Import(path)))
+                if node.kind() == SyntaxKind::ModuleDecl {
+                    Some(self.stmt_node(offset, HirStmtKind::Module(path)))
+                } else {
+                    Some(self.stmt_node(offset, HirStmtKind::Use(path)))
+                }
             }
             SyntaxKind::EffectSig => self.lower_effect_sig(node),
             SyntaxKind::ForStmt => {

@@ -381,6 +381,10 @@
       "class": "Contract",
       "note": "Contract tests for container_broadcast_matrix."
     },
+    "tests/corpus_migration.rs": {
+      "class": "Contract",
+      "note": "Contract tests for deterministic v2 corpus migration, CST round-tripping, formatting idempotence, CLI behavior, and ModuleGraph visibility."
+    },
     "tests/continue_semantics.rs": {
       "class": "Contract",
       "note": "Contract tests for continue_semantics."

@@ -435,13 +435,13 @@ fn bare_import_path_is_not_joined_with_next_line() {
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
     let program = lower(source);
-    let HirStmtKind::Import(path) = &program.stmts[0].kind else {
+    let HirStmtKind::Module(path) = &program.stmts[0].kind else {
         panic!("第一条语句应是 Import");
     };
     assert_eq!(path, "nosuchmod", "import 路径不得跨行拼接");
 
     let quoted = lower("import \"std/net/http\"\n");
-    let HirStmtKind::Import(path) = &quoted.stmts[0].kind else {
+    let HirStmtKind::Module(path) = &quoted.stmts[0].kind else {
         panic!("引号 import 应是 Import");
     };
     assert_eq!(path, "std/net/http");

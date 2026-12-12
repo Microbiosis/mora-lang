@@ -302,7 +302,7 @@ fn walk_stmt(
             let mut local = trusted.clone();
             walk_stmt(body, results, &mut local, diagnostics);
         }
-        HirStmtKind::Export { decl, .. } => walk_stmt(decl, results, trusted, diagnostics),
+        HirStmtKind::Public { decl, .. } => walk_stmt(decl, results, trusted, diagnostics),
         HirStmtKind::Transaction { body, compensation } => {
             let mut local = trusted.clone();
             walk_stmt(body, results, &mut local, diagnostics);
@@ -350,7 +350,8 @@ fn walk_stmt(
         HirStmtKind::KernelDef { .. }
         | HirStmtKind::TypeAlias { .. }
         | HirStmtKind::EnumDef { .. }
-        | HirStmtKind::Import(_)
+        | HirStmtKind::Module(_)
+        | HirStmtKind::Use(_)
         | HirStmtKind::EffectSig { .. }
         | HirStmtKind::Commit
         | HirStmtKind::Rollback => {}

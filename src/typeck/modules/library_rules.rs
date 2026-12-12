@@ -1,6 +1,6 @@
 //! Library-module HIR top-level validation.
 //!
-//! The production HIR represents visibility with [`HirStmtKind::Export`] and
+//! The production HIR represents visibility with [`HirStmtKind::Public`] and
 //! represents both `let` constants and runtime bindings with
 //! [`HirStmtKind::Let`]. This module therefore validates the semantic boundary
 //! directly from HIR instead of re-parsing source spellings.
@@ -30,7 +30,7 @@ pub fn validate_library_module(program: &HirProgram) -> Vec<Diagnostic> {
 fn validate_top_level(stmt: &HirStmt, span: SourceSpan, diagnostics: &mut Vec<Diagnostic>) {
     let mut current = stmt;
     let mut public = false;
-    while let HirStmtKind::Export { decl, .. } = &current.kind {
+    while let HirStmtKind::Public { decl, .. } = &current.kind {
         public = true;
         current = decl;
     }
@@ -51,7 +51,7 @@ fn validate_top_level(stmt: &HirStmt, span: SourceSpan, diagnostics: &mut Vec<Di
         | HirStmtKind::KernelDef { .. }
         | HirStmtKind::MacroDef { .. }
         | HirStmtKind::EffectSig { .. } => {}
-        HirStmtKind::Import(_) if !public => {}
+        HirStmtKind::Module(_) | HirStmtKind::Use(_) if !public => {}
         HirStmtKind::Let { name, value, .. } => {
             if !public {
                 diagnostics.push(rule_diagnostic(

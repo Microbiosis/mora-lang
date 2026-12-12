@@ -3812,6 +3812,62 @@
       "reason": "R4-2 Fix Round 1 preserves existing single-line task parameter navigation while fixing multiline headers.",
       "related_item": "Task R4-2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::all_versioned_mora_files_parse_and_format_idempotently",
+      "category": "added",
+      "reason": "R4-3 proves all 31 versioned Mora files parse losslessly under the v2 CST and format idempotently.",
+      "related_item": "Task R4-3",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::migration_diagnostics_retain_old_and_new_spans",
+      "category": "added",
+      "reason": "R4-3 verifies migration diagnostics preserve both old and partially migrated new source spans.",
+      "related_item": "Task R4-3",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::migration_never_silently_drops_unsupported_significant_tokens",
+      "category": "added",
+      "reason": "R4-3 verifies unsupported significant tokens fail migration instead of being silently dropped.",
+      "related_item": "Task R4-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::mechanical_migration_covers_every_exported_declaration_kind",
+      "category": "added",
+      "reason": "R4-3 verifies pub migration for functions, bindings, structs, enums, aliases, traits, impls, and macros.",
+      "related_item": "Task R4-3",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::cli_migrate_check_and_apply_are_deterministic",
+      "category": "added",
+      "reason": "R4-3 verifies pipe-clean deterministic migrate check/apply behavior and idempotence.",
+      "related_item": "Task R4-3",
+      "added_kind": "migration_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::v2_module_visibility_and_attribute_syntax_parses",
+      "category": "added",
+      "reason": "R4-3 verifies v2 mod/use/pub, mutable let, named functions, brace blocks, and tag attributes parse without diagnostics.",
+      "related_item": "Task R4-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::v2_module_and_use_dependencies_close_in_module_graph",
+      "category": "added",
+      "reason": "R4-3 verifies mod/use dependencies close in ModuleGraph and only public declarations project across module boundaries.",
+      "related_item": "Task R4-3",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::unpack_brace_block_is_followed_by_statements",
+      "category": "added",
+      "reason": "R4-3 regresses brace-form unpack consuming the closing delimiter or rejecting the following statement.",
+      "related_item": "Task R4-3",
+      "added_kind": "regression_test"
     }
   ]
 }

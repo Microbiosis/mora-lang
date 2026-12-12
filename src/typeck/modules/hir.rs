@@ -92,7 +92,7 @@ impl ModuleProducer for HirProducer {
             .stmts
             .iter()
             .filter_map(|stmt| match &stmt.kind {
-                HirStmtKind::Import(path) => Some(path.clone()),
+                HirStmtKind::Module(path) | HirStmtKind::Use(path) => Some(path.clone()),
                 _ => None,
             })
             .collect()
@@ -241,7 +241,7 @@ fn top_level_decls(program: &HirProgram) -> Vec<(bool, &HirStmt)> {
         .stmts
         .iter()
         .map(|stmt| match &stmt.kind {
-            HirStmtKind::Export { decl, .. } => (true, &**decl),
+            HirStmtKind::Public { decl, .. } => (true, &**decl),
             _ => (false, stmt),
         })
         .collect()

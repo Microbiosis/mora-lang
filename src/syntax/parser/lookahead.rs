@@ -299,7 +299,9 @@ impl super::Parser<'_> {
         }
         matches!(
             self.kind_at(index),
-            None | Some(SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace)
+            None | Some(
+                SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace | SyntaxKind::LBrace
+            )
         )
     }
 
@@ -334,7 +336,13 @@ impl super::Parser<'_> {
             index = self.skip_header_trivia(bound_end);
             match self.kind_at(index) {
                 Some(SyntaxKind::Comma) => index = self.skip_header_trivia(index + 1),
-                None | Some(SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace) => {
+                None
+                | Some(
+                    SyntaxKind::Newline
+                    | SyntaxKind::EndKw
+                    | SyntaxKind::RBrace
+                    | SyntaxKind::LBrace,
+                ) => {
                     return true;
                 }
                 _ => return false,

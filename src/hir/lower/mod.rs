@@ -155,15 +155,19 @@ impl<'a> Lower<'a> {
             .collect();
         let mut tags: Vec<(String, String)> = Vec::new();
         let mut index = 0usize;
-        while index + 1 < tokens.len() {
-            let is_tag = tokens[index].kind() == SyntaxKind::At
+        while index + 2 < tokens.len() {
+            let hash_form = tokens[index].kind() == SyntaxKind::Hash
+                && tokens[index + 1].kind() == SyntaxKind::LBracket
+                && tokens[index + 2].kind() == SyntaxKind::Ident
+                && tokens[index + 2].text() == "tag";
+            let at_form = tokens[index].kind() == SyntaxKind::At
                 && tokens[index + 1].kind() == SyntaxKind::Ident
                 && tokens[index + 1].text() == "tag";
-            if !is_tag {
+            if !hash_form && !at_form {
                 index += 1;
                 continue;
             }
-            index += 2;
+            index += if hash_form { 3 } else { 2 };
             if tokens.get(index).map(|token| token.kind()) != Some(SyntaxKind::LParen) {
                 continue;
             }
@@ -205,6 +209,11 @@ impl<'a> Lower<'a> {
                 tags.push((key, value));
             }
             if index < tokens.len() && tokens[index].kind() == SyntaxKind::RParen {
+                index += 1;
+            }
+            if hash_form
+                && tokens.get(index).map(|token| token.kind()) == Some(SyntaxKind::RBracket)
+            {
                 index += 1;
             }
         }

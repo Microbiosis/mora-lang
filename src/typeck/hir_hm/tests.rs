@@ -32,7 +32,7 @@ fn let_value_type(output: &HirInferOutput, program: &HirProgram, index: usize) -
 /// 取第一个顶层 FnDef 的绑定类型（export 包裹时下潜一层）。
 fn fn_def_binding<'a>(output: &'a HirInferOutput, program: &'a HirProgram) -> &'a Type {
     let decl = match &program.stmts[0].kind {
-        HirStmtKind::Export { decl, .. } => decl.as_ref(),
+        HirStmtKind::Public { decl, .. } => decl.as_ref(),
         _ => &program.stmts[0],
     };
     output

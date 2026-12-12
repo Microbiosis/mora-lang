@@ -286,7 +286,7 @@ fn top_import_paths(hir: &HirProgram) -> Vec<String> {
     hir.stmts
         .iter()
         .filter_map(|stmt| match &stmt.kind {
-            HirStmtKind::Import(path) => Some(path.clone()),
+            HirStmtKind::Module(path) | HirStmtKind::Use(path) => Some(path.clone()),
             _ => None,
         })
         .collect()

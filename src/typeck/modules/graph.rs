@@ -834,7 +834,7 @@ fn import_paths(program: &HirProgram) -> Vec<String> {
         .stmts
         .iter()
         .filter_map(|stmt| match &stmt.kind {
-            HirStmtKind::Import(path) => Some(path.clone()),
+            HirStmtKind::Module(path) | HirStmtKind::Use(path) => Some(path.clone()),
             _ => None,
         })
         .collect()
@@ -849,7 +849,7 @@ fn collect_exports(
     let mut declarations: BTreeMap<String, (ExportSignature, bool)> = BTreeMap::new();
     for stmt in &program.stmts {
         let (exported, decl) = match &stmt.kind {
-            HirStmtKind::Export { names, decl } => {
+            HirStmtKind::Public { names, decl } => {
                 if let Some(expected) = declared_name(decl)
                     && (names.len() != 1 || names[0] != expected)
                 {
@@ -911,7 +911,7 @@ fn collect_exports(
 
     for stmt in &program.stmts {
         let (exported, decl) = match &stmt.kind {
-            HirStmtKind::Export { decl, .. } => (true, decl.as_ref()),
+            HirStmtKind::Public { decl, .. } => (true, decl.as_ref()),
             _ => (false, stmt),
         };
         let HirStmtKind::ImplDef {

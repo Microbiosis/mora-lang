@@ -258,7 +258,7 @@ impl Hygiene {
             | HirStmtKind::Defer { body }
             | HirStmtKind::Parallel { body }
             | HirStmtKind::Worker { body, .. } => self.stmt(body),
-            HirStmtKind::Export { decl, .. } => self.stmt(decl),
+            HirStmtKind::Public { decl, .. } => self.stmt(decl),
             HirStmtKind::Transaction { body, compensation } => {
                 self.push_scope();
                 self.stmt(body);
@@ -282,7 +282,8 @@ impl Hygiene {
             | HirStmtKind::Continue { .. }
             | HirStmtKind::TypeAlias { .. }
             | HirStmtKind::EnumDef { .. }
-            | HirStmtKind::Import(_)
+            | HirStmtKind::Module(_)
+            | HirStmtKind::Use(_)
             | HirStmtKind::MacroDef { .. }
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
@@ -636,7 +637,7 @@ pub(super) fn deconflict_caller(
 
 fn declaration_name(stmt: &HirStmt) -> Option<&str> {
     match &stmt.kind {
-        HirStmtKind::Export { decl, .. } => declaration_name(decl),
+        HirStmtKind::Public { decl, .. } => declaration_name(decl),
         HirStmtKind::Let { name, .. }
         | HirStmtKind::FnDef { name, .. }
         | HirStmtKind::StructDef { name, .. }
@@ -653,7 +654,7 @@ fn declaration_name(stmt: &HirStmt) -> Option<&str> {
 
 fn export_names(stmt: &HirStmt) -> Vec<String> {
     match &stmt.kind {
-        HirStmtKind::Export { names, .. } => names.clone(),
+        HirStmtKind::Public { names, .. } => names.clone(),
         _ => Vec::new(),
     }
 }

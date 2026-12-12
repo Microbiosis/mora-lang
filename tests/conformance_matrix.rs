@@ -125,7 +125,7 @@ const REQUIRED_CONSTRUCTS: &[(&str, &[&str])] = &[
     ("concurrency", &["Spawn", "Select", "MethodCall", "Call"]),
     (
         "modules_visibility",
-        &["Import", "Export", "StructDef", "FnDef"],
+        &["Module", "Public", "StructDef", "FnDef"],
     ),
     ("kernels_shared", &["KernelDef", "IndexAssign", "If"]),
 ];
@@ -165,7 +165,7 @@ const REQUIRED_SOURCE: &[(&str, &[&str])] = &[
     ),
     (
         "modules_visibility",
-        &[r#"import "std/io""#, "export task", "export let"],
+        &[r#"mod "std/io""#, "pub fn", "pub let"],
     ),
     (
         "kernels_shared",
@@ -230,11 +230,12 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::KernelDef { .. } => "KernelDef",
         HirStmtKind::NoGrad { .. } => "NoGrad",
         HirStmtKind::Defer { .. } => "Defer",
-        HirStmtKind::Import(_) => "Import",
+        HirStmtKind::Module(_) => "Module",
+        HirStmtKind::Use(_) => "Use",
         HirStmtKind::MacroDef { .. } => "MacroDef",
         HirStmtKind::EffectSig { .. } => "EffectSig",
         HirStmtKind::Parallel { .. } => "Parallel",
-        HirStmtKind::Export { .. } => "Export",
+        HirStmtKind::Public { .. } => "Public",
         HirStmtKind::Worker { .. } => "Worker",
         HirStmtKind::Transaction { .. } => "Transaction",
         HirStmtKind::Eval { .. } => "Eval",

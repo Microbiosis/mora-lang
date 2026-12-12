@@ -45,7 +45,7 @@ fn old_pipeline_is_legal(source: &str) -> bool {
 /// 顶层 FnDef 的绑定类型（export 包裹时下潜一层）。
 fn fn_binding_ty<'a>(output: &'a HirInferOutput, program: &'a HirProgram) -> &'a Type {
     let decl = match &program.stmts[0].kind {
-        HirStmtKind::Export { decl, .. } => decl.as_ref(),
+        HirStmtKind::Public { decl, .. } => decl.as_ref(),
         _ => &program.stmts[0],
     };
     output

@@ -1,10 +1,10 @@
 //! Mechanical migration from legacy Mora syntax to the v2 surface.
 //!
-//! This module intentionally implements a small rule table rather than a full
-//! corpus migrator. Every significant token must be consumed by a rule or the
-//! migration fails with a structured diagnostic. Full-corpus migration remains
-//! Task R4-3.
+//! The strict rule table handles the original migration skeleton. The CST-guided
+//! corpus pass adds the complete block/declaration grammar without weakening the
+//! skeleton's fail-closed diagnostics.
 
+mod corpus;
 mod diagnostic;
 mod rules;
 
@@ -16,5 +16,11 @@ pub use diagnostic::{MigrationDiagnostic, MigrationSpan};
 /// containing half-open byte spans in both the old and partially migrated
 /// source.
 pub fn migrate_source(source: &str) -> Result<String, Vec<MigrationDiagnostic>> {
-    rules::migrate(source)
+    match rules::migrate(source) {
+        Ok(migrated) => Ok(migrated),
+        Err(rule_diagnostics) => match corpus::migrate(source) {
+            Ok(migrated) => Ok(migrated),
+            Err(_) => Err(rule_diagnostics),
+        },
+    }
 }

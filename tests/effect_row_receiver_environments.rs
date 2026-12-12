@@ -67,7 +67,7 @@ fn fn_body<'a>(program: &'a HirProgram, name: &str) -> &'a HirStmt {
         .iter()
         .find_map(|stmt| {
             let target = match &stmt.kind {
-                HirStmtKind::Export { decl, .. } => decl.as_ref(),
+                HirStmtKind::Public { decl, .. } => decl.as_ref(),
                 _ => stmt,
             };
             match &target.kind {

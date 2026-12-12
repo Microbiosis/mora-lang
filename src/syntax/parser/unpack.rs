@@ -77,7 +77,11 @@ impl super::Parser<'_> {
         self.bump(); // unpack
         loop {
             self.flush_all();
-            if self.at(SyntaxKind::InKw) || self.at(SyntaxKind::EndKw) || self.eof() {
+            if self.at(SyntaxKind::InKw)
+                || self.at(SyntaxKind::LBrace)
+                || self.at(SyntaxKind::EndKw)
+                || self.eof()
+            {
                 break;
             }
             let before = self.pos;
@@ -92,6 +96,27 @@ impl super::Parser<'_> {
             break;
         }
         self.flush_all();
+        if self.at(SyntaxKind::LBrace) {
+            self.bump();
+            self.stmt_list(&[SyntaxKind::RBrace, SyntaxKind::ElseKw]);
+            if self.at(SyntaxKind::ElseKw) {
+                self.start(SyntaxKind::ElseBranch);
+                self.bump();
+                if self.at(SyntaxKind::LBrace) {
+                    self.bump();
+                    self.stmt_list(&[SyntaxKind::RBrace]);
+                    self.eat(SyntaxKind::RBrace);
+                } else {
+                    self.eat(SyntaxKind::Newline);
+                    self.stmt_list(&[SyntaxKind::EndKw]);
+                    self.eat(SyntaxKind::EndKw);
+                }
+                self.finish();
+            }
+            self.eat(SyntaxKind::RBrace);
+            self.finish();
+            return;
+        }
         self.eat(SyntaxKind::InKw);
         self.eat(SyntaxKind::Newline);
         self.stmt_list(&[SyntaxKind::ElseKw, SyntaxKind::EndKw]);

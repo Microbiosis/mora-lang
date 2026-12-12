@@ -5,6 +5,7 @@ pub mod bench;
 pub mod bundle;
 pub mod fmt;
 pub mod install;
+pub mod migrate;
 pub mod profile;
 pub mod test_runner;
 pub mod vendor;

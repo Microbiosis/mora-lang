@@ -194,7 +194,7 @@ impl Checker<'_> {
             // the expected type by fiat. `infer_let` constrains it to `expected`.
             HirStmtKind::Let { .. } => self.infer_let(stmt, Some(expected)),
             HirStmtKind::Expr(expr) => self.check_expr(expr, expected),
-            HirStmtKind::Export { decl, .. } => self.check_stmt(decl, expected),
+            HirStmtKind::Public { decl, .. } => self.check_stmt(decl, expected),
             HirStmtKind::FnDef { .. } => {
                 let actual = self.infer_fn_def(stmt)?;
                 let actual = self.instantiate(&actual);

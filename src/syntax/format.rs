@@ -572,7 +572,18 @@ impl<'a> Renderer<'a> {
             // 调用/下标紧贴；类型位置的 [ 前面已有空格（prev 为 Colon 等）
             return matches!(
                 prev,
-                Colon | Assign | Plus | Minus | Star | Slash | EqEq | Less | Greater | Pipe | Comma
+                Colon
+                    | Assign
+                    | Plus
+                    | Minus
+                    | Star
+                    | Slash
+                    | EqEq
+                    | Less
+                    | Greater
+                    | Pipe
+                    | Comma
+                    | ReturnKw
             );
         }
         if prev == Comma {

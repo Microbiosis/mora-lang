@@ -387,7 +387,7 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                             definition,
                         );
                     }
-                    HirStmtKind::Export { names, decl } => {
+                    HirStmtKind::Public { names, decl } => {
                         let _ = results.insert_module_export(
                             stmt.id(),
                             ModuleExportConclusion {
@@ -571,7 +571,7 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
 fn validate_public_signatures(program: &HirProgram, results: &TypeckResults) -> Vec<TypeError> {
     let mut errors = Vec::new();
     for stmt in &program.stmts {
-        let HirStmtKind::Export { decl, .. } = &stmt.kind else {
+        let HirStmtKind::Public { decl, .. } = &stmt.kind else {
             continue;
         };
         match &decl.kind {

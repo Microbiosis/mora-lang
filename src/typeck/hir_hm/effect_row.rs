@@ -667,7 +667,7 @@ fn record_expr_effect_rows(
 
 fn top_level_decl(stmt: &HirStmt) -> &HirStmt {
     match &stmt.kind {
-        HirStmtKind::Export { decl, .. } => decl.as_ref(),
+        HirStmtKind::Public { decl, .. } => decl.as_ref(),
         _ => stmt,
     }
 }

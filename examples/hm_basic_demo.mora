@@ -48,18 +48,18 @@ print("is_greater =", is_greater)
 // ===================================================================
 
 // Simple closure: num -> num + 1
-let add_one = fn(n) n + 1 end
+let add_one = fn(n) { n + 1}
 
 // Apply the closure
 let result1 = add_one(x)
 print("add_one(42) =", result1) // should be 43
 
 // Double function
-let double = fn(n) n * 2 end
+let double = fn(n) { n * 2}
 print("double(21) =", double(21))
 
 // Triple parameter closure
-let add_three = fn(a, b, c) a + b + c end
+let add_three = fn(a, b, c) { a + b + c}
 print("add_three(10, 15, 20) =", add_three(10, 15, 20))
 
 // ===================================================================
@@ -67,13 +67,13 @@ print("add_three(10, 15, 20) =", add_three(10, 15, 20))
 // ===================================================================
 
 // Identity function - gets polymorphic type via let-generalization
-let identity = fn(x) x end
+let identity = fn(x) { x}
 
 print("identity(42) =", identity(42)) // infers arg is int
 print("identity(pi) =", identity(pi)) // infers arg is float
 
 // Apply a function twice: higher-order function takes a closure as an argument
-let apply_twice = fn(f, x) f(f(x)) end
+let apply_twice = fn(f, x) { f(f(x))}
 
 print("apply_twice(add_one)(10) =", apply_twice(add_one, 10))
 // Should output 12 (10 + 1 + 1)
@@ -82,12 +82,12 @@ print("apply_twice(add_one)(10) =", apply_twice(add_one, 10))
 // Example 5: Multi-line Expression Bodies
 // ===================================================================
 
-let compute = fn(x)
+let compute = fn(x) {
 let y = x * 2
 let z = y + 3
 let w = z * z
 return w
-end
+}
 
 print("compute(4) =", compute(4)) // ((4*2)+3)^2 = 11^2 = 121
 

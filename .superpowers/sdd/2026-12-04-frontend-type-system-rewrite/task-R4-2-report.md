@@ -89,3 +89,12 @@ RED evidence is retained at `target/r4-2-fix-round-1-red.log`. The original part
 - Full serialized suite: `target/r4-2-fix-round-1-all-targets.log`; 298 result blocks; 2651 passed, 0 failed, 2 ignored; exit 0.
 - Independent re-review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-2-fix-round-1-rereview.md`; **APPROVE / clean**.
 - Preconditions: final HEAD matches the approved implementation HEAD, the re-review range ends at that HEAD, the worktree is clean, and no R4-3 implementation report exists.
+
+## Final gate and cleanup
+
+- Final plan gate: **PASS**, exit code `0`, review verdict `clean`.
+- Gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-2-gate.log`.
+- Gate suite: 300 result blocks; 2663 passed, 0 failed, 2 ignored; exit 0.
+- Cleanup: **PASS**, exit code `0`; removed 23310 files, 14.1 GiB total.
+- Cleanup log: `.superpowers/sdd/cleanup.log`.
+- Cleanup note: the first cleanup attempt exited `101` because `target/CACHEDIR.TAG` was missing; the standard Cargo cache-directory tag was restored and the cleanup script was rerun successfully. `target/` is absent.

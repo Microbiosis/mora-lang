@@ -27,7 +27,7 @@ fn parses(src: &str) -> Result<(), String> {
 const PRODUCTIONS: &[(&str, &str)] = &[
     ("let_stmt", "let x = 1\n"),
     ("assign_stmt", "let mut x = 1\nx = 2\n"),
-    ("task_stmt", "fn t() {\n  print(1)\n}\n"),
+    ("fn_stmt", "fn t() {\n  print(1)\n}\n"),
     (
         "if_stmt",
         "let c = 1\nif c == 1 {\n  print(1)\n} else {\n  print(2)\n}\n",
@@ -38,18 +38,12 @@ const PRODUCTIONS: &[(&str, &str)] = &[
         "match_stmt",
         "let v = 1\nlet r = match v {\n  1 => \"a\"\n  _ => \"b\"\n}\n",
     ),
-    ("worker_stmt", "worker w {\n  print(1)\n}\n"),
-    (
-        "transaction_stmt",
-        "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
-    ),
     ("macro_stmt", "macro m(x) {\n  print(x)\n}\n"),
     (
         "handle_stmt",
         "let g = \"i\"\nhandle Ai {\n  g = perform Ai(\"hi\")\n} {\n  \"mocked:\" + __arg0\n}\n",
     ),
-    // v0.110.0 Wave 2 / Stage 3C：parallel / trait / impl / struct / enum / select / spawn / no_grad / slice 全部接入前端
-    ("parallel", "parallel {\n  print(1)\n}\n"),
+    // trait / impl / struct / enum / select / spawn / no_grad / slice 全部接入前端
     ("trait", "trait T {\n  fn f(self) -> int\n}\n"),
     (
         "impl",
@@ -66,7 +60,7 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     ),
     ("enum_stmt", "enum Maybe<T> {\n  Just(T)\n  Nothing\n}\n"),
     ("effect_stmt", "effect Log(string): nil\n"),
-    ("export_stmt", "pub let answer = 42\n"),
+    ("pub_decl", "pub let answer = 42\n"),
     (
         "select_stmt",
         "let ch = channel(1)\nselect {\n  default -> print(1)\n}\n",
@@ -93,9 +87,9 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     // 本表把每条产生式的最小实例**喂给 parser**，故这节文法由它持续验收 ——
     // spec 若改错形状，这里立刻红。
     ("params", "let f = fn(x) x + 1\nprint(f(1))\n"),
-    // v0.104.6：形参类型标注已实现（`annotated_params` 用于 task / 闭包 fn）。
+    // v0.104.6：形参类型标注已实现（`annotated_params` 用于具名 fn / 闭包 fn）。
     ("annotated_params", "fn t(a: number) {\n  print(a)\n}\n"),
-    // v0.104.6：泛型声明子句 `task f<T>(…)`。
+    // v0.104.6：泛型声明子句 `fn f<T>(…)`。
     ("type_params", "fn t<T>(a: T) {\n  print(a)\n}\n"),
     ("variable", "let v = 1\nprint(v)\n"),
     ("call", "let c = print(1)\n"),
@@ -178,9 +172,9 @@ fn d109_spec_production_minimal_instances() {
     assert_eq!(report.len(), PRODUCTIONS.len());
 }
 
-/// D109 / v0.110.0 的 spec 侧校验：已移除的 `with_stmt` / `observe_stmt` / `model_stmt` / `prompt`
-/// 不得残留，且 Wave 2 / Stage 3C 新增产生式（含 `parallel_stmt` / `trait_stmt` / `impl_stmt` /
-/// `struct_stmt` / `enum_stmt` / `select_stmt` / `spawn_expr` / `no_grad_expr` / `tensor_slice`）必须有定义。
+/// D109 / 语法 v2 的 spec 侧校验：已移除的旧语句不得残留，且 v2 的
+/// `fn_stmt` / `mod_stmt` / `use_stmt` / `pub_decl` / `trait_stmt` / `impl_stmt` /
+/// `struct_stmt` / `enum_stmt` / `select_stmt` / `spawn_expr` / `no_grad_expr` / `tensor_slice` 必须有定义。
 #[test]
 fn d109_spec_union_and_missing_productions() {
     let text = std::fs::read_to_string("docs/mora-spec.md").expect("读 docs/mora-spec.md");
@@ -192,14 +186,16 @@ fn d109_spec_union_and_missing_productions() {
         .expect("statement 联合式缺少分号终止");
     let stmt_union = &text[stmt_start..stmt_start + stmt_end];
     for expected in [
-        "parallel_stmt",
+        "fn_stmt",
+        "mod_stmt",
+        "use_stmt",
+        "pub_decl",
         "struct_stmt",
         "enum_stmt",
         "trait_stmt",
         "impl_stmt",
         "select_stmt",
         "while_stmt",
-        "export_stmt",
         "effect_stmt",
         "type_alias_stmt",
     ] {
@@ -212,11 +208,20 @@ fn d109_spec_union_and_missing_productions() {
         !text.contains("observe_stmt")
             && !text.contains("with_stmt")
             && !text.contains("model_stmt")
-            && !text.contains("prompt      ="),
-        "v0.110.0 已移除 observe_stmt / with_stmt / model_stmt / prompt，spec §14.2 不应再保留"
+            && !text.contains("prompt      =")
+            && !text.contains("task_stmt")
+            && !text.contains("import_stmt")
+            && !text.contains("export_stmt")
+            && !text.contains("parallel_stmt")
+            && !text.contains("worker_stmt")
+            && !text.contains("transaction_stmt"),
+        "spec §14.2 不应保留已移除的旧语句产生式"
     );
     for prod in [
-        "parallel_stmt = \"parallel\"",
+        "fn_stmt     = \"fn\"",
+        "mod_stmt    = \"mod\"",
+        "use_stmt    = \"use\"",
+        "pub_decl    = \"pub\"",
         "struct_stmt = \"struct\"",
         "enum_stmt   = \"enum\"",
         "trait_stmt  = \"trait\"",

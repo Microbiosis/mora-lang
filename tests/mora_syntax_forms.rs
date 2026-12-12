@@ -186,13 +186,6 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
         "§11",
     ),
     (
-        "transaction + compensation",
-        "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
-        Form::Ok,
-        "§11 `transaction_stmt` 的补偿子句",
-    ),
-    ("worker 块", "worker w {\n  print(1)\n}\n", Form::Ok, "§11"),
-    (
         "let mut 赋值语句",
         "let mut a = 1\na = 5\nprint(a)\n",
         Form::Ok,

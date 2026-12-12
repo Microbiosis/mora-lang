@@ -3959,6 +3959,13 @@
       "reason": "R4-3 Fix Round 2 verifies assignment index expressions participate in references, hover, definition, and rename while preserving root and RHS traversal.",
       "related_item": "Task R4-3 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/doc_link_hygiene.rs::docs_do_not_advertise_removed_runtime_features",
+      "category": "added",
+      "reason": "R4-4 guards normative documentation links, Accepted ADR status, and removal of obsolete runtime features from current contracts.",
+      "related_item": "Task R4-4",
+      "added_kind": "new_coverage"
     }
   ]
 }

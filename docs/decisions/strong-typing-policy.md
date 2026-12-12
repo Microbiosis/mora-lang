@@ -2,10 +2,19 @@
 
 **Date**: 2026-11-29
 **Version**: v0.113.0（单一 cutover 阶段）
-**Status**: Accepted（已决策，已随 D2 入仓）
+**Status**: Accepted（Amended by `ADR-frontend-type-system-rewrite`；dict 未知方法与显式 `as` 条款以该 ADR §6.4/§6.5 为准）
 **Decision ID**: ADR-strong-typing-policy
 **Related**: AGENTS.md §0 / §6、docs/core-kernel-contract.md §4（elaborate 入口）、docs/mora-spec.md
 （类型系统与数值塔章节）、src/typeck/hir_hm/**、src/typeck/methods/**、tests/strong_typing.rs
+
+## 0. ADR-frontend-type-system-rewrite 修订（2026-12-04）
+
+本 ADR 的强类型原则继续有效，但以下两条旧豁免/错误通道由 `ADR-frontend-type-system-rewrite` 修订：
+
+1. `dict<K,V>` 不再整体保留未知方法运行期豁免。静态键集合已知时，方法/键成员按静态集合解析，未知成员编译期拒绝；只有显式动态键集合或 `any` 接收者保留运行期分派。
+2. 显式 `as` 的静态类型与错误通道按 `ADR-frontend-type-system-rewrite` §6.4：全映射返回 `T`，检查类返回 `Result<T, CastError>`；常量失败编译期拒绝，常量成功折叠但保留 Result 类型。`to_int` / `to_float` 保持纯 `T` + 运行期 `MoraError` 并增加 lint；`to_dtype` / `to` 为显式 RNE 量化。
+
+下文保留原 ADR 的历史论证；与上述修订冲突时以本修订和 Accepted ADR 为准。
 
 ## 1. 背景与不动点
 
@@ -64,7 +73,7 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
 5. `GpuKernel`：未知方法已由 `typeck::kernel` 报错；
 6. `Bool` / `Char` / `Nil`：方法集为空，运行期以 `Can only call methods on …` 报错；
    `tests/value_methods_census.rs` 的 D171 把这一形态钉成运行期错误（见第 6 节）；
-7. 数值标量（`int` / `float` / `Scalar<dtype>`）与 `dict<K,V>`：见第 6 节第 4、5 条。
+7. 数值标量（`int` / `float` / `Scalar<dtype>`）：见第 6 节第 4 条。`dict<K,V>` 的静态已知键集合不再整体豁免；动态键集合的显式动态分派见第 6 节第 5 条。
 
 名义 struct 实例另有三类**运行期真实成员**，在查表链未命中后按运行期语义先解析，
 不会落入未知方法名：0 实参字段读取（字段名当方法）、内建反射/参数状态
@@ -103,7 +112,8 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
    运算、可调用任意方法，结果按动态值处理；显式标注类型之外不得隐式放宽。
 2. **`dyn Trait` 运行期分派**：trait 对象的方法集在运行期按实际 impl 解析。
 3. **数值塔 Int → Float 提升**：`int` 可拓宽到 `float`（反向不允许），这是语言数值塔
-   的定义，不是类型放宽。`float` 字面量写进 `int` 标注仍拒绝。
+   的定义，不是类型放宽。`float` 字面量写进 `int` 标注仍拒绝。本条只约束隐式数值提升；
+   显式 `as` 的静态类型与错误通道由 `ADR-frontend-type-system-rewrite` §6.4 定义。
 4. **模块对象方法**：见 2.2 第 4 条。
 5. **`Bool`/`Char`/`Nil` 空方法集**：见 2.2 第 6 条。
 
@@ -184,12 +194,10 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
      「被数值约束收窄的标量」，静态拒绝 Tensor 方法会误伤合法程序。
    - 移除条件：数值塔引入「标量/张量多态」的显式类型表示（元变量保留为可约束的
      tensor-or-scalar 形态），或 trace_dag 的闭包形参从运行期实参获得张量类型后再静态判定。
-5. **`dict<K,V>` 接收者的未知方法名**
-   - 证据：`tests/fixtures/e2e/function_call.mora` 的 `ops.add(2i, 3i)`（dict 里的闭包
-     按键名当方法调用，运行期 `call_method_dict_pure` 的键分派）与
-     `tests/mir_closure.rs::closure_reused_across_calls_via_mir`。
-   - 移除条件：为 dict 记录静态键集合（或引入 record 类型），让「字面量已知键」可静态
-     判定，动态键仍保持运行期解析。
+5. **`dict<K,V>` 的动态键集合分派（仅显式动态边界）**
+   - 静态键集合已知时，方法/键成员按静态集合解析，未知成员编译期拒绝；不再保留整体未知方法豁免。
+   - 只有显式动态键集合或 `any` 接收者保留运行期键分派；这是用户显式选择的动态契约，不是静态已知类型的逃逸口。
+   - 迁移依据：`ADR-frontend-type-system-rewrite` §6.5 与 `tests/dict_index_nullable.rs`、`tests/strong_typing.rs`。
 
 上述豁免都不属于「静态已知类型上的真实类型错误」：它们是语言/自省契约定义的运行期
 行为，或模块命名空间与运行期的历史分工。除这些显式豁免外，`src/` 不得对静态已知
@@ -204,7 +212,7 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
 - `ForAll` 只能在使用点实例化或在期望位置 Skolem 化；Skolem 化不得捕获自由刚性变量，低层统一器拒绝未实例化量词。
 - `impl` 方法必须满足 trait 的签名契约；重复 trait impl / 固有方法为 coherence 错误。
 - `EffectRow` 的具名标签按无序集合处理，开放行变量按差集绑定；固定标签互不包含时拒绝统一。
-- 静态已知非 struct 的字段访问、struct 的未知字段、非裸名 `assign` 目标均编译期拒绝。
+- 静态已知非 struct 的字段访问、struct 的未知字段、非法 `place = expr` 左值均编译期拒绝。
 - 跨模块导出保留箭头参数与效果行变量，不再擦除为 `Any` / `Empty`。
 
 对应规范见 `docs/mora-spec.md` §3.8，回归测试见 `tests/type_soundness.rs` 与

@@ -4,6 +4,14 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### 前端与类型系统 cutover：语法 v2、ModuleGraph 与预编译运行期
+
+- **不兼容语法迁移**：具名函数统一为 `fn`，模块统一为 `mod` / `use` / `pub`，可变绑定使用 `let mut` 与 `place = expr`，效果行写在返回类型之后；`std/`、`examples/` 与 conformance 语料已由确定性迁移器迁到 v2。
+- **类型结论驱动 lowering**：`common::TypeckResults` 成为唯一中立结论 home，方法/trait、数值转换、Tensor、效果行与宏来源都必须被 lowering 消费；缺失结论 fail closed。
+- **ModuleGraph 与运行期边界**：所有模块依赖在编译期闭合并预编译；运行期只消费预编译 `ControlProgram` v7，不读取或编译源码。动态源码编译、交互式 REPL、运行期代码数据与未预编译模块回退全部删除，无兼容层或替代入口。
+- **MORABC02 v7**：字节码版本升至 7，codec 与守卫同步；v6 及更旧产物在载荷解码前以稳定版本错误拒绝，必须从源码重建。
+- **文档同步**：规范、内核契约、标准库规范、README、影响源与架构图已按 Accepted `ADR-frontend-type-system-rewrite` 更新；旧 ADR 显式保留 Superseded/Amended 历史。
+
 ### R3-3：编译期卫生宏
 
 - **Owned-HIR 单轨展开**：新增 `typeck::macros::{template,expand,hygiene}`，在类型检查与 lowering 之前展开宏模板；参数替换不重新解析 CST，所有实例节点获得 fresh `NodeId`，并传播 `MacroScopeSet` 与 `ExpansionTable` 调用点/定义点双位置帧。

@@ -1,5 +1,7 @@
 # Mora v0.113.0 (Phase P6) Master Plan — Lean 4-Inspired Pure-Functional Zero-Copy, Symbolic Graph AD & Decidable Dependent Shapes
 
+> **Frontend rewrite amendment (2026-12-04)**: P6-4/P6-5 中与类型结论、宏和前端树有关的规划已由 Accepted `ADR-frontend-type-system-rewrite` 吸收；本文件其余 P6 能力继续作为 Descriptive 历史与实施输入。运行期宏双轨、`preserve_globals_at_exit` 所服务的 REPL/动态代码路径均已删除，不再视为计划目标。现行契约以 `docs/core-kernel-contract.md` 与 `docs/mora-spec.md` 为准。
+
 > **Status**: **In Progress (`v0.113.0`) — P6-1 (`c7046f6`), P6-2 (`d874eb9` + `e6bff62`), P6-3A (`34efc5d`) & P6-3B (`13cd3ea`) Committed; Tree Architecture Stage A/B/C & P6-3C..P6-5 Planned**  
 > **Baseline**: `v0.112.0` (`145e15d`, clean working tree on `main`), **0 external Cargo dependencies** (`Cargo.lock` == 1 package), **Rust `1.100.0` (edition 2024)**.  
 > **Guiding Principle**: Strictly follows [AGENTS.md](file:///d:/Github/mora-lang/AGENTS.md) §0–§7 — **Single Execution Pipeline** (`ControlProgram → Stackful VM`, zero tree-walking interpreter) with orthogonal, compile-time-safe frontend trees (Red-Green CST + Owned Typed HIR + `SharedSiteId` KernelProgram), build underlying primitives before surface sugar, zero compatibility shims, zero third-party Cargo crates.

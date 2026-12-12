@@ -14,7 +14,7 @@
 //!
 //! | 非终结符 | 被谁引用 | 出现次数 |
 //! |---|---|---|
-//! | `params` | `task_stmt` / `macro_stmt` / `closure` | 5 |
+//! | `params` | `fn_stmt` / `macro_stmt` / `closure` | 5 |
 //! | `variable` | `expr` | 1 |
 //! | `binary` | `expr` | 1 |
 //! | `call` | `expr` | 2 |
@@ -215,7 +215,7 @@ fn d162_defined_productions_are_not_reported_as_undefined() {
         "program",
         "statement",
         "let_stmt",
-        "task_stmt",
+        "fn_stmt",
         "expr",
         "literal",
         "closure",

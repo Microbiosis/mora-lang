@@ -1,5 +1,7 @@
 # Mora 树架构设计方案 v4（签名锁死定稿：单一执行管线 + 正交前端树）
 
+> **ADR absorption notice (2026-12-04)**: Accepted `ADR-frontend-type-system-rewrite` 已吸收本文件的 CST/HIR/LSP 身份、诊断、ModuleGraph、卫生宏与类型结论契约。本文件继续作为 Descriptive 历史与现状输入，不独立批准前端方案；冲突时以 Accepted ADR、`docs/core-kernel-contract.md` 与 `docs/mora-spec.md` 为准。
+
 > **状态（v0.113.0 C2b 完成）**：本文件的 Stage B（B5 + B6 合并的单一 cutover 阶段）已落地。
 > 当前源码树只有一条前端管线：`syntax`（Red-Green CST）→ `hir`（Owned HIR）→
 > `typeck::elaborate`（HIR HM 推断）→ `mir::control::lower`（`lower_typed`）→

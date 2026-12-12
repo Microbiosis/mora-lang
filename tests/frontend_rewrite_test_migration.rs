@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_672;
+const EXPECTED_NEW_PASSED: u64 = 2_673;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 571);
+    assert_eq!(ledger.entries.len(), 572);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 533);
+    assert_eq!(additions.len(), 534);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -219,6 +219,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         .collect();
     actual.sort();
     let mut expected = [
+        "tests/doc_link_hygiene.rs::docs_do_not_advertise_removed_runtime_features",
         "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs",
         "tests/defect_probe_gates.rs::probe_manifest_has_exactly_seventy_classified_entries",
         "tests/defect_probe_gates.rs::manifest_covers_exactly_the_fixture_files",

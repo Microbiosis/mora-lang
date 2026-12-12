@@ -465,6 +465,10 @@
       "class": "Contract",
       "note": "Contract tests for diagnostic_position_fallback."
     },
+    "tests/doc_link_hygiene.rs": {
+      "class": "Contract",
+      "note": "Guards normative documentation links, Accepted ADR status, and removal of obsolete runtime features from current docs."
+    },
     "tests/dict_determinism.rs": {
       "class": "Regression",
       "note": "Regression tests for dict_determinism."
@@ -919,8 +923,8 @@
       "note": "Contract tests for module_return_types_match_runtime."
     },
     "tests/mora_syntax_forms.rs": {
-      "class": "Contract",
-      "note": "Contract tests for the canonical v2 syntax surface and explicit rejection of removed task, colon-return, bang-effect, and assign forms."
+      "class": "Characterization",
+      "note": "Characterization of the transitional parser's accepted and rejected spellings, including legacy forms that remain parseable until R5-2; not the canonical v2 syntax contract."
     },
     "tests/negative_dim.rs": {
       "class": "Contract",
@@ -1228,19 +1232,19 @@
     },
     "tests/spec_ebnf_census.rs": {
       "class": "Contract",
-      "note": "Contract tests for spec_ebnf_census."
+      "note": "Contract tests instantiating the canonical v2 EBNF productions and rejecting removed core statement forms."
     },
     "tests/spec_ebnf_parity.rs": {
       "class": "Contract",
-      "note": "Contract tests for spec_ebnf_parity."
+      "note": "Contract tests for v2 handle syntax, rejection of the legacy on/arrow form, and removal of transaction blocks from core syntax."
     },
     "tests/spec_ebnf_surface.rs": {
       "class": "Contract",
-      "note": "Contract tests for spec_ebnf_surface."
+      "note": "Contract tests for canonical v2 statement/expression execution, top-level declarations, named-function pipes, and rejection of removed runtime homoiconicity."
     },
     "tests/spec_ebnf_wellformedness.rs": {
       "class": "Contract",
-      "note": "Contract tests for spec_ebnf_wellformedness."
+      "note": "Contract tests for v2 EBNF definition/reference integrity and terminal classification."
     },
     "tests/spec_method_surface.rs": {
       "class": "Contract",
@@ -1452,6 +1456,14 @@
     }
   },
   "overrides": {
+    "tests/mora_syntax_forms.rs::d139_table_is_not_vacuous": {
+      "class": "Contract",
+      "note": "Guard proving the transitional syntax characterization table retains both accepted and rejected samples."
+    },
+    "tests/mora_syntax_forms.rs::d139_heterogeneous_literals_are_rejected_by_typeck": {
+      "class": "Contract",
+      "note": "Contract requiring heterogeneous list and dict literals to fail static type checking."
+    },
     "tests/module_graph.rs::pipeline_preserves_imported_syntax_diagnostics": {
       "class": "Regression",
       "note": "R3-1 Fix Round 1 regresses imported syntax failures being downgraded to locationless type errors."

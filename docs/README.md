@@ -12,8 +12,10 @@
 | [`decisions/frontend-type-system-rewrite.md`](decisions/frontend-type-system-rewrite.md) | 前端与类型系统总体重写 Accepted ADR | Normative；按条目生效 |
 | [`frontend-type-system-rewrite-migration-plan.md`](frontend-type-system-rewrite-migration-plan.md) | 分期、基线、验收矩阵与执行状态 | Descriptive |
 | [`superpowers/plans/2026-12-04-frontend-type-system-rewrite.md`](superpowers/plans/2026-12-04-frontend-type-system-rewrite.md) | R0–R5 实施计划与 TDD 任务 | Descriptive 执行计划 |
-| [`tree_architecture_design_plan.md`](tree_architecture_design_plan.md) | 树架构设计方案与阶段状态（CST / Typed HIR / Kernel IR / 单一执行管线） | 当前事实源（阶段状态随实现更新） |
-| [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | 当前阶段计划 |
+| [`tree_architecture_design_plan.md`](tree_architecture_design_plan.md) | 树架构设计方案与阶段状态（CST / Typed HIR / Kernel IR / 单一执行管线） | Descriptive 历史；前端契约已被 Accepted ADR 吸收 |
+| [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | Descriptive 历史/实施输入；P6-4/P6-5 前端工作已并入 Accepted ADR |
+| [`decisions/library-declaration-only.md`](decisions/library-declaration-only.md) | 库模块声明化与 ModuleGraph 规则 | Normative；由 frontend ADR 修订 |
+| [`defect-remediation-plan.md`](defect-remediation-plan.md) | 旧缺陷阶段与 frontend ADR 的映射 | Descriptive 历史映射 |
 | [`influences.md`](influences.md) | 语言设计影响源与底层原语对照 | 参考文档 |
 | [`std-library-spec.md`](std-library-spec.md) / [`standard-library-tiers.md`](standard-library-tiers.md) | 官方标准库编写规范与分层（由 `tests/std_library_conformance.rs`、`tests/std_library_tiers.rs` 强制） | 当前事实源 |
 | [`mora_inherent_defects_v3.md`](mora_inherent_defects_v3.md) | 2026-12-03 固有缺陷独立审计（基线 `258c12e`；A 实跑 / B 读码 / C 未复核分档，含负结果与 v2 对照） | 审计快照，非规则（v2 已归档至 [`archive/root-reports/mora_inherent_defects_v2_superseded.md`](archive/root-reports/mora_inherent_defects_v2_superseded.md)） |

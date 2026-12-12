@@ -2,7 +2,7 @@
 
 > 对应 `Cargo.toml` 版本：v0.112.0。本文包含 `CHANGELOG.md` 的 `[Unreleased]` 变更，正式发布时同步冻结规范版本。
 >
-> **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（`std/net/http`、`std/mcp` 等仅为纯 Mora 标准库范例，编译器与运行时核心零协议耦合）。
+> **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `#[tag(...)]` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（`std/net/http`、`std/mcp` 等仅为纯 Mora 标准库范例，编译器与运行时核心零协议耦合）。
 > 融合多范式语言设计：Prolog、StreamIt、APL、Clojure、Lisp、Smalltalk、Common Lisp、Ballerina、Logo。
 
 ---
@@ -36,15 +36,15 @@
 
 ### 1.1 设计目标
 
-Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大模型底层与计算图及算子**以及**大模型推理与训练及资源动态调控**，同时具备 **Go 式云原生并发**与异步 TCP/TLS、编译期 `@tag` 结构体反射等通用正交原语，能够直接用 Mora 语言自身构建各类高性能网络服务、分布式网关与自定义应用层协议栈（标准库自带的 `std/net/http`、`std/mcp` 仅为典型范例，核心不内建协议实现），核心哲学：
+Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大模型底层与计算图及算子**以及**大模型推理与训练及资源动态调控**，同时具备 **Go 式云原生并发**与异步 TCP/TLS、编译期 `#[tag(...)]` 结构体反射等通用正交原语，能够直接用 Mora 语言自身构建各类高性能网络服务、分布式网关与自定义应用层协议栈（标准库自带的 `std/net/http`、`std/mcp` 仅为典型范例，核心不内建协议实现），核心哲学：
 
 | 原则 | 含义 |
 |------|------|
 | **AI-native 底层友好** | 精确数值塔（`Int`/`Float` 与低位宽后缀 `f16`/`bf16`/`fp8`/`i4`..`i64`）、矩阵乘 `@`、幂运算 `**`、代数效果（`perform`/`handle`/多发 `resume`）与持久化块列表 |
-| **静态类型** | 编译期单一 Span 追踪 Hindley-Milner 约束求解 + 刚性泛型 + 值限制 + 效果行包含检查，注解可选（局部类型推断） |
-| **渐进复杂度** | 简单脚本直接运行，复杂系统可扩展到闭包、泛型、trait/`dyn`、Control SSA IR 优化与堆帧状态机 VM |
-| **云原生并发与事务** | 语言级 Go 式并发（`spawn` / 不变 `channel<T>` / 公平 `select` / 分层取消 `context` / `sleep`）、`parallel` / `worker` / `transaction` / `atom` 与**自研**多线程调度器 / Reactor |
-| **可组合与同像性** | `eval`/`quote`/`read`/`quasiquote` + `macro` 支持编译期与运行期元编程 |
+| **静态类型** | 编译期双向 Hindley-Milner 检查 + HM 泛化 + 刚性泛型 + 值限制 + 效果行，结构化 `TypeckResults` 驱动 lowering |
+| **渐进复杂度** | 简单脚本直接运行，复杂系统可扩展到闭包、泛型、trait/`dyn`、ModuleGraph、Control SSA IR 优化与堆帧状态机 VM |
+| **云原生并发与事务** | 语言级 Go 式并发（`spawn` / 不变 `channel<T>` / 公平 `select` / 分层取消 `context` / `sleep`）与**自研**多线程调度器 / Reactor；事务原语由标准库提供并贡献 `stm` 效果 |
+| **可组合与编译期元编程** | owned-HIR 卫生 `macro`；`quote` / `quasiquote` 只作为编译期模板语法，不产生运行期代码值 |
 
 ### 1.2 设计哲学
 
@@ -52,9 +52,9 @@ Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大�
 简单的事简单做，复杂的事可以做。
 ```
 
-- **单一执行管线（Control SSA IR + 堆帧 VM）+ 正交前端树**：绝不引入第二条执行器（无树遍历解释器）；编译前端按职责正交建树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR），统一降级至唯一执行后端，通过类型系统、`omega` 约束求解、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
+- **单一执行管线（预编译 ControlProgram v7 + 堆帧 VM）+ 正交前端树**：绝不引入第二条执行器（无树遍历解释器）；编译前端按职责正交建树（ModuleGraph + 无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR），统一降级至唯一执行后端，通过类型系统、`omega` 约束求解、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
 - **核心与库解耦**（v0.110.0 Wave 1）：编译器核心只保留语言原语与 7 个基础内建模块（`json`/`file`/`exec`/`math`/`stats`/`linalg`/`random`），扩展能力（如 `std/math/bigint`）下沉为独立标准库包
-- 借鉴：Rust 的类型安全、Go 的并发工程感、Lisp 的同像性、APL/StreamIt 的向量表达
+- 借鉴：Rust 的类型安全、Go 的并发工程感、Lisp 的编译期宏卫生、APL/StreamIt 的向量表达
 
 ### 1.3 命名
 
@@ -71,33 +71,33 @@ Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大�
 
 | 范式 | 体现 |
 |------|------|
-| **命令式** | `let`/`assign`/`for`/`if` |
+| **命令式** | `let` / `let mut` / `place = expr` / `for` / `if` |
 | **函数式** | 闭包、管道 `\|>`、`map`/`filter`/`reduce`、代数效果 `perform`/`handle` |
-| **名义与特征抽象** | 名义泛型 `struct`（含默认值与 `@tag` 元数据）/ `enum`、源码级 `trait` / `impl` / `dyn Trait` |
+| **名义与特征抽象** | 名义泛型 `struct`（含默认值与 `#[tag(...)]` 元数据）/ `enum`、源码级 `trait` / `impl` / `dyn Trait` |
 | **计算图与自动微分** | 一等 `Tensor<DType, Shape, Device>`、`grad` / `value_and_grad` / `jvp` / `no_grad`、`trace_dag` 4 遍算子融合、`kv_allocator` / `memory_pool` |
-| **云原生并发与事务** | Go 式 `spawn` / `channel<T>` / `select` / `context` / `sleep`、非阻塞异步 TCP、`parallel` / `worker` / `transaction` / `atom` |
-| **元编程与同像性** | 编译期卫生 `macro`、`quote` / `eval` / `read` / `quasiquote` |
+| **云原生并发与事务** | Go 式 `spawn` / `channel<T>` / `select` / `context` / `sleep`、非阻塞异步 TCP；事务原语由标准库提供 |
+| **元编程** | 编译期卫生 `macro`；`quote` / `quasiquote` 只作为宏模板语法 |
 
 ### 2.2 一切皆表达式
 
 大多数构造是表达式（有返回值）：
 
 ```mora
-let x = if cond then "a" else "b" end
-let y = match val with
+let x = if cond { "a" } else { "b" }
+let y = match val {
   1 -> "one"
   _ -> "other"
-end
-let z = [1, 2, 3] |> map(fn(x) x * 2 end)
+}
+let z = [1, 2, 3] |> map(fn(x) { x * 2 })
 ```
 
 ### 2.3 不可变优先
 
-`let` 默认不可变。没有 `var` 关键字。要修改状态，用 `assign`（显式）：
+`let` 默认不可变。没有 `var` 关键字。要修改状态，用 `let mut` 声明可变绑定，再以 `place = expr` 显式重新赋值：
 
 ```mora
-let x = 10
-assign x = 20    -- 显式修改
+let mut x = 10
+x = 20    // 显式修改
 ```
 
 ---
@@ -117,32 +117,30 @@ assign x = 20    -- 显式修改
 | | `nil` | `nil` |
 | **容器** | `list<T>` | `[1, 2, 3]` |
 | | `dict<K, V>` | `{a: 1, b: 2}` |
-| **可调用** | `task` | `task name() ... end` |
-| | `closure` | `fn(x) x + 1 end` |
-| **错误** | `result<T, E>` | `Ok(v)` / `Err(e)` |
+| **可调用** | `fn` | `fn name(...) -> T { ... }` |
+| | `closure` | `fn(x) { x + 1 }` |
+| **错误** | `Result<T, E>` | `Ok(v)` / `Err(e)` |
 | **张量与计算图** | `tensor<DType, Shape, Device>` | `Tensor::zeros([m, n])`, `Tensor::from_list(...)`（64B 对齐紧凑存储，支持 `cpu`/`cuda:N`/`vulkan:N`/`metal:N`） |
 | | `compute_dag` | `trace_dag(fn, args)`（4 遍算子融合 + 静态 Buffer 复用 + 硬件 GPU/SIMD 后端） |
 | | `kv_allocator` | `kv_allocator(...)`（PagedAttention 页表、CoW 前缀共享、硬配额、抢占与水位线回调） |
 | | `memory_pool` | `memory_pool(max_bytes, device?)`（64B 对齐 2 次幂 Slab 张量复用池） |
-| **名义与特征系统** | `struct` | `struct Name<T> ... end`（支持字段默认值、`@tag(...)` 编译期元数据与 `Struct::schema()`） |
-| | `enum` | `enum Name<T> ... end`（带载荷代数数据类型与 `Enum::variants()`） |
-| | `trait` / `concrete` | `trait Name<T> ... end` / `impl Trait for Type ... end` |
+| **名义与特征系统** | `struct` | `struct Name<T> { ... }`（支持字段默认值、`#[tag(...)]` 编译期元数据与 `Struct::schema()`） |
+| | `enum` | `enum Name<T> { ... }`（带载荷代数数据类型与 `Enum::variants()`） |
+| | `trait` / `concrete` | `trait Name<T> { ... }` / `impl Trait for Type { ... }` |
 | | `union` | `string \| number` |
 | | `dyn Trait` | 动态分派 `expr as dyn Trait` |
-| | `arrow` | `fn(x) x + 1 end`（函数类型） |
+| | `arrow` | `fn(T) -> U io`（函数类型携带效果行） |
 | **并发与网络** | `channel<T>` | `channel(cap)`（不变通道） |
 | | `task_handle<T>` | `spawn expr`（协变任务句柄） |
 | | `context` | `context()`（分层协作取消上下文） |
 | | `tcp_listener` / `tcp_stream` | `tcp_listen(addr)` / `tcp_connect(addr)`（非阻塞异步 TCP） |
-| | `atom` | `atom(0)` |
 | | `compose` | `compose(f, g)` |
 | | `partial` | `partial(fn, args)` |
-| | `macro` | `macro name() ... end` |
+| | `macro` | `macro name(...) { ... }`（编译期卫生宏） |
 | **代数效果与宿主** (v0.80+) | `effect` | `perform E(arg)` |
 | | `handler` | `handle E { body } { handler }` |
 | | `continuation` | 多发定界续延 `resume(v)` (`Value::Continuation`) |
 | | `external` | 宿主扩展对象 (`Value::External(Arc<dyn HostObject>)`) |
-| **同像性** (v0.86) | `code` | `quote(expr)` / `read("...")` |
 
 > `BigInt` 任意精度整数已于 v0.110.0 从语言核心迁至 `std/math/bigint`（**纯 Mora** 标准库模块 `std/math/bigint.mora`，非 Rust crate）。
 
@@ -151,79 +149,79 @@ assign x = 20    -- 显式修改
 Mora 支持局部类型推断（v0.110.0 Stage 3A 起无后缀整数字面量推断为 `int`，浮点字面量推断为 `float`）：
 
 ```mora
-let x = 42          -- 推断为 int
-let s = "hello"     -- 推断为 string
-let l = [1, 2, 3]   -- 推断为 list<int>
+let x = 42          // 推断为 int
+let s = "hello"     // 推断为 string
+let l = [1, 2, 3]   // 推断为 list<int>
 ```
 
 函数参数和返回类型可选：
 
 ```mora
-task add(a, b)      -- 参数类型推断
+fn add(a, b) {      // 参数类型推断
   return a + b
-end
+}
 
-task greet(name: string): string   -- 显式注解（注意用 : 不是 ->）
+fn greet(name: string) -> string {  // 显式注解：返回类型写在 -> 之后
   return "Hello, " + name
-end
+}
 ```
 
 ### 3.3 泛型
 
 ```mora
-trait Container<T>
+trait Container<T> {
   fn push(self, item: T) -> Self
   fn len(self) -> number
-end
+}
 
-impl Container<T> for list<T>
-  fn push(self, item: T) -> Self
+impl Container<T> for list<T> {
+  fn push(self, item: T) -> Self {
     return self |> push(item)
-  end
+  }
 
-  fn len(self) -> number
+  fn len(self) -> number {
     return len(self)
-  end
-end
+  }
+}
 ```
 
 ### 3.4 Union 类型
 
 ```mora
-task process(input: string | number): string
-  return match input with
+fn process(input: string | number) -> string {
+  return match input {
     s: string -> s.upper()
     n: number -> json.stringify(n)
-  end
-end
+  }
+}
 ```
 
 ### 3.5 Trait 系统
 
 ```mora
-trait Named
+trait Named {
   fn name(self) -> string
-end
+}
 
-trait Aged
+trait Aged {
   fn age(self) -> number
-end
+}
 
-trait Person: Named, Aged    -- 继承
-  fn greet(self) -> string
+trait Person: Named, Aged {  // 继承
+  fn greet(self) -> string {
     return self.name()
-  end
-end
+  }
+}
 
-impl Person for dict
-  fn name(self) -> string
+impl Person for dict {
+  fn name(self) -> string {
     return self.get("name")
-  end
+  }
 
-  fn age(self) -> number
+  fn age(self) -> number {
     return self.get("age")
-  end
-end
+  }
+}
 
 let p: dyn Person = {"name": "Alice", "age": 30}
 print(p.greet())
@@ -246,17 +244,17 @@ Mora 核心运行时内置两个数值类型，构成一个**带可表示性检�
 `Int` 的算术与比较是**精确 i64**：
 
 ```mora
-let a = 9007199254740993i      -- 2^53 + 1
-print(a + 0i)                  -- 9007199254740993
-print(a - 0i)                  -- 9007199254740993   ← 与上一行相同
-print(a > 9007199254740992i)   -- true
+let a = 9007199254740993i      // 2^53 + 1
+print(a + 0i)                  // 9007199254740993
+print(a - 0i)                  // 9007199254740993   ← 与上一行相同
+print(a > 9007199254740992i)   // true
 ```
 
 `Int` 的溢出**报运行时错误**（不 panic、不回绕、不饱和）：
 
 ```mora
-let a = 9223372036854775807i   -- i64::MAX
-print(a + 1i)                  -- Runtime error: integer overflow in Add
+let a = 9223372036854775807i   // i64::MAX
+print(a + 1i)                  // Runtime error: integer overflow in Add
 ```
 
 `Float` 是 IEEE 754 双精度（除零给 `inf`/`NaN`，`NaN` 参与比较一律 false）。
@@ -275,10 +273,10 @@ print(a + 1i)                  -- Runtime error: integer overflow in Add
 Mora 在跨塔运算前做**可表示性检查**，装不下就报错：
 
 ```mora
-let a = 9007199254740993i      -- 2^53 + 1，装不下 f64
-print(a + 1.0)                 -- Runtime error（不静默给错值）
-print(a == 9007199254740992.0)  -- false（相等是谓词，判「不相等」）
-print(a > 9007199254740992.0)  -- Runtime error（顺序比较需要正确的序）
+let a = 9007199254740993i      // 2^53 + 1，装不下 f64
+print(a + 1.0)                 // Runtime error（不静默给错值）
+print(a == 9007199254740992.0)  // false（相等是谓词，判「不相等」）
+print(a > 9007199254740992.0)  // Runtime error（顺序比较需要正确的序）
 ```
 
 **为什么相等判 false、比较却报错**：相等是**布尔谓词**，契约是「给一个答案」；
@@ -323,19 +321,36 @@ Int(i) ⊑ Float(f) ⟺ i =_exact f        （i 装不下 f64 时恒为 false）
 不变式 (ii) 是旧实现被破坏的那一条：旧路径下 `a > b` 为 false
 而 `a >= b` 为 true（`>=` 的判据是 `≠ Less`，而 f64 舍入后两者相等）。
 
+#### 显式数值转换 `as`
+
+`as` 的静态类型由源类型与目标类型对唯一确定，与操作数是否为常量无关：
+
+| 转换 | 静态类型 | 语义 |
+|---|---|---|
+| 同一标量类型 → 自身 | `T` | 恒等全映射 |
+| 低位宽整数 / `f16` / `bf16` / `fp8` → `float` | `float` | 精确提升到 f64 |
+| `i64` / `u64` → `float` | `Result<float, CastError>` | 检查 f64 精确可表示性 |
+| 任意数值 → 整数目标 | `Result<TargetInt, CastError>` | 有限性、截断向零、目标范围检查 |
+| 任意数值 → `f16` / `bf16` / `fp8` | `Result<TargetFloat, CastError>` | 检查精确可表示性，不量化 |
+| 低位宽整数 → 其它整数位宽 | `Result<TargetInt, CastError>` | 目标范围检查，不回绕、不饱和 |
+
+`CastError` 变体为 `NotRepresentable`、`Overflow`、`NonFinite`。常量不可表示时编译期拒绝；常量可表示时折叠为 `Ok(v)`，但静态类型仍为 `Result`。`1.9 as int` 的结果为 `Ok(1)`，`-1.9 as int` 的结果为 `Ok(-1)`。
+
+`to_dtype` / `to` 执行显式 round-to-nearest-even 量化并返回纯 `T`；溢出、NaN、Inf 运行期拒绝。`to_int` / `to_float` 返回纯 `T`，越界或非有限值运行期报 `MoraError`，并产生可达性 lint；外部或不可信输入必须使用 `as + Result`。
+
 ### 3.7 一等 Tensor、5 项 AI-Native 静态检查、自动微分与计算图 (v0.110.0 Wave 3B/3C & Wave 4)
 
 1. **硬件位宽不擦除与 64 字节对齐存储**（`src/common/dtype.rs`、`src/value/tensor.rs`）：
    - 原生支持 `f64`、`f32`、`f16`（IEEE 754 binary16）、`bf16`、`fp8` / `fp8_e4m3`、`fp8_e5m2`、`i64`、`i32`、`i16`、`i8`、`i4`（半字节 2 元素/字节紧凑打包）、`u64`、`u32`、`u16`、`u8`、`bool`。
    - 底层存储 `AlignedByteBuffer` 采用 64 字节缓存行对齐分配；支持零拷贝步幅视图（`transpose`、`reshape`、多维切片 `t[0..4, :, None, ::-1]`）。
-2. **编译期 5 项 AI-Native 静态检查**（`src/typeck/hm/`）：
+2. **编译期 5 项 AI-Native 静态检查**（`src/typeck/solver/`、`src/typeck/tensor_rules/`、`src/common/types/`）：
    - **DType 检查**：禁止不同精度张量隐式混算，算子输入满足硬件位宽契约。
-   - **Shape 检查**：符号维度合一（`[M, K] @ [K, N] -> [M, N]`）、广播兼容性、基于 Presburger 线性算术求解器（`src/typeck/hm/omega.rs`）的 `Tensor::cat` / `reshape` 体积守恒与静态切片越界拦截，以及 GPU `kernel` 共享内存路径敏感边界证明与越界守卫消除（`src/typeck/hm/kernel_bounds.rs`；按 32 位回绕 `i32` 语义逐算子校验无溢出侧条件并由运行时 `launch` 强制 `1 <= block_dim <= 65535`、`1 <= grid_dim <= i32::MAX`，证明结果按 Kernel IR 访问点身份直接绑定）。所有张量维度均满足 `dim >= 1` 域不变量（静态 `omega::positive_dim_context` 与运行时 `src/value/tensor.rs::checked_numel`、`Tensor::slice_nd` 互为依据；静态符号切片/下标检查为编译期精度增强，被接受的符号下标仍由 `Tensor::slice_nd` 运行时边界检查兜底）。
+   - **Shape 检查**：符号维度合一（`[M, K] @ [K, N] -> [M, N]`）、广播兼容性、基于 Presburger 线性算术求解器（`src/common/omega.rs`）的 `Tensor::cat` / `reshape` 体积守恒与静态切片越界拦截，以及 GPU `kernel` 共享内存路径敏感边界证明与越界守卫消除（`src/common/kernel_bounds.rs`；按 32 位回绕 `i32` 语义逐算子校验无溢出侧条件并由运行时 `launch` 强制 `1 <= block_dim <= 65535`、`1 <= grid_dim <= i32::MAX`，证明结果按 Kernel IR 访问点身份直接绑定）。所有张量维度均满足 `dim >= 1` 域不变量（静态 `omega::positive_dim_context` 与运行时 `src/value/tensor.rs::checked_numel`、`Tensor::slice_nd` 互为依据；静态符号切片/下标检查为编译期精度增强，被接受的符号下标仍由 `Tensor::slice_nd` 运行时边界检查兜底）。
    - **Device 检查**：静态追踪设备位置（`cpu`、`cuda:N`、`vulkan:N`、`metal:N`），禁止未显式 `.to_device(...)` 的跨设备混算。
    - **Resource 检查**：作用域资源配额与自动微分磁带期间的原位修改（`tensor_mutate`）/ 别名安全校验。
    - **Effect 检查**：封闭效果行包含校验，静态拦截对含原位变异或非纯副作用函数求导。
 3. **反向、前向与高阶自动微分**（`src/runtime/autograd.rs`、`src/runtime/autograd_higher_order.rs`）：
-   - 反向模式：`grad(f, argnums?)`、`value_and_grad(f, argnums?)`、`no_grad ... end`。
+   - 反向模式：`grad(f, argnums?)`、`value_and_grad(f, argnums?)`、`no_grad { ... }`。
    - 前向模式与高阶微分：`jvp(f, primals, tangents)`、多磁带任意阶微分 `grad(grad(f))` 及精确 Hessian-Vector Product（`jvp(grad(f), x, v)`）。
 4. **计算图算子融合与零依赖硬件 GPU 后端**（`src/runtime/compute_dag.rs`、`src/runtime/gpu/`）：
    - `trace_dag(fn, example_inputs)` 追踪构建强类型 `TensorComputeDag`，经 `.compile()` 执行 4 遍算子融合（`FusedFlashAttention` 分块在线 Softmax、`FusedRmsNormLinear`、`FusedLinearAct`、`FusedElementwise`）、`DagMemoryPlan` 静态草稿区复用与 `DagPlanCache` 编译缓存。
@@ -355,7 +370,7 @@ Mora 的类型系统必须满足以下可执行契约；任何实现不得通过
 5. **Trait 契约与 coherence**：`impl` 方法的接收者形态、形参数量、参数类型与返回类型必须满足 trait 声明；同一 trait 对同一目标类型只能有一个实现，同一目标类型的固有方法不得重复声明。未注解的 impl 位置继承 trait 契约。
 6. **EffectRow 集合语义**：具名效果标签无序且去重；`{io, async}` 与 `{async, io}` 等价。开放行变量按差集绑定，不能因标签顺序不同而拒绝；两侧固定标签集合互不包含时不得靠开放尾变量抹平差异。
 7. **字段访问**：静态已知 struct 的未知字段、静态已知非 struct 的字段访问必须编译期报错；`any` / `Unknown` / trait object 等动态接收者保留运行期解析。
-8. **Assign 左值**：`assign` 只接受裸标识符目标。下标或字段目标必须明确报语法错误，禁止静默丢弃目标结构。
+8. **赋值左值**：`place = expr` 只接受局部名、字段投影或下标投影；不可变绑定与任意表达式左值在编译期拒绝，禁止静默丢弃目标结构。
 
 ---
 
@@ -365,19 +380,22 @@ Mora 的类型系统必须满足以下可执行契约；任何实现不得通过
 
 Mora 严守 **单一执行管线** 架构原则（绝无第二条解释器，严禁恢复 v0.55 已移除的树遍历 AST 解释器），同时在执行管线之前的编译前端采用**职责正交、编译期类型安全的树架构**（零外部依赖、所有权/不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量）：
 
-**架构标准管线（P6 目标态）**：
+**架构标准管线（语法 v2 / MORABC02 v7）**：
 ```
-source → Lossless Lexer + Resilient Parser → Red-Green CST (无损容错，服务 mora fmt 与 mora-lsp)
-  → Owned HIR (NodeId + DualSpan + MacroScopeSet，含卫生宏展开)
-  → HM + Omega (P6-3) + Trait out (P6-4) + einsum 静态展开 (P6-5) + 5 项 AI-Native 检查
-  → Typed HIR (每节点携带精确类型/效果/分派靶标与单次降级的 SharedSiteId KernelProgram)
-  → mir::control::lower_program → ControlProgram SSA IR + mir::control::verify_program
-  → mir::control::optimize_program (OptLevel 0/1/2 + Perceus FBIP 末次使用复用)
-  → runtime::vm::execute_program + run_main_task (唯一执行管线)
+SourceProvider + ModuleGraph (编译期依赖闭合)
+  → Lossless Lexer + Resilient Parser → Red-Green CST (无损容错，服务 mora fmt 与 mora-lsp)
+  → Owned HIR (NodeId + HirSpan + MacroScopeSet)
+  → Compile-time Hygienic Macro Expansion (fresh NodeId + ExpansionTable)
+  → Bidirectional HM + Omega + Trait/Module rules + 5 项 AI-Native 检查
+  → TypedHirProgram + common::TypeckResults + structured Diagnostic
+  → mir::control::lower_typed (结论驱动，缺失即 fail closed)
+  → ControlProgram SSA IR + verify_program
+  → optimize_program (OptLevel 0/1/2 + Perceus FBIP 末次使用复用)
+  → MORABC02 v7 codec / bundle
+  → runtime::vm::execute_program + run_main_task (唯一执行管线，只消费预编译程序)
 ```
 
-**当前实现过渡态（截至 P6-3B `13cd3ea`）**：
-前端现行仍经 `Lexer::scan_tokens → ParserV3::compile (MirWitness[] + mir::control::lower_program) → typeck::check_mir::check_program_witnesses → mir::control::optimize_program → runtime::vm::execute_program`，正按 Stage A（`KernelProgram` `SharedSiteId`）→ Stage B（`Typed HIR` 取代 `MirWitness` 并理顺 `Typeck → Lower`）→ Stage C（无损容错 `Red-Green CST` 收口 `mora fmt` / `mora-lsp`）零兼容层推进。
+运行期不读取或编译模块源码；所有 `mod` / `use` 依赖由 ModuleGraph 在编译期解析并预编译。旧版本字节码在载荷解码前拒绝，不保留旧解码分支。
 
 **执行与调度内核**：
 - **堆帧状态机 VM**（`src/runtime/vm/`）：基于显式 `Vec<CallFrame>` 的单一执行引擎，支持 `O(1)` 尾调用帧复用与一等定界续延多发重放（`Value::Continuation`）
@@ -385,14 +403,14 @@ source → Lossless Lexer + Resilient Parser → Red-Green CST (无损容错，�
 
 **编译优化控制**：
 - CLI `--opt=0|1|2` 或环境变量 `MORA_OPT=0|1|2`（`0` = 关闭、`1` = Basic、`>=2` = Aggressive）
-- **零源码 `MORABC02` 预编译字节码与单二进制交付**（`src/mir/control/codec.rs`、`src/cli/bundle.rs`）：`mora build <file.mora> [-o <app>]` 与 `mora build <file.mora> --emit-bc [-o <out.morac>]` 在编译期完成主模块与传递 `import` 闭包的解析、HM 静态检查与 SSA 优化，序列化为带 64 位 FNV-1a 校验和的 LEB128 二进制 `ControlProgram` 字节码，运行期零源码、零词法/语法/类型检查开销直接执行。
+- **零源码 `MORABC02` v7 预编译字节码与单二进制交付**（`src/mir/control/codec/`、`src/cli/bundle.rs`）：`mora build <file.mora> [-o <app>]` 与 `mora build <file.mora> --emit-bc [-o <out.morac>]` 在编译期完成主模块与传递 `mod` / `use` 闭包的解析、双向类型检查、结论驱动 SSA 优化，序列化为带 64 位 FNV-1a 校验和的 LEB128 二进制 `ControlProgram` v7 字节码，运行期零源码、零词法/语法/类型检查开销直接执行。v6 及更旧产物必须从源码重建。
 
 ### 4.2 入口点
 
 ```mora
-task main()
+fn main() {
   print("Hello, Mora!")
-end
+}
 ```
 
 `main` 是可选入口点。如果不存在，脚本从第一条语句开始执行。
@@ -418,13 +436,13 @@ end
 因而它的**副作用也不发生**：
 
 ```mora
-task bump() : bool
+fn bump() -> bool {
   print("BUMP")
   return true
-end
+}
 
-let x = true or bump()    -- bump() 不执行（输出里没有 BUMP）
-let y = false and bump()  -- bump() 不执行
+let x = true or bump()    // bump() 不执行（输出里没有 BUMP）
+let y = false and bump()  // bump() 不执行
 ```
 
 **实现约束**：任何编译路径（9 层管线 / 直连 lowering）都必须遵守本节 ——
@@ -455,13 +473,13 @@ Mora 使用 **引用计数 + 持久化结构 / 词法父链共享**：
 | `number`, `bool`, `char`, `nil` | 值拷贝 |
 | `string` | 引用（不可变） |
 | `list`, `dict` | **深拷贝**（值语义） |
-| `closure`, `task` | 引用（closure 捕获冻结的环境快照） |
+| `closure`, `fn` | 引用（closure 捕获冻结的环境快照） |
 | `atom` | 引用（`Arc<Mutex<Value>>`） |
 
 ```mora
 let a = [1, 2, 3]
-let b = a           -- 深拷贝
-assign b = [4, 5]   -- 不影响 a
+let mut b = a           // 深拷贝
+b = [4, 5]   // 不影响 a
 ```
 
 **注意**: `list`/`dict` 的深拷贝为递归深拷贝；循环引用当前未检测，可能导致栈溢出。
@@ -481,43 +499,43 @@ Mora 使用 **词法作用域**（静态作用域）：
 ```mora
 let x = 10
 
-let make = fn(y)
-  return fn()
-    print(x + y)   -- 可以访问外层 x 和 y
-  end
-end
+let make = fn(y) {
+  return fn() {
+    print(x + y)   // 可以访问外层 x 和 y
+  }
+}
 
 let inner = make(20)
-inner()              -- 30.0
+inner()              // 30.0
 ```
 
-> 具名定义（`task name() ... end`）只能在顶层出现，不能嵌套在另一个定义体内；
-> 内层作用域请用闭包 `fn(x) ... end` 表达（见 6.2 表）。
+> 具名定义（`fn name(...) -> T { ... }`）只能出现在顶层，不能嵌套在另一个定义体内；
+> 内层作用域请用闭包 `fn(x) { ... }` 表达（见 6.2 表）。
 
 ### 6.2 作用域规则
 
 | 构造 | 作用域 |
 |------|--------|
 | `let x = ...` | 当前块 |
-| `task name() ... end` | 新作用域 |
-| `fn(x) ... end` | 新作用域（捕获外层变量） |
-| `for x in ...` | 新作用域 |
-| `if ... then ... end` | 不创建新作用域（与外层共享） |
+| `fn name(...) -> T { ... }` | 新作用域 |
+| `fn(x) { ... }` | 新作用域（捕获外层变量） |
+| `for x in ... { ... }` | 新作用域 |
+| `if ... { ... } else { ... }` | 不创建新作用域（与外层共享） |
 
 ### 6.3 闭包捕获
 
 闭包捕获 **引用**（通过 `Arc<Mutex<Environment>>`）：
 
 ```mora
-let counter = 0
+let mut counter = 0
 
-let inc = fn()
-  assign counter = counter + 1
+let inc = fn() {
+  counter = counter + 1
   return counter
-end
+}
 
-print(inc())  -- 1
-print(inc())  -- 2
+print(inc())  // 1
+print(inc())  // 2
 ```
 
 ### 6.4 变量遮蔽
@@ -526,12 +544,12 @@ print(inc())  -- 2
 
 ```mora
 let x = 10
-task test()
-  let x = 20     -- 遮蔽外层 x
-  print(x)       -- 20
-end
+fn test() {
+  let x = 20     // 遮蔽外层 x
+  print(x)       // 20
+}
 test()
-print(x)         -- 10（外层不受影响）
+print(x)         // 10（外层不受影响）
 ```
 
 ---
@@ -541,46 +559,46 @@ print(x)         -- 10（外层不受影响）
 ### 7.1 条件
 
 ```mora
-if condition then
-  -- ...
-else if other then
-  -- ...
-else
-  -- ...
-end
+if condition {
+  // ...
+} else if other {
+  // ...
+} else {
+  // ...
+}
 ```
 
 ### 7.2 循环
 
 ```mora
--- for-in 循环
-for item in list
+// for-in 循环
+for item in list {
   print(item)
-end
+}
 
--- range 循环
-for i in range(0, 10, 1)
+// range 循环
+for i in range(0, 10, 1) {
   print(i)
-end
+}
 
--- break / continue
-for item in list
-  if item == 3 then continue end
-  if item == 7 then break end
+// break / continue
+for item in list {
+  if item == 3 { continue }
+  if item == 7 { break }
   print(item)
-end
+}
 ```
 
 ### 7.3 模式匹配
 
 ```mora
-let result = match value with
+let result = match value {
   0 -> "zero"
   1 -> "one"
   n: number -> "number"
   s: string -> s
   _ -> "unknown"
-end
+}
 ```
 
 模式支持：
@@ -593,29 +611,29 @@ end
 ### 7.4 守卫条件 (v0.16, Prolog 启发)
 
 ```mora
-let result = match n with
+let result = match n {
   x when x > 0 -> "positive"
   x when x < 0 -> "negative"
   _ -> "zero"
-end
+}
 
--- 嵌套守卫
-let result = match data with
+// 嵌套守卫
+let result = match data {
   {age: age, name: name} when age >= 18 -> "adult"
   {age: age, name: name} when age < 18 -> "minor"
   _ -> "unknown"
-end
+}
 ```
 
 ### 7.5 列表 rest 模式 (v0.16, Prolog 启发)
 
 ```mora
--- match 中使用 Rest 模式解构首元素与剩余列表
+// match 中使用 Rest 模式解构首元素与剩余列表
 let data = [1, 2, 3, 4]
-let summary = match data with
+let summary = match data {
   [head, ...tail] -> "non-empty"
   _ -> "empty"
-end
+}
 ```
 
 ### 7.6 管道
@@ -646,7 +664,24 @@ let result = handle Ask {
 }
 ```
 
-**类型基础**：EffectRow（`EffectRow::Empty` / `EffectRow::Var` / `EffectRow::Cons`），支持行多态合一（row-polymorphic HM unification）。
+**类型基础**：`EffectRow` 是无序、去重的效果标签集合，支持开放行变量与行多态合一（row-polymorphic HM unification）。函数返回类型之后直接书写效果行：
+
+```text
+fn_signature  = "fn" IDENTIFIER [type_params] "(" params ")" "->" type [effect_row]
+function_type = "fn" "(" [type { "," type }] ")" "->" type [effect_row]
+effect_row    = effect_label { "," effect_label }
+effect_label  = "pure" | "io" | "async" | "stm" | declared_effect_name
+```
+
+`pure` 不能与其它标签组合；省略效果行等价于显式 `pure`。标签顺序无关且自动去重。`channel`、TCP/TLS、`process_group` 等 fiber 挂起方法贡献 `async`；文件、网络、进程 I/O 贡献 `io`；标准库事务原语贡献 `stm`。
+
+```text
+fn f(x: T) -> U io
+fn g(x: T) -> U io, async
+fn tuple_result(x: T) -> (U, V) io, async
+fn pure_fn(x: T) -> int
+let callback: fn(int) -> int io
+```
 
 **语义**：
 - `perform EffectName(arg)`：产生一个效果，捕获当前定界续延并跳转至最近匹配的 `handle`
@@ -661,7 +696,7 @@ let result = handle Ask {
 - `perform X` 必须处于匹配的 `handle X` 作用域内（直接或经调用链）；
 - `handle X` 的 body 残差行去掉 X 后继续向上流动 —— 定义了未触发的
   handler（纯 body）是合法程序；
-- fn/task **定义**是纯的（效果行捕获进函数类型）；效果在**调用时**发生，
+- `fn` **定义**是纯的（效果行捕获进函数类型）；效果在**调用时**发生，
   由调用点的 handle 上下文负责 —— 因此「定义时 perform、调用处 handle」
   的合法程序不会被拒绝；
 - 跨函数传播：调用已登记效果行的函数，其行并入调用方残差行；
@@ -669,7 +704,6 @@ let result = handle Ask {
   增长至稳定），先定义的函数调用后定义的函数、相互递归的定义组，效果
   均可静态传播；
 - 残差行仅含行变量（多态未知行）时宽松放行，不做错误拒绝。
-- 运行时的 "unhandled effect" 兜底自此只防御动态生成代码（如 `eval`）。
 
 **perform ↔ handler 静态连接（v0.97）**：
 
@@ -677,23 +711,23 @@ let result = handle Ask {
   实参数）按位点实参的推断类型静态注册；位点异质时退化为 Any（不误拒）；
 - `perform` 的结果类型与 handler 返回类型统一（runtime 契约「handler
   返回值 = resume 值」的静态化）；
-- 连接只在 handle body 内**直接**出现的位点生效；fn/task 体内的 perform
+- 连接只在 handle body 内**直接**出现的位点生效；`fn` 体内的 perform
   （经调用触发的位点）结果类型仍是多态的 —— 精确连接需要跨调用点的
   effect signature 声明，是后续扩展点。
 
 **显式 effect 签名（v0.98）**：
 
 ```mora
-effect Ask(string): string   -- 载荷契约 + 结果契约
-effect Log(string)           -- 仅载荷契约（结果 = any）
+effect Ask(string): string   // 载荷契约 + 结果契约
+effect Log(string)           // 仅载荷契约（结果 = any）
 ```
 
 - **perform 位点校验**：实参数与类型必须符合签名，违反在位点报错；
-- **结果静态化**：perform 的值取签名结果类型 —— fn/task 体内的高阶
+- **结果静态化**：perform 的值取签名结果类型 —— `fn` 体内的高阶
   位点由此精确（不再依赖调用点的 handle 在场）；
 - **handler 契约化**：`__arg0..N` 按签名参数类型注册（优先于位点推导）；
   handler 返回值必须兼容签名结果，违反在 handle 处报错；
-- **导入传播**：签名随 `import` 跨文件生效（模块声明的效果契约对其
+- **导入传播**：签名随 `mod` / `use` 跨文件生效（模块声明的效果契约对其
   消费方可见）；
 - **重复声明**：签名一致幂等放行；不一致报错指向第二处声明；
 - 签名不改变效果行（handled-ness 仍由 `handle` 的动态作用域决定），
@@ -720,15 +754,15 @@ effect Log(string)           -- 仅载荷契约（结果 = any）
 let result = 5 |> double |> add_one
 ```
 
-### 7.7 Return
+### 7.8 Return
 
 ```mora
-task early_return(x: number): string
-  if x < 0 then
+fn early_return(x: number) -> string {
+  if x < 0 {
     return "negative"
-  end
+  }
   return "positive"
-end
+}
 ```
 
 ---
@@ -737,29 +771,29 @@ end
 
 ### 8.1 Result 类型
 
-Mora 使用 `Ok(v)` / `Err(e)` 构造协变 `result<T, E>` 类型进行显式错误处理（由 HM 类型推断器自动推导 `result<T, E>`）：
+Mora 使用 `Ok(v)` / `Err(e)` 构造协变 `Result<T, E>` 类型进行显式错误处理（由双向类型检查与 HM 推断器自动推导 `Result<T, E>`）：
 
 ```mora
-task divide(a: number, b: number)
-  if b == 0 then
+fn divide(a: number, b: number) {
+  if b == 0 {
     return Err("division by zero")
-  end
+  }
   return Ok(a / b)
-end
+}
 ```
 
 ### 8.2 错误传播与解构
 
-通过 `match ... with` 对 `Ok(v)` 与 `Err(e)` 分支进行显式解构与传播；后缀 `?` 产生式自 v0.112.0 G2 起**已启用**，用于 `result<T, E>` 的错误传播 —— `Ok(v)?` 取 `v` 继续执行，`Err(e)?` 把 `Err` 原样向上传播（详见 `tests/spec_ebnf_surface.rs`）：
+通过 `match { ... }` 对 `Ok(v)` 与 `Err(e)` 分支进行显式解构与传播；后缀 `?` 用于 `Result<T, E>` 的错误传播 —— `Ok(v)?` 取 `v` 继续执行，`Err(e)?` 把 `Err` 原样向上传播（详见 `tests/spec_ebnf_surface.rs`）：
 
 ```mora
-task safe_divide(a: number, b: number)
+fn safe_divide(a: number, b: number) {
   let res = divide(a, b)
-  return match res with
+  return match res {
     Ok(v) -> Ok(v)
     Err(e) -> Err(e)
-  end
-end
+  }
+}
 ```
 
 ### 8.3 运行时错误
@@ -774,84 +808,34 @@ end
 ### 8.4 错误处理最佳实践
 
 ```mora
-task parse_port(s: string)
-  if s == "" then
+fn parse_port(s: string) {
+  if s == "" {
     return Err("empty")
-  end
+  }
   return Ok(8080)
-end
+}
 
--- 使用 match 处理 Result
+// 使用 match 处理 Result
 let res = parse_port("8080")
-match res with
+match res {
   Ok(port) -> print(port)
   Err(e) -> print(e)
-end
+}
 ```
 
 ---
 
 ## 9. 并发
 
-### 9.1 Parallel 块
+### 9.1 Go 式云原生并发原语
 
-```mora
-parallel
-  let a = math.sqrt(16.0)
-  let b = math.sqrt(25.0)
-  let c = math.sqrt(36.0)
-end
-```
-
-### 9.2 Worker 并发 (v0.19, Ballerina 启发)
-
-```mora
-parallel
-  worker w1
-    print("worker 1 done")
-  end
-
-  worker w2
-    print("worker 2 done")
-  end
-end
-```
-
-### 9.3 事务支持 (v0.19, Ballerina 启发)
-
-```mora
--- 事务块
-transaction
-  print("in transaction")
-  commit
-end
-
--- 带补偿的事务
-transaction
-  print("in transaction")
-  rollback
-compensation
-  print("compensating")
-end
-```
-
-### 9.4 Atom 可变引用 (v0.19, Clojure 启发)
-
-```mora
--- 原子引用（线程安全的可变状态）
-let counter = atom(0)
-swap(counter, fn(n) return n + 1 end)
-swap(counter, fn(n) return n + 1 end)
-let val = deref(counter)    -- 2
-```
-
-### 9.5 Go 式云原生并发原语 (v0.110.0 Wave 2)
+`parallel` / `worker` / `transaction` / `atom` 不是 v2 编译器核心原语；按本规范它们下沉标准库，事务效果使用 `stm` 标签。核心并发原语如下。
 
 Mora 提供一等 Go 式并发原语，由进程级共享 `EngineShared { scheduler: TaskScheduler, reactor: AsyncIoReactor }` 驱动：
 
 - `channel(cap)`：创建有界 FIFO 通道（`cap > 0`）或无缓冲同步会合通道（`cap == 0`），静态类型 `channel<T>` 在 HM 合一中**严格不变**；支持 `.send(v)`、`.recv()`、`.try_send(v)`、`.try_recv()`、`.close()`、`.len()`、`.is_closed()`。
 - `spawn expr`：在并发任务中派生闭包或调用，返回协变 `task_handle<T>`（支持 `.join()`、`.cancel()`、`.is_finished()`）。
-- `select ... end`：支持 `case v = ch.recv() => ...`、`case ch.send(v) => ...`、`timeout(ms) => ...` 与 `default => ...`，多路就绪分支按全局通道 ID 保序加锁并伪随机公平选择。
+- `select { ... }`：支持 `case v = ch.recv() => ...`、`case ch.send(v) => ...`、`timeout(ms) => ...` 与 `default => ...`，多路就绪分支按全局通道 ID 保序加锁并伪随机公平选择。
 - `context()` 与 `sleep(ms)`：分层协作取消上下文（`.child()`、`.with_timeout(ms)`、`.cancel()`、`.is_cancelled()`）与可取消休眠。
 - `tcp_listen(addr)` 与 `tcp_connect(addr, timeout_ms?, ctx?)`：基于 `AsyncIoReactor` 的非阻塞异步 TCP 监听器（`tcp_listener`：`.accept(ctx?)` / `.local_addr()` / `.close()` / `.is_closed()`）与流（`tcp_stream`：`.read()` / `.read_bytes()` / `.read_line()` / `.write()` / `.write_bytes()` / `.shutdown()` / `.close()` / `.is_closed()` / `.local_addr()` / `.peer_addr()`），原生响应 `TaskContext` 取消。
 
@@ -859,15 +843,15 @@ Mora 提供一等 Go 式并发原语，由进程级共享 `EngineShared { schedu
 let ch = channel(1)
 let ctx = context()
 
-let h = spawn fn()
+let h = spawn fn() {
   ch.send(42)
   return 100
-end
+}
 
-let got = select
+let got = select {
   case v = ch.recv() => v + 1
   timeout(500) => -1
-end
+}
 
 print(got, h.join(), ctx.is_cancelled())
 ```
@@ -876,36 +860,39 @@ print(got, h.join(), ctx.is_cancelled())
 
 ## 10. 模块
 
-### 10.1 Import
+### 10.1 ModuleGraph 与 `mod` / `use`
+
+Mora 使用 `mod` 声明模块依赖，使用 `use` 引入模块路径，使用 `pub` 标记导出声明：
 
 ```mora
-import "path/to/module.mora"
-```
+mod "path/to/module.mora"
+use "std/io"
 
-导入的模块在当前作用域中可用。
-
-### 10.2 Export
-
-支持导出 `let`、`task`、`struct`、`enum`、`type`、`trait`、`impl` 与 `macro` 声明，跨模块 `import` 支持菱形依赖缓存与编译期名义类型/标签元数据传播：
-
-```mora
-export struct Endpoint
+pub struct Endpoint {
   host: string = "127.0.0.1"
   port: int = 8080
-end
+}
 
-export task helper(): int
+pub fn helper() -> int {
   return 42
-end
+}
 
-export let CONFIG = {debug: true}
+pub let CONFIG = {debug: true}
 ```
+
+`SourceProvider` 将文件、内嵌标准库、虚拟模块与测试源码统一映射为稳定 `ModuleId`。`ModuleGraph` 在编译期完成路径解析、循环依赖检测、重复模块检测、可见性检查、导出签名校验与确定性拓扑排序；菱形依赖只编译一次，导出签名和名义类型/标签元数据沿依赖图传播。
+
+所有 `mod` / `use` 依赖必须在编译期闭合并预编译。运行期只消费预编译 `ControlProgram` 模块表，不重新读取或编译模块源码；缺失预编译模块立即 fail closed。`mora build`、bundle 与 `.morac` 执行保持零源码。
+
+### 10.2 库模块声明化规则
+
+库模块顶层只允许声明（私有或 `pub`）与 `pub` 导出的编译期常量。私有顶层 `let` / `let mut`、非 `pub` 顶层常量与入口 `fn main` 均在编译期拒绝；导入库不执行模块体，也不产生副作用。详细规范见 [`std-library-spec.md`](std-library-spec.md)。
 
 ### 10.3 模块路径与内嵌标准库
 
-- 相对路径：`import "./utils.mora"`
-- 绝对路径：`import "/home/user/libs/utils.mora"`
-- 内嵌纯 Mora 标准库：`import "std/net/http"`（HTTP/1.1 Router / Chunked / Keep-Alive / 413 / SSE）与 `import "std/mcp"`（MCP JSON-RPC 2.0 / Tools / Resources / Prompts / `Struct::schema()` / Stdio NDJSON）
+- 相对路径：`mod "./utils.mora"`
+- 绝对路径：`mod "/home/user/libs/utils.mora"`
+- 内嵌纯 Mora 标准库：`mod "std/net/http"`（HTTP/1.1 Router / Chunked / Keep-Alive / 413 / SSE）与 `mod "std/mcp"`（MCP JSON-RPC 2.0 / Tools / Resources / Prompts / `Struct::schema()` / Stdio NDJSON）
 - 独立纯 Mora 标准库模块：`std/math/bigint`（`std/math/bigint.mora`）
 
 ### 10.4 内置模块
@@ -926,84 +913,51 @@ export let CONFIG = {debug: true}
 
 ## 11. 元编程
 
-### 11.1 编译期结构体标签与 Schema 反射 (v0.110.0 Stage 3C)
+### 11.1 编译期结构体标签与 Schema 反射
 
 ```mora
-struct ToolInput
-  query: string @tag(json="query", desc="Search keyword")
-  limit: int = 10 @tag(json="limit", optional="true")
-end
+struct ToolInput {
+  query: string #[tag(json="query", desc="Search keyword")]
+  limit: int = 10 #[tag(json="limit", optional="true")]
+}
 
 let schema = ToolInput::schema()
 let tags = ToolInput::tags()
 ```
 
-### 11.2 用户自定义宏 (v0.20, Common Lisp 启发)
+字段元数据使用 `#[tag(...)]` 属性，在编译期参与反射与 JSON Schema 投影。
+
+### 11.2 编译期卫生宏
 
 ```mora
-macro when(condition, body)
-  if condition then
+macro when(condition, body) {
+  if condition {
     body
-  end
-end
+  }
+}
 
--- 使用
+// 使用
 let x = 10
 when(x > 5, print("big"))
 ```
 
-**展开阶段（R3-3）**: 宏定义在 HIR 中保留为模板，`typeck::macros::expand_macros` 在类型检查与
-lowering 之前将调用点替换为模板实例。展开不重新解析 CST 文本；参数占位在 owned HIR 上替换，
-所有新节点分配 fresh `NodeId`，并通过 `MacroScopeSet` 与 `ExpansionTable` 保留作用域父链、
-调用点/定义点双位置帧及嵌套 backtrace。递归展开受确定性上限约束，超限产生结构化诊断。
-运行期宏与语言级 `macroexpand` 已移除；宏展开对用户隐式，诊断可回溯到定义点与调用点。
+宏定义在 owned HIR 中保留为模板，`typeck::macros::expand_macros` 在类型检查与 lowering 之前将调用点替换为模板实例。展开不重新解析 CST 文本；参数占位在 owned HIR 上替换，所有新节点分配 fresh `NodeId`，并通过 `MacroScopeSet` 与 `ExpansionTable` 保留作用域父链、调用点/定义点双位置帧及嵌套 backtrace。
 
-### 11.6 同像性 — Homoiconicity (v0.86, Lisp 启发)
+宏模板局部绑定使用源不可拼写的 gensym；调用者实参在调用者作用域展开后拼接。递归深度与总展开数受确定性上限约束，超限产生结构化诊断。展开后的程序必须经过完整类型检查；运行期宏调用与运行期代码数据不是语言契约。
 
-Mora 实现了完整的 Lisp 同像性（代码即数据），通过 `Value::Code` 类型表示代码为数据：
+### 11.3 编译期模板语法
 
-```mora
--- eval: 运行时编译并执行 Mora 代码
-let code = "let x = 10 + 20"
-eval(code)           -- x = 30
-
--- quote: 表达式 → Code 数据（不求值）
-let expr = quote(1 + 2)    -- Value::Code
-
--- read: 字符串 → Code
-let ast = read("let x = 42")
-
--- gensym: 生成唯一符号
-let sym = gensym()          -- "g0", "g1", ...
-
--- apply: 将函数应用到参数列表
-apply(fn(x, y) x + y end, [1, 2])    -- 3
-
--- car/cdr/cons: 列表操作
-let list = cons(1, cons(2, nil))
-let head = car(list)           -- 1
-let tail = cdr(list)           -- (2 . nil)
-```
-
-### 11.7 Quasiquote (v0.88)
-
-Quasiquote（反引用）允许在代码模板中嵌入表达式求值：
-
-```mora
--- 基本 quasiquote
-let x = 10
-let code = `(let y = ,x)     -- `,` 是 unquote，x 被求值
-
--- unquote-splice
-let items = [1, 2, 3]
-let code = `(sum ,,items)    -- `,,` 是 unquote-splice，items 被展开
-```
+`quote` / `quasiquote` 只作为宏模板语法，不产生运行期代码值：
 
 | 语法 | 含义 |
 |------|------|
-| `` `(...) `` | Quasiquote — 代码模板，内部不求值 |
-| `,expr` | Unquote — 求值 expr 并嵌入 |
-| `,,expr` | Unquote-splice — 求值 expr 并展开（用于列表） |
+| `` `(...) `` | Quasiquote — 编译期代码模板 |
+| `,expr` | Unquote — 在模板中嵌入已检查表达式 |
+| `,,expr` | `unquote-splice` — 在模板中展开列表 |
+
+### 11.4 运行期边界
+
+Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。所有程序在执行前完成 ModuleGraph 解析、宏展开、类型检查、lowering、验证与优化；运行期只消费预编译 `ControlProgram` v7。
 
 ---
 
@@ -1024,10 +978,6 @@ let code = `(sum ,,items)    -- `,,` 是 unquote-splice，items 被展开
 | `type_of(value)` | `any -> string` | 返回类型名 (v0.20) |
 | `is_instance(value, type)` | `any, string -> bool` | 类型检查 (v0.20) |
 | `methods_of(value)` | `any -> list<string>` | 返回方法列表 (v0.20) |
-| `eval(code)` | `string -> any` | 运行时编译并执行代码 (v0.86) |
-| `quote(expr)` | `any -> code` | 表达式 → Code（不求值） (v0.86) |
-| `read(str)` | `string -> code` | 字符串 → Code (v0.86) |
-| `gensym()` | `-> string` | 生成唯一符号 (v0.86) |
 | `apply(fn, args)` | `closure, list -> any` | 将函数应用到参数列表 (v0.86) |
 | `car(list)` | `list -> any` | 取列表首元素 (v0.86) |
 | `cdr(list)` | `list -> list` | 取列表尾部 (v0.86) |
@@ -1106,7 +1056,7 @@ PRNG（手写 xoshiro256** + splitmix64，零外部依赖，确定性可重放�
 | `.contains(s)` | `string -> bool` | 包含检查 |
 | `.split(sep)` | `string -> list<string>` | 分割 |
 | `.replace(from, to)` | `string, string -> string` | 替换 |
-| `.json()` | `-> result<dict, string>` | 解析 JSON |
+| `.json()` | `-> Result<dict, string>` | 解析 JSON |
 
 ### 12.3 List 方法
 
@@ -1133,17 +1083,17 @@ PRNG（手写 xoshiro256** + splitmix64，零外部依赖，确定性可重放�
 Mora 支持列表的广播算术操作：
 
 ```mora
--- list * scalar: 每个元素乘以标量
-[1, 2, 3] * 2       -- [2, 4, 6]
+// list * scalar: 每个元素乘以标量
+[1, 2, 3] * 2       // [2, 4, 6]
 
--- scalar + list: 标量加到每个元素
-1 + [10, 20, 30]     -- [11, 21, 31]
+// scalar + list: 标量加到每个元素
+1 + [10, 20, 30]     // [11, 21, 31]
 
--- list + list: 逐元素相加（等长）
-[1, 2, 3] + [10, 20, 30]  -- [11, 22, 33]
+// list + list: 逐元素相加（等长）
+[1, 2, 3] + [10, 20, 30]  // [11, 22, 33]
 
--- list - list: 逐元素相减
-[10, 20, 30] - [1, 2, 3]  -- [9, 18, 27]
+// list - list: 逐元素相减
+[10, 20, 30] - [1, 2, 3]  // [9, 18, 27]
 ```
 
 支持的操作符：`+`, `-`, `*`, `/`, `%`
@@ -1157,7 +1107,7 @@ Mora 支持列表的广播算术操作：
 | `.keys()` | `-> list<string>` | 所有键 |
 | `.values()` | `-> list` | 所有值 |
 | `.len()` | `-> number` | 大小 |
-| `.json()` | `-> result<dict, string>` | 解析 JSON |
+| `.json()` | `-> Result<dict, string>` | 解析 JSON |
 
 ### 12.5 JSON 模块
 
@@ -1220,8 +1170,8 @@ Mora 支持列表的广播算术操作：
 
 ### 12.10 纯 Mora 标准库 `std/net/http` 与 `std/mcp` (v0.110.0 Wave 4)
 
-- `import "std/net/http"`：提供声明式 `http_router`（`:param` 路径参数、`*` 通配、洋葱中间件、自动 `404`/`405+Allow`）、`http_serve_once` / `http_serve_n`、`Transfer-Encoding: chunked` 双向编解码、`max_body_bytes`（超限直接返回 `413 Payload Too Large`）、`Connection: keep-alive` 连接复用与 SSE（`http_sse_open` / `http_sse_send` / `http_read_sse_events`）。
-- `import "std/mcp"`：提供 MCP JSON-RPC 2.0 服务端与客户端，支持 `initialize`、`ping`、`tools/list` & `tools/call`、`resources/list` & `resources/read`、`prompts/list` & `prompts/get`、`mcp_schema_from_struct(Struct::schema())` 自动 JSON Schema 生成与 `-32602` 参数校验、HTTP+SSE 双通道传输及 Stdio NDJSON 行协议（`mcp_serve_stdio_lines` / `mcp_serve_stdio_channels` / `mcp_serve_stdio_stream`）。
+- `mod "std/net/http"`：提供声明式 `http_router`（`:param` 路径参数、`*` 通配、洋葱中间件、自动 `404`/`405+Allow`）、`http_serve_once` / `http_serve_n`、`Transfer-Encoding: chunked` 双向编解码、`max_body_bytes`（超限直接返回 `413 Payload Too Large`）、`Connection: keep-alive` 连接复用与 SSE（`http_sse_open` / `http_sse_send` / `http_read_sse_events`）。
+- `mod "std/mcp"`：提供 MCP JSON-RPC 2.0 服务端与客户端，支持 `initialize`、`ping`、`tools/list` & `tools/call`、`resources/list` & `resources/read`、`prompts/list` & `prompts/get`、`mcp_schema_from_struct(Struct::schema())` 自动 JSON Schema 生成与 `-32602` 参数校验、HTTP+SSE 双通道传输及 Stdio NDJSON 行协议（`mcp_serve_stdio_lines` / `mcp_serve_stdio_channels` / `mcp_serve_stdio_stream`）。
 
 ---
 
@@ -1234,11 +1184,11 @@ Mora 的类型系统是 **结构化类型**（structural typing）+ **名义 tra
 ```
 τ ::= string | char | number | bool | nil
     | list<τ> | dict<τ, τ>
-    | τ -> τ                    -- 函数类型
-    | τ | τ                     -- union
-    | result<τ, τ>
-    | dyn T                     -- trait 对象
-    | T<τ, ...>                 -- 泛型实例
+    | fn(τ, ...) -> τ [effect_row]  // 函数类型携带效果行
+    | τ | τ                         // union
+    | Result<τ, τ>
+    | dyn T                         // trait 对象
+    | T<τ, ...>                     // 泛型实例
 ```
 
 ### 13.2 类型判断规则
@@ -1277,93 +1227,82 @@ Mora 的类型系统是 **结构化类型**（structural typing）+ **名义 tra
 
 ### 14.1 词法
 
-**关键字**：以 `src/lexer.rs` 的 `identifier_from` 表为准（v0.110.0 逐项同步）：
+**关键字**：以 `src/syntax/lexer/keywords.rs` 的 v2 分类表为准：
 
 ```
-as break continue do dyn end enum false fn for if
-import in let loop macro match nil quote return Self
-struct task then true type with
+as async break channel const continue context dyn effect else enum false fn for handle
+if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquote return select Self shared
+sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-> 注：`with` 仅用于 `match ... with ... end` 模式匹配头。v0.110.0 Wave 1 已移除
-> `app` / `document` / `max_rounds` / `orchestrate` / `prompt` / `rel` / `solve` 等关键字。
-
-> 说明：语言保留两类语法识别机制：
->
-> 1. **词法关键字**（上表）：由 lexer 直接产出专用 token。
-> 2. **标识符分派**：`transaction` / `worker` / `parallel` / `perform` /
->    `handle` / `effect` / `eval` / `aggregate` / `assign` / `while` 等
->    由 parser 按**标识符**+前瞻守卫识别（见 `parser_v3/emit.rs` 的
->    `emit_statement_w`），不是关键字——因此它们仍可作为普通变量名。
+`quote` / `quasiquote` 是编译期宏模板记号，不是运行期代码值入口。旧 `task` / `then` / `end` / `do` / `import` 只由迁移器识别，生产 v2 前端拒绝。
 
 **运算符**:
 
 ```
-+ - * / % = == != > < >= <= | |> -> ? ::
++ - * / % = == != > < >= <= | |> -> ? :: += -= *= /= %= ** @
 ```
 
 **分隔符**:
 
 ```
-( ) [ ] { } . , :
+( ) [ ] { } . , : ; # ! ' `
 ```
+
+注释使用 `//` 与 `/* */`。旧 `--` 行注释已移除；`--1` 词法化为两个一元负号，等价于 `-(-1)`。
 
 ### 14.2 EBNF 语法
 
 ```ebnf
 program     = { statement } ;
-statement   = let_stmt | assign_stmt | task_stmt | if_stmt | for_stmt | while_stmt
-            | return_stmt | import_stmt | export_stmt | parallel_stmt | match_stmt
-            | worker_stmt | transaction_stmt | macro_stmt | effect_stmt
-            | type_alias_stmt | struct_stmt | enum_stmt | trait_stmt | impl_stmt
-            | select_stmt | perform_stmt | handle_stmt
+statement   = let_stmt | assign_stmt | fn_stmt | if_stmt | for_stmt | while_stmt
+            | return_stmt | mod_stmt | use_stmt | pub_decl | match_stmt
+            | macro_stmt | effect_stmt | type_alias_stmt | struct_stmt | enum_stmt
+            | trait_stmt | impl_stmt | select_stmt | perform_stmt | handle_stmt
             | expr_stmt ;
--- v0.110.0 Wave 1–4：已移除 AI Agent 编排 / TEA / 可观测块声明，
--- 并补齐 Stage 3B/3C 与 Wave 2/4 正式语法（struct/enum/@tag、trait/impl、spawn/select、no_grad、多维切片与命名/默认参数）。
 
-let_stmt    = "let" IDENTIFIER [ ":" type ] "=" expr ;
-assign_stmt = "assign" IDENTIFIER "=" expr ;
-task_stmt   = "task" IDENTIFIER [ type_params ] "(" annotated_params ")" [ ":" type ] { statement } "end" ;
-if_stmt     = "if" expr "then" { statement } { "else" "if" expr "then" { statement } } [ "else" { statement } ] "end" ;
-for_stmt    = "for" IDENTIFIER "in" expr { statement } "end" ;
-while_stmt  = "while" expr { statement } "end" ;
+let_stmt    = "let" [ "mut" ] IDENTIFIER [ ":" type ] "=" expr ;
+assign_stmt = IDENTIFIER "=" expr
+            | postfix "." IDENTIFIER "=" expr
+            | postfix "[" expr "]" "=" expr ;
+fn_stmt     = "fn" IDENTIFIER [ type_params ] "(" annotated_params ")" "->" type [ effect_row ] "{" { statement } "}" ;
+if_stmt     = "if" expr "{" { statement } "}" [ "else" "if" expr "{" { statement } "}" ] [ "else" "{" { statement } "}" ] ;
+for_stmt    = "for" IDENTIFIER "in" expr "{" { statement } "}" ;
+while_stmt  = "while" expr "{" { statement } "}" ;
 return_stmt = "return" [ expr ] ;
-import_stmt = "import" STRING ;
-export_stmt = "export" ( let_stmt | task_stmt | struct_stmt | enum_stmt | type_alias_stmt | trait_stmt | impl_stmt | macro_stmt ) ;
-match_stmt  = "match" expr "with" { pattern [ "when" expr ] ( "->" | "=>" ) expr } "end" ;
-parallel_stmt = "parallel" { statement } "end" ;
-worker_stmt = "worker" IDENTIFIER { statement } "end" ;
-transaction_stmt = "transaction" { statement } [ "compensation" { statement } ] "end" ;
-macro_stmt  = "macro" IDENTIFIER "(" params ")" { statement } "end" ;
+mod_stmt    = "mod" STRING ;
+use_stmt    = "use" STRING ;
+pub_decl    = "pub" ( let_stmt | fn_stmt | struct_stmt | enum_stmt | type_alias_stmt | trait_stmt | impl_stmt | macro_stmt ) ;
+match_stmt  = "match" expr "{" { match_arm } "}" ;
+match_arm   = pattern [ "when" expr ] ( "->" | "=>" ) expr ;
+macro_stmt  = "macro" IDENTIFIER "(" params ")" "{" { statement } "}" ;
 effect_stmt = "effect" IDENTIFIER "(" [ type { "," type } ] ")" [ ":" type ] ;
 
--- v0.110.0 Stage 3C：名义类型、编译期 @tag 元数据与源码级 trait / impl
-type_alias_stmt = "type" IDENTIFIER "=" type ;
-struct_stmt = "struct" IDENTIFIER [ type_params ] { struct_field } "end" ;
-struct_field = IDENTIFIER ":" type [ "=" expr ] { field_tag } ;
-field_tag   = "@" "tag" "(" IDENTIFIER "=" STRING { "," IDENTIFIER "=" STRING } ")" ;
-enum_stmt   = "enum" IDENTIFIER [ type_params ] { enum_variant } "end" ;
-enum_variant = IDENTIFIER [ "(" type { "," type } ")" ] ;
-trait_stmt  = "trait" IDENTIFIER [ type_params ] [ ":" IDENTIFIER { "," IDENTIFIER } ] { trait_method } "end" ;
-trait_method = ( "task" | "fn" ) IDENTIFIER [ type_params ] "(" annotated_params ")" [ ":" type ] [ { statement } "end" ] ;
-impl_stmt   = "impl" [ type_params ] [ IDENTIFIER [ type_args ] "for" ] IDENTIFIER [ type_args ] { impl_method } "end" ;
-impl_method = ( "task" | "fn" ) IDENTIFIER [ type_params ] "(" annotated_params ")" [ ":" type ] { statement } "end" ;
+type_alias_stmt = "type" IDENTIFIER [ type_params ] "=" type ;
+struct_stmt = "struct" IDENTIFIER [ type_params ] "{" { struct_field } "}" ;
+struct_field = IDENTIFIER ":" type [ "=" expr ] [ field_tag ] ;
+field_tag   = "#" "[" "tag" "(" IDENTIFIER "=" STRING { "," IDENTIFIER "=" STRING } ")" "]" ;
+enum_stmt   = "enum" IDENTIFIER [ type_params ] "{" { enum_variant } "}" ;
+enum_variant = IDENTIFIER [ "(" [ type { "," type } ] ")" ] ;
+trait_stmt  = "trait" IDENTIFIER [ type_params ] [ ":" IDENTIFIER { "," IDENTIFIER } ] "{" { trait_method } "}" ;
+trait_method = "fn" IDENTIFIER [ type_params ] "(" annotated_params ")" "->" type [ effect_row ] [ "{" { statement } "}" ] ;
+impl_stmt   = "impl" [ type_params ] [ IDENTIFIER [ type_args ] "for" ] IDENTIFIER [ type_args ] "{" { impl_method } "}" ;
+impl_method = "fn" IDENTIFIER [ type_params ] "(" annotated_params ")" "->" type [ effect_row ] "{" { statement } "}" ;
 
--- v0.110.0 Wave 2：Go 式多路选择与轻量协程
-select_stmt = "select" ( "{" { select_arm } "}" | { select_arm } "end" ) ;
+select_stmt = "select" "{" { select_arm } "}" ;
 select_arm  = [ "case" ] [ IDENTIFIER "=" ] expr ( "->" | "=>" ) select_body
             | [ "case" ] "timeout" "(" expr ")" ( "->" | "=>" ) select_body
             | [ "case" ] "default" ( "->" | "=>" ) select_body ;
-select_body = "do" { statement } "end" | expr ;
+select_body = expr ;
 spawn_expr  = "spawn" spawn_target ;
 spawn_target = call | method_call | expr ;
 
--- v0.110.0 Stage 3C：自动微分隔离块与多维零拷贝切片
-no_grad_expr = "no_grad" { statement } "end" ;
+no_grad_expr = "no_grad" "{" { statement } "}" ;
 tensor_slice = expr "[" slice_axis { "," slice_axis } "]" ;
 slice_axis  = "..." | "None" | [ expr ] ":" [ expr ] [ ":" [ expr ] ] | expr ".." expr | expr ;
 
-type_params = "<" IDENTIFIER { "," IDENTIFIER } ">" ;
+type_params = "<" generic_param { "," generic_param } ">" ;
+generic_param = IDENTIFIER | "const" IDENTIFIER ":" "int" | "dtype" IDENTIFIER | "device" IDENTIFIER ;
 type_args   = "<" type { "," type } ">" ;
 annotated_params = [ IDENTIFIER [ ":" type ] [ "=" expr ] { "," IDENTIFIER [ ":" type ] [ "=" expr ] } ] ;
 params      = [ IDENTIFIER { "," IDENTIFIER } ] ;
@@ -1375,9 +1314,9 @@ method_call = expr "." IDENTIFIER "(" call_args ")" ;
 index       = expr "[" expr "]" ;
 primary     = literal | variable | closure | spawn_expr | no_grad_expr ;
 postfix     = primary { "(" call_args ")"
-                    | "." IDENTIFIER [ "(" call_args ")" ]
-                    | "[" slice_axis { "," slice_axis } "]"
-                    | "as" "dyn" IDENTIFIER [ type_args ] } ;
+                      | "." IDENTIFIER [ "(" call_args ")" ]
+                      | "[" slice_axis { "," slice_axis } "]"
+                      | "as" "dyn" IDENTIFIER [ type_args ] } ;
 
 unary       = ( "-" | "!" | "not" ) expr ;
 binary      = expr "or" expr
@@ -1389,8 +1328,6 @@ binary      = expr "or" expr
             | expr ( "*" | "/" | "%" | "@" ) expr
             | expr "**" expr ;
 
--- ⚠ `pattern` 的形状逐分支实测自 `parser_v3/syntax.rs::parse_pattern`（D168 / Stage 3C）。
---    字面量分支只接受 NUMBER / STRING / BOOL / NIL。
 pattern     = "_"
             | ( ".." | "..." ) [ IDENTIFIER ]
             | IDENTIFIER "::" IDENTIFIER [ "(" [ pattern { "," pattern } ] ")" ]
@@ -1402,39 +1339,34 @@ pattern     = "_"
             | "[" [ pattern { "," pattern } [ "," ( ".." | "..." ) [ IDENTIFIER ] ] ] "]"
             | "{" IDENTIFIER ":" pattern { "," IDENTIFIER ":" pattern } [ ".." ] "}" ;
 
--- v0.80: 代数效果
-perform_stmt = "perform" IDENTIFIER expr ;
+perform_stmt = "perform" IDENTIFIER "(" [ expr { "," expr } ] ")" ;
 handle_stmt  = "handle" IDENTIFIER "{" { statement } "}" "{" { statement } "}" ;
 
 expr_stmt   = expr ;
 
 expr        = literal | variable | unary | binary | call | method_call
             | index | tensor_slice | closure | pipe | question
-            | spawn_expr | select_stmt | no_grad_expr | postfix
-            | quasiquote | eval_expr | quote_expr ;
+            | spawn_expr | select_stmt | no_grad_expr | postfix ;
 
 literal     = NUMBER | STRING | CHAR | BOOL | NIL | list_literal | dict_literal ;
 list_literal = "[" [ expr { "," expr } [ "..." IDENTIFIER ] ] "]" ;
 dict_literal = "{" [ IDENTIFIER ":" expr { "," IDENTIFIER ":" expr } ] "}" ;
 
-closure     = "fn" [ type_params ] "(" annotated_params ")" ( expr | "{" { statement } "}" | { statement } "end" ) ;
+closure     = "fn" [ type_params ] "(" annotated_params ")" ( expr | "{" { statement } "}" ) ;
 pipe        = expr "|>" expr ;
 question    = expr "?" ;
 
--- v0.86-v0.88: 同像性
-eval_expr   = "eval" "(" expr ")" ;
-quote_expr  = "quote" "(" expr ")" ;
-quasiquote  = "`" "(" quasiquote_body ")" ;
-quasiquote_body = { QUASIWORD | "," expr | ",," expr } ;
+effect_row  = effect_label { "," effect_label } ;
+effect_label = "pure" | "io" | "async" | "stm" | IDENTIFIER ;
 ```
 
 ### 14.3 注释
 
 ```mora
--- 单行注释
+// 单行注释
 ```
 
-无多行注释。
+支持 `/* ... */` 多行注释；注释不参与语义解析，但 CST 必须无损保留。
 
 ### 14.4 标识符
 
@@ -1461,9 +1393,9 @@ quasiquote_body = { QUASIWORD | "," expr | ",," expr } ;
 | 其他 | 引用相等（指针比较） |
 
 ```mora
-[1, 2, 3] == [1, 2, 3]     -- true
-{a: 1} == {a: 1}           -- true
-nil == nil                  -- true
+[1, 2, 3] == [1, 2, 3]     // true
+{a: 1} == {a: 1}           // true
+nil == nil                  // true
 ```
 
 ### 15.2 引用相等
@@ -1530,7 +1462,8 @@ Mora 运行时内置显式文件系统边界隔离（`src/runtime/fs.rs`）：
 - `file.*` 内建在路径参数上执行显式 NUL 字节与 `FsPolicy` 边界校验
 - `exec.parallel` 基于 `std::process::Command` + 自研 `AsyncSemaphore` 异步受控执行，严格校验并发上限 `max_concurrent` 与超时参数 `timeout_ms` 为非负数（**历史**：v0.110.0 之前基于 `tokio::process::Command`）
 - JSON 与 LSP 传输层强制执行 `MAX_JSON_DEPTH = 256` 迭代解析上限与 `MAX_CONTENT_LENGTH = 16 MiB` 报文头上限
-- `MORABC02` 字节码加载器强制校验 64 位 FNV-1a 校验和、变长整数边界与 `verify_program` SSA 结构合法性
+- `MORABC02` v7 字节码加载器在载荷解码前检查版本，强制校验 64 位 FNV-1a 校验和、变长整数边界与 `verify_program` SSA 结构合法性；v6 及更旧产物明确拒绝
+- 所有模块依赖在编译期由 ModuleGraph 闭合；运行期只消费预编译 `ControlProgram`，缺失模块 fail closed，不读取或编译源码
 - 数值核心对精确 `Int` (`i64`) 与低位宽标量（`i8`..`u64`）运算溢出显式返回错误
 
 ### 17.3 效果隔离与纯函数默认
@@ -1543,26 +1476,26 @@ Mora 不保留隐式的全局运行期 Hook 或内置配置块，所有外部 I/
 
 Mora 定位为面向大模型底层与计算图/算子表达、同时具备 Go 式云原生属性的静态类型语言；编译器与核心运行时不硬编码特定 Web 框架或 LLM 客户端，而是通过语言核心原语与纯 Mora 标准库 `std/net/http`、`std/mcp` 提供一等服务支持：
 
-- **结构化 JSON 与编译期 `@tag` 反射**：原生 `json.parse` / `json.stringify` 配合名义 `struct` 的 `@tag(json=..., desc=..., optional=...)` 与 `Struct::schema()`，零外部依赖自动生成 JSON Schema 与序列化载荷。
+- **结构化 JSON 与编译期 `#[tag(...)]` 反射**：原生 `json.parse` / `json.stringify` 配合名义 `struct` 的 `#[tag(json=..., desc=..., optional=...)]` 与 `Struct::schema()`，零外部依赖自动生成 JSON Schema 与序列化载荷。
 - **Go 式高并发与非阻塞网络 I/O**：`spawn`、`channel<T>`、`select`、`context` 与 `tcp_listen` / `tcp_connect` 直接支撑高并发 HTTP/1.1 Keep-Alive、Chunked 流、SSE 推送与 MCP 服务。
 
 ### 18.1 纯 Mora `std/net/http` 与 `std/mcp` 服务示例
 
 ```mora
-import "std/net/http"
-import "std/mcp"
+mod "std/net/http"
+mod "std/mcp"
 
-struct EchoInput
-  text: string @tag(json="text", desc="Input text")
-end
+struct EchoInput {
+  text: string #[tag(json="text", desc="Input text")]
+}
 
 let router = http_router()
-let router = http_router_get(router, "/echo/:msg", fn(req)
+let router = http_router_get(router, "/echo/:msg", fn(req) {
   return http_json_response(200, {echo: http_param(req, "msg")})
-end)
+})
 
 let mcp = mcp_server("demo-mcp", "1.0.0")
-let mcp = mcp_register_typed_tool(mcp, "echo", "Echo tool", EchoInput::schema(), fn(args) return {content: args.get("text")} end)
+let mcp = mcp_register_typed_tool(mcp, "echo", "Echo tool", EchoInput::schema(), fn(args) { return {content: args.get("text")} })
 ```
 
 ### 18.2 外部工具与系统进程协同
@@ -1570,7 +1503,7 @@ let mcp = mcp_register_typed_tool(mcp, "echo", "Echo tool", EchoInput::schema(),
 可通过标准库 `exec.parallel` 与 `file.*` 对接外部命令行工具、传输适配器或批处理算子：
 
 ```mora
--- 通过 JSON 载荷与结构化结果互操作
+// 通过 JSON 载荷与结构化结果互操作
 let req = json.stringify({id: 1, method: "ping"})
 let parsed = json.parse(req)
 ```
@@ -1579,7 +1512,7 @@ let parsed = json.parse(req)
 
 | 需求 | Mora 核心语言原语与标准库 |
 |------|--------------------------|
-| JSON-RPC / REST 载荷与 Schema | `json.parse` / `json.stringify` + `struct` `@tag` + `Struct::schema()` |
+| JSON-RPC / REST 载荷与 Schema | `json.parse` / `json.stringify` + `struct` `#[tag(...)]` + `Struct::schema()` |
 | 异步高并发与取消传播 | `spawn` / `channel<T>` / `select` / `context` / `tcp_listen` / `tcp_connect` |
 | HTTP/1.1 与流式 SSE | `std/net/http`（`Router`、`chunked`、`keep-alive`、`max_body_bytes` 413 守卫、SSE） |
 | MCP 协议服务与客户端 | `std/mcp`（Tools / Resources / Prompts、HTTP+SSE 与 Stdio NDJSON 传输） |
@@ -1587,10 +1520,10 @@ let parsed = json.parse(req)
 ### 18.4 JSON 互操作
 
 ```mora
--- 序列化
+// 序列化
 let json_str = json.stringify({name: "Alice", age: 30})
 
--- 反序列化
+// 反序列化
 let data = json.parse(json_str)
 ```
 
@@ -1603,12 +1536,12 @@ let data = json.parse(json_str)
 ```bash
 mora <file.mora>                          # 编译并运行 Mora 源文件
 mora run <file.mora>                      # 显式子命令运行源文件
-mora build <file.mora> [-o <app>]         # 编译为自包含零源码 MORABC02 单二进制可执行文件
-mora build <file.mora> --emit-bc [-o <f>] # 导出预编译 MORABC02 (.morac) SSA 字节码产物
+mora build <file.mora> [-o <app>]         # 编译为自包含零源码 MORABC02 v7 单二进制可执行文件
+mora build <file.mora> --emit-bc [-o <f>] # 导出预编译 MORABC02 v7 (.morac) SSA 字节码产物
 mora <file.morac>                         # 零解析/零类型检查直接执行预编译 .morac 字节码
+mora migrate [paths...] [--check|--apply] # 将旧语法机械迁移到 v2
 mora --opt=N <file.mora>                  # 指定 SSA 优化级别运行（0=关闭 / 1=基础 / >=2=激进）
-mora --check <file.mora>                  # 仅执行语法与统一 HM 静态类型检查
-mora --repl                               # 启动交互式 REPL
+mora --check <file.mora>                  # 仅执行语法、ModuleGraph 与双向类型检查
 mora install <url>                        # 从 URL 安装 .mora 脚本至 vendor/
 mora --version                            # 打印版本号（或 -v）
 mora --help                               # 打印 CLI 帮助（或 -h）
@@ -1618,7 +1551,7 @@ mora --help                               # 打印 CLI 帮助（或 -h）
 
 Mora 提供基于 stdio JSON-RPC 2.0 的 Language Server Protocol 实现（`mora-lsp` 二进制），接入统一 HM 推断引擎 `infer_program_types`：
 
-- 实时语法与带精确 `Span` 的 HM 静态类型诊断（含 `Tensor<DType, Shape, Device>` 维度/设备/效果错误）
+- 实时语法与带精确 `SourceSpan` 的结构化 `Diagnostic`（稳定 code、severity、labels、notes、suggestions），覆盖 `Tensor<DType, Shape, Device>` 维度/设备/效果错误
 - 悬停类型签名展示（Hover）
 - 关键字、内建函数、模块、`Tensor::*` 与方法补全（Completion）
 - 定义跳转（Go to Definition）、引用查找（References）、符号重命名（Rename）、文档符号（Document Symbols）、格式化（Formatting）、语义高亮（Semantic Tokens）与代码折叠（Folding Ranges）
@@ -1665,17 +1598,15 @@ v1.0.0  -- 首个长期稳定版本
 
 ### A. 关键字完整列表
 
-以 `src/lexer.rs::identifier_from` 为唯一事实源（v0.110.0 更新，见 §14.1）：
+以 `src/syntax/lexer/keywords.rs` 的 v2 分类表为唯一事实源（见 §14.1）：
 
 ```
-Self as break continue do dyn end enum false fn for if import
-in let loop macro match nil quote return struct task then true
-type with
+as async break channel const continue context dyn effect else enum false fn for handle
+if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquote return select Self shared
+sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-说明：`with` 保留为词法关键字，专用于 `match expr with ... end` 模式匹配分支语法。
-
-由 parser 按标识符+前瞻守卫分派的语句/表达式构造（§14.1 第 2 类）：`assign` `while` `export` `trait` `impl` `transaction` `worker` `parallel` `perform` `handle` `effect` `eval` `aggregate` `spawn` `select` `no_grad`。
+`quote` / `quasiquote` 是编译期宏模板记号；旧 `task` / `then` / `end` / `do` / `import` 只由迁移器识别。
 
 ### B. 内置类型完整列表
 
@@ -1683,9 +1614,9 @@ type with
 string char int float number bool nil
 f16 bf16 fp8 fp8_e4m3 fp8_e5m2 f32 f64 i4 i8 i16 i32 i64 u8 u16 u32 u64
 list dict tensor compute_dag kv_allocator memory_pool
-task closure result any
+closure fn Result any
 channel task_handle context tcp_listener tcp_stream continuation external
-struct enum trait concrete union compose partial atom macro arrow code effect handler
+struct enum trait concrete union compose partial macro arrow effect handler
 ```
 
 ### C. 运算符优先级

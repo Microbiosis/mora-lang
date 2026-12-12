@@ -62,17 +62,12 @@ fn d108_old_on_arrow_handle_form_does_not_parse() {
     );
 }
 
-/// spec §14.2 原文的 `transaction_stmt`（含 `compensation` 子句）。
+/// 语法 v2 已把事务块移出核心语法；标准库事务 API 使用 `stm` 效果标签。
 #[test]
-fn d108_spec_transaction_stmt_form_parses() {
-    let prod = spec_production("transaction_stmt");
+fn d108_spec_transaction_block_is_not_a_core_production() {
+    let text = std::fs::read_to_string("docs/mora-spec.md").expect("读 spec");
     assert!(
-        prod.contains("compensation"),
-        "transaction_stmt 应含 compensation 子句。实际：{prod}"
-    );
-    let src = "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n";
-    assert!(
-        mora::test_support::pipeline::compile(src).is_ok(),
-        "spec 原文的 transaction 形式应可解析"
+        !text.contains("transaction_stmt"),
+        "transaction_stmt 不应继续作为核心语法产生式"
     );
 }

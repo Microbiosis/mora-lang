@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `31f481402081e9bfb46c610f456c04255259ebce`
+**Last verified commit**: `912013f319bbf5d5985f82a3d7095c82a66f5e5f`
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -223,18 +223,19 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | R0 测试迁移 manifest 与分类守卫 | 已完成 |
 | R0 R5 守卫形态预演清单 | 已完成 |
 | R0-6 旧语法迁移器雏形 | 已完成 |
-| R1 核心 CST/HIR/Diagnostic | 未开始 |
-| R2 类型系统与 lowering 首切片 | 未开始 |
-| R3 ModuleGraph/宏/高级语义/动态代码移除 | 未开始 |
-| R4 Tensor/LSP/标准库 | 未开始 |
-| R5 cutover/v7/相位机制退役 | 未开始 |
-| 规范、守卫与测试分类迁移 | 未开始 |
+| R1 核心 CST/HIR/Diagnostic | 已完成 |
+| R2 类型系统与 lowering 首切片 | 已完成 |
+| R3 ModuleGraph/宏/高级语义/动态代码移除 | 已完成 |
+| R4 Tensor/LSP/标准库 | 已完成（含 R4-4 规范文档迁移） |
+| R5 cutover/v7/相位机制退役 | 进行中：v7 与动态代码删除已落地；目标依赖收敛、常驻守卫与相位退役待完成 |
+| 规范、守卫与测试分类迁移 | 进行中：R4-4 文档与 A10 已完成，R5 守卫收口待完成 |
 | 文档索引 | 已完成 |
-| CHANGELOG | 未开始 |
+| CHANGELOG | 已完成 |
 
 ## 8. 当前状态
 
 - 总体架构决策：Accepted。
-- R0：基线、junction 稳定化、70-probe 门禁、A10 ledger、R5 守卫预演与 R0-6 迁移器雏形均已完成；R0 已完成，R1 尚未开始。
-- 生产代码：未修改；当前变更仅限测试、工具脚本与文档。
-- Git 提交：R0 任务按任务边界提交；最终 cutover 仍为单一原子提交。
+- R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
+- R5：进行中；`MORABC02` v7、动态源码编译/REPL/运行期代码数据删除与预编译运行期已落地，目标依赖收敛、常驻守卫重构和相位机制退役仍未完成。
+- 生产代码：R0–R4 实现已提交；R5 剩余工作按本计划执行，不保留兼容层或双轨入口。
+- Git 提交：各任务按任务边界提交；最终 cutover 仍为单一原子提交。

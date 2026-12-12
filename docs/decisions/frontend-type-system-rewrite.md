@@ -411,22 +411,22 @@ let callback: fn(int) -> int io
 
 ### 16.1 规范与决策文档
 
-- [ ] `docs/mora-spec.md`：同步语法 v2、效果行文法、数值 Result、ModuleGraph、卫生宏、诊断与 v7；删除 `eval` 与运行期代码数据语义。
-- [ ] `docs/mora-spec.md` §1.1、§11.7、§14 与 `docs/influences.md`：移除运行期同像性设计目标，编译期卫生宏单独立项。
-- [ ] `docs/core-kernel-contract.md`：更新管线、锁死签名、依赖方向、`TypeckResults` home、字节码与删除清单；删除 `SourceCompiler` 与未预编译模块依赖路径；写入 R0–R5 子阶段映射，并在 R5 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制。
-- [ ] `docs/decisions/macro-expansion-phase.md`：标记为 Superseded by `ADR-frontend-type-system-rewrite`，移除运行期宏作为现行契约的表述。
-- [ ] `docs/decisions/strong-typing-policy.md`：修订 dict 未知方法豁免与显式 `as` 条款。
-- [ ] `docs/decisions/library-declaration-only.md`：保留声明化政策，迁移 `mod`/`use`/`pub`/`fn main` 判定并纳入 ModuleGraph。
-- [ ] `docs/defect-remediation-plan.md`：标记 D4/D5 被替代，把 S0–S3 场景包映射到 R0–R2 并更新后续 ADR 清单。
-- [ ] `docs/p6_v0113_master_plan.md`：合并 P6-4/P6-5 相关前端工作，删除运行期宏双轨规划。
-- [ ] `docs/tree_architecture_design_plan.md`：标注已被本 ADR 吸收的决策与仍需保留的 Descriptive 历史。
-- [ ] `docs/std-library-spec.md`：按新模块/语法/错误模型修订受影响的库规范条款。
-- [ ] `docs/architecture-diagram.md`：cutover 后更新模块图与 `Last verified commit`。
+- [x] `docs/mora-spec.md`：同步语法 v2、效果行文法、数值 Result、ModuleGraph、卫生宏、诊断与 v7；删除 `eval` 与运行期代码数据语义。
+- [x] `docs/mora-spec.md` §1.1、§11.7、§14 与 `docs/influences.md`：移除运行期同像性设计目标，编译期卫生宏单独立项。
+- [x] `docs/core-kernel-contract.md`：更新管线、锁死签名、依赖方向、`TypeckResults` home、字节码与删除清单；删除 `SourceCompiler` 与未预编译模块依赖路径；写入 R0–R5 子阶段映射，并在 R5 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制。
+- [x] `docs/decisions/macro-expansion-phase.md`：标记为 Superseded by `ADR-frontend-type-system-rewrite`，移除运行期宏作为现行契约的表述。
+- [x] `docs/decisions/strong-typing-policy.md`：修订 dict 未知方法豁免与显式 `as` 条款。
+- [x] `docs/decisions/library-declaration-only.md`：保留声明化政策，迁移 `mod`/`use`/`pub`/`fn main` 判定并纳入 ModuleGraph。
+- [x] `docs/defect-remediation-plan.md`：标记 D4/D5 被替代，把 S0–S3 场景包映射到 R0–R2 并更新后续 ADR 清单。
+- [x] `docs/p6_v0113_master_plan.md`：合并 P6-4/P6-5 相关前端工作，删除运行期宏双轨规划。
+- [x] `docs/tree_architecture_design_plan.md`：标注已被本 ADR 吸收的决策与仍需保留的 Descriptive 历史。
+- [x] `docs/std-library-spec.md`：按新模块/语法/错误模型修订受影响的库规范条款。
+- [x] `docs/architecture-diagram.md`：cutover 后更新模块图与 `Last verified commit`。
 - [x] `docs/README.md`：增加本 ADR 与 Descriptive 迁移计划索引。
-- [ ] `docs/influences.md`：删除「REPL 驱动开发 / `mora --repl`」整行。
-- [ ] `docs/mora-spec.md` §19：删除 `mora --repl` 工具链示例。
-- [ ] `README.md`：删除 CLI 示例中的 `mora --repl` 与架构清单中的 `repl.rs`，更新受语法变更影响的快速开始。
-- [ ] `CHANGELOG.md`：只新增本次不兼容变更、迁移器与 v7 拒绝策略条目；不得改写既有历史条目。
+- [x] `docs/influences.md`：删除「REPL 驱动开发 / `mora --repl`」整行。
+- [x] `docs/mora-spec.md` §19：删除 `mora --repl` 工具链示例。
+- [x] `README.md`：删除 CLI 示例中的 `mora --repl` 与架构清单中的 `repl.rs`，更新受语法变更影响的快速开始。
+- [x] `CHANGELOG.md`：只新增本次不兼容变更、迁移器与 v7 拒绝策略条目；不得改写既有历史条目。
 
 ### 16.2 守卫与测试
 

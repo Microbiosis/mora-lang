@@ -2,7 +2,7 @@
 
 **Date**: 2026-11-29
 **Version**: v0.113.0（单一 cutover 阶段）
-**Status**: Superseded（R3-3 起由 `frontend-type-system-rewrite.md` §8.2 取代）
+**Status**: Superseded by `ADR-frontend-type-system-rewrite`（本文件仅保留历史决策记录）
 **Decision ID**: ADR-macro-expansion-phase
 **Related**: docs/core-kernel-contract.md §2 / §3 / §11、docs/mora-spec.md §11.2 / §11.6、
 docs/tree_architecture_design_plan.md §3.2.3

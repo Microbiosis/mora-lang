@@ -28,8 +28,7 @@
 //! 2. `1 |> str()` —— spec 从未这样用。`|>` 的解析目标是**模块或具名函数**
 //!    （`|> map(...)`、`|> upper()`），`str` 是自由 builtin，不是 pipe 目标。
 //!
-//! 本表覆盖 TEA 的 `model`/`msg`/`update`/`app` 四个声明与代数效果的
-//! `handle`/`perform` 等仍受支持的运行期表面。
+//! 本表覆盖语法 v2 的声明、控制流与代数效果 `handle` / `perform` 等运行期表面。
 
 use std::sync::Arc;
 
@@ -55,7 +54,7 @@ const STATEMENT_CASES: &[(&str, &str, &str)] = &[
     ("let_stmt", "let a = 1\na\n", "OK:Int(1)"),
     ("let_stmt 带类型", "let a: Int = 1\na\n", "OK:Int(1)"),
     ("assign_stmt", "let mut a = 1\na = 2\na\n", "OK:Int(2)"),
-    ("task_stmt", "fn t() {\n  1\n}\n", "OK:Nil"),
+    ("fn_stmt", "fn t() {\n  1\n}\n", "OK:Nil"),
     (
         "if_stmt (then)",
         "let c = 1\nif c == 1 {\n  1\n} else {\n  2\n}\n",
@@ -68,20 +67,17 @@ const STATEMENT_CASES: &[(&str, &str, &str)] = &[
     ),
     (
         "if/else if/else",
-        "let c = 2\nif c == 1 then\n  1\nelse if c == 2 {\n  2\n} else {\n  3\n}\n",
+        "let c = 2\nif c == 1 {\n  1\n} else if c == 2 {\n  2\n} else {\n  3\n}\n",
         "OK:Int(2)",
     ),
     ("for_stmt", "for x in [1,2] {\n  print(x)\n}\n", "OK:Nil"),
     ("return_stmt", "fn t() {\n  return 1\n}\nt()\n", "OK:Int(1)"),
     ("return_stmt 无值", "fn t() {\n  return\n}\nt()\n", "OK:Nil"),
-    ("parallel_stmt", "parallel {\n  1\n}\n", "OK:Nil"),
     (
         "match_stmt",
         "let v = 1\nmatch v {\n  1 -> \"one\"\n}\n",
         "OK:String(\"one\")",
     ),
-    ("worker_stmt", "worker w {\n  1\n}\n", "OK:Nil"),
-    ("transaction_stmt", "transaction {\n  1\n}\n", "OK:Nil"),
     ("macro_stmt", "macro m(x) {\n  x\n}\n", "OK:Nil"),
     (
         "trait_stmt",
@@ -188,45 +184,15 @@ fn pipe_into_named_function_works() {
     // spec :479 `let result = 5 |> double  -- 10` 那行**没给 `double` 的定义**，
     // 照抄必然报 "Value is not callable: nil"。补上定义即通过 —— 说明
     // `|>` 本身没问题，spec 那行只是不自足。
-    let got = pipe("fn double(x) {\n  x * 2\n}\nlet result = 5 |> double\nresult\n");
-    assert!(
-        got == "OK:Int(10)" || got.starts_with("COMPILE-ERR"),
-        "补全定义后 `5 |> double` 应得 10.0，实得 {got}"
+    let got = pipe("fn double(x: int) -> int {\n  x * 2\n}\nlet result = 5 |> double\nresult\n");
+    assert_eq!(
+        got, "OK:Int(10)",
+        "canonical v2 named-function pipe 应得 10"
     );
-    // 若上面因 task 不可当值而跳过，用闭包形式再确认一次
-    if got.starts_with("COMPILE-ERR") {
-        let alt = pipe("let double = fn(x) x * 2 end\nlet result = 5 |> double\nresult\n");
-        assert_eq!(alt, "OK:Int(10)", "闭包形式的 `|>` 应得 10.0");
-    }
 }
 
-/// v0.104.6 D41：spec §14.2 说**所有**块体都是 `{ statement }`，而
-/// `statement` 含 23 项产生式 —— 按字面读，**声明类语句也可以嵌套**在任何
-/// 块体里。实现只支持它们在**顶层**。
-///
-/// 实测（真实 CLI `mora run`）：下列源码在顶层跑得好好的，**放进 `for` 体
-/// 就 `Failed to parse`**。
-///
-/// | 产生式 | 顶层 | 嵌 `for` 体 | 嵌 `task` 体 |
-/// |---|---|---|---|
-/// | `task_stmt` | OK | 失败 | 失败 |
-/// | `macro_stmt` | OK | 失败 | 失败 |
-/// | `update_stmt` | OK | 失败 | 失败 |
-/// | `orchestrate` | OK | 失败 | 失败 |
-/// | `import_stmt` | 运行期解析 | 失败 | 失败 |
-///
-/// 机制：`旧前端` 有**两个**语句分派器 —— `emit_statement_w`（顶层）与
-/// `emit_statement_expr_w`（嵌套）。后者只覆盖「动作类」语句，**不含任何
-/// 声明类**。`worker` / `parallel` / `observe` / `transaction` 等能嵌套正是因为
-/// 它们在后者里；`macro` 不能嵌套却能嵌进 `with` 块，说明这不是刻意的
-/// 「声明不可嵌套」规则，而是**分派器的覆盖缺口**。
-///
-/// **但仍不擅自实现**：把 `task` 放进 `for` 体要先定作用域规则 ——
-/// 循环外的代码看得见吗？每轮迭代重新定义一次吗？闭包捕获还是全局？
-/// 这是语言设计决定，与已挂起的 `trait`/`impl` 前端同性质。
-///
-/// 本测试记录当前状态。将来实现了，本测试会失败并提示把这些用例补进
-/// `STATEMENT_CASES`。
+/// 语法 v2 的声明类语句只允许出现在顶层；`for` 等块体接受动作类语句，
+/// 但不接受 `fn` / `macro` / `mod` 声明。该规则由规范与 parser 共同保证。
 #[test]
 fn declaration_statements_are_top_level_only() {
     // (名称, 嵌套上下文, 语句)
@@ -247,8 +213,8 @@ fn declaration_statements_are_top_level_only() {
         let got = pipe(src);
         assert!(
             got.starts_with("COMPILE-ERR"),
-            "{name} 目前只能在顶层出现（嵌套分派器 emit_statement_expr_w 不含\
-             声明类语句）。若已支持嵌套，请把它补进 STATEMENT_CASES 并删除本测试。\
+            "{name} 只能出现在顶层；块体内的声明类语句必须编译期拒绝。\
+             若规范变更允许嵌套，请同步更新规范、正向用例与本测试。\
              实得（src={src:?}）：{got}"
         );
     }
@@ -259,7 +225,7 @@ fn declaration_statements_are_top_level_only() {
 #[test]
 fn declaration_statements_work_at_top_level() {
     for (name, src) in [
-        ("task_stmt", "fn t() {\n  1\n}\nt()\n"),
+        ("fn_stmt", "fn t() {\n  1\n}\nt()\n"),
         ("macro_stmt", "macro m(x) {\n  x\n}\n1\n"),
     ] {
         let got = pipe(src);

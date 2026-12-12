@@ -192,3 +192,11 @@ No new concerns were introduced. The previously recorded R5 dependency-convergen
 - Documentation guards: `cargo test --test doc_link_hygiene --test mora_syntax_forms --test agent_context_authority --test readme_code_block_census --test spec_code_block_census` — 12 passed; 0 failed; 0 ignored; log `target/r4-4-fix-round-2-focused-docs.log`.
 - Contract/classification/architecture guards: `cargo test --test spec_ebnf_census --test spec_ebnf_parity --test spec_ebnf_surface --test spec_ebnf_wellformedness --test test_classification --test frontend_rewrite_test_migration --test core_architecture_guard` — 33 passed; 0 failed; 0 ignored; log `target/r4-4-fix-round-2-focused-guards.log`.
 - Formatting, Clippy, and `git diff --check`: PASS.
+
+## Final gate and cleanup
+
+- Final plan gate: exit 0; verdict **PASS** (`post-R4-4`, review verdict `clean`).
+- Preserved gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-4-gate.log`.
+- Cleanup: the first invocation exited 101 because `target/CACHEDIR.TAG` was missing after the gate; after restoring the standard Cargo cache-directory signature, the exact cleanup command was rerun and exited 0.
+- Cleanup totals: 20,248 files removed; 13.9 GiB total.
+- Post-cleanup verification: `target/` absent; worktree clean.

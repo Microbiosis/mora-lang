@@ -314,6 +314,7 @@ fn param(name: &str, ty: Option<Type>) -> HirParam {
         name: name.to_string(),
         type_hint: ty.map(mora::common::types::TypeHint),
         default: None,
+        span: HirSpan::new(Span::new(0, 0)),
     }
 }
 

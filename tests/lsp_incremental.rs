@@ -170,3 +170,81 @@ fn analysis_snapshot_exposes_all_provider_channels() {
     let _: &Vec<_> = &snapshot.references;
     assert!(!snapshot.types.is_empty());
 }
+
+#[test]
+fn multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild() {
+    let source = "task multiline(\n  first: int,\n  second: string,\n  third: bool\n): bool ! pure\n  return third\nend\nstruct Holder\n  marker: int\nend\nimpl Holder\n  task method(\n    fourth: int,\n    fifth: string,\n    sixth: bool\n  ): bool ! pure\n    return sixth\n  end\nend\ntask closure_user(): bool\n  let choose = fn(\n    seventh: int,\n    eighth: string,\n    ninth: bool\n  ) return ninth end\n  return choose(1, \"x\", true)\nend\n";
+    let mut cache = CachedDocumentTree::open(A, "let seed = 1\n");
+    cache.did_change(A, source);
+    let rebuilt = cache.module(A).expect("rebuilt module");
+    let fresh = CachedDocumentTree::open(A, source);
+    let fresh = fresh.module(A).expect("fresh module");
+    let expected = [
+        ("first", source.find("first").expect("first parameter")),
+        ("second", source.find("second").expect("second parameter")),
+        ("third", source.find("third").expect("third parameter")),
+        ("fourth", source.find("fourth").expect("fourth parameter")),
+        ("fifth", source.find("fifth").expect("fifth parameter")),
+        ("sixth", source.find("sixth").expect("sixth parameter")),
+        (
+            "seventh",
+            source.find("seventh").expect("seventh parameter"),
+        ),
+        ("eighth", source.find("eighth").expect("eighth parameter")),
+        ("ninth", source.find("ninth").expect("ninth parameter")),
+    ];
+
+    for tree in [&rebuilt.tree, &fresh.tree] {
+        let params: Vec<_> = tree
+            .snapshot
+            .symbols
+            .iter()
+            .filter(|symbol| symbol.kind == "param")
+            .collect();
+        assert_eq!(params.len(), expected.len());
+        for (symbol, (name, start)) in params.iter().zip(expected) {
+            assert_eq!(symbol.name, name);
+            assert_eq!(symbol.range.start, start);
+            assert_eq!(symbol.range.end, start + name.len());
+        }
+    }
+
+    assert_eq!(
+        rebuilt.tree.snapshot.symbols.len(),
+        fresh.tree.snapshot.symbols.len()
+    );
+    for (left, right) in rebuilt
+        .tree
+        .snapshot
+        .symbols
+        .iter()
+        .zip(&fresh.tree.snapshot.symbols)
+    {
+        assert_eq!(
+            (left.name.as_str(), left.kind, left.range),
+            (right.name.as_str(), right.kind, right.range)
+        );
+    }
+    for (left, right) in rebuilt
+        .tree
+        .snapshot
+        .references
+        .iter()
+        .zip(&fresh.tree.snapshot.references)
+    {
+        assert_eq!(
+            (
+                left.symbol_id,
+                left.name.as_str(),
+                left.range,
+                left.declaration
+            ),
+            (
+                right.symbol_id,
+                right.name.as_str(),
+                right.range,
+                right.declaration
+            )
+        );
+    }
+}

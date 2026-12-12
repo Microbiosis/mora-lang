@@ -796,7 +796,7 @@
     },
     "tests/lsp_incremental.rs": {
       "class": "Contract",
-      "note": "R4-2 contracts for per-module incremental CST reuse, deterministic read-only snapshots, and formatter-cache preservation."
+      "note": "R4-2 contracts for per-module incremental CST reuse, deterministic read-only snapshots, formatter-cache preservation, and exact multiline parameter symbols."
     },
     "tests/lsp_incremental_sync.rs": {
       "class": "Contract",
@@ -804,7 +804,7 @@
     },
     "tests/lsp_no_reparse.rs": {
       "class": "Contract",
-      "note": "R4-2 contracts for snapshot-only request handlers, scope-aware rename/references, unified coordinates, and structured macro provenance."
+      "note": "R4-2 contracts for snapshot-only request handlers, scope-aware rename/references, multiline parameter navigation, unified coordinates, and structured macro provenance."
     },
     "tests/lsp_negative_position.rs": {
       "class": "Regression",
@@ -1704,6 +1704,26 @@
     "src/lsp/document.rs::malformed_jump_suffix_clears_hir_and_snapshot": {
       "class": "Regression",
       "note": "R2-5 Fix Round 1 regression preventing LSP symbol and typed snapshots from malformed jump HIR."
+    },
+    "tests/lsp_incremental.rs::multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild": {
+      "class": "Regression",
+      "note": "R4-2 Fix Round 1 regression for exact, deterministic multiline task/method/closure parameter symbol ranges."
+    },
+    "tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover": {
+      "class": "Regression",
+      "note": "R4-2 Fix Round 1 regression for multiline task parameter rename, references, definition, and hover."
+    },
+    "tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover": {
+      "class": "Regression",
+      "note": "R4-2 Fix Round 1 regression for multiline method parameter rename, references, definition, and hover."
+    },
+    "tests/lsp_no_reparse.rs::multiline_closure_parameters_support_rename_references_definition_and_hover": {
+      "class": "Regression",
+      "note": "R4-2 Fix Round 1 regression for multiline closure parameter rename, references, definition, and hover."
+    },
+    "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged": {
+      "class": "Regression",
+      "note": "R4-2 Fix Round 1 regression preserving single-line task parameter navigation."
     }
   }
 }

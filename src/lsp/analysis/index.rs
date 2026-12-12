@@ -153,16 +153,9 @@ impl<'a> SymbolBuilder<'a> {
                         node: None,
                     });
                 }
-                let param_anchor = method_range.map_or(anchor, |range| range.end);
                 out.push(Work::ExitScope);
                 out.push(Work::Stmt(body));
-                push_params(
-                    params,
-                    param_anchor,
-                    header_limit(self.text, param_anchor, body.span.source_span.start()),
-                    self.text,
-                    out,
-                );
+                push_params(params, self.text, self.source_id, out);
                 out.push(Work::EnterScope);
             }
         }
@@ -315,19 +308,9 @@ impl<'a> SymbolBuilder<'a> {
                         node: Some(stmt.id()),
                     });
                 }
-                let limit = header_limit(
-                    self.text,
-                    stmt.span.source_span.start(),
-                    body.span.source_span.start(),
-                );
-                let param_anchor = self
-                    .symbol_by_node
-                    .get(&stmt.id())
-                    .and_then(|id| self.symbols.get(*id))
-                    .map_or(stmt.span.source_span.start(), |symbol| symbol.range.end);
                 out.push(Work::ExitScope);
                 out.push(Work::Stmt(body));
-                push_params(params, param_anchor, limit, self.text, out);
+                push_params(params, self.text, self.source_id, out);
                 out.push(Work::EnterScope);
             }
             HirStmtKind::Loop {
@@ -528,17 +511,7 @@ impl<'a> SymbolBuilder<'a> {
             HirExprKind::Closure { params, body, .. } => {
                 out.push(Work::ExitScope);
                 out.push(Work::Stmt(body));
-                push_params(
-                    params,
-                    expr.span.source_span.start(),
-                    header_limit(
-                        self.text,
-                        expr.span.source_span.start(),
-                        body.span.source_span.start(),
-                    ),
-                    self.text,
-                    out,
-                );
+                push_params(params, self.text, self.source_id, out);
                 out.push(Work::EnterScope);
             }
             HirExprKind::Match { scrutinee, arms } => {
@@ -673,24 +646,25 @@ fn push_exprs<'a>(exprs: impl Iterator<Item = &'a HirExpr>, out: &mut Vec<Work<'
 
 fn push_params<'a>(
     params: &'a [HirParam],
-    anchor: usize,
-    limit: usize,
     text: &str,
+    source_id: SourceId,
     out: &mut Vec<Work<'a>>,
 ) {
     let mut sequential = Vec::new();
-    let mut cursor = anchor;
     for param in params {
-        if let Some(range) = identifier_in(text, &param.name, cursor, limit) {
+        let span = param.span.source_span;
+        if span.source_id() == source_id
+            && let Some(identifier) = text.get(span.start()..span.end())
+            && identifier == param.name
+        {
             sequential.push(Work::Declare(Declaration {
                 name: &param.name,
                 kind: "param",
-                range,
+                range: ByteRange::new(span.start(), span.end()),
                 detail: param.type_hint.as_ref().map(ToString::to_string),
                 completion_detail: None,
                 node: None,
             }));
-            cursor = range.end;
         }
         if let Some(default) = &param.default {
             sequential.push(Work::Expr(default));

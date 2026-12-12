@@ -90,6 +90,7 @@ fn identity_inference_yields_forall() {
             name: "x".to_string(),
             type_hint: None,
             default: None,
+            span: HirSpan::new(Span::new(0, 0)),
         }],
         body: Box::new(body),
     });
@@ -209,6 +210,7 @@ fn let_binding_is_polymorphic() {
             name: "x".to_string(),
             type_hint: None,
             default: None,
+            span: HirSpan::new(Span::new(0, 0)),
         }],
         body: Box::new(body),
     });

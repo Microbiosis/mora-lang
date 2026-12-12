@@ -572,14 +572,25 @@ impl<'a> Lower<'a> {
                 if param_node.kind() != SyntaxKind::Param {
                     continue;
                 }
-                let name = self.first_ident(&param_node).unwrap_or_default();
-                if name.is_empty() {
+                let Some(name_token) = param_node
+                    .descendant_tokens()
+                    .into_iter()
+                    .find(|token| token.kind() == SyntaxKind::Ident)
+                else {
                     // 关键字 token 在形参名位不能当名字：否则调用点永远引用不到。
                     let offset = param_node.text_range().0;
                     let line = self.span(offset).line + 1;
                     self.fail_at(offset, &format!("关键字不能作形参名（line {line}）"));
                     continue;
-                }
+                };
+                let name = name_token.text().to_string();
+                let (start, end) = name_token.text_range();
+                let span = HirSpan::at_range(
+                    self.source_id,
+                    start as usize,
+                    end as usize,
+                    self.span(start),
+                );
                 let type_hint = self
                     .type_refs(&param_node)
                     .first()
@@ -589,6 +600,7 @@ impl<'a> Lower<'a> {
                     name,
                     type_hint,
                     default,
+                    span,
                 });
             }
         }

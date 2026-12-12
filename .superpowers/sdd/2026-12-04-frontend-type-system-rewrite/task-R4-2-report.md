@@ -38,3 +38,42 @@ Base HEAD: `9e54df1b1ebf44ad06b55583c6a825399f8a8a95`
 - `tests/lsp_no_reparse.rs::all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged`
 - `tests/lsp_no_reparse.rs::position_conversion_has_one_implementation_path`
 - `tests/lsp_no_reparse.rs::snapshot_diagnostics_keep_structured_macro_provenance`
+
+## Fix Round 1 — Multiline Parameter Symbols
+
+Base HEAD: `1e98c3b2e59d29f143ce382c119e10ec4eea7b14`
+
+### Implementation
+
+- Added an exact source-aware identifier span to `HirParam`; HIR lowering now records the real CST identifier token range for task, method, and closure parameters.
+- Preserved parameter spans through explicit HIR clone/reidentification and represented synthetic MIR-only parameters with an empty source anchor.
+- Replaced first-line header scanning in the LSP symbol projection with the parameter's exact source range. Parameters are declared in lexical scope before body traversal for functions, trait/impl methods, and closures.
+- Kept the fix scoped to currently valid syntax: multiline `task`, methods declared with `task` inside `impl`, closures, and a single-line `task` control. Top-level `fn` grammar remains R4-3 work.
+- Updated the dynamic-`any` census line references after the synthetic-parameter constructor added one source line.
+
+### Regressions
+
+- `tests/lsp_incremental.rs::multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild`
+- `tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover`
+- `tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover`
+- `tests/lsp_no_reparse.rs::multiline_closure_parameters_support_rename_references_definition_and_hover`
+- `tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged`
+
+The exact-symbol regression checks all nine parameters across a multiline task, method, and closure in both rebuilt and fresh snapshots. Navigation regressions exercise rename and references from both declaration and body use, plus definition and hover. Existing scope/shadowing and request-time no-reparse tests remain green.
+
+RED evidence is retained at `target/r4-2-fix-round-1-red.log`. The original partial method case used invalid top-level-style `fn` syntax inside `impl`; it was corrected to the valid method form (`task`) per the resume brief's scope correction.
+
+### Verification
+
+- Focused matrix: `target/r4-2-fix-round-1-focused.log`; 40 passed, 0 failed.
+- Classification and A10 guards: 11 passed, 0 failed.
+- Full serialized suite: `target/r4-2-fix-round-1-all-targets.log`; 298 result blocks; 2651 passed, 0 failed, 2 ignored; exit 0.
+- `cargo fmt --all -- --check`: passed.
+- `cargo clippy --all-targets --all-features -- -D warnings`: passed.
+- `git diff --check`: passed.
+
+### A10 and Classification
+
+- A10: 550 entries = 512 additions + 34 removals + 4 semantic replacements.
+- A10 reconciliation: `2173 - 34 + 512 = 2651`.
+- All five new passed tests are registered in the A10 ledger and have explicit `Regression` classification overrides.

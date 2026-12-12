@@ -12,8 +12,8 @@ use crate::common::results::{CastKind, ConstantValue, MethodMember, MethodOwner}
 use crate::common::types::{Type, TypeHint};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
-    HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpawnTarget, HirStmt, HirStmtKind,
-    LabelId, TypeckResults, children_of_expr, children_of_stmt,
+    HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpan, HirSpawnTarget, HirStmt,
+    HirStmtKind, LabelId, TypeckResults, children_of_expr, children_of_stmt,
 };
 use crate::mir::control::ir::{
     BasicBlock, BlockId, BuiltinFnId, CaptureSource, ControlConst, ControlFunction, ControlInst,
@@ -1451,6 +1451,7 @@ impl ScopeStack {
                 name: n.clone(),
                 type_hint: None,
                 default: None,
+                span: HirSpan::new(body.span.span),
             })
             .collect();
         self.lower_child_fn_with_params(

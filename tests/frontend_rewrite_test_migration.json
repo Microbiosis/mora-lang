@@ -3777,6 +3777,41 @@
       "reason": "R4-2 preserves R3-3 graph-aware macro diagnostic labels, notes, and expansion backtrace in snapshot diagnostics.",
       "related_item": "Task R4-2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild",
+      "category": "added",
+      "reason": "R4-2 Fix Round 1 proves every multiline task, method, and closure parameter has its exact identifier range and rebuilds deterministically.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover",
+      "category": "added",
+      "reason": "R4-2 Fix Round 1 regresses rename, references, definition, and hover for multiline task parameters.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover",
+      "category": "added",
+      "reason": "R4-2 Fix Round 1 regresses rename, references, definition, and hover for multiline method parameters.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::multiline_closure_parameters_support_rename_references_definition_and_hover",
+      "category": "added",
+      "reason": "R4-2 Fix Round 1 regresses rename, references, definition, and hover for multiline closure parameters.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged",
+      "category": "added",
+      "reason": "R4-2 Fix Round 1 preserves existing single-line task parameter navigation while fixing multiline headers.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
     }
   ]
 }

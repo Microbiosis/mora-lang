@@ -71,6 +71,7 @@ fn param(name: &str, ty: Option<Type>) -> HirParam {
         name: name.to_string(),
         type_hint: ty.map(TypeHint),
         default: None,
+        span: span(0),
     }
 }
 

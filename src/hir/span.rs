@@ -109,6 +109,15 @@ impl HirSpan {
         }
     }
 
+    /// 为真实 CST token 建立覆盖其完整标识符范围的 source-aware 锚点。
+    pub fn at_range(source_id: SourceId, start: usize, end: usize, span: Span) -> Self {
+        Self {
+            span,
+            source_span: SourceSpan::new(source_id, start, end),
+            expansion: None,
+        }
+    }
+
     pub fn expanded(span: Span, expansion: ExpansionId) -> Self {
         Self {
             span,

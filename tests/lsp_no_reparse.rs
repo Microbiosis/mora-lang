@@ -56,6 +56,64 @@ fn positions(value: &JsonValue) -> Vec<(i64, i64)> {
     out
 }
 
+fn assert_parameter_navigation(
+    source: &str,
+    name: &str,
+    ty: &str,
+    declaration: (i64, i64),
+    body_use: (i64, i64),
+) {
+    let docs = docs(source);
+    for cursor in [declaration, body_use] {
+        assert_eq!(
+            positions(&rename_v3(&docs, &rename_params(cursor.0, cursor.1))),
+            vec![declaration, body_use],
+            "rename from {cursor:?}"
+        );
+        assert_eq!(
+            positions(&references_v3(&docs, &params(cursor.0, cursor.1))),
+            vec![body_use]
+        );
+        assert_eq!(
+            positions(&definition_v3(&docs, &params(cursor.0, cursor.1))),
+            vec![declaration]
+        );
+        let hover = hover_v3(&docs, &params(cursor.0, cursor.1)).expect("parameter hover");
+        let hover = format!("{hover:?}");
+        assert!(hover.contains(name), "hover lost {name}: {hover}");
+        assert!(hover.contains(ty), "hover lost {ty}: {hover}");
+    }
+}
+
+#[test]
+fn multiline_task_parameters_support_rename_references_definition_and_hover() {
+    let source = "task multiline_task(\n  first: int,\n  middle: string,\n  last: bool\n): bool ! pure\n  return last\nend\n";
+    assert_parameter_navigation(source, "last", "bool", (3, 2), (5, 9));
+}
+
+#[test]
+fn multiline_method_parameters_support_rename_references_definition_and_hover() {
+    let source = "struct Holder\n  marker: int\nend\nimpl Holder\n  task multiline_method(\n    first: int,\n    middle: string,\n    last: bool\n  ): bool ! pure\n    return last\n  end\nend\n";
+    assert_parameter_navigation(source, "last", "bool", (7, 4), (9, 11));
+}
+
+#[test]
+fn multiline_closure_parameters_support_rename_references_definition_and_hover() {
+    let source = "task use_closure(): bool\n  let choose = fn(\n    first: int,\n    middle: string,\n    last: bool\n  ) return last end\n  return choose(1, \"x\", true)\nend\n";
+    assert_parameter_navigation(source, "last", "bool", (4, 4), (5, 11));
+}
+
+#[test]
+fn single_line_task_parameter_navigation_is_unchanged() {
+    assert_parameter_navigation(
+        "task single(value: int): int\n  return value\nend\n",
+        "value",
+        "int",
+        (0, 12),
+        (1, 9),
+    );
+}
+
 #[test]
 fn all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged() {
     let docs = docs("let x=--1\nlet y = x + 2\nfn f(a: Int) -> Int\n  a + y\nend\n");

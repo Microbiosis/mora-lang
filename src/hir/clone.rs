@@ -247,6 +247,7 @@ fn rebuild_params(src: &[HirParam], kids: &mut Kids) -> Vec<HirParam> {
             name: param.name.clone(),
             type_hint: param.type_hint.clone(),
             default: kids.opt_expr(param.default.is_some()),
+            span: param.span,
         })
         .collect()
 }

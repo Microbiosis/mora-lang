@@ -581,6 +581,7 @@ fn synthetic_pipe_value_rhs_applies_closure() {
                 name: "x".to_string(),
                 type_hint: Some(TypeHint::from_type(Type::Int)),
                 default: None,
+                span: HirSpan::new(Span::new(0, 0)),
             }],
             body: Box::new(body),
         },

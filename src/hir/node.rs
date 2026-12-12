@@ -67,6 +67,8 @@ pub struct HirParam {
     pub name: String,
     pub type_hint: Option<TypeHint>,
     pub default: Option<HirExpr>,
+    /// Exact source range of the parameter identifier.
+    pub span: HirSpan,
 }
 
 /// 匹配模式（纯数据，无身份字段，可 Clone）。

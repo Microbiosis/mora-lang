@@ -77,3 +77,11 @@ RED evidence is retained at `target/r4-2-fix-round-1-red.log`. The original part
 - A10: 550 entries = 512 additions + 34 removals + 4 semantic replacements.
 - A10 reconciliation: `2173 - 34 + 512 = 2651`.
 - All five new passed tests are registered in the A10 ledger and have explicit `Regression` classification overrides.
+
+## Final acceptance
+
+- Final verdict: **APPROVE / clean**
+- Final HEAD: `fb758b12182a8751e3af85e3ba81bb07a8757b07`
+- Full serialized suite: `target/r4-2-fix-round-1-all-targets.log`; 298 result blocks; 2651 passed, 0 failed, 2 ignored; exit 0.
+- Independent re-review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-2-fix-round-1-rereview.md`; **APPROVE / clean**.
+- Preconditions: final HEAD matches the approved implementation HEAD, the re-review range ends at that HEAD, the worktree is clean, and no R4-3 implementation report exists.

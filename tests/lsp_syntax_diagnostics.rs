@@ -16,7 +16,7 @@
 //! 修法：把 parser 的错误消息转成一条 `severity=1` / `source="mora-parser"`
 //! 的诊断，行号从消息里的 `at line N` 提取。
 
-use mora::lsp::document::CachedDocumentTree;
+use mora::lsp::document::DocumentTree;
 use mora::test_support::TempDir;
 use std::process::Command;
 
@@ -224,7 +224,7 @@ fn d101_valid_source_produces_no_diagnostics() {
 
 #[test]
 fn lsp_cst_diagnostics_keep_nonzero_source_id() {
-    let tree = CachedDocumentTree::build("match value { 1 }");
+    let tree = DocumentTree::build("match value { 1 }");
     let diagnostics = tree.cst.diagnostics();
     assert!(!diagnostics.is_empty());
     assert!(

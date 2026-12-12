@@ -794,9 +794,17 @@
       "class": "Contract",
       "note": "Contract tests for lsp_hover_annotations."
     },
+    "tests/lsp_incremental.rs": {
+      "class": "Contract",
+      "note": "R4-2 contracts for per-module incremental CST reuse, deterministic read-only snapshots, and formatter-cache preservation."
+    },
     "tests/lsp_incremental_sync.rs": {
       "class": "Contract",
       "note": "Contract tests for lsp_incremental_sync."
+    },
+    "tests/lsp_no_reparse.rs": {
+      "class": "Contract",
+      "note": "R4-2 contracts for snapshot-only request handlers, scope-aware rename/references, unified coordinates, and structured macro provenance."
     },
     "tests/lsp_negative_position.rs": {
       "class": "Regression",

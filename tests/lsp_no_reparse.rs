@@ -1,0 +1,182 @@
+//! R4-2: requests consume snapshots only; rename follows lexical bindings.
+
+use mora::flow::json::{JsonParser, JsonValue};
+use mora::lsp::providers::{
+    completion_v3, definition_v3, document_symbol_v3, folding_range_v3, formatting, hover_v3,
+    references_v3, rename_v3, semantic_tokens_v3,
+};
+use mora::lsp::server::DocumentState;
+use std::collections::HashMap;
+
+const URI: &str = "file:///r4-2-no-reparse.mora";
+
+fn params(line: i64, character: i64) -> JsonValue {
+    JsonParser::new(&format!(
+        r#"{{"textDocument":{{"uri":"{URI}"}},"position":{{"line":{line},"character":{character}}}}}"#
+    ))
+    .parse_value()
+    .expect("params JSON")
+}
+
+fn rename_params(line: i64, character: i64) -> JsonValue {
+    JsonParser::new(&format!(
+        r#"{{"textDocument":{{"uri":"{URI}"}},"position":{{"line":{line},"character":{character}}},"newName":"renamed"}}"#
+    ))
+    .parse_value()
+    .expect("rename params JSON")
+}
+
+fn docs(text: &str) -> HashMap<String, DocumentState> {
+    HashMap::from([(URI.to_string(), DocumentState::for_test(URI, text))])
+}
+
+fn positions(value: &JsonValue) -> Vec<(i64, i64)> {
+    fn visit(value: &JsonValue, out: &mut Vec<(i64, i64)>) {
+        match value {
+            JsonValue::Array(items) => items.iter().for_each(|item| visit(item, out)),
+            JsonValue::Object(object) => {
+                if let Some(start) = object.get("start") {
+                    visit(start, out);
+                } else {
+                    if let (Some(JsonValue::Number(line)), Some(JsonValue::Number(character))) =
+                        (object.get("line"), object.get("character"))
+                    {
+                        out.push((*line as i64, *character as i64));
+                    }
+                    object.values().for_each(|item| visit(item, out));
+                }
+            }
+            _ => {}
+        }
+    }
+    let mut out = Vec::new();
+    visit(value, &mut out);
+    out.sort_unstable();
+    out.dedup();
+    out
+}
+
+#[test]
+fn all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged() {
+    let docs = docs("let x=--1\nlet y = x + 2\nfn f(a: Int) -> Int\n  a + y\nend\n");
+    let before = mora::lsp::document::build_counts();
+    let formatter_before = mora::lsp::document::formatter_cst_build_count();
+
+    let _ = hover_v3(&docs, &params(1, 8));
+    let _ = completion_v3(&docs, &params(1, 0));
+    let _ = definition_v3(&docs, &params(1, 8));
+    let _ = references_v3(&docs, &params(1, 8));
+    let _ = document_symbol_v3(&docs, &params(0, 0));
+    let _ = semantic_tokens_v3(&docs, &params(0, 0));
+    let _ = folding_range_v3(&docs, &params(0, 0));
+    let _ = rename_v3(&docs, &rename_params(1, 8));
+    let _ = formatting(&docs, &params(0, 0), false);
+    let ranged = JsonParser::new(
+        r#"{"textDocument":{"uri":"file:///r4-2-no-reparse.mora"},"range":{"start":{"line":0,"character":0},"end":{"line":1,"character":5}}}"#,
+    )
+    .parse_value()
+    .expect("range params");
+    let _ = formatting(&docs, &ranged, true);
+
+    assert_eq!(mora::lsp::document::build_counts(), before);
+    assert_eq!(
+        mora::lsp::document::formatter_cst_build_count(),
+        formatter_before
+    );
+}
+
+#[test]
+fn rename_and_references_are_scope_aware_for_shadowed_parameters() {
+    let source = "let x = 1\ntask outer(x: Int)\n  let y = x + 1\n  return y\nend\ntask inner()\n  return x\nend\n";
+    let docs = docs(source);
+    let baseline = positions(&rename_v3(&docs, &rename_params(1, 11)));
+    assert_eq!(baseline, vec![(1, 11), (2, 10)]);
+
+    let references = positions(&references_v3(&docs, &params(1, 11)));
+    assert_eq!(references, vec![(2, 10)]);
+    let definitions = positions(&definition_v3(&docs, &params(2, 10)));
+    assert_eq!(definitions, vec![(1, 11)]);
+}
+
+#[test]
+fn hover_uses_the_binding_in_the_cursor_scope() {
+    let source = "let x = \"root\"\ntask outer(x: Int)\n  return x\nend\n";
+    let docs = docs(source);
+    let outer = hover_v3(&docs, &params(2, 9)).expect("outer hover");
+    let root = hover_v3(&docs, &params(0, 4)).expect("root hover");
+    assert!(format!("{outer:?}").contains("int"));
+    assert!(format!("{root:?}").contains("string"));
+    assert_ne!(outer, root);
+}
+
+#[test]
+fn position_conversion_has_one_implementation_path() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/lsp");
+    let mut files = vec![root.join("server.rs")];
+    for entry in std::fs::read_dir(root.join("providers")).expect("providers directory") {
+        let path = entry.expect("provider entry").path();
+        if path.extension().is_some_and(|extension| extension == "rs")
+            && path.file_name().and_then(|name| name.to_str()) != Some("position.rs")
+        {
+            files.push(path);
+        }
+    }
+    let mut violations = Vec::new();
+    for file in files {
+        let source = std::fs::read_to_string(&file).expect("provider source");
+        for (index, line) in source.lines().enumerate() {
+            let trimmed = line.trim_start();
+            if trimmed.starts_with("//") {
+                continue;
+            }
+            if [
+                "fn position_to_byte",
+                "fn byte_to_position",
+                "char_to_utf16_col(",
+                "utf16_to_char_col(",
+            ]
+            .iter()
+            .any(|needle| line.contains(needle))
+            {
+                violations.push(format!("{}:{}", file.display(), index + 1));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "duplicate coordinate conversion paths: {violations:?}"
+    );
+}
+
+#[test]
+fn snapshot_diagnostics_keep_structured_macro_provenance() {
+    let temp = mora::test_support::TempDir::new("r4_2_macro_provenance");
+    let module = temp.path().join("macro_definitions.mora");
+    std::fs::write(
+        &module,
+        "export macro inner(x)\n  x\nend\nexport macro outer()\n  inner()\nend",
+    )
+    .expect("write imported macro module");
+    let import = module.to_string_lossy().replace('\\', "/");
+    let source = format!("import \"{import}\"\nouter()\n");
+    let document = DocumentState::for_test(URI, &source);
+    let diagnostic = document
+        .tree
+        .snapshot
+        .diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("E3201"))
+        .expect("macro diagnostic in snapshot");
+    let structured = diagnostic
+        .structured
+        .as_ref()
+        .expect("structured diagnostic");
+    assert!(structured.labels.iter().any(|label| label.primary));
+    assert!(structured.labels.iter().any(|label| !label.primary));
+    assert!(
+        structured
+            .notes
+            .iter()
+            .any(|note| note.contains("expansion backtrace"))
+    );
+}

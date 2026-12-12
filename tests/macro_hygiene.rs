@@ -407,6 +407,8 @@ fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() 
 
     let document = mora::lsp::server::DocumentState::for_test("file:///macro_error.mora", source);
     let diagnostic = document
+        .tree
+        .snapshot
         .diagnostics
         .iter()
         .find(|diagnostic| diagnostic.message.contains("E3201"))
@@ -611,6 +613,8 @@ fn lsp_imported_macro_diagnostics_match_cli_structure() {
     let document =
         mora::lsp::server::DocumentState::for_test("file:///macro_diagnostic_root.mora", source);
     let lsp = document
+        .tree
+        .snapshot
         .diagnostics
         .iter()
         .find(|diagnostic| diagnostic.message.contains("E3201"))

@@ -1,6 +1,6 @@
-//! LSP 各 method 的 Provider 实现（统一消费 lsp::document::CachedDocumentTree）。
+//! LSP 各 method 的 Provider 实现（统一消费 lsp::analysis::AnalysisSnapshot）。
 //!
-//! 每个 Provider 只读缓存树：CST（格式化）、HIR（符号遍历）、分析快照（类型结论）。
+//! 每个 Provider 只读缓存快照；格式化额外读取 formatter-specific v2 CST。
 //! 请求期不重新解析、不重新推断 —— 构建发生在 didOpen / didChange。
 
 mod completion;
@@ -17,6 +17,7 @@ mod symbols;
 
 pub use completion::completion_v3;
 pub use definition::definition_v3;
+pub(crate) use folding::fold_ranges;
 pub use folding::folding_range_v3;
 pub use formatting::formatting;
 pub use hover::hover_v3;

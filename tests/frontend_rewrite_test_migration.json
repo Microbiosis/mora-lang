@@ -3714,6 +3714,69 @@
       "reason": "R4-1 regresses fail-closed lowering when a typed tensor plan operation is tampered with.",
       "related_item": "Task R4-1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::did_change_reparses_only_changed_module_and_requests_do_not_retypecheck",
+      "category": "added",
+      "reason": "R4-2 proves a module B edit leaves module A CST and analysis identity untouched and requests do not retypecheck.",
+      "related_item": "Task R4-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::deterministic_snapshot_rebuild_matches_fresh_open",
+      "category": "added",
+      "reason": "R4-2 proves incremental HIR/type/LSP snapshot rebuilds are deterministic and match a fresh open.",
+      "related_item": "Task R4-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::did_change_reuses_unchanged_cst_subtrees_and_formatter_cache",
+      "category": "added",
+      "reason": "R4-2 preserves incremental production/formatter CST subtree reuse and the formatter-specific cache invariant.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::analysis_snapshot_exposes_all_provider_channels",
+      "category": "added",
+      "reason": "R4-2 pins the diagnostics, symbols, types, hover, and references snapshot channels.",
+      "related_item": "Task R4-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged",
+      "category": "added",
+      "reason": "R4-2 proves every LSP request handler reads cached analysis without parsing, HIR rebuilding, elaboration, or formatter CST rebuilds.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::rename_and_references_are_scope_aware_for_shadowed_parameters",
+      "category": "added",
+      "reason": "R4-2 proves rename, references, and definition resolve the cursor's lexical binding rather than every same-named declaration.",
+      "related_item": "Task R4-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::hover_uses_the_binding_in_the_cursor_scope",
+      "category": "added",
+      "reason": "R4-2 proves hover uses the lexically resolved binding and its type in the cursor scope.",
+      "related_item": "Task R4-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::position_conversion_has_one_implementation_path",
+      "category": "added",
+      "reason": "R4-2 prevents providers from duplicating UTF-16/UTF-8 coordinate conversion outside the shared position entrypoint.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::snapshot_diagnostics_keep_structured_macro_provenance",
+      "category": "added",
+      "reason": "R4-2 preserves R3-3 graph-aware macro diagnostic labels, notes, and expansion backtrace in snapshot diagnostics.",
+      "related_item": "Task R4-2",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -139,7 +139,7 @@ fn pub_fn_census() -> BTreeMap<String, (String, usize)> {
     out
 }
 
-/// **普查规模**：`pub fn` 总数落在 `[250, 775]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
+/// **普查规模**：`pub fn` 总数落在 `[250, 790]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
 /// 树架构 Stage C/C1 新增无损 CST 基座，R1-1 增加中立前端契约，R1-6 增加唯一公开的 v2 CST 入口后）。
 ///
 /// 低于下界说明抽样的源码树变了；高于上界说明**新增了大量 public API**，
@@ -186,9 +186,13 @@ fn d386_pub_fn_census_scale_is_stable() {
     // R3-3 adds the public compile-time macro entry point and its HIR identity,
     // scope, span, and clone helpers. The measured census is 777; the new API
     // names are wired through `tests/macro_hygiene.rs` and the production pipeline.
+    // R4-2 adds 14 unique public names for the read-only LSP analysis snapshot,
+    // per-module cache, and observable formatter build counter, while removing
+    // the three obsolete request-time HIR collectors. The measured census is 787;
+    // the new API is wired through `tests/lsp_no_reparse.rs` and `tests/lsp_incremental.rs`.
     assert!(
-        (250..=780).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 780] —— 源码树结构变了？",
+        (250..=790).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 790] —— 源码树结构变了？",
         c.len()
     );
 }

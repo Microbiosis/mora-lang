@@ -6,7 +6,7 @@
 //! - HIR：定义 / 引用 / 折叠 / 语义高亮的符号来源；
 //! - AnalysisSnapshot：类型结论，来自 typeck::elaborate::analyze_for_lsp。
 //!
-//! 硬约束：**请求期不重新解析 / 不重新推断**。请求只读 CachedDocumentTree；
+//! 硬约束：**请求期不重新解析 / 不重新推断**。请求只读 DocumentTree 中的分析快照；
 //! 本模块的构建计数器用于测试断言（单请求期间所有计数都不增长）。
 
 use std::cell::Cell;
@@ -15,8 +15,8 @@ use std::sync::Arc;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
 use crate::hir::program::HirProgram;
-use crate::hir::typed::AnalysisSnapshot;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
+use crate::lsp::analysis::AnalysisSnapshot;
 use crate::syntax::green::GreenNode;
 use crate::typeck::TypeError;
 use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
@@ -49,13 +49,12 @@ pub fn build_counts() -> (u64, u64, u64) {
 ///
 /// didOpen 全量构建与 didChange 增量更新都计入；格式化请求只读缓存，
 /// 因此该计数在请求前后必须保持不变。
-#[cfg(test)]
-pub(crate) fn formatter_cst_build_count() -> u64 {
+pub fn formatter_cst_build_count() -> u64 {
     FORMATTER_CST_BUILD_COUNT.with(Cell::get)
 }
 
 /// 一份打开文档的缓存前端树。
-pub struct CachedDocumentTree {
+pub struct DocumentTree {
     /// 生产 legacy 无损 CST（语法树，含 trivia）；HIR 与语法诊断的来源。
     pub cst: Arc<GreenNode>,
     /// 格式化专用 v2 CST；`--` 为两个一元负号，注释只认 `//` 与 `/* */`。
@@ -63,7 +62,7 @@ pub struct CachedDocumentTree {
     /// 所有权 HIR（语句 + 表达式），符号遍历的唯一来源。
     pub hir: HirProgram,
     /// 类型检查结论快照（按源码位置索引）。
-    pub snapshot: AnalysisSnapshot,
+    pub snapshot: Arc<AnalysisSnapshot>,
     /// 树构建时一次推断出的类型诊断（未做覆盖门禁，允许部分类型缺失）。
     pub type_errors: Vec<TypeError>,
     /// HIR 边界保留的结构化诊断；LSP 按原始 SourceSpan 映射行列。
@@ -74,7 +73,7 @@ pub struct CachedDocumentTree {
     pub syntax_errors: Vec<String>,
 }
 
-impl CachedDocumentTree {
+impl DocumentTree {
     /// 从源码一次性构建（didOpen，或没有旧树时的 didChange）。
     pub fn build(text: &str) -> Self {
         Self::build_with_source_id(SourceId::fresh(), text)
@@ -182,7 +181,14 @@ impl CachedDocumentTree {
         type_errors.extend(graph_type_errors);
         syntax_errors.extend(graph_syntax_errors);
         hir_diagnostics.extend(lowering_diagnostics);
-        Self {
+        let snapshot = Arc::new(AnalysisSnapshot::build(
+            &hir,
+            snapshot,
+            Vec::new(),
+            text,
+            cst.source_id(),
+        ));
+        let mut tree = Self {
             cst,
             formatter_cst,
             hir,
@@ -191,7 +197,12 @@ impl CachedDocumentTree {
             hir_diagnostics,
             cst_diagnostics,
             syntax_errors,
-        }
+        };
+        let diagnostics = crate::lsp::server::diagnostics_from_tree(&tree, text);
+        Arc::get_mut(&mut tree.snapshot)
+            .expect("new analysis snapshot has unique ownership")
+            .diagnostics = diagnostics;
+        tree
     }
 }
 
@@ -226,14 +237,19 @@ mod tests {
 
     #[test]
     fn build_fills_tree_and_snapshot() {
-        let tree = CachedDocumentTree::build("let a = 1\nlet b = a + 2.5\na");
+        let tree = DocumentTree::build("let a = 1\nlet b = a + 2.5\na");
         assert!(tree.syntax_errors.is_empty(), "{:?}", tree.syntax_errors);
-        assert!(!tree.snapshot.is_empty());
+        assert!(!tree.snapshot.types.is_empty());
         // 快照按 HIR 表达式 span（0 基）索引：第二行（0 基 line 1）必须有结论。
         assert!(
-            tree.snapshot.entries().iter().any(|entry| entry.line == 1),
+            tree.snapshot
+                .types
+                .entries()
+                .iter()
+                .any(|entry| entry.line == 1),
             "第二行应有类型结论: {:?}",
             tree.snapshot
+                .types
                 .entries()
                 .iter()
                 .map(|entry| (entry.line, entry.column))
@@ -243,14 +259,12 @@ mod tests {
 
     #[test]
     fn rebuild_reflects_edits() {
-        let first = CachedDocumentTree::build("let a = 1\nlet b = 2\n");
-        let second = CachedDocumentTree::rebuild(
-            &first,
-            "let a = 1\nlet b = 2\n",
-            "let ax = 1\nlet b = 2\n",
-        );
+        let first = DocumentTree::build("let a = 1\nlet b = 2\n");
+        let second =
+            DocumentTree::rebuild(&first, "let a = 1\nlet b = 2\n", "let ax = 1\nlet b = 2\n");
         let names: Vec<&str> = second
             .snapshot
+            .types
             .bindings()
             .iter()
             .map(|b| b.name.as_str())
@@ -263,9 +277,9 @@ mod tests {
     fn formatter_cst_reuses_unchanged_subtrees() {
         let old_text = "let x=--1\nlet keep=2\n";
         let new_text = "let x=--3\nlet keep=2\n";
-        let first = CachedDocumentTree::build(old_text);
+        let first = DocumentTree::build(old_text);
         let before_rebuild = formatter_cst_build_count();
-        let second = CachedDocumentTree::rebuild(&first, old_text, new_text);
+        let second = DocumentTree::rebuild(&first, old_text, new_text);
 
         assert_eq!(formatter_cst_build_count(), before_rebuild + 1);
         assert_eq!(second.formatter_cst.to_text(), new_text);
@@ -308,13 +322,13 @@ mod tests {
             "let marker = 1\ncontinue value\n",
             "'outer: loop { break 'outer + 1 }\n",
         ] {
-            let tree = CachedDocumentTree::build(source);
+            let tree = DocumentTree::build(source);
             assert!(
                 tree.hir.stmts.is_empty(),
                 "invalid jump HIR must not survive in the LSP symbol tree: {source}"
             );
             assert!(
-                tree.snapshot.is_empty(),
+                tree.snapshot.types.is_empty(),
                 "invalid jump HIR must not produce a typed LSP snapshot: {source}"
             );
             assert!(
@@ -340,7 +354,7 @@ mod tests {
             source_id,
             "let y = 2",
         ));
-        let tree = CachedDocumentTree::from_cst(Arc::clone(&cst), "let x = 1");
+        let tree = DocumentTree::from_cst(Arc::clone(&cst), "let x = 1");
         assert!(Arc::ptr_eq(&tree.cst, &cst));
         let crate::hir::HirStmtKind::Let { name, .. } = &tree.hir.stmts[0].kind else {
             panic!("fixture must lower to a let statement");

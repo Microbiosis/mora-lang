@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_637;
+const EXPECTED_NEW_PASSED: u64 = 2_646;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 536);
+    assert_eq!(ledger.entries.len(), 545);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 498);
+    assert_eq!(additions.len(), 507);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -717,6 +717,15 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/tensor_rules_v2.rs::missing_tensor_lowering_plan_fails_closed_in_lowering",
         "tests/tensor_rules_v2.rs::tampered_tensor_witness_fails_closed_in_lowering",
         "tests/tensor_rules_v2.rs::tampered_tensor_lowering_plan_fails_closed_in_lowering",
+        "tests/lsp_incremental.rs::did_change_reparses_only_changed_module_and_requests_do_not_retypecheck",
+        "tests/lsp_incremental.rs::deterministic_snapshot_rebuild_matches_fresh_open",
+        "tests/lsp_incremental.rs::did_change_reuses_unchanged_cst_subtrees_and_formatter_cache",
+        "tests/lsp_incremental.rs::analysis_snapshot_exposes_all_provider_channels",
+        "tests/lsp_no_reparse.rs::all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged",
+        "tests/lsp_no_reparse.rs::rename_and_references_are_scope_aware_for_shadowed_parameters",
+        "tests/lsp_no_reparse.rs::hover_uses_the_binding_in_the_cursor_scope",
+        "tests/lsp_no_reparse.rs::position_conversion_has_one_implementation_path",
+        "tests/lsp_no_reparse.rs::snapshot_diagnostics_keep_structured_macro_provenance",
     ];
     expected.sort();
     assert_eq!(actual, expected);

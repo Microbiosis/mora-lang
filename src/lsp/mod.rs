@@ -8,6 +8,7 @@
 //! - `providers` — 各 LSP method 的实现
 
 /// 打开文档的缓存前端树（CST + HIR + 分析快照）。
+pub mod analysis;
 pub mod document;
 pub mod providers;
 pub mod server;

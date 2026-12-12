@@ -1,12 +1,11 @@
-//! HIR 上的 LSP 侧投影：定义 / 引用 / 符号分类 / 折叠范围 / 内建类型。
+//! HIR 上的构建期 LSP 投影：遍历、折叠范围与内建类型。
 //!
 //! 全部遍历使用显式栈（O(1) OS 栈深度），与 hir::walk 的子节点顺序一致。
-//! 请求期只读 CachedDocumentTree::hir，不重新解析。
+//! 本模块只在文档更新时构建 AnalysisSnapshot；请求 provider 不遍历 HIR。
 
-use crate::common::Span;
 use crate::common::types::Type;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+use crate::hir::{HirExpr, HirProgram, HirStmt, HirStmtKind};
 
 /// 遍历节点：语句与表达式两类引用。
 #[derive(Clone, Copy)]
@@ -41,65 +40,6 @@ where
                 HirChildRef::Expr(expr) => Node::Expr(expr),
             });
         }
-    }
-}
-
-/// 收集 let / fn 声明：`(名字, 声明语句 span)`，按先序出现顺序。
-pub fn collect_definitions(program: &HirProgram) -> Vec<(String, Span)> {
-    let mut out = Vec::new();
-    walk_program(
-        program,
-        |stmt| match &stmt.kind {
-            HirStmtKind::Let { name, .. } | HirStmtKind::FnDef { name, .. } => {
-                out.push((name.clone(), stmt.span.span));
-            }
-            _ => {}
-        },
-        |_| {},
-    );
-    out
-}
-
-/// 收集 `name` 的全部读点 span（`Variable` 表达式），按先序出现顺序。
-pub fn collect_references(program: &HirProgram, name: &str) -> Vec<Span> {
-    let mut out = Vec::new();
-    walk_program(
-        program,
-        |_| {},
-        |expr| {
-            if let HirExprKind::Variable(found) = &expr.kind
-                && found == name
-            {
-                out.push(expr.span.span);
-            }
-        },
-    );
-    out
-}
-
-/// 光标符号类别：fn / let / builtin / module / variable。
-pub fn classify_symbol_kind(program: &HirProgram, ident: &str) -> &'static str {
-    let mut is_fn = false;
-    let mut is_let = false;
-    walk_program(
-        program,
-        |stmt| match &stmt.kind {
-            HirStmtKind::FnDef { name, .. } if name == ident => is_fn = true,
-            HirStmtKind::Let { name, .. } if name == ident => is_let = true,
-            _ => {}
-        },
-        |_| {},
-    );
-    if is_fn {
-        "fn"
-    } else if is_let {
-        "let"
-    } else if crate::runtime::builtins::RUNTIME_BUILTIN_NAMES.contains(&ident) {
-        "builtin"
-    } else if ident == "random" || crate::flow::is_builtin_object(ident) {
-        "module"
-    } else {
-        "variable"
     }
 }
 

@@ -2,23 +2,25 @@
 //!
 //! 设计：
 //! - 单线程同步循环：read → parse → dispatch → write response
-//! - DocumentState 持有打开文档（uri → 文本 + 版本号 + 最新一次 HM 类型诊断；
-//!   `见证树` 树按需现算、不缓存）
+//! - DocumentState 持有打开文档（uri → 文本 + 版本号 + 最新分析快照）；
+//!   所有前端分析只在 didOpen / didChange 时构建，请求期只读快照
 //! - 路由表：method 字符串 → handler 函数
 //!
 //! 不实现：cancel（v1 协议太复杂）、progress（用不上）、window/workDoneProgress。
 
-use std::collections::HashMap;
 use std::io::{self, BufReader, Read, Write};
 use std::sync::Mutex;
 
-use super::document::CachedDocumentTree;
+use super::analysis::CachedDocumentTree;
+pub use super::analysis::Diagnostic;
+use super::document::DocumentTree;
+use super::providers::position::LspPositionIndex;
 use super::transport;
 use crate::common::lock::lock_or_recover;
 use crate::flow::json::{JsonParser as Parser, JsonValue as Value};
 
 pub struct Server {
-    docs: Mutex<HashMap<String, DocumentState>>,
+    docs: Mutex<CachedDocumentTree>,
     shutdown: Mutex<bool>,
 }
 
@@ -30,40 +32,28 @@ pub struct DocumentState {
     pub uri: String,
     pub text: String,
     pub version: i64,
-    /// 最新一次构建得到的诊断（LSP 推送用）
-    pub diagnostics: Vec<Diagnostic>,
     /// 缓存前端树。
-    pub tree: CachedDocumentTree,
+    pub tree: DocumentTree,
+    /// 本模块自打开以来的 CST 构建次数（含增量重解析）。
+    pub parse_calls: u64,
 }
 
 impl DocumentState {
     /// 测试用构造：走与 didOpen 相同的构建路径（CST + HIR + 分析快照 + 诊断）。
     ///
-    /// 集成测试直接调用 provider 时不再手工拼 CachedDocumentTree；CST 这类内部
+    /// 集成测试直接调用 provider 时不再手工拼 DocumentTree；CST 这类内部
     /// 字段不出现在测试代码里。
     pub fn for_test(uri: impl Into<String>, text: impl Into<String>) -> Self {
         let text = text.into();
-        let tree = CachedDocumentTree::build(&text);
-        let diagnostics = diagnostics_from_tree(&tree, &text);
+        let tree = DocumentTree::build(&text);
         Self {
             uri: uri.into(),
             text,
             version: 1,
-            diagnostics,
+            parse_calls: 1,
             tree,
         }
     }
-}
-
-#[derive(Debug, Clone)]
-pub struct Diagnostic {
-    pub line: usize,   // 0-based
-    pub column: usize, // 0-based
-    pub end_line: usize,
-    pub end_column: usize,
-    pub severity: u8, // 1=Error, 2=Warning, 3=Info, 4=Hint
-    pub message: String,
-    pub source: String, // "mora-typeck"
 }
 
 impl Default for Server {
@@ -75,7 +65,7 @@ impl Default for Server {
 impl Server {
     pub fn new() -> Self {
         Self {
-            docs: Mutex::new(HashMap::new()),
+            docs: Mutex::new(CachedDocumentTree::default()),
             shutdown: Mutex::new(false),
         }
     }
@@ -189,16 +179,24 @@ impl Server {
                 *lock_or_recover(&self.shutdown, "lsp_shutdown") = true;
             }
             "textDocument/didOpen" => {
-                if let Some(mut doc) = parse_doc_params(&params) {
-                    // parse_doc_params 已经构建过缓存树；诊断直接从树上取，不再重解析。
-                    let diags = diagnostics_from_tree(&doc.tree, &doc.text);
-                    doc.diagnostics = diags.clone();
-                    let uri = doc.uri.clone();
-                    let mut docs = lock_or_recover(&self.docs, "lsp_docs");
-                    docs.insert(uri.clone(), doc);
-                    drop(docs);
-                    let _ = self.publish_diagnostics_to(&uri, &diags, writer);
-                }
+                let Some(td) = params.get("textDocument") else {
+                    return Ok(());
+                };
+                let Some(uri) = td.get("uri").and_then(Value::as_str) else {
+                    return Ok(());
+                };
+                let Some(text) = td.get("text").and_then(Value::as_str) else {
+                    return Ok(());
+                };
+                let version = td.get("version").and_then(Value::as_i64).unwrap_or(0);
+                let mut docs = lock_or_recover(&self.docs, "lsp_docs");
+                docs.open_document(uri, text.to_string(), version);
+                let diags = docs
+                    .get(uri)
+                    .map(|document| document.tree.snapshot.diagnostics.clone())
+                    .unwrap_or_default();
+                drop(docs);
+                let _ = self.publish_diagnostics_to(uri, &diags, writer);
             }
             "textDocument/didChange" => {
                 if let Some((uri, version, changes)) = parse_change_params(&params) {
@@ -210,30 +208,14 @@ impl Server {
                         docs.get(&uri).map(|d| d.text.clone()).unwrap_or_default()
                     };
                     let text = apply_content_changes(&base, &changes);
-                    // v0.113.0 Stage C/C4：CST 只重解析脏区间（incremental_reparse），
-                    // 其余顶层子树按 Arc 复用；HIR 与分析快照从新文本原子重建。
-                    let tree = {
-                        let docs = lock_or_recover(&self.docs, "lsp_docs");
-                        match docs.get(&uri) {
-                            Some(existing) => {
-                                CachedDocumentTree::rebuild(&existing.tree, &base, &text)
-                            }
-                            None => CachedDocumentTree::build(&text),
-                        }
+                    // CST 只重解析脏区间；HIR / 类型 / LSP 投影在文档更新时原子重建。
+                    let diags = {
+                        let mut docs = lock_or_recover(&self.docs, "lsp_docs");
+                        docs.did_change_with_version(uri.clone(), text, version);
+                        docs.get(&uri)
+                            .map(|document| document.tree.snapshot.diagnostics.clone())
+                            .unwrap_or_default()
                     };
-                    let diags = diagnostics_from_tree(&tree, &text);
-                    let mut docs = lock_or_recover(&self.docs, "lsp_docs");
-                    docs.insert(
-                        uri.clone(),
-                        DocumentState {
-                            uri: uri.clone(),
-                            text,
-                            version,
-                            diagnostics: diags.clone(),
-                            tree,
-                        },
-                    );
-                    drop(docs);
                     let _ = self.publish_diagnostics_to(&uri, &diags, writer);
                 }
             }
@@ -243,7 +225,8 @@ impl Server {
                     .and_then(|t| t.get("uri"))
                     .and_then(|u| u.as_str())
                 {
-                    lock_or_recover(&self.docs, "lsp_docs").remove(uri);
+                    let mut docs = lock_or_recover(&self.docs, "lsp_docs");
+                    docs.remove(uri);
                 }
             }
             "textDocument/didSave" => {
@@ -255,7 +238,7 @@ impl Server {
                     // 保存不改变文本：直接复用文档缓存树里的诊断，不重新构建。
                     let diags = lock_or_recover(&self.docs, "lsp_docs")
                         .get(uri)
-                        .map(|d| d.diagnostics.clone());
+                        .map(|d| d.tree.snapshot.diagnostics.clone());
                     if let Some(diags) = diags {
                         let _ = self.publish_diagnostics_to(uri, &diags, writer);
                     }
@@ -528,12 +511,12 @@ pub fn parse_doc_params(params: &Value) -> Option<DocumentState> {
     let uri = td.get("uri")?.as_str()?.to_string();
     let text = td.get("text")?.as_str()?.to_string();
     let version = td.get("version").and_then(|v| v.as_i64()).unwrap_or(0);
-    let tree = CachedDocumentTree::build(&text);
+    let tree = DocumentTree::build(&text);
     Some(DocumentState {
         uri,
         text,
         version,
-        diagnostics: vec![],
+        parse_calls: 1,
         tree,
     })
 }
@@ -637,6 +620,7 @@ fn parse_error_diagnostic(msg: &str, text: &str, positions: &LspPositionIndex) -
         severity: 1, // Error
         message: msg.to_string(),
         source: "mora-parser".to_string(),
+        structured: None,
     }
 }
 
@@ -752,79 +736,12 @@ fn type_error_diagnostic(
         severity: 1,
         message,
         source: "mora-typeck".to_string(),
-    }
-}
-
-/// 一次构建、整批诊断复用：行起点二分定位，UTF-16 列按字节下标 O(1) 读取。
-struct LspPositionIndex {
-    line_starts: Vec<usize>,
-    utf16_columns: Vec<usize>,
-}
-
-impl LspPositionIndex {
-    fn new(text: &str) -> Self {
-        let mut line_starts = vec![0];
-        let mut utf16_columns = vec![0; text.len() + 1];
-        let mut column = 0usize;
-        for (index, ch) in text.char_indices() {
-            utf16_columns[index] = column;
-            if ch == '\n' {
-                line_starts.push(index + 1);
-                column = 0;
-            } else {
-                column += ch.len_utf16();
-            }
-            utf16_columns[index + ch.len_utf8()] = column;
-        }
-        Self {
-            line_starts,
-            utf16_columns,
-        }
-    }
-
-    fn position(&self, byte: usize) -> (usize, usize) {
-        let byte = byte.min(self.utf16_columns.len() - 1);
-        let line = self
-            .line_starts
-            .partition_point(|line_start| *line_start <= byte)
-            .saturating_sub(1);
-        (line, self.utf16_columns[byte])
-    }
-
-    fn line_start(&self, line: usize, text_len: usize) -> usize {
-        self.line_starts.get(line).copied().unwrap_or(text_len)
-    }
-
-    fn byte_at_scalar_column(&self, text: &str, line: usize, column: usize) -> usize {
-        let mut byte = self.line_start(line, text.len());
-        for _ in 0..column {
-            match text[byte..].chars().next() {
-                Some('\n') | None => break,
-                Some(ch) => byte += ch.len_utf8(),
-            }
-        }
-        byte
-    }
-
-    fn floor_char_boundary(&self, text: &str, mut byte: usize) -> usize {
-        byte = byte.min(text.len());
-        while byte > 0 && !text.is_char_boundary(byte) {
-            byte -= 1;
-        }
-        byte
-    }
-
-    fn next_char_boundary(&self, text: &str, mut byte: usize) -> usize {
-        byte = byte.min(text.len());
-        while byte < text.len() && !text.is_char_boundary(byte) {
-            byte += 1;
-        }
-        byte
+        structured: None,
     }
 }
 
 /// 缓存树里的全部诊断：CST/语法错误在前，HIR 边界诊断保留源码区间，类型诊断随后。
-fn diagnostics_from_tree(tree: &CachedDocumentTree, text: &str) -> Vec<Diagnostic> {
+pub(crate) fn diagnostics_from_tree(tree: &DocumentTree, text: &str) -> Vec<Diagnostic> {
     let mut out = Vec::new();
     let positions = (!tree.cst_diagnostics.is_empty()
         || !tree.hir_diagnostics.is_empty()
@@ -914,6 +831,7 @@ fn source_diagnostic(
         severity: 1,
         message,
         source: source.to_string(),
+        structured: Some(diagnostic.clone()),
     }
 }
 
@@ -950,7 +868,7 @@ mod tests {
     #[test]
     fn hir_diagnostic_uses_source_span_for_lsp_range() {
         let text = "\nlet x: Unknown = 2";
-        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostics = diagnostics_from_tree(&DocumentTree::build(text), text);
         let diagnostic = diagnostics
             .iter()
             .find(|diagnostic| diagnostic.message.contains("E2001"))
@@ -964,7 +882,7 @@ mod tests {
     #[test]
     fn type_error_diagnostic_maps_byte_column_to_utf16() {
         let text = "let x = \"😀\" + undefined";
-        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostics = diagnostics_from_tree(&DocumentTree::build(text), text);
         let diagnostic = diagnostics
             .iter()
             .find(|diagnostic| diagnostic.source == "mora-typeck")
@@ -983,7 +901,7 @@ mod tests {
     #[test]
     fn required_invalid_field_type_keeps_structured_e2001_range() {
         let text = "struct S\n  value: Unknown\nend\n";
-        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostics = diagnostics_from_tree(&DocumentTree::build(text), text);
         let diagnostic = diagnostics
             .iter()
             .find(|diagnostic| {
@@ -1074,7 +992,7 @@ mod tests {
     #[test]
     fn hir_diagnostic_span_mapping_handles_multiple_unicode_prefixes() {
         let text = "\"😀\" as dyn Unknown\n\"é\" as dyn Error\n";
-        let diagnostics = diagnostics_from_tree(&CachedDocumentTree::build(text), text);
+        let diagnostics = diagnostics_from_tree(&DocumentTree::build(text), text);
         let ranges: Vec<_> = diagnostics
             .iter()
             .filter(|diagnostic| diagnostic.source == "mora-hir")

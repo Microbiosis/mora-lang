@@ -183,7 +183,7 @@
       "path": "src/lsp/providers/hir_tree.rs",
       "constructor": "type_any",
       "snippet": "Box::new(Type::Any),",
-      "line": 145,
+      "line": 85,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",

@@ -9,6 +9,19 @@ use crate::common::types::Type;
 use crate::flow::json::JsonValue;
 use crate::hir::typed::is_user_presentable;
 
+/// A half-open UTF-8 byte range in the document text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub struct ByteRange {
+    pub start: usize,
+    pub end: usize,
+}
+
+impl ByteRange {
+    pub const fn new(start: usize, end: usize) -> Self {
+        Self { start, end }
+    }
+}
+
 /// 入站 position / range 的唯一收口：i64 → usize 的非负转换。
 ///
 /// LSP 规定 line / character 从 0 起，但畸形客户端会发负数；负数经整数 `as` 会回绕成
@@ -23,22 +36,127 @@ pub fn pos_of(line: Option<&JsonValue>, ch: Option<&JsonValue>) -> (usize, usize
 ///
 /// 入站 col 是 LSP Position.character（UTF-16 码元）；先换算成本行 char 索引，再定位字节。
 pub fn position_to_offset(text: &str, line: usize, col: usize) -> usize {
-    let line_text = text.lines().nth(line).unwrap_or("");
-    let col = utf16_to_char_col(line_text, col);
-    let mut current_line = 0;
-    let mut current_col = 0;
-    for (i, c) in text.char_indices() {
-        if current_line == line && current_col == col {
-            return i;
+    LspPositionIndex::new(text).offset(text, line, col)
+}
+
+/// 一次构建、整批复用的 LSP 行列 / UTF-8 字节换算索引。
+pub(crate) struct LspPositionIndex {
+    line_starts: Vec<usize>,
+    utf16_columns: Vec<usize>,
+}
+
+impl LspPositionIndex {
+    pub(crate) fn new(text: &str) -> Self {
+        let mut line_starts = vec![0];
+        let mut utf16_columns = vec![0; text.len() + 1];
+        let mut column = 0usize;
+        for (index, ch) in text.char_indices() {
+            utf16_columns[index] = column;
+            if ch == '\n' {
+                line_starts.push(index + 1);
+                column = 0;
+            } else {
+                column += ch.len_utf16();
+            }
+            utf16_columns[index + ch.len_utf8()] = column;
         }
-        if c == '\n' {
-            current_line += 1;
-            current_col = 0;
-        } else {
-            current_col += 1;
+        Self {
+            line_starts,
+            utf16_columns,
         }
     }
-    text.len()
+
+    pub(crate) fn position(&self, byte: usize) -> (usize, usize) {
+        let byte = byte.min(self.utf16_columns.len() - 1);
+        let line = self
+            .line_starts
+            .partition_point(|line_start| *line_start <= byte)
+            .saturating_sub(1);
+        (line, self.utf16_columns[byte])
+    }
+
+    pub(crate) fn offset(&self, text: &str, line: usize, character: usize) -> usize {
+        let Some(&line_start) = self.line_starts.get(line) else {
+            return text.len();
+        };
+        let line_end = self
+            .line_starts
+            .get(line + 1)
+            .copied()
+            .unwrap_or(text.len());
+        let mut content_end = line_end;
+        if content_end > line_start && text.as_bytes()[content_end - 1] == b'\n' {
+            content_end -= 1;
+            if content_end > line_start && text.as_bytes()[content_end - 1] == b'\r' {
+                content_end -= 1;
+            }
+        }
+        let mut byte = line_start;
+        let mut units = 0usize;
+        for (index, ch) in text[line_start..content_end].char_indices() {
+            if units >= character {
+                return line_start + index;
+            }
+            units += ch.len_utf16();
+            byte = line_start + index + ch.len_utf8();
+        }
+        byte.min(content_end)
+    }
+
+    pub(crate) fn line_start(&self, line: usize, text_len: usize) -> usize {
+        self.line_starts.get(line).copied().unwrap_or(text_len)
+    }
+
+    pub(crate) fn byte_at_scalar_column(&self, text: &str, line: usize, column: usize) -> usize {
+        let mut byte = self.line_start(line, text.len());
+        for _ in 0..column {
+            match text[byte..].chars().next() {
+                Some('\n') | None => break,
+                Some(ch) => byte += ch.len_utf8(),
+            }
+        }
+        byte
+    }
+
+    pub(crate) fn floor_char_boundary(&self, text: &str, mut byte: usize) -> usize {
+        byte = byte.min(text.len());
+        while byte > 0 && !text.is_char_boundary(byte) {
+            byte -= 1;
+        }
+        byte
+    }
+
+    pub(crate) fn next_char_boundary(&self, text: &str, mut byte: usize) -> usize {
+        byte = byte.min(text.len());
+        while byte < text.len() && !text.is_char_boundary(byte) {
+            byte += 1;
+        }
+        byte
+    }
+}
+
+/// UTF-8 byte range → LSP Range；所有出站坐标都经过这里。
+pub(crate) fn lsp_range(text: &str, range: ByteRange) -> JsonValue {
+    let positions = LspPositionIndex::new(text);
+    let (start_line, start_character) = positions.position(range.start);
+    let (end_line, end_character) = positions.position(range.end);
+    let point = |line, character| {
+        let mut value = BTreeMap::new();
+        value.insert("line".to_string(), JsonValue::Number(line as f64));
+        value.insert("character".to_string(), JsonValue::Number(character as f64));
+        JsonValue::Object(value)
+    };
+    let mut value = BTreeMap::new();
+    value.insert("start".to_string(), point(start_line, start_character));
+    value.insert("end".to_string(), point(end_line, end_character));
+    JsonValue::Object(value)
+}
+
+pub(crate) fn lsp_location(uri: &str, text: &str, range: ByteRange) -> JsonValue {
+    let mut value = BTreeMap::new();
+    value.insert("uri".to_string(), JsonValue::String_(uri.to_string()));
+    value.insert("range".to_string(), lsp_range(text, range));
+    JsonValue::Object(value)
 }
 
 /// LSP Position.character（UTF-16 码元）→ 本行的 char 索引（越过行尾夹到行尾）。
@@ -85,76 +203,4 @@ pub(crate) fn format_type(ty: &Type) -> Option<String> {
         Type::ForAll(vars, inner) if vars.is_empty() => format_type(inner),
         other => Some(other.name()),
     }
-}
-
-/// 光标偏移处若落在标识符上，返回 (标识符, 标识符起始 char 列（1 基）)。
-pub(crate) fn ident_with_col_at_offset(text: &str, offset: usize) -> Option<(String, usize)> {
-    let bytes = text.as_bytes();
-    if offset > bytes.len() {
-        return None;
-    }
-    let mut start = offset;
-    while start > 0 {
-        let prev = bytes[start - 1];
-        if prev.is_ascii_alphanumeric() || prev == b'_' {
-            start -= 1;
-        } else {
-            break;
-        }
-    }
-    let mut end = offset;
-    while end < bytes.len() {
-        let c = bytes[end];
-        if c.is_ascii_alphanumeric() || c == b'_' {
-            end += 1;
-        } else {
-            break;
-        }
-    }
-    if start == end {
-        return None;
-    }
-    let ident = std::str::from_utf8(&bytes[start..end]).ok()?.to_string();
-    let line_start = text[..start].rfind('\n').map(|i| i + 1).unwrap_or(0);
-    let col_1based = text[line_start..start].chars().count() + 1;
-    Some((ident, col_1based))
-}
-
-/// 光标偏移处若落在标识符上，返回该标识符。
-pub(crate) fn ident_at_offset(text: &str, offset: usize) -> Option<String> {
-    ident_with_col_at_offset(text, offset).map(|(ident, _)| ident)
-}
-
-/// 在 span 起点所在行按完整词双向就近查找标识符，返回 0 基 char 列。
-///
-/// 绑定 / 表达式的 span 起点落在语句开头（`let x = 1` 在 `l`）或整条表达式上，
-/// 不是标识符本身；直接透传会让跳转 / 重命名 / 符号定位整体偏移。
-pub(crate) fn locate_identifier(
-    line: &str,
-    column_1based: usize,
-    name: &str,
-    fallback: usize,
-) -> usize {
-    let chars: Vec<char> = line.chars().collect();
-    let key: Vec<char> = name.chars().collect();
-    if key.is_empty() || key.len() > chars.len() {
-        return fallback;
-    }
-    let from = column_1based.min(chars.len());
-    let is_word = |c: char| c.is_alphanumeric() || c == '_';
-    let hit = |i: usize| {
-        if i + key.len() > chars.len() {
-            return false;
-        }
-        chars[i..i + key.len()] == key[..]
-            && !i
-                .checked_sub(1)
-                .and_then(|k| chars.get(k))
-                .is_some_and(|c| is_word(*c))
-            && !chars.get(i + key.len()).is_some_and(|c| is_word(*c))
-    };
-    (from..=chars.len() - key.len())
-        .find(|&i| hit(i))
-        .or_else(|| (0..from).rev().find(|&i| hit(i)))
-        .unwrap_or(fallback)
 }

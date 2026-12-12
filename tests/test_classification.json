@@ -383,7 +383,7 @@
     },
     "tests/corpus_migration.rs": {
       "class": "Contract",
-      "note": "Contract tests for deterministic v2 corpus migration, CST round-tripping, formatting idempotence, CLI behavior, and ModuleGraph visibility."
+      "note": "Contract tests for deterministic v2 corpus migration, canonical function/effect signatures, legacy-surface rejection, mutable-binding migration, CST round-tripping, formatting idempotence, CLI behavior, and ModuleGraph visibility."
     },
     "tests/continue_semantics.rs": {
       "class": "Contract",
@@ -716,7 +716,7 @@
     },
     "tests/lexer_char_comment_blocks.rs": {
       "class": "Contract",
-      "note": "Contract tests for lexer_char_comment_blocks."
+      "note": "Contract tests for v2 character, comment, and block lexing, including double minus as two unary operations."
     },
     "tests/lexer_v2.rs": {
       "class": "Contract",
@@ -745,6 +745,10 @@
     "tests/list_methods.rs": {
       "class": "Contract",
       "note": "Contract tests for list_methods."
+    },
+    "tests/let_mut_semantics.rs": {
+      "class": "Contract",
+      "note": "ADR §5/§10 contracts for mutable bindings, place assignment, and projected assignment type checking."
     },
     "tests/list_semantics.rs": {
       "class": "Contract",
@@ -916,7 +920,7 @@
     },
     "tests/mora_syntax_forms.rs": {
       "class": "Contract",
-      "note": "Contract tests for mora_syntax_forms."
+      "note": "Contract tests for the canonical v2 syntax surface and explicit rejection of removed task, colon-return, bang-effect, and assign forms."
     },
     "tests/negative_dim.rs": {
       "class": "Contract",
@@ -1513,13 +1517,13 @@
       "class": "Regression",
       "note": "R0-3 Fix Round 2: proves Windows children are suspended until Job Object assignment and that a running descendant is terminated with the job."
     },
-    "tests/index_read_matrix.rs::d361_index_assign_defined_in_hir_but_only_reachable_in_kernel_body": {
-      "class": "Characterization",
-      "note": "Records current HIR/IR reachability constraints for index assignment."
+    "tests/index_read_matrix.rs::d361_index_assign_is_reachable_in_host_and_kernel_bodies": {
+      "class": "Contract",
+      "note": "ADR §5 place assignment is reachable in host code and GPU kernel bodies."
     },
-    "tests/index_read_matrix.rs::d361_index_assignment_has_no_reachable_syntax": {
-      "class": "Characterization",
-      "note": "Records current source-level unreachability of index assignment outside GPU kernels."
+    "tests/index_read_matrix.rs::d361_index_assignment_has_reachable_canonical_syntax": {
+      "class": "Contract",
+      "note": "ADR §5 canonical list and dict index assignment is source-reachable while method-call left values remain rejected."
     },
     "tests/int_cast_saturation_census.rs::d407_exec_parallel_guards_remain": {
       "class": "Regression",
@@ -1713,9 +1717,9 @@
       "class": "Regression",
       "note": "R4-2 Fix Round 1 regression for exact, deterministic multiline task/method/closure parameter symbol ranges."
     },
-    "tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover": {
+    "tests/lsp_no_reparse.rs::multiline_fn_parameters_support_rename_references_definition_and_hover": {
       "class": "Regression",
-      "note": "R4-2 Fix Round 1 regression for multiline task parameter rename, references, definition, and hover."
+      "note": "R4-2 Fix Round 1 regression for multiline function parameter rename, references, definition, and hover."
     },
     "tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover": {
       "class": "Regression",
@@ -1725,9 +1729,9 @@
       "class": "Regression",
       "note": "R4-2 Fix Round 1 regression for multiline closure parameter rename, references, definition, and hover."
     },
-    "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged": {
+    "tests/lsp_no_reparse.rs::single_line_fn_parameter_navigation_is_unchanged": {
       "class": "Regression",
-      "note": "R4-2 Fix Round 1 regression preserving single-line task parameter navigation."
+      "note": "R4-2 Fix Round 1 regression preserving single-line function parameter navigation."
     }
   }
 }

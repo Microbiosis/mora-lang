@@ -72,17 +72,17 @@ total
 fn handler_abort_without_resume_skips_body_continuation() {
     // Handler binding `resume` without invoking it opts out of legacy auto-resume and aborts.
     let src = r#"
-let touched = 0i
+let mut touched = 0i
 let res = handle Abort {
   perform Abort(0i)
   touched = 999i
   1i
 } {
-  if __arg0 == 0i then
+  if __arg0 == 0i {
     42i
-  else
+  } else {
     resume(nil)
-  end
+  }
 }
 [res, touched]
 "#;
@@ -93,8 +93,8 @@ let res = handle Abort {
 #[test]
 fn stateful_local_snapshot_vs_shared_global_across_multishot_resume() {
     let src = r#"
-let shots = 0i
-task run_case() : int
+let mut shots = 0i
+fn run_case() -> int {
   return handle Step {
     let local_snap = 10i
     let delta = perform Step()
@@ -103,7 +103,7 @@ task run_case() : int
   } {
     resume(1i) + resume(2i)
   }
-end
+}
 let sum = run_case()
 [sum, shots]
 "#;
@@ -131,12 +131,12 @@ out
 #[test]
 fn tail_call_100k_iterations_and_mutual_tco_on_default_stack() {
     let direct_src = r#"
-task count_down(n: int, acc: int) : int
-  if n == 0i then
+fn count_down(n: int, acc: int) -> int {
+  if n == 0i {
     return acc
-  end
+  }
   return count_down(n - 1i, acc + 1i)
-end
+}
 count_down(100000i, 0i)
 "#;
     let val =
@@ -144,18 +144,18 @@ count_down(100000i, 0i)
     assert_eq!(val, Value::Int(100_000));
 
     let mutual_src = r#"
-task is_even(n: int) : bool
-  if n == 0i then
+fn is_even(n: int) -> bool {
+  if n == 0i {
     return true
-  end
+  }
   return is_odd(n - 1i)
-end
-task is_odd(n: int) : bool
-  if n == 0i then
+}
+fn is_odd(n: int) -> bool {
+  if n == 0i {
     return false
-  end
+  }
   return is_even(n - 1i)
-end
+}
 is_even(100000i)
 "#;
     let mval =
@@ -185,7 +185,7 @@ fn deep_multiline_expressions_parse_and_diagnose_without_stack_overflow() {
     assert_eq!(uout.trim(), "1");
 
     // Multi-line `|>` pipeline (450 stages) via iterative `emit_pratt_w` on default OS stack.
-    let mut pipe_450 = String::from("task inc(x: int) : int\n  return x + 1i\nend\nlet p = 0i");
+    let mut pipe_450 = String::from("fn inc(x: int) -> int {\n  return x + 1i\n}\nlet p = 0i");
     for _ in 0..450 {
         pipe_450.push_str("\n  |> inc");
     }
@@ -199,7 +199,7 @@ fn deep_multiline_expressions_parse_and_diagnose_without_stack_overflow() {
 
     // 2,000-stage multi-line `|>` chain: iterative parsing must never stack-overflow OS thread;
     // it cleanly reaches MAX_NESTING_DEPTH diagnostic with exit code 2.
-    let mut pipe_2k = String::from("task inc(x: int) : int\n  return x + 1i\nend\nlet p = 0i");
+    let mut pipe_2k = String::from("fn inc(x: int) -> int {\n  return x + 1i\n}\nlet p = 0i");
     for _ in 0..2000 {
         pipe_2k.push_str("\n  |> inc");
     }

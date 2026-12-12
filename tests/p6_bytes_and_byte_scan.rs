@@ -45,19 +45,19 @@ fn assert_runtime_fails(src: &str) -> String {
 fn p6_bytes_literal_escapes_indexing_iteration_and_pattern_matching() {
     let src = r#"
 let raw: bytes = b"\0\r\n\t\\\"A\x00\x7f\xfe\xff"
-let sum = 0
-for b in raw
-  assign sum = sum + b
-end
+let mut sum = 0
+for b in raw {
+  sum = sum + b
+}
 
-task classify(frame: bytes): string
-  return match frame with
+fn classify(frame: bytes) -> string {
+  return match frame {
     b"" -> "empty"
     b"GET " -> "http_get"
     b"\x00\xff" -> "binary_sync"
     _ -> "other"
-  end
-end
+  }
+}
 
 let c0 = classify(b"")
 let c1 = classify(b"GET ")
@@ -134,7 +134,7 @@ let body = wire[5..16]
 let slice2 = wire.slice(5, 10)
 let parts = wire.split(b"\r\n")
 
--- Mutating a sliced view must isolate via Copy-on-Write without mutating `wire` or `body`
+// Mutating a sliced view must isolate via Copy-on-Write without mutating `wire` or `body`
 let mod_slice = slice2.push(33).set(0, 65)
 
 let valid_u8 = b"Mora-\xe4\xbd\xa0\xe5\xa5\xbd".try_to_utf8()
@@ -201,44 +201,44 @@ let hx_bad = try_bytes_from_hex("0xzz")
 #[test]
 fn p6_bytes_perceus_fbip_inplace_reuse_and_multishot_continuation_cow_safety() {
     let src = r#"
-task required_stat(key: string): int
+fn required_stat(key: string) -> int {
   let value = fbip_stats().get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing FBIP stat: " + key)
     return 0
-  else
+  } else {
     return value
-  end
-end
+  }
+}
 
 fbip_reset_stats()
 
--- 1. Linear single-owner chain: push / set / concat / `+` / push_*_le reuse backing Vec<u8> in place!
-let buf = bytes(0)
-let i = 0
-while i < 32
-  assign buf = buf.push(i)
-  assign i = i + 1
-end
-assign buf = buf.set(0, 99)
-assign buf = buf.set(1, 88)
-assign buf = buf.concat(b"XY")
-assign buf = buf + b"Z"
-assign buf = buf.push_u32_le(305419896)
+// 1. Linear single-owner chain: push / set / concat / `+` / push_*_le reuse backing Vec<u8> in place!
+let mut buf = bytes(0)
+let mut i = 0
+while i < 32 {
+  buf = buf.push(i)
+  i = i + 1
+}
+buf = buf.set(0, 99)
+buf = buf.set(1, 88)
+buf = buf.concat(b"XY")
+buf = buf + b"Z"
+buf = buf.push_u32_le(305419896)
 let reuses_linear = required_stat("bytes_inplace_reuses")
 
--- 2. Aliasing safety: keeping `snap` live forces Copy-on-Write so `snap` is never mutated
+// 2. Aliasing safety: keeping `snap` live forces Copy-on-Write so `snap` is never mutated
 let snap = buf
-assign buf = buf.set(0, 11)
+buf = buf.set(0, 11)
 let alias_isolated = snap[0] == 99 and buf[0] == 11
 
--- 3. Multi-shot algebraic effect continuation safety:
--- Resuming the same captured continuation twice must isolate `base` across replays!
+// 3. Multi-shot algebraic effect continuation safety:
+// Resuming the same captured continuation twice must isolate `base` across replays!
 let multishot_code = handle Eff {
-  let base = bytes([10, 20, 30])
+  let mut base = bytes([10, 20, 30])
   let delta = perform Eff()
-  assign base = base.push(delta)
-  assign base = base.set(0, 100 + delta)
+  base = base.push(delta)
+  base = base.set(0, 100 + delta)
   base[0] * 1000 + base[3]
 } {
   resume(1) * 1000000 + resume(2)
@@ -267,15 +267,15 @@ let copy_fallbacks = required_stat("continuation_copy_fallbacks")
 #[test]
 fn p6_bytes_little_endian_binary_codecs_roundtrip_and_bounds_guard() {
     let src = r#"
-let pkt = b""
-assign pkt = pkt.push_u16_le(0).push_u16_le(65535)
-assign pkt = pkt.push_i16_le(-32768).push_i16_le(32767)
-assign pkt = pkt.push_u32_le(0).push_u32_le(4294967295)
-assign pkt = pkt.push_i32_le(-2147483648).push_i32_le(2147483647)
-assign pkt = pkt.push_i64_le(-9000000000000000000).push_i64_le(9000000000000000000)
-assign pkt = pkt.push_f32_le(-3.5).push_f64_le(3.141592653589793)
+let mut pkt = b""
+pkt = pkt.push_u16_le(0).push_u16_le(65535)
+pkt = pkt.push_i16_le(-32768).push_i16_le(32767)
+pkt = pkt.push_u32_le(0).push_u32_le(4294967295)
+pkt = pkt.push_i32_le(-2147483648).push_i32_le(2147483647)
+pkt = pkt.push_i64_le(-9000000000000000000).push_i64_le(9000000000000000000)
+pkt = pkt.push_f32_le(-3.5).push_f64_le(3.141592653589793)
 
--- Also verify codecs over a non-zero-offset zero-copy slice!
+// Also verify codecs over a non-zero-offset zero-copy slice!
 let padded = b"PREFIX!!".concat(pkt).concat(b"TAIL")
 let view = padded[8..8 + pkt.len()]
 
@@ -332,31 +332,31 @@ let view = padded[8..8 + pkt.len()]
 fn p6_string_o1_byte_scanning_and_utf8_boundary_safety() {
     let src = r#"
 let s = "Hi 你好🚀!"
--- 'H'(1) 'i'(1) ' '(1) '你'(3) '好'(3) '🚀'(4) '!'(1) => 7 chars, 14 UTF-8 bytes
+// 'H'(1) 'i'(1) ' '(1) '你'(3) '好'(3) '🚀'(4) '!'(1) => 7 chars, 14 UTF-8 bytes
 let bang_pos = s.find_byte(33, 0)
 let cjk = s.byte_slice(3, 9)
 let rocket = s.byte_slice(9, 13)
 let raw = s.to_bytes()
 
--- Linear-time byte scanner over a 32 KiB structured line buffer
+// Linear-time byte scanner over a 32 KiB structured line buffer
 let chunk = "key_alpha=12345;key_beta=67890;\n"
-let big = ""
-let k = 0
-while k < 1024
-  assign big = big + chunk
-  assign k = k + 1
-end
-let count_newlines = 0
-let cursor = 0
+let mut big = ""
+let mut k = 0
+while k < 1024 {
+  big = big + chunk
+  k = k + 1
+}
+let mut count_newlines = 0
+let mut cursor = 0
 let n = big.byte_len()
-while cursor < n
+while cursor < n {
   let nl = big.find_byte(10, cursor)
-  if nl < 0 then
+  if nl < 0 {
     break
-  end
-  assign count_newlines = count_newlines + 1
-  assign cursor = nl + 1
-end
+  }
+  count_newlines = count_newlines + 1
+  cursor = nl + 1
+}
 
 [
   str(s.len()),
@@ -437,12 +437,12 @@ let b4 = cp.read_bytes_range(0, 0)
     let aot_morac = td.path().join("bytes_app.morac");
     let aot_src = format!(
         r#"
-task decode_tag(pkt: bytes): string
-  return match pkt[0..4] with
+fn decode_tag(pkt: bytes) -> string {{
+  return match pkt[0..4] {{
     b"MORA" -> str(pkt.read_u32_le(4))
     _ -> "bad"
-  end
-end
+  }}
+}}
 
 let hdr = bytes_concat([b"MO", bytes_from_hex("5241")]).push_u32_le(20261201)
 let res = decode_tag(hdr)
@@ -463,25 +463,25 @@ file.write_text("{out_lit}", res)
 #[test]
 fn p6_http_multibyte_utf8_and_binary_bytes_response_roundtrip() {
     let src = r#"
-import "std/net/http"
+mod "std/net/http"
 
-let app = router()
-assign app = app.post("/echo-utf8", fn(req: HttpRequest, _s: any)
+let mut app = router()
+app = app.post("/echo-utf8", fn(req: HttpRequest, _s: any) {
   return response(200, "ECHO:" + req.body)
-end)
-assign app = app.post("/raw-bin", fn(req: HttpRequest, _s: any)
+})
+app = app.post("/raw-bin", fn(req: HttpRequest, _s: any) {
   return bytes_response(200, req.body_bytes.concat(b"MORA"))
-end)
+})
 
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 let srv = spawn app.serve_listener(listener, 2)
 
--- 1. Multi-byte UTF-8 body where byte_len (14) > codepoint len (8)
+// 1. Multi-byte UTF-8 body where byte_len (14) > codepoint len (8)
 let utf8_msg = "你好🚀Mora!"
 let r1 = post(addr, "/echo-utf8", utf8_msg)
 
--- 2. Non-UTF-8 raw binary request & response payload via `request_bytes` + `bytes_response` -> `resp.body_bytes`
+// 2. Non-UTF-8 raw binary request & response payload via `request_bytes` + `bytes_response` -> `resp.body_bytes`
 let r2 = request_bytes("POST", addr, "/raw-bin", b"\x00\x01\xfe\xff")
 
 let _done = srv.join()

@@ -11,12 +11,14 @@ impl Inferencer {
             HirStmtKind::Block(stmts) => Some(self.infer_block(stmts)),
             HirStmtKind::Let {
                 name,
+                mutable,
                 type_hint,
                 value,
                 init_body,
             } => Some(self.infer_let(
                 stmt.id(),
                 name,
+                *mutable,
                 type_hint.as_ref(),
                 value.as_ref(),
                 init_body.as_deref(),
@@ -163,7 +165,14 @@ impl Inferencer {
                 self.push_scope();
                 for param in params {
                     let ty = self.hm.fresh_type_var();
-                    self.bind_current(param.clone(), Binding { ty, callable: None });
+                    self.bind_current(
+                        param.clone(),
+                        Binding {
+                            mutable: false,
+                            ty,
+                            callable: None,
+                        },
+                    );
                 }
                 // 宏体是独立函数体：体里的 return 合法。
                 self.return_targets.push(self.hm.fresh_type_var());
@@ -211,16 +220,6 @@ impl Inferencer {
                 let _ = self.infer_expr(value);
                 Some(Type::Nil)
             }
-            HirStmtKind::IndexAssign {
-                object,
-                index,
-                value,
-            } => {
-                let _ = self.infer_expr(object);
-                let _ = self.infer_expr(index);
-                let _ = self.infer_expr(value);
-                Some(Type::Nil)
-            }
             HirStmtKind::Select { arms } => Some(self.infer_select(arms)),
             // 纯声明/空语句：没有子表达式（或子表达式已由预扫描消费）。
             HirStmtKind::TypeAlias { .. }
@@ -261,6 +260,7 @@ impl Inferencer {
         &mut self,
         stmt_id: NodeIdRef,
         name: &str,
+        mutable: bool,
         type_hint: Option<&TypeHint>,
         value: Option<&HirExpr>,
         init_body: Option<&HirStmt>,
@@ -280,6 +280,7 @@ impl Inferencer {
             self.bind_current(
                 name.to_string(),
                 Binding {
+                    mutable,
                     ty: Type::Unknown,
                     callable: None,
                 },
@@ -403,6 +404,7 @@ impl Inferencer {
         self.bind_current(
             name.to_string(),
             Binding {
+                mutable,
                 ty: bound.clone(),
                 callable: None,
             },
@@ -507,6 +509,7 @@ impl Inferencer {
                 self.bind_current(
                     name.clone(),
                     Binding {
+                        mutable: false,
                         ty: Type::Int,
                         callable: None,
                     },
@@ -537,6 +540,7 @@ impl Inferencer {
             self.bind_current(
                 param.name.clone(),
                 Binding {
+                    mutable: false,
                     ty: param_ty.clone(),
                     callable: None,
                 },
@@ -617,6 +621,7 @@ impl Inferencer {
             self.bind_current(
                 constant.clone(),
                 Binding {
+                    mutable: false,
                     ty: Type::Int,
                     callable: None,
                 },
@@ -779,12 +784,26 @@ impl Inferencer {
     ///
     /// 目标名不在词法作用域里时保持沉默：HIR 的 Assign 目标只有名字，模块级
     /// 声明、宏/kernel 名等尚未全部进入本构造族的词法环境，报未绑定会误报。
-    pub(crate) fn infer_assign(&mut self, target: &str, value: &HirExpr, stmt: &HirStmt) -> Type {
+    pub(crate) fn infer_assign(
+        &mut self,
+        target: &HirPlace,
+        value: &HirExpr,
+        stmt: &HirStmt,
+    ) -> Type {
         let value_ty = self.infer_expr(value);
-        if let Some(binding) = self.lookup(target).cloned() {
-            let target_ty = self
+        let root = target.root_name();
+        if let Some(binding) = self.lookup(root).cloned() {
+            if !binding.mutable {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: "mutable binding (declare it with 'let mut')".to_string(),
+                    got: format!("assignment to immutable binding '{root}'"),
+                    span: Some(stmt.span.span),
+                });
+            }
+            let root_ty = self
                 .hm
-                .instantiate_named_binding(target, &binding.ty, stmt.span.span);
+                .instantiate_named_binding(root, &binding.ty, stmt.span.span);
+            let target_ty = self.infer_place_type(target, &root_ty);
             if !is_unknown_like(&value_ty)
                 && is_covered_type(&value_ty)
                 && !is_unknown_like(&target_ty)
@@ -794,18 +813,69 @@ impl Inferencer {
                     value_ty.clone(),
                     target_ty,
                     value.span.span,
-                    Some("赋值表达式的类型必须与目标变量相容".to_string()),
+                    Some("赋值表达式的类型必须与目标位置相容".to_string()),
                 );
             }
         } else {
+            self.infer_place_indexes(target);
             // 旧 HM 口径：`assign` 目标必须是已绑定名字，否则报未绑定。
             self.push_hm_error(HmTypeError::UnboundVariable {
-                name: target.to_string(),
+                name: root.to_string(),
                 span: stmt.span.span,
             });
         }
-        self.update_tensor_resource_flags(target, value);
+        self.update_tensor_resource_flags(root, value);
         value_ty
+    }
+
+    fn infer_place_type(&mut self, place: &HirPlace, root_ty: &Type) -> Type {
+        match place {
+            HirPlace::Local(_) => root_ty.clone(),
+            HirPlace::Field { object, field } => {
+                let object_ty = self.infer_place_type(object, root_ty);
+                let resolved = self.hm.subst.apply(&object_ty);
+                match resolved {
+                    Type::Dict(_, value) => value.as_ref().clone(),
+                    Type::Concrete { name, .. } => self
+                        .struct_layouts
+                        .get(&name)
+                        .and_then(|layout| layout.fields.get(field))
+                        .cloned()
+                        .unwrap_or(Type::Unknown),
+                    _ => Type::Unknown,
+                }
+            }
+            HirPlace::Index { object, index } => {
+                let object_ty = self.infer_place_type(object, root_ty);
+                let _ = self.infer_expr(index);
+                let resolved = self.hm.subst.apply(&object_ty);
+                match resolved {
+                    Type::List(element) => element.as_ref().clone(),
+                    Type::Dict(_, value) => value.as_ref().clone(),
+                    Type::String => Type::Char,
+                    Type::Bytes => Type::Int,
+                    Type::Tuple(elements) => match constant_int(index) {
+                        Some(position) if position >= 0 => elements
+                            .get(position as usize)
+                            .map(|element| (**element).clone())
+                            .unwrap_or(Type::Unknown),
+                        _ => Type::Unknown,
+                    },
+                    _ => Type::Unknown,
+                }
+            }
+        }
+    }
+
+    fn infer_place_indexes(&mut self, place: &HirPlace) {
+        match place {
+            HirPlace::Local(_) => {}
+            HirPlace::Field { object, .. } => self.infer_place_indexes(object),
+            HirPlace::Index { object, index } => {
+                self.infer_place_indexes(object);
+                let _ = self.infer_expr(index);
+            }
+        }
     }
 
     /// `while cond ... end`：条件约束为 bool，循环体在子作用域推断，整体为 nil。
@@ -833,6 +903,7 @@ impl Inferencer {
         self.bind_current(
             var.to_string(),
             Binding {
+                mutable: false,
                 ty: element_ty,
                 callable: None,
             },

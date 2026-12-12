@@ -78,7 +78,7 @@ const CASES: &[(&str, &str)] = &[
     ),
     (
         "parallel_tail",
-        "let marker = 7\nparallel\n  print(1)\nend\n",
+        "let marker = 7\nparallel {\n  print(1)\n}\n",
     ),
     (
         "prompt_tail",

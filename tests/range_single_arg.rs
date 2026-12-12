@@ -120,7 +120,7 @@ fn d327_single_arg_range_means_zero_to_n() {
 #[test]
 fn d327_for_loop_over_single_arg_range_actually_runs() {
     let (code, got) = run(
-        "let t = 0\nfor i in range(5)\n  t = t + i\nend\nprint(t)\n",
+        "let mut t = 0\nfor i in range(5) {\n  t = t + i\n}\nprint(t)\n",
         "for_sum",
     );
     assert_eq!(code, 0, "for 累加应成功; 实得 {got}");
@@ -131,7 +131,7 @@ fn d327_for_loop_over_single_arg_range_actually_runs() {
     );
 
     let (code, got) = run(
-        "for i in range(3)\n  print(i)\nend\nprint(\"after\")\n",
+        "for i in range(3) {\n  print(i)\n}\nprint(\"after\")\n",
         "for_print",
     );
     assert_eq!(code, 0, "for 打印应成功; 实得 {got}");

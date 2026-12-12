@@ -42,10 +42,10 @@ fn type_errors(src: &str) -> Vec<String> {
 #[test]
 fn seeded_sequence_is_deterministic() {
     let src = r#"
-task main()
+fn main() {
   random.seed(42)
   random.random()
-end
+}
 "#;
     let a = compile_and_run(src);
     let b = compile_and_run(src);
@@ -58,14 +58,14 @@ fn all_six_methods_run() {
     // （print 逐项输出 —— 不用混合类型列表字面量，列表字面量有同质约束。）
     let v = compile_and_run(
         r#"
-task main()
+fn main() {
   random.seed(7)
   print(random.random())
   print(random.rand_int(1, 10))
   print(random.rand_float(0.0, 1.0))
   print(random.rand_choice(["x", "y", "z"]))
   print(random.shuffle([1, 2, 3]))
-end
+}
 "#,
     );
     assert!(
@@ -82,10 +82,10 @@ fn random_call_in_function_propagates_and_is_exempt_at_root() {
     // 使用 random 的函数：效果行携带 ambient 标签（v0.96/0.97 传播机制），
     // 调用上浮到根边界后因 ambient 兜底放行 —— 编译零错误。
     let src = r#"
-let noisy = fn() random.random() end
-task main()
+let noisy = fn() { random.random() }
+fn main() {
   noisy()
-end
+}
 "#;
     let errs = type_errors(src);
     assert!(
@@ -98,9 +98,9 @@ end
 #[test]
 fn rand_int_arity_is_checked() {
     let src = r#"
-task main()
+fn main() {
   random.rand_int(1)
-end
+}
 "#;
     let errs = type_errors(src);
     assert!(
@@ -113,9 +113,9 @@ end
 #[test]
 fn unknown_random_method_is_rejected() {
     let src = r#"
-task main()
+fn main() {
   random.nonsense(1)
-end
+}
 "#;
     let errs = type_errors(src);
     assert!(
@@ -134,7 +134,7 @@ fn handle_overrides_random_ops() {
     // 用法对齐既有 handle_effect.mora：handle 块的值经赋值捕获。
     let v = compile_and_run(
         r#"
-let x = 0.0
+let mut x = 0.0
 handle random_random {
   x = random.random()
 } {
@@ -172,7 +172,7 @@ fn interpreters_are_isolated_across_threads() {
     let h1 = std::thread::spawn(|| {
         let mut core = mora::test_support::pipeline::runtime();
         let (prog, _) = mora::test_support::pipeline::compile(
-            "task main()\n  random.seed(123)\n  [random.random(), random.random()]\nend",
+            "fn main() {\n  random.seed(123)\n  [random.random(), random.random()]\n}",
         )
         .unwrap();
         execute_program(std::sync::Arc::new(prog), &mut core)
@@ -182,7 +182,7 @@ fn interpreters_are_isolated_across_threads() {
     let h2 = std::thread::spawn(|| {
         let mut core = mora::test_support::pipeline::runtime();
         let (prog, _) = mora::test_support::pipeline::compile(
-            "task main()\n  random.seed(456)\n  [random.random(), random.random()]\nend",
+            "fn main() {\n  random.seed(456)\n  [random.random(), random.random()]\n}",
         )
         .unwrap();
         execute_program(std::sync::Arc::new(prog), &mut core)
@@ -191,8 +191,7 @@ fn interpreters_are_isolated_across_threads() {
     });
     let (a, _b) = (h1.join().unwrap(), h2.join().unwrap());
     // a 的序列 == 单线程同种子序列（未被其他线程推进）
-    let reference = compile_and_run(
-        "task main()\n  random.seed(123)\n  [random.random(), random.random()]\nend",
-    );
+    let reference =
+        compile_and_run("fn main() {\n  random.seed(123)\n  [random.random(), random.random()]\n}");
     assert_eq!(format!("{}", a), format!("{}", reference));
 }

@@ -130,7 +130,7 @@ fn d363_unhandled_perform_is_caught_at_compile_time() {
 #[test]
 fn d363_single_handler_returns_its_value() {
     let (code, got) = ev(
-        "let g = \"init\"\nhandle Ai {\n  g = perform Ai(\"hello\")\n} {\n  \"mocked:\" + __arg0\n}\nprint(g)\n",
+        "let mut g = \"init\"\nhandle Ai {\n  g = perform Ai(\"hello\")\n} {\n  \"mocked:\" + __arg0\n}\nprint(g)\n",
     );
     assert_eq!(code, 0, "应正常跑; 实得 exit={code} out={got}");
     assert_eq!(

@@ -49,19 +49,19 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("compare", "print(3 > 2)\n"),
     (
         "for-accumulate",
-        "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(acc)\n",
+        "let mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(acc)\n",
     ),
-    ("for-print-item", "for i in [1,2,3]\n  print(i)\nend\n"),
-    ("for-print-const", "for i in [1,2,3]\n  print(\"x\")\nend\n"),
-    ("for-empty", "for i in [1,2,3]\nend\nprint(\"done\")\n"),
+    ("for-print-item", "for i in [1,2,3] {\n  print(i)\n}\n"),
+    ("for-print-const", "for i in [1,2,3] {\n  print(\"x\")\n}\n"),
+    ("for-empty", "for i in [1,2,3] {\n}\nprint(\"done\")\n"),
     (
         "while-accumulate",
-        "let n = 3\nlet acc = 0\nwhile n > 0\n  acc = acc + n\n  n = n - 1\nend\nprint(acc)\n",
+        "let mut n = 3\nlet mut acc = 0\nwhile n > 0 {\n  acc = acc + n\n  n = n - 1\n}\nprint(acc)\n",
     ),
-    ("if-constant", "if 1 == 1\n  print(\"T\")\nend\n"),
+    ("if-constant", "if 1 == 1 {\n  print(\"T\")\n}\n"),
     (
         "if-variable",
-        "let a = 2\nif a > 1\n  print(\"BIG\")\nend\n",
+        "let a = 2\nif a > 1 {\n  print(\"BIG\")\n}\n",
     ),
     ("dict-get", "let d = {a: 1, b: 2}\nprint(d.get(\"a\"))\n"),
     ("dict-len", "let d = {a: 1, b: 2}\nprint(len(d))\n"),
@@ -75,11 +75,11 @@ const PROGRAMS: &[(&str, &str)] = &[
     ("string-concat", "print(\"a\" + \"b\")\n"),
     (
         "nested-for",
-        "for i in [1,2]\n  for j in [1,2]\n    print(i)\n  end\nend\n",
+        "for i in [1,2] {\n  for j in [1,2] {\n    print(i)\n  }\n}\n",
     ),
     (
         "break-in-for",
-        "for i in [1,2,3]\n  if i == 2\n    break\n  end\n  print(i)\nend\n",
+        "for i in [1,2,3] {\n  if i == 2 {\n    break\n  }\n  print(i)\n}\n",
     ),
     ("shadow", "let a = 1\nlet a = a + 1\nprint(a)\n"),
 ];

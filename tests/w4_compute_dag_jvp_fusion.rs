@@ -51,10 +51,10 @@ fn w4_compute_dag_trace_fuse_linear_act_and_elementwise_chains() {
 let w = tensor([[1.0, -0.5], [0.25, 0.75]])
 let b = tensor([[0.1, -0.2]])
 
-task mlp_block(x: Tensor<f64, [1, 2], cpu>): Tensor<f64, [1, 2], cpu>
+fn mlp_block(x: Tensor<f64, [1, 2], cpu>) -> Tensor<f64, [1, 2], cpu> {
   let h = (x @ w + b).silu()
   return (h * 2.0 + 0.5).tanh()
-end
+}
 
 let x0 = tensor([[1.0, 1.0]])
 let dag: compute_dag = trace_dag(mlp_block, x0)
@@ -107,7 +107,7 @@ fn w4_device_backend_registry_and_multi_device_dag() {
 
     let src = r#"
 let w = tensor([[1.0, 2.0], [3.0, 4.0]], device="cuda:0")
-let dag = trace_dag(fn(x: Tensor<f64, [1, 2], cuda:0>) (x @ w).relu() end, tensor([[1.0, -1.0]], device="cuda:0")).fuse()
+let dag = trace_dag(fn(x: Tensor<f64, [1, 2], cuda:0>) { (x @ w).relu() }, tensor([[1.0, -1.0]], device="cuda:0")).fuse()
 let y = dag.run(tensor([[2.0, 1.0]], device="cuda:0"))
 [y.device(), str(y.to_list()), str(dag.fused_count())]
 "#;
@@ -124,18 +124,18 @@ let y = dag.run(tensor([[2.0, 1.0]], device="cuda:0"))
 #[test]
 fn w4_forward_mode_jvp_and_static_checks() {
     let src = r#"
--- 1. Scalar JVP: f(x) = x^3 + 2*x at x=2, dx=1 => primal=12, tangent=14
-let s_res = jvp(fn(x: float) (x ** 3.0) + 2.0 * x end, 2.0, 1.0)
+// 1. Scalar JVP: f(x) = x^3 + 2*x at x=2, dx=1 => primal=12, tangent=14
+let s_res = jvp(fn(x: float) { (x ** 3.0) + 2.0 * x }, 2.0, 1.0)
 
--- 2. Non-scalar Tensor JVP: f(x, w) = (x @ w).gelu() + layer_norm
+// 2. Non-scalar Tensor JVP: f(x, w) = (x @ w).gelu() + layer_norm
 let w = tensor([[0.5, -0.25], [1.0, 0.75]])
 let x = tensor([[1.2, -0.8]])
 let dx = tensor([[0.3, -0.4]])
 let dw = tensor([[0.1, 0.2], [-0.15, 0.05]])
 
-task layer_fn(xi: Tensor<f64, [1, 2], cpu>, wi: Tensor<f64, [2, 2], cpu>): Tensor<f64, [1, 2], cpu>
+fn layer_fn(xi: Tensor<f64, [1, 2], cpu>, wi: Tensor<f64, [2, 2], cpu>) -> Tensor<f64, [1, 2], cpu> {
   return (xi @ wi).gelu().layer_norm()
-end
+}
 
 let t_res = jvp(layer_fn, [x, w], [dx, dw])
 let primal = t_res[0]
@@ -159,15 +159,15 @@ let max_err = (jvp_tan - fd).abs().max()
 
     // Static rejection: in-place mutation inside jvp/trace_dag and mismatched primal/tangent types
     assert_typecheck_fails(
-        "task bad(x: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>\n  x.fill_(1.0)\n  return x\nend\njvp(bad, Tensor::zeros([2]), Tensor::ones([2]))\n",
+        "fn bad(x: Tensor<f64, [2], cpu>) -> Tensor<f64, [2], cpu> {\n  x.fill_(1.0)\n  return x\n}\njvp(bad, Tensor::zeros([2]), Tensor::ones([2]))\n",
         "tensor_mutate",
     );
     assert_typecheck_fails(
-        "task bad(x: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>\n  x.fill_(1.0)\n  return x\nend\ntrace_dag(bad, Tensor::zeros([2]))\n",
+        "fn bad(x: Tensor<f64, [2], cpu>) -> Tensor<f64, [2], cpu> {\n  x.fill_(1.0)\n  return x\n}\ntrace_dag(bad, Tensor::zeros([2]))\n",
         "tensor_mutate",
     );
     assert_typecheck_fails(
-        "jvp(fn(x: Tensor<f64, [2], cpu>) x end, Tensor::zeros([2]), Tensor::ones([3]))\n",
+        "jvp(fn(x: Tensor<f64, [2], cpu>) { x }, Tensor::zeros([2]), Tensor::ones([3]))\n",
         "mismatch",
     );
 }
@@ -179,15 +179,15 @@ let w = tensor([[0.5, -0.3, 0.2, 0.7], [-0.4, 0.6, 0.1, -0.2], [0.3, 0.2, -0.5, 
 let gamma = tensor([1.2, 0.8, 1.5, 0.9])
 let bias = tensor([0.1, -0.2, 0.05, 0.3])
 
--- 2D Llama-style pre-norm linear with affine gamma, bias, and SiLU
-task prenorm_2d(x: Tensor<f64, [2, 4], cpu>): Tensor<f64, [2, 4], cpu>
+// 2D Llama-style pre-norm linear with affine gamma, bias, and SiLU
+fn prenorm_2d(x: Tensor<f64, [2, 4], cpu>) -> Tensor<f64, [2, 4], cpu> {
   return ((x.rms_norm(1e-5) * gamma) @ w + bias).silu()
-end
+}
 
--- 3D batched transformer projection [B=2, S=2, K=4] -> [2, 2, 4] (bare RMSNorm + Linear)
-task prenorm_3d(x: Tensor<f64, [2, 2, 4], cpu>): Tensor<f64, [2, 2, 4], cpu>
+// 3D batched transformer projection [B=2, S=2, K=4] -> [2, 2, 4] (bare RMSNorm + Linear)
+fn prenorm_3d(x: Tensor<f64, [2, 2, 4], cpu>) -> Tensor<f64, [2, 2, 4], cpu> {
   return (x.rms_norm(1e-5) @ w + bias).gelu()
-end
+}
 
 let x2_init = tensor([[1.0, 2.0, -1.0, 0.5], [-0.5, 0.25, 1.5, -1.2]])
 let dag2 = trace_dag(prenorm_2d, x2_init)
@@ -228,12 +228,12 @@ let err3 = (prenorm_3d(x3_eval) - fused3.run(x3_eval)).abs().max()
 #[test]
 fn w4_p1_fused_flash_attention_tiled_multihead_gqa_and_causal_mask() {
     let src = r#"
--- 1. Multi-tile 4D Multi-Head Attention [B=1, H=2, Sq=40, D=8] (40 > Br=32 spans 2 Q & KV tiles!)
---    with negative-axis k.transpose(-2, -1) and * scale
-task mha(q: Tensor<f64, [1, 2, 40, 8], cpu>, k: Tensor<f64, [1, 2, 40, 8], cpu>, v: Tensor<f64, [1, 2, 40, 8], cpu>): Tensor<f64, [1, 2, 40, 8], cpu>
+// 1. Multi-tile 4D Multi-Head Attention [B=1, H=2, Sq=40, D=8] (40 > Br=32 spans 2 Q & KV tiles!)
+//    with negative-axis k.transpose(-2, -1) and * scale
+fn mha(q: Tensor<f64, [1, 2, 40, 8], cpu>, k: Tensor<f64, [1, 2, 40, 8], cpu>, v: Tensor<f64, [1, 2, 40, 8], cpu>) -> Tensor<f64, [1, 2, 40, 8], cpu> {
   let scale = 1.0 / math.sqrt(8.0)
   return ((q @ k.transpose(-2, -1)) * scale).softmax() @ v
-end
+}
 
 let q0 = Tensor::arange(0.0, 640.0, 1.0).reshape([1, 2, 40, 8]) * 0.01 - 0.5
 let k0 = Tensor::arange(0.0, 640.0, 1.0).reshape([1, 2, 40, 8]) * 0.008 - 0.3
@@ -247,13 +247,13 @@ let k1 = math.cos(k0 * 0.9 - 0.1)
 let v1 = v0 * 0.7 - 0.2
 let mha_err = (mha(q1, k1, v1) - mha_fused.run([q1, k1, v1])).abs().max()
 
--- 2. MQA/GQA batch broadcasting (Q has 4 heads, K/V have 1 shared head) + Dv != Dk + causal mask + / denom
+// 2. MQA/GQA batch broadcasting (Q has 4 heads, K/V have 1 shared head) + Dv != Dk + causal mask + / denom
 let causal = tensor([[0.0, -1e9, -1e9, -1e9], [0.0, 0.0, -1e9, -1e9], [0.0, 0.0, 0.0, -1e9], [0.0, 0.0, 0.0, 0.0]])
 
-task masked_mqa(q: Tensor<f64, [1, 4, 4, 6], cpu>, k: Tensor<f64, [1, 1, 4, 6], cpu>, v: Tensor<f64, [1, 1, 4, 3], cpu>): Tensor<f64, [1, 4, 4, 3], cpu>
+fn masked_mqa(q: Tensor<f64, [1, 4, 4, 6], cpu>, k: Tensor<f64, [1, 1, 4, 6], cpu>, v: Tensor<f64, [1, 1, 4, 3], cpu>) -> Tensor<f64, [1, 4, 4, 3], cpu> {
   let logits = ((q @ k.transpose(-2, -1)) / math.sqrt(6.0)) + causal
   return logits.softmax() @ v
-end
+}
 
 let mq = Tensor::arange(0.0, 96.0, 1.0).reshape([1, 4, 4, 6]) * 0.05 - 1.0
 let mk = Tensor::arange(0.0, 24.0, 1.0).reshape([1, 1, 4, 6]) * 0.07 - 0.4
@@ -296,14 +296,14 @@ let mqa_err = (masked_mqa(mq * 0.8, mk + 0.3, mv * 1.2) - mqa_fused.run(mq * 0.8
 #[test]
 fn w4_p1_multithreaded_simd_cpu_backend_and_concurrent_spawn_dag() {
     let src = r#"
--- Large matrix (96x64 @ 64x80 = 491,520 FLOPs >> PARALLEL_FLOP_THRESHOLD=32,768)
--- exercises multi-threaded tiled cache-blocked AVX2/NEON kernels!
+// Large matrix (96x64 @ 64x80 = 491,520 FLOPs >> PARALLEL_FLOP_THRESHOLD=32,768)
+// exercises multi-threaded tiled cache-blocked AVX2/NEON kernels!
 let w = Tensor::arange(0.0, 5120.0, 1.0).reshape([64, 80]) * 0.0002 - 0.3
 let b = Tensor::arange(0.0, 80.0, 1.0) * 0.01 - 0.2
 
-task big_block(x: Tensor<f64, [96, 64], cpu>): Tensor<f64, [96, 80], cpu>
+fn big_block(x: Tensor<f64, [96, 64], cpu>) -> Tensor<f64, [96, 80], cpu> {
   return (x.rms_norm(1e-5) @ w + b).silu()
-end
+}
 
 let x_base = Tensor::arange(0.0, 6144.0, 1.0).reshape([96, 64]) * 0.0005 - 0.8
 let compiled = trace_dag(big_block, x_base).compile()
@@ -312,11 +312,11 @@ let eager = big_block(x_base)
 let fast = compiled.run(x_base)
 let max_err = (eager - fast).abs().max()
 
--- Concurrent execution of the exact same compiled DAG across 4 spawned tasks
-let h1 = spawn fn() compiled.run(x_base * 1.1).sum() end
-let h2 = spawn fn() compiled.run(x_base * 0.9).sum() end
-let h3 = spawn fn() compiled.run(x_base * 1.25).sum() end
-let h4 = spawn fn() compiled.run(x_base * 0.75).sum() end
+// Concurrent execution of the exact same compiled DAG across 4 spawned tasks
+let h1 = spawn fn() { compiled.run(x_base * 1.1).sum() }
+let h2 = spawn fn() { compiled.run(x_base * 0.9).sum() }
+let h3 = spawn fn() { compiled.run(x_base * 1.25).sum() }
+let h4 = spawn fn() { compiled.run(x_base * 0.75).sum() }
 
 let e1 = big_block(x_base * 1.1).sum()
 let e2 = big_block(x_base * 0.9).sum()
@@ -355,14 +355,14 @@ let w4 = Tensor::eye(8, 8) * 0.5 - 0.02
 let w5 = Tensor::eye(8, 8) * 0.9 + 0.01
 let w6 = Tensor::eye(8, 8) * 0.65 - 0.03
 
-task deep_chain(x: Tensor<f64, [4, 8], cpu>): Tensor<f64, [4, 8], cpu>
+fn deep_chain(x: Tensor<f64, [4, 8], cpu>) -> Tensor<f64, [4, 8], cpu> {
   let h1 = (x.rms_norm(1e-5) @ w1).silu()
   let h2 = (h1.rms_norm(1e-5) @ w2).gelu()
   let h3 = (h2.rms_norm(1e-5) @ w3).tanh()
   let h4 = (h3.rms_norm(1e-5) @ w4).silu()
   let h5 = (h4.rms_norm(1e-5) @ w5).relu()
   return (h5.rms_norm(1e-5) @ w6).tanh()
-end
+}
 
 let x0 = Tensor::arange(0.0, 32.0, 1.0).reshape([4, 8]) * 0.1 - 1.0
 let raw1 = trace_dag(deep_chain, x0)
@@ -376,7 +376,7 @@ let stats_after_hits = c2.cache_stats()
 
 let mem = c1.memory_plan()
 
--- Run compiled plan repeatedly with different inputs to prove scratch buffer reuse never corrupts state
+// Run compiled plan repeatedly with different inputs to prove scratch buffer reuse never corrupts state
 let xa = x0 * 1.2 + 0.3
 let xb = x0 * -0.8 + 0.5
 let xc = x0 * 0.4 - 0.7
@@ -427,34 +427,34 @@ let err_c = (deep_chain(xc) - c2.run(xc)).abs().max()
 #[test]
 fn w4_p1_higher_order_ad_2nd_3rd_derivatives_and_exact_hvps() {
     let src = r#"
--- 1. Scalar 2nd derivative: f(x) = x^4 - 2*x^2 + 3*x => f''(x) = 12*x^2 - 4 => f''(2) = 44
-task poly(x: float): float
+// 1. Scalar 2nd derivative: f(x) = x^4 - 2*x^2 + 3*x => f''(x) = 12*x^2 - 4 => f''(2) = 44
+fn poly(x: float) -> float {
   return (x ** 4.0) - 2.0 * (x ** 2.0) + 3.0 * x
-end
+}
 let d2_poly = grad(grad(poly))(2.0)
 
--- 2. Scalar 3rd derivative: g(x) = x^4 + sin(x) => g'''(x) = 24*x - cos(x)
-task trig_poly(x: float): float
+// 2. Scalar 3rd derivative: g(x) = x^4 + sin(x) => g'''(x) = 24*x - cos(x)
+fn trig_poly(x: float) -> float {
   return (x ** 4.0) + math.sin(x)
-end
+}
 let x_t = 1.5
 let d3_trig = grad(grad(grad(trig_poly)))(x_t)
 let d3_expected = 24.0 * x_t - math.cos(x_t)
 
--- 3. Multi-dim Tensor Higher-Order AD + ALL THREE exact Hessian-Vector Products (HVP):
---    (a) Forward-over-Reverse:  jvp(grad(loss), x, v)[1]
---    (b) Reverse-over-Forward:  grad(fn(xi) jvp(loss, xi, v)[1] end)(x)
---    (c) Reverse-over-Reverse:  grad(fn(xi) (grad(loss)(xi) * v).sum() end)(x)
---    verified against central finite differences of grad(loss)!
+// 3. Multi-dim Tensor Higher-Order AD + ALL THREE exact Hessian-Vector Products (HVP):
+//    (a) Forward-over-Reverse:  jvp(grad(loss), x, v)[1]
+//    (b) Reverse-over-Forward:  grad(fn(xi) jvp(loss, xi, v)[1] end)(x)
+//    (c) Reverse-over-Reverse:  grad(fn(xi) (grad(loss)(xi) * v).sum() end)(x)
+//    verified against central finite differences of grad(loss)!
 let w = tensor([[0.6, -0.4], [0.3, 0.8]])
 let target = tensor([[1.0, -0.5], [0.25, 0.75]])
 
-task neural_loss(x: Tensor<f64, [2, 2], cpu>): float
+fn neural_loss(x: Tensor<f64, [2, 2], cpu>) -> float {
   let h = (x @ w).silu().rms_norm(1e-5)
   let p = h.softmax()
   let ln_part = (x @ w).gelu().layer_norm(1e-5)
   return (p * target).sum() + (ln_part * ln_part).sum() * 0.5
-end
+}
 
 let x = tensor([[0.7, -0.5], [1.1, 0.3]])
 let v = tensor([[0.4, -0.2], [0.15, 0.35]])
@@ -464,8 +464,8 @@ let f_over_r = jvp(g_fn, x, v)
 let grad_val = f_over_r[0]
 let hvp_fr = f_over_r[1]
 
-let hvp_rf = grad(fn(xi: Tensor<f64, [2, 2], cpu>) jvp(neural_loss, xi, v)[1] end)(x)
-let hvp_rr = grad(fn(xi: Tensor<f64, [2, 2], cpu>) (g_fn(xi) * v).sum() end)(x)
+let hvp_rf = grad(fn(xi: Tensor<f64, [2, 2], cpu>) { jvp(neural_loss, xi, v)[1] })(x)
+let hvp_rr = grad(fn(xi: Tensor<f64, [2, 2], cpu>) { (g_fn(xi) * v).sum() })(x)
 
 let eps = 1e-6
 let hvp_fd = (g_fn(x + v * eps) - g_fn(x - v * eps)) / (2.0 * eps)
@@ -475,14 +475,14 @@ let err_fr_rr = (hvp_fr - hvp_rr).abs().max()
 let err_fr_fd = (hvp_fr - hvp_fd).abs().max()
 let grad_match = (grad_val - g_fn(x)).abs().max()
 
--- 4. Higher-order differentiation through zero-copy slicing (Gather + ScatterAdd adjoints)
-task slice_loss(z: Tensor<f64, [4], cpu>): float
+// 4. Higher-order differentiation through zero-copy slicing (Gather + ScatterAdd adjoints)
+fn slice_loss(z: Tensor<f64, [4], cpu>) -> float {
   let sub = z[1..3]
   return (sub ** 3.0).sum()
-end
+}
 let z0 = tensor([1.0, 2.0, 3.0, 4.0])
 let zv = tensor([1.0, 1.0, 1.0, 1.0])
--- d2/dz^2 (z[1]^3 + z[2]^3) * [1,1,1,1] = [0, 6*2, 6*3, 0] = [0, 12, 18, 0]
+// d2/dz^2 (z[1]^3 + z[2]^3) * [1,1,1,1] = [0, 6*2, 6*3, 0] = [0, 12, 18, 0]
 let slice_hvp = jvp(grad(slice_loss), z0, zv)[1]
 let slice_expected = tensor([0.0, 12.0, 18.0, 0.0])
 let slice_err = (slice_hvp - slice_expected).abs().max()
@@ -532,11 +532,11 @@ let slice_err = (slice_hvp - slice_expected).abs().max()
 
     // Static HM rejection of invalid higher-order AD
     assert_typecheck_fails(
-        "task bad(x: Tensor<f64, [2], cpu>): float\n  x.fill_(1.0)\n  return x.sum()\nend\ngrad(grad(bad))\n",
+        "fn bad(x: Tensor<f64, [2], cpu>) -> float {\n  x.fill_(1.0)\n  return x.sum()\n}\ngrad(grad(bad))\n",
         "tensor_mutate",
     );
     assert_typecheck_fails(
-        "task f(x: Tensor<f64, [2], cpu>): float\n  return (x * x).sum()\nend\njvp(grad(f), Tensor::zeros([2]), Tensor::ones([3]))\n",
+        "fn f(x: Tensor<f64, [2], cpu>) -> float {\n  return (x * x).sum()\n}\njvp(grad(f), Tensor::zeros([2]), Tensor::ones([3]))\n",
         "mismatch",
     );
 }
@@ -546,10 +546,10 @@ fn w4_p1_trace_dag_of_grad_fuses_backward_graph() {
     let src = r#"
 let w = tensor([[0.5, -0.3], [0.8, 0.4]])
 
-task loss(x: Tensor<f64, [2, 2], cpu>): float
+fn loss(x: Tensor<f64, [2, 2], cpu>) -> float {
   let h = (x.rms_norm(1e-5) @ w).silu()
   return (h * h).sum()
-end
+}
 
 let x0 = tensor([[1.0, -0.5], [0.3, 0.9]])
 let bwd_dag = trace_dag(grad(loss), x0)

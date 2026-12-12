@@ -154,7 +154,7 @@ fn d187_opt1_runs_a_for_loop_equivalently() {
     let dir = WorkDir::new("for");
     let file = dir.script(
         "a.mora",
-        "print(\"A\")\nlet acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(\"B\")\nprint(acc)\n",
+        "print(\"A\")\nlet mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(\"B\")\nprint(acc)\n",
     );
     let p = file.to_str().unwrap();
 
@@ -187,7 +187,10 @@ fn d187_opt1_runs_a_for_loop_equivalently() {
 #[test]
 fn d187_opt1_executes_only_the_taken_branch_of_a_constant_if() {
     let dir = WorkDir::new("ifconst");
-    let file = dir.script("b.mora", "if 1 > 0\n  print(7)\nelse\n  print(8)\nend\n");
+    let file = dir.script(
+        "b.mora",
+        "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\n",
+    );
     let p = file.to_str().unwrap();
 
     let (base, _) = run(dir.path(), None, p);
@@ -211,7 +214,7 @@ fn d187_variable_condition_if_is_still_correct_under_opt() {
     let dir = WorkDir::new("ifvar");
     let file = dir.script(
         "c.mora",
-        "let n = 5\nif n > 100\n  print(\"BIG\")\nelse\n  print(\"SMALL\")\nend\n",
+        "let n = 5\nif n > 100 {\n  print(\"BIG\")\n} else {\n  print(\"SMALL\")\n}\n",
     );
     let p = file.to_str().unwrap();
 
@@ -236,7 +239,7 @@ fn d187_while_and_plain_print_survive_opt1() {
     for (name, src) in [
         (
             "w.mora",
-            "let i = 0\nwhile i < 3\n  i = i + 1\nend\nprint(i)\n",
+            "let mut i = 0\nwhile i < 3 {\n  i = i + 1\n}\nprint(i)\n",
         ),
         ("p.mora", "print(1)\n"),
     ] {

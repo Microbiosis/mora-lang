@@ -58,11 +58,11 @@ fn cases() -> Vec<(&'static str, &'static str)> {
         // ── CseDagRule：同值常量碰撞（仓库记录过的已知危害的触发形态）────
         (
             "cse::zero_collision_loop",
-            "let total = 0i\nlet i = 0i\nwhile i < 5i\n  assign total = total + i\n  assign i = i + 1i\nend\ntotal\n",
+            "let mut total = 0i\nlet mut i = 0i\nwhile i < 5i {\n  total = total + i\n  i = i + 1i\n}\ntotal\n",
         ),
         (
             "cse::zero_collision_nested",
-            "let a = 0i\nlet b = 0i\nlet s = 0i\nfor x in [1, 2, 3]\n  assign s = s + a + b + x\nend\ns\n",
+            "let a = 0i\nlet b = 0i\nlet mut s = 0i\nfor x in [1, 2, 3] {\n  s = s + a + b + x\n}\ns\n",
         ),
         (
             "cse::identical_consts_many",
@@ -70,15 +70,15 @@ fn cases() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "cse::same_float_zero",
-            "let t = 0.0\nlet u = 0.0\nlet v = 0.0\nlet acc = 0.0\nfor x in [1.0, 2.0, 3.0]\n  assign acc = acc + x + t + u + v\nend\nacc\n",
+            "let t = 0.0\nlet u = 0.0\nlet v = 0.0\nlet mut acc = 0.0\nfor x in [1.0, 2.0, 3.0] {\n  acc = acc + x + t + u + v\n}\nacc\n",
         ),
         (
             "cse::collision_with_empty_lists",
-            "let e = []\nlet f = []\nlet s = 0\nfor i in [1, 2, 3]\n  assign s = s + len(e) + len(f) + i\nend\ns\n",
+            "let e = []\nlet f = []\nlet mut s = 0\nfor i in [1, 2, 3] {\n  s = s + len(e) + len(f) + i\n}\ns\n",
         ),
         (
             "cse::collision_nested_break",
-            "let c = 1i\nlet r = 0i\nfor a in [1, 2, 3]\n  for b in [1, 2]\n    if b == c then\n      break\n    end\n    assign r = r + c\n  end\nend\nr\n",
+            "let c = 1i\nlet mut r = 0i\nfor a in [1, 2, 3] {\n  for b in [1, 2] {\n    if b == c {\n      break\n    }\n    r = r + c\n  }\n}\nr\n",
         ),
         (
             "cse::identical_strings",
@@ -92,7 +92,7 @@ fn cases() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "constfold::in_loop_cond",
-            "let n = 0\nwhile n < 2 + 3\n  assign n = n + 1\nend\nn\n",
+            "let mut n = 0\nwhile n < 2 + 3 {\n  n = n + 1\n}\nn\n",
         ),
         // ── DeadNodeDagRule ─────────────────────────────────────────
         (
@@ -101,25 +101,25 @@ fn cases() -> Vec<(&'static str, &'static str)> {
         ),
         (
             "dead::branch_arm",
-            "let c = 1\nlet x = if c == 1 then 5 else 7 end\nx\n",
+            "let c = 1\nlet x = if c == 1 { 5 } else { 7 }\nx\n",
         ),
         // ── 容器（迁移到持久化 List 后尤其要盯）─────────────────────────
         (
             "container::list_loop",
-            "let xs = [1, 2, 3, 4]\nlet s = 0\nfor x in xs\n  assign s = s + x\nend\ns\n",
+            "let xs = [1, 2, 3, 4]\nlet mut s = 0\nfor x in xs {\n  s = s + x\n}\ns\n",
         ),
         (
             "container::dict_loop",
-            "let d = {a: 1, b: 2}\nlet s = 0\nfor k in d.keys()\n  assign s = s + d.get(k)\nend\ns\n",
+            "let d = {a: 1, b: 2}\nlet mut s = 0\nfor k in d.keys() {\n  s = s + d.get(k)\n}\ns\n",
         ),
         (
             "container::push_loop",
-            "let xs = []\nlet i = 0\nwhile i < 5\n  assign xs = xs.push(i)\n  assign i = i + 1\nend\nlen(xs)\n",
+            "let mut xs = []\nlet mut i = 0\nwhile i < 5 {\n  xs = xs.push(i)\n  i = i + 1\n}\nlen(xs)\n",
         ),
         // ── 混合：同值常量 + 循环 + 分支 ──────────────────────────────
         (
             "mixed::all",
-            "let t = 0i\nlet acc = 0\nfor x in [1, 2, 3, 4]\n  if x % 2 == 0 then\n    assign acc = acc + x\n  else\n    assign t = t + 1i\n  end\nend\nacc * 100 + t\n",
+            "let mut t = 0i\nlet mut acc = 0\nfor x in [1, 2, 3, 4] {\n  if x % 2 == 0 {\n    acc = acc + x\n  } else {\n    t = t + 1i\n  }\n}\nacc * 100 + t\n",
         ),
     ]
 }

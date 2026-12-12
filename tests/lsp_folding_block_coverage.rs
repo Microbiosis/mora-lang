@@ -107,7 +107,7 @@ fn ranges(raw: &str) -> Vec<(usize, usize)> {
 /// D159 主判据 ③：`parallel` 块必须可折叠。
 #[test]
 fn d159_parallel_block_is_foldable() {
-    let raw = folding("parallel\n  let a = 1\n  let b = 2\nend\n");
+    let raw = folding("parallel {\n  let a = 1\n  let b = 2\n}\n");
     let rs = ranges(&raw);
     assert_eq!(rs.len(), 1, "[parallel] 应可折叠; 实得: {raw}");
     assert_eq!(rs[0].0, 0, "[parallel] startLine 应是 0; 实得: {raw}");
@@ -116,7 +116,7 @@ fn d159_parallel_block_is_foldable() {
 /// D159 主判据 ④：混合文档里**每种**块各出一个区间，且互不错位。
 #[test]
 fn d159_each_block_kind_yields_its_own_range() {
-    let src = "task work()\n  let a = 1\n  let b = 2\n  print(a + b)\nend\n\nparallel\n  let c = 3\n  print(c)\nend\n";
+    let src = "fn work() {\n  let a = 1\n  let b = 2\n  print(a + b)\n}\n\nparallel {\n  let c = 3\n  print(c)\n}\n";
     let raw = folding(src);
     let rs = ranges(&raw);
     let starts: Vec<usize> = rs.iter().map(|r| r.0).collect();
@@ -131,10 +131,10 @@ fn d159_each_block_kind_yields_its_own_range() {
 #[test]
 fn d159_previously_working_blocks_not_regressed() {
     for (name, src) in [
-        ("if", "if 1 == 1 then\n  print(1)\nend\n"),
-        ("for", "for i in range(0, 3)\n  print(i)\nend\n"),
-        ("while", "let i = 0\nwhile i < 3\n  print(i)\nend\n"),
-        ("task", "task t()\n  let a = 1\n  print(a)\nend\n"),
+        ("if", "if 1 == 1 {\n  print(1)\n}\n"),
+        ("for", "for i in range(0, 3) {\n  print(i)\n}\n"),
+        ("while", "let i = 0\nwhile i < 3 {\n  print(i)\n}\n"),
+        ("task", "fn t() {\n  let a = 1\n  print(a)\n}\n"),
     ] {
         let raw = folding(src);
         assert!(

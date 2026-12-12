@@ -1,4 +1,4 @@
--- v3-49: break / continue 之后的任意表达式后缀是否被静默丢弃（顾问复核补测）
+// v3-49: break / continue 之后的任意表达式后缀是否被静默丢弃（顾问复核补测）
 for i in [1, 2, 3]
   if i == 2 then break 1 + 2 end
   print("break-loop i=", i)

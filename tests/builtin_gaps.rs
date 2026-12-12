@@ -111,15 +111,15 @@ fn d1_range_bound_from_len_is_not_silently_empty() {
     let canonical = [
         (
             "free len()",
-            "let xs=[1,2,3,4,5]\nlet s=0\nfor i in range(0, len(xs))\n  assign s = s + xs[i]\nend\ns\n",
+            "let xs=[1,2,3,4,5]\nlet mut s=0\nfor i in range(0, len(xs)) {\n  s = s + xs[i]\n}\ns\n",
         ),
         (
             "method .len()",
-            "let xs=[1,2,3,4,5]\nlet s=0\nfor i in range(0, xs.len())\n  assign s = s + xs[i]\nend\ns\n",
+            "let xs=[1,2,3,4,5]\nlet mut s=0\nfor i in range(0, xs.len()) {\n  s = s + xs[i]\n}\ns\n",
         ),
         (
             "literal bound",
-            "let xs=[1,2,3,4,5]\nlet s=0\nfor i in range(0, 5)\n  assign s = s + xs[i]\nend\ns\n",
+            "let xs=[1,2,3,4,5]\nlet mut s=0\nfor i in range(0, 5) {\n  s = s + xs[i]\n}\ns\n",
         ),
     ];
     let mut failures = Vec::new();
@@ -274,12 +274,12 @@ fn d3_iterating_a_string_yields_its_characters() {
     expect_all(&[
         (
             "concat all chars",
-            "let s=\"中文字\"\nlet out=\"\"\nfor i in range(0, len(s))\n  assign out = out + str(s[i])\nend\nout\n",
+            "let s=\"中文字\"\nlet mut out=\"\"\nfor i in range(0, len(s)) {\n  out = out + str(s[i])\n}\nout\n",
             "String(\"中文字\")",
         ),
         (
             "reverse via index",
-            "let s=\"abc\"\nlet out=\"\"\nfor i in range(0, len(s))\n  assign out = out + str(s[len(s) - 1 - i])\nend\nout\n",
+            "let s=\"abc\"\nlet mut out=\"\"\nfor i in range(0, len(s)) {\n  out = out + str(s[len(s) - 1 - i])\n}\nout\n",
             "String(\"cba\")",
         ),
     ]);
@@ -387,12 +387,12 @@ fn canonical_sum_spelling_is_stable() {
     // 「求和」这个最常见的循环形态，用 len() 写上界与用字面量写上界
     // 必须一致 —— 这是 D1 的行为级护栏。
     let by_len = run(
-        "let xs=[1,2,3,4,5]\nlet s=0\nfor i in range(0, len(xs))\n  assign s = s + xs[i]\nend\ns\n",
+        "let xs=[1,2,3,4,5]\nlet mut s=0\nfor i in range(0, len(xs)) {\n  s = s + xs[i]\n}\ns\n",
     );
     let by_const =
-        run("let xs=[1,2,3,4,5]\nlet s=0\nfor i in range(0, 5)\n  assign s = s + xs[i]\nend\ns\n");
+        run("let xs=[1,2,3,4,5]\nlet mut s=0\nfor i in range(0, 5) {\n  s = s + xs[i]\n}\ns\n");
     let by_while = run(
-        "let xs=[1,2,3,4,5]\nlet s=0\nlet i=0\nwhile i < len(xs)\n  assign s = s + xs[i]\n  assign i = i + 1\nend\ns\n",
+        "let xs=[1,2,3,4,5]\nlet mut s=0\nlet mut i=0\nwhile i < len(xs) {\n  s = s + xs[i]\n  i = i + 1\n}\ns\n",
     );
     assert_eq!(by_len, "Int(15)");
     assert_eq!(by_len, by_const, "for+range 与字面量上界应一致");
@@ -652,8 +652,8 @@ fn module_method_calls_still_work() {
 #[test]
 fn shadowed_module_name_is_still_callable() {
     expect_all(&[(
-        "let math = fn(x) x * 2 end",
-        "let math = fn(x) x * 2 end\nmath(21)\n",
+        "let math = fn(x) { x * 2 }",
+        "let math = fn(x) { x * 2 }\nmath(21)\n",
         "Int(42)",
     )]);
 }
@@ -698,9 +698,9 @@ fn methods_of_never_reports_an_unimplemented_method() {
                 ("flatten", "[3,1,2].flatten()"),
                 ("pop", "[3,1,2].pop()"),
                 ("push", "[3,1,2].push(9)"),
-                ("map", "[3,1,2].map(fn(x) x end)"),
-                ("filter", "[3,1,2].filter(fn(x) x > 1 end)"),
-                ("reduce", "[3,1,2].reduce(fn(a, b) a + b end, 0)"),
+                ("map", "[3,1,2].map(fn(x) { x })"),
+                ("filter", "[3,1,2].filter(fn(x) { x > 1 })"),
+                ("reduce", "[3,1,2].reduce(fn(a, b) { a + b }, 0)"),
                 ("take", "[3,1,2].take(2)"),
                 ("drop", "[3,1,2].drop(1)"),
                 ("window", "[3,1,2].window(2)"),
@@ -788,8 +788,8 @@ fn typeck_registered_methods_all_exist_at_runtime() {
         ("keys", "{a:1}.keys()"),
         ("values", "{a:1}.values()"),
         // typeck 的 (List, m)
-        ("map", "[1].map(fn(x) x end)"),
-        ("filter", "[1].filter(fn(x) true end)"),
+        ("map", "[1].map(fn(x) { x })"),
+        ("filter", "[1].filter(fn(x) { true })"),
         ("push", "[1].push(2)"),
         ("pop", "[1].pop()"),
     ];
@@ -884,7 +884,7 @@ fn imported_module_handle_index_works() {
 fn zero_extent_tensor_annotations_are_rejected() {
     let (code, out) = cli_run_src(
         "zero_extent_annotation",
-        "task f(x: Tensor<f32, [0], cpu>): int\n  return 0\nend\nprint(\"declared\")\n",
+        "fn f(x: Tensor<f32, [0], cpu>) -> int {\n  return 0\n}\nprint(\"declared\")\n",
     );
     assert_ne!(code, 0, "0 维张量标注竟能通过类型检查：\n{out}");
     assert!(
@@ -1153,12 +1153,12 @@ fn bool_agrees_with_language_truthiness() {
         ("nonempty list", "[1]"),
         ("empty dict", "{}"),
         ("nonempty dict", "{a: 1}"),
-        ("closure", "fn(x) x end"),
+        ("closure", "fn(x) { x }"),
     ];
     let mut failures = Vec::new();
     for (name, e) in exprs {
         // if 走语言真值判断：真分支返 1.0，假分支返 0.0
-        let t = run_runtime_only(&format!("if {e}\n  1\nelse\n  0\nend\n"));
+        let t = run_runtime_only(&format!("if {e} {{\n  1\n}} else {{\n  0\n}}\n"));
         let truthy = match t.as_str() {
             "Int(1)" | "Float(1.0)" => "true",
             "Int(0)" | "Float(0.0)" => "false",

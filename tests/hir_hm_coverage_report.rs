@@ -51,7 +51,6 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::Block(_) => "Block",
         HirStmtKind::Let { .. } => "Let",
         HirStmtKind::Assign { .. } => "Assign",
-        HirStmtKind::IndexAssign { .. } => "IndexAssign",
         HirStmtKind::FnDef { .. } => "FnDef",
         HirStmtKind::Loop { .. } => "Loop",
         HirStmtKind::While { .. } => "While",

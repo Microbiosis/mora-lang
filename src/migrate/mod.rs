@@ -6,6 +6,7 @@
 
 mod corpus;
 mod diagnostic;
+mod projection;
 mod rules;
 
 pub use diagnostic::{MigrationDiagnostic, MigrationSpan};

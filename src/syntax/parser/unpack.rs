@@ -99,7 +99,21 @@ impl super::Parser<'_> {
         if self.at(SyntaxKind::LBrace) {
             self.bump();
             self.stmt_list(&[SyntaxKind::RBrace, SyntaxKind::ElseKw]);
-            if self.at(SyntaxKind::ElseKw) {
+            if self.at(SyntaxKind::RBrace) {
+                self.bump();
+                if self.at(SyntaxKind::ElseKw) {
+                    self.start(SyntaxKind::ElseBranch);
+                    self.bump();
+                    if self.at(SyntaxKind::LBrace) {
+                        self.bump();
+                        self.stmt_list(&[SyntaxKind::RBrace]);
+                        self.eat(SyntaxKind::RBrace);
+                    } else {
+                        self.expr(0);
+                    }
+                    self.finish();
+                }
+            } else if self.at(SyntaxKind::ElseKw) {
                 self.start(SyntaxKind::ElseBranch);
                 self.bump();
                 if self.at(SyntaxKind::LBrace) {
@@ -108,12 +122,11 @@ impl super::Parser<'_> {
                     self.eat(SyntaxKind::RBrace);
                 } else {
                     self.eat(SyntaxKind::Newline);
-                    self.stmt_list(&[SyntaxKind::EndKw]);
-                    self.eat(SyntaxKind::EndKw);
+                    self.stmt_list(&[SyntaxKind::RBrace]);
                 }
                 self.finish();
+                self.eat(SyntaxKind::RBrace);
             }
-            self.eat(SyntaxKind::RBrace);
             self.finish();
             return;
         }

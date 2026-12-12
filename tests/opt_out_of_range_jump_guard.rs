@@ -87,43 +87,22 @@ fn const_condition_if_else_does_not_execute_both_branches() {
     for (tag, src, want) in [
         (
             "const-gt",
-            "if 1 > 0
-  print(7)
-else
-  print(8)
-end
-",
+            "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\n",
             "7",
         ),
         (
             "const-eq",
-            "if 3 == 3
-  print(7)
-else
-  print(8)
-end
-",
+            "if 3 == 3 {\n  print(7)\n} else {\n  print(8)\n}\n",
             "7",
         ),
         (
             "bool-literal",
-            "if true
-  print(7)
-else
-  print(8)
-end
-",
+            "if true {\n  print(7)\n} else {\n  print(8)\n}\n",
             "7",
         ),
         (
             "else-two-stmts",
-            "if 1 > 0
-  print(7)
-else
-  print(8)
-  print(80)
-end
-",
+            "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n  print(80)\n}\n",
             "7",
         ),
     ] {
@@ -155,12 +134,7 @@ end
 /// **`if / else` 汇聚在 Control SSA 显式 CFG 里必须通过全部结构不变式验证，且优化后不得落进另一分支。**
 #[test]
 fn jump_past_body_end_becomes_a_jump_exit_terminator() {
-    let src = "if 1 > 0
-  print(7)
-else
-  print(8)
-end
-";
+    let src = "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\n";
     for opt in [
         mora::mir::control::OptLevel::None,
         mora::mir::control::OptLevel::Basic,
@@ -194,12 +168,7 @@ end
 /// **优化并执行该程序，验证只有 `then` 臂生效（`print(7)`），不会落进 `else`。**
 #[test]
 fn deconstructed_body_keeps_a_terminating_jump() {
-    let src = "if 1 > 0
-  7i
-else
-  8i
-end
-";
+    let src = "if 1 > 0 {\n  7i\n} else {\n  8i\n}\n";
     for opt in [
         mora::mir::control::OptLevel::None,
         mora::mir::control::OptLevel::Basic,
@@ -226,66 +195,24 @@ fn out_of_range_jump_shapes_are_opt_invariant() {
     for (tag, src) in [
         (
             "if-else",
-            "if 1 > 0
-  print(7)
-else
-  print(8)
-end
-",
+            "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\n",
         ),
-        (
-            "if-no-else",
-            "if 1 > 0
-  print(7)
-end
-",
-        ),
+        ("if-no-else", "if 1 > 0 {\n  print(7)\n}\n"),
         (
             "if-trailing",
-            "if 1 > 0
-  print(7)
-else
-  print(8)
-end
-print(9)
-",
+            "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\nprint(9)\n",
         ),
         (
             "nested",
-            "if 1 > 0
-  if 1 > 0
-    print(7)
-  else
-    print(8)
-  end
-else
-  print(9)
-end
-",
+            "if 1 > 0 {\n  if 1 > 0 {\n    print(7)\n  } else {\n    print(8)\n  }\n} else {\n  print(9)\n}\n",
         ),
         (
             "while-break",
-            "let i = 0
-while i < 3
-  i = i + 1
-  if i == 2
-    break
-  end
-end
-print(i)
-",
+            "let mut i = 0\nwhile i < 3 {\n  i = i + 1\n  if i == 2 {\n    break\n  }\n}\nprint(i)\n",
         ),
         (
             "for-break",
-            "let t = 0i
-for i in [1,2,3]
-  if i == 2
-    break
-  end
-  t = t + i
-end
-print(t)
-",
+            "let mut t = 0i\nfor i in [1,2,3] {\n  if i == 2 {\n    break\n  }\n  t = t + i\n}\nprint(t)\n",
         ),
     ] {
         let (c0, base) = run(src, &format!("{tag}_base"), None);

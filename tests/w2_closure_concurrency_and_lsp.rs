@@ -86,20 +86,20 @@ fn engine_shared_shares_scheduler_and_reactor_across_cloned_runtimes() {
 #[test]
 fn buffered_channels_try_ops_len_close_and_multi_spawn_fanin() {
     let src = r#"
-task producer(ch: channel<int>, base: int)
+fn producer(ch: channel<int>, base: int) {
   ch.send(base + 1i)
   ch.send(base + 2i)
   base
-end
+}
 
-task main()
+fn main() {
   let ch = channel(4i)
   let cap = ch.capacity()
   let h1 = spawn producer(ch, 10i)
-  let h2 = spawn do
+  let h2 = spawn {
     ch.send(30i)
     true
-  end
+  }
   let r1 = h1.join()
   let r2 = h2.join()
   let n_ready = len(ch)
@@ -112,7 +112,7 @@ task main()
   let h_closed = spawn ch.is_closed()
   let closed = h_closed.join()
   str(cap) + "," + str(r1) + "," + str(r2) + "," + str(n_ready) + "," + str(total) + "," + str(empty_recv) + "," + str(s1) + "," + str(s2) + "," + str(closed)
-end
+}
 "#;
     let out = compile_typecheck_run(src);
     assert_eq!(
@@ -122,11 +122,11 @@ end
 
     let err = compile_typecheck_run_err(
         r#"
-task main()
+fn main() {
   let ch = channel(1i)
   ch.close()
   ch.send(1i)
-end
+}
 "#,
     );
     assert!(
@@ -138,17 +138,17 @@ end
 #[test]
 fn unbuffered_channel_rendezvous_and_spawn_method() {
     let src = r#"
-task main()
+fn main() {
   let ch = channel()
-  let h = spawn do
+  let h = spawn {
     ch.send("ping")
     ch.recv()
-  end
+  }
   let msg = ch.recv()
   ch.send(msg + "-pong")
   let reply = h.join()
   reply
-end
+}
 "#;
     let out = compile_typecheck_run(src);
     assert_eq!(out, Value::String("ping-pong".to_string()));
@@ -157,22 +157,22 @@ end
 #[test]
 fn select_handles_recv_send_timeout_and_default_arms() {
     let src_recv_and_send = r#"
-task main()
+fn main() {
   let c1 = channel(1i)
   let blocking_unbuf = channel()
   let c2 = channel(1i)
   c1.send(42i)
-  let a = select
+  let a = select {
     case v = c1.recv() -> v + 1i
     case blocking_unbuf.send(99i) -> 0i
     case timeout(500) -> -1i
-  end
+  }
   let b = select {
     case c2.send(77i) -> c2.recv(),
     case timeout(500) -> -2i
   }
   [a, b]
-end
+}
 "#;
     assert_eq!(
         compile_typecheck_run(src_recv_and_send),
@@ -180,18 +180,18 @@ end
     );
 
     let src_default_and_timeout = r#"
-task main()
+fn main() {
   let empty = channel(1i)
-  let d = select
+  let d = select {
     case v = empty.recv() -> v
     default -> 123i
-  end
-  let t = select
+  }
+  let t = select {
     case v = empty.recv() -> v
     case timeout(15) -> 456i
-  end
+  }
   [d, t]
-end
+}
 "#;
     assert_eq!(
         compile_typecheck_run(src_default_and_timeout),
@@ -202,16 +202,16 @@ end
 #[test]
 fn context_cancellation_timeout_spawn_and_sleep() {
     let src_ok = r#"
-task work(ctx: context, out: channel<int>)
+fn work(ctx: context, out: channel<int>) {
   sleep(5)
-  if ctx.is_cancelled() then
+  if ctx.is_cancelled() {
     out.send(-1i)
-  else
+  } else {
     out.send(88i)
-  end
-end
+  }
+}
 
-task main()
+fn main() {
   let root = context()
   let child = root.child()
   let before = child.is_cancelled()
@@ -222,7 +222,7 @@ task main()
   root.cancel("done")
   let after = child.is_cancelled()
   str(before) + "," + str(got) + "," + str(after)
-end
+}
 "#;
     assert_eq!(
         compile_typecheck_run(src_ok),
@@ -230,11 +230,11 @@ end
     );
 
     let src_timeout_err = r#"
-task main()
+fn main() {
   let never = channel()
   let ctx = context().with_timeout(15)
   never.recv_ctx(ctx)
-end
+}
 "#;
     let err = compile_typecheck_run_err(src_timeout_err);
     assert!(
@@ -259,9 +259,9 @@ ch.send("wrong")
 
     let errs_invariant = compile_and_typecheck(
         r#"
-task needs_float(c: channel<float>)
+fn needs_float(c: channel<float>) {
   c.recv()
-end
+}
 let ci = channel(1i)
 ci.send(1i)
 needs_float(ci)
@@ -276,9 +276,9 @@ needs_float(ci)
         r#"
 let ch = channel(1i)
 ch.send(5i)
-select
+select {
   case v = ch.recv() -> v + "bad"
-end
+}
 "#,
     );
     assert!(
@@ -288,9 +288,9 @@ end
 
     let errs_spawn_arity = compile_and_typecheck(
         r#"
-task f(a: int, b: int)
+fn f(a: int, b: int) {
   a + b
-end
+}
 spawn f(1i)
 "#,
     );
@@ -322,12 +322,12 @@ fn lsp_hover_and_completion_surface_hm_types_and_concurrency_builtins() {
         "let ch = channel(4i)\n",
         "ch.send(1i)\n",
         "let ctx = context()\n",
-        "task worker(c: channel<int>)\n",
-        "  select\n",
+        "fn worker(c: channel<int>) {\n",
+        "  select {\n",
         "    case v = c.recv() -> v + 1i\n",
         "    case timeout(50) -> 0i\n",
-        "  end\n",
-        "end\n",
+        "  }\n",
+        "}\n",
         "let h = spawn worker(ch)\n",
     );
     let uri = "file:///w2_lsp_test.mora";

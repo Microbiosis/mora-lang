@@ -56,14 +56,14 @@ fn strings_and_concatenation() {
 #[test]
 fn if_else_merges_branch_values() {
     assert_eq!(
-        run_new_path("let n = 7\nif n > 3\n  n * 2\nelse\n  0\nend").expect("lower+run"),
+        run_new_path("let n = 7\nif n > 3 {\n  n * 2\n} else {\n  0\n}").expect("lower+run"),
         "Int(14)"
     );
 }
 
 #[test]
 fn match_literal_and_wildcard_arms() {
-    let src = "let v = 2\nmatch v with\n  1 -> 10\n  2 -> 20\n  _ -> 30\nend";
+    let src = "let v = 2\nmatch v {\n  1 -> 10\n  2 -> 20\n  _ -> 30\n}";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(20)");
 }
 
@@ -71,11 +71,11 @@ fn match_literal_and_wildcard_arms() {
 #[test]
 fn assign_keyword_updates_the_binding() {
     assert_eq!(
-        run_new_path("let x = 1\nassign x = 2\nx").expect("lower+run"),
+        run_new_path("let mut x = 1\nx = 2\nx").expect("lower+run"),
         "Int(2)"
     );
     assert_eq!(
-        run_new_path("let total = 0\nlet i = 0\nwhile i < 5\n  assign total = total + i\n  assign i = i + 1\nend\ntotal")
+        run_new_path("let mut total = 0\nlet mut i = 0\nwhile i < 5 {\n  total = total + i\n  i = i + 1\n}\ntotal")
             .expect("lower+run"),
         "Int(10)"
     );
@@ -83,32 +83,32 @@ fn assign_keyword_updates_the_binding() {
 
 #[test]
 fn while_loop_with_mutation() {
-    let src = "let total = 0\nlet i = 0\nwhile i < 5\n  total = total + i\n  i = i + 1\nend\ntotal";
+    let src = "let mut total = 0\nlet mut i = 0\nwhile i < 5 {\n  total = total + i\n  i = i + 1\n}\ntotal";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(10)");
 }
 
 #[test]
 fn for_loop_fresh_iteration_cell() {
-    let src = "let total = 0\nfor x in [1, 2, 3, 4]\n  total = total + x\nend\ntotal";
+    let src = "let mut total = 0\nfor x in [1, 2, 3, 4] {\n  total = total + x\n}\ntotal";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(10)");
 }
 
 #[test]
 fn closure_capture_and_call() {
-    let src = "let base = 10\nlet add = fn(x) x + base end\nadd(5)";
+    let src = "let base = 10\nlet add = fn(x) { x + base }\nadd(5)";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(15)");
 }
 
 #[test]
 fn task_definition_and_direct_call() {
-    let src = "task double(x)\n  return x * 2\nend\ndouble(21)";
+    let src = "fn double(x) {\n  return x * 2\n}\ndouble(21)";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(42)");
 }
 
 #[test]
 fn recursive_task_with_tail_positions() {
     let src =
-        "task fac(n) : int\n  if n <= 1\n    return 1\n  end\n  return n * fac(n - 1)\nend\nfac(5)";
+        "fn fac(n) -> int {\n  if n <= 1 {\n    return 1\n  }\n  return n * fac(n - 1)\n}\nfac(5)";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(120)");
 }
 
@@ -132,7 +132,7 @@ fn perform_and_handle_are_lowered() {
 
 #[test]
 fn spawn_is_lowered_to_spawn_instruction() {
-    let program = lower_new_path("spawn fn() 1 end").expect("lower");
+    let program = lower_new_path("spawn fn() { 1 }").expect("lower");
     let main = program.func(program.entry);
     let spawns = main
         .blocks
@@ -145,7 +145,7 @@ fn spawn_is_lowered_to_spawn_instruction() {
 
 #[test]
 fn kernel_definition_registers_typed_kernel_program() {
-    let src = "kernel saxpy(a: f32, x: buf<f32>, y: buf<f32>)\n  y[0] = a * x[0]\nend";
+    let src = "kernel saxpy(a: f32, x: buf<f32>, y: buf<f32>) {\n  y[0] = a * x[0]\n}";
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
     let kernel = main
@@ -167,7 +167,7 @@ fn kernel_definition_registers_typed_kernel_program() {
 
 #[test]
 fn struct_definition_and_new_instruction() {
-    let src = "struct Point\n  x: int\n  y: int\nend\nlet p = Point::new(1, 2)\np";
+    let src = "struct Point {\n  x: int\n  y: int\n}\nlet p = Point::new(1, 2)\np";
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
     let has_register_struct = main
@@ -181,18 +181,18 @@ fn struct_definition_and_new_instruction() {
 #[test]
 fn enum_trait_impl_declarations_are_registered() {
     let src = r#"
-enum Shape
+enum Shape {
   Circle(f64)
   Square(f64)
-end
-trait Area
-  task area(self) : f64
-end
-impl Area for Shape
-  task area(self) : f64
+}
+trait Area {
+  fn area(self) -> f64
+}
+impl Area for Shape {
+  fn area(self) -> f64 {
     return 1.0
-  end
-end
+  }
+}
 "#;
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
@@ -220,7 +220,7 @@ end
 
 #[test]
 fn parallel_and_worker_blocks_are_lowered() {
-    let src = "parallel\n  worker w1\n    let x = 1\n  end\nend";
+    let src = "parallel {\n  worker w1 {\n    let x = 1\n  }\n}";
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
     let has_parallel = main.blocks.iter().flat_map(|b| &b.insts).any(|i| {
@@ -235,15 +235,15 @@ fn parallel_and_worker_blocks_are_lowered() {
 #[test]
 fn transaction_no_grad_defer_are_lowered() {
     let src = r#"
-transaction
+transaction {
   let a = 1
-end
-no_grad
+}
+no_grad {
   let b = 2
-end
-defer
+}
+defer {
   let c = 3
-end
+}
 "#;
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
@@ -307,7 +307,7 @@ fn index_expression_lowers_to_index_instruction() {
 
 #[test]
 fn struct_field_projection_uses_compile_time_layout() {
-    let src = "struct Point\n  x: int\n  y: int\nend\nlet p = Point::new(7, 9)\np.x";
+    let src = "struct Point {\n  x: int\n  y: int\n}\nlet p = Point::new(7, 9)\np.x";
     let program = lower_new_path(src).expect("lower");
     let main = program.func(program.entry);
     let has_project = main
@@ -335,7 +335,7 @@ fn module_object_method_call_uses_module_call_instruction() {
 
 #[test]
 fn default_parameter_slots_are_filled_at_call_site() {
-    let src = "task add(a, b = 10)\n  return a + b\nend\nadd(1)";
+    let src = "fn add(a, b = 10) {\n  return a + b\n}\nadd(1)";
     assert_eq!(run_new_path(src).expect("lower+run"), "Int(11)");
 }
 
@@ -343,7 +343,7 @@ fn default_parameter_slots_are_filled_at_call_site() {
 fn optimized_program_stays_verifiable_and_executable() {
     use mora::mir::control::{OptLevel, optimize_program};
     let program =
-        lower_new_path("let total = 0\nfor x in [1, 2, 3]\n  total = total + x\nend\ntotal")
+        lower_new_path("let mut total = 0\nfor x in [1, 2, 3] {\n  total = total + x\n}\ntotal")
             .expect("lower");
     let mut optimized = program;
     optimize_program(&mut optimized, OptLevel::Aggressive);

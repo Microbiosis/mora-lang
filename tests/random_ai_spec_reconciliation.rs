@@ -114,7 +114,7 @@ fn d348_rand_int_is_half_open_interval() {
     // 端点可达性：`[1,5)` 的 min 可达、max 不可达
     // 用「取 400 次，统计是否出现过 5」来判定（半开则 max 永不出现）
     let body = "random.seed(1)\n\
-                let hitMax = false\n\
+                let mut hitMax = false\n\
                 for i in range(400) {\n\
                   let v = random.rand_int(1, 5)\n\
                   if v == 5.0 { hitMax = true }\n\

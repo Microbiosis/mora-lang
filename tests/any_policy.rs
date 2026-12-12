@@ -532,8 +532,8 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1866, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1323, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1352, "return Type::Any;"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1337, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1366, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
         (
             "src/typeck/hir_hm/expr/unpack.rs",
@@ -542,7 +542,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/hir_hm/expr/unpack.rs",
-            933,
+            938,
             "Some(Type::Any) => DeviceType::Any,",
         ),
         (
@@ -552,22 +552,22 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/hir/type_syntax.rs",
-            741,
+            737,
             "\"_\" | \"any\" => DeviceType::Any,",
         ),
         (
             "src/typeck/modules/hir.rs",
-            994,
+            981,
             "assert_eq!(**input, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            997,
+            984,
             "assert_eq!(*current, Type::Any);",
         ),
         (
             "src/typeck/modules/hir.rs",
-            1003,
+            990,
             "&& **output == Type::Any),",
         ),
         (

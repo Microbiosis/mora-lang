@@ -104,12 +104,12 @@ fn d167_named_task_arity_is_checked() {
     for (label, src, want) in [
         (
             "under-apply",
-            "task add(a, b)\n  a + b\nend\nlet r = add(1)\nprint(r)\n",
+            "fn add(a, b) {\n  a + b\n}\nlet r = add(1)\nprint(r)\n",
             "Expected 2 arguments, got 1",
         ),
         (
             "over-apply",
-            "task one(a)\n  a + 1\nend\nlet r = one(1, 2)\nprint(r)\n",
+            "fn one(a) {\n  a + 1\n}\nlet r = one(1, 2)\nprint(r)\n",
             "Expected 1 arguments, got 2",
         ),
     ] {
@@ -133,15 +133,15 @@ fn d167_forward_reference_and_exact_arity_not_regressed() {
     for (label, src) in [
         (
             "exact arity",
-            "task add(a, b)\n  a + b\nend\nlet r = add(1, 2)\nprint(r)\n",
+            "fn add(a, b) {\n  a + b\n}\nlet r = add(1, 2)\nprint(r)\n",
         ),
         (
             "forward reference (call before def)",
-            "let r = add(1, 2)\nprint(r)\ntask add(a, b)\n  a + b\nend\n",
+            "let r = add(1, 2)\nprint(r)\nfn add(a, b) {\n  a + b\n}\n",
         ),
         (
             "recursive task",
-            "task fact(n)\n  if n <= 1 then\n    return 1\n  end\n  n * fact(n - 1)\nend\nprint(fact(5))\n",
+            "fn fact(n) {\n  if n <= 1 {\n    return 1\n  }\n  n * fact(n - 1)\n}\nprint(fact(5))\n",
         ),
     ] {
         let errs = typeck(src).expect("compile");
@@ -182,7 +182,7 @@ fn d161_valid_calls_accepted() {
         // 递归调用：被调在定义体内尚未定型，arity 必须跳过
         (
             "recursive task",
-            "task fact(n)\n  if n <= 1 then\n    return 1\n  end\n  n * fact(n - 1)\nend\nprint(fact(5))\n",
+            "fn fact(n) {\n  if n <= 1 {\n    return 1\n  }\n  n * fact(n - 1)\n}\nprint(fact(5))\n",
         ),
     ] {
         let errs = typeck(src).expect("compile");

@@ -1,6 +1,6 @@
--- v3-24: dict 缺失键返回 nil，静态类型必须阻止其流入非空 int 参数
-task takes_int(n: int): int
+// v3-24: dict 缺失键返回 nil，静态类型必须阻止其流入非空 int 参数
+fn takes_int(n: int) -> int {
   n
-end
+}
 let d = { "a": 1i}
 print("call =", takes_int(d["zz"]))

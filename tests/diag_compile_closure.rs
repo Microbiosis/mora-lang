@@ -51,7 +51,7 @@ fn test_direct_compile_closure() {
 
 #[test]
 fn test_compile_closure_with_end() {
-    let src = "fn(f)\n  f(21)\nend";
+    let src = "fn(f) {\n  f(21)\n}";
     let result = mora::test_support::pipeline::compile(src);
     match &result {
         Ok((prog, _)) => {

@@ -15,7 +15,7 @@
 //! |---|---|---|
 //! | 字符字面量 | 转义表 / 多字节 / 长度校验 | 8 |
 //! | 生命周期 vs 字符 | `'` 后一个字符的**歧义消解** | 3 |
-//! | 行注释 `--` | 注释里含 `"` / `--` | 7 |
+//! | 行注释 `//` | 注释里含 `"` / `//` | 8 |
 //! | `document` 块 | 内容里的 `--` / `{` / 连续多块 | 4 |
 //!
 //! ## 生命周期：`'a` 的歧义消解是**有意设计**（不是漏写）
@@ -206,43 +206,43 @@ fn d357_closed_quote_is_always_a_char() {
     assert_eq!(got.trim(), "x");
 }
 
-// ─────────────────── 行注释 `--` ───────────────────
+// ─────────────────── 行注释 `//` ───────────────────
 
 /// 行注释：独立行、尾随、未到文件末尾。
 #[test]
 fn d357_line_comments_are_stripped() {
-    let (code, got) = ev("-- 头部注释\nprint(1)\n-- 中间\nprint(2)\n");
+    let (code, got) = ev("// 头部注释\nprint(1)\n// 中间\nprint(2)\n");
     assert_eq!(code, 0, "注释应被剥离; 实得 exit={code} out={got}");
     assert_eq!(got.trim(), "1 | 2", "两行 print 都应执行; 实得: {got}");
 
     // 尾随注释
-    let (code, got) = ev("print(1) -- 尾随\nprint(2)\n");
+    let (code, got) = ev("print(1) // 尾随\nprint(2)\n");
     assert_eq!(code, 0, "尾随注释应被剥离; 实得 exit={code} out={got}");
     assert_eq!(got.trim(), "1 | 2", "实得: {got}");
 
     // 注释在文件末尾且无换行
-    let (code, got) = ev("let x = 5\n-- 文件末尾的注释");
+    let (code, got) = ev("let x = 5\n// 文件末尾的注释");
     assert_eq!(code, 0, "末尾注释应被剥离; 实得 exit={code} out={got}");
 }
 
-/// 注释与字符串的交互：字符串**里**的 `--` 不是注释；
+/// 注释与字符串的交互：字符串**里**的 `//` 不是注释；
 /// 注释**里**的 `"` 不开启字符串。
 ///
 /// 这是注释实现最容易写错的两侧，各测一条。
 #[test]
 fn d357_comment_string_interaction() {
-    // 字符串里的 `--`
-    let (code, got) = ev("let s = \"-- 不是注释\"\nprint(s)\n");
+    // 字符串里的 `//`
+    let (code, got) = ev("let s = \"// 不是注释\"\nprint(s)\n");
     assert_eq!(
         code, 0,
-        "字符串里的 `--` 应保留; 实得 exit={code} out={got}"
+        "字符串里的 `//` 应保留; 实得 exit={code} out={got}"
     );
-    assert_eq!(got.trim(), "-- 不是注释", "实得: {got}");
+    assert_eq!(got.trim(), "// 不是注释", "实得: {got}");
 
     // 注释里的 `"`（成对与未成对各一条）
     for body in [
-        "let a = 1\n-- 注释里有 \" 引号\nlet b = 2\nprint(a)\nprint(b)\n",
-        "let a = 1\n-- 未闭合的 \" 在注释里\nlet b = 2\nprint(a)\nprint(b)\n",
+        "let a = 1\n// 注释里有 \" 引号\nlet b = 2\nprint(a)\nprint(b)\n",
+        "let a = 1\n// 未闭合的 \" 在注释里\nlet b = 2\nprint(a)\nprint(b)\n",
     ] {
         let (code, got) = ev(body);
         assert_eq!(
@@ -251,4 +251,14 @@ fn d357_comment_string_interaction() {
         );
         assert_eq!(got.trim(), "1 | 2", "两行都应执行; 实得: {got}");
     }
+}
+
+#[test]
+fn removed_double_minus_comment_is_two_unary_minuses() {
+    let (code, got) = ev("let x = --1\nprint(x)\n");
+    assert_eq!(
+        code, 0,
+        "`--1` 必须词法化为两次一元负号; 实得 exit={code} out={got}"
+    );
+    assert_eq!(got.trim(), "1", "实得: {got}");
 }

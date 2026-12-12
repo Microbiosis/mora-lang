@@ -421,6 +421,7 @@ pub(crate) fn effect_row_of_body(
                     }
                 }
                 HirStmtKind::Let {
+                    mutable: _,
                     name,
                     value,
                     init_body,
@@ -690,7 +691,10 @@ fn let_binding_type(
     tables: &RowTables<'_>,
 ) -> Option<Type> {
     if let HirStmtKind::Let {
-        type_hint, value, ..
+        mutable: _,
+        type_hint,
+        value,
+        ..
     } = &stmt.kind
         && let Some(ty) = let_receiver_type(type_hint.as_ref(), value.as_ref(), locals, tables)
     {

@@ -62,13 +62,12 @@ fn run(src: &str) -> Result<String, String> {
 #[test]
 fn d166_binding_visibility_is_correct_everywhere() {
     // ① `for` 循环变量
-    let e =
-        typeck("let t = 0\nfor i in range(0, 4)\n  assign t = t + i\nend\nprint(t)\n").expect("c");
+    let e = typeck("let mut t = 0\nfor i in range(0, 4) {\n  t = t + i\n}\nprint(t)\n").expect("c");
     assert!(e.is_empty(), "[for] 循环变量在体内应可见; 实得: {e:?}");
 
     // ② 嵌套 `for`（两个变量各自独立绑定）
     let e = typeck(
-        "let t = 0\nfor i in range(0, 4)\n  for j in range(0, 3)\n    assign t = t + i * j\n  end\nend\nprint(t)\n",
+        "let mut t = 0\nfor i in range(0, 4) {\n  for j in range(0, 3) {\n    t = t + i * j\n  }\n}\nprint(t)\n",
     )
     .expect("c");
     assert!(e.is_empty(), "[for 嵌套] 两个循环变量都应可见; 实得: {e:?}");
@@ -92,7 +91,7 @@ fn d166_binding_visibility_is_correct_everywhere() {
     );
 
     // ⑤ `worker` 块
-    let e = typeck("worker w\n  print(1)\nend\n").expect("c");
+    let e = typeck("worker w {\n  print(1)\n}\n").expect("c");
     assert!(e.is_empty(), "[worker] 块体应零诊断; 实得: {e:?}");
 }
 
@@ -102,15 +101,15 @@ fn d166_control_block_assign_propagates() {
     for (label, src) in [
         (
             "for",
-            "let out = \"unset\"\nfor i in range(0, 2)\n  assign out = \"ran\"\nend\nout\n",
+            "let mut out = \"unset\"\nfor i in range(0, 2) {\n  out = \"ran\"\n}\nout\n",
         ),
         (
             "if",
-            "let out = \"unset\"\nif true\n  assign out = \"ran\"\nend\nout\n",
+            "let mut out = \"unset\"\nif true {\n  out = \"ran\"\n}\nout\n",
         ),
         (
             "parallel",
-            "let out = \"unset\"\nparallel\n  assign out = \"ran\"\nend\nout\n",
+            "let mut out = \"unset\"\nparallel {\n  out = \"ran\"\n}\nout\n",
         ),
     ] {
         assert_eq!(
@@ -129,7 +128,8 @@ fn d166_control_block_assign_propagates() {
 #[test]
 fn d166_match_guard_sees_pattern_bindings() {
     assert_eq!(
-        run("let r = match -5 with\n  x when x > 0 -> x\n  x when x < 0 -> 0 - x\n  _ -> 0\nend\nr\n").as_deref(),
+        run("let r = match -5 {\n  x when x > 0 -> x\n  x when x < 0 -> 0 - x\n  _ -> 0\n}\nr\n")
+            .as_deref(),
         Ok("5"),
         "守卫 `x when x < 0` 应命中并取到绑定值 5（修复前恒取首守卫、返回 positive）"
     );

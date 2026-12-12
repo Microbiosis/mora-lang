@@ -118,9 +118,7 @@ fn assert_legal_and_silent(source: &str, label: &str) {
 
 #[test]
 fn impl_method_self_field_access_infers_return() {
-    let source = "struct Point\n  x: int\n  y: int\nend\n\
-                  impl Point\n  task sum(self): int\n    return self.x + self.y\n  end\nend\n\
-                  let p = Point(x = 1, y = 2)\nlet total = p.sum()\n";
+    let source = "struct Point {\n  x: int\n  y: int\n}\nimpl Point {\n  fn sum(self) -> int {\n    return self.x + self.y\n  }\n}\nlet p = Point(x = 1, y = 2)\nlet total = p.sum()\n";
     assert_legal_and_silent(source, "impl_method_self_field_access");
     let (output, program) = infer(source);
     assert_eq!(
@@ -133,7 +131,7 @@ fn impl_method_self_field_access_infers_return() {
 #[test]
 fn impl_method_body_is_really_inferred() {
     // 方法体里的未绑定名字必须报错，证明体真的被遍历（不是只登记签名）。
-    let source = "struct S\n  x: int\nend\nimpl S\n  task bad(self): int\n    return missing_value\n  end\nend\n";
+    let source = "struct S {\n  x: int\n}\nimpl S {\n  fn bad(self) -> int {\n    return missing_value\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(
         error_texts(&output)
@@ -146,10 +144,7 @@ fn impl_method_body_is_really_inferred() {
 
 #[test]
 fn impl_method_call_on_self_dispatches() {
-    let source = "struct Counter\n  x: int\nend\n\
-                  impl Counter\n  task inc(self): int\n    return self.x + 1\n  end\n\
-                  task twice(self): int\n    return self.inc() + self.inc()\n  end\nend\n\
-                  let c = Counter(x = 1)\nlet r = c.twice()\n";
+    let source = "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\nfn twice(self) -> int {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n";
     assert_legal_and_silent(source, "self_method_call");
     let (output, program) = infer(source);
     assert_eq!(let_type(&output, &program, "r"), Type::Int);
@@ -157,16 +152,14 @@ fn impl_method_call_on_self_dispatches() {
 
 #[test]
 fn impl_method_reports_argument_mismatch() {
-    let source = "struct S\n  x: int\nend\nimpl S\n  task scale(self, n: int): int\n    return n * 2\n  end\nend\nlet s = S(x = 1)\nlet bad = s.scale(\"oops\")\n";
+    let source = "struct S {\n  x: int\n}\nimpl S {\n  fn scale(self, n: int) -> int {\n    return n * 2\n  }\n}\nlet s = S(x = 1)\nlet bad = s.scale(\"oops\")\n";
     let (output, _program) = infer(source);
     assert!(!output.errors.is_empty(), "impl 方法实参类型不匹配必须报错");
 }
 
 #[test]
 fn generic_impl_substitutes_receiver_type_arguments() {
-    let source = "struct Box<T>\n  value: T\nend\n\
-                  impl<T> Box<T>\n  task put(self, v: T): T\n    return v\n  end\nend\n\
-                  let b = Box(value = 1)\nlet y = b.put(5)\n";
+    let source = "struct Box<T> {\n  value: T\n}\nimpl<T> Box<T> {\n  fn put(self, v: T) -> T {\n    return v\n  }\n}\nlet b = Box(value = 1)\nlet y = b.put(5)\n";
     assert_legal_and_silent(source, "generic_impl");
     let (output, program) = infer(source);
     assert_eq!(
@@ -182,9 +175,7 @@ fn generic_impl_substitutes_receiver_type_arguments() {
 
 #[test]
 fn trait_default_body_is_inferred() {
-    let source = "trait Labelled\n  task label(self): string\n    return \"item\"\n  end\nend\n\
-                  struct S\n  x: int\nend\nimpl Labelled for S\nend\n\
-                  let s = S(x = 1)\nlet name = s.label()\n";
+    let source = "trait Labelled {\n  fn label(self) -> string {\n    return \"item\"\n  }\n}\nstruct S {\n  x: int\n}\nimpl Labelled for S {\n}\nlet s = S(x = 1)\nlet name = s.label()\n";
     assert_legal_and_silent(source, "trait_default");
     let (output, program) = infer(source);
     assert_eq!(
@@ -196,10 +187,7 @@ fn trait_default_body_is_inferred() {
 
 #[test]
 fn trait_impl_method_body_is_inferred() {
-    let source = "trait Measured\n  task size(self): int\nend\n\
-                  struct S\n  n: int\nend\n\
-                  impl Measured for S\n  task size(self): int\n    return self.n\n  end\nend\n\
-                  let s = S(n = 3)\nlet size = s.size()\n";
+    let source = "trait Measured {\n  fn size(self) -> int\n}\nstruct S {\n  n: int\n}\nimpl Measured for S {\n  fn size(self) -> int {\n    return self.n\n  }\n}\nlet s = S(n = 3)\nlet size = s.size()\n";
     assert_legal_and_silent(source, "trait_impl_method");
     let (output, program) = infer(source);
     assert_eq!(let_type(&output, &program, "size"), Type::Int);
@@ -207,7 +195,7 @@ fn trait_impl_method_body_is_inferred() {
 
 #[test]
 fn trait_default_body_reports_unbound_variable() {
-    let source = "trait Broken\n  task bad(self): int\n    return nope\n  end\nend\n";
+    let source = "trait Broken {\n  fn bad(self) -> int {\n    return nope\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(
         error_texts(&output)
@@ -248,7 +236,7 @@ fn unknown_method_on_static_receiver_is_rejected() {
     // 强类型收口（ADR strong-typing-policy）：查表链未命中、接收者方法集合封闭
     // （这里是名义 struct S）时，未知方法名是静态错误。此前迁移期口径是
     // 「返回 Unknown 且不报错」；本次收口后行为方向反转，旧断言同步改写。
-    let source = "struct S\n  x: int\nend\nlet s = S(x = 1)\nlet v = s.definitely_missing()\n";
+    let source = "struct S {\n  x: int\n}\nlet s = S(x = 1)\nlet v = s.definitely_missing()\n";
     let (output, program) = infer(source);
     assert!(
         !output.errors.is_empty(),
@@ -270,7 +258,7 @@ fn unknown_method_on_static_receiver_is_rejected() {
 
 #[test]
 fn closure_body_is_inferred_through_arrow_value_call() {
-    let source = "let inc = fn(x: int) x + 1 end\nlet y = inc(41)\n";
+    let source = "let inc = fn(x: int) { x + 1 }\nlet y = inc(41)\n";
     assert_legal_and_silent(source, "closure_call");
     let (output, program) = infer(source);
     assert_eq!(
@@ -282,7 +270,7 @@ fn closure_body_is_inferred_through_arrow_value_call() {
 
 #[test]
 fn closure_parameter_annotation_checks_call_argument() {
-    let source = "let id = fn(x: int) x end\nlet ok = id(1)\nlet bad = id(\"s\")\n";
+    let source = "let id = fn(x: int) { x }\nlet ok = id(1)\nlet bad = id(\"s\")\n";
     let (output, program) = infer(source);
     assert_eq!(let_type(&output, &program, "ok"), Type::Int);
     assert!(
@@ -293,7 +281,7 @@ fn closure_parameter_annotation_checks_call_argument() {
 
 #[test]
 fn two_argument_closure_arrow_is_curried() {
-    let source = "let add = fn(a: int, b: int) a + b end\nlet r = add(1, 2)\n";
+    let source = "let add = fn(a: int, b: int) { a + b }\nlet r = add(1, 2)\n";
     assert_legal_and_silent(source, "curried_closure");
     let (output, program) = infer(source);
     assert_eq!(let_type(&output, &program, "r"), Type::Int);
@@ -310,9 +298,7 @@ fn two_argument_closure_arrow_is_curried() {
 
 #[test]
 fn method_effect_row_enters_call_site_row() {
-    let source = "struct Emitter\n  x: int\nend\n\
-                  impl Emitter\n  task emit(self): int ! io\n    return perform io()\n  end\nend\n\
-                  task caller(): int\n  let e = Emitter(x = 1)\n  return e.emit()\nend\n";
+    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\n}\nfn caller() -> int {\n  let e = Emitter(x = 1)\n  return e.emit()\n}\n";
     assert_legal_and_silent(source, "method_effect_call_site");
     let (output, _program) = infer(source);
     assert_eq!(
@@ -324,9 +310,7 @@ fn method_effect_row_enters_call_site_row() {
 
 #[test]
 fn self_method_effect_row_flows_inside_impl_body() {
-    let source = "struct Emitter\n  x: int\nend\n\
-                  impl Emitter\n  task emit(self): int ! io\n    return perform io()\n  end\n\
-                  task twice(self): int\n    return self.emit()\n  end\nend\n";
+    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int {\n    return self.emit()\n  }\n}\n";
     assert_legal_and_silent(source, "self_method_effect");
     let (output, _program) = infer(source);
     assert_eq!(
@@ -344,13 +328,9 @@ fn self_method_effect_row_flows_inside_impl_body() {
 fn impl_method_effect_rows_project_through_imports() {
     let modules = virtual_modules(&[(
         "mod_eff.mora",
-        "export struct S\n  x: int\nend\n\
-         export impl S\n\
-           task emit(self): int ! io\n    return perform io()\n  end\n\
-           task twice(self): int\n    return self.emit()\n  end\n\
-         end\n",
+        "pub struct S {\n  x: int\n}\npub impl S {\nfn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int {\n    return self.emit()\n  }\n}\n",
     )]);
-    let root = lower("import \"mod_eff.mora\"\n");
+    let root = lower("mod \"mod_eff.mora\"\n");
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
     assert!(errors.is_empty(), "导入预扫描不应报错: {errors:?}");
     let emit = symbols
@@ -358,7 +338,7 @@ fn impl_method_effect_rows_project_through_imports() {
         .iter()
         .find(|(key, _)| key.target_type == "S" && key.method == "emit")
         .map(|(_, signature)| signature)
-        .expect("export impl 的方法必须可见");
+        .expect("pub impl 的方法必须可见");
     assert_eq!(
         emit.effect_row.labels(),
         vec!["io"],
@@ -369,7 +349,7 @@ fn impl_method_effect_rows_project_through_imports() {
         .iter()
         .find(|(key, _)| key.target_type == "S" && key.method == "twice")
         .map(|(_, signature)| signature)
-        .expect("export impl 的第二个方法必须可见");
+        .expect("pub impl 的第二个方法必须可见");
     assert_eq!(
         twice.effect_row.labels(),
         vec!["io"],
@@ -379,7 +359,7 @@ fn impl_method_effect_rows_project_through_imports() {
 
 #[test]
 fn annotated_method_body_effect_mismatch_is_reported() {
-    let source = "struct S\n  x: int\nend\nimpl S\n  task bad(self): int ! pure\n    return perform Eff()\n  end\nend\n";
+    let source = "struct S {\n  x: int\n}\nimpl S {\n  fn bad(self) -> int pure {\n    return perform Eff()\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(
         error_texts(&output)
@@ -398,19 +378,19 @@ fn annotated_method_body_effect_mismatch_is_reported() {
 const FAMILY4_LEGAL_SAMPLES: &[(&str, &str)] = &[
     (
         "impl_method",
-        "struct Point\n  x: int\n  y: int\nend\nimpl Point\n  task sum(self): int\n    return self.x + self.y\n  end\nend\nlet p = Point(x = 1, y = 2)\nlet total = p.sum()\n",
+        "struct Point {\n  x: int\n  y: int\n}\nimpl Point {\n  fn sum(self) -> int {\n    return self.x + self.y\n  }\n}\nlet p = Point(x = 1, y = 2)\nlet total = p.sum()\n",
     ),
     (
         "self_method_chain",
-        "struct Counter\n  x: int\nend\nimpl Counter\n  task inc(self): int\n    return self.x + 1\n  end\n  task twice(self): int\n    return self.inc() + self.inc()\n  end\nend\nlet c = Counter(x = 1)\nlet r = c.twice()\n",
+        "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\n  fn twice(self) -> int {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n",
     ),
     (
         "trait_default",
-        "trait Labelled\n  task label(self): string\n    return \"item\"\n  end\nend\nstruct S\n  x: int\nend\nimpl Labelled for S\nend\nlet s = S(x = 1)\nlet name = s.label()\n",
+        "trait Labelled {\n  fn label(self) -> string {\n    return \"item\"\n  }\n}\nstruct S {\n  x: int\n}\nimpl Labelled for S {\n}\nlet s = S(x = 1)\nlet name = s.label()\n",
     ),
     (
         "closure",
-        "let inc = fn(x: int) x + 1 end\nlet y = inc(41)\n",
+        "let inc = fn(x: int) { x + 1 }\nlet y = inc(41)\n",
     ),
     (
         "builtin_table",
@@ -448,7 +428,7 @@ fn family4_legal_samples_have_no_hir_hm_errors() {
 #[test]
 fn family4_infer_visits_method_and_closure_bodies() {
     // 可调用体真的被遍历：每个表达式节点都有类型结论（含方法体 / 闭包体）。
-    let source = "struct S\n  x: int\nend\nimpl S\n  task get(self): int\n    return self.x\n  end\nend\nlet f = fn(v: int) v * 2 end\nlet s = S(x = 1)\nlet a = s.get()\nlet b = f(a)\n";
+    let source = "struct S {\n  x: int\n}\nimpl S {\n  fn get(self) -> int {\n    return self.x\n  }\n}\nlet f = fn(v: int) { v * 2 }\nlet s = S(x = 1)\nlet a = s.get()\nlet b = f(a)\n";
     assert_legal_and_silent(source, "coverage");
     let (output, program) = infer(source);
     let total = mora::hir::expression_nodes(&program).len();

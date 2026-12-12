@@ -3,11 +3,11 @@
 // dyn 类型注解、`impl Add/Neg for` 运算符重载的方法条分发。
 
 trait Named {
-  fn label(self): string
+  fn label(self) -> string
 }
 
 trait Describable: Named {
-  fn describe(self): string {
+  fn describe(self) -> string {
     return "item:" + self.label()
   }
 }
@@ -18,13 +18,13 @@ struct Layer {
 }
 
 impl Layer {
-  fn new_square(n: int): Layer {
+  fn new_square(n: int) -> Layer {
     return Layer(name = "sq", width = n)
   }
 }
 
 impl Named for Layer {
-  fn label(self): string {
+  fn label(self) -> string {
     return self.name
   }
 }
@@ -38,13 +38,13 @@ struct Vec2 {
 }
 
 impl Add for Vec2 {
-  fn add(self, rhs: Vec2): Vec2 {
+  fn add(self, rhs: Vec2) -> Vec2 {
     return Vec2(self.x + rhs.x, self.y + rhs.y)
   }
 }
 
 impl Neg for Vec2 {
-  fn neg(self): Vec2 {
+  fn neg(self) -> Vec2 {
     return Vec2(-self.x, -self.y)
   }
 }

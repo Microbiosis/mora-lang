@@ -28,27 +28,7 @@ fn p3_mora_fmt_cli_check_inplace_stdout_stdin_and_idempotence() {
     std::fs::create_dir_all(&sub).expect("create subdir");
     let target = sub.join("sample.mora");
 
-    let messy = "\
-// header comment
-struct Config
-name:string @tag(desc=\"cfg\")
-limit:int=10
-end
-
-trait Named
-task label(self):string
-task greet(self):string
-return \"hi:\" + self.label()
-end
-end
-
-let xs:list<int> = [1,2,-3]
-if xs.len()>0 then
-print(xs[0]+(-1))  // inline note
-else
-print(0)
-end
-";
+    let messy = "// header comment\nstruct Config {\nname:string #[tag(desc=\"cfg\")]\nlimit:int=10\n}\n\ntrait Named {\nfn label(self) -> string\nfn greet(self) -> string {\nreturn \"hi:\" + self.label()\n}\n}\n\nlet xs:list<int> = [1,2,-3]\nif xs.len()>0 {\nprint(xs[0]+(-1))  // inline note\n} else {\nprint(0)\n}\n";
     std::fs::write(&target, messy).expect("write messy.mora");
 
     // 1. `--check` detects unformatted file and exits 1
@@ -86,11 +66,11 @@ end
         messy,
         "--stdout must not overwrite file on disk"
     );
-    assert!(formatted_stdout.contains("name: string @tag(desc = \"cfg\")"));
+    assert!(formatted_stdout.contains("name: string #[tag(desc = \"cfg\")]"));
     assert!(formatted_stdout.contains("let xs: list<int> = [1, 2, -3]"));
     assert!(formatted_stdout.contains("  print(xs[0] + (-1)) // inline note"));
-    assert!(formatted_stdout.contains("\nelse\n  print(0)\nend\n"));
-    assert!(formatted_stdout.contains("  task label(self): string\n  task greet(self): string\n    return \"hi:\" + self.label()\n  end\nend\n"));
+    assert!(formatted_stdout.contains("\n} else {\n  print(0)\n}\n"));
+    assert!(formatted_stdout.contains("  fn label(self) -> string\n  fn greet(self) -> string {\n    return \"hi:\" + self.label()\n  }\n}\n"));
 
     // 3. Stdin mode (`mora fmt -`) matches `--stdout` byte-for-byte
     let mut child = Command::new(mora_bin())
@@ -197,28 +177,28 @@ fn p3_mora_test_cli_discovery_concurrency_filter_and_failure_reporting() {
     std::fs::write(
         td.path().join("math_test.mora"),
         r#"
-let shared_base = 10
+let mut shared_base = 10
 
-task helper_double(x: int): int
+fn helper_double(x: int) -> int {
   return x * 2
-end
+}
 
-task test_add(): nil
-  assign shared_base = shared_base + 5
+fn test_add() -> nil {
+  shared_base = shared_base + 5
   assert_eq(shared_base, 15, "isolated top-level state")
-end
+}
 
-task test_mul(): nil
+fn test_mul() -> nil {
   assert_eq(helper_double(21), 42)
   assert(shared_base == 10, "concurrent test must not see other test mutations")
-end
+}
 
-task test_tensor_assert(): nil
+fn test_tensor_assert() -> nil {
   let a = tensor([1.0, 2.0, 3.0], dtype="f32")
   let b = a * 2.0f32
   assert_eq(b.shape(), [3])
   assert((b.sum() - 12.0f32).abs() < 1e-5f32, "tensor sum mismatch")
-end
+}
 "#,
     )
     .expect("write math_test.mora");
@@ -282,13 +262,13 @@ assert(xs[3] == 4, "last element should be 4")
     std::fs::write(
         td.path().join("failing_test.mora"),
         r#"
-task test_ok(): nil
+fn test_ok() -> nil {
   assert(true)
-end
+}
 
-task test_boom(): nil
+fn test_boom() -> nil {
   assert_eq(2 + 2, 5, "math broke")
-end
+}
 "#,
     )
     .expect("write failing_test.mora");

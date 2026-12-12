@@ -33,11 +33,11 @@ fn run_via_execute(source: &str) -> Result<(), String> {
 #[test]
 fn dyntrait_cast_parses_and_lowers() {
     let src = r#"
-task main()
+fn main() {
   let x = 42
   let obj = x as dyn Any
   print(obj)
-end
+}
 "#;
     run_via_execute(src).expect("dyn Trait cast must parse and execute via MIR");
 }
@@ -45,12 +45,12 @@ end
 #[test]
 fn dyntrait_chained_cast() {
     let src = r#"
-task main()
+fn main() {
   let n = 1
   let obj1 = n as dyn Any
   let obj2 = obj1 as dyn Any
   print(obj2)
-end
+}
 "#;
     run_via_execute(src).expect("chained dyn Trait cast must work");
 }

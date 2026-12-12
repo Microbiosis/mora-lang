@@ -40,7 +40,7 @@ fn p5_4a_layers_optim_pytree_autograd_and_checkpoint_roundtrip() {
 
     // 1. Static DType/Device/Const-Generic shape check: `Linear<f32, cpu, 4, 3>` must REJECT input width 5 at compile time!
     let bad_shape_src = r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let fc: Linear<f32, cpu, 4, 3> = Linear<f32, cpu, 4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
 let bad_x: Tensor<f32, [2, 5], cpu> = Tensor::ones([2, 5], "f32", "cpu")
 let _y = fc.forward(bad_x)
@@ -67,22 +67,22 @@ let _y = fc.forward(bad_x)
     //    Safetensors + GGUF save/load parity + KV-cached generation parity!
     let src = format!(
         r#"
-import "std/nn/layers"
-import "std/nn/optim"
+mod "std/nn/layers"
+mod "std/nn/optim"
 
--- Verify DType/Device/Const-Generic `Linear<f32, cpu, 4, 3>` static shape-checked forward pass
+// Verify DType/Device/Const-Generic `Linear<f32, cpu, 4, 3>` static shape-checked forward pass
 let fc: Linear<f32, cpu, 4, 3> = Linear<f32, cpu, 4, 3>(weight = Tensor::ones([4, 3], "f32", "cpu"), bias = Tensor::zeros([3], "f32", "cpu"))
 let x_ok: Tensor<f32, [2, 4], cpu> = Tensor::ones([2, 4], "f32", "cpu")
 let y_ok = fc.forward(x_ok)
 assert_eq(y_ok.shape(), [2, 3])
 assert_eq(fc.dims(), [4, 3])
 
--- Verify PyTree `grad` on `dict<string, Tensor>`
-let dict_loss = fn(d: dict<string, any>)
+// Verify PyTree `grad` on `dict<string, Tensor>`
+let dict_loss = fn(d: dict<string, any>) {{
   let a: any = d.get("a")
   let b: any = d.get("b")
   return (a * a + b * 3.0f32).sum()
-end
+}}
 let d_in: dict<string, any> = {{"a": Tensor::full([2], 4.0, "f32"), "b": Tensor::full([2], 2.0, "f32")}}
 let d_grads = grad(dict_loss)(d_in)
 let ga = d_grads.get("a").to_list()
@@ -90,44 +90,44 @@ let gb = d_grads.get("b").to_list()
 assert(math.abs(float(ga[0]) - 8.0) < 0.001, "d/da(a^2) = 2a = 8")
 assert(math.abs(float(gb[0]) - 3.0) < 0.001, "d/db(3b) = 3")
 
--- Build a mini Llama/Qwen CausalLM (RoPE + RMSNorm + GQA 4Q/2KV + SwiGLU)
+// Build a mini Llama/Qwen CausalLM (RoPE + RMSNorm + GQA 4Q/2KV + SwiGLU)
 let cfg = ModelConfig(vocab_size = 16, d_model = 16, n_layers = 1, n_heads = 4, n_kv_heads = 2, d_ff = 32, dtype = "f32", device = "cpu")
-let model = causal_lm_init(cfg, 0.15)
+let mut model = causal_lm_init(cfg, 0.15)
 let input_ids: list<int> = [1, 2, 3, 4]
 let target_ids: list<int> = [2, 3, 4, 5]
 
--- Train for 12 steps with PyTree `value_and_grad(loss_fn)(params)` + AdamW + clip_grad_norm + cosine LR
-let params = model.parameters()
-let opt = adamw_new(params, 0.05, 0.9, 0.999, 0.00000001, 0.001)
-let first_loss = 0.0
-let last_loss = 0.0
-let step = 0
-while step < 12
-  let loss_fn = fn(ps: list<DynTensor>)
+// Train for 12 steps with PyTree `value_and_grad(loss_fn)(params)` + AdamW + clip_grad_norm + cosine LR
+let mut params = model.parameters()
+let mut opt = adamw_new(params, 0.05, 0.9, 0.999, 0.00000001, 0.001)
+let mut first_loss = 0.0
+let mut last_loss = 0.0
+let mut step = 0
+while step < 12 {{
+  let loss_fn = fn(ps: list<DynTensor>) {{
     let m = model.with_parameters(ps)
     let logits = m.forward(input_ids)
     return cross_entropy_loss(logits, target_ids)
-  end
+  }}
   let vg = value_and_grad(loss_fn)(params)
   let loss_val = float(vg[0])
   let grads = clip_grad_norm(vg[1], 5.0)
-  if step == 0 then
-    assign first_loss = loss_val
-  end
-  assign last_loss = loss_val
+  if step == 0 {{
+    first_loss = loss_val
+  }}
+  last_loss = loss_val
   let lr = cosine_lr_schedule(step, 2, 12, 0.06, 0.01)
   let upd = opt.step(params, grads, lr)
-  assign params = upd.params
-  assign opt = upd.state
-  assign step = step + 1
-end
+  params = upd.params
+  opt = upd.state
+  step = step + 1
+}}
 
-assign model = model.with_parameters(params)
+model = model.with_parameters(params)
 assert(last_loss < first_loss * 0.65, "AdamW training must significantly reduce cross-entropy loss")
 let trained_logits = model.forward(input_ids)
 assert_eq(argmax_last_row(trained_logits), 5)
 
--- Exercise SGD (with momentum + weight_decay) on a small parameter pair
+// Exercise SGD (with momentum + weight_decay) on a small parameter pair
 let sgd_p: list<DynTensor> = [Tensor::full([2], 3.0, "f32").into_dyn()]
 let sgd_g: list<DynTensor> = [Tensor::full([2], 1.0, "f32").into_dyn()]
 let sgd_opt = sgd_new(sgd_p, 0.1, 0.9, 0.01)
@@ -135,47 +135,47 @@ let sgd_res = sgd_opt.step(sgd_p, sgd_g)
 let sgd_after = float(sgd_res.params[0].to_list()[0])
 assert(sgd_after < 2.95 and sgd_after > 2.8, "SGD step must move parameter against gradient")
 
--- Exercise distributed `sync_grads_async` across 2 ranks (inproc ProcessGroup)
+// Exercise distributed `sync_grads_async` across 2 ranks (inproc ProcessGroup)
 let pgs = process_group(2).ranks()
-let h0 = spawn fn()
+let h0 = spawn fn() {{
   let synced = sync_grads_async(pgs[0], [Tensor::full([4], 2.0, "f32").into_dyn(), Tensor::full([2], 10.0, "f32").into_dyn()], "mean")
   return [float(synced[0].to_list()[0]), float(synced[1].to_list()[0])]
-end
-let h1 = spawn fn()
+}}
+let h1 = spawn fn() {{
   let synced = sync_grads_async(pgs[1], [Tensor::full([4], 6.0, "f32").into_dyn(), Tensor::full([2], 20.0, "f32").into_dyn()], "mean")
   return [float(synced[0].to_list()[0]), float(synced[1].to_list()[0])]
-end
+}}
 let r0 = h0.join()
 let r1 = h1.join()
 assert(math.abs(r0[0] - 4.0) < 0.001 and math.abs(r1[0] - 4.0) < 0.001)
 assert(math.abs(r0[1] - 15.0) < 0.001 and math.abs(r1[1] - 15.0) < 0.001)
 
--- Save trained CausalLM to BOTH Safetensors and GGUF, reload, and verify exact logit parity!
-import "std/nn/safetensors"
-import "std/nn/gguf"
+// Save trained CausalLM to BOTH Safetensors and GGUF, reload, and verify exact logit parity!
+mod "std/nn/safetensors"
+mod "std/nn/gguf"
 let st_res = model.save_safetensors("{st_path}")
-let st_bytes = match st_res with
+let st_bytes = match st_res {{
   Ok(n) -> n
   Err(_) -> 0
-end
+}}
 assert(st_bytes > 0)
 let gguf_res = model.save_gguf("{gguf_path}")
-let gguf_bytes = match gguf_res with
+let gguf_bytes = match gguf_res {{
   Ok(n) -> n
   Err(_) -> 0
-end
+}}
 assert(gguf_bytes > 0)
 
 let model_st = causal_lm_from_safetensors("{st_path}", cfg)
 let model_gguf = causal_lm_from_gguf("{gguf_path}", cfg)
 let logits_st = model_st.forward(input_ids)
 let logits_gguf = model_gguf.forward(input_ids)
-let diff_st = unpack trained_logits as a: Tensor<D, S, Dev>, logits_st as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
-let diff_gguf = unpack trained_logits as a: Tensor<D, S, Dev>, logits_gguf as b: Tensor<D, S, Dev> in float((a - b).abs().max()) end
+let diff_st = unpack trained_logits as a: Tensor<D, S, Dev>, logits_st as b: Tensor<D, S, Dev> {{ float((a - b).abs().max()) }}
+let diff_gguf = unpack trained_logits as a: Tensor<D, S, Dev>, logits_gguf as b: Tensor<D, S, Dev> {{ float((a - b).abs().max()) }}
 assert(diff_st < 0.00001, "Safetensors reloaded CausalLM logits must match original")
 assert(diff_gguf < 0.00001, "GGUF reloaded CausalLM logits must match original")
 
--- Verify KV-cached `generate_greedy` matches uncached `generate_greedy` token-for-token!
+// Verify KV-cached `generate_greedy` matches uncached `generate_greedy` token-for-token!
 let kv = kv_allocator(32, 4, cfg.n_kv_heads, cfg.d_model / cfg.n_heads, "f32", "cpu")
 let gen_uncached = model.generate_greedy([1, 2, 3, 4], 4, -1, nil, 1)
 let gen_cached = model.generate_greedy([1, 2, 3, 4], 4, -1, kv, 1)
@@ -214,8 +214,8 @@ fn p5_4a_bpe_tokenizer_train_utf8_and_gguf_roundtrip() {
 
     let src = format!(
         r#"
-import "std/nn/tokenizer"
-import "std/nn/gguf"
+mod "std/nn/tokenizer"
+mod "std/nn/gguf"
 
 let corpus = ["mora language compiles tensors and graphs fast. ", "mora language runs radix attention and bpe tokenization. ", "mora language serves openai streaming and mcp tools. ", "mora language trains transformer models end to end. "]
 let tok = train_bpe(corpus, 24)
@@ -224,33 +224,33 @@ assert(tok.vocab_size() == 259 + tok.merges.len())
 
 let sample = "mora language trains tensors fast!"
 let ids = tok.encode(sample, false, false)
--- Learned merges on repeated "mora language " must strictly compress below raw UTF-8 byte count!
+// Learned merges on repeated "mora language " must strictly compress below raw UTF-8 byte count!
 assert(ids.len() < sample.len(), "BPE merges must compress repeated corpus text")
 assert_eq(tok.decode(ids, true), sample)
 
--- Lossless UTF-8 roundtrip on ASCII + punctuation + CJK + emoji!
+// Lossless UTF-8 roundtrip on ASCII + punctuation + CJK + emoji!
 let utf8_text = "Hello, Mora! 你好世界 — AI-native 语言 🚀\nLine 2."
 let utf8_ids = tok.encode(utf8_text, true, true)
 assert_eq(utf8_ids[0], tok.bos_id)
 assert_eq(utf8_ids[utf8_ids.len() - 1], tok.eos_id)
 assert_eq(tok.decode(utf8_ids, true), utf8_text)
 
--- Export BPE vocab & merges into GGUF metadata, save, reload, and verify exact encode/decode parity!
+// Export BPE vocab & merges into GGUF metadata, save, reload, and verify exact encode/decode parity!
 let meta = tok.to_gguf_metadata()
 let dummy_tensors: dict<string, DynTensor> = {{"dummy": Tensor::zeros([2], "f32").into_dyn()}}
 let save_res = gguf_save("{gguf_path}", dummy_tensors, meta)
-let saved_ok = match save_res with
+let saved_ok = match save_res {{
   Ok(n) -> n > 0
   Err(_) -> false
-end
+}}
 assert(saved_ok, "gguf_save with BPE metadata must succeed")
 
 let load_res = gguf_load("{gguf_path}", "cpu")
 let empty_meta: dict<string, any> = {{}}
-let loaded_meta = match load_res with
+let loaded_meta = match load_res {{
   Ok(f) -> f.header.metadata
   Err(_) -> empty_meta
-end
+}}
 let tok2 = from_gguf_metadata(loaded_meta)
 assert_eq(tok2.vocab_size(), tok.vocab_size())
 assert_eq(tok2.merges.len(), tok.merges.len())
@@ -276,12 +276,12 @@ assert_eq(tok2.decode(tok2.encode(utf8_text, true, true), true), utf8_text)
 #[test]
 fn p5_4a_serving_http_sse_radix_attention_and_mcp() {
     let src = r#"
-import "std/nn/layers"
-import "std/nn/tokenizer"
-import "std/nn/serving"
-import "std/net/http"
-import "std/mcp"
-import "std/trace"
+mod "std/nn/layers"
+mod "std/nn/tokenizer"
+mod "std/nn/serving"
+mod "std/net/http"
+mod "std/mcp"
+mod "std/trace"
 
 trace_clear()
 trace_start()
@@ -297,21 +297,21 @@ let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 let srv_handle = spawn r.serve_listener(listener, 5)
 
--- 1. GET /health
+// 1. GET /health
 let health_resp = get(addr, "/health")
 assert_eq(health_resp.status, 200)
 let health_json = json.parse(health_resp.body)
 assert_eq(str(health_json.get("status")), "ok")
 assert_eq(str(health_json.get("model")), "mora-mini-1L")
 
--- 2. GET /v1/models
+// 2. GET /v1/models
 let models_resp = get(addr, "/v1/models")
 assert_eq(models_resp.status, 200)
 let models_json = json.parse(models_resp.body)
 assert_eq(str(models_json.get("object")), "list")
 assert_eq(str(models_json.get("data")[0].get("id")), "mora-mini-1L")
 
--- 3. POST /v1/chat/completions (non-streaming JSON) — warms RadixAttention with shared system prompt!
+// 3. POST /v1/chat/completions (non-streaming JSON) — warms RadixAttention with shared system prompt!
 let req1_body = "{\"model\":\"mora-mini-1L\",\"messages\":[{\"role\":\"system\",\"content\":\"You are Mora AI assistant.\"},{\"role\":\"user\",\"content\":\"Hi\"}],\"max_tokens\":4,\"stream\":false}"
 let comp_resp = post(addr, "/v1/chat/completions", req1_body)
 assert_eq(comp_resp.status, 200)
@@ -320,29 +320,29 @@ assert_eq(str(comp_json.get("object")), "chat.completion")
 assert_eq(str(comp_json.get("choices")[0].get("message").get("role")), "assistant")
 assert(int(str(comp_json.get("usage").get("completion_tokens"))) > 0)
 
--- 4. POST /v1/chat/completions (real-time SSE streaming) sharing the EXACT same system prompt prefix!
+// 4. POST /v1/chat/completions (real-time SSE streaming) sharing the EXACT same system prompt prefix!
 let req2_body = "{\"model\":\"mora-mini-1L\",\"messages\":[{\"role\":\"system\",\"content\":\"You are Mora AI assistant.\"},{\"role\":\"user\",\"content\":\"Go\"}],\"max_tokens\":4,\"stream\":true}"
 let sse = open_sse_post(addr, "/v1/chat/completions", req2_body)
-let sse_chunks = 0
-let saw_done = false
-while true
+let mut sse_chunks = 0
+let mut saw_done = false
+while true {
   let ev = sse_read_event(sse)
-  if ev.data == "" then
+  if ev.data == "" {
     break
-  end
-  if ev.data == "[DONE]" then
-    assign saw_done = true
+  }
+  if ev.data == "[DONE]" {
+    saw_done = true
     break
-  end
+  }
   let obj = json.parse(ev.data)
   assert_eq(str(obj.get("object")), "chat.completion.chunk")
-  assign sse_chunks = sse_chunks + 1
-end
+  sse_chunks = sse_chunks + 1
+}
 sse.close()
 assert(saw_done, "SSE stream must terminate with [DONE]")
 assert(sse_chunks >= 2, "SSE stream must emit token chunks plus stop chunk")
 
--- 5. GET /metrics — must observe 2 served requests & RadixAttention prefix cache hits!
+// 5. GET /metrics — must observe 2 served requests & RadixAttention prefix cache hits!
 let met_resp = get(addr, "/metrics")
 assert_eq(met_resp.status, 200)
 let met_json = json.parse(met_resp.body)
@@ -354,7 +354,7 @@ let served_count = srv_handle.join()
 assert_eq(served_count, 5)
 listener.close()
 
--- 6. MCP server tools (`generate_completion` & `serving_stats`)
+// 6. MCP server tools (`generate_completion` & `serving_stats`)
 let mcp_srv = build_mcp_server(engine)
 let list_resp_str = mcp_srv.handle_jsonrpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\",\"params\":{}}")
 let list_resp = json.parse(list_resp_str)
@@ -369,7 +369,7 @@ let stats_resp_str = mcp_srv.handle_jsonrpc("{\"jsonrpc\":\"2.0\",\"id\":3,\"met
 let stats_resp = json.parse(stats_resp_str)
 assert(stats_resp.get("result") != nil, "MCP serving_stats must return result")
 
--- 7. Verify `std/trace` captured HTTP `service` spans via `trace_http_middleware()`
+// 7. Verify `std/trace` captured HTTP `service` spans via `trace_http_middleware()`
 let tr = trace_summary()
 trace_stop()
 assert(int(str(tr.get("event_count"))) >= 5, "trace_http_middleware must record HTTP request spans")
@@ -402,9 +402,9 @@ fn p5_4b_cli_profile_and_bench_subcommands() {
     std::fs::write(
         &prof_script,
         r#"
-import "std/trace"
+mod "std/trace"
 
-let f = fn(x: Tensor<f32>, w: Tensor<f32>) (x @ w).relu() end
+let f = fn(x: Tensor<f32>, w: Tensor<f32>) { (x @ w).relu() }
 let x = Tensor::ones([4, 8], "f32")
 let w = Tensor::ones([8, 4], "f32")
 let dag = trace_dag(f, x, w).fuse()
@@ -415,7 +415,7 @@ kv.alloc_seq(1)
 kv.append_tokens(1, 2)
 kv.free_seq(1)
 
-let _v = trace_span("service", "custom_work", fn() 42 end)
+let _v = trace_span("service", "custom_work", fn() { 42 })
 "#,
     )
     .expect("write profile workload");
@@ -460,15 +460,15 @@ let _v = trace_span("service", "custom_work", fn() 42 end)
 let A = Tensor::ones([8, 8], "f32")
 let B = Tensor::ones([8, 8], "f32")
 
-task bench_matmul_8x8()
+fn bench_matmul_8x8() {
   let _c = A @ B
   return nil
-end
+}
 
-task bench_add_8x8()
+fn bench_add_8x8() {
   let _c = A + B
   return nil
-end
+}
 "#,
     )
     .expect("write tensor_bench.mora");

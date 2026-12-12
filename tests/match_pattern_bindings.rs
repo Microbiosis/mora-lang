@@ -60,19 +60,19 @@ fn d165_match_arm_body_can_use_pattern_bindings() {
     for (label, src) in [
         (
             "dict binding",
-            "let d = {a: 1}\nlet r = match d with\n  {a: x} -> print(x)\n  _ -> print(0)\nend\nprint(r)\n",
+            "let d = {a: 1}\nlet r = match d {\n  {a: x} -> print(x)\n  _ -> print(0)\n}\nprint(r)\n",
         ),
         (
             "dict rest",
-            "let d = {a: 1, b: 2}\nlet r = match d with\n  {a: x, ..} -> print(x)\n  _ -> print(0)\nend\nprint(r)\n",
+            "let d = {a: 1, b: 2}\nlet r = match d {\n  {a: x, ..} -> print(x)\n  _ -> print(0)\n}\nprint(r)\n",
         ),
         (
             "list binding",
-            "let p = [1, 2]\nlet r = match p with\n  [x, y] -> print(x + y)\n  _ -> print(0)\nend\nprint(r)\n",
+            "let p = [1, 2]\nlet r = match p {\n  [x, y] -> print(x + y)\n  _ -> print(0)\n}\nprint(r)\n",
         ),
         (
             "list rest binding",
-            "let p = [1, 2, 3]\nlet r = match p with\n  [x, ..] -> print(x)\n  _ -> print(0)\nend\nprint(r)\n",
+            "let p = [1, 2, 3]\nlet r = match p {\n  [x, ..] -> print(x)\n  _ -> print(0)\n}\nprint(r)\n",
         ),
     ] {
         let errs = typeck(src).expect("语法应通过");
@@ -118,14 +118,14 @@ fn d165_match_arm_bindings_have_correct_runtime_values() {
 fn d165_unrelated_match_behaviour_unchanged() {
     // 不使用绑定的 arm（既有 fixture 的常见形态）必须仍然零诊断
     let e = typeck(
-        "let p = [1, 2, 3]\nlet r = match p with\n  [] -> print(\"e\")\n  [a, b, c] -> print(\"3\")\n  _ -> print(\"o\")\nend\nprint(r)\n",
+        "let p = [1, 2, 3]\nlet r = match p {\n  [] -> print(\"e\")\n  [a, b, c] -> print(\"3\")\n  _ -> print(\"o\")\n}\nprint(r)\n",
     )
     .expect("compile");
     assert!(e.is_empty(), "不使用绑用的 arm 应零诊断; 实得: {e:?}");
 
     // arm 体类型不一致**仍须**被拒（Phase D 的 joined 检查不得被我的改动绕过）
     let bad =
-        typeck("let r = match 1 with\n  1 -> 1\n  _ -> \"str\"\nend\nprint(r)\n").expect("compile");
+        typeck("let r = match 1 {\n  1 -> 1\n  _ -> \"str\"\n}\nprint(r)\n").expect("compile");
     assert!(
         !bad.is_empty(),
         "arm 体类型不一致仍必须被拒（Phase D 的 joined 检查是承重的）; 实得: {bad:?}"
@@ -150,9 +150,8 @@ fn d165_unrelated_match_behaviour_unchanged() {
 #[test]
 fn d165_type_ascription_pattern_is_a_known_gap() {
     // (1) 类型层：仍是不可理解的两条错
-    let errs =
-        typeck("let r = match 5 with\n  n: number -> print(n)\n  _ -> print(0)\nend\nprint(r)\n")
-            .expect("语法应通过（parser 接受该形态）");
+    let errs = typeck("let r = match 5 {\n  n: number -> print(n)\n  _ -> print(0)\n}\nprint(r)\n")
+        .expect("语法应通过（parser 接受该形态）");
     assert!(
         !errs.is_empty(),
         "已知缺口：`n: number` 目前被 typeck 拒绝。若本条转红说明已修 —— \

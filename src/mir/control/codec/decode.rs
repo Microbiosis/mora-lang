@@ -965,6 +965,7 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
             }
         }
         60 => ControlInst::BorrowLocal(r.read_reg()?, r.read_local()?),
+        61 => ControlInst::FieldAssign(r.read_reg()?, r.read_reg()?, r.read_reg()?, r.read_reg()?),
         other => return Err(corrupt(format!("invalid ControlInst opcode {other}"))),
     })
 }

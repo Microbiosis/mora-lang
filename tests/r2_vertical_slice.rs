@@ -158,7 +158,7 @@ fn r2_slice_passes_static_numeric_label_dict_and_format_gates() {
         binding_type("let x = 1.9 as int\nx\n", "x"),
         Type::Result_(Box::new(Type::Int), Box::new(Type::CastError))
     );
-    let lint_source = "task convert(x: float): int\n  return x.to_int()\nend\nconvert(1.9)\n";
+    let lint_source = "fn convert(x: float) -> int {\n  return x.to_int()\n}\nconvert(1.9)\n";
     let lint_hir = parse(lint_source);
     let (_, errors, diagnostics) = analyze_for_lsp(&lint_hir, None);
     assert!(

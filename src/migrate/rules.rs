@@ -2,7 +2,7 @@
 
 use crate::lexer::{Lexer, TokenType};
 use crate::syntax::SyntaxKind;
-use crate::syntax::lexer::{LosslessLexeme, tokenize_with_errors};
+use crate::syntax::lexer::{LosslessLexeme, tokenize_legacy_with_errors};
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
 
@@ -133,7 +133,7 @@ impl RuleContext<'_> {
 }
 
 pub(crate) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> {
-    let (tokens, lexical_errors) = tokenize_with_errors(source);
+    let (tokens, lexical_errors) = tokenize_legacy_with_errors(source);
     if let Some(diagnostic) = nesting_diagnostic(&tokens) {
         return Err(vec![diagnostic]);
     }

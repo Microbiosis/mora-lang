@@ -1,4 +1,4 @@
--- 探针 8b：index 赋值用 assign 语法
-let a = [1, 2, 3]
-assign a[0] = "not an int"
+// 探针 8b：index 赋值用 assign 语法
+let mut a = [1, 2, 3]
+a[0] = "not an int"
 print("a =", a)

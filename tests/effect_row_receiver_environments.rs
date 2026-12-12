@@ -11,15 +11,15 @@ use mora::typeck::hir_hm::{HirInferOutput, infer_program};
 const LEAF_EFFECT_DEFS: &str = r#"
 effect Eff(): int
 
-struct Leaf
+struct Leaf {
   x: int
-end
+}
 
-impl Leaf
-  task touch(self): int
+impl Leaf {
+  fn touch(self) -> int {
     return perform Eff()
-  end
-end
+  }
+}
 "#;
 
 fn lower(source: &str) -> HirProgram {
@@ -139,25 +139,25 @@ fn perform_ids(program: &HirProgram, effect: &str) -> Vec<NodeIdRef> {
 fn top_level_bindings_and_exports_feed_expression_effect_rows() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-struct Holder
+struct Holder {{
   v: int
-end
+}}
 
-impl Holder
-  task run(self): int
+impl Holder {{
+  fn run(self) -> int {{
     return perform Eff()
-  end
-end
+  }}
+}}
 
-task mk(): Holder
+fn mk() -> Holder {{
   return Holder(v = 1)
-end
+}}
 
 {{export_prefix}}let h = mk()
 h.run()
 "#
     );
-    for export_prefix in ["", "export "] {
+    for export_prefix in ["", "pub "] {
         let (output, program) = infer(&source.replace("{export_prefix}", export_prefix));
         assert_eq!(output.errors.len(), 1, "{:?}", output.errors);
         assert!(
@@ -186,9 +186,9 @@ fn non_iife_closure_inside_handle_has_its_own_ambient_set() {
 effect Eff(): int
 
 let f = handle Eff {
-  fn() perform Eff() end
+  fn() { perform Eff() }
 } {
-  fn() 0 end
+  fn() { 0 }
 }
 "#;
     let (output, program) = infer(source);
@@ -202,10 +202,10 @@ let f = handle Eff {
 fn unannotated_closure_parameter_shadows_outer_receiver() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-task outer(x: Leaf)
-  let f = fn(x) x.touch() end
+fn outer(x: Leaf) {{
+  let f = fn(x) {{ x.touch() }}
   return 0
-end
+}}
 "#
     );
     let (output, program) = infer(&source);
@@ -220,10 +220,10 @@ end
 fn self_shadowing_let_initializer_uses_the_previous_binding() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-task outer(l: Leaf)
+fn outer(l: Leaf) {{
   let l = l.touch()
   return l
-end
+}}
 "#
     );
     let (output, program) = infer(&source);
@@ -238,24 +238,24 @@ end
 fn chained_unannotated_returns_and_closure_captures_use_inferred_receivers() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-struct Holder
+struct Holder {{
   leaf: Leaf
-end
+}}
 
-impl Holder
-  task get_leaf(self)
+impl Holder {{
+  fn get_leaf(self) {{
     return self.leaf
-  end
-end
+  }}
+}}
 
-task chained(h: Holder)
+fn chained(h: Holder) {{
   return h.get_leaf().touch()
-end
+}}
 
-task capture(l: Leaf)
-  let f = fn() l.touch() end
+fn capture(l: Leaf) {{
+  let f = fn() {{ l.touch() }}
   return 0
-end
+}}
 "#
     );
     let (output, program) = infer(&source);
@@ -275,17 +275,17 @@ end
 #[test]
 fn builtin_net_and_ext_method_chains_use_dispatch_return_types() {
     let source = r#"
-task builtin_chain()
-  return context().spawn(fn() 1 end).join()
-end
+fn builtin_chain() {
+  return context().spawn(fn() { 1 }).join()
+}
 
-task net_chain()
+fn net_chain() {
   return tcp_listen("127.0.0.1:0").accept().read()
-end
+}
 
-task ext_chain()
+fn ext_chain() {
   return file.check_path("demo").join("child").touch()
-end
+}
 "#;
     let (output, program) = infer(source);
     assert_no_errors(&output);
@@ -307,47 +307,47 @@ end
 fn trait_object_self_and_unannotated_function_returns_feed_chains() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-struct Holder
+struct Holder {{
   leaf: Leaf
-end
+}}
 
-impl Holder
-  task get_leaf(self)
+impl Holder {{
+  fn get_leaf(self) {{
     return self.leaf
-  end
+  }}
 
-  task self_leaf(self): Self
+  fn self_leaf(self) -> Self {{
     return self
-  end
-end
+  }}
+}}
 
-trait Provider
-  task leaf(self): Leaf
-end
+trait Provider {{
+  fn leaf(self) -> Leaf
+}}
 
-impl Provider for Holder
-  task leaf(self): Leaf
+impl Provider for Holder {{
+  fn leaf(self) -> Leaf {{
     perform Eff()
     return self.get_leaf()
-  end
-end
+  }}
+}}
 
-task make_holder()
+fn make_holder() {{
   return Holder(leaf = Leaf(x = 1))
-end
+}}
 
-task inferred_fn_chain()
+fn inferred_fn_chain() {{
   return make_holder().get_leaf().touch()
-end
+}}
 
-task self_chain(h: Holder)
+fn self_chain(h: Holder) {{
   return h.self_leaf().get_leaf().touch()
-end
+}}
 
-task dyn_chain(h: Holder)
+fn dyn_chain(h: Holder) {{
   let p: dyn Provider = h
   return p.leaf().touch()
-end
+}}
 "#
     );
     let (output, program) = infer(&source);

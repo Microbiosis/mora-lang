@@ -49,32 +49,32 @@ fn run_cli(tag: &str, src: &str, opt: Option<&str>) -> (String, String, i32) {
 #[test]
 fn licm_preserves_call_side_effects_in_ntrip_and_zero_trip_loops() {
     let ntrip_src = r#"
-task tick() : int
+fn tick() -> int {
   print("TICK")
   return 1i
-end
+}
 
-let i = 0i
-let total = 0i
-while i < 3i
+let mut i = 0i
+let mut total = 0i
+while i < 3i {
   total = total + tick()
   i = i + 1i
-end
+}
 print(total)
 "#;
 
     let zerotrip_src = r#"
-task tick() : int
+fn tick() -> int {
   print("TICK")
   return 1i
-end
+}
 
-let i = 0i
-let total = 0i
-while i < 0i
+let mut i = 0i
+let mut total = 0i
+while i < 0i {
   total = total + tick()
   i = i + 1i
-end
+}
 print(total)
 "#;
 

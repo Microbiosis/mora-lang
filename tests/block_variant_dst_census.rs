@@ -37,8 +37,8 @@ use std::sync::Arc;
 /// 语法形态取自 spec §9.1（`parallel` 无 `do`）与 §12 / §18.3。
 const BLOCK_FORMS: &[(&str, &str, &str)] = &[(
     "parallel",
-    "parallel\n  let a = 1\nend",
-    "parallel\n  let a = 1\nend\n",
+    "parallel {\n  let a = 1\n}",
+    "parallel {\n  let a = 1\n}\n",
 )];
 
 fn pipelined_last_value(src: &str) -> Result<String, String> {
@@ -110,7 +110,7 @@ fn d121_direct_and_pipelined_paths_agree_for_block_statements() {
 /// 正面确认：`parallel` 块内的 `let` 会**外泄**到块外（spec §9.1 承诺）。
 #[test]
 fn d121_parallel_block_lets_leak_outside_as_spec_promises() {
-    let src = "parallel\n  let a = 10\nend\na\n";
+    let src = "parallel {\n  let a = 10\n}\na\n";
     assert_eq!(
         pipelined_last_value(src).expect("执行"),
         "Int(10)",

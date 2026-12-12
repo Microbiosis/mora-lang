@@ -1,5 +1,5 @@
 // v3-21: checked numeric `as` changes the static type to Result.
-task takes_int(n: int): int
+fn takes_int(n: int) -> int {
   n
-end
+}
 print("call =", takes_int(1.9 as int))

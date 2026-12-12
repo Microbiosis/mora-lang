@@ -231,21 +231,21 @@ impl<'a> Lower<'a> {
         self.generic_params = saved;
     }
 
-    /// 签名返回类型：取 `:` 之后、`!`（effect row）之前的**直接** TypeRef 子节点。
+    /// 签名返回类型：取 `->` 之后的**直接** TypeRef 子节点。
     ///
     /// 不能用 `type_refs().first()`：它按后代序返回，形参列表里的类型会排在最前，
     /// 于是返回类型被错设成第一个形参的类型（会让整个 HIR 签名错位）。
     pub(super) fn direct_signature_type(&self, node: &SyntaxNode) -> Option<SyntaxNode> {
-        let mut seen_colon = false;
+        let mut seen_arrow = false;
         for element in node.children() {
             match &element {
-                SyntaxElement::Token(token) => match token.kind() {
-                    SyntaxKind::Colon => seen_colon = true,
-                    SyntaxKind::Bang => return None,
-                    _ => {}
-                },
+                SyntaxElement::Token(token) => {
+                    if token.kind() == SyntaxKind::Arrow {
+                        seen_arrow = true;
+                    }
+                }
                 SyntaxElement::Node(child) => {
-                    if seen_colon && child.kind() == SyntaxKind::TypeRef {
+                    if seen_arrow && child.kind() == SyntaxKind::TypeRef {
                         return Some((**child).clone());
                     }
                 }
@@ -284,22 +284,6 @@ impl<'a> Lower<'a> {
         node.descendant_tokens()
             .into_iter()
             .find(|token| token.kind() == SyntaxKind::Ident)
-            .map(|token| token.text().to_string())
-    }
-
-    /// 跳过指定上下文关键字后的首个 `Ident`。
-    ///
-    /// `assign x = 2` 的 CST 里 `assign` 本身是 `Ident` token（上下文关键字），
-    /// 直接取首个 Ident 会把关键字当成赋值目标名（静默写错变量）；这里跳过它。
-    pub(super) fn first_ident_except_keyword(
-        &self,
-        node: &SyntaxNode,
-        keyword: &str,
-    ) -> Option<String> {
-        node.descendant_tokens()
-            .into_iter()
-            .filter(|token| token.kind() == SyntaxKind::Ident)
-            .find(|token| token.text() != keyword)
             .map(|token| token.text().to_string())
     }
 }

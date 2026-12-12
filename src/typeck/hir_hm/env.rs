@@ -138,6 +138,7 @@ impl Inferencer {
             self.bind_base(
                 name.clone(),
                 Binding {
+                    mutable: false,
                     ty: ty.clone(),
                     // 导入函数按箭头签名检查（call_arrow_value：元数、实参类型、
                     // 返回类型都来自投影签名），不走本地 FnDef 的两阶段契约。

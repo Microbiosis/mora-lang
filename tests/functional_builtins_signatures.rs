@@ -41,7 +41,7 @@ fn typeck(src: &str) -> Result<(), String> {
     }
 }
 
-const F: &str = "fn(x) x + 1 end";
+const F: &str = "fn(x) { x + 1 }";
 
 /// `compose` / `partial` 的结果类型是**具体**的（`Compose` / `Partial`），
 /// 错标注必须被拒。

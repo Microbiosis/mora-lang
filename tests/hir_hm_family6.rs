@@ -143,6 +143,7 @@ fn let_stmt(ids: &mut NodeIdGen, name: &str, value: HirExpr) -> HirStmt {
         hir_span(),
         MacroScopeSet::empty(),
         HirStmtKind::Let {
+            mutable: false,
             name: name.to_string(),
             type_hint: None,
             value: Some(value),
@@ -159,7 +160,7 @@ fn let_stmt(ids: &mut NodeIdGen, name: &str, value: HirExpr) -> HirStmt {
 fn match_pattern_variable_is_bound_and_arms_merge() {
     // 第二臂的模式变量 n 从 scrutinee `v: int` 继承类型 `int`（Foundation #2 补齐自顶向下
     // 模式定型后，不再用无约束元变量吞掉 scrutinee 类型），两臂同为 `int` 合并为 `int`。
-    let (program, _ids) = lower("let v = 3\nlet m = match v with\n  1 -> 10\n  n -> n\nend\n");
+    let (program, _ids) = lower("let v = 3\nlet m = match v {\n  1 -> 10\n  n -> n\n}\n");
     assert_eq!(program.stmts.len(), 2);
     let output = infer_program(&program);
     assert_no_errors(&output);
@@ -177,8 +178,7 @@ fn match_pattern_variable_is_bound_and_arms_merge() {
 
     // 反向回归：若第一臂返回 string、第二臂返回 scrutinee 绑定的 int 变量 n，
     // 必须静态拒绝分支类型不一致，而非把 n 误合一成 string。
-    let (bad_program, _ids) =
-        lower("let v = 3\nlet m = match v with\n  1 -> \"one\"\n  n -> n\nend\n");
+    let (bad_program, _ids) = lower("let v = 3\nlet m = match v {\n  1 -> \"one\"\n  n -> n\n}\n");
     let bad_output = infer_program(&bad_program);
     assert!(
         !bad_output.errors.is_empty(),
@@ -246,7 +246,7 @@ fn synthetic_match_guard_is_constrained_to_bool_and_arms_merge() {
 fn match_with_dynamic_field_arm_stays_dynamic() {
     // 第二臂对动态接收者取字段必须保持动态；整体不能拿第一臂的 int 猜结果。
     let (program, _ids) = lower(
-        "let v = 3\nlet dynamic_value: any = v\nlet m = match v with\n  _ -> 1\n  _ -> dynamic_value.field\nend\n",
+        "let v = 3\nlet dynamic_value: any = v\nlet m = match v {\n  _ -> 1\n  _ -> dynamic_value.field\n}\n",
     );
     let output = infer_program(&program);
     assert_no_errors(&output);
@@ -260,7 +260,7 @@ fn match_with_dynamic_field_arm_stays_dynamic() {
 
 #[test]
 fn spawn_closure_target_yields_task_handle_of_body_type() {
-    let (program, _ids) = lower("let t = spawn fn() 1 end\n");
+    let (program, _ids) = lower("let t = spawn fn() { 1 }\n");
     let output = infer_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
@@ -273,7 +273,7 @@ fn spawn_closure_target_yields_task_handle_of_body_type() {
 
 #[test]
 fn spawn_call_target_uses_callee_return_type() {
-    let (program, _ids) = lower("task work(x: int): int\n  return x\nend\nlet t = spawn work(1)\n");
+    let (program, _ids) = lower("fn work(x: int) -> int {\n  return x\n}\nlet t = spawn work(1)\n");
     let output = infer_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
@@ -376,7 +376,7 @@ fn handle_handler_unknown_names_do_not_leak_errors() {
 #[test]
 fn struct_field_defaults_are_inferred() {
     let (program, _ids) = lower(
-        "struct Config\n  retries: int = 1 + 2\n  label: string = \"cfg\"\n  enabled: bool = true\nend\n",
+        "struct Config {\n  retries: int = 1 + 2\n  label: string = \"cfg\"\n  enabled: bool = true\n}\n",
     );
     let output = infer_program(&program);
     assert_no_errors(&output);
@@ -394,7 +394,7 @@ fn struct_field_defaults_are_inferred() {
 
 #[test]
 fn defer_body_is_traversed() {
-    let (program, _ids) = lower("task cleanup(): nil\n  defer print(\"bye\")\n  return nil\nend\n");
+    let (program, _ids) = lower("fn cleanup() -> nil {\n  defer print(\"bye\")\n  return nil\n}\n");
     let output = infer_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
@@ -408,7 +408,7 @@ fn defer_body_is_traversed() {
 #[test]
 fn select_arms_and_recv_bindings_are_inferred() {
     let (program, _ids) = lower(
-        "let ch = channel(1)\nwhile true\n  select\n    case msg = ch.recv() => print(\"recv:\", msg)\n  end\nend\n",
+        "let ch = channel(1)\nwhile true {\n  select {\n    case msg = ch.recv() => print(\"recv:\", msg)\n  }\n}\n",
     );
     let output = infer_program(&program);
     assert_no_errors(&output);
@@ -545,7 +545,7 @@ fn synthetic_tensor_slice_keeps_list_type_and_traverses_axes() {
 
 #[test]
 fn synthetic_pipe_calls_named_callee() {
-    let (mut program, mut ids) = lower("task inc(x: int): int\n  return x\nend\n");
+    let (mut program, mut ids) = lower("fn inc(x: int) -> int {\n  return x\n}\n");
     let one = int_lit(&mut ids, 1);
     let callee = new_expr(&mut ids, HirExprKind::Variable("inc".to_string()));
     let pipe = new_expr(
@@ -721,7 +721,7 @@ fn synthetic_unreachable_constructs_all_get_conclusions() {
 fn mixed_reachable_constructs_have_no_diagnostics() {
     // 语料里的组合形状：struct 默认值 + spawn 闭包 + match + defer 同处一个程序。
     let (program, _ids) = lower(
-        "struct Boxed\n  n: int = 1\nend\nlet t = spawn fn() 2 end\nlet m = match 3 with\n  n -> n\nend\ntask f(): nil\n  defer print(\"done\")\n  return nil\nend\n",
+        "struct Boxed {\n  n: int = 1\n}\nlet t = spawn fn() { 2 }\nlet m = match 3 {\n  n -> n\n}\nfn f() -> nil {\n  defer print(\"done\")\n  return nil\n}\n",
     );
     let output = infer_program(&program);
     assert_no_errors(&output);

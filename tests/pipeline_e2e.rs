@@ -137,7 +137,7 @@ fn e2e_fixtures_run_through_pipeline() {
 #[test]
 fn assign_mutation_end_to_end() {
     let value =
-        run_value("let total = 0\nfor x in [1, 2, 3, 4]\n  assign total = total + x\nend\ntotal");
+        run_value("let mut total = 0\nfor x in [1, 2, 3, 4] {\n  total = total + x\n}\ntotal");
     assert_eq!(int_value(value), 10);
 }
 
@@ -145,7 +145,7 @@ fn assign_mutation_end_to_end() {
 #[test]
 fn while_loop_assignment_end_to_end() {
     let value = run_value(
-        "let total = 0\nlet i = 0\nwhile i < 5\n  assign total = total + i\n  assign i = i + 1\nend\ntotal",
+        "let mut total = 0\nlet mut i = 0\nwhile i < 5 {\n  total = total + i\n  i = i + 1\n}\ntotal",
     );
     assert_eq!(int_value(value), 10);
 }
@@ -160,14 +160,14 @@ fn effects_perform_handle_end_to_end() {
 /// 并发：spawn 闭包 + channel 传递。
 #[test]
 fn concurrency_spawn_and_channel_end_to_end() {
-    let source = "let ch = channel(1)\nspawn fn()\n  ch.send(7)\nend\nch.recv()";
+    let source = "let ch = channel(1)\nspawn fn() {\n  ch.send(7)\n}\nch.recv()";
     assert_eq!(int_value(run_value(source)), 7);
 }
 
 /// 并发：select 的 recv 臂被选中。
 #[test]
 fn concurrency_select_receive_end_to_end() {
-    let source = "let ch = channel(1)\nch.send(5)\nselect\n  case v = ch.recv() => v\nend";
+    let source = "let ch = channel(1)\nch.send(5)\nselect {\n  case v = ch.recv() => v\n}";
     assert_eq!(int_value(run_value(source)), 5);
 }
 
@@ -177,7 +177,7 @@ fn concurrency_select_receive_end_to_end() {
 #[test]
 fn std_import_modules_are_compiled_and_loaded() {
     use mora::mir::control::verify_program as verify;
-    let source = "import \"std/json\"\nlet raw = json.stringify(42)\njson.parse(raw)";
+    let source = "mod \"std/json\"\nlet raw = json.stringify(42)\njson.parse(raw)";
     let compiled =
         pipeline::compile_source(source, None, OptLevel::default()).expect("编译 std/json");
     assert!(
@@ -279,23 +279,26 @@ fn malformed_recovery_families_are_pipeline_syntax_errors() {
             "expected 'in' after for-loop binding",
         ),
         (
-            "struct S\n  junk junk\nend",
+            "struct S {\n  junk junk\n}\n",
             "expected ':' after struct field name",
         ),
         ("let x: foo<\n", "expected '>' to close generic parameters"),
         ("let x: foo<T\n", "expected '>' to close generic parameters"),
-        ("task f(): int ! 123\nend\n", "expected an effect row label"),
         (
-            "struct S\n  x: int @tag(buffer=\"true\"\nend\n",
-            "expected ')' to close @tag decorator",
+            "fn f() -> int io, 123 {\n}\n",
+            "expected an effect row label",
         ),
         (
-            "task f(+): int\nend\n",
+            "struct S {\n  x: int #[tag(buffer=\"true\"\n}\n",
+            "expected ')' to close #[tag] decorator",
+        ),
+        (
+            "fn f(+) -> int {\n}\n",
             "expected a parameter name or pattern",
         ),
         (
-            "enum E\n  +\nend\n",
-            "expected an enum variant name or '@tag' decorator",
+            "enum E {\n  +\n}\n",
+            "expected an enum variant name or '#[tag]' decorator",
         ),
     ];
     for (source, needle) in cases {
@@ -353,13 +356,13 @@ fn check_source_reports_unbound_variable() {
 /// -> 运行时结构体描述符的 buffer 标记。
 #[test]
 fn struct_field_tag_reaches_runtime_reflection() {
-    let source = "struct Layer\n  w: Tensor<f32, [2, 2], cpu>\n  buf: Tensor<f32, [2], cpu> @tag(buffer=\"true\")\nend\nlet m = Layer(w=Tensor::ones([2, 2], \"f32\", \"cpu\"), buf=Tensor::zeros([2], \"f32\", \"cpu\"))\nlen(m.parameters())\n";
+    let source = "struct Layer {\n  w: Tensor<f32, [2, 2], cpu>\n  buf: Tensor<f32, [2], cpu> #[tag(buffer=\"true\")]\n}\nlet m = Layer(w=Tensor::ones([2, 2], \"f32\", \"cpu\"), buf=Tensor::zeros([2], \"f32\", \"cpu\"))\nlen(m.parameters())\n";
     assert_eq!(
         int_value(run_value(source)),
         1,
         "buffer 字段（@tag(buffer)）必须被 parameters() 排除"
     );
-    let source = "struct Plain\n  a: Tensor<f32, [2], cpu>\n  b: Tensor<f32, [2], cpu>\nend\nlet p = Plain(a=Tensor::ones([2], \"f32\", \"cpu\"), b=Tensor::zeros([2], \"f32\", \"cpu\"))\nlen(p.parameters())\n";
+    let source = "struct Plain {\n  a: Tensor<f32, [2], cpu>\n  b: Tensor<f32, [2], cpu>\n}\nlet p = Plain(a=Tensor::ones([2], \"f32\", \"cpu\"), b=Tensor::zeros([2], \"f32\", \"cpu\"))\nlen(p.parameters())\n";
     assert_eq!(
         int_value(run_value(source)),
         2,
@@ -371,12 +374,12 @@ fn struct_field_tag_reaches_runtime_reflection() {
 /// 花括号循环体：`for … { }` / `while … { }` 端到端执行并得出精确末值。
 #[test]
 fn brace_loop_bodies_execute_end_to_end() {
-    let source = "let xs = [1, 2, 3]\nlet s = 0\nfor x in xs {\n  s = s + x\n}\nlet i = 0\nwhile i < 3 {\n  i = i + 1\n}\ns + i\n";
+    let source = "let xs = [1, 2, 3]\nlet mut s = 0\nfor x in xs {\n  s = s + x\n}\nlet mut i = 0\nwhile i < 3 {\n  i = i + 1\n}\ns + i\n";
     // for 求和 6（1+2+3），while 计数 3，末值 6 + 3 = 9。
     assert_eq!(int_value(run_value(source)), 9);
-    let source = "let xs = [1, 2, 3]\nlet s = 0\nfor x in xs {\n  s = s + x\n}\ns\n";
+    let source = "let xs = [1, 2, 3]\nlet mut s = 0\nfor x in xs {\n  s = s + x\n}\ns\n";
     assert_eq!(int_value(run_value(source)), 6, "for 花括号体求和");
-    let source = "let i = 0\nwhile i < 3 {\n  i = i + 1\n}\ni\n";
+    let source = "let mut i = 0\nwhile i < 3 {\n  i = i + 1\n}\ni\n";
     assert_eq!(int_value(run_value(source)), 3, "while 花括号体计数");
 }
 
@@ -419,7 +422,7 @@ fn expression_depth_limit_is_a_clean_diagnostic() {
 
     // 3000 层 `|>` 管道：必须返回 Syntax 分类的诊断（含 nesting too deep），
     // 而不是栈溢出/abort。测试线程显式给 16 MiB 栈，与 CLI 工作线程同口径。
-    let mut deep = String::from("task inc(x: int) : int\n  return x + 1i\nend\nlet p = 0i");
+    let mut deep = String::from("fn inc(x: int) -> int {\n  return x + 1i\n}\nlet p = 0i");
     for _ in 0..3000 {
         deep.push_str("\n  |> inc");
     }
@@ -445,10 +448,10 @@ fn expression_depth_limit_is_a_clean_diagnostic() {
 /// 顶层 `kernel` / `macro` 名字进入类型环境：调用点不得误报未绑定。
 #[test]
 fn kernel_and_macro_names_are_callable_declarations() {
-    let source = "kernel scale_add(buf: buf<f32>, n: i32)\n  buf[0] = 1.0\nend\nmacro emit(x)\n  print(x)\nend\nlet q = emit(1)\n";
+    let source = "kernel scale_add(buf: buf<f32>, n: i32) {\n  buf[0] = 1.0\n}\nmacro emit(x) {\n  print(x)\n}\nlet q = emit(1)\n";
     pipeline::compile_source(source, None, OptLevel::default())
         .expect("kernel/macro 声明与调用应能通过编译");
-    let source = "kernel k(buf: buf<f32>)\n  buf[0] = 1.0\nend\nk(1, 2)\n";
+    let source = "kernel k(buf: buf<f32>) {\n  buf[0] = 1.0\n}\nk(1, 2)\n";
     pipeline::compile_source(source, None, OptLevel::default())
         .expect("kernel 直接调用应能解析到声明名");
 }

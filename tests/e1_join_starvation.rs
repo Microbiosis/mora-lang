@@ -52,7 +52,7 @@ fn assert_val(name: &str, src: &str, expected: &str) {
 fn e1_if_as_value_tail_on_then_path() {
     assert_val(
         "A1",
-        "let c = 1\nlet x = if c == 1 then 5 else 7 end\nx + 1\n",
+        "let c = 1\nlet x = if c == 1 { 5 } else { 7 }\nx + 1\n",
         "Int(6)",
     );
 }
@@ -62,7 +62,7 @@ fn e1_if_as_value_tail_on_then_path() {
 fn e1_if_as_value_tail_on_else_path() {
     assert_val(
         "A2",
-        "let c = 2\nlet x = if c == 1 then 5 else 7 end\nx + 1\n",
+        "let c = 2\nlet x = if c == 1 { 5 } else { 7 }\nx + 1\n",
         "Int(8)",
     );
 }
@@ -73,7 +73,7 @@ fn e1_if_as_value_tail_on_else_path() {
 fn e1_block_if_else_tail_on_then_path() {
     assert_val(
         "A3",
-        "let c = 1\nlet x = 0\nif c == 1 then\n  x = 5\nelse\n  x = 7\nend\nx + 1\n",
+        "let c = 1\nlet mut x = 0\nif c == 1 {\n  x = 5\n} else {\n  x = 7\n}\nx + 1\n",
         "Int(6)",
     );
 }
@@ -82,7 +82,7 @@ fn e1_block_if_else_tail_on_then_path() {
 fn e1_block_if_else_tail_on_else_path() {
     assert_val(
         "A4",
-        "let c = 2\nlet x = 0\nif c == 1 then\n  x = 5\nelse\n  x = 7\nend\nx + 1\n",
+        "let c = 2\nlet mut x = 0\nif c == 1 {\n  x = 5\n} else {\n  x = 7\n}\nx + 1\n",
         "Int(8)",
     );
 }
@@ -94,7 +94,7 @@ fn e1_block_if_else_tail_on_else_path() {
 fn e1_bare_if_tail_on_then_path() {
     assert_val(
         "A5",
-        "let c = 1\nlet n = 0\nif c == 1 then\n  let n = 7\nend\nn + 1\n",
+        "let c = 1\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n",
         "Int(8)",
     );
 }
@@ -108,7 +108,7 @@ fn e1_bare_if_tail_on_then_path() {
 fn e1_bare_if_tail_on_else_path() {
     assert_val(
         "A6",
-        "let c = 2\nlet n = 0\nif c == 1 then\n  let n = 7\nend\nn + 1\n",
+        "let c = 2\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n",
         "Int(1)",
     );
 }
@@ -120,7 +120,7 @@ fn e1_bare_if_tail_on_else_path() {
 fn e1_nested_if_join_points() {
     assert_val(
         "A7",
-        "let a = 1\nlet b = 2\nlet n = 0\nif a == 1 then\n  if b == 2 then\n    let n = 5\n  else\n    let n = 6\n  end\nend\nn + 1\n",
+        "let a = 1\nlet b = 2\nlet n = 0\nif a == 1 {\n  if b == 2 {\n    let n = 5\n  } else {\n    let n = 6\n  }\n}\nn + 1\n",
         "Int(6)",
     );
 }
@@ -130,7 +130,7 @@ fn e1_nested_if_join_points() {
 fn e1_if_else_if_chain() {
     assert_val(
         "A8",
-        "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 then\n  let n = 2\nelse\n  let n = 3\nend\nn * 10\n",
+        "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n",
         "Int(20)",
     );
 }

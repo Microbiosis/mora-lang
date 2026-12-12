@@ -90,7 +90,7 @@ fn calls_methods_and_fields() {
 
 #[test]
 fn statements_and_declarations_translate() {
-    let source = "struct P\nx: int = 0\nend\n\nenum E\nA\nB(int)\nend\n\ntask f(a: int): int\nif a > 0 then\nreturn a\nelse\nreturn 0\nend\nend\n\nlet q = f(1)\n";
+    let source = "struct P {\nx: int = 0\n}\n\nenum E {\nA\nB(int)\n}\n\nfn f(a: int) -> int {\nif a > 0 {\nreturn a\n} else {\nreturn 0\n}\n}\n\nlet q = f(1)\n";
     let stmts = lower(source);
     assert!(
         stmts
@@ -155,7 +155,7 @@ fn every_repo_file_translates() {
 #[test]
 fn assign_keyword_is_not_a_target_name() {
     // `assign name = value`：关键字 assign 本身是 Ident token，不得被当作目标名。
-    let source = "let x = 1\nassign x = 2\nx = 3\nx\n";
+    let source = "let mut x = 1\nx = 2\nx = 3\nx\n";
     let mut ids = mora::hir::NodeIdGen::new();
     let program = mora::hir::parse_hir(source, &mut ids)
         .unwrap_or_else(|errors| panic!("翻译必须无损: {errors:?}"));
@@ -164,7 +164,7 @@ fn assign_keyword_is_not_a_target_name() {
     assert_eq!(
         targets,
         vec!["x".to_string(), "x".to_string()],
-        "assign 关键字不得成为目标名"
+        "关键字不得成为目标名"
     );
 }
 
@@ -173,9 +173,9 @@ fn assign_keyword_is_not_a_target_name() {
 #[test]
 fn translation_error_carries_structured_span_and_cli_text() {
     let mut ids = NodeIdGen::new();
-    let errors = parse_hir("task empty_row(): int !\nreturn 1\nend\n", &mut ids)
+    let errors = parse_hir("fn empty_row() -> int io, 123 {\nreturn 1\n}\n", &mut ids)
         .err()
-        .expect("空 effect row 注解必须报翻译错误（Result 语义：失败不返回程序）");
+        .expect("非法 effect row 标签必须报翻译错误（Result 语义：失败不返回程序）");
     assert_eq!(errors.len(), 1, "必须恰一条翻译错误: {errors:?}");
     let error = errors.first().expect("上面已断言恰一条");
     assert!(
@@ -183,7 +183,7 @@ fn translation_error_carries_structured_span_and_cli_text() {
         "消息正文不含位置后缀: {error:?}"
     );
     let (line, column) = error.external_position().expect("翻译错误必须带结构化位置");
-    assert_eq!((line, column), (1, 24), "空 effect row 注解的位置");
+    assert_eq!((line, column), (1, 23), "非法 effect row 标签的位置");
     assert_eq!(
         error.to_string(),
         format!("{} at {line}:{column}", error.message),
@@ -225,7 +225,7 @@ fn collect_assign_targets(stmts: &[mora::hir::HirStmt], out: &mut Vec<String>) {
     use mora::hir::node::HirStmtKind;
     for stmt in stmts {
         match &stmt.kind {
-            HirStmtKind::Assign { target, .. } => out.push(target.clone()),
+            HirStmtKind::Assign { target, .. } => out.push(target.root_name().to_string()),
             HirStmtKind::Public { decl, .. } => {
                 let one = std::slice::from_ref(decl.as_ref());
                 collect_assign_targets(one, out);

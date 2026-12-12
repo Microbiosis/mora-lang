@@ -1,13 +1,13 @@
--- v0.86: Lisp 特征 E2E 测试
--- apply / curry / uncurry / cons / car / cdr
+// v0.86: Lisp 特征 E2E 测试
+// apply / curry / uncurry / cons / car / cdr
 
-task main()
-  -- apply(fn, [args...]) — 将列表展开为独立参数调用函数
+fn main() {
+  // apply(fn, [args...]) — 将列表展开为独立参数调用函数
   let sum = fn(a, b, c) => a + b + c
   let applied = apply(sum, [1, 2, 3])
   print("apply(sum, [1,2,3])=" + applied)
 
-  -- curry(fn, arity) — 柯里化包装器
+  // curry(fn, arity) — 柯里化包装器
   let add3 = fn(a, b, c) => a + b + c
   let curried = curry(add3, 3)
   let partial1 = curried(1)
@@ -17,27 +17,27 @@ task main()
   let done = partial2(3)
   print("curried(1)(2)(3)=" + done)
 
-  -- uncurry(curried_fn) — 解柯里化
+  // uncurry(curried_fn) — 解柯里化
   let raw = uncurry(curried)
   print("uncurry(curried)=" + raw)
 
-  -- cons(car, cdr) — Lisp 链式列表
+  // cons(car, cdr) — Lisp 链式列表
   let cell = cons(1, cons(2, cons(3, nil)))
   print("cons(1,cons(2,cons(3,Nil)))=" + cell)
 
-  -- car(cell) — 取头部
+  // car(cell) — 取头部
   let head = car(cell)
   print("car(cons(1,...))=" + head)
 
-  -- cdr(cell) — 取尾部
+  // cdr(cell) — 取尾部
   let tail = cdr(cell)
   print("cdr(cons(1,...))=" + tail)
 
-  -- car + cdr 组合
+  // car + cdr 组合
   let second = car(cdr(cell))
   print("car(cdr(cons(1,2,3)))=" + second)
 
-  -- 嵌套 cons
+  // 嵌套 cons
   let nested = cons(cons(1, 2), cons(3, 4))
   print("nested=" + nested)
   let outer_head = car(nested)
@@ -46,4 +46,4 @@ task main()
   print("car(car(nested))=" + inner_head)
 
   done
-end
+}

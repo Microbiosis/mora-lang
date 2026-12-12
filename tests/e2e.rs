@@ -52,7 +52,7 @@ fn e2e_let_visible_inside_later_blocks() {
         v
     );
     // 函数形参在 match arm 内可见
-    let v = assert_source_ok("task f(x)\n  match 1i { 1i => x + 1i, _ => 0i }\nend\nf(41i)");
+    let v = assert_source_ok("fn f(x) {\n  match 1i { 1i => x + 1i, _ => 0i }\n}\nf(41i)");
     assert!(
         matches!(v, Value::Int(42) | Value::Float(_)),
         "match arm 内应能读到函数形参，得到 {:?}",
@@ -77,23 +77,23 @@ fn e2e_assign_statement_recognized() {
         other => panic!("期望数值结果，得到 {:?}", other),
     };
     // 顶层
-    let v = assert_source_ok("let x = 1i\nassign x = 2i\nx");
+    let v = assert_source_ok("let mut x = 1i\nx = 2i\nx");
     assert_eq!(num(v), 2.0, "顶层 assign 应生效");
     // task 体内
-    let v = assert_source_ok("task f()\n  let x = 1i\n  assign x = 9i\n  x\nend\nf()");
+    let v = assert_source_ok("fn f() {\n  let mut x = 1i\n  x = 9i\n  x\n}\nf()");
     assert_eq!(num(v), 9.0, "task 体内 assign 应生效");
     // 循环体内
-    let v = assert_source_ok("let acc = 0\nfor i in [1, 2, 3]\n  assign acc = acc + i\nend\nacc");
+    let v = assert_source_ok("let mut acc = 0\nfor i in [1, 2, 3] {\n  acc = acc + i\n}\nacc");
     assert_eq!(num(v), 6.0, "循环体内 assign 应生效");
     // while 体内
-    let v = assert_source_ok("let n = 0i\nwhile n < 3i\n  assign n = n + 1i\nend\nn");
+    let v = assert_source_ok("let mut n = 0i\nwhile n < 3i {\n  n = n + 1i\n}\nn");
     assert_eq!(num(v), 3.0, "while 体内 assign 应生效");
     // 未绑定的目标必须被拒（assign 是更新，不是声明）
-    let r = mora::test_support::pipeline::compile_and_opt("assign zzz = 1i\n", None);
+    let r = mora::test_support::pipeline::compile_and_opt("zzz = 1i\n", None);
     assert!(r.is_ok(), "语法上应可编译（语义由 typeck 拒）");
     let ws = r.expect("compile ok").1;
     let errs = mora::test_support::pipeline::errors_of(&ws);
-    assert!(!errs.is_empty(), "assign 到未绑定名字必须报错");
+    assert!(!errs.is_empty(), "到未绑定名字必须报错");
 }
 
 /// v0.104: `for`/`while` 的 body **必须被类型检查** —— v0.55 起是空桩。
@@ -115,14 +115,14 @@ fn e2e_loop_bodies_are_typechecked() {
             .collect()
     };
     // 未定义变量在 for 体内必须报错
-    let e = errs_of("task main()\n  for i in [1, 2, 3]\n    print(nosuchvar)\n  end\nend");
+    let e = errs_of("fn main() {\n  for i in [1, 2, 3] {\n    print(nosuchvar)\n  }\n}");
     assert!(
         e.iter().any(|m| m.contains("nosuchvar")),
         "for 体内的未定义变量必须报错，实际 {:?}",
         e
     );
     // 未定义变量在 while 体内必须报错
-    let e = errs_of("task main()\n  let n = 0\n  while n < 1\n    print(nosuchvar)\n  end\nend");
+    let e = errs_of("fn main() {\n  let n = 0\n  while n < 1 {\n    print(nosuchvar)\n  }\n}");
     assert!(
         e.iter().any(|m| m.contains("nosuchvar")),
         "while 体内的未定义变量必须报错，实际 {:?}",
@@ -136,7 +136,7 @@ fn e2e_loop_bodies_are_typechecked() {
         e
     );
     // 合法循环仍通过
-    let v = assert_source_ok("for x in [1i, 2i]\n  print(x)\nend\n42i");
+    let v = assert_source_ok("for x in [1i, 2i] {\n  print(x)\n}\n42i");
     assert!(matches!(
         v,
         mora::value::Value::Int(42) | mora::value::Value::Float(_)
@@ -166,11 +166,11 @@ fn e2e_numeric_tower_at_assign_and_unresolved_sites() {
     };
     // Int 累加器 + Float 列表 + if 比较 + assign（1+2+3+4+5 = 15）
     let v = assert_source_ok(
-        "let total = 0i\nfor i in [1, 2, 3, 4, 5]\n  if i == 6i\n    break\n  end\n  assign total = total + i\nend\ntotal",
+        "let mut total = 0i\nfor i in [1, 2, 3, 4, 5] {\n  if i == 6i {\n    break\n  }\n  total = total + i\n}\ntotal",
     );
     assert_eq!(num(v), 15.0, "Int 累加器吸收 Float 元素应提升为 Float");
     // 泛型加法仍可用
-    let v = assert_source_ok("task add(a, b)\n  return a + b\nend\nadd(1i, 2i)");
+    let v = assert_source_ok("fn add(a, b) {\n  return a + b\n}\nadd(1i, 2i)");
     assert_eq!(num(v), 3.0, "泛型加法不应被 Numeric 约束破坏");
     // 字符串拼接不受影响
     let v = assert_source_ok("let a = \"x\"\nlet b = \"y\"\na + b");
@@ -288,22 +288,21 @@ fn e2e_match_with_arrow_form_matches_spec() {
     };
     // §7.3 模式匹配（字面量 + 通配）
     let v = assert_source_ok(
-        "let value = 1i\nmatch value with\n  0i -> \"zero\"\n  1i -> \"one\"\n  _ -> \"unknown\"\nend",
+        "let value = 1i\nmatch value {\n  0i -> \"zero\"\n  1i -> \"one\"\n  _ -> \"unknown\"\n}",
     );
     assert_eq!(s(v), "one", "with/-> form：字面量 arm");
     // §7.4 守卫条件 when
     let v = assert_source_ok(
-        "let n = 5i\nmatch n with\n  x when x > 0i -> \"positive\"\n  x when x < 0i -> \"negative\"\n  _ -> \"zero\"\nend",
+        "let n = 5i\nmatch n {\n  x when x > 0i -> \"positive\"\n  x when x < 0i -> \"negative\"\n  _ -> \"zero\"\n}",
     );
     assert_eq!(s(v), "positive", "with/-> form：when 守卫");
     // §7.5 列表 rest 模式
-    let v = assert_source_ok(
-        "match [1i, 2i, 3i] with\n  [h, ...t] -> \"nonempty\"\n  _ -> \"empty\"\nend",
-    );
+    let v =
+        assert_source_ok("match [1i, 2i, 3i] {\n  [h, ...t] -> \"nonempty\"\n  _ -> \"empty\"\n}");
     assert_eq!(s(v), "nonempty", "with/-> form：rest 模式");
     // 两种拼写必须一致（同一程序不同写法）
     let a = assert_source_ok("match 2i {\n  1i => \"a\"\n  _ => \"b\"\n}");
-    let b = assert_source_ok("match 2i with\n  1i -> \"a\"\n  _ -> \"b\"\nend");
+    let b = assert_source_ok("match 2i {\n  1i -> \"a\"\n  _ -> \"b\"\n}");
     assert_eq!(s(a), s(b), "`{{}}/=>` 与 `with/->` 两种拼写结果必须一致");
 }
 
@@ -618,7 +617,7 @@ fn e2e_export_visibility_runs() {
 /// 写一段 import 后引用隐藏名的代码，typeck 必须报错。
 #[test]
 fn e2e_export_private_symbol_not_visible() {
-    let src = "import \"tests/fixtures/mod_export.mora\"\nlet x = hidden";
+    let src = "mod \"tests/fixtures/mod_export.mora\"\nlet x = hidden";
     let witnesses = mora::test_support::pipeline::compile(src).expect("parse").1;
     let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
@@ -694,13 +693,13 @@ fn e2e_continue_advances_for_loop_index() {
     // 用它做追加会引入与本测试无关的语义歧义。）
     let src = |braces: &str, then_kw: &str, plain: &str| {
         format!(
-            "let sum = 0i\nfor i in [1i, 2i, 3i]\n{}assign sum = sum + i\nend\nsum",
+            "let mut sum = 0i\nfor i in [1i, 2i, 3i] {{\n{}sum = sum + i\n}}\nsum",
             if !braces.is_empty() {
                 format!("  if i == 2i {braces}\n")
             } else if !then_kw.is_empty() {
-                format!("  if i == 2i then {then_kw} end\n")
+                format!("  if i == 2i {{ {then_kw} }}\n")
             } else {
-                format!("  if i == 2i\n    {plain}\n  end\n")
+                format!("  if i == 2i {{\n    {plain}\n  }}\n")
             }
         )
     };
@@ -719,8 +718,7 @@ fn e2e_continue_advances_for_loop_index() {
         );
     }
     // 对照：不 continue 时为 6（证明上面的差异确实来自 continue）
-    let v =
-        assert_source_ok("let sum = 0i\nfor i in [1i, 2i, 3i]\n  assign sum = sum + i\nend\nsum");
+    let v = assert_source_ok("let mut sum = 0i\nfor i in [1i, 2i, 3i] {\n  sum = sum + i\n}\nsum");
     assert_eq!(num(v), 6.0, "无 continue 时 1+2+3=6");
 }
 
@@ -750,23 +748,23 @@ fn e2e_if_then_block_and_single_stmt_forms() {
         ),
     };
     // then + 块体 + else + end
-    ok("if 1i > 0i then\n  print(\"pos\")\nelse\n  print(\"neg\")\nend\n7i");
+    ok("if 1i > 0i {\n  print(\"pos\")\n} else {\n  print(\"neg\")\n}\n7i");
     // else-if 链
     ok(
-        "let x = 2i\nif x > 5i then\n  print(\"big\")\nelse if x > 1i then\n  print(\"mid\")\nelse\n  print(\"small\")\nend\n1i",
+        "let x = 2i\nif x > 5i then\n  print(\"big\")\nelse if x > 1i {\n  print(\"mid\")\n} else {\n  print(\"small\")\n}\n1i",
     );
     // then + 单语句 + end
-    ok("if true then print(\"t\") end\n9i");
+    ok("if true { print(\"t\") }\n9i");
     // then + break（语句而非表达式）
-    ok("for i in [1i, 2i, 3i]\n  if i == 2i then break end\n  print(i)\nend\n1i");
+    ok("for i in [1i, 2i, 3i] {\n  if i == 2i { break }\n  print(i)\n}\n1i");
     // 三种拼写在 execute 直调下都返回尾值 7（精确值验证）
 
     use mora::runtime::vm::execute_program;
     use std::sync::Arc;
     for src in [
         "if true { print(\"p\") }\n7i\n",
-        "if true then\n  print(\"p\")\nend\n7i\n",
-        "if false then\n  print(\"t\")\nelse\n  print(\"e\")\nend\n7i\n",
+        "if true {\n  print(\"p\")\n}\n7i\n",
+        "if false {\n  print(\"t\")\n} else {\n  print(\"e\")\n}\n7i\n",
     ] {
         let (prog, _w) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
         let mut core = mora::test_support::pipeline::runtime();
@@ -792,7 +790,7 @@ fn e2e_pipe_value_application_and_method_forms() {
     use e2e_helpers::assert_source_ok;
     use mora::value::Value;
     // §7.6 `5 |> double`（值应用）
-    let v = assert_source_ok("let double = fn(x) return x * 2 end\n5 |> double");
+    let v = assert_source_ok("let double = fn(x) { return x * 2 }\n5 |> double");
     let n = match v {
         Value::Int(n) => n as f64,
         Value::Float(n) => n,
@@ -800,7 +798,7 @@ fn e2e_pipe_value_application_and_method_forms() {
     };
     assert_eq!(n, 10.0, "5 |> double 应为 10");
     // §2.1 `[1,2,3] |> map(...)`（方法形态）
-    let v = assert_source_ok("[1i, 2i, 3i] |> map(fn(x) x * 2i end)");
+    let v = assert_source_ok("[1i, 2i, 3i] |> map(fn(x) { x * 2i })");
     assert!(
         matches!(&v, Value::List(l) if l.len() == 3),
         "[1,2,3] |> map(...) 应得 3 元素列表，得到 {:?}",
@@ -864,20 +862,20 @@ fn e2e_empty_blocks_do_not_panic() {
     // 直调 `execute_program` 断言尾值 —— 与本文件其他条目的 helper 取法无关，
     // 直接验证「空块之后程序继续执行、返回尾值」。
     for (label, src, expect) in [
-        ("空 transaction 体", "transaction\nend\n5i\n", 5.0),
+        ("空 transaction 体", "transaction {\n}\n5i\n", 5.0),
         (
             "transaction + commit",
-            "transaction\n  commit\nend\n6i\n",
+            "transaction {\n  commit\n}\n6i\n",
             6.0,
         ),
         (
             "transaction + rollback + 空 compensation",
-            "transaction\n  print(1i)\ncompensation\nend\n7i\n",
+            "transaction {\n  print(1i)\ncompensation {\n}\n}\n7i\n",
             7.0,
         ),
         (
             "空 then 分支",
-            "if true then\nelse\n  print(1i)\nend\n8i\n",
+            "if true {\n} else {\n  print(1i)\n}\n8i\n",
             8.0,
         ),
     ] {
@@ -995,12 +993,8 @@ fn e2e_task_lexical_visibility_runs() {
 #[test]
 fn return_emits_result_register() {
     use mora::mir::control::{ControlInst, ControlTerminator, FunctionKind};
-    let (prog, _w) = mora::test_support::pipeline::compile(
-        "task f(n)
-  return n + 100i
-end",
-    )
-    .expect("compile task");
+    let (prog, _w) = mora::test_support::pipeline::compile("fn f(n) {\n  return n + 100i\n}")
+        .expect("compile task");
     let func = prog
         .functions
         .iter()

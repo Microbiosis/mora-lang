@@ -3,7 +3,7 @@
 // Tensor 上的链式方法调用。
 // W0 边界：多输出符号图与检查点重算在 P6-2 已落地，矩阵此处只校前端树与类型结论。
 
-fn loss_fn(w: Tensor<f64, [2, 2], cpu>): float {
+fn loss_fn(w: Tensor<f64, [2, 2], cpu>) -> float {
   let x = tensor([[1.0, -0.5], [0.25, 2.0]], dtype = "f64")
   let y = (x @ w).gelu()
   return (y * y).sum()

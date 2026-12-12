@@ -3,9 +3,9 @@
 //! 覆盖从旧管线迁移过来的效果行算法在 HIR 上的行为：
 //! - `Perform` 收集标签、`Handle` 吸收被捕获标签并合并 handler 行、直接调用
 //!   合并被调函数行、互递归迭代到共同不动点；
-//! - 有 `!` 注解时以注解为声明行，并检查体推断行 ⊆ 注解（与旧管线同文案）；
+//! - 有 `-> T row` 注解时以注解为声明行，并检查体推断行 ⊆ 注解；
 //! - 无效果的函数保持 `EffectRow::Empty`（`pure`）；
-//! - import 投影：导出 task 的效果行来自 HIR 体推断，并传播到调用方。
+//! - 模块投影：公开 fn 的效果行来自 HIR 体推断，并传播到调用方。
 
 use std::collections::HashMap;
 
@@ -89,7 +89,7 @@ fn error_texts(output: &HirInferOutput) -> Vec<String> {
 
 #[test]
 fn perform_label_lands_in_function_effect_row() {
-    let (output, program) = infer("task f(): int\n  return perform Eff()\nend\n");
+    let (output, program) = infer("fn f() -> int {\n  return perform Eff()\n}\n");
     assert!(
         output.errors.is_empty(),
         "无注解的 perform 定义不得报错: {:?}",
@@ -112,7 +112,7 @@ fn perform_label_lands_in_function_effect_row() {
 #[test]
 fn handle_absorbs_captured_label() {
     let source =
-        "task f(): int\n  return handle Eff {\n    perform Eff()\n  } {\n    1\n  }\nend\n";
+        "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    1\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -124,7 +124,7 @@ fn handle_absorbs_captured_label() {
 
 #[test]
 fn handle_merges_handler_row_into_enclosing_row() {
-    let source = "task f(): int\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\nend\n";
+    let source = "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -136,7 +136,7 @@ fn handle_merges_handler_row_into_enclosing_row() {
 
 #[test]
 fn handle_only_absorbs_matching_label() {
-    let source = "task f(): int\n  return handle Fs {\n    perform Eff()\n  } {\n    1\n  }\nend\n";
+    let source = "fn f() -> int {\n  return handle Fs {\n    perform Eff()\n  } {\n    1\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -148,7 +148,7 @@ fn handle_only_absorbs_matching_label() {
 
 #[test]
 fn nested_handles_absorb_their_own_labels() {
-    let source = "task f(): int\n  return handle Ai {\n    handle Fs {\n      perform Fs()\n    } {\n      1\n    }\n  } {\n    2\n  }\nend\n";
+    let source = "fn f() -> int {\n  return handle Ai {\n    handle Fs {\n      perform Fs()\n    } {\n      1\n    }\n  } {\n    2\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -161,7 +161,7 @@ fn nested_handles_absorb_their_own_labels() {
 #[test]
 fn call_site_merges_callee_effect_row() {
     let source =
-        "task eff(): int\n  return perform Eff()\nend\ntask outer(): int\n  return eff()\nend\n";
+        "fn eff() -> int {\n  return perform Eff()\n}\nfn outer() -> int {\n  return eff()\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(row_labels(&output, "eff"), vec!["Eff"]);
@@ -174,7 +174,7 @@ fn call_site_merges_callee_effect_row() {
 
 #[test]
 fn annotated_call_chain_keeps_declared_row() {
-    let source = "task eff(): int ! Eff\n  return perform Eff()\nend\ntask outer(): int ! Eff\n  return eff()\nend\n";
+    let source = "fn eff() -> int Eff {\n  return perform Eff()\n}\nfn outer() -> int Eff {\n  return eff()\n}\n";
     let (output, _program) = infer(source);
     assert!(
         output.errors.is_empty(),
@@ -188,7 +188,7 @@ fn annotated_call_chain_keeps_declared_row() {
 #[test]
 fn mutual_recursion_reaches_common_fixpoint() {
     // a 与 b 互递归，只有 a 的分支 perform X：不动点后 a、b 的行都含 X。
-    let source = "task a(n: int): int\n  if n == 0\n    return perform X()\n  end\n  return b(n - 1)\nend\ntask b(n: int): int\n  return a(n - 1)\nend\n";
+    let source = "fn a(n: int) -> int {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int {\n  return a(n - 1)\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(row_labels(&output, "a"), vec!["X"]);
@@ -203,7 +203,7 @@ fn mutual_recursion_reaches_common_fixpoint() {
 fn forward_reference_effect_row_is_visible() {
     // 先定义的 outer 调用后定义的 eff：顺序推断看不到，不动点必须补上。
     let source =
-        "task outer(): int\n  return eff()\nend\ntask eff(): int\n  return perform Eff()\nend\n";
+        "fn outer() -> int {\n  return eff()\n}\nfn eff() -> int {\n  return perform Eff()\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -219,7 +219,7 @@ fn forward_reference_effect_row_is_visible() {
 
 #[test]
 fn closed_annotation_rejects_forbidden_body_effect() {
-    let (output, _program) = infer("task f(): int ! pure\n  return perform Eff()\nend\n");
+    let (output, _program) = infer("fn f() -> int pure {\n  return perform Eff()\n}\n");
     let texts = error_texts(&output);
     assert_eq!(texts.len(), 1, "闭注解拒绝体效果时只报一条: {texts:?}");
     assert!(
@@ -244,7 +244,7 @@ fn closed_annotation_rejects_forbidden_body_effect() {
 
 #[test]
 fn closed_annotation_accepts_covered_effect() {
-    let (output, program) = infer("task f(): int ! Eff\n  return perform Eff()\nend\n");
+    let (output, program) = infer("fn f() -> int Eff {\n  return perform Eff()\n}\n");
     assert!(
         output.errors.is_empty(),
         "被注解覆盖的体效果不得报错: {:?}",
@@ -261,23 +261,17 @@ fn closed_annotation_accepts_covered_effect() {
 }
 
 #[test]
-fn open_annotation_merges_body_labels() {
-    let (output, _program) = infer("task f(): int ! {io, ..r}\n  return perform Eff()\nend\n");
-    assert!(
-        output.errors.is_empty(),
-        "开注解不做子集检查: {:?}",
-        error_texts(&output)
-    );
-    assert_eq!(
-        row_labels(&output, "f"),
-        vec!["io", "Eff"],
-        "开注解行取声明标签与体标签的并集"
-    );
+fn declared_annotation_rejects_undeclared_body_effect() {
+    let (output, _program) = infer("fn f() -> int io {\n  return perform Eff()\n}\n");
+    let texts = error_texts(&output);
+    assert_eq!(texts.len(), 1, "declared rows remain closed: {texts:?}");
+    assert!(texts[0].contains("forbidden effect(s): Eff"), "{texts:?}");
+    assert_eq!(row_labels(&output, "f"), vec!["io"]);
 }
 
 #[test]
-fn pure_and_brace_empty_annotations_mean_empty_row() {
-    let source = "task f(): int ! pure\n  return 1\nend\ntask g(): int ! {}\n  return 2\nend\n";
+fn pure_and_omitted_annotations_mean_empty_row() {
+    let source = "fn f() -> int pure {\n  return 1\n}\nfn g() -> int {\n  return 2\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     for name in ["f", "g"] {
@@ -287,7 +281,7 @@ fn pure_and_brace_empty_annotations_mean_empty_row() {
             .unwrap_or_else(|| panic!("{name} 必须有行"));
         assert!(
             row.is_empty(),
-            "`! pure` 与 `! {{}}` 都必须是空行，实际 {row:?}"
+            "explicit and omitted pure rows are empty: {row:?}"
         );
         assert_eq!(row.to_string(), "pure");
     }
@@ -295,14 +289,14 @@ fn pure_and_brace_empty_annotations_mean_empty_row() {
 
 #[test]
 fn unannotated_pure_function_keeps_empty_row() {
-    let (output, _program) = infer("task f(x: int): int\n  return x + 1\nend\n");
+    let (output, _program) = infer("fn f(x: int) -> int {\n  return x + 1\n}\n");
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(output.fn_effect_rows.get("f"), Some(&EffectRow::Empty));
 }
 
 #[test]
 fn impl_method_annotation_is_checked() {
-    let source = "struct S\n  x: int\nend\nimpl S\n  task bad(self): int ! pure\n    return perform Eff()\n  end\nend\n";
+    let source = "struct S {\n  x: int\n}\nimpl S {\n  fn bad(self) -> int pure {\n    return perform Eff()\n  }\n}\n";
     let (output, _program) = infer(source);
     let texts = error_texts(&output);
     assert!(
@@ -320,7 +314,7 @@ fn impl_method_annotation_is_checked() {
 
 #[test]
 fn trait_default_method_annotation_is_checked() {
-    let source = "trait T\n  task bad(self): int ! pure\n    return perform Eff()\n  end\nend\n";
+    let source = "trait T {\n  fn bad(self) -> int pure {\n    return perform Eff()\n  }\n}\n";
     let (output, _program) = infer(source);
     let texts = error_texts(&output);
     assert!(
@@ -337,13 +331,13 @@ fn nested_definition_body_does_not_leak_into_enclosing_row() {
     // 原语义（定义体的 perform 只属于定义自己的行）改由**闭包体**承担：
     // 闭包体里的 perform 不进外层函数的行。
     let source =
-        "task outer(): int\n  let inner = fn() return perform Eff() end\n  return 1\nend\n";
+        "fn outer() -> int {\n  let inner = fn() { return perform Eff() }\n  return 1\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(output.fn_effect_rows.get("outer"), Some(&EffectRow::Empty));
 
     // 嵌套具名定义本身现在必须在翻译层被拒（ErrorNode → HIR 缺口）。
-    let nested = "task outer(): int\n  task inner(): int\n    return 1\n  end\n  return 1\nend\n";
+    let nested = "fn outer() -> int {\n  fn inner() -> int {\n    return 1\n  }\n  return 1\n}\n";
     let mut ids = NodeIdGen::new();
     let errors = parse_hir(nested, &mut ids)
         .err()
@@ -359,23 +353,23 @@ fn nested_definition_body_does_not_leak_into_enclosing_row() {
 fn imported_function_effect_row_is_projected() {
     let modules = virtual_modules(&[(
         "mod_eff.mora",
-        "export task eff(): int\n  return perform Eff()\nend\n",
+        "pub fn eff() -> int {\n  return perform Eff()\n}\n",
     )]);
-    let root = lower("import \"mod_eff.mora\"\n");
+    let root = lower("mod \"mod_eff.mora\"\n");
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
     assert!(errors.is_empty(), "导入预扫描不应报错: {errors:?}");
     let row = symbols
         .fn_effect_rows
         .get("eff")
-        .expect("导出 task 的效果行必须投影");
+        .expect("公开 fn 的效果行必须投影");
     assert_eq!(
         row.labels(),
         vec!["Eff"],
-        "导入行必须来自 HIR 体推断（该 task 没有注解），实际 {row:?}"
+        "导入行必须来自 HIR 体推断（该 fn 没有注解），实际 {row:?}"
     );
 
-    // 调用方注解检查能用上导入行：`! pure` 拒绝被导入函数的效果。
-    let call_site = "import \"mod_eff.mora\"\ntask main(): int ! pure\n  return eff()\nend\n";
+    // 调用方注解检查能用上导入行：`pure` 拒绝被导入函数的效果。
+    let call_site = "mod \"mod_eff.mora\"\nfn main() -> int pure {\n  return eff()\n}\n";
     let program = lower(call_site);
     let output = infer_program_with_modules(&program, Some(&modules));
     assert!(
@@ -391,7 +385,7 @@ fn imported_function_effect_row_is_projected() {
 fn imported_effect_signature_projection_is_available() {
     // effect 契约不受 export 限制：模块声明了 effect 即可随 import 传播。
     let modules = virtual_modules(&[("mod_ask.mora", "effect Ask(string): string\n")]);
-    let root = lower("import \"mod_ask.mora\"\n");
+    let root = lower("mod \"mod_ask.mora\"\n");
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
     assert!(errors.is_empty(), "{errors:?}");
     let (name, signature) = symbols
@@ -411,43 +405,43 @@ fn imported_effect_signature_projection_is_available() {
 const LEGAL_EFFECT_SAMPLES: &[(&str, &str)] = &[
     (
         "perform_in_definition",
-        "task f(): int\n  return perform Eff()\nend\n",
+        "fn f() -> int {\n  return perform Eff()\n}\n",
     ),
     (
         "handle_absorbs",
-        "task f(): int\n  return handle Eff {\n    perform Eff()\n  } {\n    1\n  }\nend\n",
+        "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    1\n  }\n}\n",
     ),
     (
         "handler_effect_escapes",
-        "task f(): int\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\nend\n",
+        "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n",
     ),
     (
         "call_propagation",
-        "task eff(): int\n  return perform Eff()\nend\ntask outer(): int\n  return eff()\nend\n",
+        "fn eff() -> int {\n  return perform Eff()\n}\nfn outer() -> int {\n  return eff()\n}\n",
     ),
     (
         "mutual_recursion",
-        "task a(n: int): int\n  if n == 0\n    return perform X()\n  end\n  return b(n - 1)\nend\ntask b(n: int): int\n  return a(n - 1)\nend\n",
+        "fn a(n: int) -> int {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int {\n  return a(n - 1)\n}\n",
     ),
     (
         "annotation_accepts",
-        "task f(): int ! Eff\n  return perform Eff()\nend\n",
+        "fn f() -> int Eff {\n  return perform Eff()\n}\n",
     ),
     (
-        "open_annotation",
-        "task f(): int ! {io, ..r}\n  return perform Eff()\nend\n",
+        "declared_annotation_accepts",
+        "fn f() -> int io {\n  return perform io()\n}\n",
     ),
     (
         "pure_annotation_pure_body",
-        "task f(): int ! pure\n  return 1\nend\n",
+        "fn f() -> int pure {\n  return 1\n}\n",
     ),
     (
         "impl_annotation_covered",
-        "struct S\n  x: int\nend\nimpl S\n  task touch(self): int ! io\n    return perform io()\n  end\nend\n",
+        "struct S {\n  x: int\n}\nimpl S {\n  fn touch(self) -> int io {\n    return perform io()\n  }\n}\n",
     ),
     (
         "nested_handles",
-        "task f(): int\n  return handle Ai {\n    handle Fs {\n      perform Fs()\n    } {\n      1\n    }\n  } {\n    2\n  }\nend\n",
+        "fn f() -> int {\n  return handle Ai {\n    handle Fs {\n      perform Fs()\n    } {\n      1\n    }\n  } {\n    2\n  }\n}\n",
     ),
 ];
 
@@ -461,7 +455,7 @@ fn legal_effect_samples_are_legal_in_old_pipeline() {
     }
 }
 
-/// 真实标准库代码上的注解检查：`std/io.mora` 与 `std/os.mora` 的 `!` 注解
+/// 真实标准库代码上的注解检查：`std/io.mora` 与 `std/os.mora` 的效果行
 /// 必须通过 HIR 效果行检查，且注解声明行原样成为调用点可见的行。
 #[test]
 fn std_library_effect_annotations_are_checked_on_hir() {

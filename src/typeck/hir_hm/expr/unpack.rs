@@ -620,6 +620,7 @@ impl Inferencer {
             self.bind_current(
                 name.clone(),
                 Binding {
+                    mutable: false,
                     ty: Type::String,
                     callable: None,
                 },
@@ -638,6 +639,7 @@ impl Inferencer {
             self.bind_current(
                 name.clone(),
                 Binding {
+                    mutable: false,
                     ty: Type::String,
                     callable: None,
                 },
@@ -647,6 +649,7 @@ impl Inferencer {
             self.bind_current(
                 name.clone(),
                 Binding {
+                    mutable: false,
                     ty: Type::List(Box::new(Type::Int)),
                     callable: None,
                 },
@@ -658,6 +661,7 @@ impl Inferencer {
             self.bind_current(
                 name.clone(),
                 Binding {
+                    mutable: false,
                     ty: Type::Int,
                     callable: None,
                 },
@@ -667,6 +671,7 @@ impl Inferencer {
             self.bind_current(
                 var.clone(),
                 Binding {
+                    mutable: false,
                     ty: ty.clone(),
                     callable: None,
                 },

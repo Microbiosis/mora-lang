@@ -68,7 +68,7 @@ fn tokens_cover_the_source_contiguously() {
 
 #[test]
 fn trivia_and_comments_are_preserved_as_tokens() {
-    let src = "-- header\n\nlet x = 1  -- trailing\n";
+    let src = "// header\n\nlet x = 1  // trailing\n";
     let kinds: Vec<SyntaxKind> = tokenize(src).iter().map(|l| l.kind).collect();
     assert!(kinds.contains(&SyntaxKind::Comment));
     assert!(kinds.contains(&SyntaxKind::Newline));

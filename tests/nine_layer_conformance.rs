@@ -54,30 +54,30 @@ enum Expect {
 /// - `model` / `msg` / `update` 是**无花括号**的 `name … end` 形态。
 const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     // ── 块形态（parallel）──
-    ("parallel", "parallel\n  print(1)\nend\n", Expect::Out("1")),
+    ("parallel", "parallel {\n  print(1)\n}\n", Expect::Out("1")),
     // ── 效果 / 事务 ──
-    ("worker", "worker w do\n  print(1)\nend\n", Expect::Out("1")),
+    ("worker", "worker w {\n  print(1)\n}\n", Expect::Out("1")),
     (
         "transaction",
-        "transaction\n  print(1)\nend\n",
+        "transaction {\n  print(1)\n}\n",
         Expect::Out("1"),
     ),
     (
         "transaction_comp",
-        "transaction\n  print(1)\ncompensation\n  print(2)\nend\n",
+        "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
         // 补偿段只在**回滚**时执行；此处事务正常提交 ⇒ 只看到 `1`。
         Expect::Out("1"),
     ),
     (
         "perform_bare",
-        "let g = \"i\"\ng = perform Ai(\"x\")\nprint(g)\n",
+        "let mut g = \"i\"\ng = perform Ai(\"x\")\nprint(g)\n",
         // 裸 `perform` 没有匹配的 `handle` ⇒ **typeck 拦截**（效果行不匹配）。
         // v0.104.6 D472 的注释曾说 typeck 拦不住，那是当时的实测；现已拦得住。
         Expect::TypeErr("Effect row mismatch"),
     ),
     (
         "handle",
-        "let g = \"init\"\nhandle Ai {\n  g = perform Ai(\"hello\")\n} {\n  \"mocked:\" + __arg0\n}\nprint(g)\n",
+        "let mut g = \"init\"\nhandle Ai {\n  g = perform Ai(\"hello\")\n} {\n  \"mocked:\" + __arg0\n}\nprint(g)\n",
         Expect::Out("mocked:hello"),
     ),
     (
@@ -88,7 +88,7 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     ),
     (
         "commit",
-        "transaction\n  print(1)\nend\ncommit\n",
+        "transaction {\n  print(1)\n  commit\n}\n",
         Expect::Out("1"),
     ),
     (
@@ -100,12 +100,12 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     // ── 声明形态（struct / enum）──
     (
         "struct",
-        "struct P\n  x: number\nend\nprint(1)\n",
+        "struct P {\n  x: number\n}\nprint(1)\n",
         Expect::Out("1"),
     ),
     (
         "enum",
-        "enum E\n  A\n  B\nend\nprint(1)\n",
+        "enum E {\n  A\n  B\n}\nprint(1)\n",
         Expect::Out("1"),
     ),
     (
@@ -143,27 +143,27 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     ("let", "let x = 1\nprint(x)\n", Expect::Out("1")),
     (
         "assign",
-        "let x = 1\nassign x = 2\nprint(x)\n",
+        "let mut x = 1\nx = 2\nprint(x)\n",
         Expect::Out("2"),
     ),
     (
         "if",
-        "let c = 1\nif c == 1 then\n  print(1)\nelse\n  print(2)\nend\n",
+        "let c = 1\nif c == 1 {\n  print(1)\n} else {\n  print(2)\n}\n",
         Expect::Out("1"),
     ),
     (
         "if_elseif",
-        "let c = 1\nif c == 1 then\n  print(1)\nelse if c == 2 then\n  print(2)\nelse\n  print(3)\nend\n",
+        "let c = 1\nif c == 1 then\n  print(1)\nelse if c == 2 {\n  print(2)\n} else {\n  print(3)\n}\n",
         Expect::Out("1"),
     ),
     (
         "for",
-        "for x in [1, 2, 3]\n  print(x)\nend\n",
+        "for x in [1, 2, 3] {\n  print(x)\n}\n",
         Expect::Out("1\n2\n3"),
     ),
     (
         "while",
-        "let i = 0\nwhile i < 3\n  print(i)\n  i = i + 1\nend\n",
+        "let mut i = 0\nwhile i < 3 {\n  print(i)\n  i = i + 1\n}\n",
         Expect::Out("0\n1\n2"),
     ),
     (
@@ -178,17 +178,17 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     ),
     (
         "task",
-        "task t()\n  print(1)\nend\ntask main()\n  t()\nend\n",
+        "fn t() {\n  print(1)\n}\nfn main() {\n  t()\n}\n",
         Expect::Out("1"),
     ),
     (
         "return",
-        "task t()\n  return 1\nend\ntask main()\n  print(t())\nend\n",
+        "fn t() {\n  return 1\n}\nfn main() {\n  print(t())\n}\n",
         Expect::Out("1"),
     ),
     (
         "macro",
-        "macro m(x)\n  print(x)\nend\nprint(1)\n",
+        "macro m(x) {\n  print(x)\n}\nprint(1)\n",
         Expect::Out("1"),
     ),
     (
@@ -225,14 +225,13 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     ),
     (
         "or_in_condition",
-        "if true or false then\n  print(\"t\")\nelse\n  print(\"f\")\nend\n",
+        "if true or false {\n  print(\"t\")\n} else {\n  print(\"f\")\n}\n",
         Expect::Out("t"),
     ),
     // v0.104.6 D477：短路成立 ⇒ rhs **不被求值**（副作用也不发生）。
     (
         "or_and_skip_rhs_evaluation",
-        "task bump() : bool\n  print(\"BUMP\")\n  return true\nend\n\
-         let a = true or bump()\nlet b = false and bump()\nprint(\"ok\")\n",
+        "fn bump() -> bool {\n  print(\"BUMP\")\n  return true\n}\nlet a = true or bump()\nlet b = false and bump()\nprint(\"ok\")\n",
         Expect::Out("ok"),
     ),
     // ── 字面量 / 表达式 ──

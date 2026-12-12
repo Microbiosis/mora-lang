@@ -159,7 +159,7 @@ fn indent_of_nth(formatted: &str, needle: &str, n: usize) -> usize {
 /// **主判据（有牙齿）**：`for … end` 里，块体缩进、闭合行与块外语句顶格。
 #[test]
 fn d196_block_body_is_indented_and_outside_statement_is_not() {
-    let src = "for i in [1,2]\n  let x = i\n  print(x)\nend\nprint(0)\n";
+    let src = "for i in [1,2] {\n  let x = i\n  print(x)\n}\nprint(0)\n";
     let f = format_source("b1", src);
     assert_eq!(
         indent_of(&f, "let x"),
@@ -168,7 +168,7 @@ fn d196_block_body_is_indented_and_outside_statement_is_not() {
         f
     );
     assert_eq!(
-        indent_of_nth(&f, "end", 0),
+        indent_of_nth(&f, "}", 0),
         0,
         "唯一的 `end` 应与开启方同级（修前 body 顶格、end 后面的顶层语句被缩进）:\n{}",
         f
@@ -184,7 +184,7 @@ fn d196_block_body_is_indented_and_outside_statement_is_not() {
 /// `while` 不是关键字 token（走 `Identifier`）—— 层级追踪必须按文本认它。
 #[test]
 fn d196_identifier_keyword_blocks_are_indented_too() {
-    let src = "let i = 0\nwhile i < 3\n  print(i)\n  i = i + 1\nend\nprint(9)\n";
+    let src = "let mut i = 0\nwhile i < 3 {\n  print(i)\n  i = i + 1\n}\nprint(9)\n";
     let f = format_source("b2", src);
     assert_eq!(
         indent_of(&f, "print(i"),
@@ -192,12 +192,7 @@ fn d196_identifier_keyword_blocks_are_indented_too() {
         "`while` 的块体应缩进 2（`while` 走 Identifier，不按文本认就会顶格）:\n{}",
         f
     );
-    assert_eq!(
-        indent_of_nth(&f, "end", 0),
-        0,
-        "唯一的 `end` 应顶格:\n{}",
-        f
-    );
+    assert_eq!(indent_of_nth(&f, "}", 0), 0, "唯一的 `end` 应顶格:\n{}", f);
     assert_eq!(indent_of(&f, "print(9"), 0, "块外语句必须顶格:\n{}", f);
 }
 
@@ -205,7 +200,7 @@ fn d196_identifier_keyword_blocks_are_indented_too() {
 #[test]
 fn d196_nested_blocks_indent_per_level() {
     let src =
-        "for i in [1,2]\n  for j in [3,4]\n    print(i * j)\n  end\n  print(i)\nend\nprint(0)\n";
+        "for i in [1,2] {\n  for j in [3,4] {\n    print(i * j)\n  }\n  print(i)\n}\nprint(0)\n";
     let f = format_source("c1", src);
     assert_eq!(
         indent_of(&f, "print(i * j"),
@@ -214,17 +209,12 @@ fn d196_nested_blocks_indent_per_level() {
         f
     );
     assert_eq!(
-        indent_of_nth(&f, "end", 1),
+        indent_of_nth(&f, "}", 1),
         0,
         "**最外层**（第 2 个）`end` 应顶格:\n{}",
         f
     );
-    assert_eq!(
-        indent_of_nth(&f, "end", 0),
-        2,
-        "第一层 `end` 缩进 2:\n{}",
-        f
-    );
+    assert_eq!(indent_of_nth(&f, "}", 0), 2, "第一层 `end` 缩进 2:\n{}", f);
     assert_eq!(indent_of(&f, "print(0"), 0, "块外顶格:\n{}", f);
 }
 
@@ -237,7 +227,7 @@ fn d196_formatting_preserves_program_behavior() {
     let dir = temp_dir();
     let mora = env!("CARGO_BIN_EXE_mora");
     let src =
-        "for i in [1,2]\n  for j in [3,4]\n    print(i * j)\n  end\n  print(i)\nend\nprint(0)\n";
+        "for i in [1,2] {\n  for j in [3,4] {\n    print(i * j)\n  }\n  print(i)\n}\nprint(0)\n";
     let f = format_source("c2", src);
 
     let orig_file = dir.join("c2_orig.mora");

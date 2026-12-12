@@ -50,10 +50,11 @@
 use mora::test_support::TempDir;
 use std::process::Command;
 
-/// 25 个**真正**作关键字 token 的词面（`document` 除外，见文件头说明）。
-const KEYWORDS: [&str; 22] = [
-    "if", "let", "fn", "end", "then", "match", "return", "for", "break", "continue", "in",
-    "import", "type", "enum", "struct", "macro", "loop", "dyn", "as", "do", "quote", "task",
+/// v2 关键字 token 的词面（`document` 除外，见文件头说明）。
+const KEYWORDS: &[&str] = &[
+    "let", "fn", "if", "else", "for", "in", "match", "return", "break", "continue", "loop", "true",
+    "false", "nil", "struct", "enum", "type", "dyn", "Self", "as", "with", "macro", "quote", "mut",
+    "mod", "use", "pub",
 ];
 
 /// 独立进程 + 隔离 `HOME`；**stdout 与 stderr 都采**（D351 教训：
@@ -114,7 +115,7 @@ fn d353_let_declaration_rejects_every_keyword() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "关键字表被清空 ⇒ 本条会假绿");
+    assert_eq!(checked, KEYWORDS.len(), "关键字表被清空 ⇒ 本条会假绿");
 }
 
 /// **D354**：`for` 循环变量位（修前的第二个泄漏点）。
@@ -125,7 +126,7 @@ fn d354_for_loop_variable_rejects_every_keyword() {
         // 注意：**不在体内引用**。若在体内引用，修前也会 exit 2 ——
         // 那验的是"引用失败"，不是"声明被拒"，会把结论带偏。
         // 这里要验的恰恰是**修前 exit 0** 的那个形态。
-        let body = format!("let xs = [1]\nfor {kw} in xs\n  print(1)\nend\nprint(\"OK\")\n");
+        let body = format!("let xs = [1]\nfor {kw} in xs {{\n  print(1)\n}}\nprint(\"OK\")\n");
         let (code, got) = ev(&body);
         assert_eq!(
             code, 2,
@@ -133,7 +134,7 @@ fn d354_for_loop_variable_rejects_every_keyword() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "关键字表被清空 ⇒ 本条会假绿");
+    assert_eq!(checked, KEYWORDS.len(), "关键字表被清空 ⇒ 本条会假绿");
 }
 
 /// **D354**：闭包参数位（第三个泄漏点）。
@@ -141,7 +142,7 @@ fn d354_for_loop_variable_rejects_every_keyword() {
 fn d354_closure_parameter_rejects_every_keyword() {
     let mut checked = 0usize;
     for kw in KEYWORDS {
-        let body = format!("let f = fn({kw}) 1 end\nprint(\"OK\")\n");
+        let body = format!("let f = fn({kw}) {{ 1 }}\nprint(\"OK\")\n");
         let (code, got) = ev(&body);
         assert_eq!(
             code, 2,
@@ -149,7 +150,7 @@ fn d354_closure_parameter_rejects_every_keyword() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "关键字表被清空 ⇒ 本条会假绿");
+    assert_eq!(checked, KEYWORDS.len(), "关键字表被清空 ⇒ 本条会假绿");
 }
 
 /// **D354**：`macro` 参数位（第四个泄漏点）。
@@ -157,7 +158,7 @@ fn d354_closure_parameter_rejects_every_keyword() {
 fn d354_macro_parameter_rejects_every_keyword() {
     let mut checked = 0usize;
     for kw in KEYWORDS {
-        let body = format!("macro m({kw})\n  print(1)\nend\nprint(\"OK\")\n");
+        let body = format!("macro m({kw}) {{\n  print(1)\n}}\nprint(\"OK\")\n");
         let (code, got) = ev(&body);
         assert_eq!(
             code, 2,
@@ -165,7 +166,7 @@ fn d354_macro_parameter_rejects_every_keyword() {
         );
         checked += 1;
     }
-    assert_eq!(checked, 22, "关键字表被清空 ⇒ 本条会假绿");
+    assert_eq!(checked, KEYWORDS.len(), "关键字表被清空 ⇒ 本条会假绿");
 }
 
 /// **诊断必须指对行** —— 修前 `let if = 5` 的错误报在 line 1 是对的，
@@ -174,7 +175,7 @@ fn d354_macro_parameter_rejects_every_keyword() {
 #[test]
 fn d354_diagnostic_points_at_the_declaration_line_not_the_use_site() {
     // for 声明在 line 2
-    let (code, got) = ev("let xs = [1]\nfor if in xs\n  print(1)\nend\nprint(\"OK\")\n");
+    let (code, got) = ev("let xs = [1]\nfor if in xs {\n  print(1)\n}\nprint(\"OK\")\n");
     assert_eq!(code, 2, "应被拒; 实得 exit={code} out={got}");
     assert!(
         got.contains("line 2"),
@@ -183,7 +184,7 @@ fn d354_diagnostic_points_at_the_declaration_line_not_the_use_site() {
 
     // for 声明在 line 4（前面有干扰行）
     let (code, got) =
-        ev("let xs = [1]\nlet a = 2\nlet b = 3\nfor end in xs\n  print(1)\nend\nprint(\"OK\")\n");
+        ev("let xs = [1]\nlet a = 2\nlet b = 3\nfor let in xs {\n  print(1)\n}\nprint(\"OK\")\n");
     assert_eq!(code, 2, "应被拒; 实得 exit={code} out={got}");
     assert!(
         got.contains("line 4"),
@@ -201,10 +202,10 @@ fn d354_normal_identifiers_still_declare_and_bind() {
         ("let", "let zz = 5\nprint(zz)\n"),
         (
             "for",
-            "let xs = [1, 2]\nlet s = 0\nfor x in xs\n  s = s + x\nend\nprint(s)\n",
+            "let xs = [1, 2]\nlet mut s = 0\nfor x in xs {\n  s = s + x\n}\nprint(s)\n",
         ),
-        ("closure", "let f = fn(a, b) a + b end\nprint(f(1, 2))\n"),
-        ("macro", "macro m(a)\n  print(a)\nend\nm(9)\n"),
+        ("closure", "let f = fn(a, b) { a + b }\nprint(f(1, 2))\n"),
+        ("macro", "macro m(a) {\n  print(a)\n}\nm(9)\n"),
     ];
     for (which, body) in cases {
         let (code, got) = ev(body);
@@ -221,7 +222,8 @@ fn d354_normal_identifiers_still_declare_and_bind() {
 /// —— 否则「循环体被跳过」也会 exit 0 蒙混过关。
 #[test]
 fn d354_for_loop_body_actually_executes() {
-    let (code, got) = ev("let xs = [1, 2]\nlet s = 0\nfor x in xs\n  s = s + x\nend\nprint(s)\n");
+    let (code, got) =
+        ev("let xs = [1, 2]\nlet mut s = 0\nfor x in xs {\n  s = s + x\n}\nprint(s)\n");
     assert_eq!(code, 0, "应正常跑; 实得 exit={code} out={got}");
     assert!(got.contains("3"), "循环应把 [1,2] 累加成 3; 实得: {got}");
 }

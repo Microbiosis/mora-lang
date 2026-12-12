@@ -206,7 +206,11 @@ impl<'a> Scanner<'a> {
                 let kind = keywords::keyword(text).unwrap_or(TokenKind::Identifier);
                 self.emit_with_syntax_kind(kind, SyntaxKind::Ident, start, None);
             }
-            ScanMode::V2Lossless | ScanMode::LegacyLossless => {
+            ScanMode::V2Lossless => {
+                let kind = keywords::lossless_keyword(text).unwrap_or(SyntaxKind::Ident);
+                self.emit_with_syntax_kind(TokenKind::Identifier, kind, start, None);
+            }
+            ScanMode::LegacyLossless => {
                 let kind = keywords::legacy_keyword(text).unwrap_or(SyntaxKind::Ident);
                 self.emit_with_syntax_kind(TokenKind::Identifier, kind, start, None);
             }

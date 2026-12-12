@@ -16,9 +16,8 @@ const MANIFEST_PATH: &str = "tests/fixtures/defect_probes/manifest.json";
 const PROBE_PREFIX: &str = "tests/fixtures/defect_probes/";
 const CLASSIFICATIONS: [&str; 4] = ["Contract", "Regression", "Characterization", "Known-defect"];
 const EXPECTATIONS: [&str; 4] = ["success", "runtime_error", "compile_error", "deadlock"];
-const ADR_SUPERSEDED_PROBES: [&str; 11] = [
+const ADR_SUPERSEDED_PROBES: [&str; 10] = [
     "p1_union",
-    "p8_indexassign",
     "p8b_indexassign",
     "p8c_legit_index",
     "p8d_dict_index",
@@ -1312,7 +1311,6 @@ fn adr_superseded_probes_are_not_contracts() {
         .expect("manifest probes array");
     for id in [
         "p1_union",
-        "p8_indexassign",
         "p8b_indexassign",
         "p8c_legit_index",
         "p8d_dict_index",

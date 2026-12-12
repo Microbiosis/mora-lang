@@ -34,7 +34,7 @@ fn run(src: &str) -> Result<String, String> {
 #[test]
 fn d148_negative_curry_arity_is_rejected_on_both_sides() {
     for (name, n) in [("int", "-1"), ("float", "-1.0")] {
-        let src = format!("let f = fn(a, b) a + b end\nlet c = curry(f, {n})\nprint(1)\n");
+        let src = format!("let f = fn(a, b) {{ a + b }}\nlet c = curry(f, {n})\nprint(1)\n");
         let res = run(&src);
         assert!(
             res.is_err(),
@@ -56,16 +56,16 @@ fn d148_negative_curry_arity_is_rejected_on_both_sides() {
 fn d148_normal_curry_arity_still_works() {
     // arity 1 的柯里化：一次调用即得结果
     assert_eq!(
-        run("let f = fn(a) a + 1 end\nlet c = curry(f, 1)\nc(1)\n").unwrap(),
+        run("let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nc(1)\n").unwrap(),
         "2"
     );
     // `uncurry` 往返
     assert_eq!(
-        run("let f = fn(a) a + 1 end\nlet c = curry(f, 1)\nlet g = uncurry(c)\ng(1)\n").unwrap(),
+        run("let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nlet g = uncurry(c)\ng(1)\n").unwrap(),
         "2"
     );
     // `arity == 0` 仍被既有检查拒绝
-    let zero = run("let f = fn(a) a end\nlet c = curry(f, 0)\nprint(1)\n");
+    let zero = run("let f = fn(a) { a }\nlet c = curry(f, 0)\nprint(1)\n");
     assert!(
         zero.is_err(),
         "`curry(f, 0)` 应仍被既有的 arity==0 检查拒绝"

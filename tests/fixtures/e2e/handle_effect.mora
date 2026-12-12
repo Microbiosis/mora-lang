@@ -1,4 +1,4 @@
-let global_result = "init"
+let mut global_result = "init"
 handle Ai {
   global_result = perform Ai("hello")
 } {

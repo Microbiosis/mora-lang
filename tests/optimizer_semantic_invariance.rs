@@ -95,31 +95,7 @@ fn d364_harness_collects_print_output() {
 
 /// 覆盖各类**优化机会**的程序：闭包、while 循环、常量折叠、
 /// if 死分支、算术化简、列表索引。
-const MIXED: &str = "\
-let f = fn(x) x * 2 + 1 end
-let g = fn(a, b) a - b end
-print(f(5))
-print(g(10, 3))
-let n = 0
-let i = 0
-while i < 5
-  n = n + i
-  i = i + 1
-end
-print(n)
-let xs = [3, 1, 2]
-print(xs.len())
-print(xs[0] + xs[1] + xs[2])
-let t = true
-if t
-  print(1)
-else
-  print(2)
-end
-let z = 0
-print(z)
-print(1 + 2 * 3)
-";
+const MIXED: &str = "let f = fn(x) { x * 2 + 1 }\nlet g = fn(a, b) { a - b }\nprint(f(5))\nprint(g(10, 3))\nlet mut n = 0\nlet mut i = 0\nwhile i < 5 {\n  n = n + i\n  i = i + 1\n}\nprint(n)\nlet xs = [3, 1, 2]\nprint(xs.len())\nprint(xs[0] + xs[1] + xs[2])\nlet t = true\nif t {\n  print(1)\n} else {\n  print(2)\n}\nlet z = 0\nprint(z)\nprint(1 + 2 * 3)\n";
 
 /// **主断言**：`--opt=0/1/2/3` 四档必须产生**完全相同**的输出。
 ///

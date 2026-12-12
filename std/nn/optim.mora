@@ -8,11 +8,11 @@
 // - `sync_grads_async`: overlapped gradient reduction via `ProcessGroup.all_reduce_async`
 
 // Differentiable cross-entropy loss between `[seq_len, vocab_size]` logits and `target_ids`.
-pub fn cross_entropy_loss(logits: DynTensor, target_ids: list<int>): float {
+pub fn cross_entropy_loss(logits: DynTensor, target_ids: list<int>) -> float {
   unpack logits as l: Tensor<D, [S, V], Dev> {
     let log_probs = l.log_softmax()
-    let flat_ids: list<int> = []
-    let i = 0
+    let mut flat_ids: list<int> = []
+    let mut i = 0
     while i < S {
       let tid = target_ids[i]
       assert(tid >= 0 and tid < V, "std/nn/optim: cross_entropy_loss target id out of bounds")
@@ -25,7 +25,7 @@ pub fn cross_entropy_loss(logits: DynTensor, target_ids: list<int>): float {
 }
 
 // Linear warmup (`0..warmup_steps`) followed by cosine decay (`warmup_steps..total_steps`) to `min_lr`.
-pub fn cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, max_lr: float, min_lr: float = 0.0): float {
+pub fn cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, max_lr: float, min_lr: float = 0.0) -> float {
   if step <= 0 {
     if warmup_steps > 0 {
       return max_lr / (warmup_steps * 1.0)
@@ -48,11 +48,11 @@ pub fn cosine_lr_schedule(step: int, warmup_steps: int, total_steps: int, max_lr
 }
 
 // Global L2 norm clipping across a list of gradient tensors.
-pub fn clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTensor> {
+pub fn clip_grad_norm(grads: list<DynTensor>, max_norm: float) -> list<DynTensor> {
   if max_norm <= 0.0 or grads.len() == 0 {
     return grads
   }
-  let total_sq = 0.0
+  let mut total_sq = 0.0
   for g in grads {
     let sq = unpack g as gt: Tensor<D, S, Dev> {
       float((gt * gt).sum())
@@ -64,7 +64,7 @@ pub fn clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTensor> 
     return grads
   }
   let coef = max_norm / (norm + 0.000001)
-  let out: list<DynTensor> = []
+  let mut out: list<DynTensor> = []
   for g in grads {
     let scaled: DynTensor = unpack g as gt: Tensor<D, S, Dev> {
       (gt * Tensor ::full([1], coef, D, Dev)).into_dyn()
@@ -76,13 +76,13 @@ pub fn clip_grad_norm(grads: list<DynTensor>, max_norm: float): list<DynTensor> 
 
 // Launch non-blocking overlapped gradient AllReduce across all parameter gradients using
 // `ProcessGroup.all_reduce_async(g, op)` and join all `task_handle<DynTensor>`s.
-pub fn sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean"): list<DynTensor> {
-  let handles: list<task_handle<DynTensor>> = []
+pub fn sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean") -> list<DynTensor> {
+  let mut handles: list<task_handle<DynTensor>> = []
   for g in grads {
     let h = pg.all_reduce_async(g, op)
     handles = handles.push(h)
   }
-  let synced: list<DynTensor> = []
+  let mut synced: list<DynTensor> = []
   for h in handles {
     synced = synced.push(h.join())
   }
@@ -102,8 +102,8 @@ pub struct SgdStepResult {
   state: SGD
 }
 
-pub fn sgd_new(params: list<DynTensor>, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0): SGD {
-  let vels: list<DynTensor> = []
+pub fn sgd_new(params: list<DynTensor>, lr: float = 0.01, momentum: float = 0.0, weight_decay: float = 0.0) -> SGD {
+  let mut vels: list<DynTensor> = []
   for p in params {
     vels = vels.push(Tensor ::zeros_like(p))
   }
@@ -111,11 +111,11 @@ pub fn sgd_new(params: list<DynTensor>, lr: float = 0.01, momentum: float = 0.0,
 }
 
 pub impl SGD {
-  fn step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0): SgdStepResult {
+  fn step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0) -> SgdStepResult {
     let lr = if lr_override >= 0.0 { lr_override} else { self.lr}
-    let next_params: list<DynTensor> = []
-    let next_vels: list<DynTensor> = []
-    let i = 0
+    let mut next_params: list<DynTensor> = []
+    let mut next_vels: list<DynTensor> = []
+    let mut i = 0
     while i < params.len() {
       unpack params[i] as p: Tensor<D, S, Dev>, grads[i] as g: Tensor<D, S, Dev>, self.velocities[i] as vel: Tensor<D, S, Dev> {
         let eff_g = if self.weight_decay > 0.0 {
@@ -156,9 +156,9 @@ pub struct AdamWStepResult {
   state: AdamW
 }
 
-pub fn adamw_new(params: list<DynTensor>, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 0.00000001, weight_decay: float = 0.01): AdamW {
-  let ms: list<DynTensor> = []
-  let vs: list<DynTensor> = []
+pub fn adamw_new(params: list<DynTensor>, lr: float = 0.001, beta1: float = 0.9, beta2: float = 0.999, eps: float = 0.00000001, weight_decay: float = 0.01) -> AdamW {
+  let mut ms: list<DynTensor> = []
+  let mut vs: list<DynTensor> = []
   for p in params {
     ms = ms.push(Tensor ::zeros_like(p))
     vs = vs.push(Tensor ::zeros_like(p))
@@ -167,15 +167,15 @@ pub fn adamw_new(params: list<DynTensor>, lr: float = 0.001, beta1: float = 0.9,
 }
 
 pub impl AdamW {
-  fn step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0): AdamWStepResult {
+  fn step(self, params: list<DynTensor>, grads: list<DynTensor>, lr_override: float = -1.0) -> AdamWStepResult {
     let lr = if lr_override >= 0.0 { lr_override} else { self.lr}
     let t = self.step_count + 1
     let bc1 = 1.0 - math.pow(self.beta1, t * 1.0)
     let bc2 = 1.0 - math.pow(self.beta2, t * 1.0)
-    let next_params: list<DynTensor> = []
-    let next_m: list<DynTensor> = []
-    let next_v: list<DynTensor> = []
-    let i = 0
+    let mut next_params: list<DynTensor> = []
+    let mut next_m: list<DynTensor> = []
+    let mut next_v: list<DynTensor> = []
+    let mut i = 0
     while i < params.len() {
       unpack params[i] as p: Tensor<D, S, Dev>, grads[i] as g: Tensor<D, S, Dev>, self.m[i] as m_prev: Tensor<D, S, Dev>, self.v[i] as v_prev: Tensor<D, S, Dev> {
         let b1_t = Tensor ::full([1], self.beta1, D, Dev)
@@ -230,8 +230,8 @@ pub struct CompiledTrainStep {
   vram_budget_bytes: int = 0
 }
 
-pub fn compiled_train_step_new(loss_fn: any, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], vram_budget_bytes: int = 0): CompiledTrainStep {
-  let trace_args: list<any> = [loss_fn, params]
+pub fn compiled_train_step_new(loss_fn: any, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], vram_budget_bytes: int = 0) -> CompiledTrainStep {
+  let mut trace_args: list<any> = [loss_fn, params]
   for extra in extra_inputs {
     trace_args = trace_args.push(extra)
   }
@@ -241,8 +241,8 @@ pub fn compiled_train_step_new(loss_fn: any, params: list<DynTensor>, extra_inpu
 }
 
 pub impl CompiledTrainStep {
-  fn forward_backward(self, params: list<DynTensor>, extra_inputs: list<DynTensor> = []): CompiledStepGrads {
-    let flat_inputs: list<DynTensor> = []
+  fn forward_backward(self, params: list<DynTensor>, extra_inputs: list<DynTensor> = []) -> CompiledStepGrads {
+    let mut flat_inputs: list<DynTensor> = []
     for p in params {
       flat_inputs = flat_inputs.push(p)
     }
@@ -251,8 +251,8 @@ pub impl CompiledTrainStep {
     }
     let outs = self.dag.run_multi(flat_inputs)
     let loss = outs[0].into_dyn()
-    let grads: list<DynTensor> = []
-    let i = 1
+    let mut grads: list<DynTensor> = []
+    let mut i = 1
     while i < outs.len() {
       grads = grads.push(outs[i].into_dyn())
       i = i + 1
@@ -260,15 +260,15 @@ pub impl CompiledTrainStep {
     return CompiledStepGrads(loss = loss, grads = grads)
   }
 
-  fn step_adamw(self, opt: AdamW, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: process_group | nil = nil): CompiledAdamWResult {
+  fn step_adamw(self, opt: AdamW, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: process_group | nil = nil) -> CompiledAdamWResult {
     let fb = self.forward_backward(params, extra_inputs)
-    let grads = fb.grads
+    let mut grads = fb.grads
     if pg != nil {
-      let handles: list<task_handle<DynTensor>> = []
+      let mut handles: list<task_handle<DynTensor>> = []
       for g in grads {
         handles = handles.push(pg.all_reduce_async(g, "mean"))
       }
-      let synced: list<DynTensor> = []
+      let mut synced: list<DynTensor> = []
       for h in handles {
         synced = synced.push(h.join())
       }

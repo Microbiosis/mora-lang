@@ -86,37 +86,37 @@ fn assert_parameter_navigation(
 }
 
 #[test]
-fn multiline_task_parameters_support_rename_references_definition_and_hover() {
-    let source = "task multiline_task(\n  first: int,\n  middle: string,\n  last: bool\n): bool ! pure\n  return last\nend\n";
+fn multiline_fn_parameters_support_rename_references_definition_and_hover() {
+    let source = "fn multiline_task(\n  first: int,\n  middle: string,\n  last: bool\n) -> bool pure {\n  return last\n}\n";
     assert_parameter_navigation(source, "last", "bool", (3, 2), (5, 9));
 }
 
 #[test]
 fn multiline_method_parameters_support_rename_references_definition_and_hover() {
-    let source = "struct Holder\n  marker: int\nend\nimpl Holder\n  task multiline_method(\n    first: int,\n    middle: string,\n    last: bool\n  ): bool ! pure\n    return last\n  end\nend\n";
+    let source = "struct Holder {\n  marker: int\n}\nimpl Holder {\n  fn multiline_method(\n    first: int,\n    middle: string,\n    last: bool\n  ) -> bool pure {\n    return last\n  }\n}\n";
     assert_parameter_navigation(source, "last", "bool", (7, 4), (9, 11));
 }
 
 #[test]
 fn multiline_closure_parameters_support_rename_references_definition_and_hover() {
-    let source = "task use_closure(): bool\n  let choose = fn(\n    first: int,\n    middle: string,\n    last: bool\n  ) return last end\n  return choose(1, \"x\", true)\nend\n";
-    assert_parameter_navigation(source, "last", "bool", (4, 4), (5, 11));
+    let source = "fn use_closure() -> bool {\n  let choose = fn(\n    first: int,\n    middle: string,\n    last: bool\n  ) { return last }\n  return choose(1, \"x\", true)\n}\n";
+    assert_parameter_navigation(source, "last", "bool", (4, 4), (5, 13));
 }
 
 #[test]
-fn single_line_task_parameter_navigation_is_unchanged() {
+fn single_line_fn_parameter_navigation_is_unchanged() {
     assert_parameter_navigation(
-        "task single(value: int): int\n  return value\nend\n",
+        "fn single(value: int) -> int {\n  return value\n}\n",
         "value",
         "int",
-        (0, 12),
+        (0, 10),
         (1, 9),
     );
 }
 
 #[test]
 fn all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged() {
-    let docs = docs("let x=--1\nlet y = x + 2\nfn f(a: Int) -> Int\n  a + y\nend\n");
+    let docs = docs("let x=--1\nlet y = x + 2\nfn f(a: Int) -> Int {\n  a + y\n}\n");
     let before = mora::lsp::document::build_counts();
     let formatter_before = mora::lsp::document::formatter_cst_build_count();
 
@@ -145,20 +145,20 @@ fn all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchange
 
 #[test]
 fn rename_and_references_are_scope_aware_for_shadowed_parameters() {
-    let source = "let x = 1\ntask outer(x: Int)\n  let y = x + 1\n  return y\nend\ntask inner()\n  return x\nend\n";
+    let source = "let x = 1\nfn outer(x: Int) {\n  let y = x + 1\n  return y\n}\nfn inner() {\n  return x\n}\n";
     let docs = docs(source);
-    let baseline = positions(&rename_v3(&docs, &rename_params(1, 11)));
-    assert_eq!(baseline, vec![(1, 11), (2, 10)]);
+    let baseline = positions(&rename_v3(&docs, &rename_params(1, 9)));
+    assert_eq!(baseline, vec![(1, 9), (2, 10)]);
 
-    let references = positions(&references_v3(&docs, &params(1, 11)));
+    let references = positions(&references_v3(&docs, &params(1, 9)));
     assert_eq!(references, vec![(2, 10)]);
     let definitions = positions(&definition_v3(&docs, &params(2, 10)));
-    assert_eq!(definitions, vec![(1, 11)]);
+    assert_eq!(definitions, vec![(1, 9)]);
 }
 
 #[test]
 fn hover_uses_the_binding_in_the_cursor_scope() {
-    let source = "let x = \"root\"\ntask outer(x: Int)\n  return x\nend\n";
+    let source = "let x = \"root\"\nfn outer(x: Int) {\n  return x\n}\n";
     let docs = docs(source);
     let outer = hover_v3(&docs, &params(2, 9)).expect("outer hover");
     let root = hover_v3(&docs, &params(0, 4)).expect("root hover");
@@ -212,11 +212,11 @@ fn snapshot_diagnostics_keep_structured_macro_provenance() {
     let module = temp.path().join("macro_definitions.mora");
     std::fs::write(
         &module,
-        "export macro inner(x)\n  x\nend\nexport macro outer()\n  inner()\nend",
+        "pub macro inner(x) {\n  x\n}\npub macro outer() {\n  inner()\n}",
     )
     .expect("write imported macro module");
     let import = module.to_string_lossy().replace('\\', "/");
-    let source = format!("import \"{import}\"\nouter()\n");
+    let source = format!("mod \"{import}\"\nouter()\n");
     let document = DocumentState::for_test(URI, &source);
     let diagnostic = document
         .tree

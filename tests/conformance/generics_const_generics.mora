@@ -9,16 +9,16 @@ struct Linear<const IN: int, const OUT: int> {
 }
 
 impl<const IN: int, const OUT: int> Linear<IN, OUT> {
-  fn forward<B> (self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu> {
+  fn forward<B> (self, x: Tensor<f32, [B, IN], cpu>) -> Tensor<f32, [B, OUT], cpu> {
     return (x @ self.weight) + self.bias
   }
 
-  fn dims(self): list<int> {
+  fn dims(self) -> list<int> {
     return [IN, OUT]
   }
 }
 
-fn first_of<T> (items: list<T>): T {
+fn first_of<T> (items: list<T>) -> T {
   return items[0]
 }
 

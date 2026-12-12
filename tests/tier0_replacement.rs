@@ -34,10 +34,10 @@ fn run_via_execute(source: &str) -> Result<(), String> {
 #[test]
 fn syntax_let_print_task_main_runs_via_mir() {
     let src = r#"
-task main()
+fn main() {
   let greeting = "Hello, Tier 1!"
   print(greeting)
-end
+}
 "#;
     run_via_execute(src).expect("syntax path must execute via MIR");
 }
@@ -53,14 +53,14 @@ fn semantics_control_flow_runs_via_mir() {
     // v0.75.11: `if ... then` 要求 then 与分支同行（表达式语法）；
     // 块式 if 用 brace 形态 `if cond { ... }`。
     let src = r#"
-task main()
+fn main() {
   let total = 0
-  for i in range(0, 10, 1)
+  for i in range(0, 10, 1) {
     let total = total + i
-  end
+  }
   if total > 0 { print("positive") }
   print("sum=" + str(total))
-end
+}
 "#;
     run_via_execute(src).expect("control flow must execute via MIR");
 }
@@ -75,13 +75,13 @@ fn typeck_passes_then_mir_runs() {
     let src = r#"
 type Bytes = number
 
-task main()
+fn main() {
   let n = 5
   let label = "zero"
   if n > 0 { let label = "positive" }
   if n < 0 { let label = "negative" }
   print(label)
-end
+}
 "#;
     run_via_execute(src).expect("typeck + MIR path must succeed");
 }
@@ -93,13 +93,13 @@ end
 #[test]
 fn stdlib_builtin_dispatch_via_mir() {
     let src = r#"
-task main()
+fn main() {
   let xs = [1, 2, 3, 4, 5]
   let n = len(xs)
   let nums = range(0, n, 1)
   print(n)
   print(nums)
-end
+}
 "#;
     run_via_execute(src).expect("stdlib builtin dispatch must execute via MIR");
 }
@@ -110,7 +110,7 @@ end
 //
 #[test]
 fn runtime_transaction_success_path_via_mir() {
-    let src = "let x = 0i\ntransaction\n  x = 2i\nend\nx\n";
+    let src = "let mut x = 0i\ntransaction {\n  x = 2i\n}\nx\n";
     let (prog, _) =
         mora::test_support::pipeline::compile(src).expect("compile transaction success");
     let mut core = mora::test_support::pipeline::runtime();
@@ -120,7 +120,7 @@ fn runtime_transaction_success_path_via_mir() {
 
 #[test]
 fn runtime_transaction_rollback_path_via_mir() {
-    let src = "let x = 0i\ntransaction\n  x = 1i\n  rollback\ncompensation\n  x = 99i\nend\n";
+    let src = "let mut x = 0i\ntransaction {\n  x = 1i\n  rollback\n  compensation {\n    x = 99i\n  }\n}\n";
     let (prog, _) =
         mora::test_support::pipeline::compile(src).expect("compile transaction rollback");
     let mut core = mora::test_support::pipeline::runtime();
@@ -169,19 +169,7 @@ fn extract_float_list(v: Value) -> Vec<f64> {
 
 #[test]
 fn merge_with_grow_only_set_merges_worker_outputs() {
-    let src = "\
-merge_with(\"x\", \"grow_only_set\")
-let x = []
-parallel
-  worker w1 do
-    x = [1.0, 2.0]
-  end
-  worker w2 do
-    x = [2.0, 3.0]
-  end
-end
-x
-";
+    let src = "merge_with(\"x\", \"grow_only_set\")\nlet mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
     let (prog, _) =
         mora::test_support::pipeline::compile(src).expect("compile merge_with grow_only_set");
     let mut core = mora::test_support::pipeline::runtime();
@@ -196,18 +184,7 @@ x
 #[test]
 fn merge_with_lww_default_overwrites() {
     // 无策略时 fallback LWW：后写覆盖（对比 G-Set 语义）。
-    let src = "\
-let x = []
-parallel
-  worker w1 do
-    x = [1.0, 2.0]
-  end
-  worker w2 do
-    x = [2.0, 3.0]
-  end
-end
-x
-";
+    let src = "let mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
     let (prog, _) = mora::test_support::pipeline::compile(src).expect("compile worker lww");
     let mut core = mora::test_support::pipeline::runtime();
     let (res, _) = execute_program(Arc::new(prog), &mut core).expect("worker lww run");

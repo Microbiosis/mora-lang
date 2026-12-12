@@ -37,20 +37,20 @@ fn eval_source(src: &str) -> Result<Value, String> {
 #[test]
 fn p4_3a_algebraic_simplification_and_dtype_ieee754_safety() {
     let src = r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {
   let value = d.get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing report key: " + key)
-  end
+  }
   return value
-end
+}
 
-task layout_and_pow(x: Tensor<f64, [2, 3], cpu>): Tensor<f64, [2, 3], cpu>
+fn layout_and_pow(x: Tensor<f64, [2, 3], cpu>) -> Tensor<f64, [2, 3], cpu> {
   let t = x.transpose(0, 1).transpose(0, 1)
   let r = t.reshape([3, 2]).reshape([2, 3])
   let n = -(-r)
   return (n ** 2.0) + 1.0
-end
+}
 
 let x = Tensor::from_list([[1.0, -2.0, 3.0], [-4.0, 5.0, -6.0]], "f64")
 let raw = trace_dag(layout_and_pow, x)
@@ -62,9 +62,9 @@ let y_opt = opt.run(x)
 assert_eq(y_raw.to_list(), y_opt.to_list())
 assert(required(rep, "algebraic_rewrites") >= 4)
 
-task int_identities(a: Tensor<i32, [4], cpu>): Tensor<i32, [4], cpu>
+fn int_identities(a: Tensor<i32, [4], cpu>) -> Tensor<i32, [4], cpu> {
   return ((a + 0i32) * 1i32) - 0i32
-end
+}
 
 let ai = Tensor::from_list([10.0, 20.0, 30.0, 40.0], "i32")
 let raw_i = trace_dag(int_identities, ai)
@@ -73,9 +73,9 @@ let rep_i = opt_i.cost_report()
 assert(required(rep_i, "algebraic_rewrites") >= 3)
 assert_eq(opt_i.run(ai).to_list(), ai.to_list())
 
-task float_no_unsafe_identity(a: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>
+fn float_no_unsafe_identity(a: Tensor<f64, [2], cpu>) -> Tensor<f64, [2], cpu> {
   return (a + 0.0) * 1.0
-end
+}
 
 let af = Tensor::from_list([-0.0, 2.5], "f64")
 let raw_f = trace_dag(float_no_unsafe_identity, af)
@@ -129,26 +129,26 @@ let out_f = opt_f.run(af)
 #[test]
 fn p4_3a_dag_cost_model_roofline_flops_bandwidth_and_fusion_savings() {
     let src = r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {
   let value = d.get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing report key: " + key)
-  end
+  }
   return value
-end
+}
 
-task heavy_linear(x: Tensor<f32, [64, 64], cpu>, w: Tensor<f32, [64, 64], cpu>, b: Tensor<f32, [64], cpu>): Tensor<f32, [64, 64], cpu>
+fn heavy_linear(x: Tensor<f32, [64, 64], cpu>, w: Tensor<f32, [64, 64], cpu>, b: Tensor<f32, [64], cpu>) -> Tensor<f32, [64, 64], cpu> {
   return ((x @ w) + b).relu()
-end
+}
 
-task mem_bound_ew(x: Tensor<f64, [256], cpu>): Tensor<f64, [256], cpu>
+fn mem_bound_ew(x: Tensor<f64, [256], cpu>) -> Tensor<f64, [256], cpu> {
   return (((x * 2.0) + 1.0).relu() + 0.5).sqrt()
-end
+}
 
-task flash_attn(q: Tensor<f32, [1, 16, 8], cpu>, k: Tensor<f32, [1, 16, 8], cpu>, v: Tensor<f32, [1, 16, 8], cpu>): Tensor<f32, [1, 16, 8], cpu>
+fn flash_attn(q: Tensor<f32, [1, 16, 8], cpu>, k: Tensor<f32, [1, 16, 8], cpu>, v: Tensor<f32, [1, 16, 8], cpu>) -> Tensor<f32, [1, 16, 8], cpu> {
   let scores = (q @ k.transpose(1, 2)) * 0.35355339f32
   return scores.softmax() @ v
-end
+}
 
 let x64 = Tensor::ones([64, 64], "f32")
 let w64 = Tensor::ones([64, 64], "f32")
@@ -188,22 +188,22 @@ assert(len(required(r_lin, "nodes")) == d_lin.node_count())
 #[test]
 fn p4_3b_native_wx_jit_end_to_end_bit_exact_and_kill_switch() {
     let script = r#"
-task fused_math(x: Tensor<f64, [131], cpu>, y: Tensor<f64, [131], cpu>): Tensor<f64, [131], cpu>
+fn fused_math(x: Tensor<f64, [131], cpu>, y: Tensor<f64, [131], cpu>) -> Tensor<f64, [131], cpu> {
   let sq = x ** 2.0
   let comb = ((sq + y) * 0.5) - 1.25
   let r = comb.relu().abs() + 0.25
   return r.sqrt() / 2.0
-end
+}
 
-let xs: list<float> = []
-let ys: list<float> = []
-let i = 0
-while i < 131
+let mut xs: list<float> = []
+let mut ys: list<float> = []
+let mut i = 0
+while i < 131 {
   let f = float(i)
   xs = xs.push((f * 0.17) - 9.5)
   ys = ys.push((f * -0.11) + 4.2)
   i = i + 1
-end
+}
 let tx = Tensor::from_list(xs, "f64")
 let ty = Tensor::from_list(ys, "f64")
 

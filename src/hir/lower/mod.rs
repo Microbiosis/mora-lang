@@ -27,8 +27,8 @@ use crate::hir::error::HirLowerError;
 use crate::hir::id::NodeIdGen;
 use crate::hir::node::{
     HirBuiltinOp, HirCallee, HirEnumVariant, HirExpr, HirExprKind, HirImplMethod, HirMatchArm,
-    HirParam, HirPattern, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind,
-    HirStructField, HirTraitMethod, LabelId,
+    HirParam, HirPattern, HirPlace, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt,
+    HirStmtKind, HirStructField, HirTraitMethod, LabelId,
 };
 use crate::hir::program::HirProgram;
 use crate::hir::scope::MacroScopeSet;
@@ -146,7 +146,7 @@ impl<'a> Lower<'a> {
 }
 
 impl<'a> Lower<'a> {
-    /// 一个字段上的编译期 `@tag(k=v, flag, ...)` 元数据（与 旧前端 同口径）。
+    /// 一个字段上的编译期 `#[tag(k=v, flag, ...)]` 元数据。
     fn lower_field_tags(&mut self, field: &SyntaxNode) -> Vec<(String, String)> {
         let tokens: Vec<std::sync::Arc<SyntaxToken>> = field
             .descendant_tokens()
@@ -160,14 +160,11 @@ impl<'a> Lower<'a> {
                 && tokens[index + 1].kind() == SyntaxKind::LBracket
                 && tokens[index + 2].kind() == SyntaxKind::Ident
                 && tokens[index + 2].text() == "tag";
-            let at_form = tokens[index].kind() == SyntaxKind::At
-                && tokens[index + 1].kind() == SyntaxKind::Ident
-                && tokens[index + 1].text() == "tag";
-            if !hash_form && !at_form {
+            if !hash_form {
                 index += 1;
                 continue;
             }
-            index += if hash_form { 3 } else { 2 };
+            index += 3;
             if tokens.get(index).map(|token| token.kind()) != Some(SyntaxKind::LParen) {
                 continue;
             }
@@ -179,31 +176,32 @@ impl<'a> Lower<'a> {
                 }
                 let key_token = tokens[index].clone();
                 if key_token.kind() != SyntaxKind::Ident {
-                    self.fail_at(key_token.offset(), "@tag 的键必须是标识符");
+                    self.fail_at(key_token.offset(), "#[tag] 的键必须是标识符");
                     break;
                 }
                 let key = key_token.text().to_string();
                 index += 1;
-                let value =
-                    if tokens.get(index).map(|token| token.kind()) == Some(SyntaxKind::Assign) {
-                        index += 1;
-                        let Some(value_token) = tokens.get(index).cloned() else {
-                            self.fail_at(key_token.offset(), "@tag 的值缺少 token");
-                            break;
-                        };
-                        index += 1;
-                        match self.tag_value_text(&value_token) {
-                            Some(value) => value,
-                            None => {
-                                self.fail_at(value_token.offset(), "@tag 的值必须是字面量或标识符");
-                                continue;
-                            }
-                        }
-                    } else {
-                        "true".to_string()
+                let value = if tokens.get(index).map(|token| token.kind())
+                    == Some(SyntaxKind::Assign)
+                {
+                    index += 1;
+                    let Some(value_token) = tokens.get(index).cloned() else {
+                        self.fail_at(key_token.offset(), "#[tag] 的值缺少 token");
+                        break;
                     };
+                    index += 1;
+                    match self.tag_value_text(&value_token) {
+                        Some(value) => value,
+                        None => {
+                            self.fail_at(value_token.offset(), "#[tag] 的值必须是字面量或标识符");
+                            continue;
+                        }
+                    }
+                } else {
+                    "true".to_string()
+                };
                 if tags.iter().any(|(existing, _)| existing == &key) {
-                    self.fail_at(key_token.offset(), &format!("@tag 的键 {key} 重复"));
+                    self.fail_at(key_token.offset(), &format!("#[tag] 的键 {key} 重复"));
                     continue;
                 }
                 tags.push((key, value));
@@ -211,16 +209,14 @@ impl<'a> Lower<'a> {
             if index < tokens.len() && tokens[index].kind() == SyntaxKind::RParen {
                 index += 1;
             }
-            if hash_form
-                && tokens.get(index).map(|token| token.kind()) == Some(SyntaxKind::RBracket)
-            {
+            if tokens.get(index).map(|token| token.kind()) == Some(SyntaxKind::RBracket) {
                 index += 1;
             }
         }
         tags
     }
 
-    /// `@tag` 值 token 的文本（与 旧前端 的 parse_struct_field_tags 一一对应）。
+    /// `#[tag]` 值 token 的文本。
     fn tag_value_text(&mut self, token: &SyntaxToken) -> Option<String> {
         match token.kind() {
             SyntaxKind::StringLit
@@ -385,7 +381,7 @@ mod tests {
 
     #[test]
     fn enum_type_params_reach_hir_and_payload_vars_are_rigid() {
-        let stmts = lower("enum R<T>\nOk(T)\nErr(string)\nend\n");
+        let stmts = lower("enum R<T> {\nOk(T)\nErr(string)\n}\n");
         let enum_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::EnumDef { .. }));
         let HirStmtKind::EnumDef {
             type_params,
@@ -401,7 +397,7 @@ mod tests {
 
     #[test]
     fn struct_const_params_and_impl_header_are_structural() {
-        let source = "struct L < const IN: int, const OUT: int >\nx: int\nend\nimpl < const IN: int, const OUT: int > L < IN, OUT >\ntask f(self): int\nreturn 1\nend\nend\n";
+        let source = "struct L < const IN: int, const OUT: int > {\nx: int\n}\nimpl < const IN: int, const OUT: int > L < IN, OUT > {\nfn f(self) -> int {\nreturn 1\n}\n}\n";
         let stmts = lower(source);
         let struct_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::StructDef { .. }));
         let HirStmtKind::StructDef {
@@ -435,7 +431,7 @@ mod tests {
 
     #[test]
     fn generic_fn_params_and_return_types_are_rigid() {
-        let stmts = lower("task id<T>(x: T): T\nreturn x\nend\n");
+        let stmts = lower("fn id<T>(x: T) -> T {\nreturn x\n}\n");
         let fn_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::FnDef { .. }));
         let HirStmtKind::FnDef {
             type_params,
@@ -459,7 +455,7 @@ mod tests {
 
     #[test]
     fn trait_impl_header_separates_trait_name_and_target() {
-        let source = "trait Concat\ntask concat(self, other: any): any\nend\nstruct M\nend\nimpl Concat for M\ntask concat(self, other: any): any\nreturn self\nend\nend\n";
+        let source = "trait Concat {\nfn concat(self, other: any) -> any\n}\nstruct M {\n}\nimpl Concat for M {\nfn concat(self, other: any) -> any {\nreturn self\n}\n}\n";
         let stmts = lower(source);
         let impl_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::ImplDef { .. }));
         let HirStmtKind::ImplDef {
@@ -477,7 +473,7 @@ mod tests {
 
     #[test]
     fn trait_and_trait_method_type_params_are_recorded() {
-        let stmts = lower("trait C<T>\ntask run<U>(self, x: U): T\nend\n");
+        let stmts = lower("trait C<T> {\nfn run<U>(self, x: U) -> T\n}\n");
         let trait_stmt = find(&stmts, |kind| matches!(kind, HirStmtKind::TraitDef { .. }));
         let HirStmtKind::TraitDef {
             type_params,

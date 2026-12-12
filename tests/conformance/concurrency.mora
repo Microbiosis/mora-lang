@@ -3,7 +3,7 @@
 // default 臂、task_handle.join、context、可取消 sleep。
 // W0 边界：取消传播与公平性由 runtime 测试套件覆盖，矩阵只校验前端树与类型结论。
 
-fn work(x: int): int {
+fn work(x: int) -> int {
   sleep(1)
   return x * 2
 }

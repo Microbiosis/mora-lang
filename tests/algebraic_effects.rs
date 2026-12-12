@@ -138,7 +138,7 @@ fn d35_nested_handle_does_not_starve_either() {
 #[test]
 fn d35_handle_inside_task_body_does_not_starve() {
     let (prog, witnesses) = mora::test_support::pipeline::compile(
-        "task t()\n  let r = handle a { 5 } { 7 }\n  let z = r + 1\n  z\nend\nt()",
+        "fn t() {\n  let r = handle a { 5 } { 7 }\n  let z = r + 1\n  z\n}\nt()",
     )
     .expect("编译");
     let errs = mora::test_support::pipeline::errors_of(&witnesses);
@@ -164,7 +164,7 @@ fn handle_as_a_statement_still_works() {
 #[test]
 fn handle_body_assign_to_outer_binding_still_works() {
     let (prog, witnesses) = mora::test_support::pipeline::compile(
-        "let x = 0.0\nlet t = [10, 20, 30]\nhandle random_random { x = t[1] } { 0.5 }\nx",
+        "let mut x = 0.0\nlet t = [10, 20, 30]\nhandle random_random { x = t[1] } { 0.5 }\nx",
     )
     .expect("编译");
     let errs = mora::test_support::pipeline::errors_of(&witnesses);

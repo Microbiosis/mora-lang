@@ -58,6 +58,7 @@ fn let_stmt(ids: &mut NodeIdGen, name: &str, value: HirExpr) -> HirStmt {
     stmt(
         ids,
         HirStmtKind::Let {
+            mutable: false,
             name: name.to_string(),
             type_hint: None,
             value: Some(value),
@@ -720,6 +721,7 @@ fn dynamic_any_field_collision_projects_field_without_static_slot() {
     statements.push(stmt(
         &mut ids,
         HirStmtKind::Let {
+            mutable: false,
             name: "x".to_string(),
             type_hint: Some(TypeHint(Type::Any)),
             value: Some(collision),
@@ -877,17 +879,17 @@ fn spawn_uses_supertrait_default_method_effect_row() {
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-trait Parent
-  task describe(self): string
+trait Parent {
+  fn describe(self) -> string {
     return "parent"
-  end
-end
-trait Child: Parent
-end
-struct Point
-end
-impl Child for Point
-end
+  }
+}
+trait Child: Parent {
+}
+struct Point {
+}
+impl Child for Point {
+}
 let p = Point()
 let h = spawn p.describe()
 h.join()
@@ -930,27 +932,27 @@ fn imported_supertrait_default_method_effect_rows_feed_spawn_lowering() {
         (
             "virtual/parent".to_string(),
             r#"
-export trait Parent
-  task describe(self): string
+pub trait Parent {
+  fn describe(self) -> string {
     return "parent"
-  end
-end
+  }
+}
 "#
             .to_string(),
         ),
         (
             "virtual/child".to_string(),
             r#"
-import "virtual/parent"
+mod "virtual/parent"
 
-export trait Child: Parent
-end
+pub trait Child: Parent {
+}
 
-export struct Point
-end
+pub struct Point {
+}
 
-export impl Child for Point
-end
+pub impl Child for Point {
+}
 "#
             .to_string(),
         ),
@@ -958,7 +960,7 @@ end
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-import "virtual/child"
+mod "virtual/child"
 let p = Point()
 let h = spawn p.describe()
 h.join()
@@ -1027,42 +1029,42 @@ fn imported_supertrait_default_effect_rows_project_to_local_impls_without_overri
         (
             "virtual/parent".to_string(),
             r#"
-export trait Parent
-  task describe(self): string ! async
+pub trait Parent {
+  fn describe(self) -> string async {
     return "parent"
-  end
-end
+  }
+}
 "#
             .to_string(),
         ),
         (
             "virtual/child".to_string(),
             r#"
-import "virtual/parent"
+mod "virtual/parent"
 
-export trait Child: Parent
-end
+pub trait Child: Parent {
+}
 "#
             .to_string(),
         ),
     ]);
     let source = r#"
-import "virtual/child"
+mod "virtual/child"
 
-struct Point
-end
+struct Point {
+}
 
-impl Child for Point
-end
+impl Child for Point {
+}
 
-struct Override
-end
+struct Override {
+}
 
-impl Child for Override
-  task describe(self): string ! pure
+impl Child for Override {
+  fn describe(self) -> string pure {
     return "override"
-  end
-end
+  }
+}
 
 let p = Point()
 let h = spawn p.describe()
@@ -1150,30 +1152,30 @@ fn imported_method_effect_rows_feed_spawn_lowering() {
         (
             "virtual/describe".to_string(),
             r#"
-export trait Describe
-  task describe(self): int
+pub trait Describe {
+  fn describe(self) -> int {
     return 1
-  end
-end
+  }
+}
 "#
             .to_string(),
         ),
         (
             "virtual/router".to_string(),
             r#"
-import "virtual/describe"
+mod "virtual/describe"
 
-export struct Router
-end
+pub struct Router {
+}
 
-export impl Router
-  task serve(self): int
+pub impl Router {
+  fn serve(self) -> int {
     return 1
-  end
-end
+  }
+}
 
-export impl Describe for Router
-end
+pub impl Describe for Router {
+}
 "#
             .to_string(),
         ),
@@ -1181,7 +1183,7 @@ end
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-import "virtual/router"
+mod "virtual/router"
 let router = Router()
 let server = spawn router.serve()
 let description = spawn router.describe()
@@ -1273,8 +1275,8 @@ fn pre_change_control_program_golden_matches_current_lowering() {
 #[test]
 fn spawn_effect_lookup_requires_the_selected_generic_impl_identity() {
     let source = r#"
-import "api"
-import "impls"
+mod "api"
+mod "impls"
 let int_holder: Holder<int> = Holder()
 let string_holder: Holder<string> = Holder()
 let int_task = spawn int_holder.go()
@@ -1283,12 +1285,12 @@ let string_task = spawn string_holder.go()
     let modules = HashMap::from([
         (
             "api".to_string(),
-            "export trait R<T>\n  task go(self): int ! ..e\nend\nexport struct Holder<T>\nend\n"
+            "pub trait R<T> {\n  fn go(self) -> int io\n}\npub struct Holder<T> {\n}\n"
                 .to_string(),
         ),
         (
             "impls".to_string(),
-            "import \"api\"\nexport impl R<int> for Holder<int>\n  task go(self): int ! pure\n    return 1\n  end\nend\nexport impl R<string> for Holder<string>\n  task go(self): int ! io\n    return perform io()\n  end\nend\n"
+            "mod \"api\"\npub impl R<int> for Holder<int> {\n  fn go(self) -> int pure {\n    return 1\n  }\n}\npub impl R<string> for Holder<string> {\n  fn go(self) -> int io {\n    return perform io()\n  }\n}\n"
                 .to_string(),
         ),
     ]);
@@ -1306,6 +1308,7 @@ let string_task = spawn string_holder.go()
             };
             match &target.kind {
                 HirStmtKind::Let {
+                    mutable: false,
                     value:
                         Some(
                             value @ HirExpr {
@@ -1360,6 +1363,7 @@ fn top_level_spawn_ids(program: &HirProgram) -> Vec<NodeIdRef> {
             };
             match &target.kind {
                 HirStmtKind::Let {
+                    mutable: false,
                     value:
                         Some(
                             value @ HirExpr {
@@ -1380,16 +1384,16 @@ fn required_dyn_trait_method_spawn_uses_declaration_effect_row() {
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-trait R
-  task go(self): int ! io
-end
-struct Holder
-end
-impl R for Holder
-  task go(self): int ! io
+trait R {
+  fn go(self) -> int io
+}
+struct Holder {
+}
+impl R for Holder {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
+  }
+}
 let holder: dyn R = Holder()
 let h = spawn holder.go()
 h.join()
@@ -1429,16 +1433,16 @@ fn required_dyn_trait_method_spawn_fails_closed_without_declaration_row() {
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-trait R
-  task go(self): int ! io
-end
-struct Holder
-end
-impl R for Holder
-  task go(self): int ! io
+trait R {
+  fn go(self) -> int io
+}
+struct Holder {
+}
+impl R for Holder {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
+  }
+}
 let holder: dyn R = Holder()
 let h = spawn holder.go()
 h.join()
@@ -1468,21 +1472,21 @@ fn diamond_supertrait_default_spawn_uses_shared_parent_key() {
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(
         r#"
-trait Parent
-  task go(self): int ! io
+trait Parent {
+  fn go(self) -> int io {
     return len([])
-  end
-end
-trait Left: Parent
-end
-trait Right: Parent
-end
-struct Holder
-end
-impl Left for Holder
-end
-impl Right for Holder
-end
+  }
+}
+trait Left: Parent {
+}
+trait Right: Parent {
+}
+struct Holder {
+}
+impl Left for Holder {
+}
+impl Right for Holder {
+}
 let holder = Holder()
 let h = spawn holder.go()
 h.join()

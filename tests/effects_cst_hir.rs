@@ -64,7 +64,9 @@ fn significant_tokens(node: &Arc<SyntaxNode>) -> Vec<String> {
 fn let_value(program: &HirProgram, index: usize) -> &HirExpr {
     match &program.stmts[index].kind {
         HirStmtKind::Let {
-            value: Some(expr), ..
+            mutable: false,
+            value: Some(expr),
+            ..
         } => expr,
         other => panic!("第 {index} 条语句不是带值的 let: {other:?}"),
     }
@@ -88,7 +90,7 @@ fn lower(source: &str) -> HirProgram {
 
 #[test]
 fn spawn_in_expression_position_is_a_spawn_expr() {
-    let source = "let w1 = spawn fn()\n  print(1)\nend\n";
+    let source = "let w1 = spawn fn() {\n  print(1)\n}\n";
     let root = parse(source);
     assert_eq!(root.to_text(), source, "CST 必须无损");
 
@@ -212,7 +214,7 @@ fn handle_has_body_and_handler_blocks_in_both_layers() {
 
 #[test]
 fn spawn_target_maps_to_three_hir_states() {
-    let source = "let a = spawn foo(1)\nlet b = spawn obj.run(2)\nlet c = spawn fn() 1 end\n";
+    let source = "let a = spawn foo(1)\nlet b = spawn obj.run(2)\nlet c = spawn fn() { 1 }\n";
     let program = lower(source);
 
     match &let_value(&program, 0).kind {
@@ -299,21 +301,19 @@ fn statement_position_uses_the_same_constructs() {
 }
 
 #[test]
-fn spawn_do_and_brace_forms_are_closures() {
-    let source = "let a = spawn do\n  foo()\nend\nlet b = spawn {\n  foo()\n}\n";
+fn spawn_brace_form_is_a_closure() {
+    let source = "let task = spawn {\n  foo()\n}\n";
     let root = parse(source);
     assert_eq!(root.to_text(), source, "CST 必须无损");
     let program = lower(source);
-    for index in 0..2 {
-        match &let_value(&program, index).kind {
-            HirExprKind::Spawn {
-                target: HirSpawnTarget::Expr(target),
-            } => assert!(
-                matches!(&target.kind, HirExprKind::Closure { .. }),
-                "spawn 的 do/花括号形式必须映射为零参闭包目标: {:?}",
-                target.kind
-            ),
-            other => panic!("第 {index} 个 spawn 的目标形态不对: {other:?}"),
-        }
+    match &let_value(&program, 0).kind {
+        HirExprKind::Spawn {
+            target: HirSpawnTarget::Expr(target),
+        } => assert!(
+            matches!(&target.kind, HirExprKind::Closure { .. }),
+            "spawn 的花括号形式必须映射为零参闭包目标: {:?}",
+            target.kind
+        ),
+        other => panic!("spawn 的目标形态不对: {other:?}"),
     }
 }

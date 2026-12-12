@@ -70,12 +70,12 @@ fn assignment_to_annotation_is_checked() {
 fn function_argument_types_are_checked() {
     assert_rejected(
         "positional_arg",
-        "task f(x: int): int\n  return x\nend\nf(\"s\")\n",
+        "fn f(x: int) -> int {\n  return x\n}\nf(\"s\")\n",
         "expected int",
     );
     assert_rejected(
         "named_arg",
-        "task g(a: int): int\n  return a\nend\ng(a = \"s\")\n",
+        "fn g(a: int) -> int {\n  return a\n}\ng(a = \"s\")\n",
         "expected int",
     );
 }
@@ -88,12 +88,12 @@ fn function_argument_types_are_checked() {
 fn return_types_are_checked() {
     assert_rejected(
         "return_statement",
-        "task f(): string\n  return 1\nend\nf()\n",
+        "fn f() -> string {\n  return 1\n}\nf()\n",
         "expected string",
     );
     assert_rejected(
         "body_value",
-        "task f(): int\n  1.5\nend\nf()\n",
+        "fn f() -> int {\n  1.5\n}\nf()\n",
         "expected int",
     );
 }
@@ -155,9 +155,9 @@ fn unknown_method_on_static_receiver_is_rejected() {
         ("result", "let r = Ok(1)\nr.bogus()\n"),
         (
             "struct",
-            "struct P\n  a: int\nend\nlet p = P(a = 1)\np.bogus()\n",
+            "struct P {\n  a: int\n}\nlet p = P(a = 1)\np.bogus()\n",
         ),
-        ("enum", "enum E\n  A\nend\nlet e = E::A\ne.bogus()\n"),
+        ("enum", "enum E {\n  A\n}\nlet e = E::A\ne.bogus()\n"),
         ("tuple", "let t = (1, \"x\")\nt.bogus()\n"),
     ];
     for (name, source) in cases {
@@ -211,10 +211,10 @@ fn imported_module_body_errors_are_reported() {
     let mut modules: HashMap<String, String> = HashMap::new();
     modules.insert(
         "badmod".to_string(),
-        "export task g(): int\n  let x: string = 1\n  return 0\nend\n".to_string(),
+        "pub fn g() -> int {\n  let x: string = 1\n  return 0\n}\n".to_string(),
     );
     let error = pipeline::compile_source_with_diagnostics(
-        "import \"badmod\"\ng()\n",
+        "mod \"badmod\"\ng()\n",
         Some(&modules),
         OptLevel::default(),
     )
@@ -244,10 +244,10 @@ fn imported_function_arguments_are_checked() {
     let mut modules: HashMap<String, String> = HashMap::new();
     modules.insert(
         "negmod".to_string(),
-        "export task f(x: int): int\n  return x\nend\n".to_string(),
+        "pub fn f(x: int) -> int {\n  return x\n}\n".to_string(),
     );
     let error = pipeline::compile_source_with_diagnostics(
-        "import \"negmod\"\nf(\"s\")\n",
+        "mod \"negmod\"\nf(\"s\")\n",
         Some(&modules),
         OptLevel::default(),
     )
@@ -263,7 +263,7 @@ fn imported_function_arguments_are_checked() {
     }
     // 同一模块的正确调用必须通过（防「导入函数一律拒绝」）。
     let ok = pipeline::compile_source_with_diagnostics(
-        "import \"negmod\"\nf(1)\n",
+        "mod \"negmod\"\nf(1)\n",
         Some(&modules),
         OptLevel::default(),
     );
@@ -303,7 +303,7 @@ fn explicit_any_is_a_dynamic_escape() {
     assert_accepted("any_field", "let x: any = 1\nlet y = x.whatever\n");
     assert_accepted(
         "any_call_param",
-        "task f(v: any): any\n  return v\nend\nf(1)\n",
+        "fn f(v: any) -> any {\n  return v\n}\nf(1)\n",
     );
 }
 
@@ -335,7 +335,7 @@ fn scalar_receiver_method_names_stay_runtime() {
 fn dict_key_method_dispatch_stays_runtime() {
     assert_accepted(
         "dict_closure_field_call",
-        "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nops.add(2, 3)\n",
+        "let ops: dict<any, any> = {\"add\": fn(a, b) { a + b }}\nops.add(2, 3)\n",
     );
     // 但 dict 的已登记方法仍受类型约束。
     assert_rejected(
@@ -350,10 +350,10 @@ fn dict_key_method_dispatch_stays_runtime() {
 fn struct_field_call_stays_runtime() {
     assert_accepted(
         "struct_callable_field",
-        "struct S\n  f: any\nend\nlet s = S(f = fn(x) x end)\ns.f(1)\n",
+        "struct S {\n  f: any\n}\nlet s = S(f = fn(x) { x })\ns.f(1)\n",
     );
     assert_accepted(
         "struct_value_field",
-        "struct S\n  n: int\nend\nlet s = S(n = 1)\nlet v = s.n()\n",
+        "struct S {\n  n: int\n}\nlet s = S(n = 1)\nlet v = s.n()\n",
     );
 }

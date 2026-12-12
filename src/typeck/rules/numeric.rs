@@ -201,6 +201,24 @@ pub(crate) fn lint_untrusted_conversions(
     diagnostics
 }
 
+fn walk_place(
+    place: &crate::hir::HirPlace,
+    results: &TypeckResults<NodeIdRef>,
+    trusted: &mut HashMap<String, bool>,
+    diagnostics: &mut Vec<Diagnostic>,
+) {
+    match place {
+        crate::hir::HirPlace::Local(_) => {}
+        crate::hir::HirPlace::Field { object, .. } => {
+            walk_place(object, results, trusted, diagnostics)
+        }
+        crate::hir::HirPlace::Index { object, index } => {
+            walk_place(object, results, trusted, diagnostics);
+            walk_expr(index, results, trusted, diagnostics);
+        }
+    }
+}
+
 fn walk_stmt(
     stmt: &HirStmt,
     results: &TypeckResults<NodeIdRef>,
@@ -214,6 +232,7 @@ fn walk_stmt(
             }
         }
         HirStmtKind::Let {
+            mutable: _,
             name,
             value,
             init_body,
@@ -228,17 +247,9 @@ fn walk_stmt(
             }
         }
         HirStmtKind::Assign { target, value } => {
+            walk_place(target, results, trusted, diagnostics);
             let value_trusted = walk_expr(value, results, trusted, diagnostics);
-            trusted.insert(target.clone(), value_trusted);
-        }
-        HirStmtKind::IndexAssign {
-            object,
-            index,
-            value,
-        } => {
-            walk_expr(object, results, trusted, diagnostics);
-            walk_expr(index, results, trusted, diagnostics);
-            walk_expr(value, results, trusted, diagnostics);
+            trusted.insert(target.root_name().to_string(), value_trusted);
         }
         HirStmtKind::Expr(expr) | HirStmtKind::Return(Some(expr)) => {
             walk_expr(expr, results, trusted, diagnostics);

@@ -84,7 +84,7 @@ fn assert_task_equiv(source: &str) {
 fn basic_pipeline_runs_without_panic() {
     optimize_without_panic("let x = 1 + 2\nprint(x)\n", OptLevel::Basic);
     optimize_without_panic(
-        "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(acc)\n",
+        "let mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(acc)\n",
         OptLevel::Basic,
     );
     optimize_without_panic("let x = 42\nlet y = x * 2\nprint(y)\n", OptLevel::Basic);
@@ -94,7 +94,7 @@ fn basic_pipeline_runs_without_panic() {
 fn aggressive_pipeline_runs_without_panic() {
     optimize_without_panic("let x = 1 + 2\nprint(x)\n", OptLevel::Aggressive);
     optimize_without_panic(
-        "let acc = 0\nlet i = 0\nwhile i < 5\n  acc = acc + i\n  i = i + 1\nend\nprint(acc)\n",
+        "let mut acc = 0\nlet mut i = 0\nwhile i < 5 {\n  acc = acc + i\n  i = i + 1\n}\nprint(acc)\n",
         OptLevel::Aggressive,
     );
 }
@@ -104,7 +104,7 @@ fn aggressive_pipeline_runs_without_panic() {
 #[test]
 fn task_arithmetic_equiv() {
     // 与 tier0_replacement 已验证的 task 形态一致（字面量运算 + print）
-    assert_task_equiv("task main()\n  let x = 1 + 2\n  print(x)\n  return x\nend\n");
+    assert_task_equiv("fn main() {\n  let x = 1 + 2\n  print(x)\n  return x\n}\n");
 }
 
 // ─── 3. 顶层显式 return 等价性（v0.75.7 rename 修复后应成立）─────────
@@ -155,7 +155,7 @@ fn top_level_reassignment_equiv() {
 #[test]
 fn task_loop_equiv() {
     assert_task_equiv(
-        "task main()\n  let acc = 0\n  for i in [1, 2, 3]\n    acc = acc + i\n  end\n  return acc\nend\n",
+        "fn main() {\n  let mut acc = 0\n  for i in [1, 2, 3] {\n    acc = acc + i\n  }\n  return acc\n}\n",
     );
 }
 
@@ -197,7 +197,7 @@ fn deconstruct_skips_return_none() {
 
 #[test]
 fn taskdef_survives_ssa_optimization() {
-    let source = "task main()\n  return 1 + 2\nend\n";
+    let source = "fn main() {\n  return 1 + 2\n}\n";
     let (mut prog, _witnesses) =
         mora::test_support::pipeline::compile_and_opt(source, Some(OptLevel::None))
             .expect("compile");

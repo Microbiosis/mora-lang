@@ -14,7 +14,9 @@ fn infer(source: &str) -> (HirInferOutput, HirProgram) {
 fn let_value_expr(program: &HirProgram, index: usize) -> &HirExpr {
     match &program.stmts[index].kind {
         HirStmtKind::Let {
-            value: Some(expr), ..
+            mutable: false,
+            value: Some(expr),
+            ..
         } => expr,
         other => panic!("第 {index} 条语句不是带值的 let: {other:?}"),
     }
@@ -80,7 +82,7 @@ fn unannotated_fn_return_type_is_concrete_after_body_inference() {
     // 回归：无返回标注的 task 其返回元变量必须在体推断后解成具体类型，
     // 否则函数 scheme 会留下本应早已确定的类型参数（LSP hover 显示
     // forall<'t>. fn (int) -> fn (int) -> 't 而不是 -> int）。
-    let (output, program) = infer("task add(x: Int, y: Int)\n  return x + y\nend\n");
+    let (output, program) = infer("fn add(x: Int, y: Int) {\n  return x + y\n}\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let scheme = fn_def_binding(&output, &program);
     assert!(
@@ -106,7 +108,7 @@ fn string_concatenation_has_concrete_string_type() {
 #[test]
 fn struct_constructor_rejects_missing_required_field() {
     // 有默认值的字段可省略，无默认值的字段必须给出。
-    let (output, _) = infer("struct Pt\n  x: int\n  y: int = 0\nend\nlet p = Pt()\n");
+    let (output, _) = infer("struct Pt {\n  x: int\n  y: int = 0\n}\nlet p = Pt()\n");
     assert!(
         output
             .errors
@@ -115,7 +117,7 @@ fn struct_constructor_rejects_missing_required_field() {
         "缺 required field 必须报具体诊断: {:?}",
         output.errors
     );
-    let (output, _) = infer("struct Pt\n  x: int\n  y: int = 0\nend\nlet p = Pt(1)\n");
+    let (output, _) = infer("struct Pt {\n  x: int\n  y: int = 0\n}\nlet p = Pt(1)\n");
     assert!(
         !output
             .errors
@@ -128,7 +130,7 @@ fn struct_constructor_rejects_missing_required_field() {
 
 #[test]
 fn struct_field_default_value_must_match_declared_type() {
-    let (output, _) = infer("struct Pt\n  x: int = \"bad\"\nend\n");
+    let (output, _) = infer("struct Pt {\n  x: int = \"bad\"\n}\n");
     assert!(
         output.errors.iter().any(|error| error
             .hint
@@ -141,7 +143,7 @@ fn struct_field_default_value_must_match_declared_type() {
 
 #[test]
 fn enum_variant_arity_is_static_error() {
-    let (output, _) = infer("enum E\n  A(int)\nend\nlet x = E::A(1, 2)\n");
+    let (output, _) = infer("enum E {\n  A(int)\n}\nlet x = E::A(1, 2)\n");
     assert!(
         output
             .errors
@@ -151,7 +153,7 @@ fn enum_variant_arity_is_static_error() {
         output.errors
     );
     let (output, _) =
-        infer("enum E\n  A(int)\nend\nlet x = E::A(1)\nmatch x with\n  E::A(a, b) -> a\nend\n");
+        infer("enum E {\n  A(int)\n}\nlet x = E::A(1)\nmatch x {\n  E::A(a, b) -> a\n}\n");
     assert!(
         output
             .errors
@@ -165,7 +167,7 @@ fn enum_variant_arity_is_static_error() {
 #[test]
 fn impl_must_provide_required_trait_methods() {
     let (output, _) = infer(
-        "trait Foo\n  task bar(self): int\nend\nstruct S\n  x: int\nend\nimpl Foo for S\nend\n",
+        "trait Foo {\n  fn bar(self) -> int\n}\nstruct S {\n  x: int\n}\nimpl Foo for S {\n}\n",
     );
     assert!(
         output
@@ -177,7 +179,7 @@ fn impl_must_provide_required_trait_methods() {
     );
     // 有默认体的 trait 方法不强制 impl 提供。
     let (output, _) = infer(
-        "trait Foo\n  task bar(self): int\n    return 1\n  end\nend\nstruct S\n  x: int\nend\nimpl Foo for S\nend\n",
+        "trait Foo {\n  fn bar(self) -> int {\n    return 1\n  }\n}\nstruct S {\n  x: int\n}\nimpl Foo for S {\n}\n",
     );
     assert!(
         !output
@@ -191,7 +193,7 @@ fn impl_must_provide_required_trait_methods() {
 
 #[test]
 fn cyclic_supertraits_are_rejected() {
-    let (output, _) = infer("trait A: B\nend\ntrait B: A\nend\n");
+    let (output, _) = infer("trait A: B {\n}\ntrait B: A {\n}\n");
     assert!(
         output
             .errors
@@ -219,7 +221,7 @@ fn comparisons_return_bool() {
 
 #[test]
 fn if_branches_unify_and_promote() {
-    let source = "let a = if true then 1 else 2 end\nlet b = if true then 1 else 2.5 end\n";
+    let source = "let a = if true { 1 } else { 2 }\nlet b = if true { 1 } else { 2.5 }\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 0), Type::Int);
@@ -228,7 +230,7 @@ fn if_branches_unify_and_promote() {
 
 #[test]
 fn if_without_else_is_union_with_nil() {
-    let (output, program) = infer("let a = if true then 1 end\n");
+    let (output, program) = infer("let a = if true { 1 }\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(
         let_value_type(&output, &program, 0),
@@ -241,7 +243,7 @@ fn spawn_targets_are_inferred_and_undefined_callees_are_rejected() {
     // 旧行为证据：迁移期未定义被调名保持静默（本用例原名 ..._stay_silent）。
     // P1-3 起未定义自由函数调用必须静态拒绝（stage3a track3a2 同一判据），
     // spawn 的直接调用目标不例外；闭包目标仍得到 task_handle<闭包返回类型>。
-    let source = "let c = spawn fn() 1 end\nlet d = spawn missing_call()\n";
+    let source = "let c = spawn fn() { 1 }\nlet d = spawn missing_call()\n";
     let (output, program) = infer(source);
     assert_eq!(
         output.errors.len(),
@@ -311,7 +313,7 @@ fn annotated_let_mismatch_is_reported() {
 
 #[test]
 fn direct_call_uses_prescaned_signature() {
-    let source = "task add(a: int, b: int): int\nreturn a + b\nend\nlet x = add(1, 2)\n";
+    let source = "fn add(a: int, b: int) -> int {\nreturn a + b\n}\nlet x = add(1, 2)\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(program.stmts.len(), 2, "顶层应为 FnDef + let");
@@ -321,19 +323,19 @@ fn direct_call_uses_prescaned_signature() {
 #[test]
 fn direct_call_reports_argument_and_arity_errors() {
     let (argument_mismatch, _first) =
-        infer("task add(a: int, b: int): int\nreturn a + b\nend\nlet x = add(1, \"s\")\n");
+        infer("fn add(a: int, b: int) -> int {\nreturn a + b\n}\nlet x = add(1, \"s\")\n");
     assert!(
         !argument_mismatch.errors.is_empty(),
         "实参类型不匹配必须报错"
     );
     let (arity_mismatch, _second) =
-        infer("task add(a: int, b: int): int\nreturn a + b\nend\nlet x = add(1)\n");
+        infer("fn add(a: int, b: int) -> int {\nreturn a + b\n}\nlet x = add(1)\n");
     assert!(!arity_mismatch.errors.is_empty(), "实参个数不匹配必须报错");
 }
 
 #[test]
 fn generic_direct_call_instantiates_signature() {
-    let source = "task identity<T>(x: T): T\nreturn x\nend\nlet y = identity(1)\n";
+    let source = "fn identity<T>(x: T) -> T {\nreturn x\n}\nlet y = identity(1)\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(program.stmts.len(), 2, "顶层应为 FnDef + let");
@@ -344,7 +346,7 @@ fn generic_direct_call_instantiates_signature() {
 fn function_body_is_inferred() {
     // 构造族 3：函数体必须真的被遍历并推断。体里未绑定的变量必须报错，
     // 体里的每个表达式节点都要有结论。
-    let source = "task f()\nreturn missing + 1\nend\n";
+    let source = "fn f() {\nreturn missing + 1\n}\n";
     let (output, program) = infer(source);
     assert!(
         output
@@ -379,7 +381,7 @@ fn effect_constructs_are_not_treated_as_variables() {
     // 裸 perform，见 `hm::infer_program` 的 unhandled-effect 分支）。因此本
     // 断言拆成两条：① 不得出现「未绑定变量」误报；② 边界诊断只针对 Eff。
     let source =
-        "let w1 = spawn fn() 1 end\nlet r = perform Eff(1)\nlet h = handle Eff { 1 } { 2 }\n";
+        "let w1 = spawn fn() { 1 }\nlet r = perform Eff(1)\nlet h = handle Eff { 1 } { 2 }\n";
     let (output, program) = infer(source);
     assert!(
         !output
@@ -479,7 +481,7 @@ fn tuple_constant_index_yields_position_type() {
 
 #[test]
 fn struct_field_access_resolves_field_type() {
-    let source = "struct Point\n  x: int\n  y: int\nend\nlet p = Point(x = 1, y = 2)\nlet a = p.x\nlet b = p.y\n";
+    let source = "struct Point {\n  x: int\n  y: int\n}\nlet p = Point(x = 1, y = 2)\nlet a = p.x\nlet b = p.y\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 2), Type::Int);
@@ -490,7 +492,7 @@ fn struct_field_access_resolves_field_type() {
 fn generic_struct_field_access_infers_type_argument() {
     // 旧行为证据：迁移期此用例断言 `b.value` 为 Unknown（参数代换尚未接入）。
     // 现在构造点按字段值约束类型参数，字段访问给出代换后的 T（= int）。
-    let source = "struct Box<T>\n  value: T\nend\nlet b = Box(value = 1)\nlet v = b.value\n";
+    let source = "struct Box<T> {\n  value: T\n}\nlet b = Box(value = 1)\nlet v = b.value\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 2), Type::Int);
@@ -522,7 +524,7 @@ fn field_on_non_struct_is_rejected() {
 
 #[test]
 fn unknown_field_on_struct_is_rejected() {
-    let (output, _) = infer("struct S\n  x: int\nend\nlet s = S(x = 1)\nlet y = s.missing\n");
+    let (output, _) = infer("struct S {\n  x: int\n}\nlet s = S(x = 1)\nlet y = s.missing\n");
     assert!(
         !output.errors.is_empty(),
         "unknown field on a statically known struct must be rejected"
@@ -533,14 +535,10 @@ fn unknown_field_on_struct_is_rejected() {
 fn export_declaration_is_transparently_inferred() {
     // export 只影响跨模块可见性：被包裹的 let 必须登记绑定并推断其值，
     // 否则后续语句引用该名字会被误报成未绑定。
-    let source = "export let base = 41\nlet answer = base + 1\n";
+    let source = "pub let base = 41\nlet answer = base + 1\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    assert_eq!(
-        program.stmts.len(),
-        2,
-        "export 包裹的 let 必须翻译成一条语句"
-    );
+    assert_eq!(program.stmts.len(), 2, "pub 包裹的 let 必须翻译成一条语句");
     assert_eq!(
         let_value_type(&output, &program, 1),
         Type::Int,
@@ -552,13 +550,13 @@ fn export_declaration_is_transparently_inferred() {
 fn export_wrapped_fn_body_is_inferred() {
     // export 只影响跨模块可见性：被包裹的 FnDef 体在构造族 3 里照常推断，
     // 函数名也照常登记绑定结论（供 import 投影使用）。
-    let source = "export task f(x: int): int\nreturn x + 1\nend\n";
+    let source = "pub fn f(x: int) -> int {\nreturn x + 1\n}\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(
         output.results.expr_type_count(),
         expression_nodes(&program).len(),
-        "export 包裹的函数体表达式节点都要有结论"
+        "pub 包裹的函数体表达式节点都要有结论"
     );
     let binding = fn_def_binding(&output, &program);
     assert!(
@@ -618,14 +616,11 @@ fn imported_symbols_are_injected_before_inference() {
     let mut modules: HashMap<String, String> = HashMap::new();
     modules.insert(
         "mod_a.mora".to_string(),
-        "export let base = 41\nexport task inc(x: int): int\n  return x\nend\n".to_string(),
+        "pub let base = 41\npub fn inc(x: int) -> int {\n  return x\n}\n".to_string(),
     );
     let mut ids = NodeIdGen::new();
-    let program = parse_hir(
-        "import \"mod_a.mora\"\nlet a = base\nlet b = inc\n",
-        &mut ids,
-    )
-    .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
+    let program = parse_hir("mod \"mod_a.mora\"\nlet a = base\nlet b = inc\n", &mut ids)
+        .unwrap_or_else(|lower_errors| panic!("HIR 翻译必须成功: {lower_errors:?}"));
     let output = infer_program_with_modules(&program, Some(&modules));
     assert!(
         output.errors.is_empty(),
@@ -654,7 +649,7 @@ fn imported_symbols_are_injected_before_inference() {
 fn fn_body_parameters_feed_return_constraint() {
     // 形参入 env、体里的 a + b 走既有 Numeric 约束；返回注解与体的值类型
     // 相容，整体无诊断。调用点拿到注解的 int 返回类型。
-    let source = "task add(a: int, b: int): int\nreturn a + b\nend\nlet r = add(1, 2)\n";
+    let source = "fn add(a: int, b: int) -> int {\nreturn a + b\n}\nlet r = add(1, 2)\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 1), Type::Int);
@@ -669,7 +664,7 @@ fn fn_body_parameters_feed_return_constraint() {
 fn fn_body_return_mismatch_is_reported() {
     // 体返回 true 而注解是 int：Return 约束（return 表达式的类型必须与
     // 返回类型相容）必须报错，而不是被静默吞掉。
-    let source = "task f(x: int): int\nreturn true\nend\n";
+    let source = "fn f(x: int) -> int {\nreturn true\n}\n";
     let (output, _program) = infer(source);
     assert!(!output.errors.is_empty(), "返回类型不匹配必须报错");
     assert!(
@@ -684,9 +679,9 @@ fn fn_body_return_mismatch_is_reported() {
 
 #[test]
 fn fn_body_empty_return_must_match_return_type() {
-    let ok = infer("task f(): nil\nreturn\nend\n");
+    let ok = infer("fn f() -> nil {\nreturn\n}\n");
     assert!(ok.0.errors.is_empty(), "{:?}", ok.0.errors);
-    let bad = infer("task f(): int\nreturn\nend\n");
+    let bad = infer("fn f() -> int {\nreturn\n}\n");
     assert!(
         !bad.0.errors.is_empty(),
         "空 return 对 int 返回类型必须报错"
@@ -696,8 +691,8 @@ fn fn_body_empty_return_must_match_return_type() {
 #[test]
 fn polymorphic_fn_body_keeps_two_call_sites_independent() {
     // 第二阶段重新泛化后，函数仍是多态的：两个调用点各自实例化。
-    let source = "task identity<T>(x: T): T\nreturn x\nend\n\
-                      let a = identity(1)\nlet b = identity(\"s\")\n";
+    let source =
+        "fn identity<T>(x: T) -> T {\nreturn x\n}\nlet a = identity(1)\nlet b = identity(\"s\")\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 1), Type::Int);
@@ -708,7 +703,7 @@ fn polymorphic_fn_body_keeps_two_call_sites_independent() {
 fn inferred_return_type_is_visible_to_later_calls() {
     // 未注解的返回类型经体推断收敛成 int，第二阶段回填 scheme 后，后续
     // 调用点必须拿到 int（而不是 Unknown / 自由元变量）。
-    let source = "task answer()\nreturn 42\nend\nlet a = answer()\n";
+    let source = "fn answer() {\nreturn 42\n}\nlet a = answer()\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 1), Type::Int);
@@ -718,9 +713,9 @@ fn inferred_return_type_is_visible_to_later_calls() {
 fn inferred_parameter_type_is_checked_at_call_site() {
     // 未注解形参经 body 约束落到 int：调用点传 string 必须报错（反例），
     // 传 int 必须无错（正例）。证明重新泛化没有把已约束的形参盲泛化掉。
-    let positive = infer("task double(x)\nreturn x + 1\nend\nlet a = double(1)\n");
+    let positive = infer("fn double(x) {\nreturn x + 1\n}\nlet a = double(1)\n");
     assert!(positive.0.errors.is_empty(), "{:?}", positive.0.errors);
-    let negative = infer("task double(x)\nreturn x + 1\nend\nlet a = double(\"s\")\n");
+    let negative = infer("fn double(x) {\nreturn x + 1\n}\nlet a = double(\"s\")\n");
     assert!(
         !negative.0.errors.is_empty(),
         "体推导出形参是 int 后，string 实参必须报错"
@@ -731,8 +726,7 @@ fn inferred_parameter_type_is_checked_at_call_site() {
 fn recursive_function_body_is_inferred() {
     // 递归调用走预扫描 scheme 的实例化（与旧 HM 一致）；体推断覆盖 if 与
     // return，递归名不会把 body 的元变量带进重新泛化的自由变量集合。
-    let source = "task fact(n: int): int\nif n <= 1\nreturn 1\nend\n\
-                      return n * fact(n - 1)\nend\nlet r = fact(5)\n";
+    let source = "fn fact(n: int) -> int {\nif n <= 1 {\nreturn 1\n}\nreturn n * fact(n - 1)\n}\nlet r = fact(5)\n";
     let (output, program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(let_value_type(&output, &program, 1), Type::Int);
@@ -746,33 +740,30 @@ fn recursive_function_body_is_inferred() {
 #[test]
 fn while_loop_and_assign_are_inferred() {
     // while 条件约束为 bool，循环体在子作用域；Assign 对目标变量施加约束。
-    let source = "task sum_upto(n: int): int\nlet total = 0\nlet i = 0\n\
-                      while i < n\ntotal = total + i\ni = i + 1\nend\nreturn total\nend\n";
+    let source = "fn sum_upto(n: int) -> int {\nlet mut total = 0\nlet mut i = 0\nwhile i < n {\ntotal = total + i\ni = i + 1\n}\nreturn total\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
 
     let mismatch =
-        infer("task bad(n: int): int\nwhile \"not bool\"\nreturn 1\nend\nreturn 0\nend\n");
+        infer("fn bad(n: int) -> int {\nwhile \"not bool\" {\nreturn 1\n}\nreturn 0\n}\n");
     assert!(!mismatch.0.errors.is_empty(), "while 条件非 bool 必须报错");
 }
 
 #[test]
 fn assign_type_mismatch_is_reported() {
-    let source = "task f(): int\nlet x = 1\nx = \"s\"\nreturn x\nend\n";
+    let source = "fn f() -> int {\nlet mut x = 1\nx = \"s\"\nreturn x\n}\n";
     let (output, _program) = infer(source);
     assert!(!output.errors.is_empty(), "赋值类型不匹配必须报错");
 }
 
 #[test]
 fn for_loop_binds_element_type() {
-    let source = "task count(xs: list<int>): int\nlet total = 0\n\
-                      for x in xs\ntotal = total + x\nend\nreturn total\nend\n";
+    let source = "fn count(xs: list<int>) -> int {\nlet mut total = 0\nfor x in xs {\ntotal = total + x\n}\nreturn total\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
 
     let mismatch = infer(
-        "task bad(xs: list<string>): int\nwhile true\nreturn 1\nend\n\
-             for x in xs\nreturn x + 1\nend\nreturn 0\nend\n",
+        "fn bad(xs: list<string>) -> int {\nwhile true {\nreturn 1\n}\nfor x in xs {\nreturn x + 1\n}\nreturn 0\n}\n",
     );
     assert!(
         !mismatch.0.errors.is_empty(),
@@ -784,7 +775,7 @@ fn for_loop_binds_element_type() {
 fn unknown_body_value_is_guarded() {
     // 未覆盖构造（方法调用）返回 Unknown：Return 不得对返回注解施加约束，
     // 否则合法程序会被误报。这里旧检查器判合法，新推断器也必须沉默。
-    let source = "task f(): int\nreturn \"abc\".len()\nend\n";
+    let source = "fn f() -> int {\nreturn \"abc\".len()\n}\n";
     let (output, _program) = infer(source);
     assert!(
         output.errors.is_empty(),
@@ -796,7 +787,7 @@ fn unknown_body_value_is_guarded() {
 #[test]
 fn body_unknown_value_does_not_leak_annotation_errors() {
     // let 注解参与覆盖类型、初始值 Unknown：不得报错（沿用 Unknown 守卫）。
-    let source = "task f(): int\nlet x: int = \"abc\".len()\nreturn 1\nend\n";
+    let source = "fn f() -> int {\nlet x: int = \"abc\".len()\nreturn 1\n}\n";
     let (output, _program) = infer(source);
     assert!(
         output.errors.is_empty(),
@@ -807,16 +798,14 @@ fn body_unknown_value_does_not_leak_annotation_errors() {
 
 #[test]
 fn nested_blocks_in_body_use_lexical_scopes() {
-    let source = "task f(x: int): int\nif x > 0\nlet y = x + 1\nreturn y\nend\n\
-                      let y = x - 1\nreturn y\nend\n";
+    let source = "fn f(x: int) -> int {\nif x > 0 {\nlet y = x + 1\nreturn y\n}\nlet y = x - 1\nreturn y\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
 }
 
 #[test]
 fn logic_operators_and_unary_not_are_covered() {
-    let source = "task f(a: bool, b: bool): bool\nreturn a and b\nend\n\
-                      task g(a: bool): bool\nreturn not_marker or !a\nend\n";
+    let source = "fn f(a: bool, b: bool) -> bool {\nreturn a and b\n}\nfn g(a: bool) -> bool {\nreturn not_marker or !a\n}\n";
     let (output, _program) = infer(source);
     // not_marker 是未绑定变量：旧检查器同样报错；这里只要求 ! 的布尔约束成立。
     assert!(
@@ -827,7 +816,7 @@ fn logic_operators_and_unary_not_are_covered() {
         "or 的操作数必须被遍历: {:?}",
         output.errors
     );
-    let bad = infer("task f(a: int): bool\nreturn !a\nend\n");
+    let bad = infer("fn f(a: int) -> bool {\nreturn !a\n}\n");
     assert!(!bad.0.errors.is_empty(), "! 作用于 int 必须报错");
 }
 
@@ -847,6 +836,7 @@ fn try_unwraps_result_type_per_old_hm() {
     inferencer.bind_current(
         "r".to_string(),
         Binding {
+            mutable: false,
             ty: result_ty.clone(),
             callable: None,
         },
@@ -894,6 +884,7 @@ fn try_unwraps_nominal_option_enum() {
     inferencer.bind_current(
         "m".to_string(),
         Binding {
+            mutable: false,
             ty: Type::Concrete {
                 name: "Maybe".to_string(),
                 generics: vec![Type::Int],

@@ -25,12 +25,12 @@ pub struct Tokenizer {
   unk_id: int = 258
 }
 
-fn hex_digit(n: int): string {
+fn hex_digit(n: int) -> string {
   let digits = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f"]
   return digits[n & 15]
 }
 
-fn parse_hex_nibble(ch: string): int {
+fn parse_hex_nibble(ch: string) -> int {
   if ch == "0" { return 0}
   if ch == "1" { return 1}
   if ch == "2" { return 2}
@@ -51,13 +51,13 @@ fn parse_hex_nibble(ch: string): int {
 }
 
 // Canonical hex token representation for a single byte `0..255`, e.g. 65 -> "b41".
-pub fn byte_token_name(b: int): string {
+pub fn byte_token_name(b: int) -> string {
   let hi = (b >> 4) & 15
   let lo = b & 15
   return "b" + hex_digit(hi) + hex_digit(lo)
 }
 
-fn unwrap_int(v: any, fallback: int): int {
+fn unwrap_int(v: any, fallback: int) -> int {
   if v == nil {
     return fallback
   }
@@ -65,8 +65,8 @@ fn unwrap_int(v: any, fallback: int): int {
 }
 
 // Decode a single hex-byte token (`"b41"`) or merged token (`"b41+b42"`) into raw `bytes`.
-fn token_to_bytes(tok: string): bytes {
-  let out: bytes = b""
+fn token_to_bytes(tok: string) -> bytes {
+  let mut out: bytes = b""
   let parts = tok.split("+")
   for part in parts {
     if part.byte_len() == 3 and part.byte_at(0) == 98 {
@@ -86,10 +86,10 @@ fn token_to_bytes(tok: string): bytes {
 }
 
 // Construct the base 259-token lossless byte-level tokenizer (256 bytes + <bos>, <eos>, <unk>).
-pub fn byte_level_base_tokenizer(): Tokenizer {
-  let vocab: list<string> = []
-  let t2i: dict<string, int> = {}
-  let b = 0
+pub fn byte_level_base_tokenizer() -> Tokenizer {
+  let mut vocab: list<string> = []
+  let mut t2i: dict<string, int> = {}
+  let mut b = 0
   while b < 256 {
     let name = byte_token_name(b)
     vocab = vocab.push(name)
@@ -102,22 +102,23 @@ pub fn byte_level_base_tokenizer(): Tokenizer {
   t2i = t2i.set("<eos>", 257)
   vocab = vocab.push("<unk>")
   t2i = t2i.set("<unk>", 258)
-  let merges: list<BpeMerge> = []
-  let ranks: dict<string, int> = {}
+  let mut merges: list<BpeMerge> = []
+  let mut ranks: dict<string, int> = {}
   return Tokenizer(vocab = vocab, token_to_id = t2i, merges = merges, merge_ranks = ranks, bos_id = 256, eos_id = 257, unk_id = 258)
 }
 
 // Construct a `Tokenizer` from explicit vocab list and `"left right"` BPE merge strings.
-pub fn from_vocab_and_merges(vocab: list<string>, merge_lines: list<string>, bos_id: int = 256, eos_id: int = 257, unk_id: int = 258): Tokenizer {
-  let t2i: dict<string, int> = {}
-  let i = 0
+pub fn from_vocab_and_merges(vocab: list<string>, merge_lines: list<string>, bos_id: int = 256, eos_id: int = 257, unk_id: int = 258) -> Tokenizer {
+  let mut vocab = vocab
+  let mut t2i: dict<string, int> = {}
+  let mut i = 0
   while i < vocab.len() {
     t2i = t2i.set(vocab[i], i)
     i = i + 1
   }
-  let merges: list<BpeMerge> = []
-  let ranks: dict<string, int> = {}
-  let r = 0
+  let mut merges: list<BpeMerge> = []
+  let mut ranks: dict<string, int> = {}
+  let mut r = 0
   while r < merge_lines.len() {
     let line = merge_lines[r].trim()
     let parts = line.split(" ")
@@ -140,19 +141,19 @@ pub fn from_vocab_and_merges(vocab: list<string>, merge_lines: list<string>, bos
 }
 
 // Train a real frequency-ranked byte-level BPE tokenizer from `corpus` with up to `num_merges` merges.
-pub fn train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer {
+pub fn train_bpe(corpus: list<string>, num_merges: int = 32) -> Tokenizer {
   let base = byte_level_base_tokenizer()
-  let vocab = base.vocab
-  let t2i = base.token_to_id
-  let merges: list<BpeMerge> = []
-  let ranks: dict<string, int> = {}
+  let mut vocab = base.vocab
+  let mut t2i = base.token_to_id
+  let mut merges: list<BpeMerge> = []
+  let mut ranks: dict<string, int> = {}
 
   // Convert every corpus document into initial byte-token sequences
-  let seqs: list<list<string>> = []
+  let mut seqs: list<list<string>> = []
   for doc in corpus {
     let doc_blen = doc.byte_len()
-    let syms: list<string> = []
-    let bi = 0
+    let mut syms: list<string> = []
+    let mut bi = 0
     while bi < doc_blen {
       syms = syms.push(byte_token_name(doc.byte_at(bi)))
       bi = bi + 1
@@ -162,13 +163,13 @@ pub fn train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer {
     }
   }
 
-  let step = 0
+  let mut step = 0
   while step < num_merges {
-    let counts: dict<string, int> = {}
-    let best_key = ""
-    let best_count = 1
+    let mut counts: dict<string, int> = {}
+    let mut best_key = ""
+    let mut best_count = 1
     for seq in seqs {
-      let j = 0
+      let mut j = 0
       while j + 1 < seq.len() {
         let key = seq[j] + " " + seq[j + 1]
         let next_c = unwrap_int(counts.get(key), 0) + 1
@@ -195,10 +196,10 @@ pub fn train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer {
       t2i = t2i.set(merged, nid)
     }
     // Apply merge across all sequences
-    let next_seqs: list<list<string>> = []
+    let mut next_seqs: list<list<string>> = []
     for seq in seqs {
-      let out: list<string> = []
-      let j = 0
+      let mut out: list<string> = []
+      let mut j = 0
       while j < seq.len() {
         if j + 1 < seq.len() and seq[j] == left and seq[j + 1] == right {
           out = out.push(merged)
@@ -218,14 +219,14 @@ pub fn train_bpe(corpus: list<string>, num_merges: int = 32): Tokenizer {
 }
 
 // Load a BPE `Tokenizer` from GGUF metadata dictionary (`tokenizer.ggml.tokens` & `tokenizer.ggml.merges`).
-pub fn from_gguf_metadata(meta: dict<string, any>): Tokenizer {
+pub fn from_gguf_metadata(meta: dict<string, any>) -> Tokenizer {
   let raw_tokens = meta.get("tokenizer.ggml.tokens")
   let raw_merges = meta.get("tokenizer.ggml.merges")
   let bos_raw = meta.get("tokenizer.ggml.bos_token_id")
   let eos_raw = meta.get("tokenizer.ggml.eos_token_id")
   let unk_raw = meta.get("tokenizer.ggml.unknown_token_id")
 
-  let vocab: list<string> = []
+  let mut vocab: list<string> = []
   if raw_tokens != nil {
     for tok in raw_tokens {
       vocab = vocab.push(str(tok))
@@ -235,7 +236,7 @@ pub fn from_gguf_metadata(meta: dict<string, any>): Tokenizer {
     return byte_level_base_tokenizer()
   }
 
-  let merge_lines: list<string> = []
+  let mut merge_lines: list<string> = []
   if raw_merges != nil {
     for m in raw_merges {
       merge_lines = merge_lines.push(str(m))
@@ -248,18 +249,18 @@ pub fn from_gguf_metadata(meta: dict<string, any>): Tokenizer {
 }
 
 pub impl Tokenizer {
-  fn vocab_size(self): int {
+  fn vocab_size(self) -> int {
     return self.vocab.len()
   }
 
   // Export GGUF-standard `tokenizer.ggml.*` metadata entries compatible with `std/nn/gguf`.
-  fn to_gguf_metadata(self): dict<string, any> {
-    let m: dict<string, any> = {}
-    let merge_strs: list<any> = []
+  fn to_gguf_metadata(self) -> dict<string, any> {
+    let mut m: dict<string, any> = {}
+    let mut merge_strs: list<any> = []
     for mg in self.merges {
       merge_strs = merge_strs.push(mg.left + " " + mg.right)
     }
-    let tok_any: list<any> = []
+    let mut tok_any: list<any> = []
     for t in self.vocab {
       tok_any = tok_any.push(t)
     }
@@ -273,17 +274,17 @@ pub impl Tokenizer {
   }
 
   // Encode arbitrary UTF-8 `text` into BPE token IDs using greedy lowest-rank pair merges.
-  fn encode(self, text: string, add_bos: bool = false, add_eos: bool = false): list<int> {
-    let ids: list<int> = []
+  fn encode(self, text: string, add_bos: bool = false, add_eos: bool = false) -> list<int> {
+    let mut ids: list<int> = []
     if add_bos {
       ids = ids.push(self.bos_id)
     }
     if text != "" {
       let text_blen = text.byte_len()
-      let syms: list<string> = []
-      let bi = 0
+      let mut syms: list<string> = []
+      let mut bi = 0
       while bi < text_blen {
-        let b = text.byte_at(bi)
+        let mut b = text.byte_at(bi)
         let bname = byte_token_name(b)
         if self.token_to_id.get(bname) != nil {
           syms = syms.push(bname)
@@ -297,10 +298,10 @@ pub impl Tokenizer {
 
       // Iteratively merge lowest-rank adjacent BPE pair
       while syms.len() >= 2 {
-        let best_rank = 1000000000
-        let best_idx = -1
-        let best_merged = ""
-        let i = 0
+        let mut best_rank = 1000000000
+        let mut best_idx = -1
+        let mut best_merged = ""
+        let mut i = 0
         while i + 1 < syms.len() {
           let key = syms[i] + " " + syms[i + 1]
           let rk = unwrap_int(self.merge_ranks.get(key), -1)
@@ -314,8 +315,8 @@ pub impl Tokenizer {
         if best_idx < 0 {
           break
         }
-        let next_syms: list<string> = []
-        let j = 0
+        let mut next_syms: list<string> = []
+        let mut j = 0
         while j < syms.len() {
           if j == best_idx {
             next_syms = next_syms.push(best_merged)
@@ -340,8 +341,8 @@ pub impl Tokenizer {
   }
 
   // Losslessly decode token IDs back into a UTF-8 string (RFC 3629 replacement on partial streaming bytes).
-  fn decode(self, ids: list<int>, skip_special: bool = true): string {
-    let out_bytes: bytes = b""
+  fn decode(self, ids: list<int>, skip_special: bool = true) -> string {
+    let mut out_bytes: bytes = b""
     for tid in ids {
       if skip_special and(tid == self.bos_id or tid == self.eos_id or tid == self.unk_id) {
         continue

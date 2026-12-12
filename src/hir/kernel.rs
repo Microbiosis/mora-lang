@@ -8,7 +8,7 @@
 //! 降级期同时完成标量类型检查并分配值语义 [`SharedSiteId`]；后端代码生成仍留在
 //! `runtime/gpu/kernel_compiler.rs`，只消费现成的 KernelProgram。
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::common::kernel_ir::{
     KernelBinOp, KernelExpr, KernelParam, KernelProgram, KernelScalarType, KernelSharedArray,
@@ -16,7 +16,7 @@ use crate::common::kernel_ir::{
 };
 use crate::common::{BinaryOp, DType, Literal};
 use crate::error::{MoraError, MoraResult};
-use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirStmt, HirStmtKind};
+use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirPlace, HirStmt, HirStmtKind};
 
 struct KernelLowerCtx {
     kernel_name: String,
@@ -24,6 +24,7 @@ struct KernelLowerCtx {
     buf_params: HashMap<String, (usize, KernelScalarType)>,
     shared_arrays: HashMap<String, (usize, KernelScalarType)>,
     locals: HashMap<String, KernelScalarType>,
+    mutable_locals: HashSet<String>,
     /// 本地单调分配的共享内存站点身份（随 MORABC02 v4 持久化）。
     /// 表达式降低走 &self（只读遍历），身份分配是唯一内部可变状态，故用 Cell。
     next_shared_site: std::cell::Cell<u32>,
@@ -50,6 +51,7 @@ impl KernelLowerCtx {
             buf_params,
             shared_arrays,
             locals: HashMap::new(),
+            mutable_locals: HashSet::new(),
             next_shared_site: std::cell::Cell::new(0),
         }
     }
@@ -79,6 +81,7 @@ impl KernelLowerCtx {
             }
             HirStmtKind::Let {
                 name,
+                mutable,
                 type_hint,
                 value,
                 ..
@@ -107,6 +110,11 @@ impl KernelLowerCtx {
                     )));
                 }
                 self.locals.insert(name.clone(), ty);
+                if *mutable {
+                    self.mutable_locals.insert(name.clone());
+                } else {
+                    self.mutable_locals.remove(name);
+                }
                 out.push(KernelStmt::Let {
                     name: name.clone(),
                     ty,
@@ -114,91 +122,100 @@ impl KernelLowerCtx {
                 });
                 Ok(())
             }
-            HirStmtKind::Assign { target, value } => {
-                let Some(&target_ty) = self.locals.get(target) else {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': cannot assign to undeclared local '{}' (parameters are read-only; declare with 'let')",
-                        self.kernel_name, target
-                    )));
-                };
-                let expr = self.lower_expr(value, Some(target_ty))?;
-                if expr.ty() != target_ty {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': cannot assign {} to local '{}' of type {}",
-                        self.kernel_name,
-                        expr.ty().canonical_name(),
-                        target,
-                        target_ty.canonical_name()
-                    )));
+            HirStmtKind::Assign { target, value } => match target {
+                HirPlace::Local(target) => {
+                    let Some(&target_ty) = self.locals.get(target) else {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': cannot assign to undeclared local '{}' (parameters are read-only; declare with 'let mut')",
+                            self.kernel_name, target
+                        )));
+                    };
+                    if !self.mutable_locals.contains(target) {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': cannot assign to immutable local '{}'; declare it with 'let mut'",
+                            self.kernel_name, target
+                        )));
+                    }
+                    let expr = self.lower_expr(value, Some(target_ty))?;
+                    if expr.ty() != target_ty {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': cannot assign {} to local '{}' of type {}",
+                            self.kernel_name,
+                            expr.ty().canonical_name(),
+                            target,
+                            target_ty.canonical_name()
+                        )));
+                    }
+                    out.push(KernelStmt::Assign {
+                        name: target.clone(),
+                        expr,
+                    });
+                    Ok(())
                 }
-                out.push(KernelStmt::Assign {
-                    name: target.clone(),
-                    expr,
-                });
-                Ok(())
-            }
-            HirStmtKind::IndexAssign {
-                object,
-                index,
-                value,
-            } => {
-                let HirExprKind::Variable(buf_name) = &object.kind else {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': store target must be a buffer parameter or shared array name",
-                        self.kernel_name
-                    )));
-                };
-                enum StoreTarget {
-                    Global(usize, KernelScalarType),
-                    Shared(usize, KernelScalarType),
+                HirPlace::Index { object, index } => {
+                    let HirPlace::Local(buf_name) = object.as_ref() else {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': store target must be a buffer parameter or shared array name",
+                            self.kernel_name
+                        )));
+                    };
+                    enum StoreTarget {
+                        Global(usize, KernelScalarType),
+                        Shared(usize, KernelScalarType),
+                    }
+                    let target = if let Some(&(buf_param, elem_ty)) = self.buf_params.get(buf_name)
+                    {
+                        StoreTarget::Global(buf_param, elem_ty)
+                    } else if let Some(&(shared_idx, elem_ty)) = self.shared_arrays.get(buf_name) {
+                        StoreTarget::Shared(shared_idx, elem_ty)
+                    } else {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': '{}' is not a buffer parameter or shared array",
+                            self.kernel_name, buf_name
+                        )));
+                    };
+                    let elem_ty = match target {
+                        StoreTarget::Global(_, t) | StoreTarget::Shared(_, t) => t,
+                    };
+                    let idx_expr = self.lower_expr(index, Some(KernelScalarType::I32))?;
+                    if idx_expr.ty() != KernelScalarType::I32 {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': buffer index into '{}' must be i32, got {}",
+                            self.kernel_name,
+                            buf_name,
+                            idx_expr.ty().canonical_name()
+                        )));
+                    }
+                    let val_expr = self.lower_expr(value, Some(elem_ty))?;
+                    if val_expr.ty() != elem_ty {
+                        return Err(MoraError::Parse(format!(
+                            "kernel '{}': buffer '{}' expects {} elements, got {}",
+                            self.kernel_name,
+                            buf_name,
+                            elem_ty.canonical_name(),
+                            val_expr.ty().canonical_name()
+                        )));
+                    }
+                    match target {
+                        StoreTarget::Global(buf_param, _) => out.push(KernelStmt::Store {
+                            buf_param,
+                            index: idx_expr,
+                            value: val_expr,
+                        }),
+                        StoreTarget::Shared(shared_idx, _) => out.push(KernelStmt::StoreShared {
+                            site_id: self.alloc_shared_site(),
+                            shared_idx,
+                            index: idx_expr,
+                            value: val_expr,
+                        }),
+                    }
+                    Ok(())
                 }
-                let target = if let Some(&(buf_param, elem_ty)) = self.buf_params.get(buf_name) {
-                    StoreTarget::Global(buf_param, elem_ty)
-                } else if let Some(&(shared_idx, elem_ty)) = self.shared_arrays.get(buf_name) {
-                    StoreTarget::Shared(shared_idx, elem_ty)
-                } else {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': '{}' is not a buffer parameter or shared array",
-                        self.kernel_name, buf_name
-                    )));
-                };
-                let elem_ty = match target {
-                    StoreTarget::Global(_, t) | StoreTarget::Shared(_, t) => t,
-                };
-                let idx_expr = self.lower_expr(index, Some(KernelScalarType::I32))?;
-                if idx_expr.ty() != KernelScalarType::I32 {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': buffer index into '{}' must be i32, got {}",
-                        self.kernel_name,
-                        buf_name,
-                        idx_expr.ty().canonical_name()
-                    )));
-                }
-                let val_expr = self.lower_expr(value, Some(elem_ty))?;
-                if val_expr.ty() != elem_ty {
-                    return Err(MoraError::Parse(format!(
-                        "kernel '{}': buffer '{}' expects {} elements, got {}",
-                        self.kernel_name,
-                        buf_name,
-                        elem_ty.canonical_name(),
-                        val_expr.ty().canonical_name()
-                    )));
-                }
-                match target {
-                    StoreTarget::Global(buf_param, _) => out.push(KernelStmt::Store {
-                        buf_param,
-                        index: idx_expr,
-                        value: val_expr,
-                    }),
-                    StoreTarget::Shared(shared_idx, _) => out.push(KernelStmt::StoreShared {
-                        site_id: self.alloc_shared_site(),
-                        shared_idx,
-                        index: idx_expr,
-                        value: val_expr,
-                    }),
-                }
-                Ok(())
-            }
+                HirPlace::Field { .. } => Err(MoraError::Parse(format!(
+                    "kernel '{}': field assignment is not supported in GPU kernels",
+                    self.kernel_name
+                ))),
+            },
             HirStmtKind::While {
                 cond, body, label, ..
             } => {

@@ -37,12 +37,12 @@ fn typeck(src: &str) -> Result<(), String> {
 
 /// 宏必须定义在**顶层**（不在 `task main()` 体内）—— 实测放在体内会
 /// `Failed to parse at line 2`。
-const MACRO_M1: &str = "macro m1(a, b)\n  a + b\nend\n";
+const MACRO_M1: &str = "macro m1(a, b) {\n  a + b\n}\n";
 
 /// `into` → `List[α]`：同样收得住**容器**。
 #[test]
 fn into_returns_list() {
-    let ok = "let v: list<number> = into([1, 2], fn(x) x * 2 end)\nprint(1)\n";
+    let ok = "let v: list<number> = into([1, 2], fn(x) { x * 2 })\nprint(1)\n";
     assert!(
         typeck(ok).is_ok(),
         "`into` 必须接受 list 标注\n  src={ok:?}"
@@ -76,6 +76,6 @@ fn macroexpand_is_variadic() {
 /// `swap` 的结果类型只能宽松（回调返回值），但必须仍然可用。
 #[test]
 fn unconstrained_builtins_remain_usable() {
-    let src = "let a = atom(1)\nlet v = swap(a, fn(x) x + 1 end)\nprint(v)\n";
+    let src = "let a = atom(1)\nlet v = swap(a, fn(x) { x + 1 })\nprint(v)\n";
     assert!(typeck(src).is_ok(), "[swap] must remain usable");
 }

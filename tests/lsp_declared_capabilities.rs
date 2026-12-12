@@ -84,7 +84,7 @@ fn run_lines(lines: &[&str]) -> Vec<String> {
     bodies
 }
 
-const DOC: &str = "let Counter = 1\nlet f = fn(x) x + 1 end\nprint(Counter)\n";
+const DOC: &str = "let Counter = 1\nlet f = fn(x) { x + 1 }\nprint(Counter)\n";
 
 fn probe_lines(extra: &[&str]) -> Vec<String> {
     let mut lines: Vec<String> = vec![

@@ -1,22 +1,22 @@
-struct Pair
+struct Pair {
   left: int
   right: int
-end
+}
 
-impl Pair
-  task sum(self): int
+impl Pair {
+  fn sum(self) -> int {
     return self.left + self.right
-  end
-end
+  }
+}
 
-task compute(flag: bool): int
+fn compute(flag: bool) -> int {
   let p = Pair(left = 10, right = 5)
-  let adjust = fn(n: int) (n * 2) end
-  if flag
+  let adjust = fn(n: int) { (n * 2) }
+  if flag {
     return p.sum() + adjust(3)
-  else
+  } else {
     return p.left - p.right
-  end
-end
+  }
+}
 
 compute(true)

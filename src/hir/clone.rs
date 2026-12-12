@@ -10,7 +10,7 @@ use std::collections::VecDeque;
 
 use super::id::NodeIdGen;
 use super::node::{
-    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirSelectArm,
+    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirPlace, HirSelectArm,
     HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirStructField, HirTraitMethod,
 };
 use super::scope::{MacroScopeId, MacroScopeSet, MacroScopeTable};
@@ -533,6 +533,20 @@ fn rebuild_select_arms(src: &[HirSelectArm], kids: &mut Kids) -> Vec<HirSelectAr
         .collect()
 }
 
+fn rebuild_place(src: &HirPlace, kids: &mut Kids) -> HirPlace {
+    match src {
+        HirPlace::Local(name) => HirPlace::Local(name.clone()),
+        HirPlace::Field { object, field } => HirPlace::Field {
+            object: Box::new(rebuild_place(object, kids)),
+            field: field.clone(),
+        },
+        HirPlace::Index { object, index: _ } => HirPlace::Index {
+            object: Box::new(rebuild_place(object, kids)),
+            index: kids.expr(),
+        },
+    }
+}
+
 fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStmt {
     let kind = match &src.kind {
         HirStmtKind::Block(stmts) => {
@@ -540,22 +554,19 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
         }
         HirStmtKind::Let {
             name,
+            mutable,
             type_hint,
             value,
             init_body,
         } => HirStmtKind::Let {
             name: name.clone(),
+            mutable: *mutable,
             type_hint: type_hint.clone(),
             value: kids.opt_expr(value.is_some()),
             init_body: kids.opt_stmt_box(init_body.is_some()),
         },
-        HirStmtKind::Assign { target, .. } => HirStmtKind::Assign {
-            target: target.clone(),
-            value: kids.expr(),
-        },
-        HirStmtKind::IndexAssign { .. } => HirStmtKind::IndexAssign {
-            object: kids.expr(),
-            index: kids.expr(),
+        HirStmtKind::Assign { target, value: _ } => HirStmtKind::Assign {
+            target: rebuild_place(target, &mut kids),
             value: kids.expr(),
         },
         HirStmtKind::FnDef {

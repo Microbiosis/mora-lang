@@ -26,7 +26,7 @@ fn run_production(source: &str) -> Value {
 
 #[test]
 fn switch_arithmetic() {
-    let v = run_production("task main()\n  print(10i + 32i)\nend");
+    let v = run_production("fn main() {\n  print(10i + 32i)\n}");
     assert!(matches!(v, Value::Nil));
 }
 
@@ -45,7 +45,7 @@ fn switch_string_concat() {
 #[test]
 fn switch_if_else() {
     let v = run_production(
-        "task main()\n  let x = 5i\n  if x > 3i { print(\"big\") } else { print(\"small\") }\nend",
+        "fn main() {\n  let x = 5i\n  if x > 3i { print(\"big\") } else { print(\"small\") }\n}",
     );
     assert!(matches!(v, Value::Nil));
 }
@@ -53,7 +53,7 @@ fn switch_if_else() {
 #[test]
 fn switch_for_loop() {
     let v = run_production(
-        "task main()\n  let total = 0i\n  for i in [1, 2, 3] {\n    total = total + i\n  }\n  print(total)\nend",
+        "fn main() {\n  let mut total = 0i\n  for i in [1, 2, 3] {\n    total = total + i\n  }\n  print(total)\n}",
     );
     assert!(matches!(v, Value::Nil));
 }
@@ -95,7 +95,7 @@ fn switch_macro_factorial() {
 
 #[test]
 fn switch_nested_closures() {
-    let v = run_production("let add = fn(a) fn(b) a + b end end\nlet add5 = add(5i)\nadd5(3i)");
+    let v = run_production("let add = fn(a) { fn(b) { a + b } }\nlet add5 = add(5i)\nadd5(3i)");
     assert!(matches!(v, Value::Int(8)));
 }
 
@@ -115,7 +115,7 @@ fn switch_match_with_guard() {
 #[test]
 fn switch_list_comprehension_style() {
     let v = run_production(
-        "task main()\n  let nums = [1, 2, 3, 4, 5]\n  let total = 0i\n  for n in nums {\n    total = total + n\n  }\n  print(total)\nend",
+        "fn main() {\n  let nums = [1, 2, 3, 4, 5]\n  let mut total = 0i\n  for n in nums {\n    total = total + n\n  }\n  print(total)\n}",
     );
     assert!(matches!(v, Value::Nil));
 }

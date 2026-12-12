@@ -63,71 +63,71 @@ fn eval_checked_expect_runtime_err(src: &str) -> String {
 #[test]
 fn g2_try_result_option_and_nullable_runtime() {
     let src = r#"
-enum Res<T, E>
+enum Res<T, E> {
   Ok(T)
   Err(E)
-end
+}
 
-enum Opt<T>
+enum Opt<T> {
   Some(T)
   None
-end
+}
 
-task safe_div(a: int, b: int): Res<int, string>
-  if b == 0
+fn safe_div(a: int, b: int) -> Res<int, string> {
+  if b == 0 {
     return Res::Err("div_by_zero")
-  end
+  }
   return Res::Ok(a / b)
-end
+}
 
-task compute_res(a: int, b: int, c: int): Res<int, string>
+fn compute_res(a: int, b: int, c: int) -> Res<int, string> {
   let x = safe_div(a, b)?
   let y = safe_div(x, c)?
   return Res::Ok(y + 1)
-end
+}
 
-task find_pos(x: int): Opt<int>
-  if x > 0
+fn find_pos(x: int) -> Opt<int> {
+  if x > 0 {
     return Opt::Some(x * 2)
-  end
+  }
   return Opt::None
-end
+}
 
-task chain_opt(a: int, b: int): Opt<int>
+fn chain_opt(a: int, b: int) -> Opt<int> {
   let p = find_pos(a)?
   let q = find_pos(b)?
   return Opt::Some(p + q)
-end
+}
 
-task maybe_inc(x: int): int | nil
-  if x < 0
+fn maybe_inc(x: int) -> int | nil {
+  if x < 0 {
     return nil
-  end
+  }
   return x + 1
-end
+}
 
-task chain_nullable(a: int, b: int): int | nil
+fn chain_nullable(a: int, b: int) -> int | nil {
   let u = maybe_inc(a)?
   let v = maybe_inc(b)?
   return u * v
-end
+}
 
-let r_ok = match compute_res(100, 5, 4) with
+let r_ok = match compute_res(100, 5, 4) {
   Res::Ok(v) -> v
   Res::Err(_) -> -1
-end
-let r_err = match compute_res(100, 0, 4) with
+}
+let r_err = match compute_res(100, 0, 4) {
   Res::Ok(_) -> ""
   Res::Err(e) -> e
-end
-let o_some = match chain_opt(3, 4) with
+}
+let o_some = match chain_opt(3, 4) {
   Opt::Some(v) -> v
   Opt::None -> -1
-end
-let o_none = match chain_opt(3, -1) with
+}
+let o_none = match chain_opt(3, -1) {
   Opt::Some(v) -> v
   Opt::None -> -99
-end
+}
 let n_ok = chain_nullable(2, 3)
 let n_nil = chain_nullable(-5, 3)
 
@@ -155,10 +155,10 @@ fn g2_try_static_type_rejections() {
     // 1. `?` applied to plain `int`
     let errs = typecheck_errors(
         r#"
-task bad(): int | nil
+fn bad() -> int | nil {
   let x = 42?
   return x
-end
+}
 "#,
     );
     assert!(
@@ -169,17 +169,17 @@ end
     // 2. `?` on Result inside function returning non-Result `int`
     let errs = typecheck_errors(
         r#"
-enum Res<T, E>
+enum Res<T, E> {
   Ok(T)
   Err(E)
-end
-task f(): Res<int, string>
+}
+fn f() -> Res<int, string> {
   return Res::Ok(1)
-end
-task bad(): int
+}
+fn bad() -> int {
   let v = f()?
   return v
-end
+}
 "#,
     );
     assert!(
@@ -190,17 +190,17 @@ end
     // 3. `?` with mismatched Err payload type (`int` vs `string`)
     let errs = typecheck_errors(
         r#"
-enum Res<T, E>
+enum Res<T, E> {
   Ok(T)
   Err(E)
-end
-task f(): Res<int, int>
+}
+fn f() -> Res<int, int> {
   return Res::Err(404)
-end
-task bad(): Res<int, string>
+}
+fn bad() -> Res<int, string> {
   let v = f()?
   return Res::Ok(v)
-end
+}
 "#,
     );
     assert!(
@@ -211,13 +211,13 @@ end
     // 4. `?` on `int | nil` inside function returning non-nullable `int`
     let errs = typecheck_errors(
         r#"
-task f(): int | nil
+fn f() -> int | nil {
   return nil
-end
-task bad(): int
+}
+fn bad() -> int {
   let v = f()?
   return v
-end
+}
 "#,
     );
     assert!(
@@ -233,64 +233,64 @@ end
 #[test]
 fn g2_defer_lifo_normal_early_try_tailcall_and_loop() {
     let src = r#"
-enum Res<T, E>
+enum Res<T, E> {
   Ok(T)
   Err(E)
-end
+}
 
 let trace = atom([])
 
-task log(tag: string)
+fn log(tag: string) {
   swap(trace, fn(xs) => xs.push(tag))
-end
+}
 
-task normal_fn(): int
+fn normal_fn() -> int {
   defer log("n1")
-  defer do
+  defer {
     log("n2a")
     log("n2b")
-  end
+  }
   defer { log("n3") }
   log("body")
   return 10
-end
+}
 
-task early_return(flag: bool): int
+fn early_return(flag: bool) -> int {
   defer log("e1")
-  if flag
+  if flag {
     defer log("e_branch")
     return 7
-  end
+  }
   defer log("e_never")
   return 0
-end
+}
 
-task tail_helper(): int
+fn tail_helper() -> int {
   log("tail_helper")
   return 99
-end
+}
 
-task with_tail(): int
+fn with_tail() -> int {
   defer log("after_tail")
   tail_helper()
-end
+}
 
-task loop_defer(): nil
-  for i in [0, 1, 2]
+fn loop_defer() -> nil {
+  for i in [0, 1, 2] {
     defer log("L" + str(i))
-  end
-end
+  }
+}
 
-task fail_opt(): Res<int, string>
+fn fail_opt() -> Res<int, string> {
   return Res::Err("boom")
-end
+}
 
-task try_with_defer(): Res<int, string>
+fn try_with_defer() -> Res<int, string> {
   defer log("try_cleanup")
   let x = fail_opt()?
   defer log("try_unreachable")
   return Res::Ok(x)
-end
+}
 
 let a = normal_fn()
 let b = early_return(true)
@@ -339,16 +339,16 @@ fn g2_defer_runs_lifo_on_runtime_error_unwind() {
     let runnable = r#"
 let ch = channel(8)
 
-task inner(): int
+fn inner() -> int {
   defer ch.send("inner_first_reg")
   defer ch.send("inner_second_reg")
   return 1 / 0
-end
+}
 
-task outer(): int
+fn outer() -> int {
   defer ch.send("outer_cleanup")
   return inner()
-end
+}
 
 let h = spawn outer()
 let m1 = ch.recv()
@@ -371,47 +371,47 @@ let m3 = ch.recv()
 }
 
 // ═════════════════════════════════════════════════════════════════════════════
-// 3. G7: Explicit Function & Trait Effect Row Constraints (`! eff`)
+// 3. G7: Explicit Function & Trait Effect Row Constraints (`-> T row`)
 // ═════════════════════════════════════════════════════════════════════════════
 
 #[test]
 fn g7_explicit_effect_row_constraints_pass_and_reject() {
-    // Valid pure, io, io+async, sub-effecting, open row, and trait contract
+    // Valid pure, io, io+async, sub-effecting, declared row, and trait contract.
     let ok_src = r#"
-task pure_add(a: int, b: int): int ! pure
+fn pure_add(a: int, b: int) -> int pure {
   return a + b
-end
+}
 
-task sub_effect_io(x: int): int ! io
+fn sub_effect_io(x: int) -> int io {
   return pure_add(x, 1)
-end
+}
 
-task do_io_and_async(): int ! io, async
+fn do_io_and_async() -> int io, async {
   sleep(1)
   return 7
-end
+}
 
-task open_effects(): int ! {io, ..r}
+fn declared_effects() -> int io, async {
   sleep(1)
   return 9
-end
+}
 
-trait PureMath
-  task eval(self, x: int): int ! pure
-end
+trait PureMath {
+  fn eval(self, x: int) -> int pure
+}
 
-struct Scaler
+struct Scaler {
   k: int
-end
+}
 
-impl PureMath for Scaler
-  task eval(self, x: int): int ! pure
+impl PureMath for Scaler {
+  fn eval(self, x: int) -> int pure {
     return self.k * x
-  end
-end
+  }
+}
 
 let s = Scaler(k=3)
-[pure_add(2, 3), sub_effect_io(4), do_io_and_async(), open_effects(), s.eval(5)]
+[pure_add(2, 3), sub_effect_io(4), do_io_and_async(), declared_effects(), s.eval(5)]
 "#;
     let val = eval_checked(ok_src);
     assert_eq!(
@@ -428,39 +428,39 @@ let s = Scaler(k=3)
         )
     );
 
-    // Reject `! pure` performing `io` (`file.exists`)
+    // Reject `pure` performing `io` (`file.exists`)
     let errs = typecheck_errors(
         r#"
-task illegal_io(): bool ! pure
+fn illegal_io() -> bool pure {
   return file.exists("Cargo.toml")
-end
+}
 "#,
     );
     assert!(
         errs.iter().any(|e| e.contains("Effect row mismatch")),
-        "expected EffectRowMismatch for `! pure` doing io, got: {errs:?}"
+        "expected EffectRowMismatch for pure doing io, got: {errs:?}"
     );
 
-    // Reject `! pure` performing `async` (`sleep`)
+    // Reject `pure` performing `async` (`sleep`)
     let errs = typecheck_errors(
         r#"
-task illegal_async(): nil ! pure
+fn illegal_async() -> nil pure {
   sleep(1)
-end
+}
 "#,
     );
     assert!(
         errs.iter().any(|e| e.contains("Effect row mismatch")),
-        "expected EffectRowMismatch for `! pure` doing async, got: {errs:?}"
+        "expected EffectRowMismatch for pure doing async, got: {errs:?}"
     );
 
     // Reject `! pure` performing `io` inside `defer`
     let errs = typecheck_errors(
         r#"
-task illegal_defer_io(): int ! pure
+fn illegal_defer_io() -> int pure {
   defer file.exists("Cargo.toml")
   return 1
-end
+}
 "#,
     );
     assert!(
@@ -471,9 +471,9 @@ end
     // Reject `! io` performing `async`
     let errs = typecheck_errors(
         r#"
-task io_only_but_async(): nil ! io
+fn io_only_but_async() -> nil io {
   sleep(1)
-end
+}
 "#,
     );
     assert!(
@@ -484,18 +484,18 @@ end
     // Reject `impl PureMath` violating trait's `! pure` contract
     let errs = typecheck_errors(
         r#"
-trait PureMath
-  task eval(self, x: int): int ! pure
-end
-struct BadScaler
+trait PureMath {
+  fn eval(self, x: int) -> int pure
+}
+struct BadScaler {
   k: int
-end
-impl PureMath for BadScaler
-  task eval(self, x: int): int
+}
+impl PureMath for BadScaler {
+  fn eval(self, x: int) -> int {
     let _ = file.exists("Cargo.toml")
     return self.k * x
-  end
-end
+  }
+}
 "#,
     );
     assert!(
@@ -512,19 +512,19 @@ end
 fn g7_dim_expr_linear_arithmetic_typeck_and_const_generics() {
     // Valid arithmetic dims: const generics + matmul + linear unification
     let ok_src = r#"
-struct FFN<const D: int>
+struct FFN<const D: int> {
   up: Tensor<f32, [D, D * 4], cpu>
   down: Tensor<f32, [D * 4, D], cpu>
-end
+}
 
-task run_ffn(x: Tensor<f32, [2, 4], cpu>, m: FFN<4>): Tensor<f32, [2, 4], cpu>
+fn run_ffn(x: Tensor<f32, [2, 4], cpu>, m: FFN<4>) -> Tensor<f32, [2, 4], cpu> {
   let h = x @ m.up
   return h @ m.down
-end
+}
 
-task symbolic_proj<B, S, D>(x: Tensor<f32, [B, S + 1, D], cpu>, w: Tensor<f32, [D, D * 2], cpu>): Tensor<f32, [B, S + 1, D * 2], cpu>
+fn symbolic_proj<B, S, D>(x: Tensor<f32, [B, S + 1, D], cpu>, w: Tensor<f32, [D, D * 2], cpu>) -> Tensor<f32, [B, S + 1, D * 2], cpu> {
   return x @ w
-end
+}
 
 let up = Tensor::ones([4, 16], "f32", "cpu")
 let down = Tensor::ones([16, 4], "f32", "cpu")
@@ -552,9 +552,9 @@ let sy = symbolic_proj(sx, sw)
     // Reject incompatible arithmetic dimension: D = 4 => D * 4 = 16, passing [4, 12] must fail!
     let errs = typecheck_errors(
         r#"
-struct FFN<const D: int>
+struct FFN<const D: int> {
   up: Tensor<f32, [D, D * 4], cpu>
-end
+}
 let bad = FFN<4>(up=Tensor::ones([4, 12], "f32", "cpu"))
 "#,
     );
@@ -566,9 +566,9 @@ let bad = FFN<4>(up=Tensor::ones([4, 12], "f32", "cpu"))
     // Reject linear solver contradiction: [B + 1, 4] unified with [5, 4] => B=4, so [B * 2, 4] is [8, 4] != [10, 4]
     let errs = typecheck_errors(
         r#"
-task check_pair<B>(a: Tensor<f32, [B + 1, 4], cpu>, b: Tensor<f32, [B * 2, 4], cpu>): int
+fn check_pair<B>(a: Tensor<f32, [B + 1, 4], cpu>, b: Tensor<f32, [B * 2, 4], cpu>) -> int {
   return 1
-end
+}
 let _ = check_pair(Tensor::ones([5, 4], "f32", "cpu"), Tensor::ones([10, 4], "f32", "cpu"))
 "#,
     );
@@ -585,18 +585,18 @@ let _ = check_pair(Tensor::ones([5, 4], "f32", "cpu"), Tensor::ones([10, 4], "f3
 #[test]
 fn g2_native_layer_parameter_state_tracking() {
     let src = r#"
-struct Linear
+struct Linear {
   weight: Tensor<f32, [2, 2], cpu>
   bias: Tensor<f32, [2], cpu>
-  running_scale: Tensor<f32, [2], cpu> @tag(buffer="true")
-  scratch: Tensor<f32, [2], cpu> @tag(transient="true")
-end
+  running_scale: Tensor<f32, [2], cpu> #[tag(buffer="true")]
+  scratch: Tensor<f32, [2], cpu> #[tag(transient="true")]
+}
 
-struct MLP
+struct MLP {
   fc1: Linear
   blocks: list<Linear>
   hidden_dim: int
-end
+}
 
 let l1 = Linear(weight=Tensor::ones([2, 2], "f32", "cpu"), bias=Tensor::zeros([2], "f32", "cpu"), running_scale=Tensor::ones([2], "f32", "cpu"), scratch=Tensor::zeros([2], "f32", "cpu"))
 let l2 = Linear(weight=Tensor::full([2, 2], 2.0, "f32", "cpu"), bias=Tensor::full([2], 0.5, "f32", "cpu"), running_scale=Tensor::full([2], 3.0, "f32", "cpu"), scratch=Tensor::zeros([2], "f32", "cpu"))
@@ -607,14 +607,14 @@ let nparams = model.named_parameters()
 let prefixed = model.named_parameters("enc")
 let sd = model.state_dict()
 
--- Mutate a new state_dict and functionally load it back
+// Mutate a new state_dict and functionally load it back
 let new_sd = {"fc1.weight": Tensor::full([2, 2], 9.0, "f32", "cpu"), "fc1.bias": Tensor::full([2], 1.5, "f32", "cpu"), "fc1.running_scale": Tensor::full([2], 4.0, "f32", "cpu"), "blocks.0.weight": Tensor::full([2, 2], 8.0, "f32", "cpu"), "blocks.0.bias": Tensor::full([2], 2.5, "f32", "cpu"), "blocks.0.running_scale": Tensor::full([2], 5.0, "f32", "cpu")}
 let loaded = model.load_state_dict(new_sd)
 
--- Partial non-strict update
+// Partial non-strict update
 let partial = loaded.load_state_dict({"fc1.weight": Tensor::full([2, 2], 7.0, "f32", "cpu")}, strict=false)
 
--- Recursive device transfer
+// Recursive device transfer
 let on_cpu = partial.to_device("cpu")
 
 [str(len(params)), str(len(nparams)), str(len(sd)), str(prefixed.get("enc.fc1.weight") != nil), str(nparams.get("fc1.running_scale") != nil), str(sd.get("fc1.running_scale") != nil), str(sd.get("fc1.scratch") != nil), str(int(model.fc1.weight.sum())), str(int(loaded.fc1.weight.sum())), str(int(loaded.fc1.running_scale.sum())), str(int(partial.fc1.weight.sum())), str(int(on_cpu.blocks[0].weight.sum()))]
@@ -634,10 +634,10 @@ fn g2_layer_load_state_dict_errors_and_tag_validation() {
     // Strict mismatch (missing key)
     let err = eval_checked_expect_runtime_err(
         r#"
-struct Lin
+struct Lin {
   w: Tensor<f32, [2, 2], cpu>
   b: Tensor<f32, [2], cpu>
-end
+}
 let m = Lin(w=Tensor::ones([2, 2], "f32", "cpu"), b=Tensor::zeros([2], "f32", "cpu"))
 m.load_state_dict({"w": Tensor::ones([2, 2], "f32", "cpu")})
 "#,
@@ -650,9 +650,9 @@ m.load_state_dict({"w": Tensor::ones([2, 2], "f32", "cpu")})
     // Shape mismatch
     let err = eval_checked_expect_runtime_err(
         r#"
-struct Lin
+struct Lin {
   w: Tensor<f32, [2, 2], cpu>
-end
+}
 let m = Lin(w=Tensor::ones([2, 2], "f32", "cpu"))
 m.load_state_dict({"w": Tensor::ones([3, 3], "f32", "cpu")})
 "#,
@@ -665,9 +665,9 @@ m.load_state_dict({"w": Tensor::ones([3, 3], "f32", "cpu")})
     // Static rejection of invalid `@tag(param="yes")`
     let errs = typecheck_errors(
         r#"
-struct BadTag
-  w: Tensor<f32, [2], cpu> @tag(param="yes")
-end
+struct BadTag {
+  w: Tensor<f32, [2], cpu> #[tag(param="yes")]
+}
 "#,
     );
     assert!(
@@ -682,31 +682,31 @@ end
 
 #[test]
 fn batch1_morabc02_o2_roundtrip_and_formatter_idempotence() {
-    let src = r#"enum Res<T, E>
+    let src = r#"enum Res<T, E> {
   Ok(T)
   Err(E)
-end
+}
 
-struct Layer
+struct Layer {
   w: Tensor<f32, [2, 2], cpu>
-  buf: Tensor<f32, [2], cpu> @tag(buffer="true")
-end
+  buf: Tensor<f32, [2], cpu> #[tag(buffer="true")]
+}
 
-task check_layer(m: Layer): Res<int, string> ! pure
+fn check_layer(m: Layer) -> Res<int, string> pure {
   let log = atom([])
-  defer do
+  defer {
     swap(log, fn(xs) => xs.push(1))
-  end
+  }
   let ok_v = Res::Ok(len(m.parameters()))?
   return Res::Ok(ok_v + len(m.state_dict()))
-end
+}
 
 let m = Layer(w=Tensor::ones([2, 2], "f32", "cpu"), buf=Tensor::zeros([2], "f32", "cpu"))
 let res = check_layer(m)
-let ans = match res with
+let ans = match res {
   Res::Ok(n) -> n
   Res::Err(_) -> -1
-end
+}
 ans
 "#;
     let (mut prog, witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
@@ -777,11 +777,11 @@ ans
     let fmt2 = format_via_cli(&fmt1);
     assert_eq!(fmt1, fmt2, "mora fmt must be strictly idempotent");
 
-    // Verify generic return types followed by `! eff` keep exact spacing (`task_handle<string> ! io, async`).
-    let generic_eff = "export task read_async(p: string): task_handle<string> ! io, async\n  return spawn fn() file.read_text(p) end\nend\n";
+    // Verify generic return types followed by an effect row keep exact spacing.
+    let generic_eff = "pub fn read_async(p: string) -> task_handle<string> io, async {\n  return spawn fn() { file.read_text(p)}\n}\n";
     assert_eq!(
         format_via_cli(generic_eff),
         generic_eff,
-        "generic return type + ! eff must preserve `<T>` and `! io` spacing"
+        "generic return type + effect row must preserve `<T>` and row spacing"
     );
 }

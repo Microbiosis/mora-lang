@@ -67,23 +67,23 @@ mora-lsp                               # language server (stdio JSON-RPC)
 ## Language at a glance
 
 ```mora
--- Matrix contraction (@), closures, lists, and pattern matching
-task linear_step(w, x)
+// Matrix contraction (@), closures, lists, and pattern matching
+fn linear_step(w, x) {
   return w @ x
-end
+}
 
 let weights = [[1.0, 2.0], [3.0, 4.0]]
 let input = [0.5, 1.5]
-let activated = linear_step(weights, input).map(fn(v) v ** 2.0 end)
+let activated = linear_step(weights, input).map(fn(v) { v ** 2.0 })
 print("activated =", activated)
 
-let classify = fn(n)
-  match n with
-    x when x > 0 -> "positive"
-    0 -> "zero"
-    _ -> "negative"
-  end
-end
+let classify = fn(n) {
+  match n {
+    x when x > 0 => "positive"
+    0 => "zero"
+    _ => "negative"
+  }
+}
 
 print(classify(5))
 ```
@@ -93,22 +93,22 @@ print(classify(5))
 | Variables          | `let x = 1`, `let lr: float = 1e-3`, `let s: string = ""`    |
 | Numeric literals   | `42` (`int`), `3.14` / `1e-4` (`float`), width suffixes (`1.0f16`, `1.0bf16`, `1.0fp8`, `8i8`, `255u8`) |
 | Operators          | `+`, `-`, `*`, `/`, `%`, `**` (power), `@` (dot / matmul), `!` / `not`, `and`, `or`, `\|>` |
-| Tasks (named fns)  | `task foo(x) ... end`, `task add(a: int, b: int): int`       |
-| Anonymous fns      | `fn(x) return x + 1 end`, `fn(x: int) x + 1 end`             |
+| Named functions    | `fn foo(x) { ... }`, `fn add(a: int, b: int) -> int { ... }` |
+| Anonymous fns      | `fn(x) { x + 1 }`, `fn(x: int) { x + 1 }`                     |
 | Lists              | `[1, 2, 3]`, `.map(fn)`, `.filter(fn)`, `.reduce(fn, init)`, `.shape()`, `.reshape(...)` |
 | Dicts              | `{key: val}`, `dict.get("key")`                              |
 | String methods     | `.len()`, `.upper()`, `.lower()`, `.trim()`, `.split()`, `.contains()`, `.replace()` |
-| Control flow       | `if/then/else/end`, `for x in list/end`, `while cond/end`, `match expr with/end` |
-| Concurrency        | `spawn f()`, `channel(cap)`, `select ... end`, `context()`, `sleep(ms)`, `tcp_listen`/`tcp_connect`, `tls_listen`/`tls_connect` |
-| Parallel & STM     | `parallel ... end`, `worker w ... end`, `transaction ... end`, `atom(v)` |
-| Tensors & Autograd | `Tensor::zeros([m, n])`, `t[0..2, :, None]`, `grad(f)`, `value_and_grad(f)`, `jvp(f, x, dx)`, `no_grad ... end` |
+| Control flow       | `if cond { ... } else { ... }`, `for x in list { ... }`, `while cond { ... }`, `match expr { ... }` |
+| Concurrency        | `spawn f()`, `channel(cap)`, `select { ... }`, `context()`, `sleep(ms)`, `tcp_listen`/`tcp_connect`, `tls_listen`/`tls_connect` |
+| Parallel & STM     | `parallel { ... }`, `worker w { ... }`, `transaction { ... }`, `atom(v)` |
+| Tensors & Autograd | `Tensor::zeros([m, n])`, `t[0..2, :, None]`, `grad(f)`, `value_and_grad(f)`, `jvp(f, x, dx)`, `no_grad { ... }` |
 | Compute DAG & Pool | `trace_dag(fn, ...)`, `dag.fuse()`, `dag.cost_report()`, `dag.run_profiled(...)`, `kv_allocator(...)`, `memory_pool(max_bytes)` |
-| GPU Kernels & Dist | `kernel k(x: buf<f32>, ...) ... end`, `k.launch(...)`, `process_group(n)`, `tcp_process_group(r, n, addrs)`, `profiler()` |
+| GPU Kernels & Dist | `kernel k(x: buf<f32>, ...) { ... }`, `k.launch(...)`, `process_group(n)`, `tcp_process_group(r, n, addrs)`, `profiler()` |
 | Algebraic effects  | `perform Name(arg)`, `handle Name { ... } { ... resume(...) }` |
 | Dyn dispatch & OO  | `trait` / `impl` (incl. `Add`/`Mul`/`MatMul`/... op overloading), `expr as dyn Name`, `dyn Name<T>` |
-| Modules            | `import "path"`, `export let/task/struct/enum/trait/impl`, `std/net/http`, `std/net/tls`, `std/mcp`, `std/nn/safetensors`, `std/nn/gguf`, `std/trace` |
-| Types & ADTs       | `type Name = TargetType`, `enum Name<const N: int> ... end`, `struct Name<const D: int> ... end` (with defaults & `@tag(...)`) |
-| Metaprogramming    | `macro name(params) ... end`, `quote(expr)`, `quasiquote`, `eval(src)` |
+| Modules            | `mod "path"`, `use path`, `pub fn/let/struct/enum/trait/impl`, `std/net/http`, `std/net/tls`, `std/mcp`, `std/nn/safetensors`, `std/nn/gguf`, `std/trace` |
+| Types & ADTs       | `type Name = TargetType`, `enum Name<const N: int> { ... }`, `struct Name<const D: int> { ... }` (with defaults & `#[tag(...)]`) |
+| Metaprogramming    | `macro name(params) { ... }`, `quote(expr)`, `quasiquote` (compile-time only) |
 
 ## Static Hindley-Milner type checking
 
@@ -117,12 +117,12 @@ let name: string = "mora"
 let steps: int = 42
 let scale: float = 0.5
 
-task add_steps(a: int, b: int): int
+fn add_steps(a: int, b: int) -> int {
   return a + b
-end
+}
 
 let total = add_steps(steps, 8)
-let inc = fn(x: int) x + 1 end
+let inc = fn(x: int) { x + 1 }
 print(name, inc(total), scale)
 ```
 

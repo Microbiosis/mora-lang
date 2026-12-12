@@ -61,7 +61,7 @@ fn assert_rejected(label: &str, src: &str, expected_fragments: &[&str]) {
 fn dtype_device_const_generics_struct_and_static_rejections() {
     // 1. Multi-dtype & multi-device Linear<dtype D, device Dev, const IN: int, const OUT: int>
     let ok_src = r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 
 let lin_f32: Linear<f32, cpu, 4, 3> = Linear<f32, cpu, 4, 3>(
   weight = Tensor::ones([4, 3], "f32", "cpu"),
@@ -99,10 +99,10 @@ true
 
     // Also verify `cuda:0` typechecks statically even on CPU-only machines (compile-only).
     let cuda_check_src = r#"
-import "std/nn/layers"
-task gpu_step(lin: Linear<bf16, cuda:0, 8, 4>, x: Tensor<bf16, [2, 8], cuda:0>): Tensor<bf16, [2, 4], cuda:0>
+mod "std/nn/layers"
+fn gpu_step(lin: Linear<bf16, cuda:0, 8, 4>, x: Tensor<bf16, [2, 8], cuda:0>) -> Tensor<bf16, [2, 4], cuda:0> {
   return lin.forward(x)
-end
+}
 "#;
     assert!(
         typecheck_errors(cuda_check_src).is_empty(),
@@ -114,7 +114,7 @@ end
     assert_rejected(
         "invalid dtype arg string",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let bad: Linear<string, cpu, 4, 3> = Linear<string, cpu, 4, 3>(Tensor::ones([4, 3], "f32"), Tensor::zeros([3], "f32"))
 "#,
         &["dtype", "kind", "unification"],
@@ -123,7 +123,7 @@ let bad: Linear<string, cpu, 4, 3> = Linear<string, cpu, 4, 3>(Tensor::ones([4, 
     assert_rejected(
         "invalid device arg f32",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let bad: Linear<f32, f32, 4, 3> = Linear<f32, f32, 4, 3>(Tensor::ones([4, 3], "f32"), Tensor::zeros([3], "f32"))
 "#,
         &["device", "kind", "unification"],
@@ -132,7 +132,7 @@ let bad: Linear<f32, f32, 4, 3> = Linear<f32, f32, 4, 3>(Tensor::ones([4, 3], "f
     assert_rejected(
         "invalid const arg f32",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let bad: Linear<f32, cpu, f32, 3> = Linear<f32, cpu, f32, 3>(Tensor::ones([4, 3], "f32"), Tensor::zeros([3], "f32"))
 "#,
         &["const", "int", "kind", "unification"],
@@ -141,7 +141,7 @@ let bad: Linear<f32, cpu, f32, 3> = Linear<f32, cpu, f32, 3>(Tensor::ones([4, 3]
     assert_rejected(
         "generic arity mismatch",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let bad: Linear<f32, 4, 3> = Linear<f32, 4, 3>(Tensor::ones([4, 3], "f32"), Tensor::zeros([3], "f32"))
 "#,
         &["arity", "expected", "4", "3", "unification"],
@@ -150,7 +150,7 @@ let bad: Linear<f32, 4, 3> = Linear<f32, 4, 3>(Tensor::ones([4, 3], "f32"), Tens
     assert_rejected(
         "dtype mismatch on forward",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let lin = Linear<f32, cpu, 4, 3>(Tensor::ones([4, 3], "f32", "cpu"), Tensor::zeros([3], "f32", "cpu"))
 let bad_x: Tensor<bf16, [2, 4], cpu> = Tensor::ones([2, 4], "bf16", "cpu")
 let _y = lin.forward(bad_x)
@@ -161,10 +161,10 @@ let _y = lin.forward(bad_x)
     assert_rejected(
         "device mismatch on forward",
         r#"
-import "std/nn/layers"
-task bad_dev(lin: Linear<f32, cpu, 4, 3>, x: Tensor<f32, [2, 4], cuda:0>): Tensor<f32, [2, 3], cpu>
+mod "std/nn/layers"
+fn bad_dev(lin: Linear<f32, cpu, 4, 3>, x: Tensor<f32, [2, 4], cuda:0>) -> Tensor<f32, [2, 3], cpu> {
   return lin.forward(x)
-end
+}
 "#,
         &["device", "cpu", "cuda:0", "unification"],
     );
@@ -172,7 +172,7 @@ end
     assert_rejected(
         "shape mismatch on forward",
         r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let lin = Linear<f32, cpu, 4, 3>(Tensor::ones([4, 3], "f32", "cpu"), Tensor::zeros([3], "f32", "cpu"))
 let bad_x: Tensor<f32, [2, 5], cpu> = Tensor::ones([2, 5], "f32", "cpu")
 let _y = lin.forward(bad_x)
@@ -184,33 +184,33 @@ let _y = lin.forward(bad_x)
 #[test]
 fn explicit_generic_fn_calls_and_tensor_like_constructors() {
     let ok_src = r#"
-task scale_add<dtype D, device Dev, B, N>(x: Tensor<D, [B, N], Dev>, s: Tensor<D, [1], Dev>): Tensor<D, [B, N], Dev>
+fn scale_add<dtype D, device Dev, B, N>(x: Tensor<D, [B, N], Dev>, s: Tensor<D, [1], Dev>) -> Tensor<D, [B, N], Dev> {
   let z = Tensor::zeros_like(x)
   let o = Tensor::ones_like(x)
   let f = Tensor::full_like(x, 2.0)
   return x * s + z + (f - o)
-end
+}
 
-task sum_as_float<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>): float
+fn sum_as_float<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>) -> float {
   return float(x.sum())
-end
+}
 
 let x_bf16: Tensor<bf16, [2, 3], cpu> = Tensor::full([2, 3], 3.0, "bf16", "cpu")
 let s_bf16: Tensor<bf16, [1], cpu> = Tensor::full([1], 2.0, "bf16", "cpu")
--- Explicit generic call with dtype, device, and dim args:
+// Explicit generic call with dtype, device, and dim args:
 let y1: Tensor<bf16, [2, 3], cpu> = scale_add<bf16, cpu, 2, 3>(x_bf16, s_bf16)
--- Implicit HM generic inference:
+// Implicit HM generic inference:
 let y2: Tensor<bf16, [2, 3], cpu> = scale_add(x_bf16, s_bf16)
 assert_eq(y1.dtype(), "bf16")
 assert_eq(y1.shape(), [2, 3])
 assert_eq(float(y1[0, 0]), 7.0)
 assert_eq(float(y2[1, 2]), 7.0)
 
--- `float(x.sum())` works for any `dtype D` generic param:
+// `float(x.sum())` works for any `dtype D` generic param:
 let s1 = sum_as_float<f16, cpu, 4>(Tensor::ones([4], "f16", "cpu"))
 assert_eq(s1, 4.0)
 
--- `Tensor::*_like` works on `DynTensor` too:
+// `Tensor::*_like` works on `DynTensor` too:
 let dyn_t: DynTensor = x_bf16.into_dyn()
 let z_dyn: DynTensor = Tensor::zeros_like(dyn_t)
 assert_eq(z_dyn.dtype(), "bf16")
@@ -224,9 +224,9 @@ true
     assert_rejected(
         "explicit generic fn bad dtype kind",
         r#"
-task id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>): Tensor<D, [N], Dev>
+fn id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>) -> Tensor<D, [N], Dev> {
   return x
-end
+}
 let _ = id_t<string, cpu, 2>(Tensor::zeros([2], "f32"))
 "#,
         &["dtype", "kind", "unification"],
@@ -235,9 +235,9 @@ let _ = id_t<string, cpu, 2>(Tensor::zeros([2], "f32"))
     assert_rejected(
         "explicit generic fn bad device kind",
         r#"
-task id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>): Tensor<D, [N], Dev>
+fn id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>) -> Tensor<D, [N], Dev> {
   return x
-end
+}
 let _ = id_t<f32, int, 2>(Tensor::zeros([2], "f32"))
 "#,
         &["device", "kind", "unification"],
@@ -246,9 +246,9 @@ let _ = id_t<f32, int, 2>(Tensor::zeros([2], "f32"))
     assert_rejected(
         "explicit generic fn dtype mismatch with arg",
         r#"
-task id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>): Tensor<D, [N], Dev>
+fn id_t<dtype D, device Dev, N>(x: Tensor<D, [N], Dev>) -> Tensor<D, [N], Dev> {
   return x
-end
+}
 let _ = id_t<f16, cpu, 2>(Tensor::zeros([2], "bf16"))
 "#,
         &["f16", "bf16", "unification"],
@@ -258,9 +258,9 @@ let _ = id_t<f16, cpu, 2>(Tensor::zeros([2], "bf16"))
     assert_rejected(
         "float() rejects plain type generic T",
         r#"
-task bad_float<T>(x: T): float
+fn bad_float<T>(x: T) -> float {
   return float(x)
-end
+}
 "#,
         &["string | float | int | bool", "unification", "mismatch"],
     );
@@ -272,19 +272,19 @@ fn dyn_tensor_subtyping_packing_and_static_boundaries() {
 let a: Tensor<f32, [2, 2], cpu> = Tensor::ones([2, 2], "f32", "cpu")
 let b: Tensor<bf16, [3], cpu> = Tensor::full([3], 2.0, "bf16", "cpu")
 
--- Zero-copy packing preserves exact physical storage_id
+// Zero-copy packing preserves exact physical storage_id
 let id_a = a.storage_id()
 let d_a: DynTensor = a.into_dyn()
 let d_b: DynTensor = DynTensor::pack(b)
 assert_eq(d_a.storage_id(), id_a)
 
--- Covariant upcasting Tensor <: DynTensor into heterogeneous collections & params
+// Covariant upcasting Tensor <: DynTensor into heterogeneous collections & params
 let bag: list<DynTensor> = [a, b, d_a, d_b]
 let sd: dict<string, DynTensor> = {"a": a, "b": b}
 
-task inspect_dyn(t: DynTensor): list<int>
+fn inspect_dyn(t: DynTensor) -> list<int> {
   return t.shape()
-end
+}
 
 assert_eq(inspect_dyn(a), [2, 2])
 assert_eq(inspect_dyn(d_b), [3])
@@ -292,8 +292,8 @@ assert_eq(bag[0].dtype(), "f32")
 assert_eq(bag[1].dtype(), "bf16")
 let a_opt = sd["a"]
 let b_opt = sd["b"]
-let a_val = if a_opt == nil then d_a else a_opt end
-let b_val = if b_opt == nil then d_b else b_opt end
+let a_val = if a_opt == nil { d_a } else { a_opt }
+let b_val = if b_opt == nil { d_b } else { b_opt }
 assert_eq(a_val.numel(), 4)
 assert_eq(b_val.ndim(), 1)
 assert_eq(b_val.to_dtype("f32").dtype(), "f32")
@@ -314,9 +314,9 @@ true
     assert_rejected(
         "downcast DynTensor without unpack",
         r#"
-task bad(d: DynTensor): Tensor<f32, [2], cpu>
+fn bad(d: DynTensor) -> Tensor<f32, [2], cpu> {
   return d
-end
+}
 "#,
         &["unpack", "dyntensor", "unification"],
     );
@@ -325,9 +325,9 @@ end
     assert_rejected(
         "DynTensor binary add",
         r#"
-task bad(a: DynTensor, b: DynTensor): DynTensor
+fn bad(a: DynTensor, b: DynTensor) -> DynTensor {
   return a + b
-end
+}
 "#,
         &["unpack", "dyntensor", "unification"],
     );
@@ -335,9 +335,9 @@ end
     assert_rejected(
         "DynTensor matmul",
         r#"
-task bad(a: DynTensor, b: DynTensor): DynTensor
+fn bad(a: DynTensor, b: DynTensor) -> DynTensor {
   return a @ b
-end
+}
 "#,
         &["unpack", "dyntensor", "unification"],
     );
@@ -345,9 +345,9 @@ end
     assert_rejected(
         "DynTensor unary neg",
         r#"
-task bad(a: DynTensor): DynTensor
+fn bad(a: DynTensor) -> DynTensor {
   return -a
-end
+}
 "#,
         &["unpack", "dyntensor", "unification"],
     );
@@ -362,7 +362,7 @@ end
     ] {
         assert_rejected(
             &format!("DynTensor tensor-only method {method_call}"),
-            &format!("task bad(d: DynTensor)\n  let _ = {method_call}\nend"),
+            &format!("fn bad(d: DynTensor) {{\n  let _ = {method_call}\n}}"),
             &["unpack", "dyntensor", "unification"],
         );
     }
@@ -371,21 +371,21 @@ end
 #[test]
 fn unpack_existential_binding_multi_binding_compound_dims_and_else() {
     let ok_src = r#"
--- 1. Multi-binding shared D/Dev/H/HD + compound arithmetic dimension [S, H * HD] + witness to_dtype/to_device
-task project_heads(q_dyn: DynTensor, x_dyn: DynTensor): DynTensor
-  unpack q_dyn as q: Tensor<D, [H, S, HD], Dev>, x_dyn as x: Tensor<D, [S, H * HD], Dev> in
+// 1. Multi-binding shared D/Dev/H/HD + compound arithmetic dimension [S, H * HD] + witness to_dtype/to_device
+fn project_heads(q_dyn: DynTensor, x_dyn: DynTensor) -> DynTensor {
+  unpack q_dyn as q: Tensor<D, [H, S, HD], Dev>, x_dyn as x: Tensor<D, [S, H * HD], Dev> {
     let scale = Tensor::full([1], 0.5, D, Dev)
     let cast_x = Tensor::ones([S, H * HD], "f32", "cpu").to_dtype(D).to_device(Dev)
     let out = (x + cast_x) * scale
-    -- Witness locals are also readable runtime values:
+    // Witness locals are also readable runtime values:
     assert_eq(H, 2)
     assert_eq(S, 3)
     assert_eq(HD, 4)
     assert_eq(D, "bf16")
     assert_eq(Dev, "cpu")
     out.into_dyn()
-  end
-end
+  }
+}
 
 let q0 = Tensor::ones([2, 3, 4], "bf16", "cpu").into_dyn()
 let x0 = Tensor::full([3, 8], 3.0, "bf16", "cpu").into_dyn()
@@ -394,41 +394,41 @@ assert_eq(y0.dtype(), "bf16")
 assert_eq(y0.shape(), [3, 8])
 assert_eq(float(y0.to_list()[0][0]), 2.0)
 
--- 2. Unranked shape `S` with scalar [1] broadcast + shadowing `unpack x as x`
-task scale_any_rank(x: DynTensor, factor: float): DynTensor
-  unpack x as x: Tensor<D, S, Dev> in
+// 2. Unranked shape `S` with scalar [1] broadcast + shadowing `unpack x as x`
+fn scale_any_rank(x: DynTensor, factor: float) -> DynTensor {
+  unpack x as x: Tensor<D, S, Dev> {
     (x * Tensor::full([1], factor, D, Dev)).into_dyn()
-  end
-end
+  }
+}
 let y_rank3 = scale_any_rank(Tensor::full([2, 2, 2], 4.0, "f16", "cpu").into_dyn(), 0.25)
 assert_eq(y_rank3.dtype(), "f16")
 assert_eq(y_rank3.shape(), [2, 2, 2])
 assert_eq(float(y_rank3.to_list()[0][0][0]), 1.0)
 
--- 3. `else` fallback branch on runtime mismatch (dtype, rank, dim) & hit on exact match
-task try_f32_vec4(t: DynTensor): float
-  unpack t as v: Tensor<f32, [4], cpu> in
+// 3. `else` fallback branch on runtime mismatch (dtype, rank, dim) & hit on exact match
+fn try_f32_vec4(t: DynTensor) -> float {
+  unpack t as v: Tensor<f32, [4], cpu> {
     float(v.sum())
-  else
+  } else {
     -999.0
-  end
-end
+  }
+}
 assert_eq(try_f32_vec4(Tensor::ones([4], "f32", "cpu").into_dyn()), 4.0)
 assert_eq(try_f32_vec4(Tensor::ones([4], "bf16", "cpu").into_dyn()), -999.0)
 assert_eq(try_f32_vec4(Tensor::ones([5], "f32", "cpu").into_dyn()), -999.0)
 assert_eq(try_f32_vec4(Tensor::ones([2, 2], "f32", "cpu").into_dyn()), -999.0)
 
--- 4. Outer `const` generics inside impl remain non-Skolem and may be legally returned as static Tensor!
-struct Gate<const IN: int, const OUT: int>
+// 4. Outer `const` generics inside impl remain non-Skolem and may be legally returned as static Tensor!
+struct Gate<const IN: int, const OUT: int> {
   dummy: int = 0
-end
-impl<const IN: int, const OUT: int> Gate<IN, OUT>
-  task narrow_weight(self, raw: DynTensor): Tensor<f32, [IN, OUT], cpu>
-    unpack raw as w: Tensor<f32, [IN, OUT], cpu> in
+}
+impl<const IN: int, const OUT: int> Gate<IN, OUT> {
+  fn narrow_weight(self, raw: DynTensor) -> Tensor<f32, [IN, OUT], cpu> {
+    unpack raw as w: Tensor<f32, [IN, OUT], cpu> {
       w
-    end
-  end
-end
+    }
+  }
+}
 let gate: Gate<2, 3> = Gate<2, 3>(dummy = 1)
 let narrowed: Tensor<f32, [2, 3], cpu> = gate.narrow_weight(Tensor::ones([2, 3], "f32", "cpu").into_dyn())
 assert_eq(narrowed.shape(), [2, 3])
@@ -440,9 +440,9 @@ true
     let mismatch_err = check_and_run_err(
         r#"
 let t: DynTensor = Tensor::ones([3, 4], "f16", "cpu").into_dyn()
-unpack t as x: Tensor<f32, [3, 4], cpu> in
+unpack t as x: Tensor<f32, [3, 4], cpu> {
   x.into_dyn()
-end
+}
 "#,
     );
     assert!(
@@ -454,9 +454,9 @@ end
         r#"
 let q = Tensor::ones([2, 3, 4], "f32", "cpu").into_dyn()
 let bad_x = Tensor::ones([3, 9], "f32", "cpu").into_dyn()
-unpack q as qt: Tensor<D, [H, S, HD], Dev>, bad_x as xt: Tensor<D, [S, H * HD], Dev> in
+unpack q as qt: Tensor<D, [H, S, HD], Dev>, bad_x as xt: Tensor<D, [S, H * HD], Dev> {
   xt.into_dyn()
-end
+}
 "#,
     );
     assert!(
@@ -466,16 +466,16 @@ end
 
     let const_dim_err = check_and_run_err(
         r#"
-struct Gate<const IN: int, const OUT: int>
+struct Gate<const IN: int, const OUT: int> {
   dummy: int = 0
-end
-impl<const IN: int, const OUT: int> Gate<IN, OUT>
-  task narrow_weight(self, raw: DynTensor): Tensor<f32, [IN, OUT], cpu>
-    unpack raw as w: Tensor<f32, [IN, OUT], cpu> in
+}
+impl<const IN: int, const OUT: int> Gate<IN, OUT> {
+  fn narrow_weight(self, raw: DynTensor) -> Tensor<f32, [IN, OUT], cpu> {
+    unpack raw as w: Tensor<f32, [IN, OUT], cpu> {
       w
-    end
-  end
-end
+    }
+  }
+}
 let gate: Gate<2, 3> = Gate<2, 3>(dummy = 1)
 gate.narrow_weight(Tensor::ones([2, 5], "f32", "cpu").into_dyn())
 "#,
@@ -492,13 +492,13 @@ fn unpack_skolem_isolation_and_all_four_escape_channels() {
     assert_rejected(
         "nested unpack Skolem isolation",
         r#"
-task bad_nested(a: DynTensor, b: DynTensor): DynTensor
-  unpack a as x: Tensor<D, [N], Dev> in
-    unpack b as y: Tensor<D, [N], Dev> in
+fn bad_nested(a: DynTensor, b: DynTensor) -> DynTensor {
+  unpack a as x: Tensor<D, [N], Dev> {
+    unpack b as y: Tensor<D, [N], Dev> {
       (x + y).into_dyn()
-    end
-  end
-end
+    }
+  }
+}
 "#,
         &["dtype", "shape", "unification", "mismatch"],
     );
@@ -507,11 +507,11 @@ end
     assert_rejected(
         "Skolem escape via block result",
         r#"
-task leak_result(t: DynTensor)
-  let _ = unpack t as x: Tensor<D, [N], Dev> in
+fn leak_result(t: DynTensor) {
+  let _ = unpack t as x: Tensor<D, [N], Dev> {
     x
-  end
-end
+  }
+}
 "#,
         &["escapes unpack scope", "into_dyn"],
     );
@@ -520,11 +520,11 @@ end
     assert_rejected(
         "Skolem escape via return",
         r#"
-task leak_return(t: DynTensor)
-  unpack t as x: Tensor<D, [N], Dev> in
+fn leak_return(t: DynTensor) {
+  unpack t as x: Tensor<D, [N], Dev> {
     return x
-  end
-end
+  }
+}
 "#,
         &["escapes unpack scope", "return"],
     );
@@ -533,12 +533,12 @@ end
     assert_rejected(
         "Skolem escape via outer assign",
         r#"
-task leak_assign(t: DynTensor)
-  let out = Tensor::zeros([4], "f32", "cpu")
-  unpack t as x: Tensor<D, [N], Dev> in
-    assign out = x
-  end
-end
+fn leak_assign(t: DynTensor) {
+  let mut out = Tensor::zeros([4], "f32", "cpu")
+  unpack t as x: Tensor<D, [N], Dev> {
+    out = x
+  }
+}
 "#,
         &["mismatch", "unification", "escapes"],
     );
@@ -547,12 +547,12 @@ end
     assert_rejected(
         "Skolem escape via outer empty list meta-var",
         r#"
-task leak_list(t: DynTensor)
-  let acc = []
-  unpack t as x: Tensor<D, [N], Dev> in
-    assign acc = acc.push(x)
-  end
-end
+fn leak_list(t: DynTensor) {
+  let mut acc = []
+  unpack t as x: Tensor<D, [N], Dev> {
+    acc = acc.push(x)
+  }
+}
 "#,
         &["escapes unpack scope", "outer"],
     );
@@ -561,13 +561,13 @@ end
     assert_rejected(
         "Skolem escape via returned closure",
         r#"
-task leak_closure(t: DynTensor)
-  let _f = unpack t as x: Tensor<D, [N], Dev> in
-    fn(y)
+fn leak_closure(t: DynTensor) {
+  let _f = unpack t as x: Tensor<D, [N], Dev> {
+    fn(y) {
       return x + y
-    end
-  end
-end
+    }
+  }
+}
 "#,
         &["escapes unpack scope"],
     );
@@ -576,11 +576,11 @@ end
     assert_rejected(
         "unbound dim inside arithmetic dim expr",
         r#"
-task bad_dim(t: DynTensor): DynTensor
-  unpack t as x: Tensor<D, [A * B], Dev> in
+fn bad_dim(t: DynTensor) -> DynTensor {
+  unpack t as x: Tensor<D, [A * B], Dev> {
     x.into_dyn()
-  end
-end
+  }
+}
 "#,
         &["unbound dimension", "a", "b"],
     );
@@ -588,11 +588,11 @@ end
     assert_rejected(
         "Skolem escape via dtype-typed scalar sum()",
         r#"
-task leak_dtype_scalar(t: DynTensor)
-  let _ = unpack t as x: Tensor<D, [N], Dev> in
+fn leak_dtype_scalar(t: DynTensor) {
+  let _ = unpack t as x: Tensor<D, [N], Dev> {
     x.sum()
-  end
-end
+  }
+}
 "#,
         &["escapes unpack scope", "d"],
     );
@@ -602,24 +602,24 @@ end
 fn unpack_autograd_jvp_symbolic_dag_fbip_fmt_and_live_gpu() {
     // 1. Differentiability (`value_and_grad`, `jvp`, `trace_value_and_grad_dag`) + FBIP reuse through `unpack`
     let ad_fbip_src = r#"
-task required_stat(key: string): int
+fn required_stat(key: string) -> int {
   let value = fbip_stats().get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing FBIP stat: " + key)
     return 0
-  else
+  } else {
     return value
-  end
-end
+  }
+}
 
-task dyn_quad_loss(x_dyn: DynTensor): float
-  unpack x_dyn as x: Tensor<D, [N], Dev> in
+fn dyn_quad_loss(x_dyn: DynTensor) -> float {
+  unpack x_dyn as x: Tensor<D, [N], Dev> {
     let three = Tensor::full([1], 3.0, D, Dev)
     ((x * x) * three).mean()
-  end
-end
+  }
+}
 
--- Reverse-mode value_and_grad through unpack: L(x) = mean(3 * x^2) = sum(x^2) for N=3 -> dL/dx = 2*x
+// Reverse-mode value_and_grad through unpack: L(x) = mean(3 * x^2) = sum(x^2) for N=3 -> dL/dx = 2*x
 let x0 = Tensor::from_list([1.0, 2.0, -3.0], "f32", "cpu")
 let vg = value_and_grad(dyn_quad_loss)(x0)
 assert(math.abs(float(vg[0]) - 14.0) < 0.001, "mean(3*(1,4,9)) = 14")
@@ -628,12 +628,12 @@ assert(math.abs(float(g_list[0]) - 2.0) < 0.001)
 assert(math.abs(float(g_list[1]) - 4.0) < 0.001)
 assert(math.abs(float(g_list[2]) - (-6.0)) < 0.001)
 
--- Forward-mode JVP through unpack
-task dyn_sq(x_dyn: DynTensor): DynTensor
-  unpack x_dyn as x: Tensor<D, S, Dev> in
+// Forward-mode JVP through unpack
+fn dyn_sq(x_dyn: DynTensor) -> DynTensor {
+  unpack x_dyn as x: Tensor<D, S, Dev> {
     (x * x).into_dyn()
-  end
-end
+  }
+}
 let tangent = Tensor::from_list([1.0, 1.0, 1.0], "f32", "cpu")
 let jvp_res = jvp(dyn_sq, x0, tangent)
 let jvp_out = jvp_res[1].to_list()
@@ -641,7 +641,7 @@ assert(math.abs(float(jvp_out[0]) - 2.0) < 0.001)
 assert(math.abs(float(jvp_out[1]) - 4.0) < 0.001)
 assert(math.abs(float(jvp_out[2]) - (-6.0)) < 0.001)
 
--- Compiled symbolic ComputeDag (trace_value_and_grad_dag) through unpack
+// Compiled symbolic ComputeDag (trace_value_and_grad_dag) through unpack
 let dag = trace_value_and_grad_dag(dyn_quad_loss, x0).compile()
 let x1 = Tensor::from_list([2.0, -1.0, 0.5], "f32", "cpu")
 let outs = dag.run_multi([x1])
@@ -651,12 +651,12 @@ assert(math.abs(float(dag_g[0]) - 4.0) < 0.001)
 assert(math.abs(float(dag_g[1]) - (-2.0)) < 0.001)
 assert(math.abs(float(dag_g[2]) - 1.0) < 0.001)
 
--- Perceus/FBIP buffer reuse preserved across into_dyn() -> unpack -> unary op
-task reuse_through_unpack(t: DynTensor): DynTensor
-  unpack t as x: Tensor<D, S, Dev> in
+// Perceus/FBIP buffer reuse preserved across into_dyn() -> unpack -> unary op
+fn reuse_through_unpack(t: DynTensor) -> DynTensor {
+  unpack t as x: Tensor<D, S, Dev> {
     x.relu().into_dyn()
-  end
-end
+  }
+}
 let owned = Tensor::from_list([-1.0, 2.0, -3.0, 4.0], "f32", "cpu")
 let orig_sid = owned.storage_id()
 fbip_reset_stats()
@@ -669,16 +669,16 @@ true
     assert_eq!(check_and_run(ad_fbip_src), Value::Bool(true));
 
     // 2. `mora fmt` round-trip idempotence for dtype/device generics and single/multi-line `unpack`
-    let raw_fmt = r#"struct Layer<dtype D, device Dev, const IN: int, const OUT: int>
+    let raw_fmt = r#"struct Layer<dtype D, device Dev, const IN: int, const OUT: int> {
 weight: Tensor<D, [IN, OUT], Dev>
-end
-task run(x: DynTensor, y: DynTensor): DynTensor
-unpack x as xt: Tensor<D, [S, E], Dev>, y as yt: Tensor<D, [E, O], Dev> in
+}
+fn run(x: DynTensor, y: DynTensor) -> DynTensor {
+unpack x as xt: Tensor<D, [S, E], Dev>, y as yt: Tensor<D, [E, O], Dev> {
 (xt @ yt).into_dyn()
-else
+} else {
 Tensor::zeros([1], "f32").into_dyn()
-end
-end
+}
+}
 "#;
     let formatted1 = format_document(raw_fmt);
     let formatted2 = format_document(&formatted1);
@@ -710,7 +710,7 @@ end
         }
         let gpu_src = format!(
             r#"
-import "std/nn/layers"
+mod "std/nn/layers"
 let w = Tensor::ones([4, 3], "f32", "{dev}")
 let b = Tensor::full([3], 1.0, "f32", "{dev}")
 let lin: Linear<f32, {dev}, 4, 3> = Linear<f32, {dev}, 4, 3>(weight = w, bias = b)
@@ -723,9 +723,9 @@ assert_eq(y.device(), "{dev}")
 assert_eq(z.device(), "{dev}")
 
 let dyn_y: DynTensor = y.into_dyn()
-let doubled: DynTensor = unpack dyn_y as t: Tensor<D, [B, C], Dev> in
+let doubled: DynTensor = unpack dyn_y as t: Tensor<D, [B, C], Dev> {{
   (t + t).into_dyn()
-end
+}}
 assert(doubled.is_vram_resident())
 assert_eq(doubled.device(), "{dev}")
 assert_eq(float(doubled.to_device("cpu").to_list()[0][0]), 10.0)

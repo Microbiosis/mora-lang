@@ -40,7 +40,7 @@ fn print_test_usage() {
     println!("  -h, --help      Show this help");
     println!();
     println!("Discovers `*_test.mora` and `test_*.mora` files recursively under each directory.");
-    println!("Runs top-level assertions and all zero-argument `task test_*()` functions.");
+    println!("Runs top-level assertions and all zero-argument `fn test_*()` functions.");
 }
 
 fn is_test_filename(path: &Path) -> bool {

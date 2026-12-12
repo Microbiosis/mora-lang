@@ -137,15 +137,15 @@ fn must_err(src: &str) {
 fn same_body_too_few_args_is_rejected() {
     for (name, src) in [
         // 缺参但未被使用：修前静默返回 99.0
-        ("unused missing", "task f(a, b)\n  99\nend\nprint(f(1))\n"),
+        ("unused missing", "fn f(a, b) {\n  99\n}\nprint(f(1))\n"),
         // 缺参且被使用：修前报的是「操作数类型」错误，掩盖了真正的 arity 问题
-        ("used missing", "task f(a, b)\n  a + b\nend\nprint(f(1))\n"),
+        ("used missing", "fn f(a, b) {\n  a + b\n}\nprint(f(1))\n"),
         // 零参 task 被传一个
-        ("zero-param", "task f()\n  7\nend\nprint(f(1))\n"),
+        ("zero-param", "fn f() {\n  7\n}\nprint(f(1))\n"),
         // 嵌套 task 内同体调用
         (
             "nested same body",
-            "task f(a, b)\n  99\nend\ntask g()\n  f(1)\nend\ng()\n",
+            "fn f(a, b) {\n  99\n}\nfn g() {\n  f(1)\n}\ng()\n",
         ),
     ] {
         let e = err_of(src);
@@ -161,7 +161,7 @@ fn same_body_too_few_args_is_rejected() {
 /// 跨体调用走 `Value::Task` 分支 —— 修前**有**少参检查（用于对照，确保未回退）。
 #[test]
 fn cross_body_too_few_args_is_rejected() {
-    let e = err_of("task f(a, b)\n  99\nend\ntask g()\n  f(1)\nend\ng()\n");
+    let e = err_of("fn f(a, b) {\n  99\n}\nfn g() {\n  f(1)\n}\ng()\n");
     assert!(
         mentions_arity(&e, 2, 1),
         "跨体调用早就该报 arity（运行期或类型层措辞皆可）; 实得: {e}"
@@ -175,12 +175,12 @@ fn cross_body_too_few_args_is_rejected() {
 #[test]
 fn too_many_args_is_rejected() {
     for (name, src) in [
-        ("same body", "task f(a)\n  a\nend\nprint(f(1, 2, 3))\n"),
+        ("same body", "fn f(a) {\n  a\n}\nprint(f(1, 2, 3))\n"),
         (
             "cross body",
-            "task f(a)\n  a\nend\ntask g()\n  f(1, 2, 3)\nend\ng()\n",
+            "fn f(a) {\n  a\n}\nfn g() {\n  f(1, 2, 3)\n}\ng()\n",
         ),
-        ("zero-param task", "task f()\n  7\nend\nprint(f(1, 2, 3))\n"),
+        ("zero-param task", "fn f() {\n  7\n}\nprint(f(1, 2, 3))\n"),
     ] {
         let e = err_of(src);
         assert!(
@@ -195,16 +195,16 @@ fn too_many_args_is_rejected_for_closure_and_macro() {
     // 闭包：typeck 先拦住了，但文案是 "Type mismatch: expected float, got
     // fn (float) -> ..."，完全没提参数个数 —— 文案质量是另一件事，这里只钉
     // 「被拒绝」这一事实。
-    must_err("let f = fn(a) a end\nprint(f(1, 2, 3))\n");
+    must_err("let f = fn(a) { a }\nprint(f(1, 2, 3))\n");
 
     // 宏：R3-3 在 owned HIR 展开时按形参表校验，错误在运行前报告。
-    let e = err_of("macro m(x)\n  x\nend\nprint(m(1, 2))\n");
+    let e = err_of("macro m(x) {\n  x\n}\nprint(m(1, 2))\n");
     assert!(
         e.contains("expects") || mentions_arity(&e, 1, 2),
         "宏多余实参必须报错（修前静默丢弃），实得: {e}"
     );
 
-    let e = err_of("macro m(x)\n  x\nend\nprint(m())\n");
+    let e = err_of("macro m(x) {\n  x\n}\nprint(m())\n");
     assert!(
         e.contains("expects") || mentions_arity(&e, 1, 0),
         "宏缺参必须报错（修前静默填 Nil），实得: {e}"
@@ -219,19 +219,19 @@ fn too_many_args_is_rejected_for_closure_and_macro() {
 #[test]
 fn correct_arity_still_works() {
     for (name, src, want) in [
-        ("task exact", "task f(a, b)\n  a + b\nend\nf(1, 2)\n", 3.0),
-        ("task zero", "task f()\n  7\nend\nf()\n", 7.0),
+        ("task exact", "fn f(a, b) {\n  a + b\n}\nf(1, 2)\n", 3.0),
+        ("task zero", "fn f() {\n  7\n}\nf()\n", 7.0),
         (
             "task cross body",
-            "task f(a, b)\n  a + b\nend\ntask g()\n  f(1, 2)\nend\ng()\n",
+            "fn f(a, b) {\n  a + b\n}\nfn g() {\n  f(1, 2)\n}\ng()\n",
             3.0,
         ),
         (
             "closure exact",
-            "let f = fn(a, b) a + b end\nf(1, 2)\n",
+            "let f = fn(a, b) { a + b }\nf(1, 2)\n",
             3.0,
         ),
-        ("macro exact", "macro m(x)\n  x * 2\nend\nm(21)\n", 42.0),
+        ("macro exact", "macro m(x) {\n  x * 2\n}\nm(21)\n", 42.0),
         // 注意：`print(...)` 的尾值是 Nil，故用裸表达式作尾
         ("method exact", "\"a,b\".split(\",\").len()\n", 2.0),
     ] {

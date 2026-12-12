@@ -177,7 +177,7 @@ fn d188_clean_program_still_passes() {
     let dir = WorkDir::new("clean");
     let f = dir.script(
         "d.mora",
-        "let t = 0\nfor i in [1,2,3]\n  t = t + i\nend\nprint(t)\n",
+        "let mut t = 0\nfor i in [1,2,3] {\n  t = t + i\n}\nprint(t)\n",
     );
 
     let (out, code) = check(dir.path(), &f);

@@ -34,22 +34,22 @@ print("BPE vocab:", tok.vocab_size(), "merges:", tok.merges.len(), "roundtrip: P
 
 print("=== 2. Train Mini CausalLM (RoPE + RMSNorm + GQA + SwiGLU + AdamW) ===")
 let cfg = ModelConfig(vocab_size = tok.vocab_size(), d_model = 16, n_layers = 1, n_heads = 4, n_kv_heads = 2, d_ff = 32, dtype = "f32", device = "cpu")
-let model = causal_lm_init(cfg, 0.12)
+let mut model = causal_lm_init(cfg, 0.12)
 let train_ids = tok.encode("mora trains fast", false, false)
-let inp_ids: list<int> = []
-let tgt_ids: list<int> = []
-let k = 0
+let mut inp_ids: list<int> = []
+let mut tgt_ids: list<int> = []
+let mut k = 0
 while k + 1 < train_ids.len() {
   inp_ids = inp_ids.push(train_ids[k])
   tgt_ids = tgt_ids.push(train_ids[k + 1])
   k = k + 1
 }
 
-let params = model.parameters()
-let opt = adamw_new(params, 0.05, 0.9, 0.999, 0.00000001, 0.001)
-let first_loss = 0.0
-let last_loss = 0.0
-let step = 0
+let mut params = model.parameters()
+let mut opt = adamw_new(params, 0.05, 0.9, 0.999, 0.00000001, 0.001)
+let mut first_loss = 0.0
+let mut last_loss = 0.0
+let mut step = 0
 while step < 10 {
   let loss_fn = fn(ps: list<DynTensor>) {
   let m = model.with_parameters(ps)
@@ -129,8 +129,8 @@ assert_eq(c1.status, 200)
 // Turn 2 (SSE stream): shares exact system prompt prefix -> RadixAttention cache hit!
 let r2_body = "{\"model\":\"mora-e2e-mini\",\"messages\":[{\"role\":\"system\",\"content\":\"You are Mora AI engine.\"},{\"role\":\"user\",\"content\":\"Stream\"}],\"max_tokens\":4,\"stream\":true}"
 let sse = open_sse_post(addr, "/v1/chat/completions", r2_body)
-let chunks = 0
-let got_done = false
+let mut chunks = 0
+let mut got_done = false
 while true {
   let ev = sse_read_event(sse)
   if ev.data == "" {

@@ -2,15 +2,15 @@
 // High-level RFC 8259 JSON encoding, decoding, and compile-time `@tag(json=...)`
 // schema-aware struct serialization over Mora's unified bounded `flow::json` core.
 
-pub fn json_parse(text: string): any {
+pub fn json_parse(text: string) -> any {
   return json.parse(text)
 }
 
-pub fn json_stringify(val: any): string {
+pub fn json_stringify(val: any) -> string {
   return json.stringify(val)
 }
 
-pub fn json_decode_object(text: string): dict<string, any> {
+pub fn json_decode_object(text: string) -> dict<string, any> {
   let parsed = json.parse(text)
   return parsed
 }
@@ -18,16 +18,16 @@ pub fn json_decode_object(text: string): dict<string, any> {
 // Encode a field-value dict using compile-time `Struct::tags()` `@tag(json=...)` metadata.
 // Supports wire field renaming (`@tag(json="user_id")`), field skip (`@tag(json="-")`),
 // and omit-empty (`@tag(json="bio,omitempty")`).
-pub fn json_encode_tagged(fields: dict<string, any>, tags: dict<string, dict<string, string>>): string {
-  let wire: dict<string, any> = {}
+pub fn json_encode_tagged(fields: dict<string, any>, tags: dict<string, dict<string, string>>) -> string {
+  let mut wire: dict<string, any> = {}
   let ks = fields.keys()
-  let i = 0
+  let mut i = 0
   while i < ks.len() {
     let fname = ks[i]
     let fval = fields.get(fname)
-    let out_name = fname
-    let skip = false
-    let omitempty = false
+    let mut out_name = fname
+    let mut skip = false
+    let mut omitempty = false
     let ftags = tags.get(fname)
     if ftags != nil {
       let jtag = ftags.get("json")
@@ -40,7 +40,7 @@ pub fn json_encode_tagged(fields: dict<string, any>, tags: dict<string, dict<str
         if head != "-" and head.len() > 0 {
           out_name = head
         }
-        let pi = 1
+        let mut pi = 1
         while pi < parts.len() {
           if parts[pi].trim() == "omitempty" {
             omitempty = true
@@ -61,12 +61,12 @@ pub fn json_encode_tagged(fields: dict<string, any>, tags: dict<string, dict<str
 }
 
 // Decode a JSON object string into logical struct field names using `Struct::tags()` `@tag(json=...)`.
-pub fn json_decode_tagged(text: string, tags: dict<string, dict<string, string>>): dict<string, any> {
+pub fn json_decode_tagged(text: string, tags: dict<string, dict<string, string>>) -> dict<string, any> {
   let raw: dict<string, any> = json.parse(text)
-  let out: dict<string, any> = {}
-  let reverse: dict<string, string> = {}
+  let mut out: dict<string, any> = {}
+  let mut reverse: dict<string, string> = {}
   let field_names = tags.keys()
-  let fi = 0
+  let mut fi = 0
   while fi < field_names.len() {
     let fname = field_names[fi]
     let ftags = tags.get(fname)
@@ -82,11 +82,11 @@ pub fn json_decode_tagged(text: string, tags: dict<string, dict<string, string>>
     fi = fi + 1
   }
   let rkeys = raw.keys()
-  let ri = 0
+  let mut ri = 0
   while ri < rkeys.len() {
     let rk = rkeys[ri]
     let mapped = reverse.get(rk)
-    let target = rk
+    let mut target = rk
     if mapped != nil {
       target = str(mapped)
     }

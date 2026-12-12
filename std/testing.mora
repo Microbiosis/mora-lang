@@ -44,8 +44,8 @@ pub fn gen_bool() {
 pub fn gen_list_int(min_len: int = 0, max_len: int = 16, lo: int = -100, hi: int = 100) {
   return fn() {
   let n = random.rand_int(min_len, max_len + 1)
-  let out: list<int> = []
-  let i = 0
+  let mut out: list<int> = []
+  let mut i = 0
   while i < n {
     out = out.push(random.rand_int(lo, hi + 1))
     i = i + 1
@@ -54,9 +54,9 @@ pub fn gen_list_int(min_len: int = 0, max_len: int = 16, lo: int = -100, hi: int
   }
 }
 
-pub fn prop_check(name: string, gen_fn, pred_fn, runs: int = 64, seed: int = 20261120): PropSummary {
+pub fn prop_check(name: string, gen_fn, pred_fn, runs: int = 64, seed: int = 20261120) -> PropSummary {
   random.seed(seed)
-  let i = 0
+  let mut i = 0
   while i < runs {
     let sample = gen_fn()
     let ok = pred_fn(sample)
@@ -68,9 +68,9 @@ pub fn prop_check(name: string, gen_fn, pred_fn, runs: int = 64, seed: int = 202
   return PropSummary(name = name, passed = true, runs = runs, seed = seed, failed_case = -1)
 }
 
-pub fn prop_check2(name: string, gen_a, gen_b, pred_fn, runs: int = 64, seed: int = 20261120): PropSummary {
+pub fn prop_check2(name: string, gen_a, gen_b, pred_fn, runs: int = 64, seed: int = 20261120) -> PropSummary {
   random.seed(seed)
-  let i = 0
+  let mut i = 0
   while i < runs {
     let a = gen_a()
     let b = gen_b()

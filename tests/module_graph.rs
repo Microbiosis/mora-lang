@@ -48,7 +48,7 @@ fn graph_error_text(errors: &[ModuleGraphError]) -> String {
 
 #[test]
 fn module_graph_rejects_cycles_and_resolves_transitive_exports() {
-    let cycle = ModuleGraph::from_sources(&[("a", "import \"b\""), ("b", "import \"a\"")])
+    let cycle = ModuleGraph::from_sources(&[("a", "mod \"b\""), ("b", "mod \"a\"")])
         .expect_err("module cycles must be rejected before type checking");
     assert!(
         graph_error_text(&cycle).contains("module cycle"),
@@ -56,10 +56,10 @@ fn module_graph_rejects_cycles_and_resolves_transitive_exports() {
     );
 
     let graph = ModuleGraph::from_sources(&[
-        ("a", "import \"b\""),
+        ("a", "mod \"b\""),
         (
             "b",
-            "export task f(): int\n  return 1\nend\ntask hidden(): int\n  return 2\nend",
+            "pub fn f() -> int {\n  return 1\n}\nfn hidden() -> int {\n  return 2\n}",
         ),
     ])
     .expect("acyclic graph must resolve");
@@ -79,12 +79,12 @@ fn module_graph_rejects_cycles_and_resolves_transitive_exports() {
 fn file_embedded_std_virtual_and_test_sources_resolve_through_provider() {
     let temp = TempDir::new("module_graph_sources");
     let file_path = temp.path().join("file_module.mora");
-    std::fs::write(&file_path, "export let file_value = 1\n").expect("write file module");
+    std::fs::write(&file_path, "pub let file_value = 1\n").expect("write file module");
     let file_spec = file_path.to_string_lossy().into_owned();
-    let virtuals = virtual_modules(&[("virtual_mod", "export let virtual_value = 2\n")]);
+    let virtuals = virtual_modules(&[("virtual_mod", "pub let virtual_value = 2\n")]);
     let provider = CompileTimeSourceProvider::with_test_sources(
         Some(&virtuals),
-        &[("test_mod", "export let test_value = 3\n")],
+        &[("test_mod", "pub let test_value = 3\n")],
     )
     .expect("source provider registration");
 
@@ -117,15 +117,15 @@ fn file_embedded_std_virtual_and_test_sources_resolve_through_provider() {
 #[test]
 fn module_ids_and_topological_order_are_stable_across_runs() {
     let first = ModuleGraph::from_sources(&[
-        ("b", "import \"c\""),
-        ("c", "export let c_value = 1"),
-        ("a", "import \"b\""),
+        ("b", "mod \"c\""),
+        ("c", "pub let c_value = 1"),
+        ("a", "mod \"b\""),
     ])
     .expect("first graph");
     let second = ModuleGraph::from_sources(&[
-        ("a", "import \"b\""),
-        ("c", "export let c_value = 1"),
-        ("b", "import \"c\""),
+        ("a", "mod \"b\""),
+        ("c", "pub let c_value = 1"),
+        ("b", "mod \"c\""),
     ])
     .expect("second graph");
 
@@ -152,7 +152,7 @@ fn module_ids_and_topological_order_are_stable_across_runs() {
 fn duplicate_module_path_aliases_are_rejected() {
     let errors = CompileTimeSourceProvider::with_test_sources(
         None,
-        &[("dup", "export let x = 1"), ("./dup", "export let x = 2")],
+        &[("dup", "pub let x = 1"), ("./dup", "pub let x = 2")],
     )
     .expect_err("canonical duplicate paths must be rejected");
     assert!(
@@ -170,9 +170,9 @@ impl ModuleSourceProvider for ConflictingDuplicateProvider {
         let call = self.calls.get();
         self.calls.set(call + 1);
         let source = if spec == "dup" {
-            "export let x = 1"
+            "pub let x = 1"
         } else {
-            "export let x = 2"
+            "pub let x = 2"
         };
         Ok(ResolvedModuleSource {
             module_id: stable_module_id("memory:dup"),
@@ -189,7 +189,7 @@ fn graph_rejects_conflicting_duplicate_module_path() {
     let provider = ConflictingDuplicateProvider {
         calls: Cell::new(0),
     };
-    let root = parse("import \"dup\"\nimport \"./dup\"");
+    let root = parse("mod \"dup\"\nmod \"./dup\"");
     let errors = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root)
         .expect_err("one module path must not resolve to conflicting source texts");
     assert!(
@@ -202,8 +202,7 @@ fn graph_rejects_conflicting_duplicate_module_path() {
 fn graph_enforces_visibility_and_deterministic_import_shadowing() {
     let errors = ModuleGraph::from_sources(&[(
         "bad",
-        "task value(): int\n  return 1\nend\n\
-         export task value(): string\n  return \"c\"\nend",
+        "fn value() -> int {\n  return 1\n}\npub fn value() -> string {\n  return \"c\"\n}",
     )])
     .expect_err("private declarations must not conflict with exported signatures");
     assert!(
@@ -212,9 +211,9 @@ fn graph_enforces_visibility_and_deterministic_import_shadowing() {
     );
 
     let graph = ModuleGraph::from_sources(&[
-        ("a", "import \"b\"\nimport \"c\""),
-        ("b", "export task value(): int\n  return 1\nend"),
-        ("c", "export task value(): string\n  return \"c\"\nend"),
+        ("a", "mod \"b\"\nmod \"c\""),
+        ("b", "pub fn value() -> int {\n  return 1\n}"),
+        ("c", "pub fn value() -> string {\n  return \"c\"\n}"),
     ])
     .expect("flat value imports preserve deterministic later-import shadowing");
     let exports = graph.exports("a").expect("module a exports");
@@ -226,8 +225,7 @@ fn graph_enforces_visibility_and_deterministic_import_shadowing() {
 fn graph_rejects_export_signature_mismatches() {
     let errors = ModuleGraph::from_sources(&[(
         "bad",
-        "export task f(x: int): int\n  return x\nend\n\
-         export task f(x: string): string\n  return x\nend",
+        "pub fn f(x: int) -> int {\n  return x\n}\npub fn f(x: string) -> string {\n  return x\n}",
     )])
     .expect_err("conflicting exported signatures must be rejected");
     assert!(
@@ -239,14 +237,11 @@ fn graph_rejects_export_signature_mismatches() {
 #[test]
 fn transitive_exports_are_complete_and_deterministic() {
     let sources = [
-        (
-            "a",
-            "import \"b\"\nexport task a_value(): int\n  return 1\nend",
-        ),
-        ("b", "import \"c\"\nexport let b_value = 2"),
+        ("a", "mod \"b\"\npub fn a_value() -> int {\n  return 1\n}"),
+        ("b", "mod \"c\"\npub let b_value = 2"),
         (
             "c",
-            "export task c_value(): int\n  return 3\nend\ntask private_value(): int\n  return 4\nend",
+            "pub fn c_value() -> int {\n  return 3\n}\nfn private_value() -> int {\n  return 4\n}",
         ),
     ];
     let first = ModuleGraph::from_sources(&sources).expect("first graph");
@@ -263,9 +258,9 @@ fn transitive_exports_are_complete_and_deterministic() {
 
 #[test]
 fn pipeline_rejects_invalid_imports_before_typechecking_or_lowering() {
-    let modules = virtual_modules(&[("a", "import \"b\""), ("b", "import \"a\"")]);
+    let modules = virtual_modules(&[("a", "mod \"b\""), ("b", "mod \"a\"")]);
     let error = compile_source_with_diagnostics(
-        "import \"a\"\nlet bad: int = \"not an int\"",
+        "mod \"a\"\nlet bad: int = \"not an int\"",
         Some(&modules),
         OptLevel::default(),
     )
@@ -283,7 +278,7 @@ fn pipeline_rejects_invalid_imports_before_typechecking_or_lowering() {
     let nested = format!("let x = {}1{}\n", "(".repeat(600), ")".repeat(600));
     let modules = virtual_modules(&[("deep", &nested)]);
     let error =
-        compile_source_with_diagnostics("import \"deep\"", Some(&modules), OptLevel::default())
+        compile_source_with_diagnostics("mod \"deep\"", Some(&modules), OptLevel::default())
             .expect_err("imported source scale violations must fail before parsing");
     let PipelineError::Syntax(message) = error else {
         panic!("imported syntax and scale failures must use the syntax diagnostic channel");
@@ -296,11 +291,11 @@ fn pipeline_rejects_invalid_imports_before_typechecking_or_lowering() {
 #[test]
 fn pipeline_compiles_modules_in_deterministic_dependency_order() {
     let modules = virtual_modules(&[
-        ("a", "import \"b\"\nexport task g(): int\n  return f()\nend"),
-        ("b", "export task f(): int\n  return 7\nend"),
+        ("a", "mod \"b\"\npub fn g() -> int {\n  return f()\n}"),
+        ("b", "pub fn f() -> int {\n  return 7\n}"),
     ]);
     let compiled = compile_source_with_diagnostics(
-        "import \"a\"\nlet value = g()",
+        "mod \"a\"\nlet value = g()",
         Some(&modules),
         OptLevel::default(),
     )
@@ -318,8 +313,8 @@ fn pipeline_compiles_modules_in_deterministic_dependency_order() {
 
 #[test]
 fn pipeline_check_rejects_cycles_before_typechecking() {
-    let modules = virtual_modules(&[("a", "import \"b\""), ("b", "import \"a\"")]);
-    let error = mora::pipeline::check_source("import \"a\"", Some(&modules))
+    let modules = virtual_modules(&[("a", "mod \"b\""), ("b", "mod \"a\"")]);
+    let error = mora::pipeline::check_source("mod \"a\"", Some(&modules))
         .expect_err("check must resolve the module graph before type checking");
     let PipelineError::Typeck(errors) = error else {
         panic!("module graph failures must use the type diagnostic channel");
@@ -330,17 +325,10 @@ fn pipeline_check_rejects_cycles_before_typechecking() {
 #[test]
 fn graph_exports_direct_and_transitive_impl_methods() {
     let graph = ModuleGraph::from_sources(&[
-        ("a", "import \"b\""),
+        ("a", "mod \"b\""),
         (
             "b",
-            "export struct Box\n  value: int\nend\n\
-             impl Box\n  task get(self): int\n    return self.value\n  end\nend\n\
-             export trait Show\n  task show(self): string\nend\n\
-             impl Show for Box\n  task show(self): string\n    return \"box\"\n  end\nend\n\
-             struct Hidden\n  value: int\nend\n\
-             export impl Hidden\n  task reveal(self): int\n    return self.value\n  end\nend\n\
-             struct Secret\n  value: int\nend\n\
-             impl Secret\n  task leak(self): int\n    return self.value\n  end\nend",
+            "pub struct Box {\n  value: int\n}\nimpl Box {\n  fn get(self) -> int {\n    return self.value\n  }\n}\npub trait Show {\n  fn show(self) -> string\n}\nimpl Show for Box {\n  fn show(self) -> string {\n    return \"box\"\n  }\n}\nstruct Hidden {\n  value: int\n}\npub impl Hidden {\n  fn reveal(self) -> int {\n    return self.value\n  }\n}\nstruct Secret {\n  value: int\n}\nimpl Secret {\n  fn leak(self) -> int {\n    return self.value\n  }\n}",
         ),
     ])
     .expect("graph with exported impl methods must resolve");
@@ -382,15 +370,14 @@ fn graph_exports_direct_and_transitive_impl_methods() {
 #[test]
 fn pipeline_typechecks_transitive_graph_impl_exports() {
     let modules = virtual_modules(&[
-        ("a", "import \"b\""),
+        ("a", "mod \"b\""),
         (
             "b",
-            "export struct Box\n  value: int\nend\n\
-             impl Box\n  task get(self): int\n    return self.value\n  end\nend",
+            "pub struct Box {\n  value: int\n}\nimpl Box {\n  fn get(self) -> int {\n    return self.value\n  }\n}",
         ),
     ]);
     compile_source_with_diagnostics(
-        "import \"a\"\nlet box = Box(value = 42)\nlet value = box.get()",
+        "mod \"a\"\nlet box = Box(value = 42)\nlet value = box.get()",
         Some(&modules),
         OptLevel::default(),
     )
@@ -401,9 +388,7 @@ fn pipeline_typechecks_transitive_graph_impl_exports() {
 fn graph_rejects_conflicting_impl_signatures() {
     let errors = ModuleGraph::from_sources(&[(
         "bad",
-        "export struct Box\n  value: int\nend\n\
-         impl Box\n  task get(self): int\n    return self.value\n  end\nend\n\
-         impl Box\n  task get(self): string\n    return \"wrong\"\n  end\nend",
+        "pub struct Box {\n  value: int\n}\nimpl Box {\n  fn get(self) -> int {\n    return self.value\n  }\n}\nimpl Box {\n  fn get(self) -> string {\n    return \"wrong\"\n  }\n}",
     )])
     .expect_err("conflicting exported impl method signatures must be rejected");
     assert!(
@@ -425,10 +410,7 @@ fn source_provider_resolve_is_collision_safe() {
     assert_eq!(stable_module_id(&format!("memory:{second}")), colliding_id);
     let provider = CompileTimeSourceProvider::with_test_sources(
         None,
-        &[
-            (first, "export let first = 1"),
-            (second, "export let second = 2"),
-        ],
+        &[(first, "pub let first = 1"), (second, "pub let second = 2")],
     )
     .expect("colliding source identities must be registered for the regression");
     assert_eq!(
@@ -442,7 +424,7 @@ fn source_provider_resolve_is_collision_safe() {
 fn pipeline_preserves_imported_syntax_diagnostics() {
     let modules = virtual_modules(&[("broken", "let ok = 1\nlet bad = $\n")]);
     let error =
-        compile_source_with_diagnostics("import \"broken\"", Some(&modules), OptLevel::default())
+        compile_source_with_diagnostics("mod \"broken\"", Some(&modules), OptLevel::default())
             .expect_err("imported syntax errors must fail before type checking");
     let PipelineError::Syntax(message) = error else {
         panic!("imported syntax errors must remain PipelineError::Syntax: {error:?}");
@@ -479,7 +461,7 @@ impl ModuleSourceProvider for RootCollisionProvider {
 
 #[test]
 fn graph_detects_root_identity_and_path_collisions() {
-    let root = parse("import \"x\"");
+    let root = parse("mod \"x\"");
     let identity_errors = ModuleGraph::resolve(
         &RootCollisionProvider {
             collision: RootCollision::Identity,
@@ -512,14 +494,14 @@ fn pipeline_check_rejects_imported_module_body_type_errors() {
     let modules = virtual_modules(&[
         (
             "broken_a",
-            "export task broken(): int\n  let bad: int = \"not an int\"\n  return bad\nend",
+            "pub fn broken() -> int {\n  let bad: int = \"not an int\"\n  return bad\n}",
         ),
         (
             "broken_b",
-            "import \"broken_a\"\nexport task also_broken(): string\n  let also_bad: string = 42\n  return also_bad\nend",
+            "mod \"broken_a\"\npub fn also_broken() -> string {\n  let also_bad: string = 42\n  return also_bad\n}",
         ),
     ]);
-    let error = mora::pipeline::check_source("import \"broken_b\"", Some(&modules))
+    let error = mora::pipeline::check_source("mod \"broken_b\"", Some(&modules))
         .expect_err("check_source must typecheck every imported module body");
     let PipelineError::Typeck(errors) = error else {
         panic!("imported body type errors must use the type diagnostic channel: {error:?}");
@@ -544,16 +526,11 @@ fn graph_projects_computed_imported_trait_default_effect_rows() {
     let graph = ModuleGraph::from_sources(&[
         (
             "observed",
-            "export trait Observed\n  task observe(self): int\n    return perform io()\n  end\nend",
+            "pub trait Observed {\n  fn observe(self) -> int {\n    return perform io()\n  }\n}",
         ),
         (
             "targets",
-            "import \"observed\"\n\
-             export trait Child: Observed\nend\n\
-             export struct Target\nend\n\
-             export impl Child for Target\nend\n\
-             export struct Override\nend\n\
-             export impl Child for Override\n  task observe(self): int ! pure\n    return 1\n  end\nend",
+            "mod \"observed\"\npub trait Child: Observed {\n}\npub struct Target {\n}\npub impl Child for Target {\n}\npub struct Override {\n}\npub impl Child for Override {\n  fn observe(self) -> int pure {\n    return 1\n  }\n}",
         ),
     ])
     .expect("graph with an imported trait default and concrete implementor must resolve");
@@ -610,20 +587,14 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
     let modules = virtual_modules(&[
         (
             "parent",
-            "effect Probe(): string\n\
-             export trait Parent\n  task describe(self): string ! Probe\n    return perform Probe()\n  end\nend",
+            "effect Probe(): string\npub trait Parent {\n  fn describe(self) -> string Probe {\n    return perform Probe()\n  }\n}",
         ),
         (
             "effecting",
-            "import \"parent\"\n\
-             export trait Child: Parent\nend\n\
-             export struct Point\nend\n\
-             export impl Child for Point\nend\n\
-             export task describe_point(): string ! pure\n  let point = Point()\n\
-  return point.describe()\nend",
+            "mod \"parent\"\npub trait Child: Parent {\n}\npub struct Point {\n}\npub impl Child for Point {\n}\npub fn describe_point() -> string pure {\n  let point = Point()\nreturn point.describe()\n}",
         ),
     ]);
-    let error = mora::pipeline::check_source("import \"effecting\"", Some(&modules))
+    let error = mora::pipeline::check_source("mod \"effecting\"", Some(&modules))
         .expect_err("check_source must reject unhandled effects in imported module bodies");
     let PipelineError::Typeck(errors) = error else {
         panic!("imported effect errors must use the type diagnostic channel: {error:?}");
@@ -635,8 +606,7 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
 
 #[test]
 fn graph_expands_macros_before_export_symbol_inference() {
-    let module = "export macro answer()\n  42\nend\n\
-                  export task produce()\n  return answer()\nend";
+    let module = "pub macro answer() {\n  42\n}\npub fn produce() {\n  return answer()\n}";
     let modules = virtual_modules(&[("macro_projection", module)]);
     let graph = ModuleGraph::from_sources(&[("macro_projection", module)])
         .expect("graph with a macro-dependent export must resolve");
@@ -653,7 +623,7 @@ fn graph_expands_macros_before_export_symbol_inference() {
     assert_eq!(result.as_ref(), &mora::common::types::Type::Int);
 
     let error = mora::pipeline::compile_source_with_diagnostics(
-        "import \"macro_projection\"\nlet value: string = produce()\n",
+        "mod \"macro_projection\"\nlet value: string = produce()\n",
         Some(&modules),
         OptLevel::None,
     )
@@ -670,12 +640,10 @@ fn graph_expands_macros_before_export_symbol_inference() {
 #[test]
 fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
     let modules = virtual_modules(&[
-        ("offset_macro", "export macro OFFSET()\n  0\nend"),
+        ("offset_macro", "pub macro OFFSET() {\n  0\n}"),
         (
             "renamed_exports",
-            "import \"offset_macro\"\n\
-             export let OFFSET = 40\n\
-             export task len(): int\n  return 42\nend",
+            "mod \"offset_macro\"\npub let OFFSET = 40\npub fn len() -> int {\n  return 42\n}",
         ),
     ]);
     let graph = ModuleGraph::from_sources(&[
@@ -709,7 +677,7 @@ fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
     );
 
     compile_source_with_diagnostics(
-        "import \"renamed_exports\"\nlet value: int = OFFSET\nvalue\n",
+        "mod \"renamed_exports\"\nlet value: int = OFFSET\nvalue\n",
         Some(&modules),
         OptLevel::None,
     )
@@ -724,7 +692,7 @@ fn diamond_macro_visibility_traversal_is_bounded() {
         let mut source = String::new();
         for dependency in [level + 1, level + 2] {
             if dependency < LEVELS {
-                source.push_str(&format!("import \"d{dependency}\"\n"));
+                source.push_str(&format!("mod \"d{dependency}\"\n"));
             }
         }
         sources.push((format!("d{level}"), source));
@@ -735,7 +703,7 @@ fn diamond_macro_visibility_traversal_is_bounded() {
         .collect::<Vec<_>>();
     let provider = CompileTimeSourceProvider::with_test_sources(None, &source_refs)
         .expect("register diamond sources");
-    let root = parse("import \"d0\"");
+    let root = parse("mod \"d0\"");
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
         let result = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root);

@@ -27,7 +27,7 @@ fn typecheck(src: &str) -> Result<usize, String> {
 fn task_param_annotation_parses_and_accepts_correct_arg() {
     assert_eq!(
         typecheck(
-            "task add(a: number, b: number): number\n  return a + b\nend\nprint(add(1, 2))\n"
+            "fn add(a: number, b: number) -> number {\n  return a + b\n}\nprint(add(1, 2))\n"
         ),
         Ok(0)
     );
@@ -36,7 +36,7 @@ fn task_param_annotation_parses_and_accepts_correct_arg() {
 /// `task` 形参标注**生效**：错类型实参被拒（此前整段 Parse error）。
 #[test]
 fn task_param_annotation_rejects_wrong_arg() {
-    let errs = typecheck("task f(a: number)\n  return a\nend\nprint(f(\"x\"))\n").unwrap();
+    let errs = typecheck("fn f(a: number) {\n  return a\n}\nprint(f(\"x\"))\n").unwrap();
     assert!(
         errs > 0,
         "`task f(a: number)` 被传字符串实参必须报类型错 —— 标注须在调用点生效"
@@ -47,7 +47,7 @@ fn task_param_annotation_rejects_wrong_arg() {
 #[test]
 fn task_return_annotation_is_enforced() {
     let errs =
-        typecheck("task f(a: number): number\n  return a\nend\nlet s: string = f(1)\n").unwrap();
+        typecheck("fn f(a: number) -> number {\n  return a\n}\nlet s: string = f(1)\n").unwrap();
     assert!(
         errs > 0,
         "`task f(...): number` 的返回值不得赋给 string —— 返回标注须生效"
@@ -58,10 +58,10 @@ fn task_return_annotation_is_enforced() {
 #[test]
 fn closure_param_annotation_works() {
     assert_eq!(
-        typecheck("let f = fn(x: number) x + 1 end\nprint(f(1))\n"),
+        typecheck("let f = fn(x: number) { x + 1 }\nprint(f(1))\n"),
         Ok(0)
     );
-    let errs = typecheck("let f = fn(x: number) x + 1 end\nprint(f(\"s\"))\n").unwrap();
+    let errs = typecheck("let f = fn(x: number) { x + 1 }\nprint(f(\"s\"))\n").unwrap();
     assert!(errs > 0, "`fn(x: number)` 被传字符串实参必须报类型错");
 }
 
@@ -69,7 +69,7 @@ fn closure_param_annotation_works() {
 #[test]
 fn union_param_annotation_works() {
     assert_eq!(
-        typecheck("task f(a: string | number)\n  return a\nend\nprint(f(1))\nprint(f(\"s\"))\n"),
+        typecheck("fn f(a: string | number) {\n  return a\n}\nprint(f(1))\nprint(f(\"s\"))\n"),
         Ok(0)
     );
 }
@@ -80,21 +80,21 @@ fn union_param_annotation_works() {
 fn bare_params_are_unaffected() {
     // 裸 task：多类型实参都过。
     assert_eq!(
-        typecheck("task g(a)\n  return a\nend\nprint(g(1))\nprint(g(\"s\"))\n"),
+        typecheck("fn g(a) {\n  return a\n}\nprint(g(1))\nprint(g(\"s\"))\n"),
         Ok(0)
     );
     // 无标注恒等闭包：let-polymorphism 同时接纳两种类型。
     assert_eq!(
-        typecheck("let id = fn(x) x end\nprint(id(1))\nprint(id(\"s\"))\n"),
+        typecheck("let id = fn(x) { x }\nprint(id(1))\nprint(id(\"s\"))\n"),
         Ok(0)
     );
     // 裸闭包带数值约束（`x + 1`）：不同数值实参通过，字符串实参在 Stage 3A-2 下被静态拒绝。
     assert_eq!(
-        typecheck("let f = fn(x) x + 1 end\nprint(f(1))\nprint(f(2.5))\n"),
+        typecheck("let f = fn(x) { x + 1 }\nprint(f(1))\nprint(f(2.5))\n"),
         Ok(0)
     );
     assert!(
-        typecheck("let f = fn(x) x + 1 end\nprint(f(\"s\"))\n").unwrap() > 0,
+        typecheck("let f = fn(x) { x + 1 }\nprint(f(\"s\"))\n").unwrap() > 0,
         "`x + 1` 约束 x 为数值型，传字符串应报错"
     );
 }
@@ -104,11 +104,11 @@ fn bare_params_are_unaffected() {
 fn mixed_annotated_and_bare_params() {
     // 标注位正确 ⇒ 通过。
     assert_eq!(
-        typecheck("task f(a: number, b)\n  return a\nend\nprint(f(1, 2))\n"),
+        typecheck("fn f(a: number, b) {\n  return a\n}\nprint(f(1, 2))\n"),
         Ok(0)
     );
     // 标注位错误 ⇒ 被拒（裸位 b 不受影响）。
-    let errs = typecheck("task f(a: number, b)\n  return a\nend\nprint(f(\"x\", 2))\n").unwrap();
+    let errs = typecheck("fn f(a: number, b) {\n  return a\n}\nprint(f(\"x\", 2))\n").unwrap();
     assert!(errs > 0, "混合声明里标注位 `a: number` 须被检查");
 }
 
@@ -116,6 +116,6 @@ fn mixed_annotated_and_bare_params() {
 #[test]
 fn annotated_params_keep_arity_check() {
     // 少传实参仍应报错（标注不豁免元数检查）。
-    let errs = typecheck("task f(a: number, b: number)\n  return a\nend\nprint(f(1))\n").unwrap();
+    let errs = typecheck("fn f(a: number, b: number) {\n  return a\n}\nprint(f(1))\n").unwrap();
     assert!(errs > 0, "少传实参仍须报错");
 }

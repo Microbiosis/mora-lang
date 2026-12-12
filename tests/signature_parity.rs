@@ -113,28 +113,28 @@ fn call_for(name: &str) -> Option<&'static str> {
         // v0.104.6 D80：登记进 `builtin_signatures` 的 `compose` / `partial`
         // （走 `Signature::variadic` 分支，见 dispatch.rs 里的说明）。它们是
         // 无上界变参，这里各给一个最小实参数的对拍调用。
-        "compose" => "compose(fn(x) x end)",
-        "partial" => "partial(fn(x) x end)",
+        "compose" => "compose(fn(x) { x })",
+        "partial" => "partial(fn(x) { x })",
         "channel" => "channel(1)",
         "context" => "context()",
         "sleep" => "sleep(1)",
         "tcp_listen" => "tcp_listen(\"127.0.0.1:0\")",
         "tcp_connect" => {
-            "fn() let l = tcp_listen(\"127.0.0.1:0\")\nlet s = tcp_connect(l.local_addr())\nl.close()\nreturn s end()"
+            "fn() { let l = tcp_listen(\"127.0.0.1:0\")\nlet s = tcp_connect(l.local_addr())\nl.close()\nreturn s }()"
         }
         "tls_listen" => {
-            "fn() let c: dict<string, any> = {}\nassign c = c.set(\"cert_pem\", file.read_text(\"test_data/tls/test_server.pem\")).set(\"key_pem\", file.read_text(\"test_data/tls/test_server_pkcs8.key\"))\nlet l = tls_listen(\"127.0.0.1:0\", c)\nl.close()\nreturn l end()"
+            "fn() { let mut c: dict<string, any> = {}\nc = c.set(\"cert_pem\", file.read_text(\"test_data/tls/test_server.pem\")).set(\"key_pem\", file.read_text(\"test_data/tls/test_server_pkcs8.key\"))\nlet l = tls_listen(\"127.0.0.1:0\", c)\nl.close()\nreturn l }()"
         }
         "tls_connect" => {
-            "fn() let sc: dict<string, any> = {}\nassign sc = sc.set(\"cert_pem\", file.read_text(\"test_data/tls/test_server.pem\")).set(\"key_pem\", file.read_text(\"test_data/tls/test_server_pkcs8.key\"))\nlet l = tls_listen(\"127.0.0.1:0\", sc)\nlet addr = l.local_addr()\nlet srv = spawn fn() let a = l.accept()\na.close()\nreturn nil end\nlet cc: dict<string, any> = {}\nassign cc = cc.set(\"ca_pem\", file.read_text(\"test_data/tls/test_ca.pem\"))\nlet s = tls_connect(addr, \"localhost\", cc)\ns.close()\nsrv.join()\nl.close()\nreturn s end()"
+            "fn() { let mut sc: dict<string, any> = {}\nsc = sc.set(\"cert_pem\", file.read_text(\"test_data/tls/test_server.pem\")).set(\"key_pem\", file.read_text(\"test_data/tls/test_server_pkcs8.key\"))\nlet l = tls_listen(\"127.0.0.1:0\", sc)\nlet addr = l.local_addr()\nlet srv = spawn fn() { let a = l.accept()\na.close()\nreturn nil }\nlet mut cc: dict<string, any> = {}\ncc = cc.set(\"ca_pem\", file.read_text(\"test_data/tls/test_ca.pem\"))\nlet s = tls_connect(addr, \"localhost\", cc)\ns.close()\nsrv.join()\nl.close()\nreturn s }()"
         }
         "tensor" => "tensor([1.0, 2.0])",
-        "grad" => "grad(fn(x) x end)",
-        "value_and_grad" => "value_and_grad(fn(x) x end)",
-        "jvp" => "jvp(fn(x) x end, 1.0, 1.0)",
-        "trace_dag" => "trace_dag(fn(x) x * 2.0 end, tensor([1.0]))",
+        "grad" => "grad(fn(x) { x })",
+        "value_and_grad" => "value_and_grad(fn(x) { x })",
+        "jvp" => "jvp(fn(x) { x }, 1.0, 1.0)",
+        "trace_dag" => "trace_dag(fn(x) { x * 2.0 }, tensor([1.0]))",
         "trace_value_and_grad_dag" => {
-            "trace_value_and_grad_dag(fn(x) (x * x).sum() end, tensor([1.0]))"
+            "trace_value_and_grad_dag(fn(x) { (x * x).sum() }, tensor([1.0]))"
         }
         "kv_allocator" => "kv_allocator(4, 4, 2, 4)",
         "memory_pool" => "memory_pool(1024)",
@@ -152,7 +152,7 @@ fn call_for(name: &str) -> Option<&'static str> {
         // v0.113.0 预备：一等 `result<T, E>` 构造器与 `try_call`
         "Ok" => "Ok(1)",
         "Err" => "Err(\"boom\")",
-        "try_call" => "try_call(fn(x) x end, 1)",
+        "try_call" => "try_call(fn(x) { x }, 1)",
         // domain prefix 模块，无独立固定返回值语义
         "math" | "stats" | "linalg" => return None,
         _ => return None,
@@ -321,14 +321,14 @@ fn print_param_union_covers_every_displayable_value_type() {
 /// 求值表达式是**末表达式**（`execute` 取它的值）。
 const METHOD_CASES: &[(&str, &str, &str, &str, &str, &str)] = &[
     // (recv, method, 声明期望, 运行期期望, setup, expr)
-    ("List", "map", "list", "list", "", "[1].map(fn(x) x end)"),
+    ("List", "map", "list", "list", "", "[1].map(fn(x) { x })"),
     (
         "List",
         "filter",
         "list",
         "list",
         "",
-        "[1].filter(fn(x) true end)",
+        "[1].filter(fn(x) { true })",
     ),
     ("List", "push", "list", "list", "", "[1.0].push(2.0)"),
     ("List", "pop", "float", "float", "", "[1.0].pop()"),
@@ -529,8 +529,8 @@ fn method_declared_arity_matches_runtime() {
     // (receiver, method, 声明的用户参���数, 实调用里实参数)
     let cases: &[(&str, &str, usize, &str, &str)] = &[
         // (receiver, method, 期望的用户实参数, setup, expr)
-        ("List", "map", 1, "", "[1].map(fn(x) x end)"),
-        ("List", "filter", 1, "", "[1].filter(fn(x) true end)"),
+        ("List", "map", 1, "", "[1].map(fn(x) { x })"),
+        ("List", "filter", 1, "", "[1].filter(fn(x) { true })"),
         ("List", "push", 1, "", "[1].push(2)"),
         ("List", "pop", 0, "", "[1].pop()"),
         ("List", "get", 1, "", "[1].get(0)"),

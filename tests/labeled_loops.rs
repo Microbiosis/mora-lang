@@ -76,16 +76,9 @@ fn int(value: Value) -> i64 {
 
 #[test]
 fn labeled_break_targets_nearest_visible_loop_and_cannot_cross_function() {
-    let value = run("let n = 0\n\
-         let i = 0\n\
-         'outer: while i < 3 {\n\
-           assign i = i + 1\n\
-           loop {\n\
-             assign n = n + 1\n\
-             break 'outer\n\
-           }\n\
-         }\n\
-         n");
+    let value = run(
+        "let mut n = 0\nlet mut i = 0\n'outer: while i < 3 {\ni = i + 1\nloop {\nn = n + 1\nbreak 'outer\n}\n}\nn",
+    );
     assert_eq!(
         int(value),
         1,
@@ -95,16 +88,9 @@ fn labeled_break_targets_nearest_visible_loop_and_cannot_cross_function() {
 
 #[test]
 fn labeled_continue_targets_the_correct_loop() {
-    let value = run("let n = 0\n\
-         'outer: for x in [1, 2, 3] {\n\
-           for y in [1, 2, 3] {\n\
-             if y == 2 {\n\
-               continue 'outer\n\
-             }\n\
-             assign n = n + 1\n\
-           }\n\
-         }\n\
-         n");
+    let value = run(
+        "let mut n = 0\n'outer: for x in [1, 2, 3] {\nfor y in [1, 2, 3] {\nif y == 2 {\ncontinue 'outer\n}\nn = n + 1\n}\n}\nn",
+    );
     assert_eq!(
         int(value),
         3,
@@ -114,17 +100,9 @@ fn labeled_continue_targets_the_correct_loop() {
 
 #[test]
 fn nested_labels_resolve_to_the_nearest_visible_loop() {
-    let value = run("let n = 0\n\
-         'outer: for x in [1, 2] {\n\
-           'outer: for y in [1, 2] {\n\
-             if y == 2 {\n\
-               break 'outer\n\
-             }\n\
-             assign n = n + 1\n\
-           }\n\
-           assign n = n + 10\n\
-         }\n\
-         n");
+    let value = run(
+        "let mut n = 0\n'outer: for x in [1, 2] {\n'outer: for y in [1, 2] {\nif y == 2 {\nbreak 'outer\n}\nn = n + 1\n}\nn = n + 10\n}\nn",
+    );
     assert_eq!(int(value), 22, "the inner shadowing label must win");
 }
 
@@ -154,8 +132,7 @@ fn cross_function_label_jumps_are_rejected() {
     );
 
     let sibling_error = compile_error(
-        "task first()\n  'outer: for x in [1]\n  end\nend\n\
-         task second()\n  break 'outer\nend\n",
+        "fn first() {\n  'outer: for x in [1] {\n  }\n}\nfn second() {\n  break 'outer\n}\n",
     );
     assert!(
         sibling_error.contains("unresolved loop label 'outer"),
@@ -189,19 +166,19 @@ fn non_label_jump_suffixes_are_syntax_errors() {
 fn unlabeled_break_and_continue_behavior_is_unchanged() {
     assert_eq!(
         int(run(
-            "let n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { break }\n  assign n = n + 1\n}\nn"
+            "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { break }\n  n = n + 1\n}\nn"
         )),
         2
     );
     assert_eq!(
         int(run(
-            "let n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { continue }\n  assign n = n + x\n}\nn"
+            "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 { continue }\n  n = n + x\n}\nn"
         )),
         12
     );
     assert_eq!(
         int(run(
-            "let n = 0i\nlet k = 0i\nwhile k < 5i {\n  if k == 2i {\n    assign k = k + 1i\n    continue\n  }\n  assign n = n + 1\n  assign k = k + 1i\n}\nn"
+            "let mut n = 0i\nlet mut k = 0i\nwhile k < 5i {\n  if k == 2i {\n    k = k + 1i\n    continue\n  }\n  n = n + 1\n  k = k + 1i\n}\nn"
         )),
         4
     );
@@ -209,12 +186,7 @@ fn unlabeled_break_and_continue_behavior_is_unchanged() {
 
 #[test]
 fn labeled_infinite_loop_break_runs_following_statement() {
-    let value = run("let n = 0\n\
-         'outer: loop {\n\
-           assign n = n + 1\n\
-           break 'outer\n\
-         }\n\
-         n + 7");
+    let value = run("let mut n = 0\n'outer: loop {\nn = n + 1\nbreak 'outer\n}\nn + 7");
     assert_eq!(int(value), 8);
 }
 
@@ -287,7 +259,7 @@ fn unresolved_labels_fail_during_hir_lowering() {
 
 #[test]
 fn unsupported_kernel_labels_fail_visibly() {
-    let error = compile_error("kernel k()\n  'outer: for i in range(1)\n  end\nend\n");
+    let error = compile_error("kernel k() {\n  'outer: for i in range(1) {\n  }\n}\n");
     assert!(
         error.contains("labeled loops are not supported"),
         "kernel label must not be silently discarded: {error}"
@@ -353,7 +325,7 @@ fn handle_label_jumps_are_rejected_at_hir_and_mir() {
 fn select_label_jumps_are_rejected_at_hir_and_mir() {
     for jump in ["break", "continue"] {
         let source = format!(
-            "'outer: loop {{\n  select\n    case default => do\n      {jump} 'outer\n    end\n  end\n}}\n"
+            "'outer: loop {{\n  select {{\n    case default => {{\n      {jump} 'outer\n    }}\n  }}\n}}\n"
         );
         assert_label_boundary_rejected(&source);
     }
@@ -363,7 +335,7 @@ fn select_label_jumps_are_rejected_at_hir_and_mir() {
 fn worker_label_jumps_are_rejected_at_hir_and_mir() {
     for jump in ["break", "continue"] {
         let source = format!(
-            "'outer: loop {{\n  parallel\n    worker work\n      {jump} 'outer\n    end\n  end\n}}\n"
+            "'outer: loop {{\n  parallel {{\n    worker work {{\n      {jump} 'outer\n    }}\n  }}\n}}\n"
         );
         assert_label_boundary_rejected(&source);
     }
@@ -373,7 +345,7 @@ fn worker_label_jumps_are_rejected_at_hir_and_mir() {
 fn parallel_sequence_label_jumps_are_rejected_when_workers_are_present() {
     for jump in ["break", "continue"] {
         let source = format!(
-            "'outer: loop {{\n  parallel\n    {jump} 'outer\n    worker work\n      0\n    end\n  end\n}}\n"
+            "'outer: loop {{\n  parallel {{\n    {jump} 'outer\n    worker work {{\n      0\n    }}\n  }}\n}}\n"
         );
         assert_label_boundary_rejected(&source);
     }
@@ -383,9 +355,9 @@ fn parallel_sequence_label_jumps_are_rejected_when_workers_are_present() {
 fn transaction_label_jumps_are_rejected_at_hir_and_mir() {
     for jump in ["break", "continue"] {
         for source in [
-            format!("'outer: loop {{\n  transaction\n    {jump} 'outer\n  end\n}}\n"),
+            format!("'outer: loop {{\n  transaction {{\n    {jump} 'outer\n  }}\n}}\n"),
             format!(
-                "'outer: loop {{\n  transaction\n    0\n  compensation\n    {jump} 'outer\n  end\n}}\n"
+                "'outer: loop {{\n  transaction {{\n    0\n    compensation {{\n      {jump} 'outer\n    }}\n  }}\n}}\n"
             ),
         ] {
             assert_label_boundary_rejected(&source);
@@ -395,7 +367,7 @@ fn transaction_label_jumps_are_rejected_at_hir_and_mir() {
 
 #[test]
 fn pure_parallel_label_jumps_remain_inline() {
-    let value = run("'outer: loop {\n  parallel\n    break 'outer\n  end\n}\n7\n");
+    let value = run("'outer: loop {\n  parallel {\n    break 'outer\n  }\n}\n7\n");
     assert_eq!(
         int(value),
         7,
@@ -410,10 +382,10 @@ fn labels_inside_control_function_boundaries_resolve_locally() {
         "defer { 'inner: loop { continue 'inner } }",
         "handle Effect { 'inner: loop { break 'inner } } { 0 }",
         "handle Effect { 0 } { 'inner: loop { continue 'inner } }",
-        "select\n  case default => do\n    'inner: loop { break 'inner }\n  end\nend",
-        "parallel\n  worker work\n    'inner: loop { break 'inner }\n  end\nend",
-        "transaction\n  'inner: loop { break 'inner }\nend",
-        "transaction\n  0\ncompensation\n  'inner: loop { continue 'inner }\nend",
+        "select {\n  case default => {\n    'inner: loop { break 'inner }\n  }\n}",
+        "parallel {\n  worker work {\n    'inner: loop { break 'inner }\n  }\n}",
+        "transaction {\n  'inner: loop { break 'inner }\n}",
+        "transaction {\n  0\n  compensation {\n    'inner: loop { continue 'inner }\n  }\n}",
     ] {
         let mut ids = NodeIdGen::new();
         parse_hir(source, &mut ids)

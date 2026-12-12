@@ -134,7 +134,7 @@ fn dyn_trait_object_records_concrete_type() {
         let f = dir.join(format!("t_{}.mora", expect));
         std::fs::write(
             &f,
-            format!("task main()\n    let x: dyn Foo = {value}\n    print(x)\nend\n"),
+            format!("fn main() {{\n    let x: dyn Foo = {value}\n    print(x)\n}}\n"),
         )
         .expect("write probe");
         let out = Command::new(bin)
@@ -175,13 +175,13 @@ fn dyn_trait_object_records_concrete_type() {
 ///   即 `dyn T` 标注支持泛型、`as dyn T` 不支持，两者不同源
 #[test]
 fn trait_and_impl_definitions_typecheck_end_to_end() {
-    let src = "trait Greet\n  task greet(self): string\nend\nimpl Greet for int\n  task greet(self): string\n    return \"hi\"\n  end\nend\nlet x: dyn Greet = 1\nprint(x.greet())\n";
+    let src = "trait Greet {\n  fn greet(self) -> string\n}\nimpl Greet for int {\n  fn greet(self) -> string {\n    return \"hi\"\n  }\n}\nlet x: dyn Greet = 1\nprint(x.greet())\n";
     assert!(
         typeck(src).is_ok(),
         "Stage 3C 已实现源码级 trait / impl 与 dyn Trait 静态校验，实得: {:?}",
         typeck(src)
     );
-    let bad = "trait Greet\n  task greet(self): string\nend\nlet x: dyn Greet = 1\n";
+    let bad = "trait Greet {\n  fn greet(self) -> string\n}\nlet x: dyn Greet = 1\n";
     assert!(
         typeck(bad).is_err(),
         "未实现 Greet 的类型强制转换为 `dyn Greet` 应被静态拒绝"

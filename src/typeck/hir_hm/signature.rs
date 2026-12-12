@@ -79,6 +79,7 @@ impl Inferencer {
         self.bind_base(
             name.to_string(),
             Binding {
+                mutable: false,
                 ty: scheme,
                 callable: Some(callable),
             },
@@ -695,6 +696,7 @@ impl Inferencer {
         self.bind_base(
             name.to_string(),
             Binding {
+                mutable: false,
                 ty: scheme.clone(),
                 callable: Some(callable),
             },

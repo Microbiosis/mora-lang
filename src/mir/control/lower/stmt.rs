@@ -5,16 +5,16 @@
 
 use crate::error::{MoraError, MoraResult};
 use crate::hir::boundaries::stmt_has_worker;
-use crate::hir::{HirExpr, HirParam, HirStmt, HirStmtKind, LabelId};
+use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
-    ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId,
+    ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId, VReg,
 };
 
 use super::function_kind::stmt_function_kind;
 use super::state::{
-    FlowState, LoopTargets, ProgramLowerer, ScopeStack, VarBinding, collect_parallel_stmts,
-    hint_base_type_name,
+    FlowState, LoopTargets, ProgramLowerer, ScopeStack, collect_parallel_stmts, emit_load_binding,
+    emit_store_binding, hint_base_type_name,
 };
 
 /// 一组语句（模块体 / 块体）的降低：最后一条语句处在尾位时允许尾调用。
@@ -88,6 +88,70 @@ fn resolve_loop_target(
 }
 
 /// 逐变体降低单条语句，返回该语句的值（声明类语句为 Nil）。
+pub(super) fn lower_place_store(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer<'_>,
+    place: &HirPlace,
+    value: VReg,
+) -> MoraResult<VReg> {
+    let HirPlace::Local(name) = place else {
+        let root = place.root_name();
+        let binding = stack.resolve_binding(prog, root, true).ok_or_else(|| {
+            crate::error::MoraError::Runtime(format!("unbound assignment target '{root}'"))
+        })?;
+        let root_reg = emit_load_binding(stack.current_mut(), prog, binding);
+        let updated = lower_place_update(stack, prog, place, root_reg, value)?;
+        emit_store_binding(stack.current_mut(), prog, binding, updated);
+        return Ok(updated);
+    };
+    let binding = stack.resolve_binding(prog, name, true).ok_or_else(|| {
+        crate::error::MoraError::Runtime(format!("unbound assignment target '{name}'"))
+    })?;
+    emit_store_binding(stack.current_mut(), prog, binding, value);
+    Ok(value)
+}
+
+fn lower_place_update(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer<'_>,
+    place: &HirPlace,
+    object: VReg,
+    value: VReg,
+) -> MoraResult<VReg> {
+    match place {
+        HirPlace::Local(_) => Ok(object),
+        HirPlace::Field {
+            object: parent,
+            field,
+        } => {
+            let parent = lower_place_update(stack, prog, parent, object, value)?;
+            let field_reg = stack
+                .current_mut()
+                .emit_const(ControlConst::String(field.clone()));
+            let dst = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::FieldAssign(dst, parent, field_reg, value));
+            Ok(dst)
+        }
+        HirPlace::Index {
+            object: parent,
+            index,
+        } => {
+            let parent = lower_place_update(stack, prog, parent, object, value)?;
+            let FlowState::Active(index_reg) = super::expr::lower_expr(stack, prog, index, false)?
+            else {
+                return Ok(parent);
+            };
+            let dst = stack.current_mut().alloc_reg();
+            stack
+                .current_mut()
+                .emit(ControlInst::IndexAssign(dst, parent, index_reg, value));
+            Ok(dst)
+        }
+    }
+}
+
 pub(super) fn lower_stmt(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
@@ -104,6 +168,7 @@ pub(super) fn lower_stmt(
 
         HirStmtKind::Let {
             name,
+            mutable,
             type_hint,
             value,
             init_body,
@@ -145,6 +210,9 @@ pub(super) fn lower_stmt(
                     None
                 };
             if let Some(slot) = loop_local_slot {
+                if *mutable {
+                    stack.current_mut().mutated_local_slots.insert(slot);
+                }
                 if let Some(st) = inferred_sty {
                     stack.current_mut().local_struct_ty.insert(slot, st);
                 } else {
@@ -166,6 +234,9 @@ pub(super) fn lower_stmt(
                     .emit(ControlInst::StoreGlobal(g_slot, val_reg));
             } else {
                 let slot = stack.current_mut().bind_let_local(name, prog);
+                if *mutable {
+                    stack.current_mut().mutated_local_slots.insert(slot);
+                }
                 if let Some(st) = inferred_sty {
                     stack.current_mut().local_struct_ty.insert(slot, st);
                 } else {
@@ -182,53 +253,12 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::Assign { target, value } => {
-            // 防御断言：CST→HIR 翻译已保证 `assign x = v` 的目标是 x 而不是关键字；
-            // 若将来前端回归成 target == "assign"，debug 构建立即暴露，
-            // release 也不再静默写出名为 assign 的动态全局之外的行为。
-            debug_assert_ne!(
-                target, "assign",
-                "HIR Assign.target 不能是关键字 assign（前端未保留赋值目标）"
-            );
             let val_reg = match super::expr::lower_expr(stack, prog, value, false)? {
                 FlowState::Active(r) => r,
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             };
-            if let Some(binding) = stack.resolve_binding(prog, target, true) {
-                if let VarBinding::Local(slot) = binding {
-                    stack.current_mut().mutated_local_slots.insert(slot);
-                }
-                super::state::emit_store_binding(stack.current_mut(), prog, binding, val_reg);
-            } else {
-                let sym = prog.intern(target);
-                stack
-                    .current_mut()
-                    .emit(ControlInst::AssignDyn(sym, val_reg));
-            }
+            lower_place_store(stack, prog, target, val_reg)?;
             Ok(FlowState::Active(val_reg))
-        }
-
-        HirStmtKind::IndexAssign {
-            object,
-            index,
-            value,
-        } => {
-            let obj = match super::expr::lower_expr(stack, prog, object, false)? {
-                FlowState::Active(r) => r,
-                FlowState::Terminated => return Ok(FlowState::Terminated),
-            };
-            let idx = match super::expr::lower_expr(stack, prog, index, false)? {
-                FlowState::Active(r) => r,
-                FlowState::Terminated => return Ok(FlowState::Terminated),
-            };
-            let val = match super::expr::lower_expr(stack, prog, value, false)? {
-                FlowState::Active(r) => r,
-                FlowState::Terminated => return Ok(FlowState::Terminated),
-            };
-            let dst = stack.current_mut().alloc_reg();
-            stack
-                .current_mut()
-                .emit(ControlInst::IndexAssign(dst, obj, idx, val));
-            Ok(FlowState::Active(dst))
         }
 
         HirStmtKind::FnDef {

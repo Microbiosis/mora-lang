@@ -59,7 +59,7 @@ struct ChunkedResult {
   error: string
 }
 
-pub fn status_reason(code: int): string {
+pub fn status_reason(code: int) -> string {
   if code == 200 {
     return "OK"
   }
@@ -114,33 +114,33 @@ pub fn status_reason(code: int): string {
   return "OK"
 }
 
-pub fn response(status: int, body: string, content_type: string = "text/plain; charset=utf-8"): HttpResponse {
-  let hdrs: dict<string, string> = { "Content-Type": content_type}
+pub fn response(status: int, body: string, content_type: string = "text/plain; charset=utf-8") -> HttpResponse {
+  let mut hdrs: dict<string, string> = { "Content-Type": content_type}
   return HttpResponse(status = status, headers = hdrs, body = body, body_bytes = b"")
 }
 
-pub fn bytes_response(status: int, data: bytes, content_type: string = "application/octet-stream"): HttpResponse {
-  let hdrs: dict<string, string> = { "Content-Type": content_type}
+pub fn bytes_response(status: int, data: bytes, content_type: string = "application/octet-stream") -> HttpResponse {
+  let mut hdrs: dict<string, string> = { "Content-Type": content_type}
   return HttpResponse(status = status, headers = hdrs, body = "", body_bytes = data)
 }
 
-pub fn json_response(status: int, data: any): HttpResponse {
-  let payload = json.stringify(data)
-  let hdrs: dict<string, string> = { "Content-Type": "application/json; charset=utf-8"}
+pub fn json_response(status: int, data: any) -> HttpResponse {
+  let mut payload = json.stringify(data)
+  let mut hdrs: dict<string, string> = { "Content-Type": "application/json; charset=utf-8"}
   return HttpResponse(status = status, headers = hdrs, body = payload, body_bytes = b"")
 }
 
-pub fn parse_hex_int(raw: string): int {
+pub fn parse_hex_int(raw: string) -> int {
   let base = raw.split(";").get(0).trim().lower()
   if base == "" {
     return -1
   }
   let n = base.byte_len()
-  let acc = 0
-  let i = 0
+  let mut acc = 0
+  let mut i = 0
   while i < n {
     let b = base.byte_at(i)
-    let d = -1
+    let mut d = -1
     if b >= 48 and b <= 57 {
       d = b - 48
     }
@@ -156,13 +156,13 @@ pub fn parse_hex_int(raw: string): int {
   return acc
 }
 
-pub fn int_to_hex(n: int): string {
+pub fn int_to_hex(n: int) -> string {
   if n <= 0 {
     return "0"
   }
   let digits = "0123456789abcdef"
-  let v = n
-  let out = ""
+  let mut v = n
+  let mut out = ""
   while v > 0 {
     let rem = v % 16
     out = digits.byte_slice(rem, rem + 1) + out
@@ -171,8 +171,8 @@ pub fn int_to_hex(n: int): string {
   return out
 }
 
-pub fn encode_chunked_body(chunks: list<string>): string {
-  let out = ""
+pub fn encode_chunked_body(chunks: list<string>) -> string {
+  let mut out = ""
   for chunk in chunks {
     let blen = chunk.byte_len()
     if blen > 0 {
@@ -182,18 +182,18 @@ pub fn encode_chunked_body(chunks: list<string>): string {
   return out + "0\r\n\r\n"
 }
 
-pub fn chunked_response(status: int, chunks: list<string>, content_type: string = "text/plain; charset=utf-8"): HttpResponse {
-  let hdrs: dict<string, string> = { "Content-Type": content_type, "Transfer-Encoding": "chunked"}
+pub fn chunked_response(status: int, chunks: list<string>, content_type: string = "text/plain; charset=utf-8") -> HttpResponse {
+  let mut hdrs: dict<string, string> = { "Content-Type": content_type, "Transfer-Encoding": "chunked"}
   return HttpResponse(status = status, headers = hdrs, body = encode_chunked_body(chunks))
 }
 
-fn join_tail(parts: list<string>, sep: string): string {
+fn join_tail(parts: list<string>, sep: string) -> string {
   let n = parts.len()
   if n == 0 {
     return ""
   }
-  let acc = parts.get(0)
-  let i = 1
+  let mut acc = parts.get(0)
+  let mut i = 1
   while i < n {
     acc = acc + sep + parts.get(i)
     i = i + 1
@@ -201,8 +201,8 @@ fn join_tail(parts: list<string>, sep: string): string {
   return acc
 }
 
-fn split_path_segments(p: string): list<string> {
-  let out: list<string> = []
+fn split_path_segments(p: string) -> list<string> {
+  let mut out: list<string> = []
   for seg in p.split("/") {
     if seg != "" {
       out = out.push(seg)
@@ -211,13 +211,13 @@ fn split_path_segments(p: string): list<string> {
   return out
 }
 
-fn match_route_pattern(pattern: string, path: string): RouteMatch {
+fn match_route_pattern(pattern: string, path: string) -> RouteMatch {
   let p_segs = split_path_segments(pattern)
   let r_segs = split_path_segments(path)
   let p_len = p_segs.len()
   let r_len = r_segs.len()
-  let params: dict<string, string> = {}
-  let i = 0
+  let mut params: dict<string, string> = {}
+  let mut i = 0
   while i < p_len {
     let pseg = p_segs.get(i)
     if pseg == "*" {
@@ -244,7 +244,7 @@ fn match_route_pattern(pattern: string, path: string): RouteMatch {
   return RouteMatch(matched = true, params = params)
 }
 
-fn run_middleware_chain(mws: list<any>, idx: int, req: HttpRequest, stream: tcp_stream | tls_stream, target: any): any {
+fn run_middleware_chain(mws: list<any>, idx: int, req: HttpRequest, stream: tcp_stream | tls_stream, target: any) -> any {
   if idx >= mws.len() {
     return target(req, stream)
   }
@@ -253,47 +253,47 @@ fn run_middleware_chain(mws: list<any>, idx: int, req: HttpRequest, stream: tcp_
   return mw(req, stream, next_fn)
 }
 
-pub fn router(): Router {
+pub fn router() -> Router {
   let rs: list<RouteEntry> = []
   let ms: list<any> = []
   return Router(routes = rs, middlewares = ms)
 }
 
 pub impl Router {
-  fn route(self, method: string, pattern: string, handler: any): Router {
+  fn route(self, method: string, pattern: string, handler: any) -> Router {
     let entry = RouteEntry(method = method.upper(), pattern = pattern, handler = handler)
     return Router(routes = self.routes.push(entry), middlewares = self.middlewares)
   }
 
-  fn get(self, pattern: string, handler: any): Router {
+  fn get(self, pattern: string, handler: any) -> Router {
     return self.route("GET", pattern, handler)
   }
 
-  fn post(self, pattern: string, handler: any): Router {
+  fn post(self, pattern: string, handler: any) -> Router {
     return self.route("POST", pattern, handler)
   }
 
-  fn put(self, pattern: string, handler: any): Router {
+  fn put(self, pattern: string, handler: any) -> Router {
     return self.route("PUT", pattern, handler)
   }
 
-  fn delete(self, pattern: string, handler: any): Router {
+  fn delete(self, pattern: string, handler: any) -> Router {
     return self.route("DELETE", pattern, handler)
   }
 
-  fn patch(self, pattern: string, handler: any): Router {
+  fn patch(self, pattern: string, handler: any) -> Router {
     return self.route("PATCH", pattern, handler)
   }
 
-  fn use_middleware(self, mw: any): Router {
+  fn use_middleware(self, mw: any) -> Router {
     return Router(routes = self.routes, middlewares = self.middlewares.push(mw))
   }
 
-  fn handle(self, req: HttpRequest, stream: tcp_stream | tls_stream): any {
+  fn handle(self, req: HttpRequest, stream: tcp_stream | tls_stream) -> any {
     let routes = self.routes
     let mws = self.middlewares
     let dispatch = fn(r: HttpRequest, s: tcp_stream | tls_stream) {
-    let allowed: list<string> = []
+    let mut allowed: list<string> = []
     let req_method = r.method.upper()
     for entry in routes {
       let m = match_route_pattern(entry.pattern, r.path)
@@ -308,7 +308,7 @@ pub impl Router {
     }
     if allowed.len() > 0 {
       let allow_hdr = join_tail(allowed, ", ")
-      let hdrs: dict<string, string> = { "Content-Type": "text/plain; charset=utf-8", "Allow": allow_hdr}
+      let mut hdrs: dict<string, string> = { "Content-Type": "text/plain; charset=utf-8", "Allow": allow_hdr}
       return HttpResponse(status = 405, headers = hdrs, body = "Method Not Allowed", body_bytes = b"")
     }
     return response(404, "Not Found")
@@ -316,20 +316,20 @@ pub impl Router {
     return run_middleware_chain(mws, 0, req, stream, dispatch)
   }
 
-  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
+  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
     let h = fn(req: HttpRequest, stream: tcp_stream | tls_stream) { self.handle(req, stream)}
     return serve_listener(listener, h, max_requests, ctx, max_body_bytes, max_keepalive_requests)
   }
 
-  fn serve(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
+  fn serve(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
     let listener = tcp_listen(addr)
     let count = self.serve_listener(listener, max_requests, ctx, max_body_bytes, max_keepalive_requests)
     listener.close()
     return count
   }
 
-  fn serve_tls(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
-    let cfg: dict<string, any> = {}
+  fn serve_tls(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
+    let mut cfg: dict<string, any> = {}
     cfg = cfg.set("cert_pem", cert_pem)
     cfg = cfg.set("key_pem", key_pem)
     cfg = cfg.set("alpn", ["http/1.1"])
@@ -340,8 +340,8 @@ pub impl Router {
   }
 }
 
-fn parse_headers_from_stream(stream: tcp_stream | tls_stream, ctx: context | nil): dict<string, string> {
-  let hdrs: dict<string, string> = {}
+fn parse_headers_from_stream(stream: tcp_stream | tls_stream, ctx: context | nil) -> dict<string, string> {
+  let mut hdrs: dict<string, string> = {}
   while true {
     let raw_line = stream.read_line(8192, ctx)
     let line = raw_line.trim()
@@ -351,18 +351,18 @@ fn parse_headers_from_stream(stream: tcp_stream | tls_stream, ctx: context | nil
     let colon = line.find_byte(58)
     if colon >= 0 {
       let k = line.byte_slice(0, colon).trim().lower()
-      let v = line.byte_slice(colon + 1, line.byte_len()).trim()
+      let mut v = line.byte_slice(colon + 1, line.byte_len()).trim()
       hdrs = hdrs.set(k, v)
     }
   }
   return hdrs
 }
 
-fn read_exact_bytes(stream: tcp_stream | tls_stream, content_len: int, ctx: context | nil): bytes {
+fn read_exact_bytes(stream: tcp_stream | tls_stream, content_len: int, ctx: context | nil) -> bytes {
   if content_len <= 0 {
     return b""
   }
-  let buf: bytes = b""
+  let mut buf: bytes = b""
   while buf.len() < content_len {
     let remaining = content_len - buf.len()
     let chunk = stream.read_bytes(remaining, ctx)
@@ -374,9 +374,9 @@ fn read_exact_bytes(stream: tcp_stream | tls_stream, content_len: int, ctx: cont
   return buf
 }
 
-fn read_chunked_body(stream: tcp_stream | tls_stream, max_body_bytes: int, ctx: context | nil): ChunkedResult {
-  let chunks: list<bytes> = []
-  let total = 0
+fn read_chunked_body(stream: tcp_stream | tls_stream, max_body_bytes: int, ctx: context | nil) -> ChunkedResult {
+  let mut chunks: list<bytes> = []
+  let mut total = 0
   while true {
     let size_line = stream.read_line(4096, ctx)
     if size_line == "" {
@@ -409,7 +409,7 @@ fn read_chunked_body(stream: tcp_stream | tls_stream, max_body_bytes: int, ctx: 
   return ChunkedResult(body = raw.to_utf8_lossy(), body_bytes = raw, too_large = false, error = "")
 }
 
-pub fn read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_body_bytes: int = 1048576): HttpRequest {
+pub fn read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_body_bytes: int = 1048576) -> HttpRequest {
   let empty_p: dict<string, string> = {}
   let start_line = stream.read_line(8192, ctx).trim()
   if start_line == "" {
@@ -420,20 +420,20 @@ pub fn read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_body_by
   let method = parts.get(0).upper()
   let raw_target = if parts.len() >= 2 { parts.get(1)} else { "/"}
   let http_version = if parts.len() >= 3 { parts.get(2).upper()} else { "HTTP/1.1"}
-  let path = raw_target
-  let query = ""
+  let mut path = raw_target
+  let mut query = ""
   let qpos = raw_target.find_byte(63)
   if qpos >= 0 {
     path = raw_target.byte_slice(0, qpos)
     query = raw_target.byte_slice(qpos + 1, raw_target.byte_len())
   }
-  let hdrs = parse_headers_from_stream(stream, ctx)
+  let mut hdrs = parse_headers_from_stream(stream, ctx)
   let te_str = hdrs.get("transfer-encoding")
   let cl_str = hdrs.get("content-length")
-  let body = ""
-  let body_bytes: bytes = b""
-  let too_large = false
-  let is_chunked = if te_str == nil { false} else { te_str.lower().contains("chunked")}
+  let mut body = ""
+  let mut body_bytes: bytes = b""
+  let mut too_large = false
+  let mut is_chunked = if te_str == nil { false} else { te_str.lower().contains("chunked")}
   if is_chunked {
     let cr = read_chunked_body(stream, max_body_bytes, ctx)
     if cr.too_large {
@@ -457,7 +457,7 @@ pub fn read_request(stream: tcp_stream | tls_stream, ctx: any = nil, max_body_by
   return HttpRequest(method = method, path = path, query = query, headers = hdrs, params = empty_p, body = body, body_bytes = body_bytes, raw_target = raw_target, http_version = http_version, too_large = too_large)
 }
 
-fn should_keep_alive(req: HttpRequest, allow_keep_alive: bool): bool {
+fn should_keep_alive(req: HttpRequest, allow_keep_alive: bool) -> bool {
   if ! allow_keep_alive or req.too_large {
     return false
   }
@@ -473,16 +473,16 @@ fn should_keep_alive(req: HttpRequest, allow_keep_alive: bool): bool {
   return true
 }
 
-pub fn write_response(stream: tcp_stream | tls_stream, resp: HttpResponse, ctx: any = nil, keep_alive: bool = false): nil {
+pub fn write_response(stream: tcp_stream | tls_stream, resp: HttpResponse, ctx: any = nil, keep_alive: bool = false) -> nil {
   let reason = status_reason(resp.status)
-  let out = "HTTP/1.1 " + str(resp.status) + " " + reason + "\r\n"
-  let has_cl = false
-  let has_conn = false
-  let is_chunked = false
-  let explicit_close = false
+  let mut out = "HTTP/1.1 " + str(resp.status) + " " + reason + "\r\n"
+  let mut has_cl = false
+  let mut has_conn = false
+  let mut is_chunked = false
+  let mut explicit_close = false
   for k in resp.headers.keys() {
     let lk = k.lower()
-    let v = resp.headers.get(k)
+    let mut v = resp.headers.get(k)
     if lk == "content-length" {
       has_cl = true
     }
@@ -520,14 +520,14 @@ pub fn write_response(stream: tcp_stream | tls_stream, resp: HttpResponse, ctx: 
   return nil
 }
 
-pub fn sse_start(stream: tcp_stream | tls_stream, ctx: any = nil): nil {
+pub fn sse_start(stream: tcp_stream | tls_stream, ctx: any = nil) -> nil {
   let hdr = "HTTP/1.1 200 OK\r\nContent-Type: text/event-stream\r\nCache-Control: no-cache\r\nConnection: keep-alive\r\n\r\n"
   stream.write(hdr, ctx)
   return nil
 }
 
-pub fn sse_send(stream: tcp_stream | tls_stream, event_name: string, data: string, id: string = "", ctx: any = nil): nil {
-  let frame = ""
+pub fn sse_send(stream: tcp_stream | tls_stream, event_name: string, data: string, id: string = "", ctx: any = nil) -> nil {
+  let mut frame = ""
   if id != "" {
     frame = frame + "id: " + id + "\n"
   }
@@ -542,11 +542,11 @@ pub fn sse_send(stream: tcp_stream | tls_stream, event_name: string, data: strin
   return nil
 }
 
-pub fn sse_read_event(stream: tcp_stream | tls_stream, ctx: any = nil): SseEvent {
-  let ev_name = "message"
-  let ev_id = ""
-  let ev_data = ""
-  let has_data = false
+pub fn sse_read_event(stream: tcp_stream | tls_stream, ctx: any = nil) -> SseEvent {
+  let mut ev_name = "message"
+  let mut ev_id = ""
+  let mut ev_data = ""
+  let mut has_data = false
   while true {
     let raw = stream.read_line(65536, ctx)
     if raw == "" {
@@ -569,7 +569,7 @@ pub fn sse_read_event(stream: tcp_stream | tls_stream, ctx: any = nil): SseEvent
       ev_id = join_tail(line.split(":").drop(1), ":").trim()
     }
     if line.starts_with("data:") {
-      let payload = join_tail(line.split(":").drop(1), ":")
+      let mut payload = join_tail(line.split(":").drop(1), ":")
       if payload.starts_with(" ") {
         payload = join_tail(payload.split(" ").drop(1), " ")
       }
@@ -584,9 +584,9 @@ pub fn sse_read_event(stream: tcp_stream | tls_stream, ctx: any = nil): SseEvent
   return SseEvent(event = ev_name, data = ev_data, id = ev_id)
 }
 
-pub fn serve_listener(listener: tcp_listener | tls_listener, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
-  let accepted = 0
-  let workers: list<task_handle<any>> = []
+pub fn serve_listener(listener: tcp_listener | tls_listener, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
+  let mut accepted = 0
+  let mut workers: list<task_handle<any>> = []
   while max_requests <= 0 or accepted < max_requests {
     if ctx != nil and ctx.is_cancelled() {
       break
@@ -594,13 +594,13 @@ pub fn serve_listener(listener: tcp_listener | tls_listener, handler: any, max_r
     let stream = listener.accept(ctx)
     accepted = accepted + 1
     let h = spawn fn() {
-    let conn_reqs = 0
+    let mut conn_reqs = 0
     let limit = if max_keepalive_requests > 0 { max_keepalive_requests} else { 1}
     while conn_reqs < limit {
       if ctx != nil and ctx.is_cancelled() {
         break
       }
-      let req = read_request(stream, ctx, max_body_bytes)
+      let mut req = read_request(stream, ctx, max_body_bytes)
       if req.method == "" {
         break
       }
@@ -626,7 +626,7 @@ pub fn serve_listener(listener: tcp_listener | tls_listener, handler: any, max_r
     }
     workers = workers.push(h)
   }
-  let total_served = 0
+  let mut total_served = 0
   for w in workers {
     let cnt = w.join()
     if type_of(cnt) == "int" {
@@ -636,15 +636,15 @@ pub fn serve_listener(listener: tcp_listener | tls_listener, handler: any, max_r
   return total_served
 }
 
-pub fn serve(addr: string, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
+pub fn serve(addr: string, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
   let listener = tcp_listen(addr)
   let count = serve_listener(listener, handler, max_requests, ctx, max_body_bytes, max_keepalive_requests)
   listener.close()
   return count
 }
 
-pub fn serve_tls(addr: string, cert_pem: string, key_pem: string, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100): int {
-  let cfg: dict<string, any> = {}
+pub fn serve_tls(addr: string, cert_pem: string, key_pem: string, handler: any, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576, max_keepalive_requests: int = 100) -> int {
+  let mut cfg: dict<string, any> = {}
   cfg = cfg.set("cert_pem", cert_pem)
   cfg = cfg.set("key_pem", key_pem)
   cfg = cfg.set("alpn", ["http/1.1"])
@@ -654,7 +654,7 @@ pub fn serve_tls(addr: string, cert_pem: string, key_pem: string, handler: any, 
   return count
 }
 
-pub fn read_http_response(stream: tcp_stream | tls_stream, ctx: context | nil = nil, max_body_bytes: int = 0): HttpClientResponse {
+pub fn read_http_response(stream: tcp_stream | tls_stream, ctx: context | nil = nil, max_body_bytes: int = 0) -> HttpClientResponse {
   let status_line = stream.read_line(8192, ctx).trim()
   if status_line == "" {
     let empty_hdrs: dict<string, string> = {}
@@ -663,12 +663,12 @@ pub fn read_http_response(stream: tcp_stream | tls_stream, ctx: context | nil = 
   let parts = status_line.split(" ")
   let code = if parts.len() >= 2 { int(parts.get(1))} else { 0}
   let reason = if parts.len() >= 3 { join_tail(parts.drop(2), " ")} else { ""}
-  let hdrs = parse_headers_from_stream(stream, ctx)
+  let mut hdrs = parse_headers_from_stream(stream, ctx)
   let te_str = hdrs.get("transfer-encoding")
   let cl_str = hdrs.get("content-length")
-  let body = ""
-  let body_bytes: bytes = b""
-  let is_chunked = if te_str == nil { false} else { te_str.lower().contains("chunked")}
+  let mut body = ""
+  let mut body_bytes: bytes = b""
+  let mut is_chunked = if te_str == nil { false} else { te_str.lower().contains("chunked")}
   if is_chunked {
     let cr = read_chunked_body(stream, max_body_bytes, ctx)
     body = cr.body
@@ -683,7 +683,7 @@ pub fn read_http_response(stream: tcp_stream | tls_stream, ctx: context | nil = 
     let conn_h = hdrs.get("connection")
     let keep_alive = if conn_h == nil { false} else { conn_h.lower().contains("keep-alive")}
     if ! keep_alive {
-      let chunks: list<bytes> = []
+      let mut chunks: list<bytes> = []
       while true {
         let chunk = stream.read_bytes(65536, ctx)
         if chunk.is_empty() {
@@ -698,9 +698,9 @@ pub fn read_http_response(stream: tcp_stream | tls_stream, ctx: context | nil = 
   return HttpClientResponse(status = code, status_text = reason, headers = hdrs, body = body, body_bytes = body_bytes)
 }
 
-pub fn send_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, body: string = "", content_type: string = "application/json", keep_alive: bool = true, ctx: context | nil = nil): HttpClientResponse {
+pub fn send_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, body: string = "", content_type: string = "application/json", keep_alive: bool = true, ctx: context | nil = nil) -> HttpClientResponse {
   let conn_val = if keep_alive { "keep-alive"} else { "close"}
-  let req = method.upper() + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: " + conn_val + "\r\n"
+  let mut req = method.upper() + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: " + conn_val + "\r\n"
   if body != "" {
     req = req + "Content-Type: " + content_type + "\r\nContent-Length: " + str(body.byte_len()) + "\r\n"
   }
@@ -709,21 +709,21 @@ pub fn send_request_on(stream: tcp_stream | tls_stream, method: string, host: st
   return read_http_response(stream, ctx, 0)
 }
 
-pub fn send_bytes_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, body_bytes: bytes, content_type: string = "application/octet-stream", keep_alive: bool = true, ctx: context | nil = nil): HttpClientResponse {
+pub fn send_bytes_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, body_bytes: bytes, content_type: string = "application/octet-stream", keep_alive: bool = true, ctx: context | nil = nil) -> HttpClientResponse {
   let conn_val = if keep_alive { "keep-alive"} else { "close"}
   let req_hdr = method.upper() + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: " + conn_val + "\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(body_bytes.len()) + "\r\n\r\n"
   stream.write_bytes(req_hdr.to_bytes().concat(body_bytes), ctx)
   return read_http_response(stream, ctx, 0)
 }
 
-pub fn send_chunked_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, chunks: list<string>, content_type: string = "text/plain", keep_alive: bool = false, ctx: context | nil = nil): HttpClientResponse {
+pub fn send_chunked_request_on(stream: tcp_stream | tls_stream, method: string, host: string, path: string, chunks: list<string>, content_type: string = "text/plain", keep_alive: bool = false, ctx: context | nil = nil) -> HttpClientResponse {
   let conn_val = if keep_alive { "keep-alive"} else { "close"}
-  let req = method.upper() + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: " + conn_val + "\r\nContent-Type: " + content_type + "\r\nTransfer-Encoding: chunked\r\n\r\n" + encode_chunked_body(chunks)
+  let mut req = method.upper() + " " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: " + conn_val + "\r\nContent-Type: " + content_type + "\r\nTransfer-Encoding: chunked\r\n\r\n" + encode_chunked_body(chunks)
   stream.write(req, ctx)
   return read_http_response(stream, ctx, 0)
 }
 
-pub fn request(method: string, addr: string, path: string, body: string = "", content_type: string = "application/json", timeout_ms: int = 5000): HttpClientResponse {
+pub fn request(method: string, addr: string, path: string, body: string = "", content_type: string = "application/json", timeout_ms: int = 5000) -> HttpClientResponse {
   let stream = tcp_connect(addr, timeout_ms)
   defer stream.close()
   if timeout_ms > 0 {
@@ -732,7 +732,7 @@ pub fn request(method: string, addr: string, path: string, body: string = "", co
   return send_request_on(stream, method, addr, path, body, content_type, false, nil)
 }
 
-pub fn request_bytes(method: string, addr: string, path: string, body_bytes: bytes, content_type: string = "application/octet-stream", timeout_ms: int = 5000): HttpClientResponse {
+pub fn request_bytes(method: string, addr: string, path: string, body_bytes: bytes, content_type: string = "application/octet-stream", timeout_ms: int = 5000) -> HttpClientResponse {
   let stream = tcp_connect(addr, timeout_ms)
   defer stream.close()
   if timeout_ms > 0 {
@@ -741,7 +741,7 @@ pub fn request_bytes(method: string, addr: string, path: string, body_bytes: byt
   return send_bytes_request_on(stream, method, addr, path, body_bytes, content_type, false, nil)
 }
 
-pub fn post_chunked(addr: string, path: string, chunks: list<string>, content_type: string = "text/plain", timeout_ms: int = 5000): HttpClientResponse {
+pub fn post_chunked(addr: string, path: string, chunks: list<string>, content_type: string = "text/plain", timeout_ms: int = 5000) -> HttpClientResponse {
   let stream = tcp_connect(addr, timeout_ms)
   defer stream.close()
   if timeout_ms > 0 {
@@ -750,33 +750,33 @@ pub fn post_chunked(addr: string, path: string, chunks: list<string>, content_ty
   return send_chunked_request_on(stream, "POST", addr, path, chunks, content_type, false, nil)
 }
 
-pub fn get(addr: string, path: string = "/", timeout_ms: int = 5000): HttpClientResponse {
+pub fn get(addr: string, path: string = "/", timeout_ms: int = 5000) -> HttpClientResponse {
   return request("GET", addr, path, "", "text/plain", timeout_ms)
 }
 
-pub fn post(addr: string, path: string, body: string, content_type: string = "application/json", timeout_ms: int = 5000): HttpClientResponse {
+pub fn post(addr: string, path: string, body: string, content_type: string = "application/json", timeout_ms: int = 5000) -> HttpClientResponse {
   return request("POST", addr, path, body, content_type, timeout_ms)
 }
 
-pub fn open_sse(addr: string, path: string = "/sse", timeout_ms: int = 5000): tcp_stream {
+pub fn open_sse(addr: string, path: string = "/sse", timeout_ms: int = 5000) -> tcp_stream {
   let stream = tcp_connect(addr, timeout_ms)
-  let req = "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
+  let mut req = "GET " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
   stream.write(req)
   let _status = stream.read_line(8192)
   let _hdrs = parse_headers_from_stream(stream, nil)
   return stream
 }
 
-pub fn open_sse_post(addr: string, path: string, body: string, content_type: string = "application/json", timeout_ms: int = 5000): tcp_stream {
+pub fn open_sse_post(addr: string, path: string, body: string, content_type: string = "application/json", timeout_ms: int = 5000) -> tcp_stream {
   let stream = tcp_connect(addr, timeout_ms)
-  let req = "POST " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nAccept: text/event-stream\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(body.byte_len()) + "\r\nConnection: close\r\n\r\n" + body
+  let mut req = "POST " + path + " HTTP/1.1\r\nHost: " + addr + "\r\nAccept: text/event-stream\r\nContent-Type: " + content_type + "\r\nContent-Length: " + str(body.byte_len()) + "\r\nConnection: close\r\n\r\n" + body
   stream.write(req)
   let _status = stream.read_line(8192)
   let _hdrs = parse_headers_from_stream(stream, nil)
   return stream
 }
 
-pub fn https_request(method: string, addr: string, path: string, server_name: string = "", body: string = "", content_type: string = "application/json", tls_config: dict<string, any> = {}, timeout_ms: int = 5000): HttpClientResponse {
+pub fn https_request(method: string, addr: string, path: string, server_name: string = "", body: string = "", content_type: string = "application/json", tls_config: dict<string, any> = {}, timeout_ms: int = 5000) -> HttpClientResponse {
   let stream = tls_connect(addr, server_name, tls_config, timeout_ms)
   defer stream.close()
   let host_hdr = if server_name != "" { server_name} else { addr}
@@ -786,15 +786,15 @@ pub fn https_request(method: string, addr: string, path: string, server_name: st
   return send_request_on(stream, method, host_hdr, path, body, content_type, false, nil)
 }
 
-pub fn https_get(addr: string, path: string = "/", server_name: string = "", tls_config: dict<string, any> = {}, timeout_ms: int = 5000): HttpClientResponse {
+pub fn https_get(addr: string, path: string = "/", server_name: string = "", tls_config: dict<string, any> = {}, timeout_ms: int = 5000) -> HttpClientResponse {
   return https_request("GET", addr, path, server_name, "", "text/plain", tls_config, timeout_ms)
 }
 
-pub fn https_post(addr: string, path: string, body: string, server_name: string = "", content_type: string = "application/json", tls_config: dict<string, any> = {}, timeout_ms: int = 5000): HttpClientResponse {
+pub fn https_post(addr: string, path: string, body: string, server_name: string = "", content_type: string = "application/json", tls_config: dict<string, any> = {}, timeout_ms: int = 5000) -> HttpClientResponse {
   return https_request("POST", addr, path, server_name, body, content_type, tls_config, timeout_ms)
 }
 
-pub fn https_post_chunked(addr: string, path: string, chunks: list<string>, server_name: string = "", content_type: string = "text/plain", tls_config: dict<string, any> = {}, timeout_ms: int = 5000): HttpClientResponse {
+pub fn https_post_chunked(addr: string, path: string, chunks: list<string>, server_name: string = "", content_type: string = "text/plain", tls_config: dict<string, any> = {}, timeout_ms: int = 5000) -> HttpClientResponse {
   let stream = tls_connect(addr, server_name, tls_config, timeout_ms)
   defer stream.close()
   let host_hdr = if server_name != "" { server_name} else { addr}
@@ -804,10 +804,10 @@ pub fn https_post_chunked(addr: string, path: string, chunks: list<string>, serv
   return send_chunked_request_on(stream, "POST", host_hdr, path, chunks, content_type, false, nil)
 }
 
-pub fn open_https_sse(addr: string, path: string = "/sse", server_name: string = "", tls_config: dict<string, any> = {}, timeout_ms: int = 5000): tls_stream {
+pub fn open_https_sse(addr: string, path: string = "/sse", server_name: string = "", tls_config: dict<string, any> = {}, timeout_ms: int = 5000) -> tls_stream {
   let stream = tls_connect(addr, server_name, tls_config, timeout_ms)
   let host_hdr = if server_name != "" { server_name} else { addr}
-  let req = "GET " + path + " HTTP/1.1\r\nHost: " + host_hdr + "\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
+  let mut req = "GET " + path + " HTTP/1.1\r\nHost: " + host_hdr + "\r\nAccept: text/event-stream\r\nConnection: keep-alive\r\n\r\n"
   stream.write(req)
   let _status = stream.read_line(8192)
   let _hdrs = parse_headers_from_stream(stream, nil)

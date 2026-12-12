@@ -7,7 +7,7 @@ use mora::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdGe
 use mora::typeck::hir_hm::{HirInferOutput, infer_program, infer_program_with_imported};
 use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use mora::typeck::modules::hir::collect_imported_symbols_hir;
-use mora::typeck::solver::row::{apply_row, unify_row};
+use mora::typeck::solver::row::{FreshVars, apply_row, rename_row, unify_row};
 use mora::typeck::solver::unify::Substitution;
 
 fn parse(source: &str) -> HirProgram {
@@ -28,22 +28,6 @@ fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
 
 fn labels(row: &EffectRow) -> BTreeSet<String> {
     row.labels().into_iter().map(str::to_string).collect()
-}
-
-fn has_open_tail(row: &EffectRow) -> bool {
-    match row {
-        EffectRow::Empty => false,
-        EffectRow::Var(_) => true,
-        EffectRow::Cons(_, tail) => has_open_tail(tail),
-    }
-}
-
-fn open_tail(row: &EffectRow) -> Option<&str> {
-    match row {
-        EffectRow::Empty => None,
-        EffectRow::Var(name) => Some(name),
-        EffectRow::Cons(_, tail) => open_tail(tail),
-    }
 }
 
 fn binding_type(program: &HirProgram, output: &HirInferOutput, name: &str) -> Option<Type> {
@@ -78,7 +62,7 @@ fn graph_errors(sources: &[(&str, &str)]) -> Vec<String> {
 
 #[test]
 fn duplicate_impl_coherence_is_rejected_locally_and_across_modules() {
-    let (_, local) = infer("trait T\nend\nstruct A\nend\nimpl T for A\nend\nimpl T for A\nend\n");
+    let (_, local) = infer("trait T {\n}\nstruct A {\n}\nimpl T for A {\n}\nimpl T for A {\n}\n");
     assert!(
         messages(&local.errors)
             .iter()
@@ -88,9 +72,9 @@ fn duplicate_impl_coherence_is_rejected_locally_and_across_modules() {
     );
 
     let errors = graph_errors(&[
-        ("api", "export trait T\nend\nexport struct A\nend\n"),
-        ("left", "import \"api\"\nexport impl T for A\nend\n"),
-        ("right", "import \"api\"\nexport impl T for A\nend\n"),
+        ("api", "pub trait T {\n}\npub struct A {\n}\n"),
+        ("left", "mod \"api\"\npub impl T for A {\n}\n"),
+        ("right", "mod \"api\"\npub impl T for A {\n}\n"),
     ]);
     assert!(
         errors
@@ -102,7 +86,7 @@ fn duplicate_impl_coherence_is_rejected_locally_and_across_modules() {
 
 #[test]
 fn function_effect_rows_infer_annotations_and_reject_pure_perform() {
-    let (_, annotated) = infer("task f(): int ! io, async, io\n  return 1\nend\n");
+    let (_, annotated) = infer("fn f() -> int io, async, io {\n  return 1\n}\n");
     assert!(annotated.errors.is_empty(), "{:?}", annotated.errors);
     assert_eq!(
         labels(annotated.fn_effect_rows.get("f").expect("function row")),
@@ -119,7 +103,7 @@ fn function_effect_rows_infer_annotations_and_reject_pure_perform() {
         BTreeSet::from(["async".to_string(), "io".to_string()])
     );
 
-    let (_, impure) = infer("task f(): int ! pure\n  return perform io()\nend\n");
+    let (_, impure) = infer("fn f() -> int pure {\n  return perform io()\n}\n");
     assert!(
         messages(&impure.errors)
             .iter()
@@ -154,37 +138,33 @@ fn effect_label_unification_is_unordered_deduplicated_and_residual() {
 }
 
 #[test]
-fn open_effect_row_tail_survives_inference_and_import() {
-    let (_, output) = infer("task f(): int ! {io, ..r}\n  return 1\nend\n");
+fn declared_effect_row_survives_inference_and_import() {
+    let (_, output) = infer("fn f() -> int io {\n  return 1\n}\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let row = output.fn_effect_rows.get("f").expect("function row");
     assert_eq!(labels(row), BTreeSet::from(["io".to_string()]));
-    assert!(has_open_tail(row), "open row tail was erased: {row:?}");
 
-    let root = parse("import \"open\"\n");
+    let root = parse("mod \"declared\"\n");
     let modules = std::collections::HashMap::from([(
-        "open".to_string(),
-        "export task f(): int ! {io, ..r}\n  return 1\nend\n".to_string(),
+        "declared".to_string(),
+        "pub fn f() -> int io {\n  return 1\n}\n".to_string(),
     )]);
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
     assert!(errors.is_empty(), "{errors:?}");
     let exported = symbols.fn_effect_rows.get("f").expect("exported row");
-    assert!(
-        has_open_tail(exported),
-        "export erased the row tail: {exported:?}"
-    );
+    assert_eq!(labels(exported), BTreeSet::from(["io".to_string()]));
 }
 
 #[test]
 fn handlers_compute_the_unordered_residual_effect_row() {
     let source = r#"
-task f(): int ! io
+fn f() -> int io {
   return handle async {
     perform io()
     perform async()
     perform io()
   } { 0 }
-end
+}
 "#;
     let (program, output) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
@@ -216,7 +196,7 @@ end
 
 #[test]
 fn effect_and_type_names_cannot_collide_locally_or_across_modules() {
-    let (_, local) = infer("effect Clash(): int\nstruct Clash\nend\n");
+    let (_, local) = infer("effect Clash(): int\nstruct Clash {\n}\n");
     assert!(
         messages(&local.errors)
             .iter()
@@ -228,7 +208,7 @@ fn effect_and_type_names_cannot_collide_locally_or_across_modules() {
 
     let errors = graph_errors(&[
         ("effects", "effect Clash(): int\n"),
-        ("types", "export struct Clash\nend\n"),
+        ("types", "pub struct Clash {\n}\n"),
     ]);
     assert!(
         errors.iter().any(|message| message.contains("Clash")
@@ -240,23 +220,23 @@ fn effect_and_type_names_cannot_collide_locally_or_across_modules() {
 #[test]
 fn concrete_method_effects_do_not_inherit_generic_number_effects() {
     let source = r#"
-trait Label
-  task label(self): string ! ..e
-end
-impl Label for number
-  task label(self): string ! pure
+trait Label {
+  fn label(self) -> string io
+}
+impl Label for number {
+  fn label(self) -> string pure {
     return "number"
-  end
-end
-impl Label for int
-  task label(self): string ! io
+  }
+}
+impl Label for int {
+  fn label(self) -> string io {
     return perform io()
-  end
-end
-task f(): string ! pure
+  }
+}
+fn f() -> string pure {
   let n = 1
   return n.label()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -282,40 +262,40 @@ fn cross_module_signatures_and_dispatch_keep_their_effect_rows() {
     let graph = ModuleGraph::from_sources(&[(
         "api",
         r#"
-export trait Render
-  task render(self, suffix: string): string ! io, async
-end
-export struct Widget
+pub trait Render {
+  fn render(self, suffix: string) -> string io, async
+}
+pub struct Widget {
   value: int
-end
-export impl Render for Widget
-  task render(self, suffix: string): string ! async, io, async
+}
+pub impl Render for Widget {
+  fn render(self, suffix: string) -> string async, io, async {
     return perform io()
-  end
-end
-export trait Read<T>
-  task read(self): T
-end
-export struct Holder<T>
+  }
+}
+pub trait Read<T> {
+  fn read(self) -> T
+}
+pub struct Holder<T> {
   value: T
-end
-export impl<T> Read<T> for Holder<T>
-  task read(self): T
+}
+pub impl<T> Read<T> for Holder<T> {
+  fn read(self) -> T {
     return self.value
-  end
-end
-export trait DefaultRender
-  task render(self): string ! io
+  }
+}
+pub trait DefaultRender {
+  fn render(self) -> string io {
     return perform io()
-  end
-end
-export struct DefaultWidget
-end
-export impl DefaultRender for DefaultWidget
-end
-export task decorate(value: string): string ! async, io, async
+  }
+}
+pub struct DefaultWidget {
+}
+pub impl DefaultRender for DefaultWidget {
+}
+pub fn decorate(value: string) -> string async, io, async {
   return value
-end
+}
 "#,
     )])
     .expect("module graph must resolve");
@@ -387,7 +367,7 @@ end
 
     let root = parse(
         r#"
-import "api"
+mod "api"
 let widget = Widget(value = 1)
 let rendered = widget.render("!")
 let dynamic: dyn Render = widget
@@ -406,6 +386,7 @@ let decorated = decorate("ok")
         .iter()
         .filter_map(|stmt| match &stmt.kind {
             HirStmtKind::Let {
+                mutable: false,
                 value:
                     Some(HirExpr {
                         kind: HirExprKind::MethodCall { .. },
@@ -414,7 +395,9 @@ let decorated = decorate("ok")
                 ..
             } => {
                 let HirStmtKind::Let {
-                    value: Some(expr), ..
+                    mutable: false,
+                    value: Some(expr),
+                    ..
                 } = &stmt.kind
                 else {
                     unreachable!()
@@ -475,25 +458,25 @@ let decorated = decorate("ok")
 #[test]
 fn effect_dispatch_uses_the_resolved_explicit_method_over_an_unrelated_default() {
     let source = r#"
-trait A
-  task value(self): int ! pure
+trait A {
+  fn value(self) -> int pure {
     return 1
-  end
-end
-trait B
-  task value(self): int ! io
-end
-impl A for int
-end
-impl B for number
-  task value(self): int ! io
+  }
+}
+trait B {
+  fn value(self) -> int io
+}
+impl A for int {
+}
+impl B for number {
+  fn value(self) -> int io {
     return perform io()
-  end
-end
-task f(): int ! pure
+  }
+}
+fn f() -> int pure {
   let n = 1
   return n.value()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -517,21 +500,21 @@ end
 #[test]
 fn local_supertrait_defaults_project_effects_before_caller_and_boundary_checks() {
     let source = r#"
-trait Parent
-  task value(self): int ! io
+trait Parent {
+  fn value(self) -> int io {
     return perform io()
-  end
-end
-trait Child: Parent
-end
-struct S
-end
-impl Child for S
-end
-task f(): int ! pure
+  }
+}
+trait Child: Parent {
+}
+struct S {
+}
+impl Child for S {
+}
+fn f() -> int pure {
   let s = S()
   return s.value()
-end
+}
 let s = S()
 let value = s.value()
 "#;
@@ -548,6 +531,7 @@ let value = s.value()
         .iter()
         .find_map(|stmt| match &stmt.kind {
             HirStmtKind::Let {
+                mutable: false,
                 name,
                 value: Some(expr),
                 ..
@@ -579,27 +563,27 @@ let value = s.value()
 #[test]
 fn effect_dispatch_does_not_merge_an_overridden_parent_impl() {
     let source = r#"
-trait Parent
-  task value(self): int ! io
-end
-trait Child: Parent
-end
-struct S
-end
-impl Parent for S
-  task value(self): int ! io
+trait Parent {
+  fn value(self) -> int io
+}
+trait Child: Parent {
+}
+struct S {
+}
+impl Parent for S {
+  fn value(self) -> int io {
     return perform io()
-  end
-end
-impl Child for S
-  task value(self): int ! pure
+  }
+}
+impl Child for S {
+  fn value(self) -> int pure {
     return 1
-  end
-end
-task f(): int ! pure
+  }
+}
+fn f() -> int pure {
   let s = S()
   return s.value()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
@@ -617,10 +601,7 @@ end
 #[test]
 fn alpha_equivalent_blanket_impls_are_rejected_locally() {
     let (_, local) = infer(
-        "trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
-         struct Holder<T>\n  value: T\nend\n\
-         impl<T> Read<T> for Holder<T>\nend\n\
-         impl<U> Read<U> for Holder<U>\nend\n",
+        "trait Read<T> {\n  fn read(self) -> int {\n    return 1\n  }\n}\nstruct Holder<T> {\n  value: T\n}\nimpl<T> Read<T> for Holder<T> {\n}\nimpl<U> Read<U> for Holder<U> {\n}\n",
     );
     assert!(
         messages(&local.errors)
@@ -636,16 +617,15 @@ fn alpha_equivalent_blanket_impls_are_rejected_across_modules() {
     let errors = graph_errors(&[
         (
             "api",
-            "export trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
-             export struct Holder<T>\n  value: T\nend\n",
+            "pub trait Read<T> {\n  fn read(self) -> int {\n    return 1\n  }\n}\npub struct Holder<T> {\n  value: T\n}\n",
         ),
         (
             "left",
-            "import \"api\"\nexport impl<T> Read<T> for Holder<T>\nend\n",
+            "mod \"api\"\npub impl<T> Read<T> for Holder<T> {\n}\n",
         ),
         (
             "right",
-            "import \"api\"\nexport impl<U> Read<U> for Holder<U>\nend\n",
+            "mod \"api\"\npub impl<U> Read<U> for Holder<U> {\n}\n",
         ),
     ]);
     assert!(
@@ -659,22 +639,22 @@ fn alpha_equivalent_blanket_impls_are_rejected_across_modules() {
 #[test]
 fn distinct_generic_impl_identities_survive_local_dispatch() {
     let local_source = r#"
-trait Read<T>
-  task read(self): T
-end
-struct Holder<T>
+trait Read<T> {
+  fn read(self) -> T
+}
+struct Holder<T> {
   value: T
-end
-impl Read<int> for Holder<int>
-  task read(self): int
+}
+impl Read<int> for Holder<int> {
+  fn read(self) -> int {
     return self.value
-  end
-end
-impl Read<string> for Holder<string>
-  task read(self): string
+  }
+}
+impl Read<string> for Holder<string> {
+  fn read(self) -> string {
     return self.value
-  end
-end
+  }
+}
 let int_holder = Holder(value = 1)
 let int_value = int_holder.read()
 let string_holder = Holder(value = "ok")
@@ -697,14 +677,11 @@ fn distinct_generic_impl_identities_survive_imported_dispatch() {
     let graph = ModuleGraph::from_sources(&[
         (
             "api",
-            "export trait Read<T>\n  task read(self): T\nend\n\
-             export struct Holder<T>\n  value: T\nend\n",
+            "pub trait Read<T> {\n  fn read(self) -> T\n}\npub struct Holder<T> {\n  value: T\n}\n",
         ),
         (
             "impls",
-            "import \"api\"\n\
-             export impl Read<int> for Holder<int>\n  task read(self): int\n    return self.value\n  end\nend\n\
-             export impl Read<string> for Holder<string>\n  task read(self): string\n    return self.value\n  end\nend\n",
+            "mod \"api\"\npub impl Read<int> for Holder<int> {\n  fn read(self) -> int {\n    return self.value\n  }\n}\npub impl Read<string> for Holder<string> {\n  fn read(self) -> string {\n    return self.value\n  }\n}\n",
         ),
     ])
     .expect("distinct generic impl exports must resolve");
@@ -715,9 +692,7 @@ fn distinct_generic_impl_identities_survive_imported_dispatch() {
     assert_eq!(symbols.trait_impl_methods.len(), 2);
 
     let root = parse(
-        "import \"api\"\nimport \"impls\"\n\
-         let int_holder = Holder(value = 1)\nlet int_value = int_holder.read()\n\
-         let string_holder = Holder(value = \"ok\")\nlet string_value = string_holder.read()\n",
+        "mod \"api\"\nmod \"impls\"\nlet int_holder = Holder(value = 1)\nlet int_value = int_holder.read()\nlet string_holder = Holder(value = \"ok\")\nlet string_value = string_holder.read()\n",
     );
     let output = infer_program_with_imported(&root, symbols);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
@@ -733,18 +708,18 @@ fn local_impls_are_checked_against_visible_imports() {
     let modules = std::collections::HashMap::from([
         (
             "api".to_string(),
-            "export trait T\nend\nexport struct A\nend\n".to_string(),
+            "pub trait T {\n}\npub struct A {\n}\n".to_string(),
         ),
         (
             "left".to_string(),
-            "import \"api\"\nexport impl T for A\nend\n".to_string(),
+            "mod \"api\"\npub impl T for A {\n}\n".to_string(),
         ),
         (
             "bad".to_string(),
-            "import \"api\"\nexport impl T for A\nend\nexport impl T for A\nend\n".to_string(),
+            "mod \"api\"\npub impl T for A {\n}\npub impl T for A {\n}\n".to_string(),
         ),
     ]);
-    let root_local = parse("import \"left\"\nimpl T for A\nend\n");
+    let root_local = parse("mod \"left\"\nimpl T for A {\n}\n");
     let output = mora::typeck::hir_hm::infer_program_with_modules(&root_local, Some(&modules));
     assert!(
         messages(&output.errors)
@@ -760,19 +735,16 @@ fn duplicate_impls_inside_one_imported_module_remain_distinct() {
     let modules = std::collections::HashMap::from([
         (
             "api".to_string(),
-            "export trait Read<T>\n  task read(self): int\n    return 1\n  end\nend\n\
-             export struct Holder<T>\n  value: T\nend\n"
+            "pub trait Read<T> {\n  fn read(self) -> int {\n    return 1\n  }\n}\npub struct Holder<T> {\n  value: T\n}\n"
                 .to_string(),
         ),
         (
             "bad".to_string(),
-            "import \"api\"\n\
-             export impl<T> Read<T> for Holder<T>\nend\n\
-             export impl<U> Read<U> for Holder<U>\nend\n"
+            "mod \"api\"\npub impl<T> Read<T> for Holder<T> {\n}\npub impl<U> Read<U> for Holder<U> {\n}\n"
                 .to_string(),
         ),
     ]);
-    let imported_local = parse("import \"bad\"\n");
+    let imported_local = parse("mod \"bad\"\n");
     let output = mora::typeck::hir_hm::infer_program_with_modules(&imported_local, Some(&modules));
     assert!(
         messages(&output.errors)
@@ -786,10 +758,7 @@ fn duplicate_impls_inside_one_imported_module_remain_distinct() {
 #[test]
 fn alpha_equivalent_two_binder_impls_are_rejected_locally() {
     let (_, output) = infer(
-        "trait Pair<A, B>\n  task combine(self, a: A, b: B): int\n    return 1\n  end\nend\n\
-         struct Holder<A, B>\n  first: A\n  second: B\nend\n\
-         impl<Z, A> Pair<Z, A> for Holder<Z, A>\nend\n\
-         impl<B, Y> Pair<B, Y> for Holder<B, Y>\nend\n",
+        "trait Pair<A, B> {\n  fn combine(self, a: A, b: B) -> int {\n    return 1\n  }\n}\nstruct Holder<A, B> {\n  first: A\n  second: B\n}\nimpl<Z, A> Pair<Z, A> for Holder<Z, A> {\n}\nimpl<B, Y> Pair<B, Y> for Holder<B, Y> {\n}\n",
     );
     assert!(
         messages(&output.errors)
@@ -805,16 +774,15 @@ fn alpha_equivalent_two_binder_default_only_impls_are_rejected_across_modules() 
     let errors = graph_errors(&[
         (
             "api",
-            "export trait Pair<A, B>\n  task combine(self, a: A, b: B): int\n    return 1\n  end\nend\n\
-             export struct Holder<A, B>\n  first: A\n  second: B\nend\n",
+            "pub trait Pair<A, B> {\n  fn combine(self, a: A, b: B) -> int {\n    return 1\n  }\n}\npub struct Holder<A, B> {\n  first: A\n  second: B\n}\n",
         ),
         (
             "left",
-            "import \"api\"\nexport impl<Z, A> Pair<Z, A> for Holder<Z, A>\nend\n",
+            "mod \"api\"\npub impl<Z, A> Pair<Z, A> for Holder<Z, A> {\n}\n",
         ),
         (
             "right",
-            "import \"api\"\nexport impl<B, Y> Pair<B, Y> for Holder<B, Y>\nend\n",
+            "mod \"api\"\npub impl<B, Y> Pair<B, Y> for Holder<B, Y> {\n}\n",
         ),
     ]);
     assert!(
@@ -828,30 +796,30 @@ fn alpha_equivalent_two_binder_default_only_impls_are_rejected_across_modules() 
 #[test]
 fn generic_impl_effect_rows_follow_the_receiver_instantiation() {
     let source = r#"
-trait Read<T>
-  task read(self): T ! ..e
-end
-struct Holder<T>
+trait Read<T> {
+  fn read(self) -> T io
+}
+struct Holder<T> {
   value: T
-end
-impl Read<int> for Holder<int>
-  task read(self): int ! pure
+}
+impl Read<int> for Holder<int> {
+  fn read(self) -> int pure {
     return self.value
-  end
-end
-impl Read<string> for Holder<string>
-  task read(self): string ! io
+  }
+}
+impl Read<string> for Holder<string> {
+  fn read(self) -> string io {
     return perform io()
-  end
-end
-task read_int(): int ! pure
+  }
+}
+fn read_int() -> int pure {
   let holder = Holder(value = 1)
   return holder.read()
-end
-task read_string(): string ! pure
+}
+fn read_string() -> string pure {
   let holder = Holder(value = "ok")
   return holder.read()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -891,31 +859,31 @@ end
 #[test]
 fn generic_child_override_does_not_suppress_another_instantiations_default() {
     let source = r#"
-trait Parent
-  task value(self): int ! io
+trait Parent {
+  fn value(self) -> int io {
     return perform io()
-  end
-end
-trait Child: Parent
-end
-struct Holder<T>
+  }
+}
+trait Child: Parent {
+}
+struct Holder<T> {
   value: T
-end
-impl Child for Holder<int>
-  task value(self): int ! pure
+}
+impl Child for Holder<int> {
+  fn value(self) -> int pure {
     return 1
-  end
-end
-impl Child for Holder<string>
-end
-task pure_int(): int ! pure
+  }
+}
+impl Child for Holder<string> {
+}
+fn pure_int() -> int pure {
   let holder = Holder(value = 1)
   return holder.value()
-end
-task pure_string(): int ! pure
+}
+fn pure_string() -> int pure {
   let holder = Holder(value = "ok")
   return holder.value()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -957,19 +925,19 @@ fn imported_inherent_generic_impls_keep_distinct_signatures_and_effects() {
     let graph = ModuleGraph::from_sources(&[(
         "api",
         r#"
-export struct Holder<T>
+pub struct Holder<T> {
   value: T
-end
-export impl Holder<int>
-  task get(self): int ! pure
+}
+pub impl Holder<int> {
+  fn get(self) -> int pure {
     return self.value
-  end
-end
-export impl Holder<string>
-  task get(self): string ! io
+  }
+}
+pub impl Holder<string> {
+  fn get(self) -> string io {
     return perform io()
-  end
-end
+  }
+}
 "#,
     )])
     .expect("generic inherent impl exports must resolve");
@@ -985,19 +953,19 @@ end
 
     let root = parse(
         r#"
-import "api"
+mod "api"
 let int_holder = Holder(value = 1)
 let int_value = int_holder.get()
 let string_holder = Holder(value = "ok")
 let string_value = string_holder.get()
-task pure_int(): int ! pure
+fn pure_int() -> int pure {
   let holder = Holder(value = 1)
   return holder.get()
-end
-task pure_string(): string ! pure
+}
+fn pure_string() -> string pure {
   let holder = Holder(value = "ok")
   return holder.get()
-end
+}
 "#,
     );
     let output = infer_program_with_imported(&root, symbols);
@@ -1041,53 +1009,41 @@ end
 }
 
 #[test]
-fn unrelated_open_effect_tails_get_a_fresh_non_user_identifier() {
-    let source = r#"
-task left(): int ! {..left}
-  return 1
-end
-task right(): int ! {..right}
-  return 2
-end
-task combined(): int ! {io, ..rho}
-  let a = left()
-  let b = right()
-  return a + b
-end
-"#;
-    let (_, output) = infer(source);
-    assert!(output.errors.is_empty(), "{:?}", output.errors);
-    let row = output.fn_effect_rows.get("combined").expect("combined row");
-    assert_eq!(labels(row), BTreeSet::from(["io".to_string()]));
-    let tail = open_tail(row).expect("fresh open tail");
-    assert!(
-        !matches!(tail, "rho" | "left" | "right"),
-        "fresh tail aliased a user row: {tail}"
-    );
+fn fresh_row_variables_do_not_alias_user_names() {
+    let mut fresh = FreshVars::new();
+    let left = rename_row(&EffectRow::Var("left".into()), &mut fresh);
+    let right = rename_row(&EffectRow::Var("right".into()), &mut fresh);
+    assert_ne!(left, right);
+    for row in [left, right] {
+        let EffectRow::Var(name) = row else {
+            panic!("renamed row must remain a variable");
+        };
+        assert!(!matches!(name.as_str(), "left" | "right" | "rho"));
+    }
 }
 
 #[test]
 fn generic_trait_arguments_with_one_receiver_shape_are_ambiguous() {
     let source = r#"
-trait R<T>
-  task go(self): int ! ..e
-end
-struct Holder
-end
-impl R<int> for Holder
-  task go(self): int ! pure
+trait R<T> {
+  fn go(self) -> int io
+}
+struct Holder {
+}
+impl R<int> for Holder {
+  fn go(self) -> int pure {
     return 1
-  end
-end
-impl R<string> for Holder
-  task go(self): int ! io
+  }
+}
+impl R<string> for Holder {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
-task f(): int ! pure
+  }
+}
+fn f() -> int pure {
   let holder = Holder()
   return holder.go()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -1102,22 +1058,22 @@ end
 #[test]
 fn dyn_trait_effects_combine_default_and_explicit_override_rows() {
     let source = r#"
-trait R
-  task go(self): int ! ..e
+trait R {
+  fn go(self) -> int io {
     return 1
-  end
-end
-struct Holder
-end
-impl R for Holder
-  task go(self): int ! io
+  }
+}
+struct Holder {
+}
+impl R for Holder {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
-task f(): int ! pure
+  }
+}
+fn f() -> int pure {
   let holder: dyn R = Holder()
   return holder.go()
-end
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -1132,21 +1088,21 @@ end
 #[test]
 fn overlapping_impl_binder_arities_are_rejected_locally() {
     let source = r#"
-trait T
-  task go(self): int ! ..e
-end
-struct H
-end
-impl<A> T for H
-  task go(self): int ! pure
+trait T {
+  fn go(self) -> int io
+}
+struct H {
+}
+impl<A> T for H {
+  fn go(self) -> int pure {
     return 1
-  end
-end
-impl<A, B> T for H
-  task go(self): int ! io
+  }
+}
+impl<A, B> T for H {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
+  }
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -1163,15 +1119,15 @@ fn overlapping_impl_binder_arities_are_rejected_across_modules() {
     let errors = graph_errors(&[
         (
             "api",
-            "export trait T\n  task go(self): int ! ..e\nend\nexport struct H\nend\n",
+            "pub trait T {\n  fn go(self) -> int io\n}\npub struct H {\n}\n",
         ),
         (
             "left",
-            "import \"api\"\nexport impl<A> T for H\n  task go(self): int ! pure\n    return 1\n  end\nend\n",
+            "mod \"api\"\npub impl<A> T for H {\n  fn go(self) -> int pure {\n    return 1\n  }\n}\n",
         ),
         (
             "right",
-            "import \"api\"\nexport impl<A, B> T for H\n  task go(self): int ! io\n    return perform io()\n  end\nend\n",
+            "mod \"api\"\npub impl<A, B> T for H {\n  fn go(self) -> int io {\n    return perform io()\n  }\n}\n",
         ),
     ]);
     assert!(
@@ -1185,24 +1141,24 @@ fn overlapping_impl_binder_arities_are_rejected_across_modules() {
 #[test]
 fn explicit_impl_does_not_suppress_another_identitys_inherited_default() {
     let source = r#"
-trait R<T>
-  task go(self): int ! io
+trait R<T> {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
-struct Holder
-end
-impl R<int> for Holder
-  task go(self): int ! pure
+  }
+}
+struct Holder {
+}
+impl R<int> for Holder {
+  fn go(self) -> int pure {
     return 1
-  end
-end
-impl R<string> for Holder
-end
-task f(): int ! pure
+  }
+}
+impl R<string> for Holder {
+}
+fn f() -> int pure {
   let holder = Holder()
   return holder.go()
-end
+}
 "#;
     let (_, output) = infer(source);
     let errors = messages(&output.errors);
@@ -1221,21 +1177,21 @@ end
 #[test]
 fn structurally_overlapping_generic_impls_are_rejected_locally() {
     let source = r#"
-trait T<A>
-  task go(self): int ! ..e
-end
-struct H<A>
-end
-impl<A> T<A> for H<A>
-  task go(self): int ! pure
+trait T<A> {
+  fn go(self) -> int io
+}
+struct H<A> {
+}
+impl<A> T<A> for H<A> {
+  fn go(self) -> int pure {
     return 1
-  end
-end
-impl<A, B> T<B> for H<A>
-  task go(self): int ! io
+  }
+}
+impl<A, B> T<B> for H<A> {
+  fn go(self) -> int io {
     return perform io()
-  end
-end
+  }
+}
 "#;
     let (_, output) = infer(source);
     assert!(
@@ -1252,15 +1208,15 @@ fn structurally_overlapping_generic_impls_are_rejected_across_modules() {
     let errors = graph_errors(&[
         (
             "api",
-            "export trait T<A>\n  task go(self): int ! ..e\nend\nexport struct H<A>\nend\n",
+            "pub trait T<A> {\n  fn go(self) -> int io\n}\npub struct H<A> {\n}\n",
         ),
         (
             "left",
-            "import \"api\"\nexport impl<A> T<A> for H<A>\n  task go(self): int ! pure\n    return 1\n  end\nend\n",
+            "mod \"api\"\npub impl<A> T<A> for H<A> {\n  fn go(self) -> int pure {\n    return 1\n  }\n}\n",
         ),
         (
             "right",
-            "import \"api\"\nexport impl<A, B> T<B> for H<A>\n  task go(self): int ! io\n    return perform io()\n  end\nend\n",
+            "mod \"api\"\npub impl<A, B> T<B> for H<A> {\n  fn go(self) -> int io {\n    return perform io()\n  }\n}\n",
         ),
     ]);
     assert!(

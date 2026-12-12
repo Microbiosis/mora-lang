@@ -45,6 +45,7 @@ fn let_value_node(program: &HirProgram, name: &str) -> NodeIdRef {
         .iter()
         .find_map(|stmt| match &stmt.kind {
             HirStmtKind::Let {
+                mutable: false,
                 name: binding,
                 value: Some(value),
                 ..

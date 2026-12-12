@@ -8,7 +8,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use crate::hir::{
-    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirPattern,
+    HirCallee, HirExpr, HirExprKind, HirImplMethod, HirMatchArm, HirParam, HirPattern, HirPlace,
     HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirTraitMethod, MacroScopeId,
     NodeIdRef,
 };
@@ -161,6 +161,7 @@ impl Hygiene {
                 self.pop_scope();
             }
             HirStmtKind::Let {
+                mutable: _,
                 name,
                 value,
                 init_body,
@@ -176,16 +177,7 @@ impl Hygiene {
                 }
             }
             HirStmtKind::Assign { target, value } => {
-                *target = self.reference(target);
-                self.expr(value);
-            }
-            HirStmtKind::IndexAssign {
-                object,
-                index,
-                value,
-            } => {
-                self.expr(object);
-                self.expr(index);
+                self.place(target);
                 self.expr(value);
             }
             HirStmtKind::FnDef {
@@ -347,6 +339,17 @@ impl Hygiene {
                 self.stmt(body);
             }
             HirSelectArm::Default { body, .. } => self.stmt(body),
+        }
+    }
+
+    fn place(&mut self, place: &mut HirPlace) {
+        match place {
+            HirPlace::Local(name) => *name = self.reference(name),
+            HirPlace::Field { object, .. } => self.place(object),
+            HirPlace::Index { object, index } => {
+                self.place(object);
+                self.expr(index);
+            }
         }
     }
 

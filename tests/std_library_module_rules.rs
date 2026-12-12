@@ -24,7 +24,6 @@ fn kind_name(stmt: &HirStmt) -> &'static str {
     match &stmt.kind {
         HirStmtKind::Let { .. } => "let（模块级变量）",
         HirStmtKind::Assign { .. } => "assign",
-        HirStmtKind::IndexAssign { .. } => "索引赋值",
         HirStmtKind::Block(_) => "块",
         HirStmtKind::Loop { .. } => "loop",
         HirStmtKind::While { .. } => "while",

@@ -97,7 +97,7 @@ fn int_value(value: &mora::value::Value) -> i64 {
 
 #[test]
 fn statement_body_closure_cst_and_hir_and_execution() {
-    let source = "let double = fn(x) return x * 2 end\n5 |> double\n";
+    let source = "let double = fn(x) { return x * 2 }\n5 |> double\n";
     let root = parse_cst(source);
     let closures = nodes_of_kind(&root, SyntaxKind::ClosureExpr);
     assert_eq!(closures.len(), 1, "应有一个闭包");
@@ -120,7 +120,9 @@ fn statement_body_closure_cst_and_hir_and_execution() {
 
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是带值的 let");
@@ -146,7 +148,7 @@ fn statement_body_closure_cst_and_hir_and_execution() {
 
 #[test]
 fn multiline_closure_body_with_let_and_return() {
-    let source = "let f = fn(x)\n  let y = x + 1\n  return y * 2\nend\nf(3)\n";
+    let source = "let f = fn(x) {\n  let y = x + 1\n  return y * 2\n}\nf(3)\n";
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::LetStmt).len(), 2);
     let closures = nodes_of_kind(&root, SyntaxKind::ClosureExpr);
@@ -154,14 +156,16 @@ fn multiline_closure_body_with_let_and_return() {
     assert_eq!(
         significant_tokens(&closures[0])
             .iter()
-            .filter(|t| *t == "end")
+            .filter(|t| *t == "}")
             .count(),
         1,
-        "换行体闭包必须恰好消费一个 end"
+        "换行体闭包必须恰好消费一个右花括号"
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是 let");
@@ -207,7 +211,9 @@ fn select_expression_position_with_arrow_arms() {
 
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[2].kind
     else {
         panic!("第三条语句应是 let");
@@ -242,7 +248,9 @@ fn select_send_and_brace_form_are_expression_parsable() {
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[1].kind
     else {
         panic!("第二条语句应是 let");
@@ -276,7 +284,9 @@ fn generic_closure_cst_and_hir() {
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是 let");
@@ -296,11 +306,11 @@ fn generic_closure_cst_and_hir() {
 #[test]
 fn brace_block_control_keywords_cst_and_execution() {
     let source = concat!(
-        "let sum = 0i\n",
-        "for i in [1i, 2i, 3i]\n",
+        "let mut sum = 0i\n",
+        "for i in [1i, 2i, 3i] {\n",
         "  if i == 2i { continue }\n",
-        "  assign sum = sum + i\n",
-        "end\n",
+        "  sum = sum + i\n",
+        "}\n",
         "sum\n",
     );
     let root = parse_cst(source);
@@ -322,7 +332,7 @@ fn brace_block_control_keywords_cst_and_execution() {
 #[test]
 fn brace_block_return_and_break_parse() {
     let source = concat!(
-        "task f(x: int): int\n",
+        "fn f(x: int) -> int\n",
         "  if x > 0 { return 1 }\n",
         "  return 0\n",
         "end\n",
@@ -359,7 +369,9 @@ fn generic_constructor_call_cst_and_hir() {
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[1].kind
     else {
         panic!("第二条语句应是 let");
@@ -380,7 +392,7 @@ fn generic_constructor_call_cst_and_hir() {
 
 #[test]
 fn no_grad_block_in_expression_position() {
-    let source = "let y = no_grad\n  1.0 + 2.0\nend\ny\n";
+    let source = "let y = no_grad {\n  1.0 + 2.0\n}\ny\n";
     let root = parse_cst(source);
     assert_eq!(
         nodes_of_kind(&root, SyntaxKind::ErrorNode).len(),
@@ -390,7 +402,9 @@ fn no_grad_block_in_expression_position() {
     assert_eq!(nodes_of_kind(&root, SyntaxKind::BlockStmt).len(), 1);
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是 let");
@@ -407,7 +421,7 @@ fn no_grad_block_in_expression_position() {
 
 #[test]
 fn spawn_statement_body_closure_target() {
-    let source = "let h = spawn fn()\n  return 7\nend\nlet v = h.join()\nv\n";
+    let source = "let h = spawn fn() {\n  return 7\n}\nlet v = h.join()\nv\n";
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
     let spawns = nodes_of_kind(&root, SyntaxKind::SpawnExpr);
@@ -415,7 +429,9 @@ fn spawn_statement_body_closure_target() {
     assert_eq!(nodes_of_kind(&spawns[0], SyntaxKind::ReturnStmt).len(), 1);
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是 let");
@@ -431,18 +447,18 @@ fn spawn_statement_body_closure_target() {
 
 #[test]
 fn bare_import_path_is_not_joined_with_next_line() {
-    let source = "import nosuchmod\nprint(1)\n";
+    let source = "mod nosuchmod\nprint(1)\n";
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
     let program = lower(source);
     let HirStmtKind::Module(path) = &program.stmts[0].kind else {
-        panic!("第一条语句应是 Import");
+        panic!("第一条语句应是 Module");
     };
-    assert_eq!(path, "nosuchmod", "import 路径不得跨行拼接");
+    assert_eq!(path, "nosuchmod", "mod 路径不得跨行拼接");
 
-    let quoted = lower("import \"std/net/http\"\n");
+    let quoted = lower("mod \"std/net/http\"\n");
     let HirStmtKind::Module(path) = &quoted.stmts[0].kind else {
-        panic!("引号 import 应是 Import");
+        panic!("引号 mod 应是 Module");
     };
     assert_eq!(path, "std/net/http");
     assert_eq!(path, "std/net/http");
@@ -464,7 +480,9 @@ fn unary_not_keyword_is_a_cst_node_and_builtin_call() {
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是带值 let");
@@ -489,7 +507,9 @@ fn power_binds_tighter_than_unary_minus() {
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[0].kind
     else {
         panic!("第一条语句应是带值 let");
@@ -528,7 +548,9 @@ fn numeric_suffix_may_contain_underscores() {
     );
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[1].kind
     else {
         panic!("第二条语句应是带值 let");
@@ -557,7 +579,9 @@ fn unary_minus_lowers_to_builtin_neg_not_subtraction() {
     let source = "let x = 1.5f16\nlet y = -x\ny\n";
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[1].kind
     else {
         panic!("第二条语句应是带值 let");
@@ -578,10 +602,10 @@ fn unary_minus_lowers_to_builtin_neg_not_subtraction() {
 #[test]
 fn field_default_and_tag_with_spaces_do_not_mix() {
     let source = concat!(
-        "struct Config\n",
-        "  host: string = \"localhost\" @tag(json = \"server_host\")\n",
-        "  port: int = 8080 @tag(json = \"port,omitempty\")\n",
-        "end\n",
+        "struct Config {\n",
+        "  host: string = \"localhost\" #[tag(json = \"server_host\")]\n",
+        "  port: int = 8080 #[tag(json = \"port,omitempty\")]\n",
+        "}\n",
         "let c = Config()\n",
         "[c.host, str(c.port)]\n",
     );
@@ -622,12 +646,12 @@ fn field_default_and_tag_with_spaces_do_not_mix() {
 #[test]
 fn trait_parent_chain_reaches_hir() {
     let source = concat!(
-        "trait Named\n",
-        "  task label(self): string\n",
-        "end\n",
-        "trait Describable: Named, Comparable\n",
-        "  task describe(self): string\n",
-        "end\n",
+        "trait Named {\n",
+        "  fn label(self) -> string\n",
+        "}\n",
+        "trait Describable: Named, Comparable {\n",
+        "  fn describe(self) -> string\n",
+        "}\n",
     );
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
@@ -651,11 +675,11 @@ fn trait_parent_chain_reaches_hir() {
 
 #[test]
 fn nested_named_declaration_is_rejected() {
-    let source = "task outer()\n  task inner()\n    1\n  end\nend\nouter()\n";
+    let source = "fn outer() {\n  fn inner() {\n    1\n  }\n}\nouter()\n";
     let root = parse_cst(source);
     assert!(
         !nodes_of_kind(&root, SyntaxKind::ErrorNode).is_empty(),
-        "函数体里的具名 task 必须落 ErrorNode"
+        "函数体里的具名 fn 必须落 ErrorNode"
     );
     let mut ids = NodeIdGen::new();
     let errors = parse_hir(source, &mut ids)
@@ -688,7 +712,9 @@ fn bare_enum_variant_is_zero_arg_construction() {
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);
     let program = lower(source);
     let HirStmtKind::Let {
-        value: Some(value), ..
+        mutable: false,
+        value: Some(value),
+        ..
     } = &program.stmts[1].kind
     else {
         panic!("第二条语句应是带值 let");

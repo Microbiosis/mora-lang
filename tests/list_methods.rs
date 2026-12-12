@@ -238,7 +238,7 @@ fn push_accumulation_in_loop_is_correct() {
     );
     assert_eq!(
         run(
-            "let xs = []\nlet i = 0\nwhile i < 5\n  let xs = xs.push(i)\n  let i = i + 1\nend\nlen(xs)"
+            "let xs = []\nlet i = 0\nwhile i < 5 {\n  let xs = xs.push(i)\n  let i = i + 1\n}\nlen(xs)"
         ),
         "Int(5)"
     );

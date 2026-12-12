@@ -72,12 +72,12 @@ fn debug_of(src: &str) -> String {
 #[test]
 fn reduce_without_initial_value_is_rejected() {
     let cases: &[(&str, &str)] = &[
-        ("numbers", "[1,2,3].reduce(fn(a, b) a + b end)"),
-        ("single", "[5].reduce(fn(a, b) a + b end)"),
-        ("empty", "[].reduce(fn(a, b) a + b end)"),
+        ("numbers", "[1,2,3].reduce(fn(a, b) { a + b })"),
+        ("single", "[5].reduce(fn(a, b) { a + b })"),
+        ("empty", "[].reduce(fn(a, b) { a + b })"),
         // 修前这一条静默产出 "nilabc" —— 垃圾值进了返回值且 exit 0
-        ("strings", "[\"a\",\"b\",\"c\"].reduce(fn(a, b) a + b end)"),
-        ("multiply", "[1,2,3,4].reduce(fn(a, b) a * b end)"),
+        ("strings", "[\"a\",\"b\",\"c\"].reduce(fn(a, b) { a + b })"),
+        ("multiply", "[1,2,3,4].reduce(fn(a, b) { a * b })"),
     ];
     for (name, expr) in cases {
         match run(expr) {
@@ -110,21 +110,21 @@ fn reduce_without_initial_value_is_rejected() {
 /// 给了初值必须照常工作 —— D48 收紧的是**校验**，不是归约语义。
 #[test]
 fn reduce_with_initial_value_still_works() {
-    assert_eq!(debug_of("[1,2,3].reduce(fn(a, b) a + b end, 0)"), "Int(6)");
+    assert_eq!(debug_of("[1,2,3].reduce(fn(a, b) { a + b }, 0)"), "Int(6)");
     assert_eq!(
-        debug_of("[1,2,3].reduce(fn(a, b) a + b end, 10)"),
+        debug_of("[1,2,3].reduce(fn(a, b) { a + b }, 10)"),
         "Int(16)"
     );
     assert_eq!(
-        debug_of("[1,2,3,4].reduce(fn(a, b) a * b end, 1)"),
+        debug_of("[1,2,3,4].reduce(fn(a, b) { a * b }, 1)"),
         "Int(24)"
     );
     assert_eq!(
-        debug_of("[\"a\",\"b\",\"c\"].reduce(fn(a, b) a + b end, \"\")"),
+        debug_of("[\"a\",\"b\",\"c\"].reduce(fn(a, b) { a + b }, \"\")"),
         "String(\"abc\")"
     );
     // 空列表 + 显式初值 = 初值本身
-    assert_eq!(debug_of("[].reduce(fn(a, b) a + b end, 42)"), "Int(42)");
+    assert_eq!(debug_of("[].reduce(fn(a, b) { a + b }, 42)"), "Int(42)");
 }
 
 // ===================================================================

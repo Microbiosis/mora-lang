@@ -173,7 +173,7 @@ fn analysis_snapshot_exposes_all_provider_channels() {
 
 #[test]
 fn multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild() {
-    let source = "task multiline(\n  first: int,\n  second: string,\n  third: bool\n): bool ! pure\n  return third\nend\nstruct Holder\n  marker: int\nend\nimpl Holder\n  task method(\n    fourth: int,\n    fifth: string,\n    sixth: bool\n  ): bool ! pure\n    return sixth\n  end\nend\ntask closure_user(): bool\n  let choose = fn(\n    seventh: int,\n    eighth: string,\n    ninth: bool\n  ) return ninth end\n  return choose(1, \"x\", true)\nend\n";
+    let source = "fn multiline(\n  first: int,\n  second: string,\n  third: bool\n) -> bool pure {\n  return third\n}\nstruct Holder {\n  marker: int\n}\nimpl Holder {\n  fn method(\n    fourth: int,\n    fifth: string,\n    sixth: bool\n  ) -> bool pure {\n    return sixth\n  }\n}\nfn closure_user() -> bool {\n  let choose = fn(\n    seventh: int,\n    eighth: string,\n    ninth: bool\n  ) { return ninth }\n  return choose(1, \"x\", true)\n}\n";
     let mut cache = CachedDocumentTree::open(A, "let seed = 1\n");
     cache.did_change(A, source);
     let rebuilt = cache.module(A).expect("rebuilt module");

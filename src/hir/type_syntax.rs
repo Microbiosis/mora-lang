@@ -75,7 +75,7 @@ pub fn parse_type_ast(node: &GreenNode, ctx: &TypeCtx<'_>) -> Result<TypeAst, Ty
     parse_type_ast_with_metadata(node, ctx, false)
 }
 
-/// 解析字段类型前缀；仅在调用方明确证明 `@tag` 属于字段元数据时剥离它。
+/// 解析字段类型前缀；仅在调用方明确证明 `#[tag]` 属于字段元数据时剥离它。
 pub fn parse_type_ast_with_metadata(
     node: &GreenNode,
     ctx: &TypeCtx<'_>,
@@ -177,16 +177,19 @@ fn strip_field_metadata(
     allow_field_metadata: bool,
 ) -> (Vec<(SyntaxKind, String)>, String) {
     if allow_field_metadata
-        && let Some(at) = tokens
+        && let Some(hash) = tokens
             .iter()
-            .position(|(kind, _, _)| *kind == SyntaxKind::At)
+            .position(|(kind, _, _)| *kind == SyntaxKind::Hash)
         && tokens
-            .get(at + 1)
+            .get(hash + 1)
+            .is_some_and(|(kind, _, _)| *kind == SyntaxKind::LBracket)
+        && tokens
+            .get(hash + 2)
             .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
-        && field_metadata_suffix_is_valid(&tokens[at..])
+        && field_metadata_suffix_is_valid(&tokens[hash..])
     {
-        let cut = tokens[at].2;
-        tokens.truncate(at);
+        let cut = tokens[hash].2;
+        tokens.truncate(hash);
         text.truncate(cut);
     }
     (
@@ -201,24 +204,16 @@ fn strip_field_metadata(
 fn field_metadata_suffix_is_valid(tokens: &[(SyntaxKind, String, usize)]) -> bool {
     let mut index = 0usize;
     while index < tokens.len() {
-        if tokens[index].0 != SyntaxKind::At {
-            return false;
-        }
-        index += 1;
-        if !tokens
-            .get(index)
-            .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
+        if tokens[index].0 != SyntaxKind::Hash
+            || tokens.get(index + 1).map(|token| token.0) != Some(SyntaxKind::LBracket)
+            || !tokens
+                .get(index + 2)
+                .is_some_and(|(kind, name, _)| *kind == SyntaxKind::Ident && name == "tag")
+            || tokens.get(index + 3).map(|token| token.0) != Some(SyntaxKind::LParen)
         {
             return false;
         }
-        index += 1;
-        if !tokens
-            .get(index)
-            .is_some_and(|(kind, _, _)| *kind == SyntaxKind::LParen)
-        {
-            return false;
-        }
-        index += 1;
+        index += 4;
         let mut depth = 1usize;
         while index < tokens.len() && depth > 0 {
             match tokens[index].0 {
@@ -228,9 +223,10 @@ fn field_metadata_suffix_is_valid(tokens: &[(SyntaxKind, String, usize)]) -> boo
             }
             index += 1;
         }
-        if depth != 0 {
+        if depth != 0 || tokens.get(index).map(|token| token.0) != Some(SyntaxKind::RBracket) {
             return false;
         }
+        index += 1;
     }
     true
 }

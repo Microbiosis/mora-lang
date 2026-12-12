@@ -68,15 +68,15 @@ fn expect_all(cases: &[(&str, &str, &str)]) {
 /// `print(...)` 的返回值是 Nil。
 #[test]
 fn paren_expr_called_directly() {
-    expect_all(&[("(fn(x) x * 2 end)(5)", "(fn(x) x * 2 end)(5)\n", "Int(10)")]);
+    expect_all(&[("(fn(x) { x * 2 })(5)", "(fn(x) { x * 2 })(5)\n", "Int(10)")]);
 }
 
 /// 绑定后经括号调用（等价形态，确认不是靠裸标识符走捷径）。
 #[test]
 fn bound_closure_called_via_parens() {
     expect_all(&[(
-        "let d = fn(x) x * 3 end\n(d)(7)",
-        "let d = fn(x) x * 3 end\n(d)(7)\n",
+        "let d = fn(x) { x * 3 }\n(d)(7)",
+        "let d = fn(x) { x * 3 }\n(d)(7)\n",
         "Int(21)",
     )]);
 }
@@ -85,8 +85,8 @@ fn bound_closure_called_via_parens() {
 #[test]
 fn indexed_closure_called_directly() {
     expect_all(&[(
-        "let fs = [fn(x) x * 4 end]\nfs[0](3)",
-        "let fs = [fn(x) x * 4 end]\nfs[0](3)\n",
+        "let fs = [fn(x) { x * 4 }]\nfs[0](3)",
+        "let fs = [fn(x) { x * 4 }]\nfs[0](3)\n",
         "Int(12)",
     )]);
 }
@@ -96,8 +96,8 @@ fn indexed_closure_called_directly() {
 #[test]
 fn no_silent_wrong_value() {
     expect_all(&[(
-        "(fn(x) x + 1 end)(1) == 2",
-        "(fn(x) x + 1 end)(1)\n",
+        "(fn(x) { x + 1 })(1) == 2",
+        "(fn(x) { x + 1 })(1)\n",
         "Int(2)",
     )]);
 }
@@ -106,7 +106,7 @@ fn no_silent_wrong_value() {
 /// 而显式柯里化单参函数 `fn(x) fn(y) x + y end end` 的 1 参调用合法返回内层闭包。
 #[test]
 fn curried_partial_application_still_rejected() {
-    let src_partial = "let add = fn(x, y) x + y end\nadd(1)\n";
+    let src_partial = "let add = fn(x, y) { x + y }\nadd(1)\n";
     let (_func, witnesses) = mora::test_support::pipeline::compile(src_partial).expect("compile");
     let errs = mora::test_support::pipeline::errors_of(&witnesses);
     assert!(
@@ -114,7 +114,7 @@ fn curried_partial_application_still_rejected() {
         "二元闭包少传实参的部分应用应被 typeck 拒绝"
     );
 
-    let src_curried = "let mk = fn(x) fn(y) x + y end end\nmk(1)(2)\n";
+    let src_curried = "let mk = fn(x) { fn(y) { x + y } }\nmk(1)(2)\n";
     let (_func2, witnesses2) = mora::test_support::pipeline::compile(src_curried).expect("compile");
     assert!(
         mora::test_support::pipeline::errors_of(&witnesses2).is_empty(),

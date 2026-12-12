@@ -132,7 +132,7 @@ impl MacroTemplate {
                 },
                 HirChildRef::Stmt(stmt) => {
                     if let HirStmtKind::Assign { target, .. } = &stmt.kind {
-                        record(target);
+                        record(target.root_name());
                     }
                 }
             }

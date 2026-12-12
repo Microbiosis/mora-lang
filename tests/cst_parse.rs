@@ -87,7 +87,7 @@ fn all_repo_mora_files_parse_without_error_nodes() {
 
 #[test]
 fn structured_tree_has_nested_statements() {
-    let src = "task add(a: int, b: int): int\n  return a + b\nend\n\nlet x = add(1, 2)\n";
+    let src = "fn add(a: int, b: int) -> int {\n  return a + b\n}\n\nlet x = add(1, 2)\n";
     let root = parse(src);
     let mut kinds = Vec::new();
     let mut stack = vec![(*root).clone()];

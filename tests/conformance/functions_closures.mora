@@ -3,18 +3,18 @@
 // W0 边界：`fn(int): int` 形式的函数类型注解当前只保证注解语法可解析，
 // 高阶签名与闭包类型检查在 W3（elaborate 通道）锁死后升级本例。
 
-fn add(a: int, b: int): int {
+fn add(a: int, b: int) -> int {
   return a + b
 }
 
-fn count_down(n: int, acc: int): int {
+fn count_down(n: int, acc: int) -> int {
   if n == 0 {
     return acc
   }
   return count_down(n - 1, acc + 1)
 }
 
-fn scale(x: int, factor: int = 2): int {
+fn scale(x: int, factor: int = 2) -> int {
   return x * factor
 }
 

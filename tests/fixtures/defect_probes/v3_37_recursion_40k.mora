@@ -1,5 +1,5 @@
--- v3-37: 非尾递归 4 万层（计时，用于判断是否超线性）
-task f(n: int): int
-  if n <= 0i then 0i else f(n - 1i) + 1i end
-end
+// v3-37: 非尾递归 4 万层（计时，用于判断是否超线性）
+fn f(n: int) -> int {
+  if n <= 0i { 0i } else { f(n - 1i) + 1i }
+}
 print("depth =", f(40000i))

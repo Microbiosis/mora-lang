@@ -108,8 +108,8 @@ fn folding(tag: &str, src: &str) -> String {
 #[test]
 fn d136_for_and_while_produce_folding_ranges() {
     for (name, src) in [
-        ("for", "for i in [1, 2]\n  print(i)\nend\n"),
-        ("while", "let n = 0\nwhile n < 2\n  n = n + 1\nend\n"),
+        ("for", "for i in [1, 2] {\n  print(i)\n}\n"),
+        ("while", "let mut n = 0\nwhile n < 2 {\n  n = n + 1\n}\n"),
     ] {
         let res = folding(name, src);
         assert!(
@@ -124,7 +124,7 @@ fn d136_for_and_while_produce_folding_ranges() {
 fn d136_nested_blocks_yield_nested_ranges() {
     let res = folding(
         "nested",
-        "for i in [1, 2]\n  if i == 1 then\n    print(i)\n  end\nend\n",
+        "for i in [1, 2] {\n  if i == 1 {\n    print(i)\n  }\n}\n",
     );
     assert_eq!(
         res.matches("\"startLine\"").count(),
@@ -137,8 +137,8 @@ fn d136_nested_blocks_yield_nested_ranges() {
 #[test]
 fn d136_preexisting_if_and_task_folding_still_work() {
     for (name, src) in [
-        ("if", "if 1 == 1 then\n  print(1)\nend\n"),
-        ("task", "task d()\n  print(1)\nend\n"),
+        ("if", "if 1 == 1 {\n  print(1)\n}\n"),
+        ("task", "fn d() {\n  print(1)\n}\n"),
     ] {
         let res = folding(name, src);
         assert!(
@@ -221,7 +221,7 @@ fn d138_legal_multiline_brace_match_still_not_folded_known_gap() {
 fn d137_match_with_form_is_foldable() {
     let res = folding(
         "match_with",
-        "let v = 1\nmatch v with\n  1 -> print(1)\n  _ -> print(2)\nend\n",
+        "let v = 1\nmatch v {\n  1 -> print(1)\n  _ -> print(2)\n}\n",
     );
     assert!(
         res.contains("\"startLine\""),

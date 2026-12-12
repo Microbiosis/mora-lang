@@ -225,33 +225,35 @@ impl super::Parser<'_> {
         false
     }
 
-    /// `object[index] = value` 形状的前瞻判定。
+    /// ADR §5 place-assignment lookahead.
     ///
-    /// 只有表达式顶层的 `=` 且其左侧最后一个有效 token 是闭合的 `]` 时才按
-    /// IndexAssign 解析；`ident = expr` 由 `expr_stmt` 的普通赋值分支先拦下，
-    /// `==` / `!=` 是不同 token 种类，不会误判。
-    pub(super) fn at_index_assign_form(&self) -> bool {
+    /// The left side must start as a path and end at a local name, field name,
+    /// or closed index expression. HIR lowering validates the complete place.
+    pub(super) fn at_place_assignment_form(&self) -> bool {
+        if self.kind_at(self.pos) != Some(SyntaxKind::Ident) {
+            return false;
+        }
         let mut depth = 0i32;
         let mut previous: Option<SyntaxKind> = None;
         let mut index = self.pos;
         while let Some(token) = self.toks.get(index) {
             let kind = token.kind;
-            // 只有空白与注释可以跨过；换行是语句分隔符，前瞻到此为止。
             if matches!(kind, SyntaxKind::Whitespace | SyntaxKind::Comment) {
                 index += 1;
                 continue;
             }
             match kind {
-                SyntaxKind::Newline | SyntaxKind::EndKw => return false,
+                SyntaxKind::RBrace if depth > 0 => depth -= 1,
+                SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace => return false,
                 SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::LBrace => depth += 1,
-                SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace => {
+                SyntaxKind::RParen | SyntaxKind::RBracket => {
                     if depth == 0 {
                         return false;
                     }
                     depth -= 1;
                 }
                 SyntaxKind::Assign if depth == 0 => {
-                    return previous == Some(SyntaxKind::RBracket);
+                    return matches!(previous, Some(SyntaxKind::Ident | SyntaxKind::RBracket));
                 }
                 _ => {}
             }

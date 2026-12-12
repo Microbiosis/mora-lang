@@ -81,7 +81,7 @@ pub(crate) fn stmt_assigns_var(root: &HirStmt, var: &str) -> bool {
         match node {
             HirChildRef::Stmt(stmt) => {
                 if let HirStmtKind::Assign { target, .. } = &stmt.kind
-                    && target == var
+                    && target.root_name() == var
                 {
                     return true;
                 }

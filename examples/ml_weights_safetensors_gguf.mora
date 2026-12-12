@@ -9,7 +9,7 @@
 mod "std/nn/safetensors"
 mod "std/nn/gguf"
 
-fn tensor_bytes_eq(tensors: dict<string, DynTensor>, key: string, expected: bytes): bool {
+fn tensor_bytes_eq(tensors: dict<string, DynTensor>, key: string, expected: bytes) -> bool {
   let value = tensors[key]
   return if value == nil { false} else { value.to_bytes() == expected}
 }
@@ -19,7 +19,7 @@ let w_f32 = tensor([[0.5, -1.5, 2.0], [3.0, 4.5, -0.25]], dtype = "f32")
 let w_f16 = tensor([1.0, -0.5, 2.5, 0.0], dtype = "f16")
 let w_bf16 = tensor([1.5, -3.0, 0.25, 8.0], dtype = "bf16")
 
-let st_tensors: dict<string, DynTensor> = {}
+let mut st_tensors: dict<string, DynTensor> = {}
 st_tensors = st_tensors.set("attn.q_proj", w_f32).set("attn.k_proj", w_f16).set("mlp.gate", w_bf16)
 let st_meta: dict<string, string> = { "framework": "mora", "version": "0.110.1"}
 
@@ -60,9 +60,9 @@ let max_q_err = unpack deq as dt: Tensor<f32, [32], cpu> {
 assert(max_q_err < 0.05000000074505806f32, "Q8_0 dequant error too high")
 print("Q8_0 compression: 128B f32 ->", q_raw.len(), "bytes, max error:", max_q_err)
 
-let g_tensors: dict<string, DynTensor> = {}
+let mut g_tensors: dict<string, DynTensor> = {}
 g_tensors = g_tensors.set("blk.0.ffn_norm.weight", gw)
-let g_meta: dict<string, any> = {}
+let mut g_meta: dict<string, any> = {}
 g_meta = g_meta.set("general.architecture", meta_string("llama")).set("llama.block_count", meta_u32(2))
 
 let g_buf = match gguf_encode(g_tensors, g_meta, 32) {

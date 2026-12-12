@@ -1944,7 +1944,7 @@ fn uses_identifier_stmt(stmt: &HirStmt, target: &str) -> bool {
             }
         }
         HirStmtKind::Assign { target: t, value } => {
-            t == target || uses_identifier_expr(value, target)
+            t.root_name() == target || uses_identifier_expr(value, target)
         }
         _ => {
             let mut children = Vec::new();
@@ -2016,7 +2016,7 @@ pub(super) fn scan_max_handler_arg(body: &HirStmt) -> usize {
 fn scan_handler_args_stmt(stmt: &HirStmt, max_p1: &mut usize) {
     match &stmt.kind {
         HirStmtKind::Assign { target, value } => {
-            record_handler_arg(target, max_p1);
+            record_handler_arg(target.root_name(), max_p1);
             scan_handler_args_expr(value, max_p1);
         }
         HirStmtKind::FnDef { .. }

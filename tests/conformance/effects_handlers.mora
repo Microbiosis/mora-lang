@@ -6,15 +6,15 @@
 effect Ask(string): string
 effect Log(string): nil
 
-fn pure_add(a: int, b: int): int ! pure {
+fn pure_add(a: int, b: int) -> int pure {
   return a + b
 }
 
-fn ask_name(): string {
+fn ask_name() -> string {
   return perform Ask("name")
 }
 
-fn log_and_ask(label: string): string {
+fn log_and_ask(label: string) -> string {
   perform Log(label)
   return ask_name()
 }

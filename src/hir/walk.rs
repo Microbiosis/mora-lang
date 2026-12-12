@@ -6,7 +6,7 @@
 
 use super::id::NodeIdRef;
 use super::node::{
-    HirCallee, HirExpr, HirExprKind, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt,
+    HirCallee, HirExpr, HirExprKind, HirPlace, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt,
     HirStmtKind,
 };
 use super::span::HirSpan;
@@ -183,7 +183,10 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
     match &stmt.kind {
         HirStmtKind::Block(stmts) => out.extend(stmts.iter().map(HirChildRef::Stmt)),
         HirStmtKind::Let {
-            value, init_body, ..
+            mutable: _,
+            value,
+            init_body,
+            ..
         } => {
             if let Some(v) = value {
                 out.push(HirChildRef::Expr(v));
@@ -192,14 +195,8 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
                 out.push(HirChildRef::Stmt(b));
             }
         }
-        HirStmtKind::Assign { value, .. } => out.push(HirChildRef::Expr(value)),
-        HirStmtKind::IndexAssign {
-            object,
-            index,
-            value,
-        } => {
-            out.push(HirChildRef::Expr(object));
-            out.push(HirChildRef::Expr(index));
+        HirStmtKind::Assign { target, value } => {
+            children_of_place(target, out);
             out.push(HirChildRef::Expr(value));
         }
         HirStmtKind::FnDef { params, body, .. } => {
@@ -308,6 +305,17 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
 }
 
 /// 先序迭代遍历整棵表达式子树（显式栈，无递归）。
+fn children_of_place<'a>(place: &'a HirPlace, out: &mut Vec<HirChildRef<'a>>) {
+    match place {
+        HirPlace::Local(_) => {}
+        HirPlace::Field { object, .. } => children_of_place(object, out),
+        HirPlace::Index { object, index } => {
+            children_of_place(object, out);
+            out.push(HirChildRef::Expr(index));
+        }
+    }
+}
+
 pub fn walk_expr_preorder(root: &HirExpr, mut visit: impl FnMut(HirChildRef<'_>)) {
     let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Expr(root)];
     let mut buf = Vec::new();

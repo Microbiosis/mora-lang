@@ -3786,9 +3786,9 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover",
+      "test_name": "tests/lsp_no_reparse.rs::multiline_fn_parameters_support_rename_references_definition_and_hover",
       "category": "added",
-      "reason": "R4-2 Fix Round 1 regresses rename, references, definition, and hover for multiline task parameters.",
+      "reason": "R4-2 Fix Round 1 regresses rename, references, definition, and hover for multiline function parameters.",
       "related_item": "Task R4-2",
       "added_kind": "regression_test"
     },
@@ -3807,9 +3807,9 @@
       "added_kind": "regression_test"
     },
     {
-      "test_name": "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged",
+      "test_name": "tests/lsp_no_reparse.rs::single_line_fn_parameter_navigation_is_unchanged",
       "category": "added",
-      "reason": "R4-2 Fix Round 1 preserves existing single-line task parameter navigation while fixing multiline headers.",
+      "reason": "R4-2 Fix Round 1 preserves existing single-line function parameter navigation while fixing multiline headers.",
       "related_item": "Task R4-2",
       "added_kind": "regression_test"
     },
@@ -3867,6 +3867,76 @@
       "category": "added",
       "reason": "R4-3 regresses brace-form unpack consuming the closing delimiter or rejecting the following statement.",
       "related_item": "Task R4-3",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/let_mut_semantics.rs::immutable_local_assignment_is_a_structured_compile_error",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies immutable local assignment fails with a structured compile-time diagnostic.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/let_mut_semantics.rs::mutable_local_field_and_index_assignment_execute",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies mutable local, field, and index assignment execute through the canonical pipeline.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/let_mut_semantics.rs::immutable_field_and_index_roots_are_rejected",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies field and index assignment reject immutable root bindings.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/let_mut_semantics.rs::index_and_field_assignment_enforce_projected_types",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies field and index assignment enforce projected static types.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::canonical_function_effect_forms_parse_and_lower",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies canonical arrow return types, tuple returns, built-in and declared effect rows, and implicit pure lowering.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::legacy_surface_is_rejected_by_the_v2_frontend",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies the v2 frontend rejects removed task/import/export, legacy signatures, tag attributes, and assign syntax.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::double_minus_is_two_unary_tokens_in_the_v2_frontend",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies double minus lexes and lowers as two unary operations rather than a legacy comment.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::migration_marks_reassigned_bindings_mutable",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies mechanical migration marks only reassigned bindings mutable.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/corpus_migration.rs::migration_emits_canonical_function_signatures",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies mechanical migration emits canonical arrow signatures and removes legacy bang effect rows.",
+      "related_item": "Task R4-3 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lexer_char_comment_blocks.rs::removed_double_minus_comment_is_two_unary_minuses",
+      "category": "added",
+      "reason": "R4-3 Fix Round 1 verifies the removed double-minus comment spelling executes as two unary minus operations.",
+      "related_item": "Task R4-3 Fix Round 1",
       "added_kind": "regression_test"
     }
   ]

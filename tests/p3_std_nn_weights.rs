@@ -53,12 +53,12 @@ let raw = a.to_bytes()
 let a2 = Tensor::from_bytes(raw, [2, 2], "f32")
 let diff_a = (a - a2).abs().max()
 
--- Transposed strided view serializes in logical row-major order
+// Transposed strided view serializes in logical row-major order
 let at = a.transpose()
 let at_back = Tensor::from_bytes(at.to_bytes(), [2, 2], "f32")
 let diff_at = (at - at_back).abs().max()
 
--- Binary range file I/O over first-class `bytes`
+// Binary range file I/O over first-class `bytes`
 let p = "{path_lit}"
 let payload = bytes_concat([b"HDR:", a.to_bytes(), b":END"])
 file.write_bytes(p, payload)
@@ -156,7 +156,7 @@ fn p3_std_nn_safetensors_all_dtypes_lazy_load_and_security_guards() {
 
     let src = format!(
         r#"
-import "std/nn/safetensors"
+mod "std/nn/safetensors"
 
 let t_f64 = tensor([[1.25, -2.5], [3.75, 0.0]], dtype="f64")
 let t_f32 = tensor([[0.5, -1.5, 2.0], [3.0, 4.5, -0.25]], dtype="f32")
@@ -175,115 +175,115 @@ let t_u8 = tensor([0, 127, 255], dtype="u8")
 let t_bool = tensor([true, false, true], dtype="bool")
 let t_trans = t_f32.transpose()
 
-let weights: dict<string, DynTensor> = {{}}
-assign weights = weights.set("w.f64", t_f64)
-assign weights = weights.set("w.f32", t_f32)
-assign weights = weights.set("w.f16", t_f16)
-assign weights = weights.set("w.bf16", t_bf16)
-assign weights = weights.set("w.fp8e4", t_fp8e4)
-assign weights = weights.set("w.fp8e5", t_fp8e5)
-assign weights = weights.set("w.i64", t_i64)
-assign weights = weights.set("w.i32", t_i32)
-assign weights = weights.set("w.i16", t_i16)
-assign weights = weights.set("w.i8", t_i8)
-assign weights = weights.set("w.u64", t_u64)
-assign weights = weights.set("w.u32", t_u32)
-assign weights = weights.set("w.u16", t_u16)
-assign weights = weights.set("w.u8", t_u8)
-assign weights = weights.set("w.bool", t_bool)
-assign weights = weights.set("w.trans", t_trans)
+let mut weights: dict<string, DynTensor> = {{}}
+weights = weights.set("w.f64", t_f64)
+weights = weights.set("w.f32", t_f32)
+weights = weights.set("w.f16", t_f16)
+weights = weights.set("w.bf16", t_bf16)
+weights = weights.set("w.fp8e4", t_fp8e4)
+weights = weights.set("w.fp8e5", t_fp8e5)
+weights = weights.set("w.i64", t_i64)
+weights = weights.set("w.i32", t_i32)
+weights = weights.set("w.i16", t_i16)
+weights = weights.set("w.i8", t_i8)
+weights = weights.set("w.u64", t_u64)
+weights = weights.set("w.u32", t_u32)
+weights = weights.set("w.u16", t_u16)
+weights = weights.set("w.u8", t_u8)
+weights = weights.set("w.bool", t_bool)
+weights = weights.set("w.trans", t_trans)
 let meta: dict<string, string> = {{"format": "mora", "model": "llama-mini"}}
 
 let p = "{path_lit}"
 let save_res = save(p, weights, meta)
-let saved_bytes = match save_res with
+let saved_bytes = match save_res {{
   Ok(n) -> n
   Err(e) -> -1
-end
+}}
 
--- 1. Lazy header-only inspect
+// 1. Lazy header-only inspect
 let insp_res = inspect(p)
-let insp_ok = match insp_res with
+let insp_ok = match insp_res {{
   Ok(h) -> (h.data_offset % 8 == 0) and (h.metadata.get("format") == "mora") and (h.tensors.len() == 16)
   Err(_) -> false
-end
+}}
 
--- 2. Lazy single-tensor load onto cuda:0 (or cpu)
+// 2. Lazy single-tensor load onto cuda:0 (or cpu)
 let lazy_res = load_tensor(p, "w.trans", "cuda:0")
-let lazy_ok = match lazy_res with
+let lazy_ok = match lazy_res {{
   Ok(t) -> t.device() == "cuda:0" and t.shape() == [3, 2] and (t.to_device("cpu").to_bytes() == t_trans.to_bytes())
   Err(_) -> false
-end
+}}
 
--- 3. Full checkpoint load: bit-exact byte equality across all 16 tensors
-task verify_all_st(sf: SafetensorsFile, weights: dict<string, DynTensor>): bool
-  let ok = sf.metadata.get("model") == "llama-mini"
-  for k in weights.keys()
+// 3. Full checkpoint load: bit-exact byte equality across all 16 tensors
+fn verify_all_st(sf: SafetensorsFile, weights: dict<string, DynTensor>) -> bool {{
+  let mut ok = sf.metadata.get("model") == "llama-mini"
+  for k in weights.keys() {{
     let orig = weights.get(str(k))
     let got = sf.tensors.get(str(k))
-    if orig == nil then
-      assign ok = false
-    else
-      if got == nil then
-        assign ok = false
-      else
-        assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
-      end
-    end
-  end
+    if orig == nil {{
+      ok = false
+    }} else {{
+      if got == nil {{
+        ok = false
+      }} else {{
+        ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      }}
+    }}
+  }}
   return ok
-end
+}}
 
 let load_res = load(p)
-let all_exact = match load_res with
+let all_exact = match load_res {{
   Ok(sf) -> verify_all_st(sf, weights)
   Err(_) -> false
-end
+}}
 
--- 4. Missing tensor cleanly returns Err
-let miss_err = match load_tensor(p, "no_such_layer") with
+// 4. Missing tensor cleanly returns Err
+let miss_err = match load_tensor(p, "no_such_layer") {{
   Ok(_) -> false
   Err(msg) -> msg.contains("not found")
-end
+}}
 
--- 5. Security guard: HeaderTooLarge (> 100MB)
+// 5. Security guard: HeaderTooLarge (> 100MB)
 let huge_hdr = b"".push_i64_le(100000001).concat(b"{{}}")
-let huge_err = match inspect_bytes(huge_hdr) with
+let huge_err = match inspect_bytes(huge_hdr) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("HeaderTooLarge")
-end
+}}
 
--- 6. Security guard: overlapping data_offsets rejected
+// 6. Security guard: overlapping data_offsets rejected
 let overlap_json = b"{{\"a\":{{\"dtype\":\"U8\",\"shape\":[4],\"data_offsets\":[0,4]}},\"b\":{{\"dtype\":\"U8\",\"shape\":[4],\"data_offsets\":[2,6]}}}}"
 let overlap_buf = b"".push_i64_le(overlap_json.len()).concat(overlap_json).concat(bytes(6))
-let overlap_err = match decode(overlap_buf) with
+let overlap_err = match decode(overlap_buf) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("overlapping")
-end
+}}
 
--- 7. Security guard: unmapped hole/gap in data_offsets rejected
+// 7. Security guard: unmapped hole/gap in data_offsets rejected
 let hole_json = b"{{\"a\":{{\"dtype\":\"U8\",\"shape\":[2],\"data_offsets\":[0,2]}},\"b\":{{\"dtype\":\"U8\",\"shape\":[2],\"data_offsets\":[4,6]}}}}"
 let hole_buf = b"".push_i64_le(hole_json.len()).concat(hole_json).concat(bytes(6))
-let hole_err = match decode(hole_buf) with
+let hole_err = match decode(hole_buf) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("gap/hole")
-end
+}}
 
--- 8. Security guard: trailing extra unreferenced bytes rejected
+// 8. Security guard: trailing extra unreferenced bytes rejected
 let extra_json = b"{{\"a\":{{\"dtype\":\"U8\",\"shape\":[2],\"data_offsets\":[0,2]}}}}"
 let extra_buf = b"".push_i64_le(extra_json.len()).concat(extra_json).concat(bytes(5))
-let extra_err = match decode(extra_buf) with
+let extra_err = match decode(extra_buf) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("size mismatch")
-end
+}}
 
--- 9. Security guard: header not starting with '{{'
+// 9. Security guard: header not starting with '{{'
 let bad_hdr_raw = b"[]"
 let bad_hdr_buf = b"".push_i64_le(2).concat(bad_hdr_raw)
-let bad_hdr_err = match inspect_bytes(bad_hdr_buf) with
+let bad_hdr_err = match inspect_bytes(bad_hdr_buf) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("0x7B")
-end
+}}
 
 [str(saved_bytes > 0), str(insp_ok), str(lazy_ok), str(all_exact), str(miss_err), str(huge_err), str(overlap_err), str(hole_err), str(extra_err), str(bad_hdr_err)]
 "#
@@ -386,34 +386,34 @@ fn p3_std_nn_gguf_v3_metadata_roundtrip_lazy_load_and_quantized_decoding() {
 
     let src = format!(
         r#"
-import "std/nn/gguf"
+mod "std/nn/gguf"
 
-task required_tensor(d: dict<string, DynTensor>, key: string): DynTensor
+fn required_tensor(d: dict<string, DynTensor>, key: string) -> DynTensor {{
   let value = d.get(key)
-  if value == nil then
+  if value == nil {{
     assert(false, "missing tensor: " + key)
     return Tensor::zeros([1], "f32", "cpu").into_dyn()
-  else
+  }} else {{
     return value
-  end
-end
+  }}
+}}
 
--- 1. Build a rich GGUF v3 checkpoint covering all 13 metadata KV types + 8 hardware dtypes + 64B alignment
-let meta: dict<string, any> = {{}}
-assign meta = meta.set("m.u8", meta_u8(200))
-assign meta = meta.set("m.i8", meta_i8(-42))
-assign meta = meta.set("m.u16", meta_u16(40000))
-assign meta = meta.set("m.i16", meta_i16(-12345))
-assign meta = meta.set("m.u32", meta_u32(70000))
-assign meta = meta.set("m.i32", meta_i32(-99999))
-assign meta = meta.set("m.u64", meta_u64(123456789012))
-assign meta = meta.set("m.i64", meta_i64(-123456789012))
-assign meta = meta.set("m.f32", meta_f32(1.5))
-assign meta = meta.set("m.f64", meta_f64(3.141592653589793))
-assign meta = meta.set("m.bool", meta_bool(true))
-assign meta = meta.set("m.str", meta_string("mora-gguf-v3"))
-assign meta = meta.set("m.arr_str", meta_array(GGUF_TYPE_STRING, ["tok0", "tok1", "tok2"]))
-assign meta = meta.set("m.arr_i32", meta_array(GGUF_TYPE_INT32, [10, -20, 30]))
+// 1. Build a rich GGUF v3 checkpoint covering all 13 metadata KV types + 8 hardware dtypes + 64B alignment
+let mut meta: dict<string, any> = {{}}
+meta = meta.set("m.u8", meta_u8(200))
+meta = meta.set("m.i8", meta_i8(-42))
+meta = meta.set("m.u16", meta_u16(40000))
+meta = meta.set("m.i16", meta_i16(-12345))
+meta = meta.set("m.u32", meta_u32(70000))
+meta = meta.set("m.i32", meta_i32(-99999))
+meta = meta.set("m.u64", meta_u64(123456789012))
+meta = meta.set("m.i64", meta_i64(-123456789012))
+meta = meta.set("m.f32", meta_f32(1.5))
+meta = meta.set("m.f64", meta_f64(3.141592653589793))
+meta = meta.set("m.bool", meta_bool(true))
+meta = meta.set("m.str", meta_string("mora-gguf-v3"))
+meta = meta.set("m.arr_str", meta_array(GGUF_TYPE_STRING, ["tok0", "tok1", "tok2"]))
+meta = meta.set("m.arr_i32", meta_array(GGUF_TYPE_INT32, [10, -20, 30]))
 
 let w_f32 = tensor([[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]]], dtype="f32")
 let w_f16 = tensor([[0.5, -1.5], [2.25, 0.0]], dtype="f16")
@@ -424,108 +424,108 @@ let w_i16 = tensor([-300, 300], dtype="i16")
 let w_i32 = tensor([-100000, 100000], dtype="i32")
 let w_i64 = tensor([-9000000000, 9000000000], dtype="i64")
 
-let weights: dict<string, DynTensor> = {{}}
-assign weights = weights.set("blk.0.f32", w_f32)
-assign weights = weights.set("blk.0.f16", w_f16)
-assign weights = weights.set("blk.0.bf16", w_bf16)
-assign weights = weights.set("blk.0.f64", w_f64)
-assign weights = weights.set("blk.0.i8", w_i8)
-assign weights = weights.set("blk.0.i16", w_i16)
-assign weights = weights.set("blk.0.i32", w_i32)
-assign weights = weights.set("blk.0.i64", w_i64)
+let mut weights: dict<string, DynTensor> = {{}}
+weights = weights.set("blk.0.f32", w_f32)
+weights = weights.set("blk.0.f16", w_f16)
+weights = weights.set("blk.0.bf16", w_bf16)
+weights = weights.set("blk.0.f64", w_f64)
+weights = weights.set("blk.0.i8", w_i8)
+weights = weights.set("blk.0.i16", w_i16)
+weights = weights.set("blk.0.i32", w_i32)
+weights = weights.set("blk.0.i64", w_i64)
 
 let p = "{ckpt_lit}"
-let save_ok = match save(p, weights, meta, 64) with
+let save_ok = match save(p, weights, meta, 64) {{
   Ok(n) -> n > 0
   Err(_) -> false
-end
+}}
 
--- 2. Lazy inspect header from disk (verifies alignment=64, version=3, all 13 KV types + general.alignment)
-task check_gguf_header(h: GgufHeader): bool
+// 2. Lazy inspect header from disk (verifies alignment=64, version=3, all 13 KV types + general.alignment)
+fn check_gguf_header(h: GgufHeader) -> bool {{
   return h.version == 3 and h.alignment == 64 and (h.data_offset % 64 == 0) and h.tensor_count == 8 and h.kv_count == 15 and h.metadata.get("m.u8") == 200 and h.metadata.get("m.i8") == -42 and h.metadata.get("m.u16") == 40000 and h.metadata.get("m.i16") == -12345 and h.metadata.get("m.u32") == 70000 and h.metadata.get("m.i32") == -99999 and h.metadata.get("m.u64") == 123456789012 and h.metadata.get("m.i64") == -123456789012 and h.metadata.get("m.bool") == true and h.metadata.get("m.str") == "mora-gguf-v3" and h.metadata.get("m.arr_str") == ["tok0", "tok1", "tok2"] and h.metadata.get("m.arr_i32") == [10, -20, 30]
-end
+}}
 
-let insp_ok = match inspect(p) with
+let insp_ok = match inspect(p) {{
   Ok(h) -> check_gguf_header(h)
   Err(_) -> false
-end
+}}
 
--- 3. Full decode: bit-exact equality & 3D shape preservation (GGML reversed dims round-trip!)
-task verify_all_gguf(gf: GgufFile, weights: dict<string, DynTensor>): bool
-  let ok = true
-  for k in weights.keys()
+// 3. Full decode: bit-exact equality & 3D shape preservation (GGML reversed dims round-trip!)
+fn verify_all_gguf(gf: GgufFile, weights: dict<string, DynTensor>) -> bool {{
+  let mut ok = true
+  for k in weights.keys() {{
     let orig = weights.get(str(k))
     let got = gf.tensors.get(str(k))
-    if orig == nil then
-      assign ok = false
-    else
-      if got == nil then
-        assign ok = false
-      else
-        assign ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
-      end
-    end
-  end
+    if orig == nil {{
+      ok = false
+    }} else {{
+      if got == nil {{
+        ok = false
+      }} else {{
+        ok = ok and (orig.dtype() == got.dtype() and orig.shape() == got.shape() and orig.to_bytes() == got.to_bytes())
+      }}
+    }}
+  }}
   return ok
-end
+}}
 
-let all_exact = match load(p) with
+let all_exact = match load(p) {{
   Ok(gf) -> verify_all_gguf(gf, weights)
   Err(_) -> false
-end
+}}
 
--- 4. Lazy single-tensor load
-let lazy_ok = match load_tensor(p, "blk.0.f32") with
+// 4. Lazy single-tensor load
+let lazy_ok = match load_tensor(p, "blk.0.f32") {{
   Ok(t) -> t.shape() == [1, 2, 3] and t.to_bytes() == w_f32.to_bytes()
   Err(_) -> false
-end
+}}
 
--- 5. Wire-level quantized GGUF v3 decoding (Q8_0 & Q4_0 generated externally by Rust)
-task verify_quant_gguf(qf: GgufFile): bool
+// 5. Wire-level quantized GGUF v3 decoding (Q8_0 & Q4_0 generated externally by Rust)
+fn verify_quant_gguf(qf: GgufFile) -> bool {{
   let arch_ok = qf.metadata.get("general.architecture") == "mora-quant"
-  unpack required_tensor(qf.tensors, "blk.0.q8") as q8: Tensor<f32, [1, 32], cpu>, required_tensor(qf.tensors, "blk.0.q4") as q4: Tensor<f32, [32], cpu> in
+  unpack required_tensor(qf.tensors, "blk.0.q8") as q8: Tensor<f32, [1, 32], cpu>, required_tensor(qf.tensors, "blk.0.q4") as q4: Tensor<f32, [32], cpu> {{
     let q8_ok = float(q8[0, 0]) == -8.0 and float(q8[0, 16]) == 0.0 and float(q8[0, 31]) == 7.5
     let q4_ok = float(q4[0]) == 0.25 and float(q4[15]) == 0.25 and float(q4[16]) == -0.5 and float(q4[31]) == -0.5
     arch_ok and q8_ok and q4_ok
-  else
+  }} else {{
     false
-  end
-end
+  }}
+}}
 
 let qp = "{quant_lit}"
-let quant_ok = match load(qp) with
+let quant_ok = match load(qp) {{
   Ok(qf) -> verify_quant_gguf(qf)
   Err(_) -> false
-end
+}}
 
--- 6. Pure-Mora Q8_0 quantize -> dequantize accuracy check
-task check_q8_dequant(raw_q8: bytes, orig_vec: Tensor<f32, [32], cpu>): bool
-  return match dequantize_q8_0(raw_q8, [32]) with
-    Ok(rec) -> unpack rec as r: Tensor<f32, [32], cpu> in
+// 6. Pure-Mora Q8_0 quantize -> dequantize accuracy check
+fn check_q8_dequant(raw_q8: bytes, orig_vec: Tensor<f32, [32], cpu>) -> bool {{
+  return match dequantize_q8_0(raw_q8, [32]) {{
+    Ok(rec) -> unpack rec as r: Tensor<f32, [32], cpu> {{
       (orig_vec - r).abs().max() < 0.02f32
-    else
+    }} else {{
       false
-    end
+    }}
     Err(_) -> false
-  end
-end
+  }}
+}}
 
 let orig_vec = Tensor::arange(-16.0, 16.0, 1.0, dtype="f32") * 0.1f32
-let q8_rt_ok = match quantize_q8_0(orig_vec) with
+let q8_rt_ok = match quantize_q8_0(orig_vec) {{
   Ok(raw_q8) -> check_q8_dequant(raw_q8, orig_vec)
   Err(_) -> false
-end
+}}
 
--- 7. Reject bad magic & unsupported version
-let bad_magic = match inspect_bytes(b"NOPE0000000000000000000000") with
+// 7. Reject bad magic & unsupported version
+let bad_magic = match inspect_bytes(b"NOPE0000000000000000000000") {{
   Ok(_) -> false
   Err(msg) -> msg.contains("magic")
-end
+}}
 let bad_ver_buf = b"GGUF".push_u32_le(99).concat(bytes(16))
-let bad_ver = match inspect_bytes(bad_ver_buf) with
+let bad_ver = match inspect_bytes(bad_ver_buf) {{
   Ok(_) -> false
   Err(msg) -> msg.contains("version")
-end
+}}
 
 [str(save_ok), str(insp_ok), str(all_exact), str(lazy_ok), str(quant_ok), str(q8_rt_ok), str(bad_magic), str(bad_ver)]
 "#

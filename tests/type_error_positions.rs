@@ -135,7 +135,7 @@ fn d156_existing_span_carrying_paths_not_regressed() {
     );
 
     // `while 1i` —— 同族：cond 必须是 bool（v0.104 起）
-    let w = typeck("let i = 0\nwhile i\nend\n");
+    let w = typeck("let i = 0\nwhile i {\n}\n");
     assert!(
         !w.is_empty(),
         "`while <非 bool>` 应被 typeck 拒（本改动不得让它通过）; 实得: {w:?}"

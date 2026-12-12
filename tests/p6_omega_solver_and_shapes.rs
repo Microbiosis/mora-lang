@@ -2,15 +2,15 @@
 //!
 //! Verifies the low-level P6-3 type-system foundation (no new surface syntax yet):
 //! 1. Algebraic `DimExpr` equivalence in HM unification & broadcasting:
-//!    commutativity (`S1 + S2 == S2 + S1`), inverse cancellation (`(S + P) - P == S`),
-//!    like-term folding (`D + D == 2 * D`), distributivity (`2 * (A + B) == 2 * A + 2 * B`),
-//!    exact constant division (`(2 * D + 4) / 2 == D + 2`), and monomial commutativity (`H * DH == DH * H`).
+//!    commutativity (`(S1 + S2) == (S2 + S1)`), inverse cancellation (`(S + P) - P == S`),
+//!    like-term folding (`(D + D) == 2 * D`), distributivity (`2 * (A + B) == (2 * A + 2 * B)`),
+//!    exact constant division (`(2 * D + 4) / 2 == D + 2`), and monomial commutativity (`H * DH == (DH * H)`).
 //! 2. Linear integer unification (`2 * D == 6 => D = 3`) and integer divisibility refutation (`2 * D == 5` rejected).
-//! 3. Static `Tensor::cat` shape arithmetic (`[B, S1, D]` + `[B, S2, D]` on axis 1 => `[B, S1 + S2, D]`),
+//! 3. Static `Tensor::cat` shape arithmetic (`[B, S1, D]` + `[B, S2, D]` on axis 1 => `[B, (S1 + S2), D]`),
 //!    plus compile-time rejection of non-cat axis mismatch, out-of-bounds axis, rank mismatch, and dtype mismatch.
 //! 4. Static symbolic `reshape` volume conservation (`[B, S, H * DH] -> [B, S, H, DH]`, `[B, 2 * S, D] -> [B, S, 2 * D]`)
 //!    and compile-time `UnsatisfiedDimConstraint` rejection on provable volume mismatches (`[B, S, H * DH] -> [B, S, H, DH * 2]`).
-//! 5. Sound symbolic tensor slicing (`x[:, :S1, :] -> [B, S1, D]`, `x[:, S1:, :] -> [B, S2, D]` on `[B, S1 + S2, D]`)
+//! 5. Sound symbolic tensor slicing (`x[:, :S1, :] -> [B, S1, D]`, `x[:, S1:, :] -> [B, S2, D]` on `[B, (S1 + S2), D]`)
 //!    and static rejection of provably empty symbolic slices (`x[:, S1:S1, :]`, `x[:, (S1 + 1):S1, :]`).
 
 use std::sync::Arc;
@@ -39,33 +39,33 @@ fn eval_checked(src: &str) -> Value {
 #[test]
 fn p6_3a_symbolic_dim_commutativity_cancellation_distributivity_and_broadcast() {
     let ok_src = r#"
-task cat_comm<B, S1, S2, D>(a: Tensor<f32, [B, S1, D], cpu>, b: Tensor<f32, [B, S2, D], cpu>): Tensor<f32, [B, S2 + S1, D], cpu>
+fn cat_comm<B, S1, S2, D>(a: Tensor<f32, [B, S1, D], cpu>, b: Tensor<f32, [B, S2, D], cpu>) -> Tensor<f32, [B, (S2 + S1), D], cpu> {
   return Tensor::cat([a, b], 1)
-end
+}
 
-task cancel_pad<B, S, P, D>(x: Tensor<f32, [B, (S + P) - P, D], cpu>): Tensor<f32, [B, S, D], cpu>
+fn cancel_pad<B, S, P, D>(x: Tensor<f32, [B, (S + P) - P, D], cpu>) -> Tensor<f32, [B, S, D], cpu> {
   return x
-end
+}
 
-task like_terms<B, D>(x: Tensor<f32, [B, D + D], cpu>): Tensor<f32, [B, 2 * D], cpu>
+fn like_terms<B, D>(x: Tensor<f32, [B, (D + D)], cpu>) -> Tensor<f32, [B, 2 * D], cpu> {
   return x
-end
+}
 
-task distrib<A, B>(x: Tensor<f32, [2 * (A + B)], cpu>): Tensor<f32, [2 * A + 2 * B], cpu>
+fn distrib<A, B>(x: Tensor<f32, [2 * (A + B)], cpu>) -> Tensor<f32, [(2 * A + 2 * B)], cpu> {
   return x
-end
+}
 
-task exact_div<D>(x: Tensor<f32, [(2 * D + 4) / 2], cpu>): Tensor<f32, [D + 2], cpu>
+fn exact_div<D>(x: Tensor<f32, [(2 * D + 4) / 2], cpu>) -> Tensor<f32, [D + 2], cpu> {
   return x
-end
+}
 
-task mul_comm<H, DH>(q: Tensor<f32, [H, DH], cpu>, x: Tensor<f32, [H * DH], cpu>): Tensor<f32, [DH * H], cpu>
+fn mul_comm<H, DH>(q: Tensor<f32, [H, DH], cpu>, x: Tensor<f32, [H * DH], cpu>) -> Tensor<f32, [(DH * H)], cpu> {
   return x
-end
+}
 
-task bcast_comm<B, S1, S2, D>(a: Tensor<f32, [B, S1 + S2, D], cpu>, b: Tensor<f32, [1, S2 + S1, D], cpu>): Tensor<f32, [B, S1 + S2, D], cpu>
+fn bcast_comm<B, S1, S2, D>(a: Tensor<f32, [B, (S1 + S2), D], cpu>, b: Tensor<f32, [1, (S2 + S1), D], cpu>) -> Tensor<f32, [B, (S1 + S2), D], cpu> {
   return a + b
-end
+}
 
 let a = Tensor::ones([2, 3, 4], "f32", "cpu")
 let b = Tensor::ones([2, 5, 4], "f32", "cpu")
@@ -95,9 +95,9 @@ let mc = mul_comm(Tensor::ones([3, 4], "f32", "cpu"), Tensor::ones([12], "f32", 
     // Negative: S + 1 != S + 2 must be rejected statically
     let errs = typecheck_errors(
         r#"
-task bad_off<S>(x: Tensor<f32, [S + 1], cpu>): Tensor<f32, [S + 2], cpu>
+fn bad_off<S>(x: Tensor<f32, [S + 1], cpu>) -> Tensor<f32, [S + 2], cpu> {
   return x
-end
+}
 "#,
     );
     assert!(
@@ -108,9 +108,9 @@ end
     // Negative: 2 * D == 5 has no integer solution over Z!
     let errs_odd = typecheck_errors(
         r#"
-task even_only<D>(x: Tensor<f32, [2 * D, 4], cpu>): Tensor<f32, [D + D, 4], cpu>
+fn even_only<D>(x: Tensor<f32, [2 * D, 4], cpu>) -> Tensor<f32, [(D + D), 4], cpu> {
   return x
-end
+}
 let _ = even_only(Tensor::ones([5, 4], "f32", "cpu"))
 "#,
     );
@@ -197,23 +197,23 @@ let _ = Tensor::cat([a, b], 0)
 #[test]
 fn p6_3a_symbolic_reshape_volume_conservation_and_mismatch_rejection() {
     let ok_src = r#"
-struct MultiHeadSplit<const B: int, const S: int, const H: int, const DH: int>
+struct MultiHeadSplit<const B: int, const S: int, const H: int, const DH: int> {
   tag: int
-end
+}
 
-impl<const B: int, const S: int, const H: int, const DH: int> MultiHeadSplit<B, S, H, DH>
-  task split_heads(self, x: Tensor<f32, [B, S, H * DH], cpu>): Tensor<f32, [B, S, H, DH], cpu>
+impl<const B: int, const S: int, const H: int, const DH: int> MultiHeadSplit<B, S, H, DH> {
+  fn split_heads(self, x: Tensor<f32, [B, S, H * DH], cpu>) -> Tensor<f32, [B, S, H, DH], cpu> {
     return x.reshape([B, S, H, DH])
-  end
+  }
 
-  task merge_heads(self, x: Tensor<f32, [B, S, H, DH], cpu>): Tensor<f32, [B, S, DH * H], cpu>
-    return x.reshape([B, S, DH * H])
-  end
+  fn merge_heads(self, x: Tensor<f32, [B, S, H, DH], cpu>) -> Tensor<f32, [B, S, (DH * H)], cpu> {
+    return x.reshape([B, S, (DH * H)])
+  }
 
-  task shift_factor(self, x: Tensor<f32, [B, 2 * S, DH], cpu>): Tensor<f32, [B, S, 2 * DH], cpu>
+  fn shift_factor(self, x: Tensor<f32, [B, 2 * S, DH], cpu>) -> Tensor<f32, [B, S, 2 * DH], cpu> {
     return x.reshape([B, S, 2 * DH])
-  end
-end
+  }
+}
 
 let m = MultiHeadSplit<2, 4, 3, 5>(tag = 1)
 let x = Tensor::ones([2, 4, 15], "f32", "cpu")
@@ -240,14 +240,14 @@ let shifted = m.shift_factor(Tensor::ones([2, 8, 5], "f32", "cpu"))
     // Negative 1: symbolic reshape volume mismatch ([B, S, H * DH] -> [B, S, H, DH * 2] reduces to 1 != 2)
     let errs_sym = typecheck_errors(
         r#"
-struct BadSplit<const B: int, const S: int, const H: int, const DH: int>
+struct BadSplit<const B: int, const S: int, const H: int, const DH: int> {
   tag: int
-end
-impl<const B: int, const S: int, const H: int, const DH: int> BadSplit<B, S, H, DH>
-  task bad(self, x: Tensor<f32, [B, S, H * DH], cpu>): Tensor<f32, [B, S, H, DH * 2], cpu>
+}
+impl<const B: int, const S: int, const H: int, const DH: int> BadSplit<B, S, H, DH> {
+  fn bad(self, x: Tensor<f32, [B, S, H * DH], cpu>) -> Tensor<f32, [B, S, H, DH * 2], cpu> {
     return x.reshape([B, S, H, DH * 2])
-  end
-end
+  }
+}
 "#,
     );
     assert!(
@@ -274,18 +274,18 @@ let _ = Tensor::ones([2, 6], "f32", "cpu").reshape([3, 5])
 #[test]
 fn p6_3a_symbolic_slice_bounds_cancellation_and_empty_rejection() {
     let ok_src = r#"
-struct SeqRouter<const B: int, const S1: int, const S2: int, const D: int>
+struct SeqRouter<const B: int, const S1: int, const S2: int, const D: int> {
   tag: int
-end
+}
 
-impl<const B: int, const S1: int, const S2: int, const D: int> SeqRouter<B, S1, S2, D>
-  task swap_halves(self, a: Tensor<f32, [B, S1, D], cpu>, b: Tensor<f32, [B, S2, D], cpu>): Tensor<f32, [B, S1 + S2, D], cpu>
-    let joined: Tensor<f32, [B, S1 + S2, D], cpu> = Tensor::cat([a, b], 1)
+impl<const B: int, const S1: int, const S2: int, const D: int> SeqRouter<B, S1, S2, D> {
+  fn swap_halves(self, a: Tensor<f32, [B, S1, D], cpu>, b: Tensor<f32, [B, S2, D], cpu>) -> Tensor<f32, [B, (S1 + S2), D], cpu> {
+    let joined: Tensor<f32, [B, (S1 + S2), D], cpu> = Tensor::cat([a, b], 1)
     let first: Tensor<f32, [B, S1, D], cpu> = joined[:, :S1, :]
     let second: Tensor<f32, [B, S2, D], cpu> = joined[:, S1:, :]
     return Tensor::cat([second, first], 1)
-  end
-end
+  }
+}
 
 let r = SeqRouter<1, 2, 3, 2>(tag = 0)
 let a = Tensor::full([1, 2, 2], 1.0f32, "f32", "cpu")
@@ -309,37 +309,37 @@ let sh = out.shape()
         )
     );
 
-    // Negative 3: provably out-of-bounds symbolic index `x[0, S1 + S2, 0]` on `[B, S1 + S2, D]`
+    // Negative 3: provably out-of-bounds symbolic index `x[0, (S1 + S2), 0]` on `[B, (S1 + S2), D]`
     let errs_idx_oob = typecheck_errors(
         r#"
-struct BadIdx<const B: int, const S1: int, const S2: int, const D: int>
+struct BadIdx<const B: int, const S1: int, const S2: int, const D: int> {
   tag: int
-end
-impl<const B: int, const S1: int, const S2: int, const D: int> BadIdx<B, S1, S2, D>
-  task oob(self, x: Tensor<f32, [B, S1 + S2, D], cpu>): f32
-    return x[0, S1 + S2, 0]
-  end
-end
+}
+impl<const B: int, const S1: int, const S2: int, const D: int> BadIdx<B, S1, S2, D> {
+  fn oob(self, x: Tensor<f32, [B, (S1 + S2), D], cpu>) -> f32 {
+    return x[0, (S1 + S2), 0]
+  }
+}
 "#,
     );
     assert!(
         errs_idx_oob
             .iter()
             .any(|e| e.message.contains("Unsatisfied dimension constraint")),
-        "expected UnsatisfiedDimConstraint on out-of-bounds symbolic index S1 + S2, got {errs_idx_oob:?}"
+        "expected UnsatisfiedDimConstraint on out-of-bounds symbolic index (S1 + S2), got {errs_idx_oob:?}"
     );
 
     // Negative 1: provably empty symbolic slice `joined[:, S1:S1, :]`
     let errs_empty = typecheck_errors(
         r#"
-struct BadSlice<const B: int, const S1: int, const S2: int, const D: int>
+struct BadSlice<const B: int, const S1: int, const S2: int, const D: int> {
   tag: int
-end
-impl<const B: int, const S1: int, const S2: int, const D: int> BadSlice<B, S1, S2, D>
-  task empty(self, x: Tensor<f32, [B, S1 + S2, D], cpu>): Tensor<f32, [B, S1, D], cpu>
+}
+impl<const B: int, const S1: int, const S2: int, const D: int> BadSlice<B, S1, S2, D> {
+  fn empty(self, x: Tensor<f32, [B, (S1 + S2), D], cpu>) -> Tensor<f32, [B, S1, D], cpu> {
     return x[:, S1:S1, :]
-  end
-end
+  }
+}
 "#,
     );
     assert!(
@@ -352,14 +352,14 @@ end
     // Negative 2: provably inverted symbolic slice `joined[:, (S1 + 1):S1, :]`
     let errs_inv = typecheck_errors(
         r#"
-struct BadSlice2<const B: int, const S1: int, const S2: int, const D: int>
+struct BadSlice2<const B: int, const S1: int, const S2: int, const D: int> {
   tag: int
-end
-impl<const B: int, const S1: int, const S2: int, const D: int> BadSlice2<B, S1, S2, D>
-  task inv(self, x: Tensor<f32, [B, S1 + S2, D], cpu>): Tensor<f32, [B, S1, D], cpu>
+}
+impl<const B: int, const S1: int, const S2: int, const D: int> BadSlice2<B, S1, S2, D> {
+  fn inv(self, x: Tensor<f32, [B, (S1 + S2), D], cpu>) -> Tensor<f32, [B, S1, D], cpu> {
     return x[:, (S1 + 1):S1, :]
-  end
-end
+  }
+}
 "#,
     );
     assert!(

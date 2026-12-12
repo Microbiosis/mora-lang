@@ -193,6 +193,7 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::ExportDyn(..)
         | ControlInst::Index(..)
         | ControlInst::IndexAssign(..)
+        | ControlInst::FieldAssign(..)
         | ControlInst::TensorSlice { .. }
         | ControlInst::Call { .. }
         | ControlInst::CallGeneric { .. }

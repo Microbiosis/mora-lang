@@ -57,7 +57,7 @@ fn d126_constraint_conflicts_never_report_line_zero() {
     for (name, src) in [(
         // 标注 vs 闭包调用的结果类型 —— 走「入队约束 → unify」路径
         "annotation_vs_call_result",
-        "let f = fn(x) x end\nlet r: string = f(1)\nprint(r)\n",
+        "let f = fn(x) { x }\nlet r: string = f(1)\nprint(r)\n",
     )] {
         let errs = diagnostics(src);
         assert!(!errs.is_empty(), "[{name}] 应有诊断");
@@ -131,12 +131,12 @@ fn d161_closure_arity_is_now_checked_with_position() {
     for (name, src, want) in [
         (
             "too_few",
-            "let f = fn(a, b) a + b end\nprint(f(1))\n",
+            "let f = fn(a, b) { a + b }\nprint(f(1))\n",
             "Expected 2 arguments, got 1",
         ),
         (
             "too_many",
-            "let f = fn(a, b) a + b end\nprint(f(1, 2, 3))\n",
+            "let f = fn(a, b) { a + b }\nprint(f(1, 2, 3))\n",
             "Expected 2 arguments, got 3",
         ),
     ] {

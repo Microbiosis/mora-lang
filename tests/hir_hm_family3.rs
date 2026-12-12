@@ -37,59 +37,51 @@ fn new_pipeline_errors(source: &str) -> Vec<String> {
 const FAMILY3_SAMPLES: &[(&str, &str)] = &[
     (
         "annotated_params",
-        "task add(a: int, b: int): int\nreturn a + b\nend\nlet r = add(1, 2)\n",
+        "fn add(a: int, b: int) -> int {\nreturn a + b\n}\nlet r = add(1, 2)\n",
     ),
     (
         "generic_identity",
-        "task identity<T>(x: T): T\nreturn x\nend\n\
-         let a = identity(1)\nlet b = identity(\"s\")\n",
+        "fn identity<T>(x: T) -> T {\nreturn x\n}\nlet a = identity(1)\nlet b = identity(\"s\")\n",
     ),
     (
         "inferred_return",
-        "task answer()\nreturn 42\nend\nlet a = answer()\n",
+        "fn answer() {\nreturn 42\n}\nlet a = answer()\n",
     ),
     (
         "inferred_param",
-        "task double(x)\nreturn x + 1\nend\nlet a = double(1)\n",
+        "fn double(x) {\nreturn x + 1\n}\nlet a = double(1)\n",
     ),
     (
         "recursive_factorial",
-        "task fact(n: int): int\nif n <= 1\nreturn 1\nend\n\
-         return n * fact(n - 1)\nend\nlet r = fact(5)\n",
+        "fn fact(n: int) -> int {\nif n <= 1 {\nreturn 1\n}\nreturn n * fact(n - 1)\n}\nlet r = fact(5)\n",
     ),
     (
         "mutual_recursion",
-        "task even(n: int): bool\nif n == 0\nreturn true\nend\nreturn odd(n - 1)\nend\n\
-         task odd(n: int): bool\nif n == 0\nreturn false\nend\nreturn even(n - 1)\nend\n\
-         let r = even(10)\n",
+        "fn even(n: int) -> bool {\nif n == 0 {\nreturn true\n}\nreturn odd(n - 1)\n}\nfn odd(n: int) -> bool {\nif n == 0 {\nreturn false\n}\nreturn even(n - 1)\n}\nlet r = even(10)\n",
     ),
     (
         "while_and_assign",
-        "task sum_upto(n: int): int\nlet total = 0\nlet i = 0\n\
-         while i < n\ntotal = total + i\ni = i + 1\nend\nreturn total\nend\n",
+        "fn sum_upto(n: int) -> int {\nlet mut total = 0\nlet mut i = 0\nwhile i < n {\ntotal = total + i\ni = i + 1\n}\nreturn total\n}\n",
     ),
     (
         "for_loop",
-        "task count(xs: list<int>): int\nlet total = 0\n\
-         for x in xs\ntotal = total + x\nend\nreturn total\nend\n",
+        "fn count(xs: list<int>) -> int {\nlet mut total = 0\nfor x in xs {\ntotal = total + x\n}\nreturn total\n}\n",
     ),
     (
         "nested_blocks",
-        "task f(x: int): int\nif x > 0\nlet y = x + 1\nreturn y\nend\n\
-         let y = x - 1\nreturn y\nend\n",
+        "fn f(x: int) -> int {\nif x > 0 {\nlet y = x + 1\nreturn y\n}\nlet y = x - 1\nreturn y\n}\n",
     ),
     (
         "export_task",
-        "export task inc(x: int): int\nreturn x + 1\nend\n",
+        "pub fn inc(x: int) -> int {\nreturn x + 1\n}\n",
     ),
     (
         "unknown_guard",
-        "task f(): int\nreturn \"abc\".len()\nend\n",
+        "fn f() -> int {\nreturn \"abc\".len()\n}\n",
     ),
     (
         "logic_operators",
-        "task both(a: bool, b: bool): bool\nreturn a and b\nend\n\
-         task neg(a: bool): bool\nreturn !a\nend\n",
+        "fn both(a: bool, b: bool) -> bool {\nreturn a and b\n}\nfn neg(a: bool) -> bool {\nreturn !a\n}\n",
     ),
 ];
 
@@ -141,9 +133,7 @@ fn family3_legal_samples_have_no_hir_hm_errors() {
 
 #[test]
 fn family3_inferred_types_are_visible_through_public_results() {
-    let source = "task identity<T>(x: T): T\nreturn x\nend\n\
-                  let a = identity(1)\nlet b = identity(\"s\")\n\
-                  task answer()\nreturn 42\nend\nlet c = answer()\n";
+    let source = "fn identity<T>(x: T) -> T {\nreturn x\n}\nlet a = identity(1)\nlet b = identity(\"s\")\nfn answer() {\nreturn 42\n}\nlet c = answer()\n";
     let mut ids = NodeIdGen::new();
     let program = parse_hir(source, &mut ids)
         .unwrap_or_else(|lower_errors| panic!("CST→HIR 翻译必须成功: {lower_errors:?}"));

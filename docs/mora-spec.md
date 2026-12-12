@@ -624,12 +624,12 @@ end
 let result = "hello world"
   |> upper()
   |> split(" ")
-  |> map(fn(w) w.trim() end)
-  |> filter(fn(w) len(w) > 3 end)
+  |> map(fn(w) { w.trim() })
+  |> filter(fn(w) { len(w) > 3 })
 
--- v0.17: 管道支持闭包 (StreamIt 启发)
-let double = fn(x) return x * 2 end
-let result = 5 |> double    -- 10
+// v0.17: 管道支持闭包 (StreamIt 启发)
+let double = fn(x) { return x * 2 }
+let result = 5 |> double    // 10
 ```
 
 ### 7.7 代数效果 (v0.80, Algebraic Effects)

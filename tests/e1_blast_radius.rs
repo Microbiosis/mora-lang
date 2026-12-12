@@ -48,14 +48,14 @@ fn run(src: &str) -> String {
 fn cases() -> Vec<(&'static str, String, String)> {
     vec![
         // ── A. if/else 汇合点（E1 的目标区；A1/A3 是 A/B 中仅有的两处差异）
-        ("A1.if_value_then", "let c = 1\nlet x = if c == 1 then 5 else 7 end\nx + 1\n".into(), "Int(6)".into()),
-        ("A2.if_value_else", "let c = 2\nlet x = if c == 1 then 5 else 7 end\nx + 1\n".into(), "Int(8)".into()),
-        ("A3.block_if_then", "let c = 1\nlet x = 0\nif c == 1 then\n  x = 5\nelse\n  x = 7\nend\nx + 1\n".into(), "Int(6)".into()),
-        ("A4.block_if_else", "let c = 2\nlet x = 0\nif c == 1 then\n  x = 5\nelse\n  x = 7\nend\nx + 1\n".into(), "Int(8)".into()),
-        ("A5.bare_if_then", "let c = 1\nlet n = 0\nif c == 1 then\n  let n = 7\nend\nn + 1\n".into(), "Int(8)".into()),
-        ("A6.bare_if_else", "let c = 2\nlet n = 0\nif c == 1 then\n  let n = 7\nend\nn + 1\n".into(), "Int(1)".into()),
-        ("A7.nested_if", "let a = 1\nlet b = 2\nlet n = 0\nif a == 1 then\n  if b == 2 then\n    let n = 5\n  else\n    let n = 6\n  end\nend\nn + 1\n".into(), "Int(6)".into()),
-        ("A8.if_chain", "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 then\n  let n = 2\nelse\n  let n = 3\nend\nn * 10\n".into(), "Int(20)".into()),
+        ("A1.if_value_then", "let c = 1\nlet x = if c == 1 { 5 } else { 7 }\nx + 1\n".into(), "Int(6)".into()),
+        ("A2.if_value_else", "let c = 2\nlet x = if c == 1 { 5 } else { 7 }\nx + 1\n".into(), "Int(8)".into()),
+        ("A3.block_if_then", "let c = 1\nlet mut x = 0\nif c == 1 {\n  x = 5\n} else {\n  x = 7\n}\nx + 1\n".into(), "Int(6)".into()),
+        ("A4.block_if_else", "let c = 2\nlet mut x = 0\nif c == 1 {\n  x = 5\n} else {\n  x = 7\n}\nx + 1\n".into(), "Int(8)".into()),
+        ("A5.bare_if_then", "let c = 1\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n".into(), "Int(8)".into()),
+        ("A6.bare_if_else", "let c = 2\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n".into(), "Int(1)".into()),
+        ("A7.nested_if", "let a = 1\nlet b = 2\nlet n = 0\nif a == 1 {\n  if b == 2 {\n    let n = 5\n  } else {\n    let n = 6\n  }\n}\nn + 1\n".into(), "Int(6)".into()),
+        ("A8.if_chain", "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n".into(), "Int(20)".into()),
 
         // ── B. 纯循环（E1 未触碰，但分块改动会波及 —— 这是重点监控区）
         ("B1.for_sum", "let t = 0\nfor i in [1, 2, 3, 4]\n  let t = t + i\nend\nt\n".into(), "Int(10)".into()),
@@ -77,14 +77,14 @@ fn cases() -> Vec<(&'static str, String, String)> {
         // 连同它所在的控制流一起放进 task：E1 的汇合点结构
         // （if/for 体内的提前 return + 之后的兜底值）原样保留。
         ("C1.linear", "let a = 1 + 2\nlet b = a * 3\nb\n".into(), "Int(9)".into()),
-        ("C2.return_in_if", "task f()\n  let c = 1\n  if c == 1 then\n    return 42\n  end\n  7\nend\nf()\n".into(), "Int(42)".into()),
-        ("C3.return_in_loop", "task f()\n  for i in [1, 2, 3]\n    if i == 2 then\n      return i * 10\n    end\n  end\n  0\nend\nf()\n".into(), "Int(20)".into()),
+        ("C2.return_in_if", "fn f() {\n  let c = 1\n  if c == 1 {\n    return 42\n  }\n  7\n}\nf()\n".into(), "Int(42)".into()),
+        ("C3.return_in_loop", "fn f() {\n  for i in [1, 2, 3] {\n    if i == 2 {\n      return i * 10\n    }\n  }\n  0\n}\nf()\n".into(), "Int(20)".into()),
 
         // ── D. 闭包 / task / 列表
-        ("D1.closure", "let base = 10\nlet f = fn(x) x + base end\nf(5)\n".into(), "Int(15)".into()),
-        ("D2.task_call", "task double(n)\n  return n * 2\nend\ndouble(5)\n".into(), "Int(10)".into()),
+        ("D1.closure", "let base = 10\nlet f = fn(x) { x + base }\nf(5)\n".into(), "Int(15)".into()),
+        ("D2.task_call", "fn double(n) {\n  return n * 2\n}\ndouble(5)\n".into(), "Int(10)".into()),
         ("D3.list_ops", "let xs = [1, 2, 3]\nlet ys = xs.push(4)\nlen(ys)\n".into(), "Int(4)".into()),
-        ("D4.loop_build_list", "let xs = []\nlet i = 0\nwhile i < 4\n  let xs = xs.push(i * 2)\n  let i = i + 1\nend\nlen(xs)\n".into(), "Int(4)".into()),
+        ("D4.loop_build_list", "let xs = []\nlet i = 0\nwhile i < 4 {\n  let xs = xs.push(i * 2)\n  let i = i + 1\n}\nlen(xs)\n".into(), "Int(4)".into()),
 
         // ── E. 循环 + 分支复合
         ("E1.loop_if_assign", "let t = 0\nfor i in [1, 2, 3, 4, 5]\n  if i % 2 == 0 then\n    let t = t + i\n  else\n    let t = t + 1\n  end\nend\nt\n".into(), "Int(9)".into()),
@@ -123,15 +123,15 @@ fn if_else_both_paths_reach_the_tail() {
     for (label, src) in [
         (
             "if-as-value",
-            "let c = {C}\nlet x = if c == 1 then 5 else 7 end\nx + 1\n",
+            "let c = {C}\nlet x = if c == 1 { 5 } else { 7 }\nx + 1\n",
         ),
         (
             "block-if",
-            "let c = {C}\nlet x = 0\nif c == 1 then\n  x = 5\nelse\n  x = 7\nend\nx + 1\n",
+            "let c = {C}\nlet mut x = 0\nif c == 1 {\n  x = 5\n} else {\n  x = 7\n}\nx + 1\n",
         ),
         (
             "bare-if",
-            "let c = {C}\nlet n = 0\nif c == 1 then\n  let n = 7\nend\nn + 1\n",
+            "let c = {C}\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n",
         ),
     ] {
         let then_run = run(&src.replace("{C}", "1"));

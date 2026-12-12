@@ -151,7 +151,9 @@ fn stmt_at(program: &HirProgram, index: usize) -> &HirStmt {
 fn let_value(program: &HirProgram, index: usize) -> &HirExpr {
     match &stmt_at(program, index).kind {
         HirStmtKind::Let {
-            value: Some(value), ..
+            mutable: false,
+            value: Some(value),
+            ..
         } => value,
         other => panic!("第 {index} 条语句必须带值 let: {other:?}"),
     }
@@ -310,7 +312,7 @@ fn composite_patterns_lower_to_all_hir_pattern_variants() {
 
 #[test]
 fn nested_patterns_and_rest_stay_structural() {
-    let program = lower("let m = match x with\n  [Some(a), ..tail] -> 1\n  _ -> 0\nend\n");
+    let program = lower("let m = match x {\n  [Some(a), ..tail] -> 1\n  _ -> 0\n}\n");
     let arms = match_arms(&program);
     let HirPattern::ListVec { elements, rest } = &arms[0].pattern else {
         panic!("列表模式: {:?}", arms[0].pattern);
@@ -334,10 +336,7 @@ fn let_destructuring_is_reported_instead_of_binding_the_first_element() {
 
 #[test]
 fn malformed_composite_pattern_is_reported() {
-    lower_err(
-        "let m = match x with\n  [a b] -> 1\n  _ -> 0\nend\n",
-        "列表模式",
-    );
+    lower_err("let m = match x {\n  [a b] -> 1\n  _ -> 0\n}\n", "列表模式");
 }
 
 // ── 缺口 2a：TensorSlice（多轴 / 区间 / 省略 / 新轴） ──────────────
@@ -582,7 +581,7 @@ fn let_dyn_annotation_coerces_the_value() {
 #[test]
 fn let_annotation_is_not_taken_from_the_value() {
     // 闭包形参上的注解不是 let 注解：let_annotation 只认 = 之前的直属 TypeRef。
-    let program = lower("let f = fn(x: int) x end\n");
+    let program = lower("let f = fn(x: int) { x }\n");
     assert!(
         let_hint(&program, 0).is_none(),
         "闭包形参的类型不能被错当成 let 注解"
@@ -772,7 +771,7 @@ fn quasiquote_comma_at_bracket_depth_stays_static() {
 
 #[test]
 fn runtime_quote_is_rejected_during_hir_lowering() {
-    let source = "let q = quote(fn(z) z + 1 end)\n";
+    let source = "let q = quote(fn(z) { z + 1 })\n";
     let root = parse_cst(source);
     assert_no_error_nodes(&root);
     assert_eq!(
@@ -787,15 +786,15 @@ fn runtime_quote_is_rejected_during_hir_lowering() {
 
 #[test]
 fn worker_name_is_a_direct_token_and_reaches_hir() {
-    let source = "worker w do\nprint(1)\nend\n";
+    let source = "worker w {\nprint(1)\n}\n";
     let root = parse_cst(source);
     assert_no_error_nodes(&root);
     let blocks = nodes_of_kind(&root, SyntaxKind::BlockStmt);
     assert_eq!(blocks.len(), 1);
     assert_eq!(
         significant_tokens(&blocks[0]),
-        vec!["worker", "w", "do", "print", "(", "1", ")", "end"],
-        "worker 名字与 do 必须留在块节点里"
+        vec!["worker", "w", "{", "print", "(", "1", ")", "}"],
+        "worker 名字必须留在块节点里"
     );
 
     let program = lower(source);
@@ -808,7 +807,7 @@ fn worker_name_is_a_direct_token_and_reaches_hir() {
 
 #[test]
 fn worker_without_do_and_nested_in_parallel_keeps_the_name() {
-    let program = lower("parallel\n  worker w1\n    let x = 1\n  end\nend\n");
+    let program = lower("parallel {\n  worker w1 {\n    let x = 1\n  }\n}\n");
     let HirStmtKind::Parallel { body } = &stmt_at(&program, 0).kind else {
         panic!("parallel 必须落成 Parallel");
     };
@@ -824,14 +823,14 @@ fn worker_without_do_and_nested_in_parallel_keeps_the_name() {
 
 #[test]
 fn worker_without_name_is_reported() {
-    lower_err("worker\nprint(1)\nend\n", "worker 缺少名字");
+    lower_err("worker {\nprint(1)\n}\n", "worker 缺少名字");
 }
 
 // ── 缺口 3b：Transaction.compensation ───────────────────────────
 
 #[test]
 fn transaction_cst_splits_body_and_compensation_at_the_keyword() {
-    let source = "transaction\ncommit\ncompensation\nrollback\nend\n";
+    let source = "transaction {\n  commit\n  compensation {\n    rollback\n  }\n}\n";
     let root = parse_cst(source);
     assert_no_error_nodes(&root);
     let transactions = nodes_of_kind(&root, SyntaxKind::TransactionStmt);
@@ -842,7 +841,16 @@ fn transaction_cst_splits_body_and_compensation_at_the_keyword() {
     );
     assert_eq!(
         significant_tokens(&transactions[0]),
-        vec!["transaction", "commit", "compensation", "rollback", "end"],
+        vec![
+            "transaction",
+            "{",
+            "commit",
+            "compensation",
+            "{",
+            "rollback",
+            "}",
+            "}",
+        ],
         "compensation 关键字必须留在语句节点内"
     );
     assert_eq!(
@@ -854,7 +862,7 @@ fn transaction_cst_splits_body_and_compensation_at_the_keyword() {
 
 #[test]
 fn transaction_hir_has_body_commit_and_compensation_rollback() {
-    let program = lower("transaction\ncommit\ncompensation\nrollback\nend\n");
+    let program = lower("transaction {\n  commit\n  compensation {\n    rollback\n  }\n}\n");
     let HirStmtKind::Transaction { body, compensation } = &stmt_at(&program, 0).kind else {
         panic!("transaction 必须落成 Transaction");
     };
@@ -872,7 +880,7 @@ fn transaction_hir_has_body_commit_and_compensation_rollback() {
 
 #[test]
 fn transaction_without_compensation_keeps_an_empty_block() {
-    let program = lower("transaction\nlet a = 1\nend\n");
+    let program = lower("transaction {\n  let a = 1\n}\n");
     let HirStmtKind::Transaction { body, compensation } = &stmt_at(&program, 0).kind else {
         panic!("transaction 必须落成 Transaction");
     };
@@ -885,7 +893,7 @@ fn transaction_without_compensation_keeps_an_empty_block() {
 
 #[test]
 fn empty_compensation_section_is_an_empty_block() {
-    let program = lower("transaction\nprint(1)\ncompensation\nend\n");
+    let program = lower("transaction {\n  print(1)\n  compensation {\n  }\n}\n");
     let HirStmtKind::Transaction { compensation, .. } = &stmt_at(&program, 0).kind else {
         panic!("transaction 必须落成 Transaction");
     };
@@ -971,8 +979,8 @@ fn select_hir_produces_all_four_arm_kinds() {
 }
 
 #[test]
-fn select_recv_without_binding_and_do_block_body() {
-    let program = lower("select\n  case ch.recv() -> do\n    print(1)\n  end\nend\n");
+fn select_recv_without_binding_and_brace_block_body() {
+    let program = lower("select {\n  case ch.recv() => {\n    print(1)\n  }\n}\n");
     let HirStmtKind::Select { arms } = &stmt_at(&program, 0).kind else {
         panic!("select 必须落成 Select");
     };
@@ -982,14 +990,14 @@ fn select_recv_without_binding_and_do_block_body() {
     assert!(binding.is_none());
     assert!(
         matches!(&body.kind, HirStmtKind::Block(items) if items.len() == 1),
-        "do ... end 臂体必须是语句块"
+        "花括号臂体必须是语句块"
     );
 }
 
 #[test]
 fn invalid_select_arm_condition_is_reported() {
     lower_err(
-        "select\n  case foo(1) => print(1)\nend\n",
+        "select {\n  case foo(1) => print(1)\n}\n",
         "无法识别的 select 臂条件",
     );
 }
@@ -1004,7 +1012,7 @@ fn invalid_select_arm_condition_is_reported() {
 #[test]
 fn inline_defer_cst_body_is_a_single_statement() {
     let source =
-        "task f(): nil\n  defer stream.close()\n  return\nend\n\ntask g(): nil\n  return\nend\n";
+        "fn f() -> nil {\n  defer stream.close()\n  return\n}\n\nfn g() -> nil {\n  return\n}\n";
     let root = parse_cst(source);
     let blocks = nodes_of_kind(&root, SyntaxKind::BlockStmt);
     assert_eq!(blocks.len(), 1, "本程序只有 defer 一个块语句");
@@ -1032,7 +1040,7 @@ fn inline_defer_cst_body_is_a_single_statement() {
 #[test]
 fn inline_defer_hir_keeps_following_declarations() {
     let source =
-        "task f(): nil\n  defer stream.close()\n  return\nend\n\ntask g(): nil\n  return\nend\n";
+        "fn f() -> nil {\n  defer stream.close()\n  return\n}\n\nfn g() -> nil {\n  return\n}\n";
     let program = lower(source);
     assert_eq!(program.stmts.len(), 2, "两个 task 都必须翻译出来");
     let first = &program.stmts[0];
@@ -1062,7 +1070,7 @@ fn inline_defer_hir_keeps_following_declarations() {
 /// 三种 defer 形态都保留：内联 / `do ... end` / `{ ... }`。
 #[test]
 fn all_three_defer_forms_translate() {
-    let source = "task f(): nil\n  defer a()\n  defer do\n    b()\n  end\n  defer {\n    c()\n  }\n  return\nend\n";
+    let source = "fn f() -> nil {\n  defer a()\n  defer {\n    b()\n  }\n  defer {\n    c()\n  }\n  return\n}\n";
     let program = lower(source);
     let HirStmtKind::FnDef { body, .. } = &program.stmts[0].kind else {
         panic!("应是 FnDef");
@@ -1077,7 +1085,8 @@ fn all_three_defer_forms_translate() {
 /// 内联 defer 的体也可以是 `assign` 这类语句（对齐 旧前端 的 statement 形态）。
 #[test]
 fn inline_defer_body_may_be_an_assignment_statement() {
-    let source = "task f(): nil\n  defer assign counter = counter + 1\n  return\nend\n";
+    let source =
+        "fn f() -> nil {\n  let mut counter = 0\n  defer counter = counter + 1\n  return\n}\n";
     let program = lower(source);
     let HirStmtKind::FnDef { body, .. } = &program.stmts[0].kind else {
         panic!("应是 FnDef");
@@ -1099,7 +1108,7 @@ fn inline_defer_body_may_be_an_assignment_statement() {
 /// `if cond { … } else { … }`：花括号分支不带 `end`，else 分支同样按语句序列 lowering。
 #[test]
 fn brace_if_cst_and_hir() {
-    let source = "task f(x: int): int\n  if x > 0 {\n    1\n  } else {\n    2\n  }\nend\n";
+    let source = "fn f(x: int) -> int {\n  if x > 0 {\n    1\n  } else {\n    2\n  }\n}\n";
     let root = parse_cst(source);
     let ifs = nodes_of_kind(&root, SyntaxKind::IfExpr);
     assert_eq!(ifs.len(), 1, "应有一个 IfExpr");
@@ -1161,7 +1170,7 @@ fn brace_match_with_guard_cst_and_hir() {
 /// `select` 的 `default ->` 臂：CST 有该 arm，HIR 是 `HirSelectArm::Default`。
 #[test]
 fn select_default_arm_cst_and_hir() {
-    let source = "let ch = channel(1)\nselect\n  case v = ch.recv() => v\n  default -> -1\nend\n";
+    let source = "let ch = channel(1)\nselect {\n  case v = ch.recv() => v\n  default -> -1\n}\n";
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::SelectStmt).len(), 1);
     let program = lower(source);
@@ -1181,11 +1190,11 @@ fn select_default_arm_cst_and_hir() {
     );
 }
 
-/// struct 字段 `@tag(...)`：CST 里装饰器 token 归属字段节点，HIR 里进 `HirStructField.tags`。
+/// struct 字段 `#[tag(...)]`：CST 里装饰器 token 归属字段节点，HIR 里进 `HirStructField.tags`。
 #[test]
 fn struct_field_tags_cst_and_hir() {
     let source =
-        "struct Layer\n  w: int\n  buf: int @tag(buffer=\"true\", desc=\"buffer field\")\nend\n";
+        "struct Layer {\n  w: int\n  buf: int #[tag(buffer=\"true\", desc=\"buffer field\")]\n}\n";
     let root = parse_cst(source);
     let fields = nodes_of_kind(&root, SyntaxKind::FieldDef);
     assert_eq!(
@@ -1199,7 +1208,7 @@ fn struct_field_tags_cst_and_hir() {
         .map(|token| token.text().to_string())
         .collect();
     assert!(
-        tagged_tokens.iter().any(|text| text == "@"),
+        tagged_tokens.iter().any(|text| text == "#"),
         "装饰器 token 应在字段节点内"
     );
     let program = lower(source);

@@ -37,22 +37,34 @@ enum Form {
 const FORMS: &[(&str, &str, Form, &str)] = &[
     // ── 函数 / 闭包 ────────────────────────────────���──────
     (
-        "具名 task 定义",
+        "具名 task 定义（已移除）",
         "task d()\n  print(1)\nend\n",
-        Form::Ok,
-        "语句位置的**唯一**具名定义形式",
+        Form::Rejected,
+        "ADR §5：具名函数统一使用 `fn`",
     ),
     (
         "具名 fn 定义",
-        "fn d()\n  print(1)\nend\n",
+        "fn d() {\n  print(1)\n}\n",
         Form::Ok,
-        "R4-3 起 v2 具名定义使用 `fn`；旧 `task` 拼写仍由非版本化测试覆盖",
+        "ADR §5 的显式块具名定义",
     ),
     (
-        "具名 fn 箭头返回类型（旧语法）",
-        "fn d() -> int\n  return 1\nend\n",
+        "具名 fn 箭头返回类型",
+        "fn d() -> int {\n  return 1\n}\n",
+        Form::Ok,
+        "ADR §7：返回类型写在 `->` 之后",
+    ),
+    (
+        "具名 fn 冒号返回类型（已移除）",
+        "fn d(): int {\n  return 1\n}\n",
         Form::Rejected,
-        "v2 具名函数使用 `: int`；`->` 不是返回类型分隔符",
+        "ADR §7：`:` 只用于参数/绑定注解，不用于命名函数返回类型",
+    ),
+    (
+        "具名 fn 感叹号效果行（已移除）",
+        "fn d() -> int ! io {\n  return 1\n}\n",
+        Form::Rejected,
+        "ADR §7：效果行直接跟在返回类型后，不使用 `!`",
     ),
     (
         "闭包（单表达式 + end）",
@@ -81,8 +93,8 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     // ── 嵌套声明 / 空 arm 体（v0.113.0 收紧）───────────────
     (
-        "嵌套具名 task 定义",
-        "task outer()\n  task inner()\n    1\n  end\nend\n",
+        "嵌套具名 fn 定义",
+        "fn outer() {\n  fn inner() {\n    1\n  }\n}\n",
         Form::Rejected,
         "spec：具名定义只能顶层；新 CST 在函数/控制流块体内把声明类语句落 ErrorNode",
     ),
@@ -175,16 +187,16 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "transaction + compensation",
-        "transaction\n  print(1)\n  compensation\n    print(2)\nend\n",
+        "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
         Form::Ok,
         "§11 `transaction_stmt` 的补偿子句",
     ),
-    ("worker 块", "worker w\n  print(1)\nend\n", Form::Ok, "§11"),
+    ("worker 块", "worker w {\n  print(1)\n}\n", Form::Ok, "§11"),
     (
-        "assign 语句",
-        "let a = 1\nassign a = 5\nprint(a)\n",
+        "let mut 赋值语句",
+        "let mut a = 1\na = 5\nprint(a)\n",
         Form::Ok,
-        "§11 `assign_stmt`",
+        "ADR §5：可变绑定使用 `place = expr`",
     ),
     // ── 解构 / 标注 ─────────────────────────────────────
     (
@@ -211,7 +223,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "函数参数类型标注",
-        "task f(a: number)\n  return a\nend\nprint(f(1))\n",
+        "fn f(a: number) -> number {\n  return a\n}\nprint(f(1))\n",
         Form::Ok,
         "v0.104.6 已实现：形参标注可解析，且在调用点按声明检查实参 \
          （此前 D110 实测报 `Expected ')' after parameters`）",

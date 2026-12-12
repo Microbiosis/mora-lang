@@ -115,7 +115,14 @@ impl Inferencer {
                 }
                 _ => Type::Unknown,
             };
-            self.bind_base(name.clone(), Binding { ty, callable: None });
+            self.bind_base(
+                name.clone(),
+                Binding {
+                    mutable: false,
+                    ty,
+                    callable: None,
+                },
+            );
             self.builtin_value_names.insert(name);
         }
     }
@@ -192,6 +199,7 @@ impl Inferencer {
                     self.bind_base(
                         name.clone(),
                         Binding {
+                            mutable: false,
                             ty: Type::GpuKernel(Some(signature)),
                             callable: None,
                         },
@@ -205,6 +213,7 @@ impl Inferencer {
                     self.bind_base(
                         name.clone(),
                         Binding {
+                            mutable: false,
                             ty: Type::Unknown,
                             callable: None,
                         },

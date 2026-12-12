@@ -38,7 +38,7 @@ pub struct ServingEngine {
 }
 
 // Extract concatenated chat prompt text from OpenAI `messages: [{"role":..., "content":...}]` or `prompt`.
-pub fn extract_prompt_text(body_obj: dict<string, any>): string {
+pub fn extract_prompt_text(body_obj: dict<string, any>) -> string {
   let raw_prompt = body_obj.get("prompt")
   if raw_prompt != nil {
     return str(raw_prompt)
@@ -47,7 +47,7 @@ pub fn extract_prompt_text(body_obj: dict<string, any>): string {
   if msgs == nil {
     return ""
   }
-  let out = ""
+  let mut out = ""
   for msg in msgs {
     let role = msg.get("role")
     let content = msg.get("content")
@@ -62,7 +62,7 @@ pub fn extract_prompt_text(body_obj: dict<string, any>): string {
 }
 
 // Start a background continuous-batching scheduler fiber backed by `channel` + `KVPageAllocator`.
-pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm"): ServingEngine {
+pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm") -> ServingEngine {
   let req_ch: channel<GenerationRequest | nil> = channel(64)
   let id_ch: channel<int> = channel(1)
   id_ch.send(1)
@@ -73,22 +73,22 @@ pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, 
   // Spawn cooperative continuous-batching worker fiber processing queued requests with RadixAttention!
   // Telemetry counters are maintained as plain locals: `dict.get` is statically
   // `V | nil`, and feeding that union straight into arithmetic is a type error.
-  let served = 0
-  let tokens = 0
-  let prefix = 0
+  let mut served = 0
+  let mut tokens = 0
+  let mut prefix = 0
   let worker_handle: task_handle<nil> = spawn fn() {
   while true {
-    let item = req_ch.recv()
+    let mut item = req_ch.recv()
     if item == nil {
       break
     } else {
-      let r: GenerationRequest = item
+      let mut r: GenerationRequest = item
       let prompt_ids = tok.encode(r.prompt_text, false, false)
-      let hit_tokens = kv.match_prefix(prompt_ids)
+      let mut hit_tokens = kv.match_prefix(prompt_ids)
       let gen_ids = model.generate_greedy(prompt_ids, r.max_tokens, tok.eos_id, kv, r.req_id)
 
       // Stream token deltas one by one over the per-request channel!
-      let idx = 0
+      let mut idx = 0
       while idx < gen_ids.len() {
         let tid = gen_ids[idx]
         let piece = tok.decode([tid], true)
@@ -113,13 +113,13 @@ pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, 
 }
 
 pub impl ServingEngine {
-  fn alloc_req_id(self): int {
+  fn alloc_req_id(self) -> int {
     let cur = self.next_req_id_ch.recv()
     self.next_req_id_ch.send(cur + 1)
     return cur
   }
 
-  fn engine_stats(self): dict<string, int> {
+  fn engine_stats(self) -> dict<string, int> {
     let st = self.stats_ch.recv()
     self.stats_ch.send(st)
     let kv_st = self.kv.stats()
@@ -127,7 +127,7 @@ pub impl ServingEngine {
   }
 
   // Enqueue a generation request and return a streaming `channel` of `TokenDelta`s.
-  fn submit_stream(self, prompt_text: string, max_tokens: int = 8): channel<TokenDelta> {
+  fn submit_stream(self, prompt_text: string, max_tokens: int = 8) -> channel<TokenDelta> {
     let rid = self.alloc_req_id()
     let reply_ch: channel<TokenDelta> = channel(max_tokens + 4)
     let req = GenerationRequest(req_id = rid, prompt_text = prompt_text, max_tokens = max_tokens, reply_ch = reply_ch)
@@ -136,11 +136,11 @@ pub impl ServingEngine {
   }
 
   // Blocking convenience wrapper returning full generated text & prefix hit telemetry.
-  fn generate_text(self, prompt_text: string, max_tokens: int = 8): dict<string, any> {
+  fn generate_text(self, prompt_text: string, max_tokens: int = 8) -> dict<string, any> {
     let ch = self.submit_stream(prompt_text, max_tokens)
-    let full = ""
-    let count = 0
-    let hit_tokens = 0
+    let mut full = ""
+    let mut count = 0
+    let mut hit_tokens = 0
     while true {
       let d: TokenDelta = ch.recv()
       hit_tokens = d.prefix_hit_tokens
@@ -150,19 +150,19 @@ pub impl ServingEngine {
       full = full + d.text
       count = count + 1
     }
-    let out: dict<string, any> = {}
+    let mut out: dict<string, any> = {}
     out = out.set("text", full).set("tokens_generated", count).set("prefix_hit_tokens", hit_tokens)
     return out
   }
 
-  fn shutdown(self): nil {
+  fn shutdown(self) -> nil {
     self.req_ch.send(nil)
     self.worker_handle.join()
     return nil
   }
 }
 
-fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream): HttpResponse | nil {
+fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream) -> HttpResponse | nil {
   let parsed = req.body.json()
   let err = parsed.get("err")
   if err != nil {
@@ -185,19 +185,19 @@ fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_
       let d: TokenDelta = delta_ch.recv()
       if d.done {
         let fin_delta: dict<string, any> = {}
-        let fin_choice: dict<string, any> = {}
+        let mut fin_choice: dict<string, any> = {}
         fin_choice = fin_choice.set("index", 0).set("delta", fin_delta).set("finish_reason", "stop")
-        let fin_chunk: dict<string, any> = {}
+        let mut fin_chunk: dict<string, any> = {}
         fin_chunk = fin_chunk.set("id", comp_id).set("object", "chat.completion.chunk").set("model", engine.model_name).set("choices", [fin_choice])
         sse_send(stream, "", json.stringify(fin_chunk))
         sse_send(stream, "", "[DONE]")
         break
       }
-      let delta_obj: dict<string, any> = {}
+      let mut delta_obj: dict<string, any> = {}
       delta_obj = delta_obj.set("content", d.text)
-      let choice_obj: dict<string, any> = {}
+      let mut choice_obj: dict<string, any> = {}
       choice_obj = choice_obj.set("index", 0).set("delta", delta_obj).set("finish_reason", nil)
-      let chunk: dict<string, any> = {}
+      let mut chunk: dict<string, any> = {}
       chunk = chunk.set("id", comp_id).set("object", "chat.completion.chunk").set("model", engine.model_name).set("choices", [choice_obj])
       sse_send(stream, "", json.stringify(chunk))
     }
@@ -205,13 +205,13 @@ fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_
   }
 
   let res = engine.generate_text(prompt_text, max_tokens)
-  let msg_obj: dict<string, any> = {}
+  let mut msg_obj: dict<string, any> = {}
   msg_obj = msg_obj.set("role", "assistant").set("content", res.get("text"))
-  let choice: dict<string, any> = {}
+  let mut choice: dict<string, any> = {}
   choice = choice.set("index", 0).set("message", msg_obj).set("finish_reason", "stop")
-  let usage: dict<string, any> = {}
+  let mut usage: dict<string, any> = {}
   usage = usage.set("completion_tokens", res.get("tokens_generated")).set("prefix_hit_tokens", res.get("prefix_hit_tokens"))
-  let out: dict<string, any> = {}
+  let mut out: dict<string, any> = {}
   out = out.set("id", comp_id).set("object", "chat.completion").set("model", engine.model_name).set("choices", [choice]).set("usage", usage)
   return json_response(200, out)
 }
@@ -221,8 +221,8 @@ fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_
 // - `GET  /v1/models`
 // - `GET  /metrics`
 // - `GET  /health`
-pub fn build_http_router(engine: ServingEngine): Router {
-  let r = router()
+pub fn build_http_router(engine: ServingEngine) -> Router {
+  let mut r = router()
   r = r.use_middleware(trace_http_middleware())
 
   r = r.get("/health", fn(req: HttpRequest, stream: tcp_stream | tls_stream) {
@@ -230,9 +230,9 @@ pub fn build_http_router(engine: ServingEngine): Router {
   })
 
   r = r.get("/v1/models", fn(req: HttpRequest, stream: tcp_stream | tls_stream) {
-  let item: dict<string, any> = {}
+  let mut item: dict<string, any> = {}
   item = item.set("id", engine.model_name).set("object", "model").set("owned_by", "mora")
-  let resp_obj: dict<string, any> = {}
+  let mut resp_obj: dict<string, any> = {}
   resp_obj = resp_obj.set("object", "list").set("data", [item])
   return json_response(200, resp_obj)
   })
@@ -249,11 +249,11 @@ pub fn build_http_router(engine: ServingEngine): Router {
 }
 
 // Build a native MCP server (`std/mcp`) exposing `generate_completion` & `serving_stats` tools.
-pub fn build_mcp_server(engine: ServingEngine): McpServer {
-  let srv = server("mora-llm-serving", "0.112.0")
-  let gen_props: dict<string, any> = {}
+pub fn build_mcp_server(engine: ServingEngine) -> McpServer {
+  let mut srv = server("mora-llm-serving", "0.112.0")
+  let mut gen_props: dict<string, any> = {}
   gen_props = gen_props.set("prompt", { "type": "string"}).set("max_tokens", { "type": "integer"})
-  let gen_schema: dict<string, any> = {}
+  let mut gen_schema: dict<string, any> = {}
   gen_schema = gen_schema.set("type", "object").set("properties", gen_props).set("required", ["prompt"])
   srv = srv.tool("generate_completion", "Generate text with Mora CausalLM + RadixAttention KV cache", gen_schema, fn(args: dict<string, any>) {
   let p = str(args.get("prompt"))
@@ -262,7 +262,7 @@ pub fn build_mcp_server(engine: ServingEngine): McpServer {
   return engine.generate_text(p, mt)
   })
   let empty_props: dict<string, any> = {}
-  let stats_schema: dict<string, any> = {}
+  let mut stats_schema: dict<string, any> = {}
   stats_schema = stats_schema.set("type", "object").set("properties", empty_props)
   srv = srv.tool("serving_stats", "Return live LLM serving & RadixAttention KV cache metrics", stats_schema, fn(args: dict<string, any>) {
   return engine.engine_stats()

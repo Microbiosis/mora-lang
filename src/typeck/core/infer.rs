@@ -385,7 +385,7 @@ impl Checker<'_> {
                 Ok(target)
             }
             HirStmtKind::Assign { target, value } => {
-                let target_ty = self.lookup_type(target, stmt.span.span)?;
+                let target_ty = self.lookup_type(target.root_name(), stmt.span.span)?;
                 let value_ty = self.infer_expr(value)?;
                 self.constrain_subtype(value_ty, target_ty, value.span.span)?;
                 Ok(Type::Nil)
@@ -423,6 +423,7 @@ impl Checker<'_> {
     ) -> Result<Type, CoreError> {
         let HirStmtKind::Let {
             name,
+            mutable: _,
             type_hint,
             value,
             init_body,

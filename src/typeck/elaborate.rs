@@ -619,7 +619,10 @@ fn validate_public_signatures(program: &HirProgram, results: &TypeckResults) -> 
                 }
             }
             HirStmtKind::Let {
-                name, type_hint, ..
+                mutable: _,
+                name,
+                type_hint,
+                ..
             } => {
                 if let Some(hint) = type_hint {
                     validate_public_hint(decl, name, hint, &mut errors);
@@ -679,6 +682,7 @@ fn validate_annotations(program: &HirProgram, known: &HashSet<String>) -> Vec<Ty
         let span = stmt.span.span;
         match &stmt.kind {
             HirStmtKind::Let {
+                mutable: _,
                 type_hint: Some(hint),
                 ..
             } => validate_type(hint, span, known, &mut out),

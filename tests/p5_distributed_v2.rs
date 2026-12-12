@@ -64,11 +64,11 @@ fn p5_3_tcp_ring_2phase_all_reduce_bandwidth_optimality_4_ranks() {
     let src = format!(
         r#"
 let addrs = {addrs_mora}
-let handles = []
-let r = 0
-while r < 4
+let mut handles = []
+let mut r = 0
+while r < 4 {{
   let my_r = r
-  let h = spawn fn()
+  let h = spawn fn() {{
     let pg = tcp_process_group(my_r, 4, addrs)
     let t_f32 = Tensor::full([1024], (my_r + 1) * 1.0, "f32")
     let sum_f32 = pg.all_reduce(t_f32, "sum")
@@ -80,7 +80,7 @@ while r < 4
     let max_f32 = pg.all_reduce(t_f32, "max")
     let min_f32 = pg.all_reduce(t_f32, "min")
 
-    -- Uneven length 1027 (not divisible by 4!) in f64
+    // Uneven length 1027 (not divisible by 4!) in f64
     let t_odd = Tensor::full([1027], (my_r + 1) * 2.0, "f64")
     let odd_sum = pg.all_reduce(t_odd, "sum")
 
@@ -92,15 +92,15 @@ while r < 4
     assert_eq(odd_sum.to_list()[0], 20.0)
     assert_eq(odd_sum.to_list()[1026], 20.0)
     return [wire_sent_one, wire_recv_one]
-  end
+  }}
   handles = handles.push(h)
   r = r + 1
-end
+}}
 
-let out = []
-for h in handles
+let mut out = []
+for h in handles {{
   out = out.push(h.join())
-end
+}}
 out
 "#
     );
@@ -138,12 +138,12 @@ fn p5_3_orthogonal_2d_split_tp_x_dp_mesh_inproc_and_tcp() {
     let inproc_src = r#"
 let pg = process_group(4)
 let ranks = pg.ranks()
-let handles = []
-let r = 0
-while r < 4
+let mut handles = []
+let mut r = 0
+while r < 4 {
   let my_r = r
   let my_pg = ranks[r]
-  let h = spawn fn()
+  let h = spawn fn() {
     let tp_pg = my_pg.split(my_r / 2, my_r % 2)
     let dp_pg = my_pg.split(my_r % 2, my_r / 2)
     assert_eq(tp_pg.world_size(), 2)
@@ -151,23 +151,23 @@ while r < 4
     assert_eq(tp_pg.rank(), my_r % 2)
     assert_eq(dp_pg.rank(), my_r / 2)
 
-    -- Initial local value = (my_r + 1): [1, 2, 3, 4]
+    // Initial local value = (my_r + 1): [1, 2, 3, 4]
     let x = Tensor::full([4], (my_r + 1) * 1.0, "f64")
-    -- TP sum: {0,1} -> 1+2=3, {2,3} -> 3+4=7
+    // TP sum: {0,1} -> 1+2=3, {2,3} -> 3+4=7
     let after_tp = tp_pg.all_reduce(x, "sum")
-    -- DP mean: {0,2} -> (3+7)/2=5, {1,3} -> (3+7)/2=5
+    // DP mean: {0,2} -> (3+7)/2=5, {1,3} -> (3+7)/2=5
     let after_dp = dp_pg.all_reduce(after_tp, "mean")
-    assert_eq(after_tp.to_list()[0], if my_r < 2 then 3.0 else 7.0 end)
+    assert_eq(after_tp.to_list()[0], if my_r < 2 { 3.0 } else { 7.0 })
     return after_dp.to_list()[0]
-  end
+  }
   handles = handles.push(h)
   r = r + 1
-end
+}
 
-let vals = []
-for h in handles
+let mut vals = []
+for h in handles {
   vals = vals.push(h.join())
-end
+}
 vals
 "#;
     let res = eval_source(inproc_src).expect("InProc 2x2 TP x DP split mesh");
@@ -197,11 +197,11 @@ vals
     let tcp_src = format!(
         r#"
 let addrs = {addrs_mora}
-let handles = []
-let r = 0
-while r < 4
+let mut handles = []
+let mut r = 0
+while r < 4 {{
   let my_r = r
-  let h = spawn fn()
+  let h = spawn fn() {{
     let world = tcp_process_group(my_r, 4, addrs)
     let tp = world.split(my_r / 2, my_r % 2)
     let dp = world.split(my_r % 2, my_r / 2)
@@ -212,14 +212,14 @@ while r < 4
     assert_eq(dp.backend(), "tcp-ring")
     assert_eq(s_dp.to_list()[0], 5.0f32)
     return s_dp.to_list()[15]
-  end
+  }}
   handles = handles.push(h)
   r = r + 1
-end
-let vals = []
-for h in handles
+}}
+let mut vals = []
+for h in handles {{
   vals = vals.push(h.join())
-end
+}}
 vals
 "#
     );
@@ -251,53 +251,53 @@ let r0 = ranks[0]
 let r1 = ranks[1]
 let r2 = ranks[2]
 
-let h0 = spawn fn()
-  let grads = []
-  let mb = 0
-  while mb < 3
+let h0 = spawn fn() {
+  let mut grads = []
+  let mut mb = 0
+  while mb < 3 {
     let act0 = Tensor::full([2, 4], (mb + 1) * 1.0, "f32") + 1.0f32
     r0.send(act0, 1)
     let g = r0.recv(1)
     grads = grads.push((g + 0.5f32).to_list()[0][0])
     mb = mb + 1
-  end
+  }
   return grads
-end
+}
 
-let h1 = spawn fn()
-  let mb = 0
-  while mb < 3
+let h1 = spawn fn() {
+  let mut mb = 0
+  while mb < 3 {
     let inp = r1.recv(0)
     let act1 = inp * 2.0f32
     r1.send(act1, 2)
     let g_up = r1.recv(2)
     r1.send(g_up * 2.0f32, 0)
     mb = mb + 1
-  end
+  }
   return 0
-end
+}
 
-let h2 = spawn fn()
-  let outs = []
-  let mb = 0
-  while mb < 3
+let h2 = spawn fn() {
+  let mut outs = []
+  let mut mb = 0
+  while mb < 3 {
     let inp = r2.recv(1)
     let out = inp + 10.0f32
     outs = outs.push(out.to_list()[0][0])
     r2.send(Tensor::full([2, 4], (mb + 1) * 1.0, "f32"), 1)
     mb = mb + 1
-  end
+  }
   return outs
-end
+}
 
 let g0 = h0.join()
 let _ = h1.join()
 let f2 = h2.join()
--- Forward outputs for mb=0,1,2: ((1+1)*2+10)=14, ((2+1)*2+10)=16, ((3+1)*2+10)=18
+// Forward outputs for mb=0,1,2: ((1+1)*2+10)=14, ((2+1)*2+10)=16, ((3+1)*2+10)=18
 assert_eq(f2[0], 14.0f32)
 assert_eq(f2[1], 16.0f32)
 assert_eq(f2[2], 18.0f32)
--- Backward grads arriving at stage 0: 1*2+0.5=2.5, 2*2+0.5=4.5, 3*2+0.5=6.5
+// Backward grads arriving at stage 0: 1*2+0.5=2.5, 2*2+0.5=4.5, 3*2+0.5=6.5
 assert_eq(g0[0], 2.5f32)
 assert_eq(g0[1], 4.5f32)
 assert_eq(g0[2], 6.5f32)
@@ -317,31 +317,31 @@ f2
     let tcp_pipe = format!(
         r#"
 let addrs = {addrs_mora}
-let h0 = spawn fn()
+let h0 = spawn fn() {{
   let pg = tcp_process_group(0, 3, addrs)
   let act0 = Tensor::full([8], 3.0, "f32")
   pg.send(act0, 1)
-  -- Direct skip-stage recv from rank 2 proving arbitrary (src, dst) P2P routing!
+  // Direct skip-stage recv from rank 2 proving arbitrary (src, dst) P2P routing!
   let back = pg.recv(2)
   let st = pg.stats()
   assert_eq(st["send_calls"], 1)
   assert_eq(st["recv_calls"], 1)
   return back.to_list()[0]
-end
+}}
 
-let h1 = spawn fn()
+let h1 = spawn fn() {{
   let pg = tcp_process_group(1, 3, addrs)
   let x = pg.recv(0)
   pg.send(x * 4.0f32, 2)
   return 0
-end
+}}
 
-let h2 = spawn fn()
+let h2 = spawn fn() {{
   let pg = tcp_process_group(2, 3, addrs)
   let x = pg.recv(1)
   pg.send(x + 5.0f32, 0)
   return 0
-end
+}}
 
 let final_v = h0.join()
 let _ = h1.join()
@@ -358,36 +358,36 @@ fn p5_3_overlapped_all_reduce_async_with_foreground_compute() {
     let src = r#"
 let pg = process_group(4)
 let ranks = pg.ranks()
-let handles = []
-let r = 0
-while r < 4
+let mut handles = []
+let mut r = 0
+while r < 4 {
   let my_r = r
   let my_pg = ranks[r]
-  let h = spawn fn()
+  let h = spawn fn() {
     let g_layer2 = Tensor::full([4, 4], (my_r + 1) * 2.0, "f32")
-    -- Launch non-blocking collective returning TaskHandle<Tensor>!
+    // Launch non-blocking collective returning TaskHandle<Tensor>!
     let comm_handle = my_pg.all_reduce_async(g_layer2, "mean")
 
-    -- Overlap foreground compute while Layer 2 gradients reduce in the background
+    // Overlap foreground compute while Layer 2 gradients reduce in the background
     let a = Tensor::full([8, 8], 1.5, "f32")
     let b = Tensor::full([8, 8], 0.5, "f32")
     let g_layer1 = a @ b
 
-    -- Join overlapped collective handle
+    // Join overlapped collective handle
     let synced_layer2 = comm_handle.join()
-    -- Mean of [2, 4, 6, 8] = 5.0; (8 * 1.5 * 0.5) = 6.0
+    // Mean of [2, 4, 6, 8] = 5.0; (8 * 1.5 * 0.5) = 6.0
     assert_eq(synced_layer2.to_list()[0][0], 5.0f32)
     assert_eq(g_layer1.to_list()[0][0], 6.0f32)
     return synced_layer2.to_list()[0][0]
-  end
+  }
   handles = handles.push(h)
   r = r + 1
-end
+}
 
-let results = []
-for h in handles
+let mut results = []
+for h in handles {
   results = results.push(h.join())
-end
+}
 assert_eq(len(results), 4)
 results[0]
 "#;

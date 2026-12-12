@@ -11,8 +11,8 @@ use crate::hir::clone::{CloneCtx, clone_expr, clone_stmt};
 use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::{ExpansionFrame, ExpansionId};
 use crate::hir::{
-    HirCallee, HirExpr, HirExprKind, HirProgram, HirSelectArm, HirSliceAxis, HirSpawnTarget,
-    HirStmt, HirStmtKind, NodeIdGen,
+    HirCallee, HirExpr, HirExprKind, HirPlace, HirProgram, HirSelectArm, HirSliceAxis,
+    HirSpawnTarget, HirStmt, HirStmtKind, NodeIdGen,
 };
 
 use super::hygiene::{Hygiene, deconflict_caller};
@@ -227,6 +227,7 @@ fn forward_imported_macro_closures(
             span,
             scopes,
             HirStmtKind::Let {
+                mutable: false,
                 name: internal.clone(),
                 type_hint: None,
                 value: Some(value),
@@ -280,6 +281,7 @@ fn capture_imported_bindings(
             span,
             scopes,
             HirStmtKind::Let {
+                mutable: false,
                 name: internal,
                 type_hint: None,
                 value: Some(value),
@@ -1035,6 +1037,21 @@ fn push_expr_children<'a>(
     }
 }
 
+fn push_place_children<'a>(
+    place: &'a mut HirPlace,
+    stack: &mut Vec<(NodeMut<'a>, usize)>,
+    depth: usize,
+) {
+    match place {
+        HirPlace::Local(_) => {}
+        HirPlace::Field { object, .. } => push_place_children(object, stack, depth),
+        HirPlace::Index { object, index } => {
+            stack.push((NodeMut::Expr(index), depth));
+            push_place_children(object, stack, depth);
+        }
+    }
+}
+
 fn push_stmt_children<'a>(
     stmt: &'a mut HirStmt,
     stack: &mut Vec<(NodeMut<'a>, usize)>,
@@ -1047,7 +1064,10 @@ fn push_stmt_children<'a>(
             }
         }
         HirStmtKind::Let {
-            value, init_body, ..
+            mutable: _,
+            value,
+            init_body,
+            ..
         } => {
             if let Some(body) = init_body {
                 stack.push((NodeMut::Stmt(body), depth));
@@ -1056,15 +1076,9 @@ fn push_stmt_children<'a>(
                 stack.push((NodeMut::Expr(value), depth));
             }
         }
-        HirStmtKind::Assign { value, .. } => stack.push((NodeMut::Expr(value), depth)),
-        HirStmtKind::IndexAssign {
-            object,
-            index,
-            value,
-        } => {
+        HirStmtKind::Assign { target, value } => {
             stack.push((NodeMut::Expr(value), depth));
-            stack.push((NodeMut::Expr(index), depth));
-            stack.push((NodeMut::Expr(object), depth));
+            push_place_children(target, stack, depth);
         }
         HirStmtKind::FnDef { params, body, .. } => {
             stack.push((NodeMut::Stmt(body), depth));

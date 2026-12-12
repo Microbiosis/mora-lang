@@ -99,7 +99,7 @@ fn run(src: &str) -> Result<Value, String> {
 /// D40 的原始复现程序：修前 exit=101 panic。
 #[test]
 fn transaction_as_sole_task_statement_does_not_panic() {
-    let src = "task w()\n  transaction\n    1\n  end\nend\nw()\n";
+    let src = "fn w() {\n  transaction {\n    1\n  }\n}\nw()\n";
     match run(src) {
         Ok(_) => {}
         Err(e) => panic!("`transaction` 作为 task 体唯一语句应正常跑完，实得: {e}"),
@@ -110,7 +110,7 @@ fn transaction_as_sole_task_statement_does_not_panic() {
 /// —— 那次修复只覆盖了内层。
 #[test]
 fn transaction_commit_as_sole_task_statement_does_not_panic() {
-    let src = "task w()\n  transaction commit\n  end\nend\nw()\n";
+    let src = "fn w() {\n  transaction {\n    commit\n  }\n}\nw()\n";
     if let Err(e) = run(src) {
         panic!("`transaction commit` 作为 task 体唯一语句应正常跑完，实得: {e}");
     }
@@ -120,7 +120,7 @@ fn transaction_commit_as_sole_task_statement_does_not_panic() {
 /// 修法没有改坏正常路径。
 #[test]
 fn transaction_with_sibling_statements_still_runs() {
-    let src = "task w()\n  transaction\n    1\n  end\n  transaction\n    2\n  end\nend\nw()\n";
+    let src = "fn w() {\n  transaction {\n    1\n  }\n  transaction {\n    2\n  }\n}\nw()\n";
     if let Err(e) = run(src) {
         panic!("多个 transaction 串行应正常跑完，实得: {e}");
     }
@@ -143,14 +143,14 @@ fn transaction_with_sibling_statements_still_runs() {
 fn valueless_statements_as_sole_task_statement_all_run() {
     let cases: &[(&str, &str)] = &[
         // (名称, 放进 task 体的语句)
-        ("transaction", "transaction\n  1\nend"),
-        ("transaction commit", "transaction commit\nend"),
-        ("worker", "worker w\n  1\nend"),
-        ("parallel", "parallel\n  1\nend"),
+        ("transaction", "transaction {\n  1\n}"),
+        ("transaction commit", "transaction {\n  commit\n}"),
+        ("worker", "worker w {\n  1\n}"),
+        ("parallel", "parallel {\n  1\n}"),
     ];
     let mut failures = Vec::new();
     for (name, stmt) in cases {
-        let src = format!("task w()\n  {stmt}\nend\nw()\n");
+        let src = format!("fn w() {{\n  {stmt}\n}}\nw()\n");
         if let Err(e) = run(&src) {
             failures.push(format!("  [{name}] {e}"));
         }

@@ -36,22 +36,22 @@ pub struct McpServer {
   prompts: dict<string, McpPrompt>
 }
 
-pub fn prompt_arg(name: string, description: string = "", required: bool = true): dict<string, any> {
-  let arg: dict<string, any> = {}
+pub fn prompt_arg(name: string, description: string = "", required: bool = true) -> dict<string, any> {
+  let mut arg: dict<string, any> = {}
   arg = arg.set("name", name).set("description", description).set("required", required)
   return arg
 }
 
-pub fn server(name: string = "mora-mcp", version: string = "0.1.0"): McpServer {
+pub fn server(name: string = "mora-mcp", version: string = "0.1.0") -> McpServer {
   let t: dict<string, McpTool> = {}
   let r: dict<string, McpResource> = {}
   let p: dict<string, McpPrompt> = {}
   return McpServer(name = name, version = version, tools = t, resources = r, prompts = p)
 }
 
-fn slice_str(s: string, start: int, end_excl: int): string {
-  let out = ""
-  let i = start
+fn slice_str(s: string, start: int, end_excl: int) -> string {
+  let mut out = ""
+  let mut i = start
   let n = s.len()
   let lim = if end_excl < n { end_excl} else { n}
   while i < lim {
@@ -61,9 +61,9 @@ fn slice_str(s: string, start: int, end_excl: int): string {
   return out
 }
 
-pub fn mora_type_to_json_schema(mora_ty: string): dict<string, any> {
+pub fn mora_type_to_json_schema(mora_ty: string) -> dict<string, any> {
   let ty = mora_ty.trim().lower()
-  let out: dict<string, any> = {}
+  let mut out: dict<string, any> = {}
   if ty == "int" or ty == "i64" or ty == "i32" or ty == "i16" or ty == "i8" or ty == "i4" or ty == "u64" or ty == "u32" or ty == "u16" or ty == "u8" {
     return out.set("type", "integer")
   }
@@ -91,11 +91,11 @@ pub fn mora_type_to_json_schema(mora_ty: string): dict<string, any> {
 
 // Convert a nominal Mora struct's `MyStruct::schema()` metadata (including `@tag(json=..., desc=..., optional=...)`
 // and default field flags) into a standard MCP JSON Schema object.
-pub fn schema_from_struct(struct_schema: dict<string, any>): dict<string, any> {
+pub fn schema_from_struct(struct_schema: dict<string, any>) -> dict<string, any> {
   let sname = struct_schema.get("name")
   let fields = struct_schema.get("fields")
-  let props: dict<string, any> = {}
-  let req_fields: list<string> = []
+  let mut props: dict<string, any> = {}
+  let mut req_fields: list<string> = []
   if fields != nil and type_of(fields) == "list" {
     let flist: any = fields
     for f in flist {
@@ -103,10 +103,10 @@ pub fn schema_from_struct(struct_schema: dict<string, any>): dict<string, any> {
       let ftype = str(f.get("type"))
       let has_def = f.get("has_default") == true
       let tags = f.get("tags")
-      let prop_name = fname
-      let prop_schema = mora_type_to_json_schema(ftype)
-      let tag_optional = false
-      let tag_skip = false
+      let mut prop_name = fname
+      let mut prop_schema = mora_type_to_json_schema(ftype)
+      let mut tag_optional = false
+      let mut tag_skip = false
       if tags != nil and type_of(tags) == "dict" {
         let json_alias = tags.get("json")
         if json_alias != nil and str(json_alias) != "" {
@@ -148,7 +148,7 @@ pub fn schema_from_struct(struct_schema: dict<string, any>): dict<string, any> {
       }
     }
   }
-  let out: dict<string, any> = {}
+  let mut out: dict<string, any> = {}
   out = out.set("type", "object")
   if sname != nil and str(sname) != "" {
     out = out.set("title", str(sname))
@@ -157,7 +157,7 @@ pub fn schema_from_struct(struct_schema: dict<string, any>): dict<string, any> {
   return out
 }
 
-fn validate_json_value_type(val: any, expected_type: string): bool {
+fn validate_json_value_type(val: any, expected_type: string) -> bool {
   let actual = type_of(val)
   if expected_type == "integer" {
     return actual == "int"
@@ -180,10 +180,10 @@ fn validate_json_value_type(val: any, expected_type: string): bool {
   return true
 }
 
-fn validate_tool_args(schema: dict<string, any>, args: dict<string, any>): string {
+fn validate_tool_args(schema: dict<string, any>, args: dict<string, any>) -> string {
   let req = schema.get("required")
   if req != nil and type_of(req) == "list" {
-    let rlist: any = req
+    let mut rlist: any = req
     for rk in rlist {
       let key = str(rk)
       if args.get(key) == nil {
@@ -191,7 +191,7 @@ fn validate_tool_args(schema: dict<string, any>, args: dict<string, any>): strin
       }
     }
   }
-  let props = schema.get("properties")
+  let mut props = schema.get("properties")
   let disallow_extra = schema.get("additionalProperties") == false
   if props != nil and type_of(props) == "dict" {
     for ak in args.keys() {
@@ -216,28 +216,28 @@ fn validate_tool_args(schema: dict<string, any>, args: dict<string, any>): strin
   return ""
 }
 
-fn rpc_ok(id: any, result: any): string {
-  let env_obj: dict<string, any> = {}
+fn rpc_ok(id: any, result: any) -> string {
+  let mut env_obj: dict<string, any> = {}
   env_obj = env_obj.set("jsonrpc", "2.0").set("id", id).set("result", result)
   return json.stringify(env_obj)
 }
 
-fn rpc_err(id: any, code: int, message: string): string {
-  let err_obj: dict<string, any> = {}
+fn rpc_err(id: any, code: int, message: string) -> string {
+  let mut err_obj: dict<string, any> = {}
   err_obj = err_obj.set("code", code).set("message", message)
-  let env_obj: dict<string, any> = {}
+  let mut env_obj: dict<string, any> = {}
   env_obj = env_obj.set("jsonrpc", "2.0").set("id", id).set("error", err_obj)
   return json.stringify(env_obj)
 }
 
-fn tool_result_payload(text_out: string, is_error: bool): dict<string, any> {
+fn tool_result_payload(text_out: string, is_error: bool) -> dict<string, any> {
   let content_item: dict<string, any> = { "type": "text", "text": text_out}
-  let call_out: dict<string, any> = {}
+  let mut call_out: dict<string, any> = {}
   call_out = call_out.set("content", [content_item]).set("isError", is_error)
   return call_out
 }
 
-fn format_tool_value(val: any): dict<string, any> {
+fn format_tool_value(val: any) -> dict<string, any> {
   if type_of(val) == "result" {
     let as_res: result<any, any> = val
     if as_res.is_err() {
@@ -255,7 +255,7 @@ fn format_tool_value(val: any): dict<string, any> {
   return tool_result_payload(text_out, false)
 }
 
-fn decode_mcp_http_response(resp: HttpClientResponse): result<dict<string, any>, string> {
+fn decode_mcp_http_response(resp: HttpClientResponse) -> result<dict<string, any>, string> {
   if resp.status == 0 {
     return Err("HTTP connection closed before receiving MCP response")
   }
@@ -264,7 +264,7 @@ fn decode_mcp_http_response(resp: HttpClientResponse): result<dict<string, any>,
     return Ok(empty_obj)
   }
   if resp.status < 200 or resp.status >= 300 {
-    let status_desc = "HTTP " + str(resp.status)
+    let mut status_desc = "HTTP " + str(resp.status)
     if resp.status_text != "" {
       status_desc = status_desc + " " + resp.status_text
     }
@@ -290,27 +290,27 @@ fn decode_mcp_http_response(resp: HttpClientResponse): result<dict<string, any>,
 }
 
 pub impl McpServer {
-  fn tool(self, name: string, description: string, schema: dict<string, any>, handler: any): McpServer {
+  fn tool(self, name: string, description: string, schema: dict<string, any>, handler: any) -> McpServer {
     let t = McpTool(name = name, description = description, schema = schema, handler = handler)
     return McpServer(name = self.name, version = self.version, tools = self.tools.set(name, t), resources = self.resources, prompts = self.prompts)
   }
 
-  fn typed_tool(self, name: string, description: string, struct_schema: dict<string, any>, handler: any): McpServer {
+  fn typed_tool(self, name: string, description: string, struct_schema: dict<string, any>, handler: any) -> McpServer {
     let json_schema = schema_from_struct(struct_schema)
     return self.tool(name, description, json_schema, handler)
   }
 
-  fn resource(self, uri: string, name: string, description: string, mime_type: string, reader: any): McpServer {
+  fn resource(self, uri: string, name: string, description: string, mime_type: string, reader: any) -> McpServer {
     let res = McpResource(uri = uri, name = name, description = description, mime_type = mime_type, reader = reader)
     return McpServer(name = self.name, version = self.version, tools = self.tools, resources = self.resources.set(uri, res), prompts = self.prompts)
   }
 
-  fn prompt(self, name: string, description: string, arguments: list<dict<string, any>>, handler: any): McpServer {
+  fn prompt(self, name: string, description: string, arguments: list<dict<string, any>>, handler: any) -> McpServer {
     let p = McpPrompt(name = name, description = description, arguments = arguments, handler = handler)
     return McpServer(name = self.name, version = self.version, tools = self.tools, resources = self.resources, prompts = self.prompts.set(name, p))
   }
 
-  fn handle_jsonrpc(self, raw_json: string): string {
+  fn handle_jsonrpc(self, raw_json: string) -> string {
     let parsed = raw_json.json()
     let err = parsed.get("err")
     if err != nil {
@@ -331,7 +331,7 @@ pub impl McpServer {
       let empty_obj: dict<string, any> = {}
       let caps: dict<string, any> = { "tools": empty_obj, "resources": empty_obj, "prompts": empty_obj}
       let info: dict<string, string> = { "name": self.name, "version": self.version}
-      let res_obj: dict<string, any> = {}
+      let mut res_obj: dict<string, any> = {}
       res_obj = res_obj.set("protocolVersion", "2024-11-05").set("capabilities", caps).set("serverInfo", info)
       return rpc_ok(id, res_obj)
     }
@@ -343,11 +343,11 @@ pub impl McpServer {
       return rpc_ok(id, empty)
     }
     if method == "tools/list" {
-      let list_out: list<any> = []
+      let mut list_out: list<any> = []
       for tname in self.tools.keys() {
         let tool = self.tools.get(tname)
         if tool != nil {
-          let entry: dict<string, any> = {}
+          let mut entry: dict<string, any> = {}
           entry = entry.set("name", tool.name).set("description", tool.description).set("inputSchema", tool.schema)
           list_out = list_out.push(entry)
         }
@@ -359,7 +359,7 @@ pub impl McpServer {
         return rpc_err(id, -32602, "Invalid params: expected params object")
       }
       let tname = params.get("name")
-      let targs = params.get("arguments")
+      let mut targs = params.get("arguments")
       if targs == nil {
         let empty_args: dict<string, any> = {}
         targs = empty_args
@@ -383,11 +383,11 @@ pub impl McpServer {
       return rpc_err(id, -32602, "Unknown tool: " + str(tname))
     }
     if method == "resources/list" {
-      let rlist: list<any> = []
+      let mut rlist: list<any> = []
       for ruri in self.resources.keys() {
         let r = self.resources.get(ruri)
         if r != nil {
-          let entry: dict<string, any> = { "uri": r.uri, "name": r.name, "description": r.description, "mimeType": r.mime_type}
+          let mut entry: dict<string, any> = { "uri": r.uri, "name": r.name, "description": r.description, "mimeType": r.mime_type}
           rlist = rlist.push(entry)
         }
       }
@@ -405,7 +405,7 @@ pub impl McpServer {
         if r_exec.is_err() {
           return rpc_err(id, -32603, "Resource reader error: " + r_exec.unwrap_err())
         }
-        let r_raw = r_exec.unwrap()
+        let mut r_raw = r_exec.unwrap()
         if type_of(r_raw) == "result" {
           let r_res: result<any, any> = r_raw
           if r_res.is_err() {
@@ -420,11 +420,11 @@ pub impl McpServer {
       return rpc_err(id, -32602, "Unknown resource: " + str(ruri))
     }
     if method == "prompts/list" {
-      let plist: list<any> = []
+      let mut plist: list<any> = []
       for pname in self.prompts.keys() {
         let p = self.prompts.get(pname)
         if p != nil {
-          let entry: dict<string, any> = {}
+          let mut entry: dict<string, any> = {}
           entry = entry.set("name", p.name).set("description", p.description).set("arguments", p.arguments)
           plist = plist.push(entry)
         }
@@ -438,7 +438,7 @@ pub impl McpServer {
       let pname = params.get("name")
       let p = self.prompts.get(str(pname))
       if p != nil {
-        let pargs = params.get("arguments")
+        let mut pargs = params.get("arguments")
         if pargs == nil {
           let empty_pargs: dict<string, any> = {}
           pargs = empty_pargs
@@ -458,7 +458,7 @@ pub impl McpServer {
         if p_exec.is_err() {
           return rpc_err(id, -32603, "Prompt handler error: " + p_exec.unwrap_err())
         }
-        let pval = p_exec.unwrap()
+        let mut pval = p_exec.unwrap()
         if type_of(pval) == "result" {
           let p_res: result<any, any> = pval
           if p_res.is_err() {
@@ -468,14 +468,14 @@ pub impl McpServer {
         }
         if type_of(pval) == "string" {
           let content_obj: dict<string, any> = { "type": "text", "text": str(pval)}
-          let msg: dict<string, any> = {}
+          let mut msg: dict<string, any> = {}
           msg = msg.set("role", "user").set("content", content_obj)
-          let res_p: dict<string, any> = {}
+          let mut res_p: dict<string, any> = {}
           res_p = res_p.set("description", p.description).set("messages", [msg])
           return rpc_ok(id, res_p)
         }
         if type_of(pval) == "list" {
-          let res_p2: dict<string, any> = {}
+          let mut res_p2: dict<string, any> = {}
           res_p2 = res_p2.set("description", p.description).set("messages", pval)
           return rpc_ok(id, res_p2)
         }
@@ -487,7 +487,7 @@ pub impl McpServer {
   }
 
   // Stdio NDJSON line-delimited JSON-RPC 2.0 transport helpers
-  fn handle_stdio_line(self, line: string): string {
+  fn handle_stdio_line(self, line: string) -> string {
     let trimmed = line.trim()
     if trimmed == "" {
       return ""
@@ -495,8 +495,8 @@ pub impl McpServer {
     return self.handle_jsonrpc(trimmed)
   }
 
-  fn serve_stdio_lines(self, lines: list<string>): list<string> {
-    let out: list<string> = []
+  fn serve_stdio_lines(self, lines: list<string>) -> list<string> {
+    let mut out: list<string> = []
     for line in lines {
       let reply = self.handle_stdio_line(line)
       if reply != "" {
@@ -506,8 +506,8 @@ pub impl McpServer {
     return out
   }
 
-  fn serve_stdio_channels(self, in_ch: channel<string>, out_ch: channel<string>, max_messages: int = 0, ctx: any = nil): int {
-    let processed = 0
+  fn serve_stdio_channels(self, in_ch: channel<string>, out_ch: channel<string>, max_messages: int = 0, ctx: any = nil) -> int {
+    let mut processed = 0
     while max_messages <= 0 or processed < max_messages {
       if ctx != nil and ctx.is_cancelled() {
         break
@@ -529,8 +529,8 @@ pub impl McpServer {
     return processed
   }
 
-  fn serve_stdio_stream(self, stream: tcp_stream, ctx: any = nil): int {
-    let processed = 0
+  fn serve_stdio_stream(self, stream: tcp_stream, ctx: any = nil) -> int {
+    let mut processed = 0
     while true {
       if ctx != nil and ctx.is_cancelled() {
         break
@@ -552,7 +552,7 @@ pub impl McpServer {
     return processed
   }
 
-  fn dispatch_http(self, req: HttpRequest, stream: tcp_stream | tls_stream): any {
+  fn dispatch_http(self, req: HttpRequest, stream: tcp_stream | tls_stream) -> any {
     if req.path == "/health" and req.method == "GET" {
       return json_response(200, { "status": "ok", "server": self.name, "version": self.version})
     }
@@ -572,20 +572,20 @@ pub impl McpServer {
     return json_response(404, { "error": "not found", "path": req.path})
   }
 
-  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576): int {
+  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
     let handler = fn(req: HttpRequest, stream: tcp_stream | tls_stream) { self.dispatch_http(req, stream)}
     return serve_listener(listener, handler, max_requests, ctx, max_body_bytes)
   }
 
-  fn serve_http(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576): int {
+  fn serve_http(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
     let listener = tcp_listen(addr)
     let n = self.serve_listener(listener, max_requests, ctx, max_body_bytes)
     listener.close()
     return n
   }
 
-  fn serve_https(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576): int {
-    let cfg: dict<string, any> = {}
+  fn serve_https(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
+    let mut cfg: dict<string, any> = {}
     cfg = cfg.set("cert_pem", cert_pem)
     cfg = cfg.set("key_pem", key_pem)
     cfg = cfg.set("alpn", ["http/1.1"])
@@ -596,16 +596,16 @@ pub impl McpServer {
   }
 }
 
-pub fn call_http(addr: string, method: string, params: dict<string, any>, id: int = 1, timeout_ms: int = 5000): result<dict<string, any>, string> {
-  let req_obj: dict<string, any> = {}
+pub fn call_http(addr: string, method: string, params: dict<string, any>, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> {
+  let mut req_obj: dict<string, any> = {}
   req_obj = req_obj.set("jsonrpc", "2.0").set("id", id).set("method", method).set("params", params)
   let payload = json.stringify(req_obj)
   let resp = try_call(fn() { post(addr, "/mcp", payload, "application/json", timeout_ms)})?
   return decode_mcp_http_response(resp)
 }
 
-pub fn call_https(addr: string, method: string, params: dict<string, any>, server_name: string = "", tls_config: dict<string, any> = {}, id: int = 1, timeout_ms: int = 5000): result<dict<string, any>, string> {
-  let req_obj: dict<string, any> = {}
+pub fn call_https(addr: string, method: string, params: dict<string, any>, server_name: string = "", tls_config: dict<string, any> = {}, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> {
+  let mut req_obj: dict<string, any> = {}
   req_obj = req_obj.set("jsonrpc", "2.0").set("id", id).set("method", method).set("params", params)
   let payload = json.stringify(req_obj)
   let resp = try_call(fn() { https_post(addr, "/mcp", payload, server_name, "application/json", tls_config, timeout_ms)})?

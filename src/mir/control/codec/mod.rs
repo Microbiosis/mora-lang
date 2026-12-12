@@ -155,35 +155,35 @@ mod tests {
     #[test]
     fn roundtrip_complex_control_program_preserves_semantics() {
         let src = r#"
-struct Pair
+struct Pair {
   a: int
   b: int = 10
-end
+}
 
-enum Choice
+enum Choice {
   Left(int)
   Right(string)
-end
+}
 
-trait Scorable
-  task score(self): int
-end
+trait Scorable {
+  fn score(self) -> int
+}
 
-impl Scorable for Pair
-  task score(self): int
+impl Scorable for Pair {
+  fn score(self) -> int {
     return self.a * 2 + self.b
-  end
-end
+  }
+}
 
 effect Ask(int): int
 
-task run_all(x: int = 3): int
+fn run_all(x: int = 3) -> int {
   let p = Pair(a=x)
   let c = Choice::Left(p.score())
-  let base = match c with
+  let base = match c {
     Choice::Left(n) -> n
     Choice::Right(_) -> 0
-  end
+  }
   let eff_val = handle Ask {
     let v = perform Ask(base)
     v + 1
@@ -192,19 +192,19 @@ task run_all(x: int = 3): int
   }
   let ch = channel(2)
   ch.send(eff_val)
-  select
+  select {
     case v = ch.recv() => print(v)
     default -> print(-1)
-  end
+  }
   let got = eff_val
   let t = Tensor::full([2, 3], 2.0)
   let sl = t[0..1, 1..3]
-  let n = 0
-  no_grad
-    assign n = int(sl.sum())
-  end
+  let mut n = 0
+  no_grad {
+    n = int(sl.sum())
+  }
   return got + n
-end
+}
 
 run_all(7)
 "#;
@@ -284,25 +284,25 @@ run_all(7)
     #[test]
     fn fresh_local_cell_morabc02_opcode_51_roundtrip() {
         let src = r#"
-task make_counters(): list<int>
-  let fns: list<any> = []
-  for base in [10, 20, 30]
-    let acc = base
-    let f = fn()
-      assign acc = acc + 1
+fn make_counters() -> list<int> {
+  let mut fns: list<any> = []
+  for base in [10, 20, 30] {
+    let mut acc = base
+    let f = fn() {
+      acc = acc + 1
       return acc
-    end
-    assign fns = fns.push(f)
-  end
-  let out: list<int> = []
-  for f in fns
-    assign out = out.push(f())
-  end
-  for f in fns
-    assign out = out.push(f())
-  end
+    }
+    fns = fns.push(f)
+  }
+  let mut out: list<int> = []
+  for f in fns {
+    out = out.push(f())
+  }
+  for f in fns {
+    out = out.push(f())
+  }
   return out
-end
+}
 make_counters()
 "#;
         let mut prog = compile_control(src);
@@ -360,40 +360,40 @@ make_counters()
     #[test]
     fn roundtrip_try_and_defer_opcodes_52_53_54() {
         let src = r#"
-enum Res<T, E>
+enum Res<T, E> {
   Ok(T)
   Err(E)
-end
+}
 
 let log = atom([])
 
-task step(x: int): Res<int, string>
-  if x < 0
+fn step(x: int) -> Res<int, string> {
+  if x < 0 {
     return Res::Err("neg")
-  end
+  }
   return Res::Ok(x * 10)
-end
+}
 
-task run(a: int, b: int): Res<int, string>
+fn run(a: int, b: int) -> Res<int, string> {
   defer swap(log, fn(xs) => xs.push("d1"))
   let v1 = step(a)?
-  defer do
+  defer {
     swap(log, fn(xs) => xs.push("d2"))
-  end
+  }
   let v2 = step(b)?
   return Res::Ok(v1 + v2)
-end
+}
 
 let r1 = run(2, 3)
 let r2 = run(2, -1)
-let out_ok = match r1 with
+let out_ok = match r1 {
   Res::Ok(v) -> v
   Res::Err(_) -> -1
-end
-let out_err = match r2 with
+}
+let out_err = match r2 {
   Res::Ok(_) -> ""
   Res::Err(e) -> e
-end
+}
 [out_ok, out_err, deref(log)]
 "#;
         let mut prog = compile_control(src);
@@ -459,31 +459,31 @@ end
         let src = r#"
 fbip_reset_stats()
 
-struct Pair
+struct Pair {
   a: dict<string, int>
   b: int
-end
+}
 
-task inspect_len(d: dict<string, int>): int
+fn inspect_len(d: dict<string, int>) -> int {
   return d.len()
-end
+}
 
-task rebuild(p: Pair): Pair
+fn rebuild(p: Pair) -> Pair {
   return Pair(a = p.a.set("x", 9), b = p.b + 1)
-end
+}
 
-task branch_use(cond: bool, x: dict<string, int>): int
+fn branch_use(cond: bool, x: dict<string, int>) -> int {
   let tmp = {"unused": 1}
   let n0 = inspect_len(x)
-  if cond then
+  if cond {
     return x.set("k", n0).len()
-  else
+  } else {
     return n0
-  end
-end
+  }
+}
 
-let g = {"a": 1}
-assign g = g.set("b", 2)
+let mut g = {"a": 1}
+g = g.set("b", 2)
 let p = rebuild(Pair(a = {"m": 1}, b = 4))
 let n1 = inspect_len(g)
 let n2 = branch_use(false, g)
@@ -588,7 +588,7 @@ let st = fbip_stats()
     fn morabc02_roundtrips_trace_value_and_grad_dag_builtin_tag_53() {
         let src = r#"
 let x = tensor([1.0, -2.0, 3.0])
-let dag = trace_value_and_grad_dag(fn(a) (a * a + a.relu()).sum() end, x)
+let dag = trace_value_and_grad_dag(fn(a) { (a * a + a.relu()).sum() }, x)
 let out = dag.run_multi(x)
 [out.len(), float(out[0].item()), float(out[1][0]), float(out[1][1]), float(out[1][2])]
 "#;
@@ -616,14 +616,14 @@ let out = dag.run_multi(x)
     #[test]
     fn morabc02_v7_roundtrips_project_field_slots() {
         let src = r#"
-struct Pair
+struct Pair {
   left: int
   right: string
-end
+}
 
-task score(p: Pair): int
+fn score(p: Pair) -> int {
   return p.left + p.right.byte_len()
-end
+}
 
 score(Pair(left = 30, right = "twelve"))
 "#;

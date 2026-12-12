@@ -45,7 +45,7 @@ fn g6_std_os_and_checked_path_capabilities_confined_and_unrestricted() {
         .expect("confined runtime");
 
     let src = r#"
-import "std/os"
+mod "std/os"
 
 let sub: checked_path = check_path("workspace")
 sub.mkdir()
@@ -57,7 +57,7 @@ let content = doc.read_text()
 let same = doc == sub.join("notes.txt")
 let entries = list_dir(sub)
 
--- Isolated chdir inside confined sandbox (does not mutate process cwd)
+// Isolated chdir inside confined sandbox (does not mutate process cwd)
 let before_cwd = cwd()
 chdir(sub)
 let after_cwd = cwd()
@@ -89,7 +89,7 @@ let rel_read = check_path("notes.txt").read_text()
     let out_un = as_str_list(
         compile_check_and_run_with(
             r#"
-import "std/os"
+mod "std/os"
 [str(is_confined()), env_or("__MORA_DEFINITELY_UNSET_G6_VAR__", "fallback_ok")]
 "#,
             &mut unrestricted,
@@ -110,7 +110,7 @@ fn g6_checked_path_confined_sandbox_blocks_escapes_and_enforces_pure_effects() {
         .expect("confined");
     let e1 = compile_check_and_run_with(
         r#"
-import "std/os"
+mod "std/os"
 check_path("../escape.txt")
 "#,
         &mut c1,
@@ -127,7 +127,7 @@ check_path("../escape.txt")
         .expect("confined");
     let e2 = compile_check_and_run_with(
         r#"
-import "std/os"
+mod "std/os"
 let sub = check_path("inner")
 sub.mkdir()
 sub.join("../../escape.txt")
@@ -146,7 +146,7 @@ sub.join("../../escape.txt")
         .expect("confined");
     let e3 = compile_check_and_run_with(
         r#"
-import "std/os"
+mod "std/os"
 env("PATH")
 "#,
         &mut c3,
@@ -159,10 +159,10 @@ env("PATH")
 
     // 4. Static HM effect check: pure `basename`/`extname` allowed in `! pure`, disk `read_text` rejected in `! pure`!
     let pure_ok = r#"
-import "std/os"
-task inspect_name(p: checked_path): string ! pure
+mod "std/os"
+fn inspect_name(p: checked_path) -> string pure {
   return p.basename() + "|" + p.extname()
-end
+}
 let p = check_path("demo.mora")
 inspect_name(p)
 "#;
@@ -173,9 +173,9 @@ inspect_name(p)
     assert_eq!(v, Value::String("demo.mora|.mora".to_string()));
 
     let pure_viol = r#"
-task illegal_read(p: checked_path): string ! pure
+fn illegal_read(p: checked_path) -> string pure {
   return p.read_text()
-end
+}
 "#;
     let (_, w) = mora::test_support::pipeline::compile(pure_viol).expect("parse");
     let errs = mora::test_support::pipeline::errors_of(&w);
@@ -193,9 +193,9 @@ fn g6_std_io_buffered_streams_lines_binary_and_async_io() {
         .expect("confined");
 
     let src = r#"
-import "std/io"
+mod "std/io"
 
--- 1. BufWriter + read_lines + file_size + copy_stream
+// 1. BufWriter + read_lines + file_size + copy_stream
 let p = open_path("log.txt")
 let w0 = buf_writer(p)
 let w1 = w0.writeln("alpha").writeln("beta").write("gamma")
@@ -206,7 +206,7 @@ let lines = read_lines(p)
 let copied_bytes = copy_stream(p, "log_copy.txt")
 let sz = file_size("log_copy.txt")
 
--- 2. BufReader chunked streaming reads over `checked_path`
+// 2. BufReader chunked streaming reads over `checked_path`
 let r0 = buf_reader("log_copy.txt", 6)
 let rem0 = r0.remaining()
 let c1 = r0.read_chunk(6)
@@ -218,7 +218,7 @@ let r3 = c3.next
 let c4 = r3.read_chunk(16)
 let total_chunk_bytes = c1.data.len() + c2.data.len() + c3.data.len() + c4.bytes_read
 
--- 3. First-class `bytes` & async `spawn`-backed file I/O
+// 3. First-class `bytes` & async `spawn`-backed file I/O
 let bw0 = byte_buf_writer("bin.dat")
 let bw1 = bw0.write_bytes(b"\xde\xad").write_bytes(bytes_from_hex("beef")).flush()
 let hex_back = read_bytes("bin.dat").to_hex()
@@ -250,20 +250,20 @@ let async_back = r_handle.join()
 fn g6_core_runtime_fiber_registry_sharing_and_list_matmul_parity() {
     let mut core = mora::test_support::pipeline::runtime();
     let src = r#"
-struct Counter
+struct Counter {
   base: int
-end
+}
 
-impl Counter
-  task add_to(self, x: int): int
+impl Counter {
+  fn add_to(self, x: int) -> int {
     return self.base + x
-  end
-end
+  }
+}
 
--- Spawn concurrent fibers sharing TypeMetadataRegistry while computing isolated autograd + list matmul!
+// Spawn concurrent fibers sharing TypeMetadataRegistry while computing isolated autograd + list matmul!
 let c = Counter(base=10)
-let h1 = spawn fn() c.add_to(5) end
-let h2 = spawn fn() c.add_to(20) end
+let h1 = spawn fn() { c.add_to(5) }
+let h2 = spawn fn() { c.add_to(20) }
 let m = [[1, 2], [3, 4]] @ [[5, 6], [7, 8]]
 [str(h1.join()), str(h2.join()), str(m)]
 "#;

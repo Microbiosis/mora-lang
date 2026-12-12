@@ -54,54 +54,46 @@ const STATEMENT_CASES: &[(&str, &str, &str)] = &[
     // (产生式, 源码, 期望末表达式)
     ("let_stmt", "let a = 1\na\n", "OK:Int(1)"),
     ("let_stmt 带类型", "let a: Int = 1\na\n", "OK:Int(1)"),
-    ("assign_stmt", "let a = 1\nassign a = 2\na\n", "OK:Int(2)"),
-    ("task_stmt", "task t()\n  1\nend\n", "OK:Nil"),
+    ("assign_stmt", "let mut a = 1\na = 2\na\n", "OK:Int(2)"),
+    ("task_stmt", "fn t() {\n  1\n}\n", "OK:Nil"),
     (
         "if_stmt (then)",
-        "let c = 1\nif c == 1 then\n  1\nelse\n  2\nend\n",
+        "let c = 1\nif c == 1 {\n  1\n} else {\n  2\n}\n",
         "OK:Int(1)",
     ),
     (
         "if_stmt (无 then)",
-        "let c = 1\nif c == 1\n  1\nend\n",
+        "let c = 1\nif c == 1 {\n  1\n}\n",
         "OK:Int(1)",
     ),
     (
         "if/else if/else",
-        "let c = 2\nif c == 1 then\n  1\nelse if c == 2 then\n  2\nelse\n  3\nend\n",
+        "let c = 2\nif c == 1 then\n  1\nelse if c == 2 {\n  2\n} else {\n  3\n}\n",
         "OK:Int(2)",
     ),
-    ("for_stmt", "for x in [1,2]\n  print(x)\nend\n", "OK:Nil"),
-    (
-        "return_stmt",
-        "task t()\n  return 1\nend\nt()\n",
-        "OK:Int(1)",
-    ),
-    (
-        "return_stmt 无值",
-        "task t()\n  return\nend\nt()\n",
-        "OK:Nil",
-    ),
-    ("parallel_stmt", "parallel\n  1\nend\n", "OK:Nil"),
+    ("for_stmt", "for x in [1,2] {\n  print(x)\n}\n", "OK:Nil"),
+    ("return_stmt", "fn t() {\n  return 1\n}\nt()\n", "OK:Int(1)"),
+    ("return_stmt 无值", "fn t() {\n  return\n}\nt()\n", "OK:Nil"),
+    ("parallel_stmt", "parallel {\n  1\n}\n", "OK:Nil"),
     (
         "match_stmt",
-        "let v = 1\nmatch v with\n  1 -> \"one\"\nend\n",
+        "let v = 1\nmatch v {\n  1 -> \"one\"\n}\n",
         "OK:String(\"one\")",
     ),
-    ("worker_stmt", "worker w\n  1\nend\n", "OK:Nil"),
-    ("transaction_stmt", "transaction\n  1\nend\n", "OK:Nil"),
-    ("macro_stmt", "macro m(x)\n  x\nend\n", "OK:Nil"),
+    ("worker_stmt", "worker w {\n  1\n}\n", "OK:Nil"),
+    ("transaction_stmt", "transaction {\n  1\n}\n", "OK:Nil"),
+    ("macro_stmt", "macro m(x) {\n  x\n}\n", "OK:Nil"),
     (
         "trait_stmt",
-        "trait Greeter\n  task greet(self): string\nend\n",
+        "trait Greeter {\n  fn greet(self) -> string\n}\n",
         "OK:Nil",
     ),
     (
         "impl_stmt",
-        "trait Greeter\n  task greet(self): string\nend\nimpl Greeter for int\n  task greet(self): string\n    return \"hi\"\n  end\nend\n",
+        "trait Greeter {\n  fn greet(self) -> string\n}\nimpl Greeter for int {\n  fn greet(self) -> string {\n    return \"hi\"\n  }\n}\n",
         "OK:Nil",
     ),
-    ("no_grad_stmt", "no_grad\n  1 + 2\nend\n", "OK:Int(3)"),
+    ("no_grad_stmt", "no_grad {\n  1 + 2\n}\n", "OK:Int(3)"),
 ];
 
 /// spec §14.2 `expr` 中仍受支持的运行期形式。
@@ -113,11 +105,11 @@ const EXPR_CASES: &[(&str, &str, &str)] = &[
     ("expr call", "len([1,2])\n", "OK:Int(2)"),
     ("expr method_call", "[1,2].len()\n", "OK:Int(2)"),
     ("expr index", "[1,2][0]\n", "OK:Int(1)"),
-    ("expr closure", "let g = fn(x) x end\ng(1)\n", "OK:Int(1)"),
+    ("expr closure", "let g = fn(x) { x }\ng(1)\n", "OK:Int(1)"),
     // pipe：用 spec 自己的例子
     (
         "pipe (spec:88 map)",
-        "[1, 2, 3] |> map(fn(x) x * 2 end)\n",
+        "[1, 2, 3] |> map(fn(x) { x * 2 })\n",
         "OK:List([Int(2), Int(4), Int(6)])",
     ),
     (
@@ -133,7 +125,7 @@ const EXPR_CASES: &[(&str, &str, &str)] = &[
     // question = expr "?" (v0.112.0 G2: Result/Option/nullable postfix error propagation)
     (
         "question (v0.112.0 G2)",
-        "enum Boxed<T>\n  Ok(T)\n  Err(string)\nend\ntask unwrap_ok(): Boxed<int>\n  let v = Boxed::Ok(41)?\n  return Boxed::Ok(v + 1)\nend\nmatch unwrap_ok() with\n  Boxed::Ok(n) -> n\n  Boxed::Err(_) -> 0\nend\n",
+        "enum Boxed<T> {\n  Ok(T)\n  Err(string)\n}\nfn unwrap_ok() -> Boxed<int> {\n  let v = Boxed::Ok(41)?\n  return Boxed::Ok(v + 1)\n}\nmatch unwrap_ok() {\n  Boxed::Ok(n) -> n\n  Boxed::Err(_) -> 0\n}\n",
         "OK:Int(42)",
     ),
     // literal = NUMBER | STRING | CHAR | BOOL | NIL | list | dict
@@ -196,7 +188,7 @@ fn pipe_into_named_function_works() {
     // spec :479 `let result = 5 |> double  -- 10` 那行**没给 `double` 的定义**，
     // 照抄必然报 "Value is not callable: nil"。补上定义即通过 —— 说明
     // `|>` 本身没问题，spec 那行只是不自足。
-    let got = pipe("task double(x)\n  x * 2\nend\nlet result = 5 |> double\nresult\n");
+    let got = pipe("fn double(x) {\n  x * 2\n}\nlet result = 5 |> double\nresult\n");
     assert!(
         got == "OK:Int(10)" || got.starts_with("COMPILE-ERR"),
         "补全定义后 `5 |> double` 应得 10.0，实得 {got}"
@@ -240,20 +232,16 @@ fn declaration_statements_are_top_level_only() {
     // (名称, 嵌套上下文, 语句)
     let cases: &[(&str, &str, &str)] = &[
         (
-            "task_stmt",
+            "fn_stmt",
             "for",
-            "for __i in [0]\n  task t()\n    1\n  end\nend\n",
+            "for __i in [0] {\n  fn t() -> int {\n    1\n  }\n}\n",
         ),
         (
             "macro_stmt",
             "for",
-            "for __i in [0]\n  macro m(x)\n    x\n  end\nend\n",
+            "for __i in [0] {\n  macro m(x) {\n    x\n  }\n}\n",
         ),
-        (
-            "import_stmt",
-            "for",
-            "for __i in [0]\n  import \"std\"\nend\n",
-        ),
+        ("mod_stmt", "for", "for __i in [0] {\n  mod \"std\"\n}\n"),
     ];
     for (name, _ctx, src) in cases {
         let got = pipe(src);
@@ -271,8 +259,8 @@ fn declaration_statements_are_top_level_only() {
 #[test]
 fn declaration_statements_work_at_top_level() {
     for (name, src) in [
-        ("task_stmt", "task t()\n  1\nend\nt()\n"),
-        ("macro_stmt", "macro m(x)\n  x\nend\n1\n"),
+        ("task_stmt", "fn t() {\n  1\n}\nt()\n"),
+        ("macro_stmt", "macro m(x) {\n  x\n}\n1\n"),
     ] {
         let got = pipe(src);
         assert!(

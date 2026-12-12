@@ -217,21 +217,19 @@ mod tests {
         assert!(looks_like_http_error_page("502 Bad Gateway\n"));
         // 正常 Mora 源码不该被误判。
         assert!(!looks_like_http_error_page(
-            "export task hello()\n  return \"hi\"\nend\n"
+            "pub fn hello() {\n  return \"hi\"\n}\n"
         ));
         assert!(!looks_like_http_error_page("print(\"404 Not Found\")\n"));
     }
 
     #[test]
     fn valid_mora_compiles_and_error_page_does_not() {
-        assert!(compiles_as_mora(
-            "export task hello()\n  return \"hi\"\nend\n"
-        ));
+        assert!(compiles_as_mora("pub fn hello() {\n  return \"hi\"\n}\n"));
         assert!(!compiles_as_mora("<html><body>404 Not Found</body></html>"));
         // 容错 CST 会为 EOF 截断的声明做恢复（不产生 ErrorNode），因此「末尾缺右括号」
         // 不构成语法错误；这里用**不可能恢复**的 token 序列验证语法层拒绝路径。
         assert!(!compiles_as_mora("let = = =\n"));
         // 反向对照：EOF 截断在容错口径下按可恢复处理（不误删残留包）。
-        assert!(compiles_as_mora("export task broken(\n"));
+        assert!(compiles_as_mora("pub fn broken(\n"));
     }
 }

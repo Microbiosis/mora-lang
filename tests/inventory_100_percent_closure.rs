@@ -91,18 +91,18 @@ fn inventory_100_guard_zero_result_string_and_no_legacy_duplicates() {
 #[test]
 fn inventory_100_std_json_with_compile_time_struct_tags() {
     let src = r#"
-import "std/json"
+mod "std/json"
 
-struct UserPayload
-  user_id: int @tag(json = "id")
-  display_name: string @tag(json = "name")
-  bio: string = "" @tag(json = "bio,omitempty")
-  secret_token: string = "hidden" @tag(json = "-")
-end
+struct UserPayload {
+  user_id: int #[tag(json = "id")]
+  display_name: string #[tag(json = "name")]
+  bio: string = "" #[tag(json = "bio,omitempty")]
+  secret_token: string = "hidden" #[tag(json = "-")]
+}
 
 let tags = UserPayload::tags()
-let fields: dict<string, any> = {}
-assign fields = fields.set("user_id", 7).set("display_name", "Ada").set("bio", "").set("secret_token", "top-secret")
+let mut fields: dict<string, any> = {}
+fields = fields.set("user_id", 7).set("display_name", "Ada").set("bio", "").set("secret_token", "top-secret")
 
 let encoded = json_encode_tagged(fields, tags)
 let raw_obj = json_decode_object(encoded)
@@ -166,30 +166,30 @@ assert_eq(t.numel(), 64)
 
     // 2. Unified EffectRow tracking for IO, Async, Autograd, and TensorMutate
     let eff_src = r#"
-task io_reader(path: string): string
+fn io_reader(path: string) -> string {
   return file.read_text(path)
-end
+}
 
-task async_sleeper(): nil
+fn async_sleeper() -> nil {
   sleep(1)
   return nil
-end
+}
 
-task async_spawner(): int
-  let h = spawn fn() 42 end
+fn async_spawner() -> int {
+  let h = spawn fn() { 42 }
   return h.join()
-end
+}
 
-task net_client(addr: string): string
+fn net_client(addr: string) -> string {
   let s = tcp_connect(addr)
   let data = s.read(64)
   s.close()
   return data
-end
+}
 
-task pure_math(x: int): int
+fn pure_math(x: int) -> int {
   return x * 2 + 1
-end
+}
 "#;
     let errs = mora::test_support::pipeline::type_errors(eff_src).expect("parse eff_src");
     assert!(errs.is_empty(), "eff_src errs: {errs:?}");
@@ -227,58 +227,58 @@ fn p5_1a_per_iteration_loop_closure_scoping_in_while_and_for_with_spawn() {
     // Directly spawn closures capturing loop-body `let` variables AND `for` variables
     // (including mutable loop locals AND 4-rank ProcessGroup collectives directly in a `while` loop!)
     let src = r#"
--- 1. Top-level `while` loop spawning 4-rank ProcessGroup directly via closure capture!
+// 1. Top-level `while` loop spawning 4-rank ProcessGroup directly via closure capture!
 let pg = process_group(4)
 let ranks = pg.ranks()
-let handles: list<any> = []
-let r = 0
-while r < 4
+let mut handles: list<any> = []
+let mut r = 0
+while r < 4 {
   let my_pg = ranks[r]
   let my_r = r
-  let h = spawn fn()
+  let h = spawn fn() {
     let t = Tensor::from_list([float(my_r + 1)], "f64")
     let out = my_pg.all_reduce(t, "sum")
     return out.sum() + float(my_r)
-  end
-  assign handles = handles.push(h)
-  assign r = r + 1
-end
-let i = 0
-while i < 4
+  }
+  handles = handles.push(h)
+  r = r + 1
+}
+let mut i = 0
+while i < 4 {
   assert_eq(handles[i].join(), 10.0 + float(i))
-  assign i = i + 1
-end
+  i = i + 1
+}
 
--- 2. `for` loop closure capture (both immutable and mutable per-iteration cells) inside a task!
-task make_adders(): list<int>
-  let fns: list<any> = []
-  for x in [10, 20, 30, 40]
-    let acc = x
-    let bump = fn()
-      assign acc = acc + 1
+// 2. `for` loop closure capture (both immutable and mutable per-iteration cells) inside a task!
+fn make_adders() -> list<int> {
+  let mut fns: list<any> = []
+  for x in [10, 20, 30, 40] {
+    let mut acc = x
+    let bump = fn() {
+      acc = acc + 1
       return acc
-    end
-    assign fns = fns.push(bump)
-  end
-  let res: list<int> = []
-  for f in fns
-    assign res = res.push(f())
-  end
-  -- Second call verifies each closure kept its own independent mutable cell!
-  for f in fns
-    assign res = res.push(f())
-  end
+    }
+    fns = fns.push(bump)
+  }
+  let mut res: list<int> = []
+  for f in fns {
+    res = res.push(f())
+  }
+  // Second call verifies each closure kept its own independent mutable cell!
+  for f in fns {
+    res = res.push(f())
+  }
   return res
-end
+}
 
 let got = make_adders()
 assert_eq(got, [11, 21, 31, 41, 12, 22, 32, 42])
 
--- 3. Re-binding an outer accumulator inside a loop still works cleanly!
+// 3. Re-binding an outer accumulator inside a loop still works cleanly!
 let outer_sum = 0
-for k in [1, 2, 3, 4]
+for k in [1, 2, 3, 4] {
   let outer_sum = outer_sum + k
-end
+}
 assert_eq(outer_sum, 10)
 true
 "#;
@@ -291,58 +291,63 @@ fn p5_1a_match_in_loop_nested_32_fibers_opt2_and_morabc02_roundtrip() {
     use mora::mir::control::{OptLevel, optimize_program};
 
     let src = r#"
-enum Boxed
+enum Boxed {
   Val(int)
-end
+}
 
--- 1. `match` pattern bindings inside a loop captured & mutated by closures
-task test_match_in_loop(): list<int>
+fn make_counter(v: int) {
+  let mut cell = [v]
+  return fn() {
+    cell[0] = cell[0] + 1
+    return cell[0]
+  }
+}
+
+// 1. `match` pattern bindings inside a loop captured & mutated by closures
+fn test_match_in_loop() -> list<int> {
   let items = [Boxed::Val(100), Boxed::Val(200), Boxed::Val(300)]
-  let fns: list<any> = []
-  for it in items
-    let inc = match it with
-      Boxed::Val(v) => fn()
-        assign v = v + 1
-        return v
-      end
-    end
-    assign fns = fns.push(inc)
-  end
-  let out: list<int> = []
-  for f in fns
-    assign out = out.push(f())
-  end
-  for f in fns
-    assign out = out.push(f())
-  end
+  let mut fns: list<any> = []
+  for it in items {
+    let inc = match it {
+      Boxed::Val(v) => make_counter(v)
+    }
+    fns = fns.push(inc)
+  }
+  let mut out: list<int> = []
+  for f in fns {
+    out = out.push(f())
+  }
+  for f in fns {
+    out = out.push(f())
+  }
   return out
-end
+}
 
 assert_eq(test_match_in_loop(), [101, 201, 301, 102, 202, 302])
 
--- 2. 32 concurrent fibers spawned from nested loops capturing outer + inner loop vars
-let handles: list<any> = []
-let i = 0
-while i < 4
+// 2. 32 concurrent fibers spawned from nested loops capturing outer + inner loop vars
+let mut handles: list<any> = []
+let mut i = 0
+while i < 4 {
   let outer_i = i
-  for j in [0, 1, 2, 3, 4, 5, 6, 7]
-    let h = spawn fn()
+  for j in [0, 1, 2, 3, 4, 5, 6, 7] {
+    let h = spawn fn() {
       return outer_i * 10 + j
-    end
-    assign handles = handles.push(h)
-  end
-  assign i = i + 1
-end
+    }
+    handles = handles.push(h)
+  }
+  i = i + 1
+}
 
-let total = 0
-let k = 0
-while k < 32
+let mut total = 0
+let mut k = 0
+while k < 32 {
   let expected = (k / 8) * 10 + (k % 8)
   let got = handles[k].join()
   assert_eq(got, expected)
-  assign total = total + got
-  assign k = k + 1
-end
+  total = total + got
+  k = k + 1
+}
 total
 "#;
 

@@ -30,7 +30,7 @@ use mora::test_support::TempDir;
 use std::process::Command;
 
 /// 有副作用的 rhs：一个打印一行、返回 `true` 的 task。
-const BUMP_TASK: &str = "task bump() : bool\n  print(\"BUMP\")\n  return true\nend\n";
+const BUMP_TASK: &str = "fn bump() -> bool {\n  print(\"BUMP\")\n  return true\n}\n";
 
 /// 跑一个程序，返回 `(stdout, stderr, 退出码)`。
 ///

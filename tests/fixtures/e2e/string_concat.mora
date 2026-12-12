@@ -1,5 +1,5 @@
-task main()
+fn main() {
   let greeting = "hello"
   let name = "world"
   print(greeting + ", " + name)
-end
+}

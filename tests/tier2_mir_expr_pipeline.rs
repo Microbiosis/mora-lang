@@ -190,41 +190,41 @@ fn v3_typecheck_then_lower_succeeds() {
 
 #[test]
 fn v3_pipeline_let_then_variable_runs() {
-    run_v3_pipeline("task main()\n  let x = 42\nend")
+    run_v3_pipeline("fn main() {\n  let x = 42\n}")
         .expect("V3 pipeline should execute let + variable");
 }
 
 #[test]
 fn v3_pipeline_binary_expression_runs() {
-    run_v3_pipeline("task main()\n  let result = 1 + 2\nend")
+    run_v3_pipeline("fn main() {\n  let result = 1 + 2\n}")
         .expect("V3 pipeline should execute binary expression");
 }
 
 #[test]
 fn v3_pipeline_nested_binary_runs() {
-    run_v3_pipeline("task main()\n  let result = (1 + 2) * 3\nend")
+    run_v3_pipeline("fn main() {\n  let result = (1 + 2) * 3\n}")
         .expect("V3 pipeline should execute nested binary");
 }
 
 #[test]
 fn v3_pipeline_list_literal_runs() {
-    run_v3_pipeline("task main()\n  let xs = [1, 2, 3]\nend")
+    run_v3_pipeline("fn main() {\n  let xs = [1, 2, 3]\n}")
         .expect("V3 pipeline should execute list literal");
 }
 
 #[test]
 fn v3_pipeline_dict_literal_runs() {
     run_v3_pipeline(
-        r#"task main()
+        r#"fn main() {
   let d = {"key": "value"}
-end"#,
+}"#,
     )
     .expect("V3 pipeline should execute dict literal");
 }
 
 #[test]
 fn v3_pipeline_multiple_statements_runs() {
-    run_v3_pipeline("task main()\n  let a = 1\n  let b = 2\n  let c = a + b\nend")
+    run_v3_pipeline("fn main() {\n  let a = 1\n  let b = 2\n  let c = a + b\n}")
         .expect("V3 pipeline should execute multiple statements");
 }
 
@@ -235,19 +235,19 @@ fn v3_pipeline_multiple_statements_runs() {
 #[test]
 fn v3_pipeline_if_else_runs() {
     run_v3_pipeline(
-        "task main()\n  let x = 5\n  if x > 3 { print(\"big\") } else { print(\"small\") }\nend",
+        "fn main() {\n  let x = 5\n  if x > 3 { print(\"big\") } else { print(\"small\") }\n}",
     )
     .expect("if-else should run");
 }
 
 #[test]
 fn v3_pipeline_for_loop_runs() {
-    run_v3_pipeline("task main()\n  let total = 0\n  for i in [1, 2, 3] { total = total + i }\n  print(total)\nend").expect("for loop should run");
+    run_v3_pipeline("fn main() {\n  let mut total = 0\n  for i in [1, 2, 3] { total = total + i }\n  print(total)\n}").expect("for loop should run");
 }
 
 #[test]
 fn v3_pipeline_function_call_runs() {
-    run_v3_pipeline("task main()\n  print(42)\nend").expect("function call should run");
+    run_v3_pipeline("fn main() {\n  print(42)\n}").expect("function call should run");
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn v3_pipeline_match_runs() {
 
 #[test]
 fn v3_pipeline_closure_runs() {
-    run_v3_pipeline("let f = fn(x) x * 2 end\nprint(f(21))").expect("closure should run");
+    run_v3_pipeline("let f = fn(x) { x * 2 }\nprint(f(21))").expect("closure should run");
 }
 
 // ===================================================================
@@ -303,13 +303,13 @@ fn v3_pipeline_nested_if_runs() {
 
 #[test]
 fn v3_pipeline_task_define_and_call_runs() {
-    run_v3_pipeline("task add(a, b)\n  a + b\nend\nprint(add(1, 2))")
+    run_v3_pipeline("fn add(a, b) {\n  a + b\n}\nprint(add(1, 2))")
         .expect("task define and call should run");
 }
 
 #[test]
 fn v3_pipeline_closure_capture_runs() {
-    run_v3_pipeline("let base = 10\nlet offset = fn(x) x + base end\nprint(offset(5))")
+    run_v3_pipeline("let base = 10\nlet offset = fn(x) { x + base }\nprint(offset(5))")
         .expect("closure capture should run");
 }
 

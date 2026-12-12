@@ -220,14 +220,14 @@ fn u64_constant_folding_preserves_full_payload() {
 #[test]
 fn user_defined_conversion_methods_keep_authoritative_dispatch() {
     let source = r#"
-impl int
-  task to(self, value: string): string
+impl int {
+  fn to(self, value: string) -> string {
     return "user:" + value
-  end
-  task to_dtype(self, dtype: string): string
+  }
+  fn to_dtype(self, dtype: string) -> string {
     return "user_dtype:" + dtype
-  end
-end
+  }
+}
 let a = 7.to("i32")
 let b = 7.to_dtype(dtype="f16")
 [a, b]
@@ -246,20 +246,20 @@ let b = 7.to_dtype(dtype="f16")
 
 #[test]
 fn user_defined_conversion_named_arguments_are_validated() {
-    assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(bogus=\"i32\")\n").is_err());
-    assert!(elaborate("impl int\n  task to(self, value: string): string\n    return value\n  end\nend\n7.to(\"i32\", value=\"f16\")\n").is_err());
+    assert!(elaborate("impl int {\n  fn to(self, value: string) -> string {\n    return value\n  }\n}\n7.to(bogus=\"i32\")\n").is_err());
+    assert!(elaborate("impl int {\n  fn to(self, value: string) -> string {\n    return value\n  }\n}\n7.to(\"i32\", value=\"f16\")\n").is_err());
 }
 
 #[test]
 fn scalar_trait_default_to_dtype_controls_type_and_runtime() {
     let source = r#"
-trait Convert
-  task to_dtype(self, dtype: string): string
+trait Convert {
+  fn to_dtype(self, dtype: string) -> string {
     return "default:" + dtype
-  end
-end
-impl Convert for int
-end
+  }
+}
+impl Convert for int {
+}
 let converted = 7.to_dtype("f16")
 converted
 "#;
@@ -290,13 +290,13 @@ converted
 #[test]
 fn scalar_trait_default_to_int_controls_type_and_runtime() {
     let source = r#"
-trait Convert
-  task to_int(self): string
+trait Convert {
+  fn to_int(self) -> string {
     return "default:int"
-  end
-end
-impl Convert for int
-end
+  }
+}
+impl Convert for int {
+}
 let converted = 7.to_int()
 converted
 "#;
@@ -330,7 +330,7 @@ fn builtin_scalar_conversion_named_arguments_are_validated() {
 #[test]
 fn spurious_cast_plan_on_scalar_trait_default_fails_closed() {
     let mut program = typed(
-        "trait Convert\n  task to_dtype(self, dtype: string): f16\n    return 1.0f16\n  end\nend\nimpl Convert for int\nend\n7.to_dtype(\"i32\")\n",
+        "trait Convert {\n  fn to_dtype(self, dtype: string) -> f16 {\n    return 1.0f16\n  }\n}\nimpl Convert for int {\n}\n7.to_dtype(\"i32\")\n",
     );
     let call_id = program
         .program()
@@ -396,18 +396,18 @@ fn builtin_scalar_conversions_remain_available_without_user_traits() {
 #[test]
 fn supertrait_dispatch_prefers_the_most_derived_default() {
     let source = r#"
-trait Parent
-  task to_int(self): string
+trait Parent {
+  fn to_int(self) -> string {
     return "parent"
-  end
-end
-trait Child: Parent
-  task to_int(self): int
+  }
+}
+trait Child: Parent {
+  fn to_int(self) -> int {
     return 42
-  end
-end
-impl Child for int
-end
+  }
+}
+impl Child for int {
+}
 let converted = 7.to_int()
 converted
 "#;
@@ -441,19 +441,19 @@ converted
     assert_eq!(run(source), Value::Int(42));
 
     let explicit = r#"
-trait Parent
-  task to_int(self): string
+trait Parent {
+  fn to_int(self) -> string {
     return "parent"
-  end
-end
-trait Child: Parent
-  task to_int(self): int
-end
-impl Child for int
-  task to_int(self): int
+  }
+}
+trait Child: Parent {
+  fn to_int(self) -> int
+}
+impl Child for int {
+  fn to_int(self) -> int {
     return 43
-  end
-end
+  }
+}
 let converted = 7.to_int()
 converted
 "#;
@@ -464,23 +464,23 @@ converted
 #[test]
 fn dyn_child_dispatch_uses_static_child_contract() {
     let source = r#"
-trait Parent
-  task to_int(self): string
+trait Parent {
+  fn to_int(self) -> string {
     return "parent"
-  end
-end
-trait Child: Parent
-  task to_int(self): int
+  }
+}
+trait Child: Parent {
+  fn to_int(self) -> int {
     return 42
-  end
-end
-impl Parent for int
-  task to_int(self): string
+  }
+}
+impl Parent for int {
+  fn to_int(self) -> string {
     return "explicit-parent"
-  end
-end
-impl Child for int
-end
+  }
+}
+impl Child for int {
+}
 let child = 7 as dyn Child
 let converted = child.to_int()
 converted
@@ -524,39 +524,39 @@ converted
 fn independent_trait_dispatch_is_an_explicit_ambiguity() {
     for source in [
         r#"
-trait A
-  task to_int(self): int
+trait A {
+  fn to_int(self) -> int {
     return 1
-  end
-end
-trait B
-  task to_int(self): string
+  }
+}
+trait B {
+  fn to_int(self) -> string {
     return "b"
-  end
-end
-impl A for int
-end
-impl B for int
-end
+  }
+}
+impl A for int {
+}
+impl B for int {
+}
 7.to_int()
 "#,
         r#"
-trait A
-  task to_int(self): int
-end
-trait B
-  task to_int(self): string
-end
-impl A for int
-  task to_int(self): int
+trait A {
+  fn to_int(self) -> int
+}
+trait B {
+  fn to_int(self) -> string
+}
+impl A for int {
+  fn to_int(self) -> int {
     return 1
-  end
-end
-impl B for int
-  task to_int(self): string
+  }
+}
+impl B for int {
+  fn to_int(self) -> string {
     return "b"
-  end
-end
+  }
+}
 7.to_int()
 "#,
     ] {
@@ -571,16 +571,16 @@ end
 #[test]
 fn number_builtin_conversion_keywords_are_validated() {
     for source in [
-        "task f(x: number)\n  return x.to_int(bogus=1)\nend\n",
-        "task f(x: number)\n  return x.to_float(target=1)\nend\n",
-        "task f(x: number)\n  return x.to_dtype(bogus=\"f16\")\nend\n",
-        "task f(x: number)\n  return x.to_dtype(dtype=\"f16\")\nend\n",
-        "task f(x: number)\n  return x.to_dtype(\"f16\", target=\"f32\")\nend\n",
-        "task f(x: number)\n  return x.to_dtype(target=\"f16\", target=\"f32\")\nend\n",
-        "task f(x: number)\n  return x.to_dtype()\nend\n",
-        "task f(x: number)\n  return x.to_dtype(\"f16\", \"f32\")\nend\n",
-        "task f(x: number)\n  return x.to_int(1)\nend\n",
-        "task f(x: number)\n  return x.to_float(1)\nend\n",
+        "fn f(x: number) {\n  return x.to_int(bogus=1)\n}\n",
+        "fn f(x: number) {\n  return x.to_float(target=1)\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype(bogus=\"f16\")\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype(dtype=\"f16\")\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype(\"f16\", target=\"f32\")\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype(target=\"f16\", target=\"f32\")\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype()\n}\n",
+        "fn f(x: number) {\n  return x.to_dtype(\"f16\", \"f32\")\n}\n",
+        "fn f(x: number) {\n  return x.to_int(1)\n}\n",
+        "fn f(x: number) {\n  return x.to_float(1)\n}\n",
     ] {
         assert!(
             elaborate(source).is_err(),
@@ -592,9 +592,9 @@ fn number_builtin_conversion_keywords_are_validated() {
 #[test]
 fn number_builtin_target_keyword_flattens_to_the_runtime_slot() {
     let source = r#"
-task convert(x: number): f16
+fn convert(x: number) -> f16 {
   return x.to_dtype(target="f16")
-end
+}
 let from_int = convert(1)
 let from_float = convert(1.5)
 [from_int, from_float]
@@ -611,13 +611,13 @@ let from_float = convert(1.5)
     );
     assert_eq!(
         run(
-            "task convert(x: number)\n  let target = \"f16\"\n  return x.to(target=target)\nend\nconvert(1)\n"
+            "fn convert(x: number) {\n  let target = \"f16\"\n  return x.to(target=target)\n}\nconvert(1)\n"
         ),
         Value::Scalar(ScalarValue::F16(0x3c00))
     );
     assert_eq!(
         run(
-            "task convert(x: number)\n  return x.to_dtype(target=\"f16\").to_int()\nend\nconvert(1)\n"
+            "fn convert(x: number) {\n  return x.to_dtype(target=\"f16\").to_int()\n}\nconvert(1)\n"
         ),
         Value::Int(1)
     );
@@ -626,16 +626,16 @@ let from_float = convert(1.5)
 #[test]
 fn number_user_trait_dispatch_precedes_builtin_fallback() {
     let source = r#"
-trait Convert
-  task to_int(self): string
+trait Convert {
+  fn to_int(self) -> string {
     return "user"
-  end
-end
-impl Convert for number
-end
-task convert(x: number): string
+  }
+}
+impl Convert for number {
+}
+fn convert(x: number) -> string {
   return x.to_int()
-end
+}
 [convert(1), convert(1.5)]
 "#;
     let program = typed(source);
@@ -824,18 +824,18 @@ fn to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001() {
             .contains("to_float")
     );
 
-    let parameter_lints = lints("task f(x: float)\n  return x.to_int()\nend\nf(1.9)\n");
+    let parameter_lints = lints("fn f(x: float) {\n  return x.to_int()\n}\nf(1.9)\n");
     assert_eq!(parameter_lints.len(), 1);
     assert_eq!(parameter_lints[0].severity, Severity::Warning);
     assert_eq!(
-        lints("task f(x: int)\n  return x.to_float()\nend\nf(1)\n").len(),
+        lints("fn f(x: int) {\n  return x.to_float()\n}\nf(1)\n").len(),
         1
     );
     assert!(lints("(1.9).to_int()\n").is_empty());
     assert!(lints("let x = 1.9\nx.to_int()\n").is_empty());
     assert!(lints("let x = 1\nx.to_float()\n").is_empty());
     assert!(
-        typed("task f(x: float)\n  return x.to_int()\nend\nf(1.9)\n")
+        typed("fn f(x: float) {\n  return x.to_int()\n}\nf(1.9)\n")
             .program()
             .diagnostics()
             .iter()
@@ -846,7 +846,7 @@ fn to_int_and_to_float_keep_pure_types_runtime_errors_and_l3001() {
 #[test]
 fn l3001_method_results_are_untrusted() {
     let method_lints = lints(
-        "impl int\n  task next(self): int\n    return self + 1\n  end\nend\n1.next().to_int()\n",
+        "impl int {\n  fn next(self) -> int {\n    return self + 1\n  }\n}\n1.next().to_int()\n",
     );
     assert_eq!(method_lints.len(), 1, "{method_lints:?}");
 }
@@ -854,12 +854,12 @@ fn l3001_method_results_are_untrusted() {
 #[test]
 fn l3001_pattern_bindings_shadow_outer_trust() {
     let match_lints = lints(
-        "let x = 1.9\nmatch (1, 2) with\n  (x, y) when x.to_int() > 0 -> x.to_int()\n  _ -> 0\nend\nx.to_int()\n",
+        "let x = 1.9\nmatch (1, 2) {\n  (x, y) when x.to_int() > 0 -> x.to_int()\n  _ -> 0\n}\nx.to_int()\n",
     );
     assert_eq!(match_lints.len(), 2, "{match_lints:?}");
 
     let unpack_lints = lints(
-        "let x = 1.9\nlet y = 2.9\nlet t = Tensor::ones([1], \"f32\")\nlet _ = unpack t as x: Tensor<D, [N], Dev> in\n  y.to_int()\nelse\n  x.to_int()\nend\n",
+        "let x = 1.9\nlet y = 2.9\nlet t = Tensor::ones([1], \"f32\")\nlet _ = unpack t as x: Tensor<D, [N], Dev> {\n  y.to_int()\n} else {\n  x.to_int()\n}\n",
     );
     assert!(unpack_lints.is_empty(), "{unpack_lints:?}");
 }
@@ -913,7 +913,7 @@ fn missing_cast_conclusion_fails_closed_in_lowering() {
 #[test]
 fn spurious_cast_conclusion_on_user_method_fails_closed() {
     let mut program = typed(
-        "impl int\n  task to(self, dtype: string): f16\n    return 1.0f16\n  end\nend\n7.to(\"i32\")\n",
+        "impl int {\n  fn to(self, dtype: string) -> f16 {\n    return 1.0f16\n  }\n}\n7.to(\"i32\")\n",
     );
     let call_id = program
         .program()
@@ -954,7 +954,7 @@ fn spurious_cast_conclusion_on_user_method_fails_closed() {
 
 #[test]
 fn spurious_cast_conclusion_on_non_cast_expression_fails_closed() {
-    let mut program = typed("task identity(x: float): float\n  return x\nend\nidentity(1.9)\n");
+    let mut program = typed("fn identity(x: float) -> float {\n  return x\n}\nidentity(1.9)\n");
     let call_id = program
         .program()
         .walk()

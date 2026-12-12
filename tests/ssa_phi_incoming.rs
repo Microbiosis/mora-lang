@@ -37,7 +37,7 @@ fn control_of(src: &str, level: OptLevel) -> ControlProgram {
     prog
 }
 
-const FOR_LOOP: &str = "for i in [1,2,3]\n  print(i)\nend\nprint(\"done\")\n";
+const FOR_LOOP: &str = "for i in [1,2,3] {\n  print(i)\n}\nprint(\"done\")\n";
 
 /// ① Control CFG 中循环函数保留多块拓扑且跳转目标均合法。
 #[test]
@@ -88,8 +88,7 @@ fn d254_for_loop_output_is_identical_with_and_without_opt() {
     let file = dir.join("a.mora");
     std::fs::write(
         &file,
-        "print(\"A\")\nlet acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\n\
-         print(\"B\")\nprint(acc)\n",
+        "print(\"A\")\nlet mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(\"B\")\nprint(acc)\n",
     )
     .expect("write");
     let p = file.to_str().expect("path");
@@ -156,9 +155,9 @@ fn d254_for_loop_output_is_identical_with_and_without_opt() {
 fn d256_ssa_definition_targets_are_unique() {
     for src in [
         FOR_LOOP,
-        "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(acc)\n",
-        "let n = 3\nlet acc = 0\nwhile n > 0\n  acc = acc + n\n  n = n - 1\nend\nprint(acc)\n",
-        "let a = 1\nif a == 1\n  print(\"T\")\nend\nprint(\"done\")\n",
+        "let mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(acc)\n",
+        "let mut n = 3\nlet mut acc = 0\nwhile n > 0 {\n  acc = acc + n\n  n = n - 1\n}\nprint(acc)\n",
+        "let a = 1\nif a == 1 {\n  print(\"T\")\n}\nprint(\"done\")\n",
     ] {
         for opt in [
             mora::mir::control::OptLevel::None,

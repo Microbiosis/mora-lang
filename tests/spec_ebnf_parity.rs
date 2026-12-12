@@ -70,7 +70,7 @@ fn d108_spec_transaction_stmt_form_parses() {
         prod.contains("compensation"),
         "transaction_stmt 应含 compensation 子句。实际：{prod}"
     );
-    let src = "transaction\n  print(1)\n  compensation\n    print(2)\nend\n";
+    let src = "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n";
     assert!(
         mora::test_support::pipeline::compile(src).is_ok(),
         "spec 原文的 transaction 形式应可解析"

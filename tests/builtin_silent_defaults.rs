@@ -49,7 +49,7 @@ fn debug_of(src: &str) -> String {
     format!("{:?}", run(src).expect("应能跑完"))
 }
 
-const MACRO_M1: &str = "macro m1(a, b)\n  a + b\nend\n";
+const MACRO_M1: &str = "macro m1(a, b) {\n  a + b\n}\n";
 
 // ===================================================================
 // D50

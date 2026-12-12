@@ -179,10 +179,10 @@ fn json_preserves_flow_vs_lsp_number_wire_formats() {
 #[test]
 fn imported_module_type_errors_fail_at_compile_time_and_missing_modules_fail_closed_at_runtime() {
     let dir = TempDir::new("w2_5_import_typeck");
-    let main = "import \"bad_mod.mora\"\n1i\n";
+    let main = "mod \"bad_mod.mora\"\n1i\n";
     let invalid_modules = mora::typeck::modules::VirtualModules::from([(
         "bad_mod.mora".to_string(),
-        "export task broken(): int\n  file.write_text(\"executed.txt\", \"should_not_run\")\n  return 1i + \"oops\"\nend\n".to_string(),
+        "pub fn broken() -> int {\n  file.write_text(\"executed.txt\", \"should_not_run\")\n  return 1i + \"oops\"\n}\n".to_string(),
     )]);
 
     let error = mora::test_support::pipeline::compile_bundle_with_modules(
@@ -200,7 +200,7 @@ fn imported_module_type_errors_fail_at_compile_time_and_missing_modules_fail_clo
 
     let valid_modules = mora::typeck::modules::VirtualModules::from([(
         "bad_mod.mora".to_string(),
-        "export task broken(): int\n  return 1\nend\n".to_string(),
+        "pub fn broken() -> int {\n  return 1\n}\n".to_string(),
     )]);
     let (entry, precompiled) =
         mora::test_support::pipeline::compile_bundle_with_modules(main, Some(&valid_modules), None)
@@ -233,8 +233,7 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
     let sub = sandbox.join("sub");
     std::fs::create_dir_all(&sub).expect("create sandbox/sub");
     std::fs::write(dir.join("outside.txt"), "top_secret").expect("write outside.txt");
-    std::fs::write(dir.join("outside.mora"), "export let secret = 42i\n")
-        .expect("write outside.mora");
+    std::fs::write(dir.join("outside.mora"), "pub let secret = 42i\n").expect("write outside.mora");
     std::fs::write(sub.join("inside.txt"), "ok_inside").expect("write inside.txt");
 
     let host_cwd_before = std::env::current_dir().expect("host cwd");
@@ -263,7 +262,7 @@ fn fs_confined_blocks_lexical_traversal_chdir_escape_and_keeps_process_cwd_intac
     );
     assert!(!dir.join("pwn.txt").exists());
 
-    let err = eval_with_core("import \"../outside.mora\"\n1i", &mut core_a)
+    let err = eval_with_core("mod \"../outside.mora\"\n1i", &mut core_a)
         .expect_err("unregistered import must fail");
     assert!(
         matches!(&err, MoraError::Runtime(m) if m.contains("missing precompiled module") && m.contains("../outside.mora")),
@@ -535,7 +534,7 @@ fn external_host_object_supports_display_eq_methods_vm_dispatch_and_json() {
 
     // Live VM method dispatch receiving `&mut CoreRuntime`
     let (prog, _w) = mora::test_support::pipeline::compile(
-        "fn(c) [type_of(c), c.inc(5i), c.get(), c.cwd(), methods_of(c)] end",
+        "fn(c) { [type_of(c), c.inc(5i), c.get(), c.cwd(), methods_of(c)] }",
     )
     .expect("compile closure");
     let (closure_val, _) =
@@ -562,7 +561,7 @@ fn external_host_object_supports_display_eq_methods_vm_dispatch_and_json() {
 
     // Unknown method returns clean MoraError::Runtime through VM dispatch
     let (bad_prog, _w) =
-        mora::test_support::pipeline::compile("fn(c) c.nope() end").expect("compile bad call");
+        mora::test_support::pipeline::compile("fn(c) { c.nope() }").expect("compile bad call");
     let (bad_fn, _) = execute_program(Arc::new(bad_prog), &mut core).expect("eval closure");
     let err = execute_value(bad_fn, vec![v1], &mut core).expect_err("unknown method must fail");
     assert!(matches!(err, MoraError::Runtime(_)), "got: {err:?}");

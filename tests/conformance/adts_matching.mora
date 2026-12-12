@@ -18,14 +18,14 @@ enum Shape {
   Rect(float, float)
 }
 
-fn area(s: Shape): float {
+fn area(s: Shape) -> float {
   match s {
     Shape ::Circle(r) -> 3.14 * r * r
     Shape ::Rect(w, h) -> w * h
   }
 }
 
-fn unwrap_or(m: Maybe<int>, fallback: int): int {
+fn unwrap_or(m: Maybe<int>, fallback: int) -> int {
   match m {
     Maybe ::Just(v) -> v
     Maybe ::Nothing -> fallback

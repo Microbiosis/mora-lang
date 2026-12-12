@@ -40,10 +40,10 @@ fn assert_typecheck_fails(src: &str) {
 #[test]
 fn w4_kv_allocator_paging_cow_fork_and_lru_eviction() {
     let src = r#"
--- 4 physical pages, 2 tokens/page, 2 heads, head_dim=2, f16 (2 bytes/elem => 16 bytes/page * 2 = 32 bytes/page)
+// 4 physical pages, 2 tokens/page, 2 heads, head_dim=2, f16 (2 bytes/elem => 16 bytes/page * 2 = 32 bytes/page)
 let kv: kv_allocator = kv_allocator(total_pages=4, page_tokens=2, num_heads=2, head_dim=2, dtype="f16")
 kv.alloc_seq(1)
-let p1 = kv.append_tokens(1, 3) -- needs 2 pages
+let p1 = kv.append_tokens(1, 3) // needs 2 pages
 
 let k0 = tensor([[1.0, 2.0], [3.0, 4.0]], dtype="f16")
 let v0 = tensor([[0.5, 1.5], [2.5, 3.5]], dtype="f16")
@@ -52,11 +52,11 @@ let v1 = tensor([[4.5, 5.5], [6.5, 7.5]], dtype="f16")
 kv.write_kv(1, 0, k0, v0)
 kv.write_kv(1, 1, k1, v1)
 
--- Fork seq 1 -> seq 2: shares same 2 physical pages (zero extra pages allocated!)
+// Fork seq 1 -> seq 2: shares same 2 physical pages (zero extra pages allocated!)
 let p2 = kv.fork_seq(1, 2)
 let stats_after_fork = kv.stats()
 
--- CoW write on seq 2 token 0: splits page 0 into a new physical page without mutating seq 1!
+// CoW write on seq 2 token 0: splits page 0 into a new physical page without mutating seq 1!
 let k0_new = tensor([[9.0, 9.0], [9.0, 9.0]], dtype="f16")
 let v0_new = tensor([[1.0, 1.0], [1.0, 1.0]], dtype="f16")
 kv.write_kv(2, 0, k0_new, v0_new)
@@ -64,7 +64,7 @@ kv.write_kv(2, 0, k0_new, v0_new)
 let kv1 = kv.read_kv(1)
 let kv2 = kv.read_kv(2)
 
--- Evict LRU (seq 1 was accessed before seq 2; wait: read_kv(1) then read_kv(2) => seq 1 is older!)
+// Evict LRU (seq 1 was accessed before seq 2; wait: read_kv(1) then read_kv(2) => seq 1 is older!)
 let evicted = kv.evict_lru()
 let free_after_evict = kv.free_pages()
 let freed_seq2 = kv.free_seq(2)
@@ -93,16 +93,16 @@ let freed_seq2 = kv.free_seq(2)
 fn w4_kv_allocator_concurrent_spawn_and_oom_protection() {
     let src = r#"
 let kv = kv_allocator(6, 2, 1, 2, dtype="f64")
-let h1 = spawn fn()
+let h1 = spawn fn() {
   kv.alloc_seq(10)
   kv.append_tokens(10, 4)
   return kv.seq_tokens(10)
-end
-let h2 = spawn fn()
+}
+let h2 = spawn fn() {
   kv.alloc_seq(20)
   kv.append_tokens(20, 4)
   return kv.seq_tokens(20)
-end
+}
 let t1 = h1.join()
 let t2 = h2.join()
 let util = kv.utilization()
@@ -147,19 +147,19 @@ kv.append_tokens(1, 2)
 kv.append_tokens(2, 2)
 kv.append_tokens(3, 2)
 
--- seq 1 and seq 2 both have priority 1; seq 1 was accessed earlier (older LRU), seq 3 has priority 10.
+// seq 1 and seq 2 both have priority 1; seq 1 was accessed earlier (older LRU), seq 3 has priority 10.
 let p3_before = kv.seq_priority(3)
 kv.set_priority(2, 0)
 let p2_after = kv.seq_priority(2)
 
--- evict_preempt(5) must pick lowest priority (seq 2, prio 0) even though seq 1 is older LRU!
+// evict_preempt(5) must pick lowest priority (seq 2, prio 0) even though seq 1 is older LRU!
 let v1 = kv.evict_preempt(5)
--- evict_preempt(1) must return -1 since remaining seqs have priorities 1 and 10 (>= 1).
+// evict_preempt(1) must return -1 since remaining seqs have priorities 1 and 10 (>= 1).
 let v_none = kv.evict_preempt(1)
--- reclaim_for(2, 10) needs 2 pages within 96B quota (currently 2 used = 64B, so only 1 free under quota):
--- must preempt seq 1 (prio 1 < 10) so 2 pages fit under 96B quota, while protecting seq 3 (prio 10)!
+// reclaim_for(2, 10) needs 2 pages within 96B quota (currently 2 used = 64B, so only 1 free under quota):
+// must preempt seq 1 (prio 1 < 10) so 2 pages fit under 96B quota, while protecting seq 3 (prio 10)!
 let reclaimed = kv.reclaim_for(2, 10)
--- Raise quota dynamically to 192B (6 pages) and append 4 tokens (2 pages) to seq 3
+// Raise quota dynamically to 192B (6 pages) and append 4 tokens (2 pages) to seq 3
 kv.set_quota(192)
 kv.append_tokens(3, 4)
 let st = kv.stats()
@@ -205,30 +205,30 @@ let kv = kv_allocator(4, 2, 1, 2, dtype="f64")
 let log_count = atom(0)
 let last_evicted = atom(-1)
 
-kv.on_watermark(0.5, fn(ev)
-  swap(log_count, fn(c) c + 1 end)
-end)
+kv.on_watermark(0.5, fn(ev) {
+  swap(log_count, fn(c) { c + 1 })
+})
 
-kv.on_watermark(0.75, fn(ev)
+kv.on_watermark(0.75, fn(ev) {
   let victim = kv.evict_preempt(5)
-  swap(last_evicted, fn(_) victim end)
-end)
+  swap(last_evicted, fn(_) { victim })
+})
 
 kv.alloc_seq(1, 1)
 kv.alloc_seq(2, 10)
--- 1 page (0.25) -> no watermark
+// 1 page (0.25) -> no watermark
 kv.append_tokens(1, 2)
 let c1 = deref(log_count)
--- 2 pages (0.50) -> 0.5 watermark fires once
+// 2 pages (0.50) -> 0.5 watermark fires once
 kv.append_tokens(2, 2)
 let c2 = deref(log_count)
--- 3 pages (0.75) -> 0.5 stays latched (no refire), 0.75 fires and preempts seq 1 -> drops back to 2 pages (0.50)!
+// 3 pages (0.75) -> 0.5 stays latched (no refire), 0.75 fires and preempts seq 1 -> drops back to 2 pages (0.50)!
 kv.append_tokens(2, 2)
 let c3 = deref(log_count)
 let v_after = deref(last_evicted)
 let used_after_cb = kv.used_pages()
 
--- Free seq 2 -> drops to 0.0 (resets hysteresis), then re-allocate 2 pages -> 0.5 watermark MUST fire again!
+// Free seq 2 -> drops to 0.0 (resets hysteresis), then re-allocate 2 pages -> 0.5 watermark MUST fire again!
 kv.free_seq(2)
 kv.alloc_seq(3, 10)
 kv.append_tokens(3, 4)
@@ -263,49 +263,49 @@ fn w4_memory_pool_slab_reuse_quota_trim_watermarks_and_concurrency() {
     let src = r#"
 let pool: memory_pool = memory_pool(max_bytes=512, device="cpu")
 let wm_hits = atom(0)
-pool.on_watermark(0.5, fn(ev)
+pool.on_watermark(0.5, fn(ev) {
   pool.trim()
-  swap(wm_hits, fn(n) n + 1 end)
-end)
+  swap(wm_hits, fn(n) { n + 1 })
+})
 
--- [8] f64 = 64B -> bucket 64B; [4, 4] f64 = 128B -> bucket 128B
+// [8] f64 = 64B -> bucket 64B; [4, 4] f64 = 128B -> bucket 128B
 let t1 = pool.zeros([8], "f64")
 let t2 = pool.full([4, 4], 3.5, "f64")
 let active1 = pool.active_bytes()
 let reclaimed1 = pool.release(t1)
 let cached1 = pool.cached_bytes()
 
--- Re-allocate [8] f64 -> MUST hit cached 64B slab with zero OS realloc!
+// Re-allocate [8] f64 -> MUST hit cached 64B slab with zero OS realloc!
 let t3 = pool.full([8], 2.25, "f64")
 let v3_live = t3[0]
 let st_after_hit = pool.stats()
 
--- Allocate another 128B tensor -> active = 128 + 64 + 128 = 320B >= 50% of 512B -> triggers watermark!
+// Allocate another 128B tensor -> active = 128 + 64 + 128 = 320B >= 50% of 512B -> triggers watermark!
 let t4 = pool.zeros([16], "f64")
 let hits_after_wm = deref(wm_hits)
 
--- Release t2, t3, t4 and trim cached slabs back to OS
+// Release t2, t3, t4 and trim cached slabs back to OS
 pool.release(t2)
 pool.release(t3)
 pool.release(t4)
--- Reading detached handle t3[0] after release must remain memory-safe (returns 0.0, zero UB)
+// Reading detached handle t3[0] after release must remain memory-safe (returns 0.0, zero UB)
 let v3_detached = t3[0]
 let trimmed = pool.trim()
 
--- Dynamic quota update + concurrent spawn allocation/release safety
+// Dynamic quota update + concurrent spawn allocation/release safety
 pool.set_quota(1024)
-let h1 = spawn fn()
+let h1 = spawn fn() {
   let a = pool.full([8], 7.0, "f64")
   let s = a.sum()
   pool.release(a)
   return s
-end
-let h2 = spawn fn()
+}
+let h2 = spawn fn() {
   let b = pool.full([8], 5.0, "f64")
   let s = b.sum()
   pool.release(b)
   return s
-end
+}
 let s1 = h1.join()
 let s2 = h2.join()
 

@@ -139,9 +139,9 @@ fn dynamic_code_builtins_are_not_resolvable() {
 
 #[test]
 fn runtime_import_requires_a_precompiled_module() {
-    let modules = virtual_modules(&[("missing_r3_4", "export task value(): int\n  return 1\nend")]);
+    let modules = virtual_modules(&[("missing_r3_4", "pub fn value() -> int {\n  return 1\n}")]);
     let compiled = compile_source_with_diagnostics(
-        "import \"missing_r3_4\"\nvalue()",
+        "mod \"missing_r3_4\"\nvalue()",
         Some(&modules),
         OptLevel::None,
     )
@@ -158,9 +158,9 @@ fn runtime_import_requires_a_precompiled_module() {
 
 #[test]
 fn precompiled_module_execution_remains_the_single_runtime_path() {
-    let modules = virtual_modules(&[("child_r3_4", "export task value(): int\n  return 42\nend")]);
+    let modules = virtual_modules(&[("child_r3_4", "pub fn value() -> int {\n  return 42\n}")]);
     let compiled = compile_source_with_diagnostics(
-        "import \"child_r3_4\"\nvalue()",
+        "mod \"child_r3_4\"\nvalue()",
         Some(&modules),
         OptLevel::None,
     )

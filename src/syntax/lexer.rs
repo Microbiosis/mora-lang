@@ -281,8 +281,15 @@ pub fn tokenize(source: &str) -> Vec<LosslessLexeme<'_>> {
     tokenize_with_errors(source).0
 }
 
-/// Returns the lossless token stream and lexical diagnostics.
+/// Returns the lossless token stream and lexical diagnostics under the v2 contract.
 pub fn tokenize_with_errors(source: &str) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
+    project(source, scan::scan(source, scan::ScanMode::V2Lossless))
+}
+
+/// Returns the legacy token stream used only by the mechanical migrator.
+pub(crate) fn tokenize_legacy_with_errors(
+    source: &str,
+) -> (Vec<LosslessLexeme<'_>>, Vec<LexicalError>) {
     project(source, scan::scan(source, scan::ScanMode::LegacyLossless))
 }
 

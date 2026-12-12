@@ -1,4 +1,4 @@
-task main()
+fn main() {
   let x = 5i
   let y = 10i
   if x > 0i {
@@ -6,4 +6,4 @@ task main()
   } else {
     print(3i)
   }
-end
+}

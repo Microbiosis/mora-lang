@@ -34,14 +34,14 @@ fn run(src: &str) -> String {
 }
 
 /// 带 `continue`：`k` 走到 2 时跳过一次 `n` 自增。正确答案 = 5。
-const WITH_CONTINUE: &str = "let n = 0\nlet k = 0i\nwhile k < 6i\n  if k == 2i then\n    assign k = k + 1i\n    continue\n  end\n  assign n = n + 1\n  assign k = k + 1i\nend\nn\n";
+const WITH_CONTINUE: &str = "let mut n = 0\nlet mut k = 0i\nwhile k < 6i {\n  if k == 2i {\n    k = k + 1i\n    continue\n  }\n  n = n + 1\n  k = k + 1i\n}\nn\n";
 
 /// `continue` 的 if/else 等价写法：跳过与不跳过显式分进两支。正确答案 = 5。
-const CONTINUE_AS_IF_ELSE: &str = "let n = 0\nlet k = 0i\nwhile k < 6i\n  if k == 2i then\n    assign k = k + 1i\n  else\n    assign n = n + 1\n    assign k = k + 1i\n  end\nend\nn\n";
+const CONTINUE_AS_IF_ELSE: &str = "let mut n = 0\nlet mut k = 0i\nwhile k < 6i {\n  if k == 2i {\n    k = k + 1i\n  } else {\n    n = n + 1\n    k = k + 1i\n  }\n}\nn\n";
 
 /// 删掉 `continue`（连同整个 if）：六轮全部执行。正确答案 = 6。
 const WITHOUT_CONTINUE: &str =
-    "let n = 0\nlet k = 0i\nwhile k < 6i\n  assign n = n + 1\n  assign k = k + 1i\nend\nn\n";
+    "let mut n = 0\nlet mut k = 0i\nwhile k < 6i {\n  n = n + 1\n  k = k + 1i\n}\nn\n";
 
 /// `continue` 与其 if/else 等价写法必须给出**同一个值** —— 这是独立于
 /// 「生产路径 vs 强制线性路径」的第三方判据。若两者不一致，说明
@@ -76,9 +76,9 @@ fn removing_continue_adds_exactly_the_skipped_iteration() {
 #[test]
 fn break_semantics() {
     let with_break = run(
-        "let n = 0\nfor x in [1, 2, 3, 4, 5]\n  if x == 3 then\n    break\n  end\n  assign n = n + 1\nend\nn\n",
+        "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 {\n    break\n  }\n  n = n + 1\n}\nn\n",
     );
     assert_eq!(with_break, "Int(2)", "x=3 时跳出，此前只自增了 1、2 两次");
-    let without_break = run("let n = 0\nfor x in [1, 2, 3, 4, 5]\n  assign n = n + 1\nend\nn\n");
+    let without_break = run("let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  n = n + 1\n}\nn\n");
     assert_eq!(without_break, "Int(5)", "无 break 时五轮全部自增");
 }

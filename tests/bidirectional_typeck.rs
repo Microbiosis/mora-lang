@@ -215,6 +215,7 @@ fn let_binding_is_polymorphic() {
         body: Box::new(body),
     });
     let bind_identity = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "id".to_string(),
         type_hint: None,
         value: Some(identity),
@@ -227,6 +228,7 @@ fn let_binding_is_polymorphic() {
         named_args: Vec::new(),
     });
     let bind_int = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "a".to_string(),
         type_hint: None,
         value: Some(int_call),
@@ -239,6 +241,7 @@ fn let_binding_is_polymorphic() {
         named_args: Vec::new(),
     });
     let bind_string = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "b".to_string(),
         type_hint: None,
         value: Some(string_call),
@@ -372,6 +375,7 @@ fn any_annotation_is_rejected_instead_of_disabling_checking() {
     let mut builder = HirBuilder::new();
     let value = int_literal(&mut builder, 1);
     let binding = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "x".to_string(),
         type_hint: Some(TypeHint(Type::Any)),
         value: Some(value),
@@ -604,6 +608,7 @@ fn trailing_let_block_value_is_the_initializer_value_type() {
     let mut builder = HirBuilder::new();
     let value = int_literal(&mut builder, 1);
     let binding = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "x".to_string(),
         type_hint: Some(TypeHint(Type::Int)),
         value: Some(value),
@@ -625,6 +630,7 @@ fn trailing_let_without_initializer_yields_nil() {
     let expected = arena.intern(Type::Union(vec![Type::Int, Type::Nil]));
     let mut builder = HirBuilder::new();
     let binding = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "x".to_string(),
         type_hint: Some(TypeHint(Type::Int)),
         value: None,
@@ -646,6 +652,7 @@ fn trailing_let_without_initializer_rejects_a_non_nullable_expected_type() {
     let expected = arena.intern(Type::Int);
     let mut builder = HirBuilder::new();
     let binding = builder.stmt(HirStmtKind::Let {
+        mutable: false,
         name: "x".to_string(),
         type_hint: Some(TypeHint(Type::Int)),
         value: None,

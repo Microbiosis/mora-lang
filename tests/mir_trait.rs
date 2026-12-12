@@ -40,14 +40,14 @@ fn trait_impl_skill_registration_does_not_crash() {
     // 注：parser 是否实际支持 `trait Foo ... end` 取决于 v0.55；这里用 task main 验证
     // base 编译与执行链路。
     let src = r#"
-task main()
+fn main() {
   let xs = [1, 2, 3]
   let s = 0
-  for x in xs
+  for x in xs {
     let s = s + x
-  end
+  }
   print(s)
-end
+}
 "#;
     run_via_execute(src).expect("trait/impl/skill registration does not crash base execute");
 }

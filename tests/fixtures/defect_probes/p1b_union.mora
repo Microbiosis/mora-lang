@@ -1,5 +1,5 @@
--- 探针 1b：用闭包 + 类型注解绕过命名函数语法
-let f = fn(x: Int) x + 1 end
+// 探针 1b：用闭包 + 类型注解绕过命名函数语法
+let f = fn(x: Int) { x + 1 }
 let s: String = "abc"
 let u: Int | String = s
 print("u =", u)

@@ -19,7 +19,7 @@ fn w4_mora_build_produces_self_contained_standalone_executable() {
     let helper_path = src_dir.join("math_helper.mora");
     std::fs::write(
         &helper_path,
-        "-- HELPER_SECRET_SOURCE_COMMENT_99173\nexport task square(x: int): int\n  return x * x\nend\n",
+        "// HELPER_SECRET_SOURCE_COMMENT_99173\npub fn square(x: int) -> int {\n  return x * x\n}\n",
     )
     .expect("write helper");
 
@@ -27,19 +27,19 @@ fn w4_mora_build_produces_self_contained_standalone_executable() {
     std::fs::write(
         &entry_path,
         r#"
--- ENTRY_SECRET_SOURCE_COMMENT_88421
-import "math_helper.mora"
-import "std/net/http"
-import "std/mcp"
+// ENTRY_SECRET_SOURCE_COMMENT_88421
+mod "math_helper.mora"
+mod "std/net/http"
+mod "std/mcp"
 
-task main()
+fn main() {
   let srv = server("bundled-mcp", "1.2.3")
-  let df = grad(fn(x: float) x * x * 3.0 end)
-  let payload: dict<string, any> = {}
-  assign payload = payload.set("sq", square(7)).set("srv", srv.name).set("deriv", df(2.0))
+  let df = grad(fn(x: float) { x * x * 3.0 })
+  let mut payload: dict<string, any> = {}
+  payload = payload.set("sq", square(7)).set("srv", srv.name).set("deriv", df(2.0))
   let resp = json_response(200, payload)
   print(resp.body)
-end
+}
 "#,
     )
     .expect("write entry");
@@ -120,13 +120,13 @@ fn p2_mora_build_emit_bc_morac_zero_source_execution_and_checksum_guard() {
     let mod_path = src_dir.join("calc.mora");
     std::fs::write(
         &mod_path,
-        "-- CALC_PRIVATE_COMMENT_777\nexport task cube(n: int): int\n  return n * n * n\nend\n",
+        "// CALC_PRIVATE_COMMENT_777\npub fn cube(n: int) -> int {\n  return n * n * n\n}\n",
     )
     .expect("write calc");
     let entry_path = src_dir.join("main.mora");
     std::fs::write(
         &entry_path,
-        "-- MAIN_PRIVATE_COMMENT_666\nimport \"calc.mora\"\ntask main()\n  print(\"cube=\", cube(4))\nend\n",
+        "// MAIN_PRIVATE_COMMENT_666\nmod \"calc.mora\"\nfn main() {\n  print(\"cube=\", cube(4))\n}\n",
     )
     .expect("write main");
 

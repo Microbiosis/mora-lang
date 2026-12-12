@@ -22,7 +22,7 @@ fn union_on_the_left_requires_every_member_to_be_a_subtype() {
 #[test]
 fn nullable_if_branch_cannot_escape_into_a_non_nullable_annotation() {
     let source = r#"
-let y = if true then (if false then 1 end) else 2.5 end
+let y = if true { (if false { 1 }) } else { 2.5 }
 let z: float = y
 z
 "#;
@@ -36,14 +36,14 @@ z
 #[test]
 fn non_exhaustive_enum_match_is_rejected() {
     let source = r#"
-enum Color
+enum Color {
   Red
   Green
-end
+}
 let c = Color::Green
-let r = match c with
+let r = match c {
   Color::Red => 1
-end
+}
 r
 "#;
     let diagnostics = errors(source);
@@ -58,15 +58,15 @@ r
 #[test]
 fn guarded_enum_arm_does_not_count_as_exhaustive() {
     let source = r#"
-enum Color
+enum Color {
   Red
   Green
-end
+}
 let c = Color::Green
-let r = match c with
+let r = match c {
   Color::Red when true => 1
   Color::Green => 2
-end
+}
 r
 "#;
     let diagnostics = errors(source);
@@ -81,15 +81,15 @@ r
 #[test]
 fn exhaustive_enum_match_is_accepted() {
     let source = r#"
-enum Color
+enum Color {
   Red
   Green
-end
+}
 let c = Color::Green
-let r = match c with
+let r = match c {
   Color::Red => 1
   Color::Green => 2
-end
+}
 r
 "#;
     assert!(
@@ -102,10 +102,10 @@ r
 fn wildcard_match_is_exhaustive() {
     let source = r#"
 let value = 42
-let result = match value with
+let result = match value {
   0 => "zero"
   _ => "other"
-end
+}
 result
 "#;
     assert!(errors(source).is_empty(), "wildcard match must typecheck");
@@ -115,10 +115,10 @@ result
 fn bool_match_with_both_literals_is_exhaustive() {
     let source = r#"
 let value = true
-let result = match value with
+let result = match value {
   true => 1
   false => 0
-end
+}
 result
 "#;
     assert!(errors(source).is_empty(), "true/false match must typecheck");
@@ -128,10 +128,10 @@ result
 fn result_match_with_ok_and_err_is_exhaustive() {
     let source = r#"
 let value: result<int, string> = Ok(1)
-let result = match value with
+let result = match value {
   Ok(v) => v
   Err(_) => 0
-end
+}
 result
 "#;
     assert!(errors(source).is_empty(), "Ok/Err match must typecheck");
@@ -139,7 +139,7 @@ result
 
 #[test]
 fn assign_rejects_indexed_target_instead_of_dropping_it() {
-    let source = "let a = [1, 2, 3]\nassign a[0] = [9, 9, 9]\na\n";
+    let source = "let mut a = [1, 2, 3]\na[0] = [9, 9, 9]\na\n";
     if let Ok((_, diagnostics)) = mora::test_support::pipeline::compile(source) {
         assert!(
             !diagnostics.is_empty(),
@@ -150,7 +150,7 @@ fn assign_rejects_indexed_target_instead_of_dropping_it() {
 
 #[test]
 fn assign_to_a_bare_name_remains_valid() {
-    let source = "let a = [1, 2, 3]\nassign a = [9, 9, 9]\na\n";
+    let source = "let mut a = [1, 2, 3]\na = [9, 9, 9]\na\n";
     assert!(
         errors(source).is_empty(),
         "bare-name assign must remain valid"
@@ -160,17 +160,17 @@ fn assign_to_a_bare_name_remains_valid() {
 #[test]
 fn trait_impl_signature_mismatch_is_rejected() {
     let source = r#"
-trait Adder
-  task add(self, x: int): int
-end
-struct S
+trait Adder {
+  fn add(self, x: int) -> int
+}
+struct S {
   x: int
-end
-impl Adder for S
-  task add(self, x: string): string
+}
+impl Adder for S {
+  fn add(self, x: string) -> string {
     return x
-  end
-end
+  }
+}
 "#;
     let diagnostics = errors(source);
     assert!(
@@ -182,17 +182,17 @@ end
 #[test]
 fn trait_impl_without_annotations_inherits_the_trait_contract() {
     let source = r#"
-trait Adder
-  task add(self, x: int): int
-end
-struct S
+trait Adder {
+  fn add(self, x: int) -> int
+}
+struct S {
   x: int
-end
-impl Adder for S
-  task add(self, x)
+}
+impl Adder for S {
+  fn add(self, x) {
     return x + 1
-  end
-end
+  }
+}
 let s = S(x = 1)
 s.add("bad")
 "#;
@@ -206,17 +206,17 @@ s.add("bad")
 #[test]
 fn trait_impl_return_type_mismatch_is_rejected() {
     let source = r#"
-trait Producer
-  task produce(self): int
-end
-struct S
+trait Producer {
+  fn produce(self) -> int
+}
+struct S {
   x: int
-end
-impl Producer for S
-  task produce(self): string
+}
+impl Producer for S {
+  fn produce(self) -> string {
     return "bad"
-  end
-end
+  }
+}
 "#;
     let diagnostics = errors(source);
     assert!(
@@ -228,22 +228,22 @@ end
 #[test]
 fn duplicate_trait_impl_is_rejected() {
     let source = r#"
-trait Producer
-  task produce(self): int
-end
-struct S
+trait Producer {
+  fn produce(self) -> int
+}
+struct S {
   x: int
-end
-impl Producer for S
-  task produce(self): int
+}
+impl Producer for S {
+  fn produce(self) -> int {
     return 1
-  end
-end
-impl Producer for S
-  task produce(self): int
+  }
+}
+impl Producer for S {
+  fn produce(self) -> int {
     return 2
-  end
-end
+  }
+}
 "#;
     let diagnostics = errors(source);
     assert!(
@@ -257,19 +257,19 @@ end
 #[test]
 fn duplicate_inherent_method_is_rejected() {
     let source = r#"
-struct S
+struct S {
   x: int
-end
-impl S
-  task value(self): int
+}
+impl S {
+  fn value(self) -> int {
     return 1
-  end
-end
-impl S
-  task value(self): int
+  }
+}
+impl S {
+  fn value(self) -> int {
     return 2
-  end
-end
+  }
+}
 "#;
     let diagnostics = errors(source);
     assert!(
@@ -283,17 +283,17 @@ end
 #[test]
 fn matching_trait_impl_is_accepted() {
     let source = r#"
-trait Adder
-  task add(self, x: int): int
-end
-struct S
+trait Adder {
+  fn add(self, x: int) -> int
+}
+struct S {
   x: int
-end
-impl Adder for S
-  task add(self, x: int): int
+}
+impl Adder for S {
+  fn add(self, x: int) -> int {
     return self.x + x
-  end
-end
+  }
+}
 let s = S(x = 1)
 s.add(2)
 "#;
@@ -305,7 +305,7 @@ s.add(2)
 
 fn imported_symbols(module_source: &str) -> mora::typeck::modules::ImportedModuleSymbols {
     let mut ids = mora::hir::NodeIdGen::new();
-    let root = mora::hir::parse_hir("import \"m\"\n", &mut ids).expect("parse root");
+    let root = mora::hir::parse_hir("mod \"m\"\n", &mut ids).expect("parse root");
     let modules = std::collections::HashMap::from([("m".to_string(), module_source.to_string())]);
     let (symbols, diagnostics) =
         mora::typeck::modules::hir::collect_imported_symbols_hir(&root, Some(&modules));
@@ -317,15 +317,16 @@ fn imported_symbols(module_source: &str) -> mora::typeck::modules::ImportedModul
 }
 
 #[test]
-fn cross_module_export_preserves_effect_row_variables() {
-    let symbols = imported_symbols("export task open_row(): int ! ..e\n  return 1\nend\n");
+fn cross_module_export_preserves_effect_row_labels() {
+    let symbols = imported_symbols("pub fn open_row() -> int io, async {\n  return 1\n}\n");
     let row = symbols
         .fn_effect_rows
         .get("open_row")
         .expect("exported effect row");
+    let labels = row.labels();
     assert!(
-        matches!(row, mora::common::types::EffectRow::Var(_)),
-        "row variables must remain polymorphic across module boundaries, got {row:?}"
+        labels.contains(&"io") && labels.contains(&"async"),
+        "effect row labels must survive module boundaries, got {row:?}"
     );
 }
 
@@ -355,14 +356,14 @@ fn forall_on_the_right_does_not_capture_free_rigid_variables() {
 #[test]
 fn non_nil_guard_narrows_optional_struct_for_field_access() {
     let source = r#"
-struct Item
+struct Item {
   value: int
-end
+}
 let items: dict<string, Item> = {}
 let item = items.get("key")
-if item != nil then
+if item != nil {
   item.value
-end
+}
 "#;
     assert!(
         errors(source).is_empty(),

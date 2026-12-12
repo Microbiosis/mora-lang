@@ -76,12 +76,12 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         ),
         (
             "index_dict_accumulate",
-            "let n = 0\nlet s = 0\nwhile n < 4\n  let d = {a: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\nend\ns + 0.0\n",
+            "let n = 0\nlet s = 0\nwhile n < 4 {\n  let d = {a: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\n}\ns + 0.0\n",
             "6.0",
         ),
         (
             "index_bracket_vs_get_same_length",
-            "let n = 0\nlet b = 0\nlet g = 0\nwhile n < 4\n  let d = {a: n}\n  let b = b + d[\"a\"]\n  let g = g + d.get(\"a\")\n  let n = n + 1\nend\nif b == g then 1 else 0 end\n",
+            "let n = 0\nlet b = 0\nlet g = 0\nwhile n < 4 {\n  let d = {a: n}\n  let b = b + d[\"a\"]\n  let g = g + d.get(\"a\")\n  let n = n + 1\n}\nif b == g { 1 } else { 0 }\n",
             "1",
         ),
         (

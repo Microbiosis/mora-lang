@@ -10,11 +10,11 @@ struct Point {
   y: int
 }
 
-fn private_helper(p: Point): int {
+fn private_helper(p: Point) -> int {
   return p.x + p.y
 }
 
-pub fn origin(): Point {
+pub fn origin() -> Point {
   return Point(x = 0, y = 0)
 }
 

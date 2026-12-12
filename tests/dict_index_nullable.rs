@@ -122,7 +122,7 @@ fn unknown_dict_method_is_rejected_with_available_method_guidance() {
 
 #[test]
 fn explicitly_dynamic_dict_key_dispatch_still_runs() {
-    let source = "let ops: dict<any, any> = {\"add\": fn(a, b) a + b end}\nops.add(2, 3)\n";
+    let source = "let ops: dict<any, any> = {\"add\": fn(a, b) { a + b }}\nops.add(2, 3)\n";
     let (output, _) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(
@@ -147,7 +147,7 @@ fn nullable_dict_receiver_requires_explicit_narrowing() {
         );
     }
 
-    let guarded = "let d = {a: {x: 1}}\nlet v = d[\"a\"]\nif v != nil then v.len() else 0 end\n";
+    let guarded = "let d = {a: {x: 1}}\nlet v = d[\"a\"]\nif v != nil { v.len() } else { 0 }\n";
     let errors = type_errors(guarded).expect("source must lower");
     assert!(
         errors.is_empty(),

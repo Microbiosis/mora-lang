@@ -69,10 +69,10 @@ fn p6_3b_kernel_shared_bounds_static_rejections() {
     // 1. Constant upper out-of-bounds: tile[16] on len 16
     let err1 = typecheck_source(
         r#"
-kernel oob_const(out: buf<f32>) shared tile: [f32; 16]
+kernel oob_const(out: buf<f32>) { shared tile: [f32; 16]
     tile[16] = f32(1.0)
     out[0] = tile[0]
-end
+}
 "#,
     )
     .expect_err("tile[16] on [f32; 16] must fail at compile time");
@@ -84,10 +84,10 @@ end
     // 2. Constant negative index: tile[-1]
     let err2 = typecheck_source(
         r#"
-kernel oob_neg(out: buf<f32>) shared tile: [f32; 16]
+kernel oob_neg(out: buf<f32>) { shared tile: [f32; 16]
     tile[-1] = f32(1.0)
     out[0] = tile[0]
-end
+}
 "#,
     )
     .expect_err("tile[-1] must fail at compile time");
@@ -99,11 +99,11 @@ end
     // 3. Symbolic thread_idx() + 16 >= 16 (since tid >= 0)
     let err3 = typecheck_source(
         r#"
-kernel oob_tid_shift(out: buf<f32>) shared tile: [f32; 16]
+kernel oob_tid_shift(out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
     tile[tid + 16] = f32(1.0)
     out[0] = tile[0]
-end
+}
 "#,
     )
     .expect_err("tile[tid + 16] must fail at compile time");
@@ -115,15 +115,15 @@ end
     // 4. `else` branch negation: `if tid < 16` implies `tid >= 16` in `else`
     let err4 = typecheck_source(
         r#"
-kernel oob_else_branch(out: buf<f32>) shared tile: [f32; 16]
+kernel oob_else_branch(out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid < 16
+    if tid < 16 {
         tile[tid] = f32(1.0)
-    else
+    } else {
         tile[tid] = f32(2.0)
-    end
+    }
     out[0] = f32(0.0)
-end
+}
 "#,
     )
     .expect_err("else branch tile[tid] where tid >= 16 must fail at compile time");
@@ -135,14 +135,14 @@ end
     // 5. Post-loop exit invariant: after `let i = 0; while i < 4 { i = i + 1 }`, `i >= 4`
     let err5 = typecheck_source(
         r#"
-kernel oob_post_loop(out: buf<f32>) shared tile: [f32; 4]
-    let i = 0
-    while i < 4
+kernel oob_post_loop(out: buf<f32>) { shared tile: [f32; 4]
+    let mut i = 0
+    while i < 4 {
         tile[i] = f32(1.0)
         i = i + 1
-    end
+    }
     out[0] = tile[i]
-end
+}
 "#,
     )
     .expect_err("post-loop tile[i] with i >= 4 on len 4 must fail at compile time");
@@ -154,11 +154,11 @@ end
     // 6. Launch-time static `block` violation: `tile[block_dim() - 1]` with `block = 32` on len 16
     let err6 = typecheck_source(
         r#"
-kernel launch_check(out: buf<f32>) shared tile: [f32; 16]
+kernel launch_check(out: buf<f32>) { shared tile: [f32; 16]
     tile[block_dim() - 1] = f32(1.0)
     out[0] = tile[0]
-end
-let out = Tensor::zeros([16], "f32")
+}
+let mut out = Tensor::zeros([16], "f32")
 launch_check.launch(1, 32, out)
 "#,
     )
@@ -171,11 +171,11 @@ launch_check.launch(1, 32, out)
     // Same kernel launched with block = 16 MUST succeed!
     typecheck_source(
         r#"
-kernel launch_check_ok(out: buf<f32>) shared tile: [f32; 16]
+kernel launch_check_ok(out: buf<f32>) { shared tile: [f32; 16]
     tile[block_dim() - 1] = f32(1.0)
     out[0] = tile[0]
-end
-let out = Tensor::zeros([16], "f32")
+}
+let mut out = Tensor::zeros([16], "f32")
 launch_check_ok.launch(1, 16, out)
 "#,
     )
@@ -184,10 +184,10 @@ launch_check_ok.launch(1, 16, out)
     // 7. Static `emit_spirv_words(32)` violation on same kernel
     let err7 = typecheck_source(
         r#"
-kernel spv_check(out: buf<f32>) shared tile: [f32; 16]
+kernel spv_check(out: buf<f32>) { shared tile: [f32; 16]
     tile[block_dim() - 1] = f32(1.0)
     out[0] = tile[0]
-end
+}
 let _w = spv_check.emit_spirv_words(32)
 "#,
     )
@@ -202,13 +202,13 @@ let _w = spv_check.emit_spirv_words(32)
     //    is reachable and MUST be rejected at compile time (never elided as dead code!).
     let err8 = typecheck_source(
         r#"
-kernel wrap_cond_oob(out: buf<f32>) shared tile: [f32; 16]
+kernel wrap_cond_oob(out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid + 2147483647 + 1 < 4
+    if tid + 2147483647 + 1 < 4 {
         tile[tid + 300] = f32(1.0)
-    end
+    }
     out[0] = tile[0]
-end
+}
 "#,
     )
     .expect_err("wrapping condition is reachable at tid=0 and tile[tid + 300] is OOB");
@@ -226,31 +226,31 @@ fn p6_3b_wrapping_i32_guard_preservation_and_launch_caps() {
     //    and MUST emit safe runtime guards on `tile[i]` inside `if i < 16`.
     let val = eval_source(
         r#"
-kernel wrap_cond_guarded(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel wrap_cond_guarded(x: buf<f32>, out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid + 2147483647 + 1 < 4
+    if tid + 2147483647 + 1 < 4 {
         tile[tid] = x[tid]
         out[tid] = tile[tid]
-    end
-end
+    }
+}
 
-kernel wrap_loop_guarded(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
-    let i = 0
-    while i < 2147483647
-        if i < 16
+kernel wrap_loop_guarded(x: buf<f32>, out: buf<f32>) { shared tile: [f32; 16]
+    let mut i = 0
+    while i < 2147483647 {
+        if i < 16 {
             tile[i] = x[0]
-        end
+        }
         i = i + 2
-    end
+    }
     out[0] = tile[0]
-end
+}
 
-struct WrapInspect
+struct WrapInspect {
     ptx_cond: string
     msl_cond: string
     ptx_loop: string
     msl_loop: string
-end
+}
 WrapInspect(wrap_cond_guarded.emit_ptx(), wrap_cond_guarded.emit_msl(), wrap_loop_guarded.emit_ptx(), wrap_loop_guarded.emit_msl())
 "#,
     )
@@ -291,14 +291,14 @@ WrapInspect(wrap_cond_guarded.emit_ptx(), wrap_cond_guarded.emit_msl(), wrap_loo
     // 3. Runtime `block > 65535` launch cap enforced so `0 <= tid < block_dim <= 65535` stays sound!
     let cap_err = eval_source(
         r#"
-kernel cap_probe(out: buf<f32>) shared tile: [f32; 16]
+kernel cap_probe(out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid < 16
+    if tid < 16 {
         tile[tid] = f32(1.0)
         out[tid] = tile[tid]
-    end
-end
-let out = Tensor::zeros([16], "f32", "cpu")
+    }
+}
+let mut out = Tensor::zeros([16], "f32", "cpu")
 cap_probe.launch(1, 70000, out)
 "#,
     )
@@ -313,45 +313,45 @@ cap_probe.launch(1, 70000, out)
 fn p6_3b_kernel_shared_guard_elision_and_safe_guards_ptx_msl_spirv() {
     let val = eval_source(
         r#"
-kernel guarded_elided(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel guarded_elided(x: buf<f32>, out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid < 16
+    if tid < 16 {
         tile[tid] = x[tid]
         sync_threads()
         out[tid] = tile[tid]
-    end
-end
+    }
+}
 
-kernel unguarded_needs_guard(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel unguarded_needs_guard(x: buf<f32>, out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
     tile[tid] = x[tid]
     sync_threads()
     out[tid] = tile[tid]
-end
+}
 
-kernel idiom_elided(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel idiom_elided(x: buf<f32>, out: buf<f32>) { shared tile: [f32; 16]
     let tid = thread_idx()
     tile[tid & 15] = x[tid]
     sync_threads()
     let a = tile[tid % 16]
     let b = tile[min(max(tid, 0), 15)]
     out[tid] = a + b
-end
+}
 
-kernel nested_shared_mix(x: buf<f32>, out: buf<f32>)
+kernel nested_shared_mix(x: buf<f32>, out: buf<f32>) {
     shared idx_sh: [i32; 16]
     shared data_sh: [f32; 16]
     let tid = thread_idx()
-    if tid < 16
+    if tid < 16 {
         idx_sh[tid] = tid
         data_sh[tid] = x[tid]
         sync_threads()
         data_sh[idx_sh[tid]] = data_sh[tid]
         out[tid] = data_sh[idx_sh[tid]]
-    end
-end
+    }
+}
 
-struct CodegenInspect
+struct CodegenInspect {
     ptx_elided: string
     msl_elided: string
     ptx_guarded: string
@@ -365,7 +365,7 @@ struct CodegenInspect
     spv_magic_16: int
     spv_magic_32: int
     spv_nested_magic: int
-end
+}
 
 let spv_16 = unguarded_needs_guard.emit_spirv_words(16)
 let spv_32 = unguarded_needs_guard.emit_spirv_words(32)
@@ -497,23 +497,23 @@ fn p6_3b_kernel_live_execution_elided_and_guarded_safety() {
     for dev in &devices {
         let src = format!(
             r#"
-kernel rev_tile(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel rev_tile(x: buf<f32>, out: buf<f32>) {{ shared tile: [f32; 16]
     let tid = thread_idx()
-    if tid < 16
+    if tid < 16 {{
         tile[tid] = x[tid]
         sync_threads()
         out[tid] = tile[15 - tid]
-    end
-end
+    }}
+}}
 
-let vals: list<float> = []
-let i = 0
-while i < 16
+let mut vals: list<float> = []
+let mut i = 0
+while i < 16 {{
     vals = vals.push(float(i))
     i = i + 1
-end
+}}
 let x = Tensor::from_list(vals, "f32").to("{dev}")
-let out = Tensor::zeros([16], "f32", "{dev}")
+let mut out = Tensor::zeros([16], "f32", "{dev}")
 rev_tile.launch(1, 16, x, out)
 out.to("cpu").to_list()
 "#
@@ -540,21 +540,21 @@ out.to("cpu").to_list()
     for dev in &devices {
         let src = format!(
             r#"
-kernel guarded_oob_probe(x: buf<f32>, out: buf<f32>) shared tile: [f32; 16]
+kernel guarded_oob_probe(x: buf<f32>, out: buf<f32>) {{ shared tile: [f32; 16]
     let tid = thread_idx()
     tile[tid] = x[tid]
     sync_threads()
     out[tid] = tile[tid]
-end
+}}
 
-let vals: list<float> = []
-let i = 0
-while i < 32
+let mut vals: list<float> = []
+let mut i = 0
+while i < 32 {{
     vals = vals.push(float(i + 1))
     i = i + 1
-end
+}}
 let x = Tensor::from_list(vals, "f32").to("{dev}")
-let out = Tensor::zeros([32], "f32", "{dev}")
+let mut out = Tensor::zeros([32], "f32", "{dev}")
 guarded_oob_probe.launch(1, 32, x, out)
 out.to("cpu").to_list()
 "#

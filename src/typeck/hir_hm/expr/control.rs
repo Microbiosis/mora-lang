@@ -188,6 +188,7 @@ impl Inferencer {
             self.bind_current(
                 k_param.to_string(),
                 Binding {
+                    mutable: false,
                     ty: k_ty,
                     callable: None,
                 },
@@ -198,6 +199,7 @@ impl Inferencer {
                 self.bind_current(
                     format!("__arg{index}"),
                     Binding {
+                        mutable: false,
                         ty: param_ty.clone(),
                         callable: None,
                     },
@@ -590,7 +592,14 @@ impl Inferencer {
                             Type::Channel(element) => (**element).clone(),
                             _ => self.hm.fresh_type_var(),
                         };
-                        self.bind_current(name.clone(), Binding { ty, callable: None });
+                        self.bind_current(
+                            name.clone(),
+                            Binding {
+                                mutable: false,
+                                ty,
+                                callable: None,
+                            },
+                        );
                     }
                     self.infer_branch(body)
                 }

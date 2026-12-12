@@ -98,13 +98,13 @@ fn run(src: &str, tag: &str) -> (i32, String) {
 fn d328_higher_order_methods_reject_wrong_arity_and_non_closures() {
     // 元数不匹配：0 元 / 2 元 / 3 元闭包
     for src in [
-        "[1,2,3].map(fn() 42 end)",
-        "[1,2,3].map(fn(a,b) a + b end)",
-        "[1,2,3].map(fn(a,b,c) a end)",
-        "[1,2,3].filter(fn() true end)",
-        "[1,2,3].filter(fn(a,b) a end)",
-        "[1,2,3].reduce(fn(a) a end, 0)",
-        "[1,2,3].reduce(fn(a,b,c) a end, 0)",
+        "[1,2,3].map(fn() { 42 })",
+        "[1,2,3].map(fn(a,b) { a + b })",
+        "[1,2,3].map(fn(a,b,c) { a })",
+        "[1,2,3].filter(fn() { true })",
+        "[1,2,3].filter(fn(a,b) { a })",
+        "[1,2,3].reduce(fn(a) { a }, 0)",
+        "[1,2,3].reduce(fn(a,b,c) { a }, 0)",
     ] {
         let (code, got) = run(&format!("print({src})\n"), src);
         assert_ne!(
@@ -131,10 +131,10 @@ fn d328_higher_order_methods_reject_wrong_arity_and_non_closures() {
     }
     // apply 的实参列表长度必须与闭包元数严格相等
     for src in [
-        "apply(fn(a,b) a+b end, [1])",
-        "apply(fn(a,b) a+b end, [1,2,3])",
-        "apply(fn(a,b) a+b end, [])",
-        "apply(fn(a,b) a+b end, 1)",
+        "apply(fn(a,b) { a+b }, [1])",
+        "apply(fn(a,b) { a+b }, [1,2,3])",
+        "apply(fn(a,b) { a+b }, [])",
+        "apply(fn(a,b) { a+b }, 1)",
     ] {
         let (code, got) = run(&format!("print({src})\n"), src);
         assert_ne!(
@@ -144,13 +144,13 @@ fn d328_higher_order_methods_reject_wrong_arity_and_non_closures() {
     }
     // 正常路径不得回归
     for (src, want) in [
-        ("[1,2,3].map(fn(x) x * 2 end)", "[2, 4, 6]"),
-        ("[1,2,3].filter(fn(x) x > 1 end)", "[2, 3]"),
-        ("[1,2,3].reduce(fn(a,b) a + b end, 0)", "6"),
-        ("[].map(fn(x) x end)", "[]"),
-        ("[].reduce(fn(a,b) a + b end, 0)", "0"),
-        ("apply(fn(a) a * 2 end, [4])", "8"),
-        ("apply(fn() 7 end, [])", "7"),
+        ("[1,2,3].map(fn(x) { x * 2 })", "[2, 4, 6]"),
+        ("[1,2,3].filter(fn(x) { x > 1 })", "[2, 3]"),
+        ("[1,2,3].reduce(fn(a,b) { a + b }, 0)", "6"),
+        ("[].map(fn(x) { x })", "[]"),
+        ("[].reduce(fn(a,b) { a + b }, 0)", "0"),
+        ("apply(fn(a) { a * 2 }, [4])", "8"),
+        ("apply(fn() { 7 }, [])", "7"),
     ] {
         let (code, got) = run(&format!("print({src})\n"), src);
         assert_eq!(code, 0, "`{src}` 应成功; 实得 exit={code} out={got}");
@@ -164,8 +164,8 @@ fn d328_higher_order_methods_reject_wrong_arity_and_non_closures() {
 /// 只看 1 元闭包对照组）。本条把三个容易踩空的正确用法都钉住。
 #[test]
 fn d328_curry_partial_application_works_via_stepwise_let() {
-    let f2 = "fn(a, b) a + b end";
-    let f3 = "fn(a, b, c) a + b + c end";
+    let f2 = "fn(a, b) { a + b }";
+    let f3 = "fn(a, b, c) { a + b + c }";
     for (tag, src, want) in [
         (
             "2元全应用",
@@ -196,7 +196,7 @@ fn d328_curry_partial_application_works_via_stepwise_let() {
         ),
         (
             "1元对照组（既有判据覆盖的那格）",
-            "let c = curry(fn(x) x + 1 end, 1)\nlet v = c(1)\nprint(v)\n".to_string(),
+            "let c = curry(fn(x) { x + 1 }, 1)\nlet v = c(1)\nprint(v)\n".to_string(),
             "2",
         ),
     ] {
@@ -212,11 +212,11 @@ fn d328_curry_partial_application_works_via_stepwise_let() {
 fn d328_status_quo_partial_and_compose_results_are_unappliable() {
     for (src, want) in [
         (
-            "let p = partial(fn(a,b) a + b end, 1)\nlet v = p(2)\nprint(v)\n",
+            "let p = partial(fn(a,b) { a + b }, 1)\nlet v = p(2)\nprint(v)\n",
             "3",
         ),
         (
-            "let c = compose(fn(x) x+1 end, fn(x) x*2 end)\nlet v = c(3)\nprint(v)\n",
+            "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c(3)\nprint(v)\n",
             "8",
         ),
     ] {
@@ -228,10 +228,10 @@ fn d328_status_quo_partial_and_compose_results_are_unappliable() {
         assert_eq!(got, want);
     }
     for src in [
-        "let p = partial(fn(x) x + 1 end, 1)\nlet v = p(2)\nprint(v)\n",
-        "let p = partial(fn(x) x + 1 end, 1)\nlet p1 = p(2)\nlet v = p1(3)\nprint(v)\n",
-        "let c = compose(fn(x) x+1 end, fn(x) x*2 end)\nlet v = c(1,2,3)\nprint(v)\n",
-        "let c = compose(fn(x) x+1 end, fn(x) x*2 end)\nlet v = c()\nprint(v)\n",
+        "let p = partial(fn(x) { x + 1 }, 1)\nlet v = p(2)\nprint(v)\n",
+        "let p = partial(fn(x) { x + 1 }, 1)\nlet p1 = p(2)\nlet v = p1(3)\nprint(v)\n",
+        "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c(1,2,3)\nprint(v)\n",
+        "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c()\nprint(v)\n",
     ] {
         let (code, got) = run(src, "arity_err");
         assert_ne!(
@@ -239,7 +239,7 @@ fn d328_status_quo_partial_and_compose_results_are_unappliable() {
             "错元数调用必须在运行期报错; 实得 exit={code} out={got}"
         );
     }
-    let (code, got) = run("print(curry(fn(x) x+1 end, 1)(2))\n", "curry_inline");
+    let (code, got) = run("print(curry(fn(x) { x+1 }, 1)(2))\n", "curry_inline");
     assert_eq!(
         (code, got.as_str()),
         (0, "3"),

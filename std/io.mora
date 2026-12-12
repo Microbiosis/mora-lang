@@ -5,23 +5,23 @@
 // streaming chunked file reader/writer handles (`BufReader` / `BufWriter` / `ByteBufWriter`),
 // and non-blocking async `spawn`-backed I/O tasks (`read_text_async` / `write_text_async`).
 
-pub fn open_path(raw: string): checked_path ! io {
+pub fn open_path(raw: string) -> checked_path io {
   return file.check_path(raw)
 }
 
-pub fn read_text(path: any): string ! io {
+pub fn read_text(path: any) -> string io {
   return file.read_text(path)
 }
 
-pub fn write_text(path: any, content: string): nil ! io {
+pub fn write_text(path: any, content: string) -> nil io {
   return file.write_text(path, content)
 }
 
-pub fn append_text(path: any, content: string): nil ! io {
+pub fn append_text(path: any, content: string) -> nil io {
   return file.append_text(path, content)
 }
 
-pub fn read_lines(path: any): list<string> ! io {
+pub fn read_lines(path: any) -> list<string> io {
   let raw = file.read_text(path)
   if raw.len() == 0 {
     return []
@@ -29,9 +29,9 @@ pub fn read_lines(path: any): list<string> ! io {
   return raw.split("\n")
 }
 
-pub fn write_lines(path: any, lines: list<string>): nil ! io {
-  let out = ""
-  let i = 0
+pub fn write_lines(path: any, lines: list<string>) -> nil io {
+  let mut out = ""
+  let mut i = 0
   let n = lines.len()
   while i < n {
     if i > 0 {
@@ -43,45 +43,45 @@ pub fn write_lines(path: any, lines: list<string>): nil ! io {
   return file.write_text(path, out)
 }
 
-pub fn read_bytes(path: any): bytes ! io {
+pub fn read_bytes(path: any) -> bytes io {
   return file.read_bytes(path)
 }
 
-pub fn read_bytes_range(path: any, offset: int, length: int): bytes ! io {
+pub fn read_bytes_range(path: any, offset: int, length: int) -> bytes io {
   return file.read_bytes_range(path, offset, length)
 }
 
-pub fn write_bytes(path: any, data: bytes): nil ! io {
+pub fn write_bytes(path: any, data: bytes) -> nil io {
   return file.write_bytes(path, data)
 }
 
-pub fn file_size(path: any): int ! io {
+pub fn file_size(path: any) -> int io {
   return int(file.size(path))
 }
 
-pub fn copy_stream(src_path: any, dst_path: any): int ! io {
+pub fn copy_stream(src_path: any, dst_path: any) -> int io {
   let src = file.check_path(src_path)
   let dst = file.check_path(dst_path)
   file.copy(src, dst)
   return int(dst.size())
 }
 
-pub fn read_text_async(path: any): task_handle<string> ! io, async {
+pub fn read_text_async(path: any) -> task_handle<string> io, async {
   let checked = file.check_path(path)
   return spawn fn() { checked.read_text()}
 }
 
-pub fn write_text_async(path: any, content: string): task_handle<nil> ! io, async {
+pub fn write_text_async(path: any, content: string) -> task_handle<nil> io, async {
   let checked = file.check_path(path)
   return spawn fn() { checked.write_text(content)}
 }
 
-pub fn read_bytes_async(path: any): task_handle<bytes> ! io, async {
+pub fn read_bytes_async(path: any) -> task_handle<bytes> io, async {
   let checked = file.check_path(path)
   return spawn fn() { checked.read_bytes()}
 }
 
-pub fn write_bytes_async(path: any, data: bytes): task_handle<nil> ! io, async {
+pub fn write_bytes_async(path: any, data: bytes) -> task_handle<nil> io, async {
   let checked = file.check_path(path)
   return spawn fn() { checked.write_bytes(data)}
 }
@@ -100,14 +100,14 @@ pub struct ReadChunk {
   eof: bool
 }
 
-pub fn buf_reader(path: any, chunk_size: int = 4096): BufReader ! io {
+pub fn buf_reader(path: any, chunk_size: int = 4096) -> BufReader io {
   let checked = file.check_path(path)
   let total = int(checked.size())
   return BufReader(path = checked, total_bytes = total, cursor = 0, chunk_size = chunk_size)
 }
 
 impl BufReader {
-  fn remaining(self): int ! pure {
+  fn remaining(self) -> int pure {
     let rem = self.total_bytes - self.cursor
     if rem < 0 {
       return 0
@@ -115,12 +115,12 @@ impl BufReader {
     return rem
   }
 
-  fn eof(self): bool ! pure {
+  fn eof(self) -> bool pure {
     return self.cursor >= self.total_bytes
   }
 
-  fn read_chunk(self, max_bytes: int = 0): ReadChunk ! io {
-    let want = max_bytes
+  fn read_chunk(self, max_bytes: int = 0) -> ReadChunk io {
+    let mut want = max_bytes
     if want <= 0 {
       want = self.chunk_size
     }
@@ -128,7 +128,7 @@ impl BufReader {
     if rem <= 0 {
       return ReadChunk(data = b"", next = self, bytes_read = 0, eof = true)
     }
-    let take = want
+    let mut take = want
     if take > rem {
       take = rem
     }
@@ -138,11 +138,11 @@ impl BufReader {
     return ReadChunk(data = chunk, next = next_reader, bytes_read = take, eof = next_cursor >= self.total_bytes)
   }
 
-  fn read_all_text(self): string ! io {
+  fn read_all_text(self) -> string io {
     return self.path.read_text()
   }
 
-  fn read_all_bytes(self): bytes ! io {
+  fn read_all_bytes(self) -> bytes io {
     return self.path.read_bytes()
   }
 }
@@ -152,29 +152,29 @@ pub struct BufWriter {
   chunks: list<string>
 }
 
-pub fn buf_writer(path: any): BufWriter ! io {
+pub fn buf_writer(path: any) -> BufWriter io {
   let checked = file.check_path(path)
   return BufWriter(path = checked, chunks = [])
 }
 
 impl BufWriter {
-  fn write(self, text: string): BufWriter ! pure {
+  fn write(self, text: string) -> BufWriter pure {
     let next = self.chunks.push(text)
     return BufWriter(path = self.path, chunks = next)
   }
 
-  fn writeln(self, line: string): BufWriter ! pure {
+  fn writeln(self, line: string) -> BufWriter pure {
     let next = self.chunks.push(line + "\n")
     return BufWriter(path = self.path, chunks = next)
   }
 
-  fn buffered_chunks(self): int ! pure {
+  fn buffered_chunks(self) -> int pure {
     return self.chunks.len()
   }
 
-  fn flush(self): BufWriter ! io {
-    let combined = ""
-    let i = 0
+  fn flush(self) -> BufWriter io {
+    let mut combined = ""
+    let mut i = 0
     let n = self.chunks.len()
     while i < n {
       combined = combined + self.chunks[i]
@@ -190,23 +190,23 @@ pub struct ByteBufWriter {
   chunks: list<bytes>
 }
 
-pub fn byte_buf_writer(path: any): ByteBufWriter ! io {
+pub fn byte_buf_writer(path: any) -> ByteBufWriter io {
   let checked = file.check_path(path)
   return ByteBufWriter(path = checked, chunks = [])
 }
 
 impl ByteBufWriter {
-  fn write_bytes(self, chunk: bytes): ByteBufWriter ! pure {
+  fn write_bytes(self, chunk: bytes) -> ByteBufWriter pure {
     let next = self.chunks.push(chunk)
     return ByteBufWriter(path = self.path, chunks = next)
   }
 
-  fn buffered_chunks(self): int ! pure {
+  fn buffered_chunks(self) -> int pure {
     return self.chunks.len()
   }
 
-  fn flush(self): ByteBufWriter ! io {
-    let combined = bytes_concat(self.chunks)
+  fn flush(self) -> ByteBufWriter io {
+    let mut combined = bytes_concat(self.chunks)
     self.path.write_bytes(combined)
     return ByteBufWriter(path = self.path, chunks = [])
   }

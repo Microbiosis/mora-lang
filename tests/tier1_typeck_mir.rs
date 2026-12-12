@@ -177,7 +177,7 @@ fn inferred_container_element_type_is_concrete() {
 fn list_map_keeps_int_elements_clean() {
     assert!(
         typecheck(
-            "let f = fn(x) x * 2 end\nlet xs = [1, 2, 3]\nlet ys = xs.map(f)\nlet z = ys[0]\nz + 1"
+            "let f = fn(x) { x * 2 }\nlet xs = [1, 2, 3]\nlet ys = xs.map(f)\nlet z = ys[0]\nz + 1"
         )
         .is_empty()
     );
@@ -209,12 +209,12 @@ fn list_map_keeps_int_elements_clean() {
 fn let_binding_is_monomorphised_not_polymorphic() {
     // 1. 纯值 `let id = fn(x) x end` 支持 let 多态
     assert!(
-        typecheck("let id = fn(x) x end\nlet a = id([1, 2])\nlet b = id(\"hi\")").is_empty(),
+        typecheck("let id = fn(x) { x }\nlet a = id([1, 2])\nlet b = id(\"hi\")").is_empty(),
         "Stage 3A-2 下纯语法值 let 绑定应支持真 let-polymorphism"
     );
     // 2. 非值表达式遵守 ML Value Restriction：首个调用单态化，后续异型调用被拒
     let errs = typecheck(
-        "task make_id()\n  return fn(x) x end\nend\nlet id = make_id()\nlet a = id([1, 2])\nlet b = id(\"hi\")",
+        "fn make_id() {\n  return fn(x) { x }\n}\nlet id = make_id()\nlet a = id([1, 2])\nlet b = id(\"hi\")",
     );
     assert!(
         !errs.is_empty(),
@@ -249,10 +249,8 @@ fn generic_annotation_mismatch_reported() {
 #[test]
 fn import_symbol_resolved_in_typecheck() {
     assert!(
-        typecheck(
-            "import \"tests/fixtures/mod_a.mora\"\nlet s = greeting\nlet n = answer\nprint(s)"
-        )
-        .is_empty(),
+        typecheck("mod \"tests/fixtures/mod_a.mora\"\nlet s = greeting\nlet n = answer\nprint(s)")
+            .is_empty(),
         "import 符号应被解析，无 UnboundVariable"
     );
 }
@@ -261,10 +259,7 @@ fn import_symbol_resolved_in_typecheck() {
 /// 锁定「`Environment::define` 的 exported 参数被忽略」导致的可见性缺失。
 #[test]
 fn import_private_symbol_not_visible() {
-    let errs = typecheck(
-        "import \"tests/fixtures/mod_a.mora\"
-let s = scale",
-    );
+    let errs = typecheck("mod \"tests/fixtures/mod_a.mora\"\nlet s = scale");
     assert!(
         !errs.is_empty(),
         "未 export 的模块私有绑定 (scale) 应报 UnboundVariable，实际无错"
@@ -279,7 +274,7 @@ fn return_expr_type_is_returned_type() {
     // 函数返回 string，调用点赋给 string 注解必须通过。
     // 若 `return <expr>` 被当作 Nil（v0.103 前的行为），此处会报
     // "expected string, got nil" —— 这正是本测试锁定的点。
-    let ok_src = "task f()\n  return \"s\"\nend\nlet x: string = f()";
+    let ok_src = "fn f() {\n  return \"s\"\n}\nlet x: string = f()";
     let ok_errs = typecheck(ok_src);
     assert!(
         ok_errs.is_empty(),
@@ -290,13 +285,13 @@ fn return_expr_type_is_returned_type() {
 
 #[test]
 fn import_symbol_type_checked() {
-    let errs = typecheck("import \"tests/fixtures/mod_a.mora\"\nlet s = greeting\ns + 1");
+    let errs = typecheck("mod \"tests/fixtures/mod_a.mora\"\nlet s = greeting\ns + 1");
     assert!(!errs.is_empty(), "import 的 string 符号 + 数字应报类型错误");
 }
 
 #[test]
 fn import_missing_file_reports_error() {
-    let errs = typecheck("import \"tests/fixtures/does_not_exist.mora\"\nprint(1)");
+    let errs = typecheck("mod \"tests/fixtures/does_not_exist.mora\"\nprint(1)");
     assert!(!errs.is_empty(), "缺失 import 文件应报 import error");
 }
 
@@ -305,7 +300,7 @@ fn import_missing_file_reports_error() {
 #[test]
 fn imported_effect_signature_enforces_arity() {
     let errs =
-        typecheck("import \"tests/fixtures/effect_sig_module.mora\"\nperform Ask(\"a\", \"b\")");
+        typecheck("mod \"tests/fixtures/effect_sig_module.mora\"\nperform Ask(\"a\", \"b\")");
     assert!(
         errs.iter()
             .any(|e| e.message.contains("Expected 1 arguments")),
@@ -316,7 +311,7 @@ fn imported_effect_signature_enforces_arity() {
 
 #[test]
 fn imported_effect_signature_enforces_arg_type() {
-    let errs = typecheck("import \"tests/fixtures/effect_sig_module.mora\"\nperform Ask(42)");
+    let errs = typecheck("mod \"tests/fixtures/effect_sig_module.mora\"\nperform Ask(42)");
     assert!(
         errs.iter()
             .any(|e| e.message.contains("perform `Ask` arg 0")),
@@ -346,7 +341,7 @@ fn imported_effect_signature_result_typed() {
     // 正确实参 + 结果按签名静态化为 string —— handle body 内 `let v: number`
     // 标注与签名结果冲突报错。无签名时结果是自由 fresh var，此程序静默通过。
     let errs = typecheck(
-        "import \"tests/fixtures/effect_sig_module.mora\"\nlet r = handle Ask {\n  let v: number = perform Ask(\"hi\")\n} {\n  \"resp\"\n}",
+        "mod \"tests/fixtures/effect_sig_module.mora\"\nlet r = handle Ask {\n  let v: number = perform Ask(\"hi\")\n} {\n  \"resp\"\n}",
     );
     assert!(
         !errs.is_empty(),
@@ -372,13 +367,13 @@ fn freed_reserved_words_usable_as_identifiers() {
 #[test]
 fn pipe_syntax_hooked_into_precedence() {
     assert!(typecheck(
-        "task double(x)\n  x * 2\nend\ntask add(a, b)\n  a + b\nend\nlet y = 5 |> double\nlet z = 10 |> add(5)\nlet w = 1 + 2 |> double"
+        "fn double(x) {\n  x * 2\n}\nfn add(a, b) {\n  a + b\n}\nlet y = 5 |> double\nlet z = 10 |> add(5)\nlet w = 1 + 2 |> double"
     ).is_empty());
 }
 
 #[test]
 fn pipe_keeps_call_callee_name() {
-    assert!(typecheck("task add(a, b)\n  a + b\nend\nlet y = 10 |> add(5)").is_empty());
+    assert!(typecheck("fn add(a, b) {\n  a + b\n}\nlet y = 10 |> add(5)").is_empty());
 }
 
 #[test]

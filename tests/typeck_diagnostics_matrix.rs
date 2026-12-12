@@ -168,33 +168,27 @@ fn d351_string_plus_number_is_rejected_directly_but_passes_inside_closure() {
     );
 
     // ② Stage 3A-2 HM：`fn(x) x + 1 end` 从 `+ 1` 约束 x 为数值型，传 `f("s")` 同样被静态拒绝
-    let (code, got) = ev("let f = fn(x) x + 1 end\nprint(f(\"s\"))\n");
+    let (code, got) = ev("let f = fn(x) { x + 1 }\nprint(f(\"s\"))\n");
     assert_eq!(
         code, 2,
         "Stage 3A-2 统一 HM 下 `fn(x) x + 1 end` 传字符串必须在编译期拒绝; 实得 exit={code} out={got}"
     );
 }
 
-/// **配对**：**具名 `fn` 声明在本语言不存在** —— 只有闭包 `fn(x) … end`。
-///
-/// 这解释了「为什么诊断矩阵里函数相关的 4 个用例全是空输出」：
-/// 我写了 `fn f() -> Int { … }`，parser 报 `Failed to parse`，
-/// 而**空采集**让它看起来像「typeck 静默」—— 纯属探针写错。
+/// v2 同时支持具名 `fn` 声明与闭包；移除的 `task` 声明必须被拒绝。
 #[test]
-fn d351_language_has_closures_not_named_fn_declarations() {
-    // 闭包形态可用
-    let (code, got) = ev("let f = fn(x) x + 1 end\nprint(f(1))\n");
+fn d351_language_has_named_fn_and_closures() {
+    let (code, got) = ev("let f = fn(x) { x + 1 }\nprint(f(1))\n");
     assert_eq!(code, 0, "闭包形态应可用; 实得 exit={code} out={got}");
     assert_eq!(got, "2", "闭包应正确求值; 实得 {got}");
 
-    // 具名声明形态**解析失败**（不是 typeck 静默）
-    let (code, got) = ev("fn f() -> Int { 1 }\nprint(f())\n");
+    let (code, got) = ev("fn f() -> int { 1 }\nprint(f())\n");
+    assert_eq!(code, 0, "具名 `fn` 声明应可用; 实得 exit={code} out={got}");
+    assert_eq!(got, "1", "具名函数应正确求值; 实得 {got}");
+
+    let (code, got) = ev("task f() -> int { 1 }\nprint(f())\n");
     assert_eq!(
         code, 2,
-        "具名 `fn` 声明在本语言**不存在** ⇒ 应解析失败; 实得 exit={code} out={got}"
+        "移除的 `task` 声明必须被拒绝; 实得 exit={code} out={got}"
     );
-    // ⚠ **不钉诊断文本**：实测这条的 `Failed to parse` 由 CLI 写到
-    //   **既非 stdout 也非 stderr 的流**（早期只采 stdout/stderr 时拿到空串）。
-    //   exit 2 + 解析失败这一**事实**已足够，且它是真正要钉的东西。
-    //   钉文本会把「CLI 输出流」的实现细节变成回归点。
 }

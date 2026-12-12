@@ -194,7 +194,7 @@ fn d212_tokens_decode_to_their_own_source_text() {
         // 嵌套块 + 多种字面量：多行、多层父子
         (
             "d212_d",
-            "for i in [1, 2]\n  let x = i * 3\n  print(x)\nend\nprint(0)\n",
+            "for i in [1, 2] {\n  let x = i * 3\n  print(x)\n}\nprint(0)\n",
         ),
         // 方法调用 + 字符字面量
         ("d212_e", "let s = \"a b c\"\nprint(len(s))\n"),

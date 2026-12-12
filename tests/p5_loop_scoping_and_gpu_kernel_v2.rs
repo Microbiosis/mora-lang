@@ -79,7 +79,7 @@ kernel tiled_gemm_4x4(
   m: i32,
   n: i32,
   k: i32
-)
+) {
   shared tile_a: [f32; 16]
   shared tile_b: [f32; 16]
 
@@ -88,48 +88,48 @@ kernel tiled_gemm_4x4(
   let col = global_id()
   let row = global_id_y()
 
-  let acc: f32 = 0.0
+  let mut acc: f32 = 0.0
   let num_tiles = (k + 3) / 4
-  let t: i32 = 0
-  while t < num_tiles
+  let mut t: i32 = 0
+  while t < num_tiles {
     let a_col = t * 4 + tx
-    if row < m and a_col < k then
+    if row < m and a_col < k {
       tile_a[ty * 4 + tx] = a[row * k + a_col]
-    else
+    } else {
       tile_a[ty * 4 + tx] = f32(0)
-    end
+    }
     let b_row = t * 4 + ty
-    if b_row < k and col < n then
+    if b_row < k and col < n {
       tile_b[ty * 4 + tx] = b[b_row * n + col]
-    else
+    } else {
       tile_b[ty * 4 + tx] = f32(0)
-    end
+    }
     sync_threads()
 
-    let i: i32 = 0
-    while i < 4
+    let mut i: i32 = 0
+    while i < 4 {
       acc = acc + tile_a[ty * 4 + i] * tile_b[i * 4 + tx]
       i = i + 1
-    end
+    }
     sync_threads()
     t = t + 1
-  end
+  }
 
-  if row < m and col < n then
+  if row < m and col < n {
     c[row * n + col] = acc
-  end
-end
+  }
+}
 "#;
 
     // 1. Inspect generated PTX, SPIR-V, and MSL artifacts.
     let inspect_src = format!(
         r#"{gemm_kernel_src}
-struct InspectOut
+struct InspectOut {{
   ptx: string
   msl: string
   spv_len: int
   spv_magic: int
-end
+}}
 let ptx = tiled_gemm_4x4.emit_ptx()
 let msl = tiled_gemm_4x4.emit_msl()
 let spv = tiled_gemm_4x4.emit_spirv_words([4, 4])
@@ -188,31 +188,31 @@ InspectOut(ptx, msl, len(spv), spv[0])
 let m = 10
 let k = 14
 let n = 6
-let a_vals: list<list<float>> = []
-let r = 0
-while r < m
-  let row: list<float> = []
-  let j = 0
-  while j < k
+let mut a_vals: list<list<float>> = []
+let mut r = 0
+while r < m {{
+  let mut row: list<float> = []
+  let mut j = 0
+  while j < k {{
     row = row.push(((r * 3 + j * 5) % 11 - 5) * 0.25)
     j = j + 1
-  end
+  }}
   a_vals = a_vals.push(row)
   r = r + 1
-end
+}}
 
-let b_vals: list<list<float>> = []
-let br = 0
-while br < k
-  let row: list<float> = []
-  let bc = 0
-  while bc < n
+let mut b_vals: list<list<float>> = []
+let mut br = 0
+while br < k {{
+  let mut row: list<float> = []
+  let mut bc = 0
+  while bc < n {{
     row = row.push(((br * 7 + bc * 2) % 9 - 4) * 0.5)
     bc = bc + 1
-  end
+  }}
   b_vals = b_vals.push(row)
   br = br + 1
-end
+}}
 
 let a_cpu = Tensor::from_list(a_vals, "f32")
 let b_cpu = Tensor::from_list(b_vals, "f32")
@@ -222,8 +222,8 @@ let a_dev = a_cpu.reshape([m * k]).to("{dev}")
 let b_dev = b_cpu.reshape([k * n]).to("{dev}")
 let c_dev = Tensor::zeros([m * n], "f32", "{dev}")
 
--- Non-multiple-of-4 dimensions (10x14 @ 14x6) test out-of-bounds guards + shared tile zero-padding!
--- grid_x = ceil(6/4) = 2, grid_y = ceil(10/4) = 3, block = [4, 4]
+// Non-multiple-of-4 dimensions (10x14 @ 14x6) test out-of-bounds guards + shared tile zero-padding!
+// grid_x = ceil(6/4) = 2, grid_y = ceil(10/4) = 3, block = [4, 4]
 tiled_gemm_4x4.launch([2, 3], [4, 4], a_dev, b_dev, c_dev, m, n, k)
 let actual = c_dev.to("cpu").to_list()
 [expected, actual]
@@ -271,9 +271,9 @@ kernel q4_dequant_and_pack(
   out_u8: buf<u8>,
   out_i32: buf<i32>,
   n_bytes: i32
-)
+) {
   let tid = global_id()
-  if tid < n_bytes then
+  if tid < n_bytes {
     let byte_val = packed_q4[tid]
     let lo_q = byte_val & 15
     let hi_q = (byte_val >> 4) & 15
@@ -286,8 +286,8 @@ kernel q4_dequant_and_pack(
     out_bf16[tid] = deq
     out_u8[tid] = re_packed
     out_i32[tid] = (hi_q << 8) | lo_q
-  end
-end
+  }
+}
 "#;
 
     let devices = available_devices();
@@ -308,13 +308,13 @@ let out_u8 = Tensor::zeros([n], "u8", "{dev}")
 let out_i32 = Tensor::zeros([n], "i32", "{dev}")
 
 q4_dequant_and_pack.launch(1, 16, packed, scales, bias, out_f32, out_f16, out_bf16, out_u8, out_i32, n)
-struct Q4Out
+struct Q4Out {{
   f32s: list<any>
   f16s: list<any>
   bf16s: list<any>
   u8s: list<any>
   i32s: list<any>
-end
+}}
 Q4Out(out_f32.to("cpu").to_list(), out_f16.to("cpu").to_list(), out_bf16.to("cpu").to_list(), out_u8.to("cpu").to_list(), out_i32.to("cpu").to_list())
 "#
         );
@@ -401,7 +401,7 @@ Q4Out(out_f32.to("cpu").to_list(), out_f16.to("cpu").to_list(), out_bf16.to("cpu
 fn p5_1b_3d_launch_geometry_and_divergent_barrier_detection() {
     // Full 3D grid [2, 2, 2] x block [2, 2, 2] = 64 threads verifying all 15 coordinate built-ins.
     let k3d_src = r#"
-kernel fill_3d(out: buf<i32>)
+kernel fill_3d(out: buf<i32>) {
   let gx = global_id()
   let gy = global_id_y()
   let gz = global_id_z()
@@ -412,7 +412,7 @@ kernel fill_3d(out: buf<i32>)
   let cy = (block_idx_y() * block_dim_y() + thread_idx_y()) * 10
   let cx = block_idx() * block_dim() + thread_idx()
   out[idx] = cz + cy + cx + grid_dim_z() * 1000
-end
+}
 "#;
 
     for dev in available_devices() {
@@ -443,16 +443,16 @@ out.to("cpu").to_list()
 
     // Divergent `sync_threads()` inside a conditional branch MUST be rejected cleanly by CPU simulator!
     let divergent_src = r#"
-kernel bad_barrier(out: buf<i32>)
+kernel bad_barrier(out: buf<i32>) {
   shared s: [i32; 4]
   let t = thread_idx()
   s[t] = t
-  if t == 0 then
+  if t == 0 {
     sync_threads()
-  end
+  }
   out[t] = s[t]
-end
-let out = Tensor::zeros([4], "i32")
+}
+let mut out = Tensor::zeros([4], "i32")
 bad_barrier.launch(1, 4, out)
 "#;
     let err = eval_source(divergent_src)
@@ -466,13 +466,13 @@ bad_barrier.launch(1, 4, out)
 #[test]
 fn p5_1b_morabc02_aot_roundtrip_and_formatting_and_static_checks() {
     let src = r#"
-kernel shared_rev(inp: buf<f16>, out: buf<f16>)
+kernel shared_rev(inp: buf<f16>, out: buf<f16>) {
   shared scratch: [f32; 8]
   let t = thread_idx()
   scratch[t] = inp[t]
   sync_threads()
   out[t] = scratch[7 - t]
-end
+}
 
 let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "f16")
 let y = Tensor::zeros([8], "f16")
@@ -525,7 +525,7 @@ y.to_list()
     assert_eq!(out, vec![8.0, 7.0, 6.0, 5.0, 4.0, 3.0, 2.0, 1.0]);
 
     // 2. `mora fmt` idempotence for shared arrays, bitwise ops, and buf<f16>/buf<u8>.
-    let raw_fmt = r#"kernel k_fmt(a: buf<u8>, b: buf<f16>)
+    let raw_fmt = r#"kernel k_fmt(a: buf<u8>, b: buf<f16>) {
 shared tile: [f32; 16]
 let t = thread_idx()
 let lo = (a[t] & 15) | ((a[t] >> 4) << 4)
@@ -533,7 +533,7 @@ let x = lo ^ 3
 tile[t] = f32(x)
 sync_threads()
 b[t] = tile[t]
-end
+}
 "#;
     let file = tmp.path().join("k_fmt.mora");
     std::fs::write(&file, raw_fmt).expect("write raw mora");
@@ -561,10 +561,10 @@ end
 
     // 3. Static HM rejections.
     let bad_dtype = r#"
-kernel takes_f16(x: buf<f16>)
+kernel takes_f16(x: buf<f16>) {
   let i = global_id()
   x[i] = f32(1)
-end
+}
 let wrong = Tensor::zeros([4], "f32")
 takes_f16.launch(1, 4, wrong)
 "#;
@@ -574,10 +574,10 @@ takes_f16.launch(1, 4, wrong)
     );
 
     let bad_grid = r#"
-kernel k1(x: buf<f32>)
+kernel k1(x: buf<f32>) {
   let i = global_id()
   x[i] = f32(1)
-end
+}
 let buf = Tensor::zeros([4], "f32")
 k1.launch("bad", 4, buf)
 "#;
@@ -587,11 +587,11 @@ k1.launch("bad", 4, buf)
     );
 
     let bad_shared_len = r#"
-kernel k_bad_sh(x: buf<f32>)
+kernel k_bad_sh(x: buf<f32>) {
   shared s: [f32; 0]
   let i = global_id()
   x[i] = f32(1)
-end
+}
 "#;
     assert!(
         mora::test_support::pipeline::parse_errors(bad_shared_len).is_err(),
@@ -602,7 +602,7 @@ end
 #[test]
 fn p5_1b_bitwise_operators_and_nested_generics_coexist_cleanly() {
     let src = r#"
--- Nested generics (`list<list<int>>`) must NOT collide with `>>` shift operator!
+// Nested generics (`list<list<int>>`) must NOT collide with `>>` shift operator!
 let matrix: list<list<int>> = [[1, 2], [3, 4]]
 let a = 240 & 15
 let b = 240 | 15
@@ -610,7 +610,7 @@ let c = 170 ^ 85
 let d = 1 << 6
 let e = 128 >> 3
 let f = -16 >> 2
--- Precedence: & binds tighter than ^, which binds tighter than |, shifts bind tighter than &
+// Precedence: & binds tighter than ^, which binds tighter than |, shifts bind tighter than &
 let prec = 1 | 5 ^ 7 & 6
 let shift_prec = 1 + 2 << 2
 [a, b, c, d, e, f, prec, shift_prec, matrix[1][1]]

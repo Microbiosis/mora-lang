@@ -21,7 +21,7 @@ fn compile_check_and_run(src: &str) -> Value {
 #[test]
 fn pure_mora_bigint_exact_arithmetic_and_comparisons_beyond_i64() {
     let src = r#"
-import "std/math/bigint"
+mod "std/math/bigint"
 
 let ten = bigint_from_int(10)
 let a = ten.pow(30)
@@ -50,21 +50,21 @@ let diff = sum.sub(a)
 #[test]
 fn pure_mora_bigint_div_rem_by_zero_and_i64_checked_boundaries() {
     let src = r#"
-import "std/math/bigint"
+mod "std/math/bigint"
 
-task unwrap_err_str(res: result<BigInt, string>): string
-  return match res with
+fn unwrap_err_str(res: result<BigInt, string>) -> string {
+  return match res {
     Ok(_) -> "ok"
     Err(msg) -> msg
-  end
-end
+  }
+}
 
-task unwrap_i64_str(res: result<int, string>): string
-  return match res with
+fn unwrap_i64_str(res: result<int, string>) -> string {
+  return match res {
     Ok(n) -> json.stringify(n)
     Err(msg) -> msg
-  end
-end
+  }
+}
 
 let seven = bigint_from_int(7)
 let zero = bigint_zero()
@@ -98,28 +98,28 @@ let under_min = min_i64.sub(bigint_one())
 #[test]
 fn pure_mora_bigint_radix_gcd_lcm_mod_pow_and_f64_lossy() {
     let src = r#"
-import "std/math/bigint"
+mod "std/math/bigint"
 
-task unwrap_big(res: result<BigInt, string>): BigInt
-  return match res with
+fn unwrap_big(res: result<BigInt, string>) -> BigInt {
+  return match res {
     Ok(v) -> v
     Err(_) -> bigint_zero()
-  end
-end
+  }
+}
 
-task unwrap_str(res: result<string, string>): string
-  return match res with
+fn unwrap_str(res: result<string, string>) -> string {
+  return match res {
     Ok(s) -> s
     Err(e) -> e
-  end
-end
+  }
+}
 
-task is_err_big(res: result<BigInt, string>): bool
-  return match res with
+fn is_err_big(res: result<BigInt, string>) -> bool {
+  return match res {
     Ok(_) -> false
     Err(_) -> true
-  end
-end
+  }
+}
 
 let hex = unwrap_big(bigint_from_str_radix("dead_beef_cafe_babe_1234", 16))
 let hex_str = unwrap_str(hex.to_radix(16))
@@ -170,48 +170,48 @@ let f_neg_inf = math.is_inf(neg_huge.to_f64_lossy()) and neg_huge.to_f64_lossy()
 #[test]
 fn pure_mora_std_testing_proptest_div_rem_and_gcd_identities() {
     let src = r#"
-import "std/math/bigint"
-import "std/testing"
+mod "std/math/bigint"
+mod "std/testing"
 
-let gen_big = fn()
+let gen_big = fn() {
   let hi = random.rand_int(-1000000000, 1000000000)
   let lo = random.rand_int(0, 1000000000)
   return bigint_from_int(hi).mul(bigint_from_int(1000000000)).add(bigint_from_int(lo))
-end
+}
 
-let gen_nonzero_big = fn()
+let gen_nonzero_big = fn() {
   let v = gen_big()
-  if v.is_zero() then
+  if v.is_zero() {
     return bigint_one()
-  end
+  }
   return v
-end
+}
 
-let p_div_rem = prop_check2("div_rem_identity", gen_big, gen_nonzero_big, fn(a: BigInt, b: BigInt)
+let p_div_rem = prop_check2("div_rem_identity", gen_big, gen_nonzero_big, fn(a: BigInt, b: BigInt) {
   let res = a.div_rem(b)
-  return match res with
+  return match res {
     Ok(qr) -> qr.q.mul(b).add(qr.r).eq(a)
     Err(_) -> false
-  end
-end, runs=48, seed=1337)
+  }
+}, runs=48, seed=1337)
 
-let p_gcd = prop_check2("gcd_divides_both", gen_big, gen_big, fn(a: BigInt, b: BigInt)
+let p_gcd = prop_check2("gcd_divides_both", gen_big, gen_big, fn(a: BigInt, b: BigInt) {
   let g = a.gcd(b)
-  if g.is_zero() then
+  if g.is_zero() {
     return a.is_zero() and b.is_zero()
-  end
+  }
   let ra = a.checked_rem(g)
   let rb = b.checked_rem(g)
-  let ok_a = match ra with
+  let ok_a = match ra {
     Ok(r) -> r.is_zero()
     Err(_) -> false
-  end
-  let ok_b = match rb with
+  }
+  let ok_b = match rb {
     Ok(r) -> r.is_zero()
     Err(_) -> false
-  end
+  }
   return ok_a and ok_b
-end, runs=48, seed=7331)
+}, runs=48, seed=7331)
 
 [p_div_rem.passed, p_div_rem.runs == 48, p_gcd.passed, p_gcd.runs == 48]
 "#;

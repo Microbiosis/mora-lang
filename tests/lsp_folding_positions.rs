@@ -132,7 +132,7 @@ fn ranges(raw: &str) -> Vec<(usize, usize)> {
 /// D158 主判据 ①：**多语句** `task` 必须**也**产生折叠区间（修复前完全没有）。
 #[test]
 fn d158_multi_statement_task_is_foldable() {
-    let src = "task alpha()\n  let x = 1\n  print(x)\nend\n\ntask beta()\n  print(2)\nend\n";
+    let src = "fn alpha() {\n  let x = 1\n  print(x)\n}\n\nfn beta() {\n  print(2)\n}\n";
     let raw = folding(src);
     let rs = ranges(&raw);
     assert_eq!(
@@ -158,7 +158,7 @@ fn d158_multi_statement_task_is_foldable() {
 /// **修复前**给的是 `(1, 2)` —— 整体下移一行，编辑器里的折叠箭头落在错误处。
 #[test]
 fn d158_folding_lines_are_zero_based() {
-    let raw = folding("task beta()\n  print(2)\nend\n");
+    let raw = folding("fn beta() {\n  print(2)\n}\n");
     let rs = ranges(&raw);
     assert_eq!(rs.len(), 1, "单语句 task 应有一个折叠区间; 实得: {raw}");
     assert_eq!(
@@ -172,7 +172,7 @@ fn d158_folding_lines_are_zero_based() {
 #[test]
 fn d158_if_block_lines_also_zero_based() {
     // `if` 在源码第 1 行，体在第 2 行 → 应为 (0, 1)
-    let raw = folding("if 1 == 1 then\n  print(1)\nend\n");
+    let raw = folding("if 1 == 1 {\n  print(1)\n}\n");
     let rs = ranges(&raw);
     assert_eq!(rs.len(), 1, "`if` 应可折叠; 实得: {raw}");
     assert_eq!(
@@ -185,8 +185,8 @@ fn d158_if_block_lines_also_zero_based() {
 #[test]
 fn d158_loop_folding_not_regressed() {
     for (name, src, want_start) in [
-        ("for", "for i in range(0, 3)\n  print(i)\nend\n", 0usize),
-        ("while", "let i = 0\nwhile i < 3\n  print(i)\nend\n", 1usize),
+        ("for", "for i in range(0, 3) {\n  print(i)\n}\n", 0usize),
+        ("while", "let i = 0\nwhile i < 3 {\n  print(i)\n}\n", 1usize),
     ] {
         let raw = folding(src);
         let rs = ranges(&raw);

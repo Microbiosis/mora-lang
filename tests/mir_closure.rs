@@ -35,14 +35,14 @@ fn closure_literal_then_call_runs_via_mir() {
     // 这里测试的是**历史** `MirInst::Closure` + call_value 内 mir_body Some 路径
     // （`MirInst` 已于 v0.110.0 随旧 MIR 一并删除）。
     let src = r#"
-task main()
+fn main() {
   let xs = [1, 2, 3]
   let total = 0
-  for x in xs
+  for x in xs {
     let total = total + x
-  end
+  }
   print(total)
-end
+}
 "#;
     run_via_execute(src).expect("closure/MIR path must succeed");
 }
@@ -60,14 +60,14 @@ fn closure_reused_across_calls_via_mir() {
     // — 旧前端 的 `if then` 要求 then 与分支同行，该形态从诞生起就
     // 解析失败（pre-existing，v0.75.11 修复为可解析形态）。
     let src = r#"
-task main()
-  let ops: dict<any, any> = {"mul": fn(x) x * 2 end}
-  let total = 0
-  for x in [10, 20, 30]
+fn main() {
+  let ops: dict<any, any> = {"mul": fn(x) { x * 2 }}
+  let mut total = 0
+  for x in [10, 20, 30] {
     total = total + ops.mul(x)
-  end
+  }
   print(total)
-end
+}
 "#;
     run_via_execute(src).expect("repeated MIR execution path must work");
 }
@@ -77,9 +77,9 @@ end
 #[test]
 fn cross_task_call_via_mir_task_registry() {
     let src = r#"
-task main()
+fn main() {
   print("ok")
-end
+}
 "#;
     run_via_execute(src).expect("task main via MIR task_registry");
 }

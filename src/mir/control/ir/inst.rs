@@ -57,6 +57,8 @@ pub enum ControlInst {
     // Fallible / call / runtime operations
     Index(VReg, VReg, VReg),
     IndexAssign(VReg, VReg, VReg, VReg),
+    /// Mutable nominal-struct field projection store (`place.field = value`).
+    FieldAssign(VReg, VReg, VReg, VReg),
     /// Wave 3 Stage 3C: Multi-dimensional zero-copy tensor slice view.
     TensorSlice {
         dst: VReg,
@@ -249,6 +251,7 @@ impl ControlInst {
             | Self::LoadDyn(d, _)
             | Self::Index(d, _, _)
             | Self::IndexAssign(d, _, _, _)
+            | Self::FieldAssign(d, _, _, _)
             | Self::TensorSlice { dst: d, .. }
             | Self::Call { dst: d, .. }
             | Self::CallGeneric { dst: d, .. }
@@ -344,7 +347,9 @@ impl ControlInst {
             Self::Binary(_, l, _, r) | Self::Index(_, l, r) | Self::Pipe { lhs: l, rhs: r, .. } => {
                 vec![*l, *r]
             }
-            Self::IndexAssign(_, obj, idx, val) => vec![*obj, *idx, *val],
+            Self::IndexAssign(_, obj, idx, val) | Self::FieldAssign(_, obj, idx, val) => {
+                vec![*obj, *idx, *val]
+            }
             Self::TensorSlice { target, axes, .. } => {
                 let mut out = vec![*target];
                 for ax in axes {
@@ -504,7 +509,7 @@ impl ControlInst {
                 *o = f(*o);
                 *i = f(*i);
             }
-            Self::IndexAssign(d, o, i, v) => {
+            Self::IndexAssign(d, o, i, v) | Self::FieldAssign(d, o, i, v) => {
                 *d = f(*d);
                 *o = f(*o);
                 *i = f(*i);
@@ -703,6 +708,7 @@ impl ControlInst {
             },
             Self::Index(..)
             | Self::IndexAssign(..)
+            | Self::FieldAssign(..)
             | Self::TensorSlice { .. }
             | Self::GetConstGeneric { .. }
             | Self::TryProbe(..)

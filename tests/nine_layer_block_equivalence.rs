@@ -37,12 +37,12 @@ fn last_value(prog: ControlProgram) -> mora::error::MoraResult<Value> {
 /// 每个用例的源码都让差异出现在 `last_expr` 上。
 const CASES: &[(&str, &str, &str)] = &[
     // ── 块形态：块内 let 外泄，末表达式取该名字 ──
-    ("parallel", "parallel\n  let v = 42\nend\nv\n", "42"),
-    ("worker", "worker w do\n  let v = 42\nend\nv\n", "42"),
-    ("struct", "struct P\n  x: number\nend\n1\n", "1"),
-    ("enum", "enum E\n  A\n  B\nend\n1\n", "1"),
+    ("parallel", "parallel {\n  let v = 42\n}\nv\n", "42"),
+    ("worker", "worker w {\n  let v = 42\n}\nv\n", "42"),
+    ("struct", "struct P {\n  x: number\n}\n1\n", "1"),
+    ("enum", "enum E {\n  A\n  B\n}\n1\n", "1"),
     // ── 类别缺口 / transaction ──
-    ("transaction", "transaction\n  let v = 42\nend\nv\n", "42"),
+    ("transaction", "transaction {\n  let v = 42\n}\nv\n", "42"),
     // ── 对照组：D92b 判为「通过」 ──
     ("eval", "eval(1 + 1)\n", "2"),
 ];

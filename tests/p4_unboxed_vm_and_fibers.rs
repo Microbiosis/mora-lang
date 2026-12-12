@@ -64,37 +64,37 @@ fn p4_2a_regslot_16_byte_layout_and_unboxed_numeric_semantics() {
     // Intensive numeric loop exercising unboxed Int/Float/Bool ALU, comparisons, locals, branches,
     // closures capturing locals, and O(1) tail recursion.
     let src = r#"
-task sum_tail(n: int, acc: int): int
-  if n <= 0 then
+fn sum_tail(n: int, acc: int) -> int {
+  if n <= 0 {
     return acc
-  end
+  }
   return sum_tail(n - 1, acc + n)
-end
+}
 
-let total = 0
-let i = 1
-while i <= 20000
-  if (i % 2) == 0 then
+let mut total = 0
+let mut i = 1
+while i <= 20000 {
+  if (i % 2) == 0 {
     total = total + i
-  else
+  } else {
     total = total - 1
-  end
+  }
   i = i + 1
-end
+}
 
-let fsum = 0.0
-let j = 1
-while j <= 1000
+let mut fsum = 0.0
+let mut j = 1
+while j <= 1000 {
   fsum = fsum + (1.5 * 2.0) - 0.5
   j = j + 1
-end
+}
 
 let tsum = sum_tail(5000, 0)
-let captured = 10
-let bump = fn(x: int)
+let mut captured = 10
+let bump = fn(x: int) {
   captured = captured + x
   captured
-end
+}
 let c1 = bump(5)
 let c2 = bump(7)
 
@@ -142,12 +142,12 @@ fn p4_2b_vm_step_budget_preemption_and_captured_frames_parity() {
     let src = r#"
 let out = handle Choice {
   let x = perform Choice()
-  let s = 0
-  let i = 0
-  while i < 25
+  let mut s = 0
+  let mut i = 0
+  while i < 25 {
     s = s + x + i
     i = i + 1
-  end
+  }
   s
 } {
   resume(10) + resume(20)
@@ -203,54 +203,54 @@ fn p4_2b_mn_fibers_120_concurrent_tasks_on_2_worker_threads() {
     let mut rt = mora::test_support::pipeline::runtime().with_scheduler(Arc::clone(&scheduler));
 
     let src = r#"
-task cpu_spin(iters: int, tag: int): int
-  let s = 0
-  let i = 0
-  while i < iters
+fn cpu_spin(iters: int, tag: int) -> int {
+  let mut s = 0
+  let mut i = 0
+  while i < iters {
     s = s + (i % 7)
     i = i + 1
-  end
+  }
   return s + tag
-end
+}
 
-task producer(ch: channel<int>, id: int): int
+fn producer(ch: channel<int>, id: int) -> int {
   sleep(5)
   let work = cpu_spin(800, id)
   ch.send(work)
   return id
-end
+}
 
-task consumer(ch: channel<int>, id: int): int
-  let received = select
+fn consumer(ch: channel<int>, id: int) -> int {
+  let received = select {
     case v = ch.recv() => v
     case timeout(5000) => -999999
-  end
+  }
   return received
-end
+}
 
 let pairs = 40
-let prod_handles: list<TaskHandle<int>> = []
-let cons_handles: list<TaskHandle<int>> = []
-let cpu_handles: list<TaskHandle<int>> = []
+let mut prod_handles: list<TaskHandle<int>> = []
+let mut cons_handles: list<TaskHandle<int>> = []
+let mut cpu_handles: list<TaskHandle<int>> = []
 
-let i = 0
-while i < pairs
+let mut i = 0
+while i < pairs {
   let ch: channel<int> = channel()
   prod_handles = prod_handles.push(spawn producer(ch, i))
   cons_handles = cons_handles.push(spawn consumer(ch, i))
   cpu_handles = cpu_handles.push(spawn cpu_spin(1200, i))
   i = i + 1
-end
+}
 
-let sum_cons = 0
-let sum_cpu = 0
-let k = 0
-while k < pairs
+let mut sum_cons = 0
+let mut sum_cpu = 0
+let mut k = 0
+while k < pairs {
   let _p = prod_handles[k].join()
   sum_cons = sum_cons + cons_handles[k].join()
   sum_cpu = sum_cpu + cpu_handles[k].join()
   k = k + 1
-end
+}
 
 [sum_cons, sum_cpu]
 "#;
@@ -283,60 +283,60 @@ fn p4_2b_mn_fiber_tcp_echo_and_cancellation_on_2_worker_threads() {
     let mut rt = mora::test_support::pipeline::runtime().with_scheduler(Arc::clone(&scheduler));
 
     let src = r#"
-task handle_client(conn: TcpStream): int
+fn handle_client(conn: TcpStream) -> int {
   let line = conn.read_line()
   conn.write("echo:" + line)
   conn.close()
   return 1
-end
+}
 
-task run_server(listener: TcpListener, count: int): int
-  let handlers: list<TaskHandle<int>> = []
-  let i = 0
-  while i < count
+fn run_server(listener: TcpListener, count: int) -> int {
+  let mut handlers: list<TaskHandle<int>> = []
+  let mut i = 0
+  while i < count {
     let c = listener.accept()
     handlers = handlers.push(spawn handle_client(c))
     i = i + 1
-  end
-  let ok = 0
-  let j = 0
-  while j < count
+  }
+  let mut ok = 0
+  let mut j = 0
+  while j < count {
     ok = ok + handlers[j].join()
     j = j + 1
-  end
+  }
   listener.close()
   return ok
-end
+}
 
-task run_client(addr: string, id: int): bool
+fn run_client(addr: string, id: int) -> bool {
   let s = tcp_connect(addr)
   let msg = "hi-" + str(id) + "\n"
   s.write(msg)
   let resp = s.read_line()
   s.close()
   return resp == ("echo:" + msg)
-end
+}
 
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 let n_clients = 8
 let srv = spawn run_server(listener, n_clients)
 
-let clients: list<TaskHandle<bool>> = []
-let i = 0
-while i < n_clients
+let mut clients: list<TaskHandle<bool>> = []
+let mut i = 0
+while i < n_clients {
   clients = clients.push(spawn run_client(addr, i))
   i = i + 1
-end
+}
 
-let passed = 0
-let k = 0
-while k < n_clients
-  if clients[k].join() then
+let mut passed = 0
+let mut k = 0
+while k < n_clients {
+  if clients[k].join() {
     passed = passed + 1
-  end
+  }
   k = k + 1
-end
+}
 let handled = srv.join()
 
 let sleeper = spawn sleep(5000)

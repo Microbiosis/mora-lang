@@ -261,6 +261,7 @@ impl<'a> SymbolBuilder<'a> {
             HirStmtKind::Block(items) => out.push(Work::Block(items)),
             HirStmtKind::Let {
                 name,
+                mutable: _,
                 type_hint,
                 value,
                 init_body,
@@ -347,11 +348,9 @@ impl<'a> SymbolBuilder<'a> {
             }
             HirStmtKind::Assign { target, value } => {
                 out.push(Work::Expr(value));
-                if let Some(range) = self.node_identifier(stmt, target, None) {
-                    out.push(Work::Reference {
-                        name: target,
-                        range,
-                    });
+                let root = target.root_name();
+                if let Some(range) = self.node_identifier(stmt, root, None) {
+                    out.push(Work::Reference { name: root, range });
                 }
             }
             HirStmtKind::Return(value) => {

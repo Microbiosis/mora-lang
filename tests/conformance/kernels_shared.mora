@@ -26,6 +26,6 @@ let words = saxpy.emit_spirv_words(64)
 let msl = saxpy.emit_msl()
 let x = Tensor ::from_list([1.0, 2.0, 3.0, 4.0], "f32")
 let y = Tensor ::from_list([10.0, 20.0, 30.0, 40.0], "f32")
-let out = Tensor ::zeros([4], "f32")
+let mut out = Tensor ::zeros([4], "f32")
 saxpy.launch(1, 64, 2.5f32, x, y, out, 4)
 [ptx, words.len(), msl.len(), out.to_list()]

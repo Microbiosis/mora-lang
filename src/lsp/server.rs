@@ -900,7 +900,7 @@ mod tests {
 
     #[test]
     fn required_invalid_field_type_keeps_structured_e2001_range() {
-        let text = "struct S\n  value: Unknown\nend\n";
+        let text = "struct S {\n  value: Unknown\n}\n";
         let diagnostics = diagnostics_from_tree(&DocumentTree::build(text), text);
         let diagnostic = diagnostics
             .iter()

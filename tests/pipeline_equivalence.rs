@@ -109,13 +109,14 @@ fn run_pipeline(src: &str) -> String {
 }
 
 /// handle body 里的索引（witness 嵌套 lower 路径）
-const HANDLE_LIT: &str = "let x = 0.0\nhandle random_random {\n  x = [1,2][99]\n} {\n  0.5\n}\nx\n";
+const HANDLE_LIT: &str =
+    "let mut x = 0.0\nhandle random_random {\n  x = [1,2][99]\n} {\n  0.5\n}\nx\n";
 const HANDLE_STR: &str =
-    "let x = 0.0\nhandle random_random {\n  x = \"abc\"[99]\n} {\n  0.5\n}\nx\n";
+    "let mut x = 0.0\nhandle random_random {\n  x = \"abc\"[99]\n} {\n  0.5\n}\nx\n";
 const HANDLE_VAR: &str =
-    "let x = 0.0\nlet t = [1,2]\nhandle random_random {\n  x = t[99]\n} {\n  0.5\n}\nx\n";
+    "let mut x = 0.0\nlet t = [1,2]\nhandle random_random {\n  x = t[99]\n} {\n  0.5\n}\nx\n";
 const HANDLE_OK: &str =
-    "let x = 0.0\nlet t = [10,20,30]\nhandle random_random {\n  x = t[1]\n} {\n  0.5\n}\nx\n";
+    "let mut x = 0.0\nlet t = [10,20,30]\nhandle random_random {\n  x = t[1]\n} {\n  0.5\n}\nx\n";
 
 /// v0.104.6 D474：handle 体里的索引在**三个优化档位**下必须给出**相同**结果。
 ///
@@ -217,14 +218,17 @@ fn ordinary_programs_are_stable_across_opt_levels() {
         ("顶层列表索引正常", "[1,2][0]\n"),
         (
             "普通循环",
-            "let s = 0\nfor i in range(0, 5)\n  assign s = s + i\nend\ns\n",
+            "let mut s = 0\nfor i in range(0, 5) {\n  s = s + i\n}\ns\n",
         ),
-        ("if/else", "let c = 1\nif c == 1\n  8.0\nelse\n  7.0\nend\n"),
+        (
+            "if/else",
+            "let c = 1\nif c == 1 {\n  8.0\n} else {\n  7.0\n}\n",
+        ),
         ("dict 取键", "let d = {a: 1, b: 2}\nd[\"a\"]\n"),
         ("list 方法", "[3,1,2].sort()\n"),
         (
             "while+continue",
-            "let i = 0\nlet s = 0\nwhile i < 5\n  assign i = i + 1\n  if i % 2 == 0\n    continue\n  end\n  assign s = s + i\nend\ns\n",
+            "let mut i = 0\nlet mut s = 0\nwhile i < 5 {\n  i = i + 1\n  if i % 2 == 0 {\n    continue\n  }\n  s = s + i\n}\ns\n",
         ),
         ("dict 索引嵌套", "let d = {a: {b: 7}}\nd[\"a\"][\"b\"]\n"),
         ("字符串索引", "let s = \"abc\"\ns[1]\n"),
@@ -289,39 +293,39 @@ fn sweep_cases() -> Vec<(&'static str, &'static str)> {
         ("index oob", "[1,2][9]\n"),
         ("index by var", "let t = [1,2,3]\nlet i = 1\nt[i]\n"),
         // ── 控制流 ─────────────────────────────────────────────
-        ("if", "let c = 1\nif c == 1\n  8.0\nelse\n  7.0\nend\n"),
-        ("if no else", "let c = 1\nif c == 1\n  8.0\nend\n"),
+        ("if", "let c = 1\nif c == 1 {\n  8.0\n} else {\n  7.0\n}\n"),
+        ("if no else", "let c = 1\nif c == 1 {\n  8.0\n}\n"),
         (
             "if elseif",
-            "let c = 2\nif c == 1\n  1.0\nelse if c == 2\n  2.0\nelse\n  3.0\nend\n",
+            "let c = 2\nif c == 1\n  1.0\nelse if c == 2 {\n  2.0\n} else {\n  3.0\n}\n",
         ),
         (
             "while",
-            "let i = 0\nlet s = 0\nwhile i < 4\n  assign s = s + i\n  assign i = i + 1\nend\ns\n",
+            "let mut i = 0\nlet mut s = 0\nwhile i < 4 {\n  s = s + i\n  i = i + 1\n}\ns\n",
         ),
         (
             "while break",
-            "let i = 0\nwhile true\n  assign i = i + 1\n  if i > 3\n    break\n  end\nend\ni\n",
+            "let mut i = 0\nwhile true {\n  i = i + 1\n  if i > 3 {\n    break\n  }\n}\ni\n",
         ),
         (
             "while continue",
-            "let i = 0\nlet s = 0\nwhile i < 5\n  assign i = i + 1\n  if i % 2 == 0\n    continue\n  end\n  assign s = s + i\nend\ns\n",
+            "let mut i = 0\nlet mut s = 0\nwhile i < 5 {\n  i = i + 1\n  if i % 2 == 0 {\n    continue\n  }\n  s = s + i\n}\ns\n",
         ),
         (
             "for over list",
-            "let s = 0\nfor x in [1,2,3]\n  assign s = s + x\nend\ns\n",
+            "let mut s = 0\nfor x in [1,2,3] {\n  s = s + x\n}\ns\n",
         ),
         (
             "for over dict keys",
-            "let d = {a: 1, b: 2}\nlet s = 0\nfor k in d.keys()\n  assign s = s + 1\nend\ns\n",
+            "let d = {a: 1, b: 2}\nlet mut s = 0\nfor k in d.keys() {\n  s = s + 1\n}\ns\n",
         ),
         (
             "for over range",
-            "let s = 0\nfor i in range(0, 4)\n  assign s = s + i\nend\ns\n",
+            "let mut s = 0\nfor i in range(0, 4) {\n  s = s + i\n}\ns\n",
         ),
         (
             "nested loops",
-            "let s = 0\nfor i in range(0, 3)\n  for j in range(0, 3)\n    assign s = s + i * j\n  end\nend\ns\n",
+            "let mut s = 0\nfor i in range(0, 3) {\n  for j in range(0, 3) {\n    s = s + i * j\n  }\n}\ns\n",
         ),
         // ── 函数 / 闭包 ────────────────────────────────────────
         // 注意：Mora 的具名函数是 `task name(...) ... end`，**没有**
@@ -332,21 +336,21 @@ fn sweep_cases() -> Vec<(&'static str, &'static str)> {
         // 现改成规范写法，并把该分支改为硬失败（见本文件末尾的说明）。
         (
             "具名函数 task 定义+调用",
-            "task add(a, b)\n  a + b\nend\nadd(2, 3)\n",
+            "fn add(a, b) {\n  a + b\n}\nadd(2, 3)\n",
         ),
         (
             "闭包",
-            "let mk = fn(x) fn(y) x + y end end\nlet f = mk(10)\nf(5)\n",
+            "let mk = fn(x) { fn(y) { x + y } }\nlet f = mk(10)\nf(5)\n",
         ),
         (
             "递归 task",
-            "task fact(n)\n  if n <= 1\n    1.0\n  else\n    n * fact(n - 1)\n  end\nend\nfact(5)\n",
+            "fn fact(n) {\n  if n <= 1 {\n    1.0\n  } else {\n    n * fact(n - 1)\n  }\n}\nfact(5)\n",
         ),
         // ── 方法 ───────────────────────────────────────────────
         ("list push", "[1].push(2)\n"),
         ("list pop", "[1,2].pop()\n"),
-        ("list map", "[1,2].map(fn(x) x * 2 end)\n"),
-        ("list filter", "[1,2,3].filter(fn(x) x > 1 end)\n"),
+        ("list map", "[1,2].map(fn(x) { x * 2 })\n"),
+        ("list filter", "[1,2,3].filter(fn(x) { x > 1 })\n"),
         ("list sort", "[3,1,2].sort()\n"),
         ("list sum", "[1,2,3].sum()\n"),
         ("dict get", "let d = {a: 1}\nd.get(\"a\")\n"),
@@ -366,27 +370,27 @@ fn sweep_cases() -> Vec<(&'static str, &'static str)> {
         // ── 块构造 ─────────────────────────────────────────────
         (
             "handle 正常",
-            "let x = 0.0\nhandle random_random {\n  x = random.random()\n} {\n  0.5\n}\nx\n",
+            "let mut x = 0.0\nhandle random_random {\n  x = random.random()\n} {\n  0.5\n}\nx\n",
         ),
         (
             "handle 内 if",
-            "let x = 0.0\nhandle random_random {\n  if 1 == 1\n    x = 7.0\n  end\n} {\n  0.5\n}\nx\n",
+            "let mut x = 0.0\nhandle random_random {\n  if 1 == 1 {\n    x = 7.0\n  }\n} {\n  0.5\n}\nx\n",
         ),
         (
             "handle 内循环",
-            "let x = 0.0\nhandle random_random {\n  let t = [1,2,3]\n  for i in range(0, 3)\n    assign x = x + t[i]\n  end\n} {\n  0.5\n}\nx\n",
+            "let mut x = 0.0\nhandle random_random {\n  let t = [1,2,3]\n  for i in range(0, 3) {\n    x = x + t[i]\n  }\n} {\n  0.5\n}\nx\n",
         ),
         (
             "handle 内 let",
-            "let x = 0.0\nhandle random_random {\n  let y = 3.0\n  x = y * 2.0\n} {\n  0.5\n}\nx\n",
+            "let mut x = 0.0\nhandle random_random {\n  let y = 3.0\n  x = y * 2.0\n} {\n  0.5\n}\nx\n",
         ),
         (
             "handler 内索引",
-            "let v = 0.0\nlet t = [10,20]\nhandle random_random {\n  v = random.random()\n} {\n  t[1]\n}\nv\n",
+            "let mut v = 0.0\nlet t = [10,20]\nhandle random_random {\n  v = random.random()\n} {\n  t[1]\n}\nv\n",
         ),
         // ── 杂项 ───────────────────────────────────────────────
         ("let 多绑定", "let a = 1\nlet b = 2\na + b\n"),
-        ("assign 写变量", "let a = 1\nassign a = 5\na\n"),
+        ("写变量", "let mut a = 1\na = 5\na\n"),
         ("字符串拼接", "\"a\" + \"b\"\n"),
         (
             "链式索引+方法",
@@ -403,7 +407,7 @@ fn sweep_cases() -> Vec<(&'static str, &'static str)> {
         // **正确且一致**的 `15`。
         (
             "深层嵌套闭包",
-            "let outer = fn(a) fn(b) a + b end end\nlet g = outer(5)\ng(10)\n",
+            "let outer = fn(a) { fn(b) { a + b } }\nlet g = outer(5)\ng(10)\n",
         ),
     ]
 }
@@ -486,31 +490,34 @@ fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
         ("带类型标注", "let a: Int = 1\na\n"),
         (
             "for",
-            "let s = 0\nfor x in [1,2]\n  assign s = s + x\nend\ns\n",
+            "let mut s = 0\nfor x in [1,2] {\n  s = s + x\n}\ns\n",
         ),
         (
             "while",
-            "let i = 0\nlet s = 0\nwhile i < 3\n  assign s = s + i\n  assign i = i + 1\nend\ns\n",
+            "let mut i = 0\nlet mut s = 0\nwhile i < 3 {\n  s = s + i\n  i = i + 1\n}\ns\n",
         ),
-        ("if/else", "let c = 1\nif c == 1\n  1.0\nelse\n  2.0\nend\n"),
-        ("task", "task t()\n  1\nend\n"),
+        (
+            "if/else",
+            "let c = 1\nif c == 1 {\n  1.0\n} else {\n  2.0\n}\n",
+        ),
+        ("task", "fn t() {\n  1\n}\n"),
         (
             "match",
-            "let v = 1\nmatch v with\n  1 -> \"one\"\n  _ -> \"other\"\nend\n",
+            "let v = 1\nmatch v {\n  1 -> \"one\"\n  _ -> \"other\"\n}\n",
         ),
         (
             "handle",
-            "let x = 0.0\nhandle random_random {\n  x = random.random()\n} {\n  0.5\n}\nx\n",
+            "let mut x = 0.0\nhandle random_random {\n  x = random.random()\n} {\n  0.5\n}\nx\n",
         ),
         (
             "perform",
-            "let v = 0.0\nhandle E {\n  v = perform E(\"a\")\n} {\n  __arg0\n}\nv\n",
+            "let mut v = 0.0\nhandle E {\n  v = perform E(\"a\")\n} {\n  __arg0\n}\nv\n",
         ),
-        ("worker", "worker w\n  1\nend\n"),
-        ("transaction", "transaction\n  1\nend\n"),
-        ("parallel", "parallel\n  1\nend\n"),
-        ("macro", "macro m(x)\n  x\nend\n"),
-        ("闭包", "let g = fn(x) x end\ng(1)\n"),
+        ("worker", "worker w {\n  1\n}\n"),
+        ("transaction", "transaction {\n  1\n}\n"),
+        ("parallel", "parallel {\n  1\n}\n"),
+        ("macro", "macro m(x) {\n  x\n}\n"),
+        ("闭包", "let g = fn(x) { x }\ng(1)\n"),
         ("dict", "let d = {a: 1}\nd[\"a\"]\n"),
         ("字符串方法", "\"a,b\".split(\",\")\n"),
         ("list 方法", "[1,2].len()\n"),
@@ -521,7 +528,7 @@ fn path_agreement_cases() -> Vec<(&'static str, &'static str)> {
         ("quasiquote", "`(1)\n"),
         ("eval", "let _ = eval(\"1\")\n"),
         ("quote", "quote(1)\n"),
-        ("嵌套闭包", "let o = fn(a) fn(b) a + b end end\no(1)(2)\n"),
+        ("嵌套闭包", "let o = fn(a) { fn(b) { a + b } }\no(1)(2)\n"),
         // 应当两路**一致拒绝**的：类型错误
         ("类型错误 String=int", "let a: String = 1\na\n"),
         ("类型错误 Bool=float", "let a: Bool = 1.5\na\n"),

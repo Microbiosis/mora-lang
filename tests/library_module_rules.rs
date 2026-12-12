@@ -68,16 +68,16 @@ fn assert_rule(diagnostic: &Diagnostic, code: &str, clause: &str, source: &str, 
 #[test]
 fn library_modules_allow_private_declarations_but_not_top_level_bindings() {
     for source in [
-        "task hidden(): int\n  return 1\nend",
-        "struct Hidden\n  value: int\nend",
-        "enum Hidden\n  A\nend",
-        "trait Hidden\n  task run(self): int\nend",
-        "impl Hidden\n  task value(self): int\n    return 1\n  end\nend",
+        "fn hidden() -> int {\n  return 1\n}",
+        "struct Hidden {\n  value: int\n}",
+        "enum Hidden {\n  A\n}",
+        "trait Hidden {\n  fn run(self) -> int\n}",
+        "impl Hidden {\n  fn value(self) -> int {\n    return 1\n  }\n}",
         "type Hidden = int",
-        "kernel hidden(out: buf<f32>)\nend",
-        "macro hidden(x)\n  x\nend",
+        "kernel hidden(out: buf<f32>) {\n}",
+        "macro hidden(x) {\n  x\n}",
         "effect Hidden(int): int",
-        "import \"std/io\"",
+        "mod \"std/io\"",
     ] {
         assert!(
             validate(source).is_empty(),
@@ -99,14 +99,14 @@ fn library_modules_allow_private_declarations_but_not_top_level_bindings() {
 #[test]
 fn library_modules_allow_public_and_private_declaration_forms() {
     for source in [
-        "export task shown(): int\n  return 1\nend",
-        "export struct Shown\n  value: int\nend",
-        "export enum Shown\n  A\nend",
-        "export trait Shown\n  task run(self): int\nend",
-        "export impl Shown\n  task value(self): int\n    return 1\n  end\nend",
-        "export type Shown = int",
-        "export macro shown(x)\n  x\nend",
-        "export kernel shown(out: buf<f32>)\nend",
+        "pub fn shown() -> int {\n  return 1\n}",
+        "pub struct Shown {\n  value: int\n}",
+        "pub enum Shown {\n  A\n}",
+        "pub trait Shown {\n  fn run(self) -> int\n}",
+        "pub impl Shown {\n  fn value(self) -> int {\n    return 1\n  }\n}",
+        "pub type Shown = int",
+        "pub macro shown(x) {\n  x\n}",
+        "pub kernel shown(out: buf<f32>) {\n}",
     ] {
         assert!(
             validate(source).is_empty(),
@@ -118,10 +118,10 @@ fn library_modules_allow_public_and_private_declaration_forms() {
 #[test]
 fn library_modules_allow_public_compile_time_constants() {
     for source in [
-        "export let ANSWER = 42",
-        "export let NEGATIVE = -7",
-        "export let VALUES = [1, [2], {\"a\": 3}, (4, 5)]",
-        "export let FLAGS = {\"enabled\": true, \"label\": \"x\"}",
+        "pub let ANSWER = 42",
+        "pub let NEGATIVE = -7",
+        "pub let VALUES = [1, [2], {\"a\": 3}, (4, 5)]",
+        "pub let FLAGS = {\"enabled\": true, \"label\": \"x\"}",
     ] {
         assert!(
             validate(source).is_empty(),
@@ -148,21 +148,18 @@ fn library_modules_reject_private_bindings_with_spans_and_rule_ids() {
 #[test]
 fn library_modules_reject_public_non_constants_with_clause_diagnostics() {
     for source in [
-        "export let VALUE = compute()",
-        "export let VALUE = OTHER",
-        "export let VALUE",
+        "pub let VALUE = compute()",
+        "pub let VALUE = OTHER",
+        "pub let VALUE",
     ] {
         let diagnostic = only_diagnostic(source);
-        assert_rule(&diagnostic, "E3102", "S2.2", source, "export");
+        assert_rule(&diagnostic, "E3102", "S2.2", source, "pub");
     }
 }
 
 #[test]
 fn library_modules_reject_main_with_clause_diagnostics() {
-    for (source, needle) in [
-        ("task main()\nend", "task"),
-        ("export task main()\nend", "export"),
-    ] {
+    for (source, needle) in [("fn main() {\n}", "fn"), ("pub fn main() {\n}", "pub")] {
         let diagnostic = only_diagnostic(source);
         assert_rule(&diagnostic, "E3103", "S3.3", source, needle);
     }
@@ -177,7 +174,7 @@ fn library_modules_reject_other_top_level_executable_statements() {
 
 #[test]
 fn root_executable_main_and_top_level_bindings_remain_valid() {
-    let source = "let root_value = 1\ntask main(): int\n  return root_value\nend";
+    let source = "let root_value = 1\nfn main() -> int {\n  return root_value\n}";
     let compiled = compile_source_with_diagnostics(source, None, OptLevel::default())
         .expect("root executable behavior must remain unchanged");
     assert!(compiled.modules.is_empty());
@@ -200,7 +197,7 @@ fn module_graph_enforces_library_rules_before_export_projection() {
 
     ModuleGraph::from_sources(&[(
         "good",
-        "task hidden(): int\n  return 1\nend\nexport let VALUE = 7",
+        "fn hidden() -> int {\n  return 1\n}\npub let VALUE = 7",
     )])
     .expect("private declarations and public constants must resolve");
 }
@@ -227,9 +224,9 @@ fn assert_pipeline_library_error(error: PipelineError) {
 fn imported_library_modules_are_validated_before_typechecking_or_lowering() {
     let modules = VirtualModules::from([(
         "bad".to_string(),
-        "let hidden = 1\ntask broken(): int\n  return \"wrong\"\nend".to_string(),
+        "let hidden = 1\nfn broken() -> int {\n  return \"wrong\"\n}".to_string(),
     )]);
-    let root = "import \"bad\"\nlet root_bad: int = \"not an int\"";
+    let root = "mod \"bad\"\nlet root_bad: int = \"not an int\"";
 
     assert_pipeline_library_error(
         compile_source_with_diagnostics(root, Some(&modules), OptLevel::default())

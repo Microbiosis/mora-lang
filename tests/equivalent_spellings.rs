@@ -69,35 +69,35 @@ fn pairs() -> Vec<(&'static str, String, &'static str)> {
     vec![
         // ── 取元素：下标 vs `.get`（memo 缺陷的原发现处）────────────────
         ("list_index_vs_get",
-         "let xs = [10, 20, 30]\nif xs[1] == xs.get(1) then 1 else 0 end\n".into(), "1"),
+         "let xs = [10, 20, 30]\nif xs[1] == xs.get(1) { 1 } else { 0 }\n".into(), "1"),
         ("dict_index_vs_get",
-         "let d = {a: 7}\nif d[\"a\"] == d.get(\"a\") then 1 else 0 end\n".into(), "1"),
+         "let d = {a: 7}\nif d[\"a\"] == d.get(\"a\") { 1 } else { 0 }\n".into(), "1"),
         ("nested_index_paths_agree",
-         "let m = [[1, 2], [3, 4]]\nif m[1][0] == m.get(1).get(0) then 1 else 0 end\n".into(), "1"),
+         "let m = [[1, 2], [3, 4]]\nif m[1][0] == m.get(1).get(0) { 1 } else { 0 }\n".into(), "1"),
         // ── 长度：builtin vs 方法（Call vs 方法）───────────────────────
         ("len_builtin_vs_method_list",
-         "let xs = [1, 2, 3]\nif len(xs) == xs.len() then 1 else 0 end\n".into(), "1"),
+         "let xs = [1, 2, 3]\nif len(xs) == xs.len() { 1 } else { 0 }\n".into(), "1"),
         ("len_builtin_vs_method_dict",
-         "let d = {a: 1, b: 2}\nif len(d) == d.len() then 1 else 0 end\n".into(), "1"),
+         "let d = {a: 1, b: 2}\nif len(d) == d.len() { 1 } else { 0 }\n".into(), "1"),
         ("len_builtin_vs_method_str",
-         "let s = \"hello\"\nif len(s) == s.len() then 1 else 0 end\n".into(), "1"),
+         "let s = \"hello\"\nif len(s) == s.len() { 1 } else { 0 }\n".into(), "1"),
         // ── 容器方法 vs 手工等价写法 ─────────────────────────────────────
         ("take_equals_manual",
-         "let xs = [1, 2, 3, 4, 5]\nlet t = xs.take(3)\nlet m = [].push(1).push(2).push(3)\nif t == m then 1 else 0 end\n".into(), "1"),
+         "let xs = [1, 2, 3, 4, 5]\nlet t = xs.take(3)\nlet m = [].push(1).push(2).push(3)\nif t == m { 1 } else { 0 }\n".into(), "1"),
         ("filter_equals_manual",
-         "let xs = [1, 2, 3, 4]\nlet a = xs.filter(fn(x) x % 2 == 0 end)\nlet b = [2, 4]\nif a == b then 1 else 0 end\n".into(), "1"),
+         "let xs = [1, 2, 3, 4]\nlet a = xs.filter(fn(x) { x % 2 == 0 })\nlet b = [2, 4]\nif a == b { 1 } else { 0 }\n".into(), "1"),
         ("flatten_equals_manual",
-         "let xs = [[1, 2], [3, 4]]\nlet a = xs.flatten()\nlet b = [1, 2, 3, 4]\nif a == b then 1 else 0 end\n".into(), "1"),
+         "let xs = [[1, 2], [3, 4]]\nlet a = xs.flatten()\nlet b = [1, 2, 3, 4]\nif a == b { 1 } else { 0 }\n".into(), "1"),
         ("map_equals_manual",
-         "let xs = [1, 2, 3]\nlet a = xs.map(fn(x) x * 2 end)\nlet b = [2, 4, 6]\nif a == b then 1 else 0 end\n".into(), "1"),
+         "let xs = [1, 2, 3]\nlet a = xs.map(fn(x) { x * 2 })\nlet b = [2, 4, 6]\nif a == b { 1 } else { 0 }\n".into(), "1"),
         ("sum_equals_manual_index",
-         "let xs = [1, 2, 3]\nlet a = xs.sum()\nlet b = 0\nlet i = 0\nwhile i < 3\n  let b = b + xs[i]\n  let i = i + 1\nend\nif a == b then 1 else 0 end\n".into(), "1"),
+         "let xs = [1, 2, 3]\nlet a = xs.sum()\nlet b = 0\nlet i = 0\nwhile i < 3 {\n  let b = b + xs[i]\n  let i = i + 1\n}\nif a == b { 1 } else { 0 }\n".into(), "1"),
         ("push_chain_equals_literal",
-         "let a = [].push(1).push(2).push(3)\nlet b = [1, 2, 3]\nif a == b then 1 else 0 end\n".into(), "1"),
+         "let a = [].push(1).push(2).push(3)\nlet b = [1, 2, 3]\nif a == b { 1 } else { 0 }\n".into(), "1"),
         // ── `sort` 返回新列表、**不改**接收者（值语义契约）─────────────
         // 注意：sort 从来不是原地排序（迁移前后实现一致，都是「构建 sorted 再返回」）。
         ("sort_leaves_receiver_unchanged",
-         "let a = [3, 1, 2]\nlet b = a.sort()\nif b == [1, 2, 3] and a == [3, 1, 2] then 1 else 0 end\n".into(), "1"),
+         "let a = [3, 1, 2]\nlet b = a.sort()\nif b == [1, 2, 3] and a == [3, 1, 2] { 1 } else { 0 }\n".into(), "1"),
         // ── `keys` / `values` 必须按下标对齐 ───────────────────────────
         // `keys()` 与 `values()` 曾各自独立排序（一个对、一个错就会错配）。
         ("keys_values_aligned_by_index",
@@ -146,11 +146,11 @@ fn dict_len_forms_agree_after_d54() {
         ("裸比较", "let d = {a: 1, b: 2}\nlen(d) == d.len()\n"),
         (
             "if 条件",
-            "let d = {a: 1, b: 2}\nif len(d) == d.len() then 1 else 0 end\n",
+            "let d = {a: 1, b: 2}\nif len(d) == d.len() { 1 } else { 0 }\n",
         ),
         (
             "先绑定再 if",
-            "let d = {a: 1, b: 2}\nlet eq = len(d) == d.len()\nif eq then 1 else 0 end\n",
+            "let d = {a: 1, b: 2}\nlet eq = len(d) == d.len()\nif eq { 1 } else { 0 }\n",
         ),
         (
             "链式 keys().len()",

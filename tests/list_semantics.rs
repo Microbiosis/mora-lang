@@ -60,12 +60,12 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         // ── 相等性（按内容）─────────────────────────────────────────
         (
             "eq_same_content",
-            "let a = [1, 2, 3]\nlet b = [1, 2, 3]\nif a == b then 1 else 0 end\n",
+            "let a = [1, 2, 3]\nlet b = [1, 2, 3]\nif a == b { 1 } else { 0 }\n",
             "1",
         ),
         (
             "eq_diff_content",
-            "let a = [1, 2, 3]\nlet b = [1, 2, 4]\nif a == b then 1 else 0 end\n",
+            "let a = [1, 2, 3]\nlet b = [1, 2, 4]\nif a == b { 1 } else { 0 }\n",
             "0",
         ),
         // ── 长度 / 链式 push ────────────────────────────────────────
@@ -82,12 +82,12 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         // ── 其余 list 方法（迁移时改过实现）──────────────────────────
         (
             "map",
-            "let xs = [1, 2, 3]\nxs.map(fn(x) x * 2 end)\n",
+            "let xs = [1, 2, 3]\nxs.map(fn(x) { x * 2 })\n",
             "[2, 4, 6]",
         ),
         (
             "filter",
-            "let xs = [1, 2, 3, 4]\nxs.filter(fn(x) x % 2 == 0 end)\n",
+            "let xs = [1, 2, 3, 4]\nxs.filter(fn(x) { x % 2 == 0 })\n",
             "[2, 4]",
         ),
         (
@@ -126,7 +126,7 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         ("drop", "let xs = [1, 2, 3, 4]\nxs.drop(2)\n", "[3, 4]"),
         (
             "reduce",
-            "let xs = [1, 2, 3]\nxs.reduce(fn(a, b) a + b end, 0)\n",
+            "let xs = [1, 2, 3]\nxs.reduce(fn(a, b) { a + b }, 0)\n",
             "6",
         ),
         // ── 与 dict 互嵌 ─────────────────────────────────────────────
@@ -149,12 +149,12 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         // ── 循环累积（本次迁移的靶心）───────────────────────────────
         (
             "accumulate_in_while",
-            "let xs = []\nlet i = 0\nwhile i < 4\n  let xs = xs.push(i * 10)\n  let i = i + 1\nend\nxs\n",
+            "let xs = []\nlet i = 0\nwhile i < 4 {\n  let xs = xs.push(i * 10)\n  let i = i + 1\n}\nxs\n",
             "[0, 10, 20, 30]",
         ),
         (
             "accumulate_preserves_prefix",
-            "let a = [1, 2, 3]\nlet b = [].push(1).push(2).push(3)\nif a == b then 1 else 0 end\n",
+            "let a = [1, 2, 3]\nlet b = [].push(1).push(2).push(3)\nif a == b { 1 } else { 0 }\n",
             "1",
         ),
     ]
@@ -181,32 +181,24 @@ fn list_semantics_match_baseline() {
     );
 }
 
-/// 下标赋值**从源码不可达** —— 把这个事实钉住。
-///
-/// 注意 `xs.set(0, 99)` 是另一回事：它**能解析**（只是 `set` 不在 list 方法表里，
-/// 运行时报 "no method: set"），所以不归入本守卫。真正没有语法的是
-/// `xs[0] = v` 形式的赋值。
-///
-/// 若将来 parser 加上 `xs[0] = v` 语法，本测试会失败，从而提醒补上
-/// 「别名隔离」与「嵌套回写」两类用例（分块 + 结构共享下正是最需要盯的）。
+/// ADR §5：下标赋值从源码可达，包括嵌套 list 投影。
 #[test]
-fn index_assignment_is_not_reachable_from_source() {
-    // 这条要观察**编译失败**，故不能用上面的 `run()`（它遇错即 panic）。
+fn index_assignment_is_reachable_from_source() {
     let compile = |src: &str| match mora::test_support::pipeline::compile(src) {
         Ok(_) => "COMPILES".to_string(),
-        Err(e) => format!("PARSE_ERR: {e}"),
+        Err(e) => format!("COMPILE_ERR: {e}"),
     };
     for (name, src) in [
-        ("xs[0] = 99", "let xs = [1, 2, 3]\nxs[0] = 99\nprint(xs)\n"),
+        (
+            "xs[0] = 99",
+            "let mut xs = [1, 2, 3]\nxs[0] = 99\nprint(xs)\n",
+        ),
         (
             "m[0][1] = 42",
-            "let m = [[1, 2], [3, 4]]\nm[0][1] = 42\nprint(m)\n",
+            "let mut m = [[1, 2], [3, 4]]\nm[0][1] = 42\nprint(m)\n",
         ),
     ] {
-        let r = compile(src);
-        assert!(
-            r.starts_with("PARSE_ERR"),
-            "{name} 现在可解析了（{r}）—— 需补别名隔离 / 嵌套回写用例（见本文件头）"
-        );
+        let result = compile(src);
+        assert_eq!(result, "COMPILES", "{name} 应可编译: {result}");
     }
 }

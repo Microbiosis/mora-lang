@@ -1,12 +1,15 @@
 //! CST-guided mechanical migration for the complete versioned Mora corpus.
 
+use std::collections::HashSet;
+
 use crate::common::ids::SourceId;
 use crate::syntax::SyntaxKind;
 use crate::syntax::green::{GreenChild, GreenNode};
-use crate::syntax::lexer::{LosslessLexeme, tokenize_with_errors};
+use crate::syntax::lexer::{LosslessLexeme, tokenize_legacy_with_errors};
 use crate::syntax::parser;
 
 use super::diagnostic::{MigrationDiagnostic, MigrationSpan};
+use super::projection::project_legacy_tokens;
 use super::rules::{
     nesting_diagnostic, valid_bytes_literal, valid_decoded_literal, valid_lifetime_literal,
     valid_string_literal, valid_tag_token_range,
@@ -19,8 +22,8 @@ struct Edit {
 }
 
 pub(super) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> {
-    let (tokens, lexical_errors) = tokenize_with_errors(source);
-    if let Some(diagnostic) = nesting_diagnostic(&tokens) {
+    let (source_tokens, lexical_errors) = tokenize_legacy_with_errors(source);
+    if let Some(diagnostic) = nesting_diagnostic(&source_tokens) {
         return Err(vec![diagnostic]);
     }
     if !lexical_errors.is_empty() {
@@ -42,12 +45,14 @@ pub(super) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
             .collect());
     }
 
-    let root = parser::parse(SourceId::new(0), tokens.clone());
-    validate_cst(&root, &tokens)?;
+    let parse_tokens = project_legacy_tokens(&source_tokens);
+    let root = parser::parse(SourceId::new(0), parse_tokens);
+    validate_cst(&root, &source_tokens)?;
 
     let mut edits = Vec::new();
-    collect_token_edits(&tokens, &mut edits);
+    collect_token_edits(&source_tokens, &mut edits);
     collect_cst_edits(&root, &mut edits);
+    collect_mutability_edits(&root, &mut edits);
     edits.sort_by(|left, right| {
         left.old_span
             .start
@@ -55,6 +60,69 @@ pub(super) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
             .then(left.old_span.end.cmp(&right.old_span.end))
     });
     apply_edits(source, edits)
+}
+
+fn collect_mutability_edits(root: &GreenNode, edits: &mut Vec<Edit>) {
+    let mut assigned = HashSet::new();
+    let mut bindings = Vec::new();
+    let mut stack = vec![(root, 0usize)];
+    while let Some((node, base)) = stack.pop() {
+        match node.kind() {
+            SyntaxKind::AssignStmt => {
+                if let Some(target) = direct_child(node, SyntaxKind::Expr)
+                    && let Some(identifier) = first_token_of_kind(target, SyntaxKind::Ident)
+                {
+                    assigned.insert(identifier.text().to_string());
+                }
+            }
+            SyntaxKind::LetStmt => {
+                let mut saw_let = false;
+                let mut mutable = false;
+                let mut binding = None;
+                for (relative, child) in direct_children(node) {
+                    match child {
+                        GreenChild::Token(token) if token.kind() == SyntaxKind::LetKw => {
+                            saw_let = true;
+                        }
+                        GreenChild::Token(token) if token.kind() == SyntaxKind::MutKw => {
+                            mutable = true;
+                        }
+                        GreenChild::Token(token)
+                            if saw_let
+                                && token.kind() == SyntaxKind::Ident
+                                && binding.is_none() =>
+                        {
+                            binding = Some((token.text().to_string(), base + relative));
+                        }
+                        _ => {}
+                    }
+                }
+                if let Some((name, start)) = binding {
+                    bindings.push((name, start, mutable));
+                }
+            }
+            _ => {}
+        }
+        let mut child_base = base;
+        let mut children = Vec::new();
+        for child in node.children() {
+            children.push((child, child_base));
+            child_base += child.text_len() as usize;
+        }
+        for (child, child_base) in children.into_iter().rev() {
+            if let GreenChild::Node(child) = child {
+                stack.push((child, child_base));
+            }
+        }
+    }
+    for (name, start, mutable) in bindings {
+        if !mutable && assigned.contains(&name) {
+            edits.push(Edit {
+                old_span: MigrationSpan::new(start, start),
+                replacement: "mut ".into(),
+            });
+        }
+    }
 }
 
 fn validate_cst(
@@ -199,7 +267,17 @@ fn validate_assignment(
     tokens: &[LosslessLexeme<'_>],
     diagnostics: &mut Vec<MigrationDiagnostic>,
 ) {
-    let Some(expr) = direct_child(node, SyntaxKind::Expr) else {
+    let Some((relative_start, expr)) =
+        direct_children(node)
+            .into_iter()
+            .rev()
+            .find_map(|(offset, child)| match child {
+                GreenChild::Node(child) if child.kind() == SyntaxKind::Expr => {
+                    Some((offset, child))
+                }
+                _ => None,
+            })
+    else {
         push_node_diagnostic(
             node,
             base,
@@ -208,18 +286,9 @@ fn validate_assignment(
         );
         return;
     };
-    let Some(relative_start) = child_offset(node, SyntaxKind::Expr) else {
-        push_node_diagnostic(
-            node,
-            base,
-            "assignment right-hand side is malformed",
-            diagnostics,
-        );
-        return;
-    };
     let start = base + relative_start;
     let end = start + expr.text_len() as usize;
-    if expression_contains_contextual(expr, start, tokens)
+    if expression_contains_contextual(&expr, start, tokens)
         || disallowed_expression_tokens(tokens, start, end)
     {
         push_node_diagnostic(
@@ -450,6 +519,16 @@ fn disallowed_expression_tokens(tokens: &[LosslessLexeme<'_>], start: usize, end
     false
 }
 
+fn is_bare_top_level_identifier(node: &GreenNode) -> bool {
+    node.children().len() == 1
+        && matches!(&node.children()[0], GreenChild::Token(token) if token.kind() == SyntaxKind::Ident)
+}
+
+fn is_bare_expression_statement(node: &GreenNode) -> bool {
+    node.children().len() == 1
+        && matches!(&node.children()[0], GreenChild::Node(child) if child.kind() == SyntaxKind::PathExpr && is_bare_top_level_identifier(child))
+}
+
 fn expression_contains_contextual(
     node: &GreenNode,
     base: usize,
@@ -546,16 +625,6 @@ fn token_index(tokens: &[LosslessLexeme<'_>], token: &LosslessLexeme<'_>) -> usi
         .expect("token belongs to migration stream")
 }
 
-fn is_bare_top_level_identifier(node: &GreenNode) -> bool {
-    node.children().len() == 1
-        && matches!(&node.children()[0], GreenChild::Token(token) if token.kind() == SyntaxKind::Ident)
-}
-
-fn is_bare_expression_statement(node: &GreenNode) -> bool {
-    node.children().len() == 1
-        && matches!(&node.children()[0], GreenChild::Node(child) if child.kind() == SyntaxKind::PathExpr && is_bare_top_level_identifier(child))
-}
-
 fn push_node_diagnostic(
     node: &GreenNode,
     base: usize,
@@ -570,7 +639,95 @@ fn push_node_diagnostic(
     });
 }
 
+fn collect_signature_edits(tokens: &[LosslessLexeme<'_>], edits: &mut Vec<Edit>) {
+    let mut index = 0usize;
+    while index < tokens.len() {
+        if !matches!(tokens[index].kind, SyntaxKind::TaskKw | SyntaxKind::FnKw) {
+            index += 1;
+            continue;
+        }
+        let Some(name) = next_significant(tokens, index + 1) else {
+            index += 1;
+            continue;
+        };
+        if tokens[name].kind != SyntaxKind::Ident {
+            index += 1;
+            continue;
+        }
+        let Some(open) = (name + 1..tokens.len())
+            .take_while(|&candidate| tokens[candidate].kind != SyntaxKind::Newline)
+            .find(|&candidate| tokens[candidate].kind == SyntaxKind::LParen)
+        else {
+            index += 1;
+            continue;
+        };
+        let Some(close) = matching_paren(tokens, open) else {
+            index += 1;
+            continue;
+        };
+        let Some(colon) = next_significant_same_line(tokens, close + 1) else {
+            index = close + 1;
+            continue;
+        };
+        if tokens[colon].kind == SyntaxKind::Colon {
+            let leading_space = tokens.get(colon.wrapping_sub(1)).is_none_or(|token| {
+                token.end != tokens[colon].start || token.kind != SyntaxKind::Whitespace
+            });
+            let trailing_space = tokens.get(colon + 1).is_none_or(|token| {
+                token.start != tokens[colon].end || token.kind != SyntaxKind::Whitespace
+            });
+            let mut replacement = String::new();
+            if leading_space {
+                replacement.push(' ');
+            }
+            replacement.push_str("->");
+            if trailing_space {
+                replacement.push(' ');
+            }
+            edits.push(Edit {
+                old_span: MigrationSpan::new(tokens[colon].start, tokens[colon].end),
+                replacement,
+            });
+            let mut depth = 0i32;
+            for (relative, token) in tokens[colon + 1..].iter().enumerate() {
+                let bang = colon + 1 + relative;
+                match token.kind {
+                    SyntaxKind::Newline | SyntaxKind::LBrace if depth == 0 => break,
+                    SyntaxKind::LParen | SyntaxKind::LBracket | SyntaxKind::Less => depth += 1,
+                    SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::Greater => depth -= 1,
+                    SyntaxKind::Shr => depth -= 2,
+                    SyntaxKind::Bang if depth == 0 => {
+                        let previous_whitespace =
+                            tokens.get(bang.wrapping_sub(1)).is_some_and(|token| {
+                                token.end == tokens[bang].start
+                                    && token.kind == SyntaxKind::Whitespace
+                            });
+                        let next_whitespace = tokens.get(bang + 1).is_some_and(|token| {
+                            token.start == tokens[bang].end && token.kind == SyntaxKind::Whitespace
+                        });
+                        let (end, replacement) = if next_whitespace {
+                            (tokens[bang + 1].end, String::new())
+                        } else if previous_whitespace {
+                            (token.end, String::new())
+                        } else {
+                            (token.end, " ".to_string())
+                        };
+                        edits.push(Edit {
+                            old_span: MigrationSpan::new(token.start, end),
+                            replacement,
+                        });
+                        break;
+                    }
+                    _ => {}
+                }
+            }
+        }
+        index = close + 1;
+    }
+}
+
 fn collect_token_edits(tokens: &[LosslessLexeme<'_>], edits: &mut Vec<Edit>) {
+    collect_signature_edits(tokens, edits);
     for (index, token) in tokens.iter().enumerate() {
         match token.kind {
             SyntaxKind::TaskKw => edits.push(Edit {
@@ -937,7 +1094,7 @@ fn child_offset(node: &GreenNode, kind: SyntaxKind) -> Option<usize> {
     None
 }
 
-fn next_significant(tokens: &[LosslessLexeme<'_>], mut index: usize) -> Option<usize> {
+pub(super) fn next_significant(tokens: &[LosslessLexeme<'_>], mut index: usize) -> Option<usize> {
     while let Some(token) = tokens.get(index) {
         if token.kind.is_trivia() {
             index += 1;
@@ -970,7 +1127,10 @@ fn next_same_line_token(tokens: &[LosslessLexeme<'_>], mut index: usize) -> Opti
     None
 }
 
-fn next_significant_same_line(tokens: &[LosslessLexeme<'_>], mut index: usize) -> Option<usize> {
+pub(super) fn next_significant_same_line(
+    tokens: &[LosslessLexeme<'_>],
+    mut index: usize,
+) -> Option<usize> {
     while let Some(token) = tokens.get(index) {
         match token.kind {
             SyntaxKind::Whitespace | SyntaxKind::Comment => index += 1,
@@ -981,7 +1141,7 @@ fn next_significant_same_line(tokens: &[LosslessLexeme<'_>], mut index: usize) -
     None
 }
 
-fn matching_paren(tokens: &[LosslessLexeme<'_>], open: usize) -> Option<usize> {
+pub(super) fn matching_paren(tokens: &[LosslessLexeme<'_>], open: usize) -> Option<usize> {
     let mut depth = 0usize;
     for (index, token) in tokens.iter().enumerate().skip(open) {
         match token.kind {
@@ -998,7 +1158,7 @@ fn matching_paren(tokens: &[LosslessLexeme<'_>], open: usize) -> Option<usize> {
     None
 }
 
-fn is_statement_start(tokens: &[LosslessLexeme<'_>], index: usize) -> bool {
+pub(super) fn is_statement_start(tokens: &[LosslessLexeme<'_>], index: usize) -> bool {
     for previous in (0..index).rev() {
         match tokens[previous].kind {
             SyntaxKind::Whitespace | SyntaxKind::Comment => continue,

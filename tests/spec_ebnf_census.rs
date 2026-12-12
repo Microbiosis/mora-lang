@@ -26,63 +26,63 @@ fn parses(src: &str) -> Result<(), String> {
 /// 每条都按 spec 原文的形状书写 —— 不臆造变体。
 const PRODUCTIONS: &[(&str, &str)] = &[
     ("let_stmt", "let x = 1\n"),
-    ("assign_stmt", "let x = 1\nassign x = 2\n"),
-    ("task_stmt", "task t()\n  print(1)\nend\n"),
+    ("assign_stmt", "let mut x = 1\nx = 2\n"),
+    ("task_stmt", "fn t() {\n  print(1)\n}\n"),
     (
         "if_stmt",
-        "let c = 1\nif c == 1 then\n  print(1)\nelse\n  print(2)\nend\n",
+        "let c = 1\nif c == 1 {\n  print(1)\n} else {\n  print(2)\n}\n",
     ),
-    ("for_stmt", "for x in [1, 2]\n  print(x)\nend\n"),
-    ("return_stmt", "task t()\n  return 1\nend\n"),
+    ("for_stmt", "for x in [1, 2] {\n  print(x)\n}\n"),
+    ("return_stmt", "fn t() {\n  return 1\n}\n"),
     (
         "match_stmt",
-        "let v = 1\nlet r = match v with\n  1 => \"a\"\n  _ => \"b\"\nend\n",
+        "let v = 1\nlet r = match v {\n  1 => \"a\"\n  _ => \"b\"\n}\n",
     ),
-    ("worker_stmt", "worker w do\n  print(1)\nend\n"),
+    ("worker_stmt", "worker w {\n  print(1)\n}\n"),
     (
         "transaction_stmt",
-        "transaction\n  print(1)\n  compensation\n    print(2)\nend\n",
+        "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
     ),
-    ("macro_stmt", "macro m(x)\n  print(x)\nend\n"),
+    ("macro_stmt", "macro m(x) {\n  print(x)\n}\n"),
     (
         "handle_stmt",
         "let g = \"i\"\nhandle Ai {\n  g = perform Ai(\"hi\")\n} {\n  \"mocked:\" + __arg0\n}\n",
     ),
     // v0.110.0 Wave 2 / Stage 3C：parallel / trait / impl / struct / enum / select / spawn / no_grad / slice 全部接入前端
-    ("parallel", "parallel\n  print(1)\nend\n"),
-    ("trait", "trait T\n  task f(self): int\nend\n"),
+    ("parallel", "parallel {\n  print(1)\n}\n"),
+    ("trait", "trait T {\n  fn f(self) -> int\n}\n"),
     (
         "impl",
-        "trait T\n  task f(self): int\nend\nimpl T for int\n  task f(self): int\n    return self\n  end\nend\n",
+        "trait T {\n  fn f(self) -> int\n}\nimpl T for int {\n  fn f(self) -> int {\n    return self\n  }\n}\n",
     ),
     (
         "while_stmt",
-        "let i = 0\nwhile i < 1\n  assign i = i + 1\nend\n",
+        "let mut i = 0\nwhile i < 1 {\n  i = i + 1\n}\n",
     ),
     ("type_alias_stmt", "type Num = int\nlet x: Num = 1\n"),
     (
         "struct_stmt",
-        "struct Point<T>\n  x: T\n  y: int = 0 @tag(json=\"y,omitempty\")\nend\n",
+        "struct Point<T> {\n  x: T\n  y: int = 0 #[tag(json=\"y,omitempty\")]\n}\n",
     ),
-    ("enum_stmt", "enum Maybe<T>\n  Just(T)\n  Nothing\nend\n"),
+    ("enum_stmt", "enum Maybe<T> {\n  Just(T)\n  Nothing\n}\n"),
     ("effect_stmt", "effect Log(string): nil\n"),
-    ("export_stmt", "export let answer = 42\n"),
+    ("export_stmt", "pub let answer = 42\n"),
     (
         "select_stmt",
-        "let ch = channel(1)\nselect\n  default -> print(1)\nend\n",
+        "let ch = channel(1)\nselect {\n  default -> print(1)\n}\n",
     ),
     (
         "spawn_expr",
-        "task work(): int\n  return 1\nend\nlet h = spawn work()\n",
+        "fn work() -> int {\n  return 1\n}\nlet h = spawn work()\n",
     ),
-    ("no_grad_expr", "let y = no_grad\n  1.0 + 2.0\nend\n"),
+    ("no_grad_expr", "let y = no_grad {\n  1.0 + 2.0\n}\n"),
     (
         "tensor_slice",
         "let t = Tensor::zeros([4, 4])\nlet s = t[0..2, :, None]\n",
     ),
     (
         "default_and_named_args",
-        "task lin(x: int, w: int, b: int = 1): int\n  return x * w + b\nend\nlet r = lin(2, w=3)\n",
+        "fn lin(x: int, w: int, b: int = 1) -> int {\n  return x * w + b\n}\nlet r = lin(2, w=3)\n",
     ),
     // 表达式类
     ("closure", "let f = fn(x) x + 1\nprint(f(1))\n"),
@@ -94,9 +94,9 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     // spec 若改错形状，这里立刻红。
     ("params", "let f = fn(x) x + 1\nprint(f(1))\n"),
     // v0.104.6：形参类型标注已实现（`annotated_params` 用于 task / 闭包 fn）。
-    ("annotated_params", "task t(a: number)\n  print(a)\nend\n"),
+    ("annotated_params", "fn t(a: number) {\n  print(a)\n}\n"),
     // v0.104.6：泛型声明子句 `task f<T>(…)`。
-    ("type_params", "task t<T>(a: T)\n  print(a)\nend\n"),
+    ("type_params", "fn t<T>(a: T) {\n  print(a)\n}\n"),
     ("variable", "let v = 1\nprint(v)\n"),
     ("call", "let c = print(1)\n"),
     (
@@ -108,7 +108,7 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     // 取**值调用**形态 `(primary)(args)` —— 正是此前 spec 推导不出、parser
     // 硬报错的那一形态。
     ("primary", "let v = 1\nprint(v)\n"),
-    ("postfix", "print((fn(x) x * 2 end)(5))\n"),
+    ("postfix", "print((fn(x) { x * 2 })(5))\n"),
     // v0.104.6 D164：`binary` 的算子集与结合强度逐层实测自 emit.rs 的
     // or → and → ==/!= → |> → </>/<=/>= → +/- → *//% 链。
     ("binary", "let a = 1 + 2 * 3\nprint(a)\n"),
@@ -121,27 +121,27 @@ const PRODUCTIONS: &[(&str, &str)] = &[
     // v0.104.6 D168：`pattern` 覆盖通配 / 字面量 / 变量绑定 / 列表（定长 + 尾随 rest）/ 字典
     (
         "pattern_wildcard",
-        "let r = match 1 with\n  _ -> 0\nend\nprint(r)\n",
+        "let r = match 1 {\n  _ -> 0\n}\nprint(r)\n",
     ),
     (
         "pattern_literal",
-        "let r = match 5 with\n  0 -> 100\n  n -> n\nend\nprint(r)\n",
+        "let r = match 5 {\n  0 -> 100\n  n -> n\n}\nprint(r)\n",
     ),
     (
         "pattern_list",
-        "let r = match [1, 2] with\n  [] -> 0\n  [a] -> a\n  [a, b] -> a + b\n  [x, ..] -> x\n  _ -> -1\nend\nprint(r)\n",
+        "let r = match [1, 2] {\n  [] -> 0\n  [a] -> a\n  [a, b] -> a + b\n  [x, ..] -> x\n  _ -> -1\n}\nprint(r)\n",
     ),
     (
         "pattern_dict",
-        "let r = match {a: 9} with\n  {a: k} -> k\n  _ -> 0\nend\nprint(r)\n",
+        "let r = match {a: 9} {\n  {a: k} -> k\n  _ -> 0\n}\nprint(r)\n",
     ),
     (
         "pattern_variant",
-        "enum Maybe\n  Just(int)\n  Nothing\nend\nlet x = Maybe::Just(1)\nlet r = match x with\n  Maybe::Just(v) -> v\n  Maybe::Nothing -> 0\nend\nprint(r)\n",
+        "enum Maybe {\n  Just(int)\n  Nothing\n}\nlet x = Maybe::Just(1)\nlet r = match x {\n  Maybe::Just(v) -> v\n  Maybe::Nothing -> 0\n}\nprint(r)\n",
     ),
     (
         "pattern_struct",
-        "struct Pt\n  x: int\nend\nlet p = Pt(1)\nlet r = match p with\n  Pt { x: a } -> a\nend\nprint(r)\n",
+        "struct Pt {\n  x: int\n}\nlet p = Pt(1)\nlet r = match p {\n  Pt { x: a } -> a\n}\nprint(r)\n",
     ),
 ];
 /// 主断言：把全部结果**打印出来并列出失败清单**。

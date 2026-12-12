@@ -69,7 +69,7 @@ fn all_versioned_mora_files_parse_and_format_idempotently() {
 fn v2_module_visibility_and_attribute_syntax_parses() {
     let source = r#"mod "m"
 use "n"
-pub fn f(x: int): int {
+pub fn f(x: int) -> int {
   let mut y = x
   y = y + 1
   return y
@@ -88,19 +88,170 @@ pub struct S {
 }
 
 #[test]
+fn canonical_function_effect_forms_parse_and_lower() {
+    let source = r#"effect Audit(): nil
+fn omitted(x: int) -> int {
+  return x
+}
+fn explicit_pure(x: int) -> int pure {
+  return x
+}
+fn with_io(x: int) -> int io {
+  return x
+}
+fn with_async(x: int) -> int async {
+  return x
+}
+fn with_stm(x: int) -> int stm {
+  return x
+}
+fn with_labels(x: int) -> int io, async, io {
+  return x
+}
+fn with_declared(x: int) -> int Audit {
+  return x
+}
+fn tuple_result(x: int) -> (int, string) io, async {
+  return (x, "ok")
+}
+"#;
+    let parsed = parse_green_v2(source);
+    assert!(
+        parsed.diagnostics().is_empty(),
+        "{:?}",
+        parsed.diagnostics()
+    );
+    assert_eq!(parsed.text(), source);
+    let once = format_document(source);
+    assert_eq!(once, format_document(&once));
+
+    let mut ids = mora::hir::NodeIdGen::new();
+    let hir = mora::hir::parse_hir(source, &mut ids).expect("lower canonical signatures");
+    let rows: Vec<_> = hir
+        .stmts
+        .iter()
+        .filter_map(|stmt| match &stmt.kind {
+            mora::hir::HirStmtKind::FnDef {
+                name,
+                effect_annotation,
+                ..
+            } => Some((name.as_str(), effect_annotation.clone())),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(rows.len(), 8);
+    assert_eq!(rows[0].1, None, "omitted effect row stays implicit pure");
+    assert_eq!(rows[1].1, Some(mora::common::types::EffectRow::Empty));
+    assert_eq!(rows[2].1.as_ref().map(|row| row.labels()), Some(vec!["io"]));
+    assert_eq!(
+        rows[3].1.as_ref().map(|row| row.labels()),
+        Some(vec!["async"])
+    );
+    assert_eq!(
+        rows[4].1.as_ref().map(|row| row.labels()),
+        Some(vec!["stm"])
+    );
+    assert_eq!(
+        rows[5].1.as_ref().map(|row| row.labels()),
+        Some(vec!["io", "async"])
+    );
+    assert_eq!(
+        rows[6].1.as_ref().map(|row| row.labels()),
+        Some(vec!["Audit"])
+    );
+    assert_eq!(
+        rows[7].1.as_ref().map(|row| row.labels()),
+        Some(vec!["io", "async"])
+    );
+}
+
+#[test]
+fn legacy_surface_is_rejected_by_the_v2_frontend() {
+    for source in [
+        "task f() {\n  return 1\n}\n",
+        "import \"m\"\n",
+        "export let x = 1\n",
+        "fn f(): int {\n  return 1\n}\n",
+        "fn f() -> int ! io {\n  return 1\n}\n",
+        "struct S {\n  x: int @tag(json=\"x\")\n}\n",
+        "let x = 1\nassign x = 2\n",
+    ] {
+        match mora::test_support::pipeline::compile(source) {
+            Err(_) => {}
+            Ok((_, errors)) => assert!(
+                !errors.is_empty(),
+                "legacy source must fail compilation: {source}"
+            ),
+        }
+    }
+}
+
+#[test]
+fn double_minus_is_two_unary_tokens_in_the_v2_frontend() {
+    let tokens = mora::syntax::lex("--1", mora::common::ids::SourceId::new(1));
+    assert_eq!(tokens.len(), 3, "{tokens:?}");
+    assert_eq!(tokens[0].kind, mora::syntax::TokenKind::Minus);
+    assert_eq!(tokens[1].kind, mora::syntax::TokenKind::Minus);
+    assert_eq!(tokens[2].kind, mora::syntax::TokenKind::IntLiteral);
+    let mut ids = mora::hir::NodeIdGen::new();
+    let hir = mora::hir::parse_hir("let x = --1\n", &mut ids).expect("lower double minus");
+    assert!(hir.stmts.iter().any(|stmt| matches!(
+        &stmt.kind,
+        mora::hir::HirStmtKind::Let { value: Some(_), .. }
+    )));
+}
+
+#[test]
+fn migration_marks_reassigned_bindings_mutable() {
+    let source = r#"fn bump()
+  let x = 0
+  let untouched = 7
+  x = x + 1
+  return x + untouched
+end
+"#;
+    let migrated = migrate_source(source).expect("migrate reassigned binding");
+    assert!(migrated.contains("let mut x = 0"), "{migrated}");
+    assert!(migrated.contains("let untouched = 7"), "{migrated}");
+    assert!(!migrated.contains("let mut untouched"), "{migrated}");
+}
+
+#[test]
+fn migration_emits_canonical_function_signatures() {
+    let source = r#"export task f(x: int): int ! io, async
+  return x
+end
+fn g(x: int): (int, string) ! pure
+  return (x, "ok")
+end
+"#;
+    let migrated = migrate_source(source).expect("migrate legacy signatures");
+    assert!(
+        migrated.contains("pub fn f(x: int) -> int io, async"),
+        "{migrated}"
+    );
+    assert!(
+        migrated.contains("fn g(x: int) -> (int, string) pure"),
+        "{migrated}"
+    );
+    assert!(!migrated.contains(" ! "), "{migrated}");
+    assert!(!migrated.contains("):"), "{migrated}");
+}
+
+#[test]
 fn v2_module_and_use_dependencies_close_in_module_graph() {
     let graph = mora::typeck::modules::graph::ModuleGraph::from_sources(&[
         (
             "root",
-            "mod \"b\"\nuse \"c\"\npub fn answer(): int {\n  return b_value + c_value\n}\n",
+            "mod \"b\"\nuse \"c\"\npub fn answer() -> int {\n  return b_value + c_value\n}\n",
         ),
         (
             "b",
-            "pub let b_value = 20\nfn hidden_b(): int {\n  return 0\n}\n",
+            "pub let b_value = 20\nfn hidden_b() -> int {\n  return 0\n}\n",
         ),
         ("c", "pub let c_value = 22\n"),
     ])
-    .expect("mod/use dependencies must close");
+    .unwrap_or_else(|error| panic!("mod/use dependencies must close: {error:?}"));
     let exports = graph.exports("root").expect("root exports");
     assert!(exports.contains_key("answer"));
     assert!(exports.contains_key("b_value"));

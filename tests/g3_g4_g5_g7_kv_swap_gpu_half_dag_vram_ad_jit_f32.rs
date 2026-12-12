@@ -79,12 +79,12 @@ fn assert_tensors_close(actual: &[f64], expected: &[f64], tol: f64, label: &str)
 #[test]
 fn g3_kv_cache_swap_out_and_swap_in_roundtrip_quota_watermarks_cpu() {
     let src = r#"
--- 4 physical pages, 2 tokens/page, 2 heads, head_dim=2, f32 (4 bytes/elem => 64 bytes/page)
+// 4 physical pages, 2 tokens/page, 2 heads, head_dim=2, f32 (4 bytes/elem => 64 bytes/page)
 let kv: kv_allocator = kv_allocator(total_pages=4, page_tokens=2, num_heads=2, head_dim=2, dtype="f32", device="cpu")
 let wm_hits = atom(0)
-kv.on_watermark(0.5, fn(ev)
-  swap(wm_hits, fn(c) c + 1 end)
-end)
+kv.on_watermark(0.5, fn(ev) {
+  swap(wm_hits, fn(c) { c + 1 })
+})
 
 kv.alloc_seq(1, 5)
 let pages_before = kv.append_tokens(1, 3)
@@ -101,7 +101,7 @@ let released = kv.swap_out(1)
 let is_swapped_after_out = kv.is_swapped(1)
 let st_out = kv.stats()
 
--- Restore via swap_in and verify rising-edge 50% watermark fires again + bit-exact K/V roundtrip!
+// Restore via swap_in and verify rising-edge 50% watermark fires again + bit-exact K/V roundtrip!
 let restored_pages = kv.swap_in(1)
 let is_swapped_after_in = kv.is_swapped(1)
 let kv_after = kv.read_kv(1)
@@ -234,29 +234,29 @@ let w = tensor([[0.2, -0.1, 0.3, 0.1, -0.2, 0.15, 0.05], [-0.1, 0.25, -0.15, 0.2
 let gamma = tensor([1.1, 0.9, 1.05, 0.95, 1.0], dtype="{dt_str}", device="{target_dev}")
 let bias = tensor([0.1, -0.1, 0.05, 0.2, -0.05, 0.15, -0.1], dtype="{dt_str}", device="{target_dev}")
 
--- 1. MatMul (odd dims 3x5 @ 5x7)
-let d_mm = trace_dag(fn(a, b) a @ b end, x, w).compile()
+// 1. MatMul (odd dims 3x5 @ 5x7)
+let d_mm = trace_dag(fn(a, b) {{ a @ b }}, x, w).compile()
 let o_mm = d_mm.run(x, w)
 
--- 2. FusedLinearAct
-let d_la = trace_dag(fn(a, b, bi) (a @ b + bi).gelu() end, x, w, bias).compile()
+// 2. FusedLinearAct
+let d_la = trace_dag(fn(a, b, bi) {{ (a @ b + bi).gelu() }}, x, w, bias).compile()
 let o_la = d_la.run(x, w, bias)
 
--- 3. FusedRmsNormLinear (with gamma + bias + silu)
-let d_rn = trace_dag(fn(a, g, b, bi) ((a.rms_norm(1e-5) * g) @ b + bi).silu() end, x, gamma, w, bias).compile()
+// 3. FusedRmsNormLinear (with gamma + bias + silu)
+let d_rn = trace_dag(fn(a, g, b, bi) {{ ((a.rms_norm(1e-5) * g) @ b + bi).silu() }}, x, gamma, w, bias).compile()
 let o_rn = d_rn.run(x, gamma, w, bias)
 
--- 4. FusedFlashAttention (batched 3D with odd Sq=3, Dk=5, Sk=3, Dv=5 + additive mask)
+// 4. FusedFlashAttention (batched 3D with odd Sq=3, Dk=5, Sk=3, Dv=5 + additive mask)
 let q = tensor([[[0.4, -0.2, 0.5, 0.1, -0.3], [-0.1, 0.3, 0.2, -0.4, 0.5], [0.2, 0.1, -0.3, 0.4, 0.2]], [[0.1, 0.5, -0.2, 0.3, 0.1], [0.3, -0.1, 0.4, 0.2, -0.2], [-0.2, 0.4, 0.1, -0.1, 0.3]]], dtype="{dt_str}", device="{target_dev}")
 let k = tensor([[[0.2, 0.3, -0.1, 0.4, 0.2], [-0.3, 0.1, 0.5, -0.2, 0.1], [0.4, -0.2, 0.1, 0.3, -0.1]], [[0.3, -0.2, 0.2, 0.1, 0.4], [0.1, 0.4, -0.3, 0.2, 0.1], [-0.1, 0.2, 0.3, -0.2, 0.5]]], dtype="{dt_str}", device="{target_dev}")
 let v = tensor([[[1.0, 0.5, -0.5, 0.25, 0.75], [0.25, -0.75, 0.5, 1.0, -0.25], [-0.5, 0.25, 1.0, -0.5, 0.5]], [[0.5, -0.25, 0.75, 0.5, -0.5], [0.75, 0.5, -0.25, -0.5, 1.0], [-0.25, 1.0, 0.25, 0.75, 0.25]]], dtype="{dt_str}", device="{target_dev}")
 let mask = tensor([[0.0, -0.5, -1.0], [0.0, 0.0, -0.5], [-0.25, 0.0, 0.0]], dtype="{dt_str}", device="{target_dev}")
-let d_fa = trace_dag(fn(qq, kk, vv, mm) (((qq @ kk.transpose(1, 2)) * 0.5{dt_str}) + mm).softmax() @ vv end, q, k, v, mask).compile()
+let d_fa = trace_dag(fn(qq, kk, vv, mm) {{ (((qq @ kk.transpose(1, 2)) * 0.5{dt_str}) + mm).softmax() @ vv }}, q, k, v, mask).compile()
 let o_fa = d_fa.run(q, k, v, mask)
 
--- 5. FusedElementwise (odd 3x5=15 elements, broadcast bias, transcendentals)
+// 5. FusedElementwise (odd 3x5=15 elements, broadcast bias, transcendentals)
 let b_row = tensor([0.2, -0.1, 0.3, -0.2, 0.1], dtype="{dt_str}", device="{target_dev}")
-let d_ew = trace_dag(fn(a, b) ((a + b) * 0.5{dt_str}).tanh().abs() + 0.25{dt_str} end, x, b_row).compile()
+let d_ew = trace_dag(fn(a, b) {{ ((a + b) * 0.5{dt_str}).tanh().abs() + 0.25{dt_str} }}, x, b_row).compile()
 let o_ew = d_ew.run(x, b_row)
 
 [o_mm, o_la, o_rn, o_fa, o_ew]
@@ -323,12 +323,12 @@ let w2 = tensor([[0.15, -0.1, 0.2, 0.1], [0.2, 0.15, -0.1, 0.1], [0.1, 0.2, 0.15
 let w3 = tensor([[0.1, 0.2, -0.1, 0.15], [-0.1, 0.1, 0.2, 0.1], [0.15, -0.1, 0.1, 0.2], [0.2, 0.15, -0.1, 0.1]], dtype="f32", device="{dev_str}")
 let w4 = tensor([[0.25, -0.15], [0.1, 0.2], [-0.1, 0.25], [0.2, 0.1]], dtype="f32", device="{dev_str}")
 
-task deep_mlp(a: Tensor<f32, [2, 4], {dev_str}>, m1: Tensor<f32, [4, 4], {dev_str}>, m2: Tensor<f32, [4, 4], {dev_str}>, m3: Tensor<f32, [4, 4], {dev_str}>, m4: Tensor<f32, [4, 2], {dev_str}>): Tensor<f32, [2, 2], {dev_str}>
+fn deep_mlp(a: Tensor<f32, [2, 4], {dev_str}>, m1: Tensor<f32, [4, 4], {dev_str}>, m2: Tensor<f32, [4, 4], {dev_str}>, m3: Tensor<f32, [4, 4], {dev_str}>, m4: Tensor<f32, [4, 2], {dev_str}>) -> Tensor<f32, [2, 2], {dev_str}> {{
   let h1 = (a @ m1).relu()
   let h2 = (h1 @ m2).tanh()
   let h3 = (h2 @ m3).silu()
   return h3 @ m4
-end
+}}
 
 let dag = trace_dag(deep_mlp, x, w1, w2, w3, w4).compile()
 let r1 = dag.run(x, w1, w2, w3, w4)
@@ -377,15 +377,15 @@ let x = tensor([[0.8, -0.4, 0.6], [-0.5, 0.9, 0.3]], dtype="f64", device="cpu")
 let w = tensor([[0.5, -0.3, 0.2], [0.1, 0.6, -0.4], [-0.2, 0.4, 0.7]], dtype="f64", device="cpu")
 let b = tensor([0.1, -0.2, 0.15], dtype="f64", device="cpu")
 
-task scalar_loss(a: Tensor<f64, [2, 3], cpu>, m: Tensor<f64, [3, 3], cpu>, bias: Tensor<f64, [3], cpu>): float
+fn scalar_loss(a: Tensor<f64, [2, 3], cpu>, m: Tensor<f64, [3, 3], cpu>, bias: Tensor<f64, [3], cpu>) -> float {
   let h = (a.rms_norm(1e-5) @ m + bias).gelu()
   let p = h.softmax()
   return (p * h).sum()
-end
+}
 
 let fwd = trace_dag(scalar_loss, x, w, b)
 
--- Symbolic IR-level grad w.r.t. x (input 0) AND w (input 1) — unfused, fused, and from fused!
+// Symbolic IR-level grad w.r.t. x (input 0) AND w (input 1) — unfused, fused, and from fused!
 let gx_dag = fwd.grad(0)
 let gx_fused = gx_dag.compile()
 let gx_from_fused = fwd.compile().grad(0).compile()
@@ -396,7 +396,7 @@ let gx_f = gx_fused.run(x, w, b)
 let gx_ff = gx_from_fused.run(x, w, b)
 let gw = gw_dag.run(x, w, b)
 
--- Compare against central finite differences for x and w
+// Compare against central finite differences for x and w
 let eps = 1e-6
 let e00 = tensor([[eps, 0.0, 0.0], [0.0, 0.0, 0.0]], dtype="f64", device="cpu")
 let fd_00 = (fwd.run(x + e00, w, b) - fwd.run(x - e00, w, b)).sum() / (2.0 * eps)
@@ -413,11 +413,11 @@ let gx_00 = gx_list[0][0]
 let gx_12 = gx_list[1][2]
 let gw_01 = gw_list[0][1]
 
--- Symbolic VJP vs JVP adjointness identity on vector-valued function:
---   dot(jvp(x, dx), dy) == dot(dx, vjp(x, dy))
-task vec_block(a: Tensor<f64, [2, 3], cpu>, m: Tensor<f64, [3, 3], cpu>, bias: Tensor<f64, [3], cpu>): Tensor<f64, [2, 3], cpu>
+// Symbolic VJP vs JVP adjointness identity on vector-valued function:
+//   dot(jvp(x, dx), dy) == dot(dx, vjp(x, dy))
+fn vec_block(a: Tensor<f64, [2, 3], cpu>, m: Tensor<f64, [3, 3], cpu>, bias: Tensor<f64, [3], cpu>) -> Tensor<f64, [2, 3], cpu> {
   return (a @ m + bias).silu() + a.layer_norm(1e-5)
-end
+}
 let vec_dag = trace_dag(vec_block, x, w, b)
 let dx = tensor([[0.3, -0.7, 0.2], [0.5, 0.1, -0.4]], dtype="f64", device="cpu")
 let dy = tensor([[-0.2, 0.6, 0.8], [0.4, -0.3, 0.5]], dtype="f64", device="cpu")
@@ -429,20 +429,20 @@ let vjp_out = vjp_dag.run(x, w, b, dy)
 let lhs_adj = (jvp_out * dy).sum()
 let rhs_adj = (dx * vjp_out).sum()
 
--- Higher-order symbolic IR-level HVP: `grad(0).jvp(0)` on cubic scalar function `sum(x^3 + 2*x^2)`
--- Exact Hessian-vector product is `(6*x + 4) * v`!
+// Higher-order symbolic IR-level HVP: `grad(0).jvp(0)` on cubic scalar function `sum(x^3 + 2*x^2)`
+// Exact Hessian-vector product is `(6*x + 4) * v`!
 let xv = tensor([1.5, -2.0, 0.5, 3.0], dtype="f64", device="cpu")
 let vv = tensor([0.5, 1.0, -2.0, 0.25], dtype="f64", device="cpu")
-let cubic = trace_dag(fn(t) (t * t * t + t * t * 2.0).sum() end, xv)
+let cubic = trace_dag(fn(t) { (t * t * t + t * t * 2.0).sum() }, xv)
 let hvp_dag = cubic.grad(0).jvp(0).compile()
 let hvp_out = hvp_dag.run(xv, vv)
 let hvp_exact = (xv * 6.0 + 4.0) * vv
 let hvp_err = (hvp_out - hvp_exact).abs().sum()
 
--- Relu & Abs exact zero-safe derivatives (`StepPos` / `Sign`)
+// Relu & Abs exact zero-safe derivatives (`StepPos` / `Sign`)
 let rz = tensor([-1.5, 0.0, 2.0], dtype="f64", device="cpu")
-let relu_g = trace_dag(fn(t) t.relu().sum() end, rz).grad(0).run(rz)
-let abs_g = trace_dag(fn(t) t.abs().sum() end, rz).grad(0).run(rz)
+let relu_g = trace_dag(fn(t) { t.relu().sum() }, rz).grad(0).run(rz)
+let abs_g = trace_dag(fn(t) { t.abs().sum() }, rz).grad(0).run(rz)
 
 [str((gx - gx_f).abs().sum() < 1e-10), str((gx - gx_ff).abs().sum() < 1e-10), str((gx_00 - fd_00) * (gx_00 - fd_00) < 1e-10), str((gx_12 - fd_12) * (gx_12 - fd_12) < 1e-10), str((gw_01 - fd_w01) * (gw_01 - fd_w01) < 1e-10), str((lhs_adj - rhs_adj) * (lhs_adj - rhs_adj) < 1e-18), str(hvp_err < 1e-10), str(vjp_dag.is_fused()), str(vjp_dag.node_count()), str(relu_g.to_list()), str(abs_g.to_list())]
 "#;
@@ -470,7 +470,7 @@ fn g7_native_jit_8xf32_avx2_dag_dispatch_and_parity() {
 let x = tensor([[1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0, 9.0, 10.0, 11.0, 12.0, 13.0], [-2.0, 0.5, 1.5, -0.25, 3.25, 4.5, -1.0, 2.5, 0.75, 1.25, 6.0, 0.0, 3.0], [0.25, 1.75, 2.25, 3.5, -0.5, 1.0, 2.0, 4.0, 8.0, 16.0, 0.5, 2.5, 1.5]], dtype="f32", device="cpu")
 let y = tensor([[0.5, 1.5, 2.0, 0.25, 1.0, 0.5, 2.0, 1.5, 0.25, 0.5, 1.0, 2.0, 0.5], [1.0, 2.0, 0.5, 4.0, 0.25, 1.0, 3.0, 0.5, 2.0, 1.5, 0.25, 1.0, 2.0], [2.0, 0.5, 1.0, 0.5, 2.0, 3.0, 1.5, 0.5, 0.25, 0.125, 4.0, 0.5, 1.0]], dtype="f32", device="cpu")
 
-let dag = trace_dag(fn(a, b) ((a * b + a - 0.25f32).relu().sqrt() + (a / 2.0f32).abs()) * 1.5f32 end, x, y).compile()
+let dag = trace_dag(fn(a, b) { ((a * b + a - 0.25f32).relu().sqrt() + (a / 2.0f32).abs()) * 1.5f32 }, x, y).compile()
 
 let out = dag.run(x, y)
 let eager = ((x * y + x - 0.25f32).relu().sqrt() + (x / 2.0f32).abs()) * 1.5f32

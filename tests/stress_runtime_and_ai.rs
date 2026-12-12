@@ -87,31 +87,31 @@ fn g1_stress_mn_cooperative_scheduler_256_fibers_and_tail_calls() {
 
     // Part B: 200 concurrent Mora VM fibers running tail-recursive accumulators & captured closures
     let src = r#"
-task tail_sum(n: int, acc: int): int
-  if n <= 0 then
+fn tail_sum(n: int, acc: int) -> int {
+  if n <= 0 {
     return acc
-  end
+  }
   return tail_sum(n - 1, acc + n)
-end
+}
 
-task main()
-  let handles = []
-  let k = 1
-  while k <= 200
+fn main() {
+  let mut handles = []
+  let mut k = 1
+  while k <= 200 {
     let target = k
-    let h = spawn fn() tail_sum(target, 0) end
-    assign handles = handles.push(h)
-    assign k = k + 1
-  end
+    let h = spawn fn() { tail_sum(target, 0) }
+    handles = handles.push(h)
+    k = k + 1
+  }
 
-  let total = 0
-  let i = 0
-  while i < handles.len()
-    assign total = total + handles[i].join()
-    assign i = i + 1
-  end
+  let mut total = 0
+  let mut i = 0
+  while i < handles.len() {
+    total = total + handles[i].join()
+    i = i + 1
+  }
   [str(handles.len()), str(total)]
-end
+}
 "#;
     let out = as_str_list(compile_check_and_run(src).expect("200-fiber M:N Mora stress must pass"));
     assert_eq!(out[0], "200");
@@ -127,59 +127,59 @@ end
 fn g1_stress_channel_bounded_backpressure_and_fair_select() {
     // Part A: 8 producers × 40 messages (= 320 msgs) through a tight cap=4 channel -> 4 consumers
     let src_backpressure = r#"
-task producer(ch: channel<int>, worker_id: int, count: int): int
-  let i = 1
-  while i <= count
+fn producer(ch: channel<int>, worker_id: int, count: int) -> int {
+  let mut i = 1
+  while i <= count {
     ch.send(worker_id * 1000 + i)
-    assign i = i + 1
-  end
+    i = i + 1
+  }
   return count
-end
+}
 
-task consumer(ch: channel<int>, items_to_read: int): int
-  let acc = 0
-  let n = 0
-  while n < items_to_read
-    assign acc = acc + ch.recv()
-    assign n = n + 1
-  end
+fn consumer(ch: channel<int>, items_to_read: int) -> int {
+  let mut acc = 0
+  let mut n = 0
+  while n < items_to_read {
+    acc = acc + ch.recv()
+    n = n + 1
+  }
   return acc
-end
+}
 
-task main()
+fn main() {
   let ch = channel(4)
-  let prods = []
-  let w = 1
-  while w <= 8
+  let mut prods = []
+  let mut w = 1
+  while w <= 8 {
     let wid = w
-    assign prods = prods.push(spawn producer(ch, wid, 40))
-    assign w = w + 1
-  end
+    prods = prods.push(spawn producer(ch, wid, 40))
+    w = w + 1
+  }
 
-  let cons = []
-  let c = 0
-  while c < 4
-    assign cons = cons.push(spawn consumer(ch, 80))
-    assign c = c + 1
-  end
+  let mut cons = []
+  let mut c = 0
+  while c < 4 {
+    cons = cons.push(spawn consumer(ch, 80))
+    c = c + 1
+  }
 
-  let produced = 0
-  let pi = 0
-  while pi < prods.len()
-    assign produced = produced + prods[pi].join()
-    assign pi = pi + 1
-  end
+  let mut produced = 0
+  let mut pi = 0
+  while pi < prods.len() {
+    produced = produced + prods[pi].join()
+    pi = pi + 1
+  }
 
-  let consumed_sum = 0
-  let ci = 0
-  while ci < cons.len()
-    assign consumed_sum = consumed_sum + cons[ci].join()
-    assign ci = ci + 1
-  end
+  let mut consumed_sum = 0
+  let mut ci = 0
+  while ci < cons.len() {
+    consumed_sum = consumed_sum + cons[ci].join()
+    ci = ci + 1
+  }
 
   ch.close()
   [str(produced), str(consumed_sum), str(ch.is_closed())]
-end
+}
 "#;
     let out = as_str_list(
         compile_check_and_run(src_backpressure)
@@ -194,16 +194,16 @@ end
 
     // Part B: Fair 4-channel `select` under simultaneous contention + context cancellation
     let src_select = r#"
-task feed(ch: channel<int>, tag: int, count: int): int
-  let i = 0
-  while i < count
+fn feed(ch: channel<int>, tag: int, count: int) -> int {
+  let mut i = 0
+  while i < count {
     ch.send(tag)
-    assign i = i + 1
-  end
+    i = i + 1
+  }
   return count
-end
+}
 
-task main()
+fn main() {
   let c0 = channel(2)
   let c1 = channel(2)
   let c2 = channel(2)
@@ -214,46 +214,46 @@ task main()
   let p2 = spawn feed(c2, 2, 30)
   let p3 = spawn feed(c3, 3, 30)
 
-  let n0 = 0
-  let n1 = 0
-  let n2 = 0
-  let n3 = 0
-  let total = 0
-  while total < 120
-    let tag = select
+  let mut n0 = 0
+  let mut n1 = 0
+  let mut n2 = 0
+  let mut n3 = 0
+  let mut total = 0
+  while total < 120 {
+    let tag = select {
       case v = c0.recv() -> v
       case v = c1.recv() -> v
       case v = c2.recv() -> v
       case v = c3.recv() -> v
-    end
-    if tag == 0 then assign n0 = n0 + 1 end
-    if tag == 1 then assign n1 = n1 + 1 end
-    if tag == 2 then assign n2 = n2 + 1 end
-    if tag == 3 then assign n3 = n3 + 1 end
-    assign total = total + 1
-  end
+    }
+    if tag == 0 { n0 = n0 + 1 }
+    if tag == 1 { n1 = n1 + 1 }
+    if tag == 2 { n2 = n2 + 1 }
+    if tag == 3 { n3 = n3 + 1 }
+    total = total + 1
+  }
 
   p0.join()
   p1.join()
   p2.join()
   p3.join()
 
-  -- Context cancellation propagation check
+  // Context cancellation propagation check
   let root = context()
   let child = root.child()
   let cancelled_out = channel(1)
-  let h_cancel = spawn do
-    while !child.is_cancelled()
+  let h_cancel = spawn fn() {
+    while !child.is_cancelled() {
       sleep(2)
-    end
+    }
     cancelled_out.send(1)
-  end
+  }
   root.cancel()
   let cancel_ack = cancelled_out.recv()
   h_cancel.join()
 
   [str(n0), str(n1), str(n2), str(n3), str(total), str(cancel_ack), str(child.is_cancelled())]
-end
+}
 "#;
     let out_sel = as_str_list(
         compile_check_and_run(src_select)
@@ -297,13 +297,13 @@ fn g1_stress_kv_cache_page_preemption_and_physical_swap_quota() {
     let src_cpu = r#"
 let kv: kv_allocator = kv_allocator(total_pages=16, page_tokens=2, num_heads=2, head_dim=2, dtype="f32", device="cpu", max_bytes=640)
 let wm_hits = atom(0)
-kv.on_watermark(0.5, fn(ev)
-  swap(wm_hits, fn(c) c + 1 end)
-end)
+kv.on_watermark(0.5, fn(ev) {
+  swap(wm_hits, fn(c) { c + 1 })
+})
 
--- Allocate 5 active sequences (2 pages each = 10 pages = 640B = exact hard quota!)
-let s = 1
-while s <= 5
+// Allocate 5 active sequences (2 pages each = 10 pages = 640B = exact hard quota!)
+let mut s = 1
+while s <= 5 {
   let prio = s * 2
   kv.alloc_seq(s, prio)
   kv.append_tokens(s, 3)
@@ -311,39 +311,39 @@ while s <= 5
   let k0 = tensor([[base, base + 0.25], [base + 0.5, base + 0.75]], dtype="f32", device="cpu")
   let v0 = tensor([[base * 2.0, -base], [base * 0.5, base + 1.0]], dtype="f32", device="cpu")
   kv.write_kv(s, 0, k0, v0)
-  assign s = s + 1
-end
+  s = s + 1
+}
 
--- Snapshot seq 3 and seq 4 before swapping them out to host
+// Snapshot seq 3 and seq 4 before swapping them out to host
 let snap3 = kv.read_kv(3)
 let snap4 = kv.read_kv(4)
 
--- Priority preemption of lowest-priority seq 1 (prio=2) frees 2 pages
+// Priority preemption of lowest-priority seq 1 (prio=2) frees 2 pages
 let evicted_id = kv.evict_preempt(5)
 
--- Swap out seq 3 & seq 4 (frees 4 more pages) -> now 4 pages used (seq 2 + seq 5)
+// Swap out seq 3 & seq 4 (frees 4 more pages) -> now 4 pages used (seq 2 + seq 5)
 let rel3 = kv.swap_out(3)
 let rel4 = kv.swap_out(4)
 
--- CoW fork high-priority seq 5 -> seq 50 (shares pages with 0 new allocs), then CoW write on seq 50
+// CoW fork high-priority seq 5 -> seq 50 (shares pages with 0 new allocs), then CoW write on seq 50
 kv.fork_seq(5, 50)
 let k50 = tensor([[99.0, 98.0], [97.0, 96.0]], dtype="f32", device="cpu")
 let v50 = tensor([[11.0, 12.0], [13.0, 14.0]], dtype="f32", device="cpu")
 kv.write_kv(50, 0, k50, v50)
 
--- Admit a burst of temporary sequences (6, 7) reusing the freed/swapped pages, then free the survivor
+// Admit a burst of temporary sequences (6, 7) reusing the freed/swapped pages, then free the survivor
 kv.alloc_seq(6, 1)
 kv.append_tokens(6, 4)
 kv.alloc_seq(7, 1)
 kv.append_tokens(7, 4)
 let evicted_burst = kv.evict_preempt(3)
-if evicted_burst == 6 then
+if evicted_burst == 6 {
   kv.free_seq(7)
-else
+} else {
   kv.free_seq(6)
-end
+}
 
--- Swap seq 3 and seq 4 back in and verify bit-exact K/V preservation!
+// Swap seq 3 and seq 4 back in and verify bit-exact K/V preservation!
 kv.swap_in(3)
 kv.swap_in(4)
 let restored3 = kv.read_kv(3)
@@ -351,18 +351,18 @@ let restored4 = kv.read_kv(4)
 let err3 = (restored3[0] - snap3[0]).abs().sum() + (restored3[1] - snap3[1]).abs().sum()
 let err4 = (restored4[0] - snap4[0]).abs().sum() + (restored4[1] - snap4[1]).abs().sum()
 
--- Verify CoW isolation: seq 5 token 0 must still start with 5.0 while seq 50 has 99.0
+// Verify CoW isolation: seq 5 token 0 must still start with 5.0 while seq 50 has 99.0
 let kv5 = kv.read_kv(5)
 let kv50 = kv.read_kv(50)
 let cow_ok = (kv5[0][0][0][0] == 5.0f32) and (kv50[0][0][0][0] == 99.0f32)
 
--- Second round of swap cycles across seq 2, 3, 4, 5 to verify zero leaks across repeated swaps
+// Second round of swap cycles across seq 2, 3, 4, 5 to verify zero leaks across repeated swaps
 kv.swap_out(2)
 kv.swap_out(5)
 kv.swap_in(2)
 kv.swap_in(5)
 
--- Release all remaining sequences
+// Release all remaining sequences
 kv.free_seq(2)
 kv.free_seq(3)
 kv.free_seq(4)
@@ -400,9 +400,9 @@ let st = kv.stats()
         let src_gpu = format!(
             r#"
 let kv: kv_allocator = kv_allocator(total_pages=8, page_tokens=2, num_heads=2, head_dim=2, dtype="f32", device="{dev_str}")
-let round = 0
-let max_err = 0.0f32
-while round < 4
+let mut round = 0
+let mut max_err = 0.0f32
+while round < 4 {{
   let sid = round + 1
   kv.alloc_seq(sid, 5)
   kv.append_tokens(sid, 4)
@@ -415,10 +415,10 @@ while round < 4
   kv.swap_in(sid)
   let after = kv.read_kv(sid)
   let e = (after[0] - before[0]).abs().sum() + (after[1] - before[1]).abs().sum()
-  if e > max_err then assign max_err = e end
+  if e > max_err {{ max_err = e }}
   kv.free_seq(sid)
-  assign round = round + 1
-end
+  round = round + 1
+}}
 let st = kv.stats()
 [str(st.get("vram_backed")), str(st.get("vram_bytes_allocated")), str(st.get("used_pages")), str(st.get("swap_outs")), str(st.get("swap_ins")), str(max_err < 1e-5f32)]
 "#
@@ -458,43 +458,43 @@ let q64 = tensor([[[0.4, -0.2, 0.5, 0.1], [-0.1, 0.3, 0.2, -0.4], [0.2, 0.1, -0.
 let k64 = tensor([[[0.2, 0.3, -0.1, 0.4], [-0.3, 0.1, 0.5, -0.2], [0.4, -0.2, 0.1, 0.3]]], dtype="f64", device="cpu")
 let v64 = tensor([[[1.0, 0.5, -0.5, 0.25], [0.25, -0.75, 0.5, 1.0], [-0.5, 0.25, 1.0, -0.5]]], dtype="f64", device="cpu")
 
-let d_ew32 = trace_dag(fn(a, b) ((a * b + a - 0.125f32).relu().sqrt() + (a * 0.5f32).abs()) * 1.25f32 end, x32, y32).compile()
-let d_ew64 = trace_dag(fn(a) ((a * a + 0.5).sqrt() - a.abs() * 0.25).relu() + 1.0 end, x64).compile()
-let d_rn64 = trace_dag(fn(a, g, w, b) ((a.rms_norm(1e-5) * g) @ w + b).silu() end, x64, g64, w64, b64).compile()
-let d_la64 = trace_dag(fn(a, w, b) (a @ w + b).gelu() end, x64, w64, b64).compile()
-let d_fa64 = trace_dag(fn(qq, kk, vv) ((qq @ kk.transpose(1, 2)) * 0.5).softmax() @ vv end, q64, k64, v64).compile()
+let d_ew32 = trace_dag(fn(a, b) { ((a * b + a - 0.125f32).relu().sqrt() + (a * 0.5f32).abs()) * 1.25f32 }, x32, y32).compile()
+let d_ew64 = trace_dag(fn(a) { ((a * a + 0.5).sqrt() - a.abs() * 0.25).relu() + 1.0 }, x64).compile()
+let d_rn64 = trace_dag(fn(a, g, w, b) { ((a.rms_norm(1e-5) * g) @ w + b).silu() }, x64, g64, w64, b64).compile()
+let d_la64 = trace_dag(fn(a, w, b) { (a @ w + b).gelu() }, x64, w64, b64).compile()
+let d_fa64 = trace_dag(fn(qq, kk, vv) { ((qq @ kk.transpose(1, 2)) * 0.5).softmax() @ vv }, q64, k64, v64).compile()
 
--- Reference eager outputs
+// Reference eager outputs
 let ref_ew32 = ((x32 * y32 + x32 - 0.125f32).relu().sqrt() + (x32 * 0.5f32).abs()) * 1.25f32
 let ref_ew64 = ((x64 * x64 + 0.5).sqrt() - x64.abs() * 0.25).relu() + 1.0
 let ref_rn64 = ((x64.rms_norm(1e-5) * g64) @ w64 + b64).silu()
 let ref_la64 = (x64 @ w64 + b64).gelu()
 let ref_fa64 = ((q64 @ k64.transpose(1, 2)) * 0.5).softmax() @ v64
 
--- Spawn 16 concurrent workers stressing all 5 compiled fused DAGs in parallel
-let workers = []
-let i = 0
-while i < 16
-  let h = spawn fn()
+// Spawn 16 concurrent workers stressing all 5 compiled fused DAGs in parallel
+let mut workers = []
+let mut i = 0
+while i < 16 {
+  let h = spawn fn() {
     let e1 = (d_ew32.run(x32, y32) - ref_ew32).abs().sum()
     let e2 = (d_ew64.run(x64) - ref_ew64).abs().sum()
     let e3 = (d_rn64.run(x64, g64, w64, b64) - ref_rn64).abs().sum()
     let e4 = (d_la64.run(x64, w64, b64) - ref_la64).abs().sum()
     let e5 = (d_fa64.run(q64, k64, v64) - ref_fa64).abs().sum()
     return (e1 < 1e-4f32) and (e2 < 1e-10) and (e3 < 1e-10) and (e4 < 1e-10) and (e5 < 1e-10)
-  end
-  assign workers = workers.push(h)
-  assign i = i + 1
-end
+  }
+  workers = workers.push(h)
+  i = i + 1
+}
 
-let all_ok = true
-let j = 0
-while j < workers.len()
-  if !workers[j].join() then
-    assign all_ok = false
-  end
-  assign j = j + 1
-end
+let mut all_ok = true
+let mut j = 0
+while j < workers.len() {
+  if !workers[j].join() {
+    all_ok = false
+  }
+  j = j + 1
+}
 
 let rep32 = d_ew32.cost_report()
 let rep64 = d_ew64.cost_report()
@@ -532,16 +532,16 @@ let w2 = tensor([[0.15, -0.1, 0.2, 0.1], [0.2, 0.15, -0.1, 0.1], [0.1, 0.2, 0.15
 let w3 = tensor([[0.1, 0.2, -0.1, 0.15], [-0.1, 0.1, 0.2, 0.1], [0.15, -0.1, 0.1, 0.2], [0.2, 0.15, -0.1, 0.1]], dtype="f32", device="{dev_str}")
 let w4 = tensor([[0.25, -0.15], [0.1, 0.2], [-0.1, 0.25], [0.2, 0.1]], dtype="f32", device="{dev_str}")
 
-let dag = trace_dag(fn(a, m1, m2, m3, m4) (((((a @ m1).relu() @ m2).tanh() @ m3).silu()) @ m4) end, x, w1, w2, w3, w4).compile()
+let dag = trace_dag(fn(a, m1, m2, m3, m4) {{ (((((a @ m1).relu() @ m2).tanh() @ m3).silu()) @ m4) }}, x, w1, w2, w3, w4).compile()
 let ref_out = dag.run(x, w1, w2, w3, w4)
-let max_diff = 0.0f32
-let it = 0
-while it < 12
+let mut max_diff = 0.0f32
+let mut it = 0
+while it < 12 {{
   let cur = dag.run(x, w1, w2, w3, w4)
   let d = (cur - ref_out).abs().sum()
-  if d > max_diff then assign max_diff = d end
-  assign it = it + 1
-end
+  if d > max_diff {{ max_diff = d }}
+  it = it + 1
+}}
 let mp = dag.memory_plan()
 [str(mp.get("total_intermediates")), str(mp.get("vram_peak_slots")), str(mp.get("vram_scratch_allocs")), str(mp.get("vram_buffer_reuses")), str(max_diff < 1e-5f32)]
 "#
@@ -585,23 +585,23 @@ let w1 = tensor([[0.4, -0.25, 0.3, -0.15], [0.15, 0.5, -0.35, 0.2], [-0.2, 0.35,
 let b1 = tensor([0.1, -0.15, 0.2, -0.05], dtype="f64", device="cpu")
 let w2 = tensor([[0.3, -0.4, 0.2, 0.1], [-0.2, 0.35, 0.45, -0.15], [0.25, 0.15, -0.3, 0.4], [-0.1, 0.2, 0.35, -0.25]], dtype="f64", device="cpu")
 
--- Deep multi-layer block combining RMSNorm, MatMul, Bias, GELU, SiLU, Softmax, Tanh & LayerNorm
-task block_loss(a: Tensor<f64, [2, 4], cpu>, m1: Tensor<f64, [4, 4], cpu>, bi: Tensor<f64, [4], cpu>, m2: Tensor<f64, [4, 4], cpu>): float
+// Deep multi-layer block combining RMSNorm, MatMul, Bias, GELU, SiLU, Softmax, Tanh & LayerNorm
+fn block_loss(a: Tensor<f64, [2, 4], cpu>, m1: Tensor<f64, [4, 4], cpu>, bi: Tensor<f64, [4], cpu>, m2: Tensor<f64, [4, 4], cpu>) -> float {
   let h1 = (a.rms_norm(1e-5) @ m1 + bi).gelu()
   let h2 = (h1 @ m2).silu() + h1.tanh() * 0.25
   let p = h2.softmax()
   let norm = h2.layer_norm(1e-5)
   return (p * norm + h1 * 0.1).sum()
-end
+}
 
--- 1. Tape reverse-mode `value_and_grad` across all 4 tensor arguments
+// 1. Tape reverse-mode `value_and_grad` across all 4 tensor arguments
 let vg = value_and_grad(block_loss, argnums=[0, 1, 2, 3])(x, w1, b1, w2)
 let tape_gx = vg[1][0]
 let tape_gw1 = vg[1][1]
 let tape_gb1 = vg[1][2]
 let tape_gw2 = vg[1][3]
 
--- 2. IR-level symbolic `dag.grad` (fused) across all 4 arguments
+// 2. IR-level symbolic `dag.grad` (fused) across all 4 arguments
 let fwd_dag = trace_dag(block_loss, x, w1, b1, w2)
 let ir_gx = fwd_dag.grad(0).compile().run(x, w1, b1, w2)
 let ir_gw1 = fwd_dag.grad(1).compile().run(x, w1, b1, w2)
@@ -610,54 +610,54 @@ let ir_gw2 = fwd_dag.grad(3).compile().run(x, w1, b1, w2)
 
 let tape_vs_ir = (tape_gx - ir_gx).abs().sum() + (tape_gw1 - ir_gw1).abs().sum() + (tape_gb1 - ir_gb1).abs().sum() + (tape_gw2 - ir_gw2).abs().sum()
 
--- 3. Full central finite-difference numerical check on every element of x (8 elems) & b1 (4 elems)
+// 3. Full central finite-difference numerical check on every element of x (8 elems) & b1 (4 elems)
 let eps = 1e-6
-let max_fd_err = 0.0
-let r = 0
-while r < 2
-  let c = 0
-  while c < 4
-    let delta = tensor([[if r == 0 and c == 0 then eps else 0.0 end, if r == 0 and c == 1 then eps else 0.0 end, if r == 0 and c == 2 then eps else 0.0 end, if r == 0 and c == 3 then eps else 0.0 end], [if r == 1 and c == 0 then eps else 0.0 end, if r == 1 and c == 1 then eps else 0.0 end, if r == 1 and c == 2 then eps else 0.0 end, if r == 1 and c == 3 then eps else 0.0 end]], dtype="f64", device="cpu")
+let mut max_fd_err = 0.0
+let mut r = 0
+while r < 2 {
+  let mut c = 0
+  while c < 4 {
+    let delta = tensor([[if r == 0 and c == 0 { eps } else { 0.0 }, if r == 0 and c == 1 { eps } else { 0.0 }, if r == 0 and c == 2 { eps } else { 0.0 }, if r == 0 and c == 3 { eps } else { 0.0 }], [if r == 1 and c == 0 { eps } else { 0.0 }, if r == 1 and c == 1 { eps } else { 0.0 }, if r == 1 and c == 2 { eps } else { 0.0 }, if r == 1 and c == 3 { eps } else { 0.0 }]], dtype="f64", device="cpu")
     let fd = (block_loss(x + delta, w1, b1, w2) - block_loss(x - delta, w1, b1, w2)) / (2.0 * eps)
     let g_val = ir_gx.to_list()[r][c]
     let diff = math.abs(g_val - fd)
-    if diff > max_fd_err then assign max_fd_err = diff end
-    assign c = c + 1
-  end
-  assign r = r + 1
-end
+    if diff > max_fd_err { max_fd_err = diff }
+    c = c + 1
+  }
+  r = r + 1
+}
 
-let bi_idx = 0
-while bi_idx < 4
-  let db = tensor([if bi_idx == 0 then eps else 0.0 end, if bi_idx == 1 then eps else 0.0 end, if bi_idx == 2 then eps else 0.0 end, if bi_idx == 3 then eps else 0.0 end], dtype="f64", device="cpu")
+let mut bi_idx = 0
+while bi_idx < 4 {
+  let db = tensor([if bi_idx == 0 { eps } else { 0.0 }, if bi_idx == 1 { eps } else { 0.0 }, if bi_idx == 2 { eps } else { 0.0 }, if bi_idx == 3 { eps } else { 0.0 }], dtype="f64", device="cpu")
   let fd_b = (block_loss(x, w1, b1 + db, w2) - block_loss(x, w1, b1 - db, w2)) / (2.0 * eps)
   let gb_val = ir_gb1.to_list()[bi_idx]
   let diff_b = math.abs(gb_val - fd_b)
-  if diff_b > max_fd_err then assign max_fd_err = diff_b end
-  assign bi_idx = bi_idx + 1
-end
+  if diff_b > max_fd_err { max_fd_err = diff_b }
+  bi_idx = bi_idx + 1
+}
 
--- 4. Multi-direction JVP/VJP adjointness stress: dot(jvp(x, dx), dy) == dot(dx, vjp(x, dy)) over 6 directions
-task vec_layer(a: Tensor<f64, [2, 4], cpu>, m1: Tensor<f64, [4, 4], cpu>, bi: Tensor<f64, [4], cpu>): Tensor<f64, [2, 4], cpu>
+// 4. Multi-direction JVP/VJP adjointness stress: dot(jvp(x, dx), dy) == dot(dx, vjp(x, dy)) over 6 directions
+fn vec_layer(a: Tensor<f64, [2, 4], cpu>, m1: Tensor<f64, [4, 4], cpu>, bi: Tensor<f64, [4], cpu>) -> Tensor<f64, [2, 4], cpu> {
   return (a.rms_norm(1e-5) @ m1 + bi).silu() + a.sigmoid() * 0.5 + a.layer_norm(1e-5)
-end
+}
 let vdag = trace_dag(vec_layer, x, w1, b1)
 let jvp_fn = vdag.jvp(0).compile()
 let vjp_fn = vdag.vjp(0).compile()
-let max_adj_err = 0.0
-let d = 1
-while d <= 6
+let mut max_adj_err = 0.0
+let mut d = 1
+while d <= 6 {
   let s = float(d) * 0.17
   let dx = tensor([[s, -s * 0.7, s * 0.4, -s * 0.2], [s * 0.3, -s * 0.5, s * 0.9, -s * 0.6]], dtype="f64", device="cpu")
   let dy = tensor([[-s * 0.4, s * 0.8, -s * 0.3, s * 0.5], [s * 0.6, -s * 0.2, -s * 0.7, s * 0.4]], dtype="f64", device="cpu")
   let lhs = (jvp_fn.run(x, w1, b1, dx) * dy).sum()
   let rhs = (dx * vjp_fn.run(x, w1, b1, dy)).sum()
   let aerr = math.abs(lhs - rhs)
-  if aerr > max_adj_err then assign max_adj_err = aerr end
-  assign d = d + 1
-end
+  if aerr > max_adj_err { max_adj_err = aerr }
+  d = d + 1
+}
 
--- 5. 2nd-order symbolic HVP `grad(0).jvp(0)` checked against finite difference of `grad(0)`
+// 5. 2nd-order symbolic HVP `grad(0).jvp(0)` checked against finite difference of `grad(0)`
 let hvp_dag = fwd_dag.grad(0).jvp(0).compile()
 let grad_dag = fwd_dag.grad(0).compile()
 let v_dir = tensor([[0.3, -0.5, 0.2, 0.4], [-0.2, 0.6, -0.3, 0.1]], dtype="f64", device="cpu")
@@ -687,51 +687,51 @@ let hvp_err = (hvp_exact - hvp_fd).abs().sum()
 
 fn build_deep_lsp_test_document() -> String {
     let mut doc = String::from(
-        r#"-- Deep multi-construct Mora fixture for 1 MiB stack LSP stability verification
-enum EvalResult<T>
+        r#"// Deep multi-construct Mora fixture for 1 MiB stack LSP stability verification
+enum EvalResult<T> {
   Ok(T)
   Err(string)
-end
+}
 
-trait Scorable
-  task score(self): float ! pure
-end
+trait Scorable {
+  fn score(self) -> float pure
+}
 
-struct LayerConfig<const D: int>
-  name: string @tag(json = "name")
+struct LayerConfig<const D: int> {
+  name: string #[tag(json = "name")]
   scale: float = 1.0
   weight: Tensor<f64, [D, D], cpu>
-end
+}
 
-impl<const D: int> Scorable for LayerConfig<D>
-  task score(self): float ! pure
+impl<const D: int> Scorable for LayerConfig<D> {
+  fn score(self) -> float pure {
     return self.scale * 2.0
-  end
-end
+  }
+}
 
-task safe_divide(a: float, b: float): EvalResult<float> ! pure
-  if b == 0.0 then
+fn safe_divide(a: float, b: float) -> EvalResult<float> pure {
+  if b == 0.0 {
     return EvalResult::Err("div zero")
-  end
+  }
   return EvalResult::Ok(a / b)
-end
+}
 
-task compute_pipeline(x: float, y: float): EvalResult<float> ! pure
+fn compute_pipeline(x: float, y: float) -> EvalResult<float> pure {
   defer 0
   let q = safe_divide(x, y)?
-  let nested = if q > 10.0 then
-    match int(q) with
+  let nested = if q > 10.0 {
+    match int(q) {
       11 -> q + 1.0
       12 -> q + 2.0
       _ -> q * 0.5
-    end
-  else
+    }
+  } else {
     q + 3.0
-  end
+  }
   return EvalResult::Ok(nested)
-end
+}
 
-task deep_arith(seed: int): int ! pure
+fn deep_arith(seed: int) -> int pure
   let acc = seed
 "#,
     );
@@ -743,7 +743,7 @@ task deep_arith(seed: int): int ! pure
     doc.push_str(&format!("  let deep_val = {expr}\n"));
     for i in 0..16 {
         doc.push_str(&format!(
-            "  let step_{i} = if deep_val > {i} then deep_val - {i} else deep_val + {i} end\n"
+            "  let step_{i} = if deep_val > {i} {{ deep_val - {i} }} else {{ deep_val + {i} }}\n"
         ));
     }
     doc.push_str("  return step_15\nend\n\nlet top_res = deep_arith(42)\n");

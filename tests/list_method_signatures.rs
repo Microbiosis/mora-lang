@@ -53,7 +53,7 @@ fn d130_wrong_annotations_on_list_methods_are_rejected() {
         ),
         (
             "reduce_as_string",
-            "let xs = [1, 2, 3]\nlet bad: string = xs.reduce(fn(a, b) a + b end, 0)\nprint(bad)\n",
+            "let xs = [1, 2, 3]\nlet bad: string = xs.reduce(fn(a, b) { a + b }, 0)\nprint(bad)\n",
             "string",
         ),
         (
@@ -92,7 +92,7 @@ fn d130_correct_annotations_on_list_methods_are_accepted() {
         ),
         (
             "reduce_as_number",
-            "let xs = [1, 2, 3]\nlet n: number = xs.reduce(fn(a, b) a + b end, 0)\nprint(n)\n",
+            "let xs = [1, 2, 3]\nlet n: number = xs.reduce(fn(a, b) { a + b }, 0)\nprint(n)\n",
         ),
         (
             "flatten_as_list",
@@ -120,7 +120,7 @@ fn d130_correct_annotations_on_list_methods_are_accepted() {
 fn d130_unannotated_calls_still_run_correctly() {
     // 全部实测过的运行期行为，作为「补签名只动 typeck、不动运行期」的证据
     assert_eq!(
-        run("let xs = [1, 2, 3]\nxs.reduce(fn(a, b) a + b end, 0)\n"),
+        run("let xs = [1, 2, 3]\nxs.reduce(fn(a, b) { a + b }, 0)\n"),
         "6"
     );
     assert_eq!(run("let xs = [1, 2, 3]\nxs.take(2)\n"), "[1, 2]");
@@ -162,12 +162,12 @@ fn d130_reduce_init_must_match_element_type() {
     // 合法：init 是 number
     assert!(
         diagnostics(
-            "let xs = [1, 2, 3]\nlet n: number = xs.reduce(fn(a, b) a + b end, 0)\nprint(n)\n"
+            "let xs = [1, 2, 3]\nlet n: number = xs.reduce(fn(a, b) { a + b }, 0)\nprint(n)\n"
         )
         .is_empty()
     );
     // 非法：init 是 string，与元素 number 不符
-    let errs = diagnostics("let xs = [1, 2, 3]\nxs.reduce(fn(a, b) a + b end, \"\")\n");
+    let errs = diagnostics("let xs = [1, 2, 3]\nxs.reduce(fn(a, b) { a + b }, \"\")\n");
     assert!(
         !errs.is_empty(),
         "`reduce` 的初值必须与元素同类型（`[1,2,3].reduce(f, \"\")` 是错的）"

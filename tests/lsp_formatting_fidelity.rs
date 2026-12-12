@@ -195,7 +195,7 @@ fn format_request(
             let r = e.get("range").expect("edit 没有 range");
             let (s, en) = (
                 r.get("start").expect("range.start"),
-                r.get("end").expect("range.end"),
+                r.get("end").expect("range.}"),
             );
             Edit {
                 start_line: num(s, "line"),
@@ -326,19 +326,7 @@ fn run_file(p: &Path) -> String {
 // ===================================================================
 
 /// 含 5 处 `//` 注释（文件头 / 行尾 / 独立行 / 块内 / 空注释）与 2 个空行的源码。
-const SAMPLE: &str = "\
-// 文件头注释
-let a = 1  // 行尾注释
-
-// 独立注释行
-for i in [1, 2]
-  // 块内注释
-  let b = i * a  // 块内行尾注释
-  print(b)
-end
-//
-print(a)
-";
+const SAMPLE: &str = "// 文件头注释\nlet a = 1  // 行尾注释\n\n// 独立注释行\nfor i in [1, 2] {\n  // 块内注释\n  let b = i * a  // 块内行尾注释\n  print(b)\n}\n//\nprint(a)\n";
 
 #[test]
 fn d202_every_comment_survives_formatting() {
@@ -396,7 +384,7 @@ fn d202_formatting_preserves_line_count() {
         ("lc6", "\n\n"),
         (
             "lc7",
-            "for i in [1,2]\n  for j in [3,4]\n    print(i * j)\n  end\n  print(i)\nend\nprint(0)\n",
+            "for i in [1,2] {\n  for j in [3,4] {\n    print(i * j)\n  }\n  print(i)\n}\nprint(0)\n",
         ),
     ] {
         let once = mora::syntax::format::format_document(text);

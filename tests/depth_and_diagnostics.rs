@@ -387,7 +387,7 @@ fn d29_multiline_import_does_not_swallow_next_line() {
 #[test]
 fn d29_canonical_quoted_import_still_resolves() {
     let (func, witnesses) = mora::test_support::pipeline::compile(
-        "import \"tests/fixtures/e2e/import_handle_index.mora\"\nprint(h2())",
+        "mod \"tests/fixtures/e2e/import_handle_index.mora\"\nprint(h2())",
     )
     .expect("规范引号 import 必须能编译");
     let errs = mora::test_support::pipeline::errors_of(&witnesses);

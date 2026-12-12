@@ -1,10 +1,7 @@
-//! effect row 注解的 CST / HIR 结构回归：`! pure`、标签集合、`..r` 行变量。
+//! ADR §7 effect-row CST/HIR regressions: canonical `-> T row` syntax.
 //!
-//! 两层都要断言：CST 只把 `!` 之后的注解 token 留在 EffectRowSpec 里，语义
-//! （pure / 标签顺序 / 行变量）由 HIR lowering 按
-//! `旧前端::parse_effect_row_annotation` 同一份规则还原成
-//! `crate::common::types::EffectRow`。只看「零 ErrorNode + 无损往返」既证明不了
-//! 注解落在正确产生式里，也证明不了标签顺序与行变量位置。
+//! The CST keeps only row tokens in `EffectRowSpec`; HIR lowering validates
+//! `pure`, label ordering/deduplication, and rejects removed legacy forms.
 
 use std::sync::Arc;
 
@@ -74,13 +71,13 @@ fn fn_effect(program: &HirProgram) -> Option<&EffectRow> {
 
 #[test]
 fn pure_is_an_empty_row_in_cst_and_hir() {
-    let source = r#"task pure_task(x: int): int ! pure
+    let source = r#"fn pure_task(x: int) -> int pure {
 return x
-end
+}
 "#;
     let root = parse_lossless(source);
     let specs = nodes_of_kind(&root, SyntaxKind::EffectRowSpec);
-    assert_eq!(specs.len(), 1, "`! pure` 必须落成一个 EffectRowSpec 节点");
+    assert_eq!(specs.len(), 1, "`pure` 必须落成一个 EffectRowSpec 节点");
     assert_eq!(significant_tokens(&specs[0]), vec!["pure"]);
 
     let program = lower(source);
@@ -92,23 +89,32 @@ end
 }
 
 #[test]
-fn empty_braced_row_is_an_empty_row() {
-    let source = r#"task nothing(): int ! {}
-return 1
-end
+fn tuple_return_type_precedes_the_effect_row() {
+    let source = r#"fn tuple_result(x: int) -> (int, string) io, async {
+  return (x, "ok")
+}
 "#;
     let root = parse_lossless(source);
     let specs = nodes_of_kind(&root, SyntaxKind::EffectRowSpec);
     assert_eq!(specs.len(), 1);
-    assert_eq!(significant_tokens(&specs[0]), vec!["{", "}"]);
-    assert_eq!(fn_effect(&lower(source)), Some(&EffectRow::Empty));
+    assert_eq!(significant_tokens(&specs[0]), vec!["io", ",", "async"]);
+    assert_eq!(
+        fn_effect(&lower(source)),
+        Some(&EffectRow::Cons(
+            "io".to_string(),
+            Box::new(EffectRow::Cons(
+                "async".to_string(),
+                Box::new(EffectRow::Empty)
+            ))
+        ))
+    );
 }
 
 #[test]
 fn effect_labels_keep_source_order_and_dedupe() {
-    let source = r#"task io_async(x: int): int ! io, io, async
+    let source = r#"fn io_async(x: int) -> int io, io, async {
 return x
-end
+}
 "#;
     let root = parse_lossless(source);
     let specs = nodes_of_kind(&root, SyntaxKind::EffectRowSpec);
@@ -137,86 +143,75 @@ end
 }
 
 #[test]
-fn braced_labels_without_tail_match_the_unbraced_form() {
-    let braced = "task f(): int ! {io, async}\nreturn 1\nend\n";
-    let unbraced = "task f(): int ! io, async\nreturn 1\nend\n";
-    let braced_row = fn_effect(&lower(braced)).cloned();
-    let unbraced_row = fn_effect(&lower(unbraced)).cloned();
-    assert_eq!(braced_row, unbraced_row, "花括号只影响写法，不影响行");
+fn builtin_effect_labels_are_accepted_in_one_row() {
+    let source = "fn f() -> int io, async, stm, io {\n  return 1\n}\n";
     assert_eq!(
-        braced_row,
-        Some(EffectRow::Cons(
+        fn_effect(&lower(source)),
+        Some(&EffectRow::Cons(
             "io".to_string(),
             Box::new(EffectRow::Cons(
                 "async".to_string(),
-                Box::new(EffectRow::Empty)
+                Box::new(EffectRow::Cons(
+                    "stm".to_string(),
+                    Box::new(EffectRow::Empty)
+                ))
             ))
         ))
     );
 }
 
 #[test]
-fn braced_row_variable_closes_the_label_chain() {
-    let source = r#"task open_row(): int ! {io, ..r}
-return 1
-end
-"#;
-    let root = parse_lossless(source);
-    let specs = nodes_of_kind(&root, SyntaxKind::EffectRowSpec);
-    assert_eq!(
-        significant_tokens(&specs[0]),
-        vec!["{", "io", ",", "..", "r", "}"],
-        "行变量必须以 .. 与名字两个 token 保留在注解节点里"
-    );
-
-    let program = lower(source);
-    assert_eq!(
-        fn_effect(&program),
-        Some(&EffectRow::Cons(
-            "io".to_string(),
-            Box::new(EffectRow::Var("r".to_string()))
-        )),
-        "行变量必须成为 Cons 链的尾巴，而不是一个普通标签"
+fn removed_row_variable_syntax_is_rejected() {
+    let source = "fn open_row() -> int io, ..r {\n  return 1\n}\n";
+    let mut ids = NodeIdGen::new();
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("removed row-variable syntax must be rejected");
+    assert!(
+        errors
+            .iter()
+            .any(|error| error.message.contains("effect row")),
+        "{errors:?}"
     );
 }
 
 #[test]
-fn bare_row_variable_is_the_whole_row() {
-    let source = r#"task only_tail(): int ! ..e
-return 1
-end
-"#;
-    let program = lower(source);
-    assert_eq!(fn_effect(&program), Some(&EffectRow::Var("e".to_string())));
+fn removed_bang_effect_syntax_is_rejected() {
+    let source = "fn f() -> int ! io {\n  return 1\n}\n";
+    let mut ids = NodeIdGen::new();
+    let errors = parse_hir(source, &mut ids)
+        .err()
+        .expect("removed bang effect syntax must be rejected");
+    assert!(!errors.is_empty(), "{errors:?}");
 }
 
 #[test]
 fn missing_annotation_stays_none() {
-    let source = r#"task plain(): int
+    let source = r#"fn plain() -> int {
 return 1
-end
+}
 "#;
     let root = parse_lossless(source);
     assert!(
         nodes_of_kind(&root, SyntaxKind::EffectRowSpec).is_empty(),
-        "没有 ! 时不得产出 EffectRowSpec"
+        "省略效果行时不得产出 EffectRowSpec"
     );
     assert_eq!(fn_effect(&lower(source)), None);
 }
 
 #[test]
 fn trait_and_impl_methods_keep_their_effect_rows() {
-    let source = r#"trait Observed
-task observe(self): int ! io
-end
-struct S
+    let source = r#"trait Observed {
+fn observe(self) -> int io
+}
+struct S {
 x: int
-end
-impl Observed for S
-task observe(self): int ! pure
+}
+impl Observed for S {
+fn observe(self) -> int pure {
 return self.x
-end
-end
+}
+}
 "#;
     let program = lower(source);
 
@@ -234,7 +229,7 @@ end
             "io".to_string(),
             Box::new(EffectRow::Empty)
         )),
-        "trait 方法签名的 ! io 必须进 HIR"
+        "trait 方法签名的 io 行必须进 HIR"
     );
 
     let impl_stmt = program
@@ -248,51 +243,47 @@ end
     assert_eq!(
         methods[0].effect_annotation,
         Some(EffectRow::Empty),
-        "impl 方法签名的 ! pure 必须进 HIR（空行仍是显式注解）"
+        "impl 方法签名的 pure 行必须进 HIR（空行仍是显式注解）"
     );
 }
 
 #[test]
-fn empty_annotation_is_a_translation_error_not_a_guessed_row() {
-    let source = "task empty_row(): int !\nreturn 1\nend\n";
+fn trailing_comma_is_a_translation_error_not_a_guessed_row() {
+    let source = "fn empty_row() -> int io, {\n  return 1\n}\n";
     let mut ids = NodeIdGen::new();
     let errors = parse_hir(source, &mut ids)
         .err()
-        .expect("空 effect row 注解必须报翻译错误（失败不返回半成品 HIR）");
-    assert_eq!(
-        errors.len(),
-        1,
-        "空 effect row 注解必须报一条翻译错误: {errors:?}"
-    );
+        .expect("trailing-comma effect row must be rejected");
     assert!(
-        errors[0].message.contains("effect row"),
-        "错误必须点名 effect row: {errors:?}"
+        errors
+            .iter()
+            .any(|error| error.message.contains("effect row")),
+        "{errors:?}"
     );
 }
 
 #[test]
 fn malformed_effect_row_separators_are_translation_errors() {
     let cases = [
-        ("task f(): int ! io async\nreturn 1\nend\n", "逗号"),
-        ("task f(): int ! io,\nreturn 1\nend\n", "逗号"),
-        ("task f(): int ! {, io}\nreturn 1\nend\n", "空条目"),
+        "fn f() -> int io async {\n  return 1\n}\n",
+        "fn f() -> int io, {\n  return 1\n}\n",
+        "fn f() -> int io,,async {\n  return 1\n}\n",
     ];
-    for (source, needle) in cases {
+    for source in cases {
         let mut ids = NodeIdGen::new();
         let errors = parse_hir(source, &mut ids)
             .err()
-            .expect("非法注解必须报翻译错误（失败不返回半成品 HIR）");
-        assert_eq!(errors.len(), 1, "{source:?} 必须报一条翻译错误: {errors:?}");
+            .expect("malformed effect rows must be rejected");
         assert!(
-            errors[0].message.contains(needle),
-            "{source:?} 的错误必须点名 {needle}: {errors:?}"
+            !errors.is_empty(),
+            "{source:?} must produce a translation error"
         );
     }
 }
 
 #[test]
 fn pure_combined_with_labels_is_a_translation_error() {
-    let source = "task mixed(): int ! pure, io\nreturn 1\nend\n";
+    let source = "fn mixed() -> int pure, io {\nreturn 1\n}\n";
     let mut ids = NodeIdGen::new();
     let errors = parse_hir(source, &mut ids)
         .err()

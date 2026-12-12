@@ -214,27 +214,17 @@ fn d320_index_matrix_behaviour_is_pinned() {
     );
 }
 
-/// **已记录的 IR 层限制**：下标赋值语法在 v0.104.6 移除，但 `index_assign_value`
-/// 仍有 IR 层调用点（`ControlInst::IndexAssign` → `runtime::vm::value_ops`），
-/// **不是死代码**；只是 `src/旧前端/` 零构造，源码层不可达。
-///
-/// `tests/list_semantics.rs` 已记录这一点；本条把它与「源码层确实是解析错误」
-/// 一起钉住，防止将来有人照着解析错误把该函数删掉。
+/// ADR §5：下标赋值是规范的 place assignment，源码层可达；MIR handler 仍保留。
 #[test]
-fn d320_index_assign_is_syntax_error_but_mir_handler_still_exists() {
-    for src in [
-        "let xs = [1,2,3]\nxs[1] = 99\nprint(xs)\n",
-        "let xs = [1,2,3]\nassign xs[1] = 99\nprint(xs)\n",
-    ] {
-        let (code, got) = run(src, "case");
-        assert_eq!(
-            code, 2,
-            "`List` 自 v0.104.6 起不可变，下标赋值应是**解析错误**（exit 2）; \
-             实得 exit={code} out={got}\n  源码: {src}"
-        );
-    }
+fn d320_index_assign_is_canonical_and_mir_handler_exists() {
+    let src = "let mut xs = [1,2,3]\nxs[1] = 99\nprint(xs)\n";
+    let (code, got) = run(src, "case");
+    assert_eq!(
+        code, 0,
+        "可变 list 的下标赋值应成功; 实得 exit={code} out={got}\n  源码: {src}"
+    );
+    assert_eq!(got.trim(), "[1, 99, 3]", "实得: {got}");
     // 该函数仍存在且被 handlers 调用（编译期即可见：能取到它的地址）。
-    // 源码层无调用方 ≠ 死代码 —— MIR 层可达。
     let _f: fn(
         &mut mora::value::Value,
         &mora::value::Value,

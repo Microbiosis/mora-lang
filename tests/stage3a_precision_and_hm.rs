@@ -186,18 +186,18 @@ fn track3a1_range_rand_int_and_shape_produce_int() {
 #[test]
 fn track3a2_rigid_generics_and_multichar_type_params() {
     let ok = compile_check_and_run(
-        "task first<TT, Tx>(a: TT, b: Tx) : TT\n  return a\nend\nfirst(1, \"ok\")\n",
+        "fn first<TT, Tx>(a: TT, b: Tx) -> TT {\n  return a\n}\nfirst(1, \"ok\")\n",
     );
     assert_eq!(ok, Value::Int(1));
 
     let bad_arith =
-        typeck_errors("task bad<T>(x: T) : T\n  return x + 1\nend\n").expect("must compile");
+        typeck_errors("fn bad<T>(x: T) -> T {\n  return x + 1\n}\n").expect("must compile");
     assert!(
         !bad_arith.is_empty(),
         "rigid generic `T` must not unify with numeric `+`"
     );
 
-    let bad_ret = typeck_errors("task swap_err<TT, Tx>(a: TT, b: Tx) : TT\n  return b\nend\n")
+    let bad_ret = typeck_errors("fn swap_err<TT, Tx>(a: TT, b: Tx) -> TT {\n  return b\n}\n")
         .expect("must compile");
     assert!(
         !bad_ret.is_empty(),
@@ -208,7 +208,7 @@ fn track3a2_rigid_generics_and_multichar_type_params() {
 #[test]
 fn track3a2_qualified_let_polymorphism_and_ml_value_restriction() {
     let ok_poly = compile_check_and_run(
-        "let inc = fn(x) x + 1 end\nlet a: int = inc(1)\nlet b: float = inc(2.5)\n[a, int(b)]\n",
+        "let inc = fn(x) { x + 1 }\nlet a: int = inc(1)\nlet b: float = inc(2.5)\n[a, int(b)]\n",
     );
     assert_eq!(ok_poly.to_string(), "[2, 3]");
 
@@ -222,11 +222,7 @@ fn track3a2_qualified_let_polymorphism_and_ml_value_restriction() {
 
     // Value restriction: call result `make_id()` is non-syntactic-value and stays monomorphic.
     let value_restricted = typeck_errors(
-        "task make_id()\n  return fn(x) x end\nend\n\
-         let id_mono = make_id()\n\
-         let a = id_mono(1)\n\
-         let b = id_mono(\"s\")\n\
-         b\n",
+        "fn make_id() {\n  return fn(x) { x }\n}\nlet id_mono = make_id()\nlet a = id_mono(1)\nlet b = id_mono(\"s\")\nb\n",
     )
     .expect("compile");
     assert!(
@@ -286,9 +282,7 @@ fn track3a2_builtin_modules_and_undefined_functions_fail_closed() {
 
     // Pre-registered mutually recursive tasks typecheck and execute cleanly.
     let mutual = compile_check_and_run(
-        "task is_even(n: int) : bool\n  if n == 0 then\n    return true\n  end\n  return is_odd(n - 1)\nend\n\
-         task is_odd(n: int) : bool\n  if n == 0 then\n    return false\n  end\n  return is_even(n - 1)\nend\n\
-         is_even(6)\n",
+        "fn is_even(n: int) -> bool {\n  if n == 0 {\n    return true\n  }\n  return is_odd(n - 1)\n}\nfn is_odd(n: int) -> bool {\n  if n == 0 {\n    return false\n  }\n  return is_even(n - 1)\n}\nis_even(6)\n",
     );
     assert_eq!(mutual, Value::Bool(true));
 
@@ -322,14 +316,14 @@ fn track3a2_type_aliases_expand_and_enum_variants_validate() {
         "type aliases must expand in HM checking so mismatched values are rejected"
     );
 
-    let ok_enum = typeck_errors("enum Color\n  Red\n  Green\nend\nColor::Red\n").expect("compile");
+    let ok_enum = typeck_errors("enum Color {\n  Red\n  Green\n}\nColor::Red\n").expect("compile");
     assert!(
         ok_enum.is_empty(),
         "valid unit enum variant path should pass typecheck, got {ok_enum:?}"
     );
 
     let bad_enum =
-        typeck_errors("enum Color\n  Red\n  Green\nend\nColor::Blue\n").expect("compile");
+        typeck_errors("enum Color {\n  Red\n  Green\n}\nColor::Blue\n").expect("compile");
     assert!(
         !bad_enum.is_empty(),
         "unknown enum variant `Color::Blue` must be rejected"

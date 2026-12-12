@@ -127,7 +127,7 @@ const REQUIRED_CONSTRUCTS: &[(&str, &[&str])] = &[
         "modules_visibility",
         &["Module", "Public", "StructDef", "FnDef"],
     ),
-    ("kernels_shared", &["KernelDef", "IndexAssign", "If"]),
+    ("kernels_shared", &["KernelDef", "Assign", "If"]),
 ];
 
 /// 每个 fixture 源码必须出现的关键记号（结构性证据：防止范式被掏空）。
@@ -215,7 +215,6 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::Block(_) => "Block",
         HirStmtKind::Let { .. } => "Let",
         HirStmtKind::Assign { .. } => "Assign",
-        HirStmtKind::IndexAssign { .. } => "IndexAssign",
         HirStmtKind::FnDef { .. } => "FnDef",
         HirStmtKind::Loop { .. } => "Loop",
         HirStmtKind::While { .. } => "While",

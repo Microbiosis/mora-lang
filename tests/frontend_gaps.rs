@@ -14,7 +14,7 @@ use std::sync::Arc;
 use mora::common::Literal;
 use mora::common::kernel_ir::{KernelParamType, KernelScalarType, KernelSharedArray};
 use mora::common::types::Type;
-use mora::hir::{HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
+use mora::hir::{HirExprKind, HirPlace, HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
 use mora::syntax::red::{SyntaxElement, SyntaxNode};
 use mora::syntax::{SyntaxKind, parse};
 
@@ -199,7 +199,7 @@ fn effect_signature_module_fixture_translates_and_projects_through_imports() {
 
     // 导入方：effect 契约不受 export 限制，随 import 全量传播。
     let mut ids = NodeIdGen::new();
-    let root = parse_hir("import \"mod_a.mora\"\n", &mut ids)
+    let root = parse_hir("mod \"mod_a.mora\"\n", &mut ids)
         .unwrap_or_else(|errors| panic!("导入方翻译必须成功: {errors:?}"));
     let mut modules: HashMap<String, String> = HashMap::new();
     modules.insert("mod_a.mora".to_string(), source);
@@ -219,7 +219,7 @@ fn effect_signature_module_fixture_translates_and_projects_through_imports() {
 
 #[test]
 fn kernel_params_are_structural_in_cst_and_hir() {
-    let source = "kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32)\nlet idx = global_id()\nlet v = a * x[idx]\nend\n";
+    let source = "kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32) {\nlet idx = global_id()\nlet v = a * x[idx]\n}\n";
     let root = parse_lossless(source);
 
     let kernels = nodes_of_kind(&root, SyntaxKind::KernelDef);
@@ -266,7 +266,7 @@ fn kernel_params_are_structural_in_cst_and_hir() {
 
 #[test]
 fn kernel_param_types_cover_scalar_buffer_and_tensor_forms() {
-    let source = "kernel kinds(a: f64, b: buf<bf16>, c: buf<u8>, d: buf<i32>, e: buf<f16>, f: tensor<f32, [4], cpu>, g: tensor)\nend\n";
+    let source = "kernel kinds(a: f64, b: buf<bf16>, c: buf<u8>, d: buf<i32>, e: buf<f16>, f: tensor<f32, [4], cpu>, g: tensor) {\n}\n";
     let program = lower(source);
     let HirStmtKind::KernelDef { params, .. } = &stmt_of_kind(&program, 0).kind else {
         panic!("kernel 声明在 HIR 里必须是 KernelDef");
@@ -289,7 +289,7 @@ fn kernel_param_types_cover_scalar_buffer_and_tensor_forms() {
 
 #[test]
 fn unsupported_kernel_param_type_fails_translation_instead_of_guessing() {
-    let source = "kernel bad(x: list<int>)\nend\n";
+    let source = "kernel bad(x: list<int>) {\n}\n";
     let mut ids = NodeIdGen::new();
     let errors = parse_hir(source, &mut ids)
         .err()
@@ -309,7 +309,7 @@ fn unsupported_kernel_param_type_fails_translation_instead_of_guessing() {
 
 #[test]
 fn macro_params_are_structural_in_cst_and_hir() {
-    let source = "macro add(a, b)\na + b\nend\n";
+    let source = "macro add(a, b) {\na + b\n}\n";
     let root = parse_lossless(source);
 
     let macros = nodes_of_kind(&root, SyntaxKind::MacroDef);
@@ -342,7 +342,7 @@ fn macro_params_are_structural_in_cst_and_hir() {
 
 #[test]
 fn export_wraps_trait_macro_and_kernel_declarations() {
-    let source = "export trait Named\ntask label(self): string\nend\nexport macro twice(x)\nx + x\nend\nexport kernel k(a: f32)\nend\n";
+    let source = "pub trait Named {\nfn label(self) -> string\n}\npub macro twice(x) {\nx + x\n}\npub kernel k(a: f32) {\n}\n";
     let root = parse_lossless(source);
 
     let top = child_kinds(&root);
@@ -388,7 +388,7 @@ fn export_wraps_trait_macro_and_kernel_declarations() {
         panic!("第 1 条语句必须是 Export");
     };
     let HirStmtKind::MacroDef { params, .. } = &decl.kind else {
-        panic!("export macro 内部必须是 MacroDef");
+        panic!("pub macro 内部必须是 MacroDef");
     };
     assert_eq!(params, &vec!["x".to_string()]);
 }
@@ -416,12 +416,12 @@ fn contextual_keywords_used_as_names_do_not_become_declarations() {
 
 #[test]
 fn kernel_shared_declarations_are_structural_in_cst_and_hir() {
-    let source = r#"kernel tiled(a: f32, out: buf<f32>)
+    let source = r#"kernel tiled(a: f32, out: buf<f32>) {
 shared tile: [f32; 256]
 shared mask: [i32; 64]
 let idx = global_id()
 out[idx] = a
-end
+}
 "#;
     let root = parse_lossless(source);
 
@@ -488,19 +488,25 @@ end
         "shared 声明之后的普通语句仍必须按顺序归属 kernel 体"
     );
     assert!(
-        matches!(&body[1].kind, HirStmtKind::IndexAssign { .. }),
+        matches!(
+            &body[1].kind,
+            HirStmtKind::Assign {
+                target: HirPlace::Index { .. },
+                ..
+            }
+        ),
         "kernel 体的 out[idx] = a 必须落成 IndexAssign"
     );
 }
 
 #[test]
 fn kernel_shared_accepts_the_dtype_aliases_and_length_bounds() {
-    let source = r#"kernel kinds()
+    let source = r#"kernel kinds() {
 shared a: [f64; 1]
 shared b: [float; 65536]
 shared c: [int; 2]
 shared d: [i32; 3]
-end
+}
 "#;
     let program = lower(source);
     let HirStmtKind::KernelDef { shared, .. } = &stmt_of_kind(&program, 0).kind else {
@@ -525,18 +531,18 @@ end
 #[test]
 fn unsupported_or_duplicate_shared_declarations_fail_translation() {
     let cases = [
-        ("kernel bad()\nshared tile: [u8; 4]\nend\n", "shared 数组"),
-        ("kernel bad()\nshared tile: [f32; 0]\nend\n", "shared 数组"),
+        ("kernel bad() {\nshared tile: [u8; 4]\n}\n", "shared 数组"),
+        ("kernel bad() {\nshared tile: [f32; 0]\n}\n", "shared 数组"),
         (
-            "kernel bad()\nshared tile: [f32; 65537]\nend\n",
+            "kernel bad() {\nshared tile: [f32; 65537]\n}\n",
             "shared 数组",
         ),
         (
-            "kernel bad()\nshared tile: [f32; 4]\nshared tile: [f32; 4]\nend\n",
+            "kernel bad() {\nshared tile: [f32; 4]\nshared tile: [f32; 4]\n}\n",
             "重复",
         ),
         (
-            "kernel bad(tile: f32)\nshared tile: [f32; 4]\nend\n",
+            "kernel bad(tile: f32) {\nshared tile: [f32; 4]\n}\n",
             "重复",
         ),
     ];
@@ -563,10 +569,10 @@ fn unsupported_or_duplicate_shared_declarations_fail_translation() {
 #[test]
 fn index_assign_is_structural_in_cst_and_hir() {
     // ① kernel 体内：CST 结构 + HIR 降低都必须完整。
-    let source = "kernel fill(buf: buf<f32>)\n  buf[0] = 2\nend\n";
+    let source = "kernel fill(buf: buf<f32>) {\n  buf[0] = 2\n}\n";
     let root = parse_lossless(source);
 
-    let assigns = nodes_of_kind(&root, SyntaxKind::IndexAssign);
+    let assigns = nodes_of_kind(&root, SyntaxKind::AssignStmt);
     assert_eq!(
         assigns.len(),
         1,
@@ -590,50 +596,38 @@ fn index_assign_is_structural_in_cst_and_hir() {
             stmt_of_kind(&program, 0).kind
         );
     };
-    let HirStmtKind::IndexAssign {
-        object,
-        index,
+    let HirStmtKind::Assign {
+        target: HirPlace::Index { object, index },
         value,
     } = &body[0].kind
     else {
         panic!(
-            "kernel 体内的 buf[0] = 2 在 HIR 里必须是 IndexAssign: {:?}",
+            "kernel 体内的 buf[0] = 2 在 HIR 里必须是 Assign place: {:?}",
             body[0].kind
         );
     };
-    assert!(
-        matches!(&object.kind, HirExprKind::Variable(name) if name == "buf"),
-        "IndexAssign 的 object 是下标访问的接收者"
-    );
-    assert!(
-        matches!(&index.kind, HirExprKind::Literal(Literal::Int(0, _))),
-        "IndexAssign 的 index 是方括号里的表达式"
-    );
-    assert!(
-        matches!(&value.kind, HirExprKind::Literal(Literal::Int(2, _))),
-        "IndexAssign 的 value 是等号右侧的表达式"
-    );
+    assert!(matches!(&**object, HirPlace::Local(name) if name == "buf"));
+    assert!(matches!(
+        &index.kind,
+        HirExprKind::Literal(Literal::Int(0, _))
+    ));
+    assert!(matches!(
+        &value.kind,
+        HirExprKind::Literal(Literal::Int(2, _))
+    ));
 
     // ② kernel 体外：同样的书写仍是语法错误（ErrorNode 存在、不产生 IndexAssign）。
-    let outside = "let out = 1\nlet i = 0\nout[i] = 2\n";
+    let outside = "let mut out = 1\nlet i = 0\nout[i] = 2\n";
     let root = parse_lossless(outside);
-    assert_eq!(
-        nodes_of_kind(&root, SyntaxKind::IndexAssign).len(),
-        0,
-        "kernel 体外不得解析出 IndexAssign"
-    );
-    assert!(
-        !nodes_of_kind(&root, SyntaxKind::ErrorNode).is_empty(),
-        "kernel 体外的下标赋值必须落成 ErrorNode（交给语法错误上报）"
-    );
+    assert_eq!(nodes_of_kind(&root, SyntaxKind::AssignStmt).len(), 1);
 }
 
 #[test]
 fn index_assign_keeps_the_full_left_hand_chain() {
-    let source = "kernel fill(buf: buf<f32>)\n  let i = 0\n  let j = 1\n  buf[i][j] = 2\nend\n";
+    let source = "kernel fill(buf: buf<f32>) {\n  let i = 0\n  let j = 1\n  buf[i][j] = 2\n}\n";
     let root = parse_lossless(source);
     assert_eq!(
-        nodes_of_kind(&root, SyntaxKind::IndexAssign).len(),
+        nodes_of_kind(&root, SyntaxKind::AssignStmt).len(),
         1,
         "多层下标链仍然是同一个 IndexAssign"
     );
@@ -642,22 +636,23 @@ fn index_assign_keeps_the_full_left_hand_chain() {
     let HirStmtKind::KernelDef { body, .. } = &stmt_of_kind(&program, 0).kind else {
         panic!("第一条语句应是 KernelDef");
     };
-    let HirStmtKind::IndexAssign { object, index, .. } = &body[2].kind else {
-        panic!("buf[i][j] = 2 在 HIR 里必须是 IndexAssign");
+    let HirStmtKind::Assign {
+        target: HirPlace::Index { object, index },
+        ..
+    } = &body[2].kind
+    else {
+        panic!("buf[i][j] = 2 在 HIR 里必须是 Assign place");
     };
-    assert!(
-        matches!(&index.kind, HirExprKind::Variable(name) if name == "j"),
-        "链顶下标是最后一个方括号里的 j"
-    );
-    let HirExprKind::Index {
+    assert!(matches!(&index.kind, HirExprKind::Variable(name) if name == "j"));
+    let HirPlace::Index {
         object: inner_object,
         index: inner_index,
-    } = &object.kind
+    } = &**object
     else {
-        panic!("IndexAssign 的 object 必须是内层下标访问");
+        panic!("Assign place 的 object 必须是内层下标访问");
     };
     assert!(
-        matches!(&inner_object.kind, HirExprKind::Variable(name) if name == "buf"),
+        matches!(&**inner_object, HirPlace::Local(name) if name == "buf"),
         "内层索引的接收者是 buf"
     );
     assert!(
@@ -669,17 +664,17 @@ fn index_assign_keeps_the_full_left_hand_chain() {
 #[test]
 fn index_assign_does_not_capture_plain_assign_or_comparison() {
     // kernel 体内：普通赋值仍走 AssignStmt，比较不受影响。
-    let source = "kernel fill(buf: buf<f32>)\n  let a = 0\n  let b = 0\n  a = 1\n  let c = a == b\n  buf[0] = 2\nend\n";
+    let source = "kernel fill(buf: buf<f32>) {\n  let mut a = 0\n  let b = 0\n  a = 1\n  let c = a == b\n  buf[0] = 2\n}\n";
     let root = parse_lossless(source);
     assert_eq!(
         nodes_of_kind(&root, SyntaxKind::AssignStmt).len(),
-        1,
-        "ident = expr 仍走普通赋值"
+        2,
+        "ident = expr 与 object[index] = value 都落 AssignStmt，由 HIR place 区分"
     );
     assert_eq!(
-        nodes_of_kind(&root, SyntaxKind::IndexAssign).len(),
-        1,
-        "只有 object[index] = value 才是下标赋值"
+        nodes_of_kind(&root, SyntaxKind::AssignStmt).len(),
+        2,
+        "普通赋值与下标赋值共享 CST 节点，HIR place 承载区别"
     );
 
     let program = lower(source);
@@ -687,25 +682,27 @@ fn index_assign_does_not_capture_plain_assign_or_comparison() {
         panic!("第一条语句应是 KernelDef");
     };
     assert!(
-        matches!(&body[2].kind, HirStmtKind::Assign { target, .. } if target == "a"),
+        matches!(&body[2].kind, HirStmtKind::Assign { target, .. } if target.root_name() == "a"),
         "普通赋值必须落成 Assign"
     );
     assert!(
-        matches!(&body[4].kind, HirStmtKind::IndexAssign { .. }),
+        matches!(
+            &body[4].kind,
+            HirStmtKind::Assign {
+                target: HirPlace::Index { .. },
+                ..
+            }
+        ),
         "下标赋值必须落成 IndexAssign"
     );
 
     // kernel 体外：普通赋值照常，a[0] = 2 必须被拒绝（不产生 IndexAssign）。
-    let outside = "let a = 0\nlet b = 0\na = 1\nlet c = a == b\na[0] = 2\n";
+    let outside = "let mut a = 0\nlet b = 0\na = 1\nlet c = a == b\na[0] = 2\n";
     let root = parse_lossless(outside);
     assert_eq!(
         nodes_of_kind(&root, SyntaxKind::AssignStmt).len(),
-        1,
-        "普通赋值在 kernel 体外照常解析"
+        2,
+        "普通赋值与下标赋值都落 AssignStmt，由 HIR place 区分"
     );
-    assert_eq!(
-        nodes_of_kind(&root, SyntaxKind::IndexAssign).len(),
-        0,
-        "kernel 体外不得解析出 IndexAssign"
-    );
+    assert_eq!(nodes_of_kind(&root, SyntaxKind::AssignStmt).len(), 2);
 }

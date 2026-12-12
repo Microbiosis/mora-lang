@@ -423,29 +423,19 @@ fn track3b2_check1_dtype_strictness_and_polymorphism() {
 
     // Polymorphic DType/Shape/Device function instantiates cleanly across dtypes
     let res_f16 = compile_check_and_run(
-        "task scale<D, S, Dev>(x: Tensor<D, S, Dev>, k: D): Tensor<D, S, Dev>\n\
-           return x * k\n\
-         end\n\
-         let a = scale(tensor([1.0f16, 2.0f16]), 3.0f16)\n\
-         a[1]\n",
+        "fn scale<D, S, Dev>(x: Tensor<D, S, Dev>, k: D) -> Tensor<D, S, Dev> {\nreturn x * k\n}\nlet a = scale(tensor([1.0f16, 2.0f16]), 3.0f16)\na[1]\n",
     );
     assert_eq!(
         res_f16,
         Value::Scalar(ScalarValue::F16(f64_to_f16_bits(6.0)))
     );
     let res_f32 = compile_check_and_run(
-        "task scale<D, S, Dev>(x: Tensor<D, S, Dev>, k: D): Tensor<D, S, Dev>\n\
-           return x * k\n\
-         end\n\
-         let b = scale(tensor([1.0f32, 2.0f32]), 4.0f32)\n\
-         b[1]\n",
+        "fn scale<D, S, Dev>(x: Tensor<D, S, Dev>, k: D) -> Tensor<D, S, Dev> {\nreturn x * k\n}\nlet b = scale(tensor([1.0f32, 2.0f32]), 4.0f32)\nb[1]\n",
     );
     assert_eq!(res_f32, Value::Scalar(ScalarValue::F32(8.0)));
     // Mismatched rigid scalar type parameter inside polymorphic function is statically rejected
     assert_typecheck_fails(
-        "task bad_scale<D, E, S, Dev>(x: Tensor<D, S, Dev>, k: E): Tensor<D, S, Dev>\n\
-           return x * k\n\
-         end\n",
+        "fn bad_scale<D, E, S, Dev>(x: Tensor<D, S, Dev>, k: E) -> Tensor<D, S, Dev> {\nreturn x * k\n}\n",
         "DType",
     );
 }
@@ -454,15 +444,7 @@ fn track3b2_check1_dtype_strictness_and_polymorphism() {
 fn track3b2_check2_static_shape_and_dependent_dimension_polymorphism() {
     // Dependent symbolic dimensions across multiple call sites with distinct shapes
     assert_typecheck_ok(
-        "task matmul_2d(a: Tensor<f16, [M, K]>, b: Tensor<f16, [K, N]>): Tensor<f16, [M, N]>\n\
-           return a @ b\n\
-         end\n\
-         let c1: Tensor<f16, [2, 4]> = matmul_2d(Tensor::ones([2, 3], \"f16\"), Tensor::ones([3, 4], \"f16\"))\n\
-         let c2: Tensor<f16, [5, 7]> = matmul_2d(Tensor::ones([5, 6], \"f16\"), Tensor::ones([6, 7], \"f16\"))\n\
-         let bcast: Tensor<f16, [2, 3]> = Tensor::ones([2, 1], \"f16\") + Tensor::ones([1, 3], \"f16\")\n\
-         let wild: Tensor<f16, [_, 4]> = c1\n\
-         let rs: Tensor<f16, [4, 2]> = c1.reshape([4, 2])\n\
-         let tr: Tensor<f16, [2, 4]> = rs.transpose()\n",
+        "fn matmul_2d(a: Tensor<f16, [M, K]>, b: Tensor<f16, [K, N]>) -> Tensor<f16, [M, N]> {\nreturn a @ b\n}\nlet c1: Tensor<f16, [2, 4]> = matmul_2d(Tensor::ones([2, 3], \"f16\"), Tensor::ones([3, 4], \"f16\"))\nlet c2: Tensor<f16, [5, 7]> = matmul_2d(Tensor::ones([5, 6], \"f16\"), Tensor::ones([6, 7], \"f16\"))\nlet bcast: Tensor<f16, [2, 3]> = Tensor::ones([2, 1], \"f16\") + Tensor::ones([1, 3], \"f16\")\nlet wild: Tensor<f16, [_, 4]> = c1\nlet rs: Tensor<f16, [4, 2]> = c1.reshape([4, 2])\nlet tr: Tensor<f16, [2, 4]> = rs.transpose()\n",
     );
 
     // Reject inner dimension mismatch on `@`
@@ -472,10 +454,7 @@ fn track3b2_check2_static_shape_and_dependent_dimension_polymorphism() {
     );
     // Reject symbolic mismatch when calling dependent matmul_2d
     assert_typecheck_fails(
-        "task matmul_2d(a: Tensor<f16, [M, K]>, b: Tensor<f16, [K, N]>): Tensor<f16, [M, N]>\n\
-           return a @ b\n\
-         end\n\
-         matmul_2d(Tensor::ones([2, 3], \"f16\"), Tensor::ones([5, 4], \"f16\"))\n",
+        "fn matmul_2d(a: Tensor<f16, [M, K]>, b: Tensor<f16, [K, N]>) -> Tensor<f16, [M, N]> {\nreturn a @ b\n}\nmatmul_2d(Tensor::ones([2, 3], \"f16\"), Tensor::ones([5, 4], \"f16\"))\n",
         "3",
     );
     // Reject non-broadcastable shapes
@@ -554,51 +533,29 @@ fn track3b2_check4_and_check5_resource_scoping_aliasing_interproc_and_effects() 
     );
     // Re-acquiring an owning contiguous buffer clears aliasing cleanly
     assert_typecheck_ok(
-        "let x = Tensor::zeros([2, 3], \"f16\")\nlet v = x.transpose()\nassign x = x.contiguous()\nx.fill_(1.0f16)\n",
+        "let mut x = Tensor::zeros([2, 3], \"f16\")\nlet v = x.transpose()\nx = x.contiguous()\nx.fill_(1.0f16)\n",
     );
 
     // 4. Lexical scope isolation: grad/view variable `x` inside `inner` must NOT pollute outer `x`!
     assert_typecheck_ok(
-        "let x = Tensor::zeros([2, 2], \"f16\")\n\
-         task inner()\n\
-           let x = Tensor::zeros([2, 2], \"f16\", \"cpu\", true)\n\
-           return x.sum()\n\
-         end\n\
-         x.fill_(2.0f16)\n",
+        "let x = Tensor::zeros([2, 2], \"f16\")\nfn inner() {\nlet x = Tensor::zeros([2, 2], \"f16\", \"cpu\", true)\nreturn x.sum()\n}\nx.fill_(2.0f16)\n",
     );
 
     // 5. Inter-procedural resource check: passing grad or view tensor into mutating function rejected at call site!
     assert_typecheck_fails(
-        "task zero_out(buf: Tensor<f16, [2, 2]>)\n\
-           buf.fill_(0.0f16)\n\
-         end\n\
-         let w = Tensor::ones([2, 2], \"f16\", \"cpu\", true)\n\
-         zero_out(w)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet w = Tensor::ones([2, 2], \"f16\", \"cpu\", true)\nzero_out(w)\n",
         "mutated in-place",
     );
     assert_typecheck_fails(
-        "task zero_out(buf: Tensor<f16, [2, 2]>)\n\
-           buf.fill_(0.0f16)\n\
-         end\n\
-         let x = Tensor::ones([2, 2], \"f16\")\n\
-         let v = x.transpose()\n\
-         zero_out(v)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet x = Tensor::ones([2, 2], \"f16\")\nlet v = x.transpose()\nzero_out(v)\n",
         "mutated in-place",
     );
     assert_typecheck_ok(
-        "task zero_out(buf: Tensor<f16, [2, 2]>)\n\
-           buf.fill_(0.0f16)\n\
-         end\n\
-         let own = Tensor::ones([2, 2], \"f16\")\n\
-         zero_out(own)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet own = Tensor::ones([2, 2], \"f16\")\nzero_out(own)\n",
     );
 
     // 6. Check 5 (Effect): in-place mutation records `tensor_mutate` and `Tensor::randn` records `random_gauss`
-    let src = "task mutate_and_sample()\n\
-                 let t = Tensor::randn([2, 2], \"f16\")\n\
-                 t.fill_(1.0f16)\n\
-                 return t\n\
-               end\n";
+    let src = "fn mutate_and_sample() {\nlet t = Tensor::randn([2, 2], \"f16\")\nt.fill_(1.0f16)\nreturn t\n}\n";
     let rows = mora::test_support::pipeline::fn_effect_rows(src).expect("compile");
     let row = rows
         .get("mutate_and_sample")

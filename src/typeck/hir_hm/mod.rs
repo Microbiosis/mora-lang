@@ -98,8 +98,9 @@ use crate::common::{BinaryOp, Literal, Span};
 use crate::hir::results::TypeckResults;
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
-    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
-    HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding, NodeIdRef,
+    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirPlace,
+    HirProgram, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding,
+    NodeIdRef,
 };
 use crate::typeck::TypeError;
 use crate::typeck::kernel::KernelArgExpectation;
@@ -134,6 +135,7 @@ struct Callable {
 /// 词法作用域中的一条绑定。
 #[derive(Debug, Clone)]
 struct Binding {
+    mutable: bool,
     ty: Type,
     /// 仅 FnDef 名字带调用契约；let 绑定的函数值留给后续构造族。
     callable: Option<Callable>,

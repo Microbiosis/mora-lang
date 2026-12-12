@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_659;
+const EXPECTED_NEW_PASSED: u64 = 2_669;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 558);
+    assert_eq!(ledger.entries.len(), 568);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 520);
+    assert_eq!(additions.len(), 530);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -727,10 +727,10 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/lsp_no_reparse.rs::hover_uses_the_binding_in_the_cursor_scope",
         "tests/lsp_no_reparse.rs::position_conversion_has_one_implementation_path",
         "tests/lsp_no_reparse.rs::snapshot_diagnostics_keep_structured_macro_provenance",
-        "tests/lsp_no_reparse.rs::multiline_task_parameters_support_rename_references_definition_and_hover",
+        "tests/lsp_no_reparse.rs::multiline_fn_parameters_support_rename_references_definition_and_hover",
         "tests/lsp_no_reparse.rs::multiline_method_parameters_support_rename_references_definition_and_hover",
         "tests/lsp_no_reparse.rs::multiline_closure_parameters_support_rename_references_definition_and_hover",
-        "tests/lsp_no_reparse.rs::single_line_task_parameter_navigation_is_unchanged",
+        "tests/lsp_no_reparse.rs::single_line_fn_parameter_navigation_is_unchanged",
         "tests/corpus_migration.rs::all_versioned_mora_files_parse_and_format_idempotently",
         "tests/corpus_migration.rs::migration_diagnostics_retain_old_and_new_spans",
         "tests/corpus_migration.rs::migration_never_silently_drops_unsupported_significant_tokens",
@@ -739,6 +739,16 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/corpus_migration.rs::v2_module_visibility_and_attribute_syntax_parses",
         "tests/corpus_migration.rs::v2_module_and_use_dependencies_close_in_module_graph",
         "tests/corpus_migration.rs::unpack_brace_block_is_followed_by_statements",
+        "tests/let_mut_semantics.rs::immutable_local_assignment_is_a_structured_compile_error",
+        "tests/let_mut_semantics.rs::mutable_local_field_and_index_assignment_execute",
+        "tests/let_mut_semantics.rs::immutable_field_and_index_roots_are_rejected",
+        "tests/let_mut_semantics.rs::index_and_field_assignment_enforce_projected_types",
+        "tests/corpus_migration.rs::canonical_function_effect_forms_parse_and_lower",
+        "tests/corpus_migration.rs::legacy_surface_is_rejected_by_the_v2_frontend",
+        "tests/corpus_migration.rs::double_minus_is_two_unary_tokens_in_the_v2_frontend",
+        "tests/corpus_migration.rs::migration_marks_reassigned_bindings_mutable",
+        "tests/corpus_migration.rs::migration_emits_canonical_function_signatures",
+        "tests/lexer_char_comment_blocks.rs::removed_double_minus_comment_is_two_unary_minuses",
     ];
     expected.sort();
     assert_eq!(actual, expected);

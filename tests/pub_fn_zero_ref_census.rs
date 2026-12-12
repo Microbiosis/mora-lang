@@ -190,9 +190,10 @@ fn d386_pub_fn_census_scale_is_stable() {
     // per-module cache, and observable formatter build counter, while removing
     // the three obsolete request-time HIR collectors. The measured census is 787;
     // the new API is wired through `tests/lsp_no_reparse.rs` and `tests/lsp_incremental.rs`.
+    // R4-3 Fix Round 1 measures 791 after the frontend v2 corpus migration.
     assert!(
-        (250..=790).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 790] —— 源码树结构变了？",
+        (250..=800).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 800] —— 源码树结构变了？",
         c.len()
     );
 }

@@ -674,8 +674,12 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<(
             w.write_reg(*o);
             w.write_reg(*i);
         }
-        ControlInst::IndexAssign(d, o, i, v) => {
-            w.write_u8(22);
+        ControlInst::IndexAssign(d, o, i, v) | ControlInst::FieldAssign(d, o, i, v) => {
+            w.write_u8(if matches!(inst, ControlInst::FieldAssign(..)) {
+                61
+            } else {
+                22
+            });
             w.write_reg(*d);
             w.write_reg(*o);
             w.write_reg(*i);

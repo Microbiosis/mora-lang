@@ -33,15 +33,15 @@ fn p4_4a_inproc_process_group_collectives_and_vram_preservation() {
     // world_size = 4 multiplexed onto just 2 OS worker threads: proves cooperative async
     // collectives NEVER block OS worker threads.
     let src = r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {
   let value = d.get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing stats key: " + key)
-  end
+  }
   return value
-end
+}
 
-task run_inproc_rank(my_pg: process_group, my_r: int): dict<string, any>
+fn run_inproc_rank(my_pg: process_group, my_r: int) -> dict<string, any> {
   let base = float(my_r + 1)
   let t = Tensor::from_list([base, base * 10.0], "f32")
   let s_sum = my_pg.all_reduce(t, "sum")
@@ -53,10 +53,10 @@ task run_inproc_rank(my_pg: process_group, my_r: int): dict<string, any>
   let shard_in = Tensor::from_list([base, base + 1.0, base + 2.0, base + 3.0], "f32")
   let scattered = my_pg.reduce_scatter(shard_in, "sum")
   my_pg.barrier()
-  let out: dict<string, any> = {}
-  assign out = out.set("rank", my_pg.rank()).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("max", s_max.to_list()).set("min", s_min.to_list()).set("gathered", gathered.to_list()).set("gathered_shape", gathered.shape()).set("bcast", bcast.to_list()).set("scattered", scattered.to_dtype("f64").to_list()).set("scattered_shape", scattered.shape()).set("dtype", s_sum.dtype())
+  let mut out: dict<string, any> = {}
+  out = out.set("rank", my_pg.rank()).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("max", s_max.to_list()).set("min", s_min.to_list()).set("gathered", gathered.to_list()).set("gathered_shape", gathered.shape()).set("bcast", bcast.to_list()).set("scattered", scattered.to_dtype("f64").to_list()).set("scattered_shape", scattered.shape()).set("dtype", s_sum.dtype())
   return out
-end
+}
 
 let pg = process_group(4)
 assert_eq(pg.world_size(), 4)
@@ -64,24 +64,24 @@ assert_eq(pg.backend(), "inproc")
 let ranks = pg.ranks()
 assert_eq(ranks.len(), 4)
 
-let handles: list<any> = []
-let r = 0
-while r < 4
+let mut handles: list<any> = []
+let mut r = 0
+while r < 4 {
   let h = spawn run_inproc_rank(ranks[r], r)
-  assign handles = handles.push(h)
-  assign r = r + 1
-end
+  handles = handles.push(h)
+  r = r + 1
+}
 
-let results: list<any> = []
-let i = 0
-while i < 4
-  assign results = results.push(handles[i].join())
-  assign i = i + 1
-end
+let mut results: list<any> = []
+let mut i = 0
+while i < 4 {
+  results = results.push(handles[i].join())
+  i = i + 1
+}
 
--- Check every rank saw identical reduced/gathered/broadcast values and unique reduce_scatter slices.
-let j = 0
-while j < 4
+// Check every rank saw identical reduced/gathered/broadcast values and unique reduce_scatter slices.
+let mut j = 0
+while j < 4 {
   let res = results[j]
   assert_eq(res["rank"], j)
   assert_eq(res["dtype"], "f32")
@@ -94,8 +94,8 @@ while j < 4
   assert_eq(res["bcast"], [3.0f32, 30.0f32])
   assert_eq(res["scattered_shape"], [1])
   assert_eq(res["scattered"], [float(10 + 4 * j)])
-  assign j = j + 1
-end
+  j = j + 1
+}
 
 let st = pg.stats()
 assert_eq(required(st, "all_reduce_calls"), 16)
@@ -105,45 +105,45 @@ assert_eq(required(st, "reduce_scatter_calls"), 4)
 assert_eq(required(st, "barrier_calls"), 4)
 assert(required(st, "bytes_transferred") > 0)
 
--- Live GPU VRAM residency preservation check if CUDA/Vulkan/Metal device is present.
+// Live GPU VRAM residency preservation check if CUDA/Vulkan/Metal device is present.
 let devs = Tensor::devices()
-let gpu_dev = "cpu"
-let di = 0
-while di < devs.len()
-  if devs[di] != "cpu" and gpu_dev == "cpu" then
-    assign gpu_dev = devs[di]
-  end
-  assign di = di + 1
-end
+let mut gpu_dev = "cpu"
+let mut di = 0
+while di < devs.len() {
+  if devs[di] != "cpu" and gpu_dev == "cpu" {
+    gpu_dev = devs[di]
+  }
+  di = di + 1
+}
 
-let gpu_vram_preserved = false
-if gpu_dev != "cpu" then
+let mut gpu_vram_preserved = false
+if gpu_dev != "cpu" {
   let pg2 = process_group(2)
   let r2 = pg2.ranks()
-  let h0 = spawn fn()
+  let h0 = spawn fn() {
     let t0 = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32", gpu_dev)
-    let out = r2[0].all_reduce(t0, "sum")
+    let mut out = r2[0].all_reduce(t0, "sum")
     assert(out.is_vram_resident())
     assert_eq(out.device(), gpu_dev)
     assert_eq(out.dtype(), "f32")
     return out.to_list()
-  end
-  let h1 = spawn fn()
+  }
+  let h1 = spawn fn() {
     let t1 = Tensor::from_list([4.0, 5.0, 6.0, 7.0], "f32", gpu_dev)
-    let out = r2[1].all_reduce(t1, "sum")
+    let mut out = r2[1].all_reduce(t1, "sum")
     assert(out.is_vram_resident())
     assert_eq(out.device(), gpu_dev)
     return out.to_list()
-  end
+  }
   let v0 = h0.join()
   let v1 = h1.join()
   assert_eq(v0, [5.0f32, 7.0f32, 9.0f32, 11.0f32])
   assert_eq(v1, [5.0f32, 7.0f32, 9.0f32, 11.0f32])
-  assign gpu_vram_preserved = true
-end
+  gpu_vram_preserved = true
+}
 
-let final_out: dict<string, any> = {}
-assign final_out = final_out.set("ok", true).set("gpu_dev", gpu_dev).set("gpu_vram_preserved", gpu_vram_preserved).set("bytes_transferred", required(st, "bytes_transferred"))
+let mut final_out: dict<string, any> = {}
+final_out = final_out.set("ok", true).set("gpu_dev", gpu_dev).set("gpu_vram_preserved", gpu_vram_preserved).set("bytes_transferred", required(st, "bytes_transferred"))
 final_out
 "#;
 
@@ -178,15 +178,15 @@ fn p4_4a_live_tcp_ring_process_group_collectives() {
     // world_size = 3 live TCP ring sockets multiplexed onto just 2 OS worker threads!
     let src = format!(
         r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {{
   let value = d.get(key)
-  if value == nil then
+  if value == nil {{
     assert(false, "missing stats key: " + key)
-  end
+  }}
   return value
-end
+}}
 
-task run_tcp_rank(my_r: int, addrs: list<string>): dict<string, any>
+fn run_tcp_rank(my_r: int, addrs: list<string>) -> dict<string, any> {{
   let pg = tcp_process_group(my_r, 3, addrs)
   assert_eq(pg.rank(), my_r)
   assert_eq(pg.world_size(), 3)
@@ -202,24 +202,24 @@ task run_tcp_rank(my_r: int, addrs: list<string>): dict<string, any>
   let scattered = pg.reduce_scatter(shard_in, "sum")
   pg.barrier()
   let st = pg.stats()
-  let out: dict<string, any> = {{}}
-  assign out = out.set("rank", my_r).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("gathered", gathered.to_list()).set("bcast", bcast.to_list()).set("scattered", scattered.to_list()).set("bytes", required(st, "bytes_transferred"))
+  let mut out: dict<string, any> = {{}}
+  out = out.set("rank", my_r).set("sum", s_sum.to_list()).set("mean", s_mean.to_list()).set("gathered", gathered.to_list()).set("bcast", bcast.to_list()).set("scattered", scattered.to_list()).set("bytes", required(st, "bytes_transferred"))
   return out
-end
+}}
 
 let addrs = ["{a0}", "{a1}", "{a2}"]
 
-let handles: list<any> = []
-let r = 0
-while r < 3
+let mut handles: list<any> = []
+let mut r = 0
+while r < 3 {{
   let h = spawn run_tcp_rank(r, addrs)
-  assign handles = handles.push(h)
-  assign r = r + 1
-end
+  handles = handles.push(h)
+  r = r + 1
+}}
 
-let i = 0
-let total_bytes = 0
-while i < 3
+let mut i = 0
+let mut total_bytes = 0
+while i < 3 {{
   let res = handles[i].join()
   assert_eq(res["rank"], i)
   assert_eq(res["sum"], [6.0, 60.0])
@@ -228,9 +228,9 @@ while i < 3
   assert_eq(res["bcast"], [2.0, 20.0])
   assert_eq(res["scattered"], [float(6 + 3 * i)])
   assert(res["bytes"] > 0)
-  assign total_bytes = total_bytes + res["bytes"]
-  assign i = i + 1
-end
+  total_bytes = total_bytes + res["bytes"]
+  i = i + 1
+}}
 
 total_bytes
 "#
@@ -247,30 +247,30 @@ total_bytes
 #[test]
 fn p4_4b_trace_profiler_std_trace_compute_gpu_kv_distributed_and_service() {
     let src = r#"
-import "std/trace"
-import "std/net/http"
+mod "std/trace"
+mod "std/net/http"
 
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {
   let value = d.get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing trace key: " + key)
-  end
+  }
   return value
-end
+}
 
-kernel trace_scale_k(x: buf<f32>, out: buf<f32>, n: i32)
+kernel trace_scale_k(x: buf<f32>, out: buf<f32>, n: i32) {
   let i = global_id()
-  if i < n then
+  if i < n {
     out[i] = x[i] * 2.0 + 1.0
-  end
-end
+  }
+}
 
 trace_start()
 assert(trace_is_active())
 
--- 1. Compute category: ComputeDag.run_profiled()
+// 1. Compute category: ComputeDag.run_profiled()
 let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f64")
-let dag = trace_dag(fn(v) (v * 3.0 + 1.0).relu() end, x).fuse()
+let dag = trace_dag(fn(v) { (v * 3.0 + 1.0).relu() }, x).fuse()
 let prof = dag.run_profiled(x)
 let dag_out = required(prof, "output")
 assert_eq(dag_out.to_list(), [4.0, 7.0, 10.0, 13.0])
@@ -280,35 +280,35 @@ let dag_chrome: string = required(prof, "chrome_json")
 let dag_parsed = json.parse(dag_chrome)
 assert(len(required(dag_parsed, "traceEvents")) >= 2)
 
--- 2. GPU category: custom kernel launch (hardware GPU if available, else CPU fallback)
+// 2. GPU category: custom kernel launch (hardware GPU if available, else CPU fallback)
 let kx = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32")
 let kout = Tensor::zeros([4], "f32")
 trace_scale_k.launch(1, 4, kx, kout, 4)
 assert_eq(kout.to_list(), [3.0f32, 5.0f32, 7.0f32, 9.0f32])
 
--- 3. KV-cache category: paged KV allocator token append
+// 3. KV-cache category: paged KV allocator token append
 let kv = kv_allocator(8, 4, 2, 4)
 assert(kv.alloc_seq(1))
 let pages = kv.append_tokens(1, 6)
 assert_eq(pages.len(), 2)
 
--- 4. Distributed category: multi-rank ProcessGroup all_reduce (default op = "sum")
+// 4. Distributed category: multi-rank ProcessGroup all_reduce (default op = "sum")
 let pg = process_group(2)
 let ranks = pg.ranks()
-let h0 = spawn fn() ranks[0].all_reduce(Tensor::from_list([2.0, 4.0], "f32")) end
-let h1 = spawn fn() ranks[1].all_reduce(Tensor::from_list([8.0, 6.0], "f32")) end
+let h0 = spawn fn() { ranks[0].all_reduce(Tensor::from_list([2.0, 4.0], "f32")) }
+let h1 = spawn fn() { ranks[1].all_reduce(Tensor::from_list([8.0, 6.0], "f32")) }
 let ar0 = h0.join()
 let ar1 = h1.join()
 assert_eq(ar0.to_list(), [10.0f32, 10.0f32])
 assert_eq(ar1.to_list(), [10.0f32, 10.0f32])
 
--- 5. Service category: live std/net/http Router with trace_http_middleware + trace_span
-let app = router().use_middleware(trace_http_middleware()).get("/health", fn(_req: HttpRequest, _s: tcp_stream | tls_stream) response(200, "ok") end)
+// 5. Service category: live std/net/http Router with trace_http_middleware + trace_span
+let app = router().use_middleware(trace_http_middleware()).get("/health", fn(_req: HttpRequest, _s: tcp_stream | tls_stream) { response(200, "ok") })
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
-let srv_task = spawn fn()
+let srv_task = spawn fn() {
   return app.serve_listener(listener, 1)
-end
+}
 let resp = get(addr, "/health")
 assert_eq(resp.status, 200)
 assert_eq(resp.body, "ok")
@@ -316,7 +316,7 @@ let served = srv_task.join()
 assert_eq(served, 1)
 listener.close()
 
-let span_res = trace_span("service", "POST /v1/completions", fn() 42 end)
+let span_res = trace_span("service", "POST /v1/completions", fn() { 42 })
 assert_eq(span_res, 42)
 let t0 = trace_now_ns()
 trace_service_span("GET", "/metrics", 200, t0, 2500)
@@ -338,12 +338,12 @@ let parsed = json.parse(chrome_json)
 assert_eq(required(parsed, "displayTimeUnit"), "ms")
 assert_eq(len(required(parsed, "traceEvents")), required(summary, "event_count"))
 
--- Clean up global profiler buffer before returning
+// Clean up global profiler buffer before returning
 trace_clear()
 assert_eq(required(trace_summary(), "event_count"), 0)
 
-let final_out: dict<string, any> = {}
-assign final_out = final_out.set("event_count", required(summary, "event_count")).set("chrome_json", chrome_json).set("compute", required(cats, "compute")).set("gpu", required(cats, "gpu")).set("kv_cache", required(cats, "kv_cache")).set("distributed", required(cats, "distributed")).set("service", required(cats, "service"))
+let mut final_out: dict<string, any> = {}
+final_out = final_out.set("event_count", required(summary, "event_count")).set("chrome_json", chrome_json).set("compute", required(cats, "compute")).set("gpu", required(cats, "gpu")).set("kv_cache", required(cats, "kv_cache")).set("distributed", required(cats, "distributed")).set("service", required(cats, "service"))
 final_out
 "#;
 
@@ -406,8 +406,8 @@ fn p4_4a_duplicate_rank_fails_fast_instead_of_deadlocking() {
 let pg = process_group(2)
 let r_a = pg.ranks()
 let r_b = pg.ranks()
-let h0 = spawn fn() r_a[0].all_reduce(Tensor::from_list([1.0, 2.0], "f32"), "sum") end
-let h1 = spawn fn() r_b[0].all_reduce(Tensor::from_list([3.0, 4.0], "f32"), "sum") end
+let h0 = spawn fn() { r_a[0].all_reduce(Tensor::from_list([1.0, 2.0], "f32"), "sum") }
+let h1 = spawn fn() { r_b[0].all_reduce(Tensor::from_list([3.0, 4.0], "f32"), "sum") }
 let _a = h0.join()
 let _b = h1.join()
 "#;

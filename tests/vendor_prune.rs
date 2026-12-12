@@ -25,10 +25,10 @@ use mora::test_support::TempDir;
 const ERROR_PAGE: &str = "<html><body>404 Not Found</body></html>";
 
 /// 一个合法、可编译的 Mora 包。
-const GOOD_PACKAGE: &str = "export task hello()\n  return \"hi\"\nend\n";
+const GOOD_PACKAGE: &str = "pub fn hello() {\n  return \"hi\"\n}\n";
 
 /// 用户自己写的、语法有问题的文件（既不在登记表、也不像错误页）。
-const USER_BROKEN_FILE: &str = "export task broken(\n";
+const USER_BROKEN_FILE: &str = "pub fn broken(\n";
 
 /// 起一个只服务一次请求的本地 HTTP 服务，返回 `(port, join_handle)`。
 fn serve_once(body: &'static str) -> (u16, std::thread::JoinHandle<()>) {

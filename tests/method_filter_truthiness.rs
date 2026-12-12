@@ -82,7 +82,7 @@ fn d374_filter_predicate_treats_zero_falsy_for_all_numeric_types() {
         ("[0, 1, 2]", "[1, 2]"),
         ("[0.0, 1.0, 2.0]", "[1.0, 2.0]"),
     ] {
-        let (code, got) = ev(&format!("print({lit}.filter(fn(x) x end))\n"));
+        let (code, got) = ev(&format!("print({lit}.filter(fn(x) {{ x }}))\n"));
         assert_eq!(code, 0, "`{lit}` 应正常跑; 实得 exit={code} out={got}");
         assert_eq!(
             got.trim(),
@@ -101,7 +101,7 @@ fn d374_filter_treats_empty_containers_and_false_as_falsy() {
         ("[{}, {a: 1}]", "[{a: 1}]"),
         ("[false, true]", "[true]"),
     ] {
-        let (code, got) = ev(&format!("print({lit}.filter(fn(x) x end))\n"));
+        let (code, got) = ev(&format!("print({lit}.filter(fn(x) {{ x }}))\n"));
         assert_eq!(code, 0, "`{lit}` 应正常跑; 实得 exit={code} out={got}");
         assert_eq!(got.trim(), expected, "`{lit}` 的真值判定不对; 实得: {got}");
     }
@@ -113,7 +113,7 @@ fn d374_filter_treats_empty_containers_and_false_as_falsy() {
 /// `is_truthy` **无关**，返回全列表是**正确**的。
 #[test]
 fn d374_map_does_not_filter() {
-    let (code, got) = ev("let xs = [0i, 1i, 2i]\nprint(xs.map(fn(x) x end))\n");
+    let (code, got) = ev("let xs = [0i, 1i, 2i]\nprint(xs.map(fn(x) { x }))\n");
     assert_eq!(code, 0, "应正常跑; 实得 exit={code} out={got}");
     assert_eq!(
         got.trim(),
@@ -167,12 +167,12 @@ fn d374_take_rejects_negative_count() {
 /// 也不是 `(initial, reducer)`。本条把参数**顺序**钉住。
 #[test]
 fn d374_reduce_takes_reducer_then_initial() {
-    let (code, got) = ev("print([1i, 2i, 3i].reduce(fn(a, b) a + b end, 0i))\n");
+    let (code, got) = ev("print([1i, 2i, 3i].reduce(fn(a, b) { a + b }, 0i))\n");
     assert_eq!(code, 0, "应正常跑; 实得 exit={code} out={got}");
     assert_eq!(got.trim(), "6", "reduce 应得 1+2+3+0=6; 实得: {got}");
 
     // **反向对照**：缺 initial 必须报错
-    let (code, got) = ev("print([1, 2, 3].reduce(fn(a, b) a + b end))\n");
+    let (code, got) = ev("print([1, 2, 3].reduce(fn(a, b) { a + b }))\n");
     assert_eq!(
         code, 2,
         "缺 initial 必须被 typeck 拒（min_arity=2）; 实得 exit={code} out={got}"

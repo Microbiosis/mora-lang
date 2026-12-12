@@ -110,9 +110,9 @@ fn return_at_program_top_is_rejected() {
         // 内联块体同样中招：体不换 EmitContext，仍属程序顶层
         (
             "if 体内",
-            "let c = 1\nif c == 1 then\n  return 7\nend\nprint(888)\n",
+            "let c = 1\nif c == 1 {\n  return 7\n}\nprint(888)\n",
         ),
-        ("for 体内", "for i in [0,1]\n  return 7\nend\nprint(888)\n"),
+        ("for 体内", "for i in [0,1] {\n  return 7\n}\nprint(888)\n"),
         ("裸 return 无值", "return\nprint(999)\n"),
     ];
     let mut failures = Vec::new();
@@ -139,26 +139,26 @@ fn return_at_program_top_is_rejected() {
 fn return_inside_functions_still_works() {
     let cases: &[(&str, &str, i64)] = &[
         // (名称, 源码, 期望返回值)
-        ("task 体", "task w()\n  return 7\nend\nw()\n", 7),
+        ("task 体", "fn w() {\n  return 7\n}\nw()\n", 7),
         (
             "task 内 if 体内",
-            "task w()\n  if true then\n    return 7\n  end\n  9\nend\nw()\n",
+            "fn w() {\n  if true {\n    return 7\n  }\n  9\n}\nw()\n",
             7,
         ),
         (
             "task 内 for 体内",
-            "task w()\n  for i in [0]\n    return 7\n  end\n  9\nend\nw()\n",
+            "fn w() {\n  for i in [0] {\n    return 7\n  }\n  9\n}\nw()\n",
             7,
         ),
         (
             "task 内 while 体内",
-            "task w()\n  let i = 0\n  while i < 3\n    assign i = i + 1\n    return 7\n  end\n  9\nend\nw()\n",
+            "fn w() {\n  let mut i = 0\n  while i < 3 {\n    i = i + 1\n    return 7\n  }\n  9\n}\nw()\n",
             7,
         ),
-        ("闭包体", "let f = fn(x) return 7 end\nf(0)\n", 7),
+        ("闭包体", "let f = fn(x) { return 7 }\nf(0)\n", 7),
         (
             "task 内 if 体后续语句被跳过",
-            "task w()\n  if true then\n    return 7\n  end\n  9\nend\nw()\n",
+            "fn w() {\n  if true {\n    return 7\n  }\n  9\n}\nw()\n",
             7,
         ),
     ];
@@ -188,12 +188,12 @@ fn return_inside_functions_still_works() {
 #[test]
 fn return_in_other_function_bodies_is_not_rejected() {
     let cases: &[(&str, &str)] = &[
-        ("macro 体", "macro m(x)\n  return 7\nend\n1\n"),
-        ("worker 体", "worker w\n  return 7\nend\n1\n"),
-        ("transaction 体", "transaction\n  return 7\nend\n1\n"),
+        ("macro 体", "macro m(x) {\n  return 7\n}\n1\n"),
+        ("worker 体", "worker w {\n  return 7\n}\n1\n"),
+        ("transaction 体", "transaction {\n  return 7\n}\n1\n"),
         (
             "transaction compensation 段",
-            "transaction\n  1\n  compensation\n    return 7\nend\n1\n",
+            "transaction {\n  1\n  compensation {\n    return 7\n  }\n}\n1\n",
         ),
     ];
     let mut failures = Vec::new();

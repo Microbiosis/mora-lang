@@ -26,7 +26,7 @@ fn dag_pure_computation_no_crash() {
 
 #[test]
 fn dag_task_with_main_no_crash() {
-    run_dag_path("task main()\n  print(1 + 2)\nend").expect("task main via VM pipeline");
+    run_dag_path("fn main() {\n  print(1 + 2)\n}").expect("task main via VM pipeline");
 }
 
 #[test]

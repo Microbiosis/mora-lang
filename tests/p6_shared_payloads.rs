@@ -60,15 +60,15 @@ fn assert_reads_do_not_copy(source: &str) {
 fn result_tag_reads_do_not_copy_live_payload() {
     assert_reads_do_not_copy(
         r#"
-task inspect(r: result<string, string>, n: int): int
-  let hits = 0
-  let i = 0
-  while i < n
-    assign hits = hits + int(r.is_ok() and not r.is_err())
-    assign i = i + 1
-  end
+fn inspect(r: result<string, string>, n: int) -> int {
+  let mut hits = 0
+  let mut i = 0
+  while i < n {
+    hits = hits + int(r.is_ok() and not r.is_err())
+    i = i + 1
+  }
   return hits
-end
+}
 inspect(Ok("$TEXT"), $COUNT)
 "#,
     );
@@ -78,23 +78,23 @@ inspect(Ok("$TEXT"), $COUNT)
 fn inspecting_a_shared_enum_and_list_only_copies_successful_bindings() {
     assert_reads_do_not_copy(
         r#"
-enum Packet
+enum Packet {
   Data(list<string>)
-end
-task inspect(p: Packet, n: int): int
-  let hits = 0
-  let i = 0
-  while i < n
-    let tag = match p with
+}
+fn inspect(p: Packet, n: int) -> int {
+  let mut hits = 0
+  let mut i = 0
+  while i < n {
+    let tag = match p {
       Packet::Data([unused, "0"]) -> 0
       Packet::Data([_, count]) -> count.len()
       _ -> -1
-    end
-    assign hits = hits + tag
-    assign i = i + 1
-  end
+    }
+    hits = hits + tag
+    i = i + 1
+  }
   return hits
-end
+}
 inspect(Packet::Data(["$TEXT", "1"]), $COUNT)
 "#,
     );
@@ -104,22 +104,22 @@ inspect(Packet::Data(["$TEXT", "1"]), $COUNT)
 fn wildcard_on_shared_enum_does_not_copy_payload() {
     assert_reads_do_not_copy(
         r#"
-enum Packet
+enum Packet {
   Data(string)
-end
-task inspect(p: Packet, n: int): int
-  let hits = 0
-  let i = 0
-  while i < n
-    let tag = match p with
+}
+fn inspect(p: Packet, n: int) -> int {
+  let mut hits = 0
+  let mut i = 0
+  while i < n {
+    let tag = match p {
       Packet::Data(_) -> 1
       _ -> 0
-    end
-    assign hits = hits + tag
-    assign i = i + 1
-  end
+    }
+    hits = hits + tag
+    i = i + 1
+  }
   return hits
-end
+}
 inspect(Packet::Data("$TEXT"), $COUNT)
 "#,
     );

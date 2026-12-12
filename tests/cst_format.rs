@@ -120,8 +120,8 @@ fn formatting_preserves_the_token_stream() {
 
 #[test]
 fn nested_blocks_get_structural_indent() {
-    let src = "task f(a: int,b: int):int\n      return a+b\nend\n";
-    let expected = "task f(a: int, b: int): int\n  return a + b\nend\n";
+    let src = "fn f(a: int,b: int) -> int {\n      return a+b\n}\n";
+    let expected = "fn f(a: int, b: int) -> int {\n  return a + b\n}\n";
     assert_eq!(format_document(src), expected);
 }
 
@@ -140,7 +140,7 @@ fn blank_runs_collapse_to_one_line() {
 
 #[test]
 fn comments_survive_with_block_indentation() {
-    let src = "task f(): int\n// keep me\nreturn 1\nend\n";
+    let src = "fn f() -> int {\n// keep me\nreturn 1\n}\n";
     let out = format_document(src);
     assert!(out.contains("// keep me"), "comment dropped: {out}");
     assert!(

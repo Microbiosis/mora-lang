@@ -51,16 +51,16 @@ fn d420_ssa_output_never_uses_dot_tmp_env_names() {
     for (tag, src) in [
         (
             "if 表达式",
-            "let x = if 1 > 0\n  7\nelse\n  8\nend\nprint(x)\n",
+            "let x = if 1 > 0 {\n  7\n} else {\n  8\n}\nprint(x)\n",
         ),
         ("map 闭包", "print([1,2,3].map(fn(v) v + 10))\n"),
         (
             "for 累加",
-            "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(acc)\n",
+            "let mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(acc)\n",
         ),
         (
             "嵌套 for",
-            "for i in [1,2]\n  for j in [1,2]\n    print(i + j)\n  end\nend\nprint(\"done\")\n",
+            "for i in [1,2] {\n  for j in [1,2] {\n    print(i + j)\n  }\n}\nprint(\"done\")\n",
         ),
     ] {
         let out = optimized_control(src);
@@ -109,15 +109,15 @@ fn d420_if_expression_value_survives_every_opt_level() {
     for (tag, src) in [
         (
             "if-true",
-            "let x = if 1 > 0\n  7\nelse\n  8\nend\nprint(x)\n",
+            "let x = if 1 > 0 {\n  7\n} else {\n  8\n}\nprint(x)\n",
         ),
         (
             "if-var",
-            "let n = 1\nlet x = if n > 0\n  7\nelse\n  8\nend\nprint(x)\n",
+            "let n = 1\nlet x = if n > 0 {\n  7\n} else {\n  8\n}\nprint(x)\n",
         ),
         (
             "if-value",
-            "let x = if 1 > 0\n  \"a\"\nelse\n  \"b\"\nend\nprint(x)\n",
+            "let x = if 1 > 0 {\n  \"a\"\n} else {\n  \"b\"\n}\nprint(x)\n",
         ),
     ] {
         let p = dir.join(format!("{tag}.mora"));
@@ -188,32 +188,35 @@ fn d420_control_flow_shapes_are_opt_invariant() {
     for (tag, src) in [
         (
             "if-value",
-            "let x = if 1 > 0\n  7\nelse\n  8\nend\nprint(x)\n",
+            "let x = if 1 > 0 {\n  7\n} else {\n  8\n}\nprint(x)\n",
         ),
         (
             "if-value-var",
-            "let n = 1\nlet x = if n > 0\n  7\nelse\n  8\nend\nprint(x)\n",
+            "let n = 1\nlet x = if n > 0 {\n  7\n} else {\n  8\n}\nprint(x)\n",
         ),
-        ("if-else", "if 1 > 0\n  print(7)\nelse\n  print(8)\nend\n"),
+        (
+            "if-else",
+            "if 1 > 0 {\n  print(7)\n} else {\n  print(8)\n}\n",
+        ),
         (
             "if-else-nested",
-            "if 1 > 0\n  if 1 > 0\n    print(7)\n  else\n    print(8)\n  end\nelse\n  print(9)\nend\n",
+            "if 1 > 0 {\n  if 1 > 0 {\n    print(7)\n  } else {\n    print(8)\n  }\n} else {\n  print(9)\n}\n",
         ),
         (
             "while-break",
-            "let i = 0\nwhile i < 3\n  i = i + 1\n  if i == 2\n    break\n  end\nend\nprint(i)\n",
+            "let mut i = 0\nwhile i < 3 {\n  i = i + 1\n  if i == 2 {\n    break\n  }\n}\nprint(i)\n",
         ),
         (
             "while-continue",
-            "let t = 0i\nlet i = 0i\nwhile i < 5i\n  i = i + 1i\n  if i == 2i\n    continue\n  end\n  t = t + i\nend\nprint(t)\n",
+            "let mut t = 0i\nlet mut i = 0i\nwhile i < 5i {\n  i = i + 1i\n  if i == 2i {\n    continue\n  }\n  t = t + i\n}\nprint(t)\n",
         ),
         (
             "for-break",
-            "let t = 0i\nfor i in [1,2,3]\n  if i == 2\n    break\n  end\n  t = t + i\nend\nprint(t)\n",
+            "let mut t = 0i\nfor i in [1,2,3] {\n  if i == 2 {\n    break\n  }\n  t = t + i\n}\nprint(t)\n",
         ),
         (
             "nested-for",
-            "for i in [1,2]\n  for j in [1,2]\n    print(i + j)\n  end\nend\nprint(\"done\")\n",
+            "for i in [1,2] {\n  for j in [1,2] {\n    print(i + j)\n  }\n}\nprint(\"done\")\n",
         ),
         ("map-closure", "print([1,2,3].map(fn(v) v + 10))\n"),
         (

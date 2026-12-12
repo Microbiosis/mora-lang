@@ -82,3 +82,15 @@ pub fn keyword(word: &str) -> Option<TokenKind> {
 pub(crate) fn legacy_keyword(word: &str) -> Option<SyntaxKind> {
     classify(word).legacy
 }
+
+/// Keyword classification for the production lossless CST.
+///
+/// The migration scanner keeps the removed spellings classified so it can
+/// project them to v2 before parsing. The production CST must not retain that
+/// compatibility surface.
+pub(crate) fn lossless_keyword(word: &str) -> Option<SyntaxKind> {
+    match legacy_keyword(word) {
+        Some(SyntaxKind::TaskKw | SyntaxKind::ImportKw) => None,
+        kind => kind,
+    }
+}

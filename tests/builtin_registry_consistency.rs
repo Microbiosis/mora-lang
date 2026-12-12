@@ -85,12 +85,12 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "tls_listen" => "let v: string = tls_listen(\"127.0.0.1:0\", {})\n",
         "tls_connect" => "let v: string = tls_connect(\"127.0.0.1:0\")\n",
         "tensor" => "let v: string = tensor([1.0, 2.0])\n",
-        "grad" => "let v: string = grad(fn(x: float) x end)\n",
-        "value_and_grad" => "let v: string = value_and_grad(fn(x: float) x end)\n",
-        "jvp" => "let v: string = jvp(fn(x: float) x end, 1.0, 1.0)\n",
-        "trace_dag" => "let v: string = trace_dag(fn(x) x * 2.0 end, tensor([1.0]))\n",
+        "grad" => "let v: string = grad(fn(x: float) { x })\n",
+        "value_and_grad" => "let v: string = value_and_grad(fn(x: float) { x })\n",
+        "jvp" => "let v: string = jvp(fn(x: float) { x }, 1.0, 1.0)\n",
+        "trace_dag" => "let v: string = trace_dag(fn(x) { x * 2.0 }, tensor([1.0]))\n",
         "trace_value_and_grad_dag" => {
-            "let v: string = trace_value_and_grad_dag(fn(x) (x * x).sum() end, tensor([1.0]))\n"
+            "let v: string = trace_value_and_grad_dag(fn(x) { (x * x).sum() }, tensor([1.0]))\n"
         }
         "kv_allocator" => "let v: string = kv_allocator(4, 4, 2, 4)\n",
         "memory_pool" => "let v: string = memory_pool(1024)\n",
@@ -105,7 +105,7 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "try_bytes_from_hex" => "let v: string = try_bytes_from_hex(\"dead\")\n",
         "Ok" => "let v: string = Ok(1)\n",
         "Err" => "let v: string = Err(\"bad\")\n",
-        "try_call" => "let v: string = try_call(fn() 1 end)\n",
+        "try_call" => "let v: string = try_call(fn() { 1 })\n",
         // 返回类型随回调/元素变化 ⇒ 无法用固定探针判「被拒」，见 LOOSE。
         "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "swap" | "compose" | "partial"
         | "merge_with" | "tail" | "curry" => "let v = NAME_PLACEHOLDER\n",

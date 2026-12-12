@@ -57,6 +57,7 @@ fn let_stmt(ids: &mut NodeIdGen, name: &str, value: HirExpr) -> HirStmt {
     stmt(
         ids,
         HirStmtKind::Let {
+            mutable: false,
             name: name.to_string(),
             type_hint: None,
             value: Some(value),
@@ -558,7 +559,7 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
             decl: Box::new(exported),
         },
     );
-    nodes.insert("export", export.id());
+    nodes.insert("pub", export.id());
     statements.push(export);
 
     let point_x = int_lit(&mut ids, 1);
@@ -685,7 +686,7 @@ fn real_producers_populate_every_required_conclusion_table() {
         mora::common::results::TensorLoweringOperation::Value
     );
     let export = results
-        .module_export(nodes["export"])
+        .module_export(nodes["pub"])
         .expect("module export conclusion");
     assert_eq!(export.names, vec!["answer".to_string()]);
 
@@ -747,6 +748,7 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
     let bind_product = stmt(
         &mut ids,
         HirStmtKind::Let {
+            mutable: false,
             name: "x".to_string(),
             type_hint: None,
             value: Some(product),
@@ -757,6 +759,7 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
     let constrain_k = stmt(
         &mut ids,
         HirStmtKind::Let {
+            mutable: false,
             name: "n".to_string(),
             type_hint: Some(mora::common::types::TypeHint(Type::Int)),
             value: Some(constrained_k),
@@ -767,6 +770,7 @@ fn return_conclusions_apply_the_final_substitution_and_stay_usable() {
     let constrain_product = stmt(
         &mut ids,
         HirStmtKind::Let {
+            mutable: false,
             name: "y".to_string(),
             type_hint: Some(mora::common::types::TypeHint(Type::Int)),
             value: Some(constrained_product),

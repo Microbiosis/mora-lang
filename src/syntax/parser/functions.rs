@@ -5,7 +5,7 @@ use crate::syntax::SyntaxKind;
 impl super::Parser<'_> {
     pub(super) fn fn_def(&mut self) {
         self.start(SyntaxKind::FnDef);
-        self.bump(); // task / fn
+        self.bump(); // fn
         if self.at(SyntaxKind::Ident) {
             self.bump();
         }
@@ -15,12 +15,14 @@ impl super::Parser<'_> {
         if self.at(SyntaxKind::LParen) {
             self.param_list();
         }
-        if self.eat(SyntaxKind::Colon) {
+        if self.eat(SyntaxKind::Arrow) {
+            let saved = self.stop_type_at_effect_label;
+            self.stop_type_at_effect_label = true;
             self.type_ref();
-        }
-        if self.eat(SyntaxKind::Bang) {
-            // effect row: ! pure / ! io, async / ! {io, ..r}
-            self.effect_row_spec();
+            self.stop_type_at_effect_label = saved;
+            if self.at(SyntaxKind::Ident) {
+                self.effect_row_spec();
+            }
         }
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();

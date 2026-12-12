@@ -162,7 +162,7 @@ fn valid_match_forms_still_work() {
         ),
         (
             "in task",
-            "task w()\n  match 1 with\n    1 -> 5\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> 5\n  }\n}\nw()\n",
             Some(5.0),
         ),
         ("brace 1", "let v = match 1 {\n  1 => 5,\n}\nv\n", Some(5.0)),
@@ -332,8 +332,8 @@ fn malformed_field_in_decl_block_is_rejected() {
 #[test]
 fn valid_decl_blocks_still_work() {
     for (name, src) in [
-        ("struct", "struct S\n  x: Int\n  y: Int\nend\nprint(111)\n"),
-        ("enum", "enum E\n  A\n  B\nend\nprint(111)\n"),
+        ("struct", "struct S {\n  x: Int\n  y: Int\n}\nprint(111)\n"),
+        ("enum", "enum E {\n  A\n  B\n}\nprint(111)\n"),
     ] {
         if let Err(e) = compile(src) {
             panic!("[{name}] 合法声明块必须可编译，实得: {e}");

@@ -91,8 +91,7 @@ fn run(src: &str, tag: &str, opt: Option<&str>) -> (i32, Vec<String>) {
     (out.status.code().unwrap_or(-1), lines)
 }
 
-const FOR_PROG: &str =
-    "print(\"A\")\nlet acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(\"B\")\nprint(acc)\n";
+const FOR_PROG: &str = "print(\"A\")\nlet mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(\"B\")\nprint(acc)\n";
 
 /// **主判据**：`--opt=1` / `--opt=2` 下的 `for` 循环必须与默认档**逐行等价**。
 ///

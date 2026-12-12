@@ -28,9 +28,9 @@ pub struct BigIntDivRem {
 }
 
 // Internal helper: strip trailing zero limbs (most-significant zeros in little-endian order).
-pub fn bigint_normalize_limbs(raw: list<int>): list<int> {
+pub fn bigint_normalize_limbs(raw: list<int>) -> list<int> {
   let n = len(raw)
-  let keep = n
+  let mut keep = n
   while keep > 0 and raw.get(keep - 1) == 0 {
     keep = keep - 1
   }
@@ -40,36 +40,36 @@ pub fn bigint_normalize_limbs(raw: list<int>): list<int> {
   return raw.take(keep)
 }
 
-pub fn bigint_from_parts(sign: int, raw_limbs: list<int>): BigInt {
+pub fn bigint_from_parts(sign: int, raw_limbs: list<int>) -> BigInt {
   let norm = bigint_normalize_limbs(raw_limbs)
   if len(norm) == 0 or sign == 0 {
     let empty: list<int> = []
     return BigInt(sign = 0, limbs = empty)
   }
-  let s = if sign < 0 { -1} else { 1}
+  let mut s = if sign < 0 { -1} else { 1}
   return BigInt(sign = s, limbs = norm)
 }
 
-pub fn bigint_zero(): BigInt {
+pub fn bigint_zero() -> BigInt {
   let empty: list<int> = []
   return BigInt(sign = 0, limbs = empty)
 }
 
-pub fn bigint_one(): BigInt {
+pub fn bigint_one() -> BigInt {
   return BigInt(sign = 1, limbs = [1])
 }
 
-pub fn bigint_from_int(val: int): BigInt {
+pub fn bigint_from_int(val: int) -> BigInt {
   if val == 0 {
     return bigint_zero()
   }
-  let sign = if val < 0 { -1} else { 1}
+  let mut sign = if val < 0 { -1} else { 1}
   // Handle i64::MIN (-9223372036854775808) without negating overflow
   if val == -9223372036854775807 - 1 {
     return BigInt(sign = -1, limbs = [854775808, 223372036, 9])
   }
-  let mag = if val < 0 { -val} else { val}
-  let limbs: list<int> = []
+  let mut mag = if val < 0 { -val} else { val}
+  let mut limbs: list<int> = []
   while mag > 0 {
     limbs = limbs.push(mag % BIGINT_BASE)
     mag = mag / BIGINT_BASE
@@ -77,33 +77,33 @@ pub fn bigint_from_int(val: int): BigInt {
   return BigInt(sign = sign, limbs = limbs)
 }
 
-pub fn bigint_is_zero(a: BigInt): bool {
+pub fn bigint_is_zero(a: BigInt) -> bool {
   return a.sign == 0 or len(a.limbs) == 0
 }
 
-pub fn bigint_is_positive(a: BigInt): bool {
+pub fn bigint_is_positive(a: BigInt) -> bool {
   return a.sign > 0 and len(a.limbs) > 0
 }
 
-pub fn bigint_is_negative(a: BigInt): bool {
+pub fn bigint_is_negative(a: BigInt) -> bool {
   return a.sign < 0 and len(a.limbs) > 0
 }
 
-pub fn bigint_signum(a: BigInt): int {
+pub fn bigint_signum(a: BigInt) -> int {
   if bigint_is_zero(a) {
     return 0
   }
   return a.sign
 }
 
-pub fn bigint_abs(a: BigInt): BigInt {
+pub fn bigint_abs(a: BigInt) -> BigInt {
   if bigint_is_zero(a) {
     return bigint_zero()
   }
   return BigInt(sign = 1, limbs = a.limbs)
 }
 
-pub fn bigint_neg(a: BigInt): BigInt {
+pub fn bigint_neg(a: BigInt) -> BigInt {
   if bigint_is_zero(a) {
     return bigint_zero()
   }
@@ -111,7 +111,7 @@ pub fn bigint_neg(a: BigInt): BigInt {
 }
 
 // Compare unsigned limb magnitudes: returns -1 if a < b, 0 if a == b, 1 if a > b.
-pub fn bigint_cmp_limbs(a: list<int>, b: list<int>): int {
+pub fn bigint_cmp_limbs(a: list<int>, b: list<int>) -> int {
   let la = len(a)
   let lb = len(b)
   if la < lb {
@@ -120,7 +120,7 @@ pub fn bigint_cmp_limbs(a: list<int>, b: list<int>): int {
   if la > lb {
     return 1
   }
-  let i = la - 1
+  let mut i = la - 1
   while i >= 0 {
     let va = a.get(i)
     let vb = b.get(i)
@@ -135,7 +135,7 @@ pub fn bigint_cmp_limbs(a: list<int>, b: list<int>): int {
   return 0
 }
 
-pub fn bigint_cmp(a: BigInt, b: BigInt): int {
+pub fn bigint_cmp(a: BigInt, b: BigInt) -> int {
   let sa = bigint_signum(a)
   let sb = bigint_signum(b)
   if sa < sb {
@@ -151,34 +151,34 @@ pub fn bigint_cmp(a: BigInt, b: BigInt): int {
   return if sa > 0 { mc} else { -mc}
 }
 
-pub fn bigint_eq(a: BigInt, b: BigInt): bool {
+pub fn bigint_eq(a: BigInt, b: BigInt) -> bool {
   return bigint_cmp(a, b) == 0
 }
 
-pub fn bigint_lt(a: BigInt, b: BigInt): bool {
+pub fn bigint_lt(a: BigInt, b: BigInt) -> bool {
   return bigint_cmp(a, b) < 0
 }
 
-pub fn bigint_le(a: BigInt, b: BigInt): bool {
+pub fn bigint_le(a: BigInt, b: BigInt) -> bool {
   return bigint_cmp(a, b) <= 0
 }
 
-pub fn bigint_gt(a: BigInt, b: BigInt): bool {
+pub fn bigint_gt(a: BigInt, b: BigInt) -> bool {
   return bigint_cmp(a, b) > 0
 }
 
-pub fn bigint_ge(a: BigInt, b: BigInt): bool {
+pub fn bigint_ge(a: BigInt, b: BigInt) -> bool {
   return bigint_cmp(a, b) >= 0
 }
 
 // Add unsigned limb magnitudes.
-pub fn bigint_add_limbs(a: list<int>, b: list<int>): list<int> {
+pub fn bigint_add_limbs(a: list<int>, b: list<int>) -> list<int> {
   let la = len(a)
   let lb = len(b)
   let n = if la > lb { la} else { lb}
-  let out: list<int> = []
-  let carry = 0
-  let i = 0
+  let mut out: list<int> = []
+  let mut carry = 0
+  let mut i = 0
   while i < n or carry > 0 {
     let va = if i < la { a.get(i)} else { 0}
     let vb = if i < lb { b.get(i)} else { 0}
@@ -191,16 +191,16 @@ pub fn bigint_add_limbs(a: list<int>, b: list<int>): list<int> {
 }
 
 // Subtract unsigned limb magnitudes where `a >= b`.
-pub fn bigint_sub_limbs(a: list<int>, b: list<int>): list<int> {
+pub fn bigint_sub_limbs(a: list<int>, b: list<int>) -> list<int> {
   let la = len(a)
   let lb = len(b)
-  let out: list<int> = []
-  let borrow = 0
-  let i = 0
+  let mut out: list<int> = []
+  let mut borrow = 0
+  let mut i = 0
   while i < la {
     let va = a.get(i)
     let vb = if i < lb { b.get(i)} else { 0}
-    let diff = va - vb - borrow
+    let mut diff = va - vb - borrow
     if diff < 0 {
       diff = diff + BIGINT_BASE
       borrow = 1
@@ -213,7 +213,7 @@ pub fn bigint_sub_limbs(a: list<int>, b: list<int>): list<int> {
   return bigint_normalize_limbs(out)
 }
 
-pub fn bigint_add(a: BigInt, b: BigInt): BigInt {
+pub fn bigint_add(a: BigInt, b: BigInt) -> BigInt {
   if bigint_is_zero(a) {
     return b
   }
@@ -233,12 +233,12 @@ pub fn bigint_add(a: BigInt, b: BigInt): BigInt {
   return bigint_from_parts(b.sign, bigint_sub_limbs(b.limbs, a.limbs))
 }
 
-pub fn bigint_sub(a: BigInt, b: BigInt): BigInt {
+pub fn bigint_sub(a: BigInt, b: BigInt) -> BigInt {
   return bigint_add(a, bigint_neg(b))
 }
 
 // Multiply unsigned limbs by a single small integer `0 <= m < BIGINT_BASE`.
-pub fn bigint_mul_limbs_small(a: list<int>, m: int): list<int> {
+pub fn bigint_mul_limbs_small(a: list<int>, m: int) -> list<int> {
   if m == 0 or len(a) == 0 {
     let empty: list<int> = []
     return empty
@@ -246,9 +246,9 @@ pub fn bigint_mul_limbs_small(a: list<int>, m: int): list<int> {
   if m == 1 {
     return a
   }
-  let out: list<int> = []
-  let carry = 0
-  let i = 0
+  let mut out: list<int> = []
+  let mut carry = 0
+  let mut i = 0
   let la = len(a)
   while i < la or carry > 0 {
     let va = if i < la { a.get(i)} else { 0}
@@ -261,16 +261,16 @@ pub fn bigint_mul_limbs_small(a: list<int>, m: int): list<int> {
 }
 
 // Add a single small integer `0 <= addend < BIGINT_BASE` to unsigned limbs.
-pub fn bigint_add_limbs_small(a: list<int>, addend: int): list<int> {
+pub fn bigint_add_limbs_small(a: list<int>, addend: int) -> list<int> {
   if addend == 0 {
     return a
   }
   if len(a) == 0 {
     return [addend]
   }
-  let out: list<int> = []
-  let carry = addend
-  let i = 0
+  let mut out: list<int> = []
+  let mut carry = addend
+  let mut i = 0
   let la = len(a)
   while i < la or carry > 0 {
     let va = if i < la { a.get(i)} else { 0}
@@ -283,26 +283,26 @@ pub fn bigint_add_limbs_small(a: list<int>, addend: int): list<int> {
 }
 
 // Multiply two unsigned limb arrays (`O(N * M)` schoolbook with 64-bit accumulators).
-pub fn bigint_mul_limbs(a: list<int>, b: list<int>): list<int> {
+pub fn bigint_mul_limbs(a: list<int>, b: list<int>) -> list<int> {
   let la = len(a)
   let lb = len(b)
   if la == 0 or lb == 0 {
     let empty: list<int> = []
     return empty
   }
-  let acc: list<int> = []
-  let i = 0
+  let mut acc: list<int> = []
+  let mut i = 0
   while i < la {
     let ai = a.get(i)
     if ai != 0 {
-      let term: list<int> = []
-      let z = 0
+      let mut term: list<int> = []
+      let mut z = 0
       while z < i {
         term = term.push(0)
         z = z + 1
       }
-      let carry = 0
-      let j = 0
+      let mut carry = 0
+      let mut j = 0
       while j < lb or carry > 0 {
         let bj = if j < lb { b.get(j)} else { 0}
         let prod = ai * bj + carry
@@ -317,32 +317,32 @@ pub fn bigint_mul_limbs(a: list<int>, b: list<int>): list<int> {
   return bigint_normalize_limbs(acc)
 }
 
-pub fn bigint_mul(a: BigInt, b: BigInt): BigInt {
+pub fn bigint_mul(a: BigInt, b: BigInt) -> BigInt {
   if bigint_is_zero(a) or bigint_is_zero(b) {
     return bigint_zero()
   }
-  let sign = if a.sign == b.sign { 1} else { -1}
+  let mut sign = if a.sign == b.sign { 1} else { -1}
   return bigint_from_parts(sign, bigint_mul_limbs(a.limbs, b.limbs))
 }
 
 // Divide unsigned limbs by a small integer `1 <= d < BIGINT_BASE`.
-pub fn bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem {
+pub fn bigint_div_rem_limbs_small(a: list<int>, d: int) -> LimbSmallDivRem {
   let la = len(a)
   if la == 0 {
     let empty: list<int> = []
     return LimbSmallDivRem(q = empty, r = 0)
   }
-  let q_rev: list<int> = []
-  let rem = 0
-  let i = la - 1
+  let mut q_rev: list<int> = []
+  let mut rem = 0
+  let mut i = la - 1
   while i >= 0 {
-    let cur = rem * BIGINT_BASE + a.get(i)
+    let mut cur = rem * BIGINT_BASE + a.get(i)
     q_rev = q_rev.push(cur / d)
     rem = cur % d
     i = i - 1
   }
-  let q: list<int> = []
-  let k = len(q_rev) - 1
+  let mut q: list<int> = []
+  let mut k = len(q_rev) - 1
   while k >= 0 {
     q = q.push(q_rev.get(k))
     k = k - 1
@@ -352,7 +352,7 @@ pub fn bigint_div_rem_limbs_small(a: list<int>, d: int): LimbSmallDivRem {
 
 // Unsigned multi-limb division `a / b` (`b != []`).
 // Uses exact limb-wise shift + binary search over `[0, BIGINT_BASE - 1]` ($\le 30$ steps per limb).
-pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
+pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>) -> LimbDivRem {
   let cmp = bigint_cmp_limbs(a, b)
   if cmp < 0 {
     let empty: list<int> = []
@@ -365,9 +365,9 @@ pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
     return LimbDivRem(q = small.q, r = r_limbs)
   }
 
-  let rem: list<int> = []
-  let q_rev: list<int> = []
-  let i = len(a) - 1
+  let mut rem: list<int> = []
+  let mut q_rev: list<int> = []
+  let mut i = len(a) - 1
   while i >= 0 {
     let d = a.get(i)
     if len(rem) == 0 {
@@ -375,7 +375,7 @@ pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
         rem = [d]
       }
     } else {
-      let shifted: list<int> = [d]
+      let mut shifted: list<int> = [d]
       for x in rem {
         shifted = shifted.push(x)
       }
@@ -385,8 +385,8 @@ pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
     if bigint_cmp_limbs(rem, b) < 0 {
       q_rev = q_rev.push(0)
     } else {
-      let lo = 1
-      let hi = BIGINT_BASE - 1
+      let mut lo = 1
+      let mut hi = BIGINT_BASE - 1
       while lo < hi {
         let mid = (lo + hi + 1) / 2
         let prod = bigint_mul_limbs_small(b, mid)
@@ -403,8 +403,8 @@ pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
     i = i - 1
   }
 
-  let q: list<int> = []
-  let k = len(q_rev) - 1
+  let mut q: list<int> = []
+  let mut k = len(q_rev) - 1
   while k >= 0 {
     q = q.push(q_rev.get(k))
     k = k - 1
@@ -413,7 +413,7 @@ pub fn bigint_div_rem_limbs(a: list<int>, b: list<int>): LimbDivRem {
 }
 
 // Truncating division and remainder `(q, r)` such that `q * rhs + r == self` and `r` has the sign of `self`.
-pub fn bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string> {
+pub fn bigint_div_rem(a: BigInt, b: BigInt) -> result<BigIntDivRem, string> {
   if bigint_is_zero(b) {
     return Err("division by zero")
   }
@@ -422,17 +422,17 @@ pub fn bigint_div_rem(a: BigInt, b: BigInt): result<BigIntDivRem, string> {
   }
   let qr = bigint_div_rem_limbs(a.limbs, b.limbs)
   let q_sign = if a.sign == b.sign { 1} else { -1}
-  let q = bigint_from_parts(q_sign, qr.q)
+  let mut q = bigint_from_parts(q_sign, qr.q)
   let r = bigint_from_parts(a.sign, qr.r)
   return Ok(BigIntDivRem(q = q, r = r))
 }
 
-pub fn bigint_checked_div(a: BigInt, b: BigInt): result<BigInt, string> {
+pub fn bigint_checked_div(a: BigInt, b: BigInt) -> result<BigInt, string> {
   let pair = bigint_div_rem(a, b)?
   return Ok(pair.q)
 }
 
-pub fn bigint_checked_rem(a: BigInt, b: BigInt): result<BigInt, string> {
+pub fn bigint_checked_rem(a: BigInt, b: BigInt) -> result<BigInt, string> {
   if bigint_is_zero(b) {
     return Err("modulo by zero")
   }
@@ -440,13 +440,13 @@ pub fn bigint_checked_rem(a: BigInt, b: BigInt): result<BigInt, string> {
   return Ok(pair.r)
 }
 
-pub fn bigint_pow(base: BigInt, exp: int): BigInt {
+pub fn bigint_pow(base: BigInt, exp: int) -> BigInt {
   if exp <= 0 {
     return bigint_one()
   }
-  let result = bigint_one()
-  let cur = base
-  let e = exp
+  let mut result = bigint_one()
+  let mut cur = base
+  let mut e = exp
   while e > 0 {
     if e % 2 == 1 {
       result = bigint_mul(result, cur)
@@ -459,9 +459,9 @@ pub fn bigint_pow(base: BigInt, exp: int): BigInt {
   return result
 }
 
-pub fn bigint_gcd(a: BigInt, b: BigInt): BigInt {
-  let x = bigint_abs(a)
-  let y = bigint_abs(b)
+pub fn bigint_gcd(a: BigInt, b: BigInt) -> BigInt {
+  let mut x = bigint_abs(a)
+  let mut y = bigint_abs(b)
   while ! bigint_is_zero(y) {
     let qr = bigint_div_rem_limbs(x.limbs, y.limbs)
     x = y
@@ -470,17 +470,17 @@ pub fn bigint_gcd(a: BigInt, b: BigInt): BigInt {
   return x
 }
 
-pub fn bigint_lcm(a: BigInt, b: BigInt): BigInt {
+pub fn bigint_lcm(a: BigInt, b: BigInt) -> BigInt {
   if bigint_is_zero(a) or bigint_is_zero(b) {
     return bigint_zero()
   }
   let g = bigint_gcd(a, b)
   let qr = bigint_div_rem_limbs(a.limbs, g.limbs)
-  let q = bigint_from_parts(1, qr.q)
+  let mut q = bigint_from_parts(1, qr.q)
   return bigint_mul(q, bigint_abs(b))
 }
 
-pub fn bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt, string> {
+pub fn bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt) -> result<BigInt, string> {
   if ! bigint_is_positive(modulus) {
     return Err("modular exponentiation requires a positive modulus")
   }
@@ -490,13 +490,13 @@ pub fn bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt
   if bigint_eq(modulus, bigint_one()) {
     return Ok(bigint_zero())
   }
-  let result = bigint_one()
+  let mut result = bigint_one()
   let b_rem = bigint_div_rem_limbs(base.limbs, modulus.limbs).r
-  let cur = bigint_from_parts(1, b_rem)
+  let mut cur = bigint_from_parts(1, b_rem)
   if bigint_is_negative(base) and ! bigint_is_zero(cur) {
     cur = bigint_sub(modulus, cur)
   }
-  let e_limbs = exp.limbs
+  let mut e_limbs = exp.limbs
   while len(e_limbs) > 0 {
     if e_limbs.get(0) % 2 == 1 {
       let prod = bigint_mul(result, cur)
@@ -516,7 +516,7 @@ pub fn bigint_mod_pow(base: BigInt, exp: BigInt, modulus: BigInt): result<BigInt
 
 pub let BIGINT_DIGIT_LIST = ["0", "1", "2", "3", "4", "5", "6", "7", "8", "9", "a", "b", "c", "d", "e", "f", "g", "h", "i", "j", "k", "l", "m", "n", "o", "p", "q", "r", "s", "t", "u", "v", "w", "x", "y", "z"]
 
-fn bigint_byte_to_digit(b: int): int {
+fn bigint_byte_to_digit(b: int) -> int {
   if b >= 48 and b <= 57 {
     return b - 48
   }
@@ -529,14 +529,14 @@ fn bigint_byte_to_digit(b: int): int {
   return -1
 }
 
-pub fn bigint_char_to_digit(ch: string): int {
+pub fn bigint_char_to_digit(ch: string) -> int {
   if ch.byte_len() != 1 {
     return -1
   }
   return bigint_byte_to_digit(ch.byte_at(0))
 }
 
-pub fn bigint_from_str_radix(input: string, radix: int): result<BigInt, string> {
+pub fn bigint_from_str_radix(input: string, radix: int) -> result<BigInt, string> {
   if radix < 2 or radix > 36 {
     return Err("invalid radix " + str(radix) + ": expected 2..=36")
   }
@@ -545,8 +545,8 @@ pub fn bigint_from_str_radix(input: string, radix: int): result<BigInt, string> 
   if n == 0 or trimmed == "+" or trimmed == "-" {
     return Err("invalid bigint literal: " + input)
   }
-  let sign = 1
-  let start = 0
+  let mut sign = 1
+  let mut start = 0
   let first = trimmed.byte_at(0)
   if first == 45 {
     sign = -1
@@ -558,8 +558,8 @@ pub fn bigint_from_str_radix(input: string, radix: int): result<BigInt, string> 
   if start >= n {
     return Err("invalid bigint literal: " + input)
   }
-  let limbs: list<int> = []
-  let i = start
+  let mut limbs: list<int> = []
+  let mut i = start
   while i < n {
     let d = bigint_byte_to_digit(trimmed.byte_at(i))
     if d < 0 or d >= radix {
@@ -572,25 +572,25 @@ pub fn bigint_from_str_radix(input: string, radix: int): result<BigInt, string> 
   return Ok(bigint_from_parts(sign, limbs))
 }
 
-pub fn bigint_parse(input: string): result<BigInt, string> {
+pub fn bigint_parse(input: string) -> result<BigInt, string> {
   return bigint_from_str_radix(input, 10)
 }
 
-pub fn bigint_pad9(limb: int): string {
-  let s = str(limb)
+pub fn bigint_pad9(limb: int) -> string {
+  let mut s = str(limb)
   while len(s) < 9 {
     s = "0" + s
   }
   return s
 }
 
-pub fn bigint_to_string(a: BigInt): string {
+pub fn bigint_to_string(a: BigInt) -> string {
   if bigint_is_zero(a) {
     return "0"
   }
   let prefix = if a.sign < 0 { "-"} else { ""}
-  let k = len(a.limbs) - 1
-  let out = prefix + str(a.limbs.get(k))
+  let mut k = len(a.limbs) - 1
+  let mut out = prefix + str(a.limbs.get(k))
   k = k - 1
   while k >= 0 {
     out = out + bigint_pad9(a.limbs.get(k))
@@ -599,7 +599,7 @@ pub fn bigint_to_string(a: BigInt): string {
   return out
 }
 
-pub fn bigint_to_radix_string(a: BigInt, radix: int): result<string, string> {
+pub fn bigint_to_radix_string(a: BigInt, radix: int) -> result<string, string> {
   if radix < 2 or radix > 36 {
     return Err("invalid radix " + str(radix) + ": expected 2..=36")
   }
@@ -610,16 +610,16 @@ pub fn bigint_to_radix_string(a: BigInt, radix: int): result<string, string> {
     return Ok("0")
   }
   let prefix = if a.sign < 0 { "-"} else { ""}
-  let cur = a.limbs
-  let chars: list<string> = []
+  let mut cur = a.limbs
+  let mut chars: list<string> = []
   while len(cur) > 0 {
     let qr = bigint_div_rem_limbs_small(cur, radix)
     cur = qr.q
-    let rem = qr.r
+    let mut rem = qr.r
     chars = chars.push(BIGINT_DIGIT_LIST.get(rem))
   }
-  let out = prefix
-  let i = len(chars) - 1
+  let mut out = prefix
+  let mut i = len(chars) - 1
   while i >= 0 {
     out = out + chars.get(i)
     i = i - 1
@@ -627,7 +627,7 @@ pub fn bigint_to_radix_string(a: BigInt, radix: int): result<string, string> {
   return Ok(out)
 }
 
-pub fn bigint_to_i64_checked(a: BigInt): result<int, string> {
+pub fn bigint_to_i64_checked(a: BigInt) -> result<int, string> {
   if bigint_is_zero(a) {
     return Ok(0)
   }
@@ -637,8 +637,8 @@ pub fn bigint_to_i64_checked(a: BigInt): result<int, string> {
     if bigint_cmp_limbs(a.limbs, max_limbs) > 0 {
       return Err("bigint(" + bigint_to_string(a) + ") out of i64 range")
     }
-    let val = 0
-    let i = len(a.limbs) - 1
+    let mut val = 0
+    let mut i = len(a.limbs) - 1
     while i >= 0 {
       val = val * BIGINT_BASE + a.limbs.get(i)
       i = i - 1
@@ -652,8 +652,8 @@ pub fn bigint_to_i64_checked(a: BigInt): result<int, string> {
   if cmp == 0 {
     return Ok(-9223372036854775807 - 1)
   }
-  let val = 0
-  let i = len(a.limbs) - 1
+  let mut val = 0
+  let mut i = len(a.limbs) - 1
   while i >= 0 {
     val = val * BIGINT_BASE + a.limbs.get(i)
     i = i - 1
@@ -661,7 +661,7 @@ pub fn bigint_to_i64_checked(a: BigInt): result<int, string> {
   return Ok(-val)
 }
 
-pub fn bigint_to_f64_lossy(a: BigInt): float {
+pub fn bigint_to_f64_lossy(a: BigInt) -> float {
   if bigint_is_zero(a) {
     return 0.0
   }
@@ -669,9 +669,9 @@ pub fn bigint_to_f64_lossy(a: BigInt): float {
   if len(a.limbs) > 35 {
     return if a.sign < 0 { -math.INF} else { math.INF}
   }
-  let acc = 0.0
+  let mut acc = 0.0
   let base_f = 1000000000.0
-  let i = len(a.limbs) - 1
+  let mut i = len(a.limbs) - 1
   while i >= 0 {
     acc = acc * base_f + a.limbs.get(i) * 1.0
     i = i - 1
@@ -680,91 +680,91 @@ pub fn bigint_to_f64_lossy(a: BigInt): float {
 }
 
 pub impl BigInt {
-  fn to_string(self): string {
+  fn to_string(self) -> string {
     return bigint_to_string(self)
   }
 
-  fn to_radix(self, radix: int): result<string, string> {
+  fn to_radix(self, radix: int) -> result<string, string> {
     return bigint_to_radix_string(self, radix)
   }
 
-  fn is_zero(self): bool {
+  fn is_zero(self) -> bool {
     return bigint_is_zero(self)
   }
 
-  fn is_positive(self): bool {
+  fn is_positive(self) -> bool {
     return bigint_is_positive(self)
   }
 
-  fn is_negative(self): bool {
+  fn is_negative(self) -> bool {
     return bigint_is_negative(self)
   }
 
-  fn signum(self): int {
+  fn signum(self) -> int {
     return bigint_signum(self)
   }
 
-  fn abs(self): BigInt {
+  fn abs(self) -> BigInt {
     return bigint_abs(self)
   }
 
-  fn neg(self): BigInt {
+  fn neg(self) -> BigInt {
     return bigint_neg(self)
   }
 
-  fn cmp(self, other: BigInt): int {
+  fn cmp(self, other: BigInt) -> int {
     return bigint_cmp(self, other)
   }
 
-  fn eq(self, other: BigInt): bool {
+  fn eq(self, other: BigInt) -> bool {
     return bigint_eq(self, other)
   }
 
-  fn add(self, other: BigInt): BigInt {
+  fn add(self, other: BigInt) -> BigInt {
     return bigint_add(self, other)
   }
 
-  fn sub(self, other: BigInt): BigInt {
+  fn sub(self, other: BigInt) -> BigInt {
     return bigint_sub(self, other)
   }
 
-  fn mul(self, other: BigInt): BigInt {
+  fn mul(self, other: BigInt) -> BigInt {
     return bigint_mul(self, other)
   }
 
-  fn div_rem(self, other: BigInt): result<BigIntDivRem, string> {
+  fn div_rem(self, other: BigInt) -> result<BigIntDivRem, string> {
     return bigint_div_rem(self, other)
   }
 
-  fn checked_div(self, other: BigInt): result<BigInt, string> {
+  fn checked_div(self, other: BigInt) -> result<BigInt, string> {
     return bigint_checked_div(self, other)
   }
 
-  fn checked_rem(self, other: BigInt): result<BigInt, string> {
+  fn checked_rem(self, other: BigInt) -> result<BigInt, string> {
     return bigint_checked_rem(self, other)
   }
 
-  fn pow(self, exp: int): BigInt {
+  fn pow(self, exp: int) -> BigInt {
     return bigint_pow(self, exp)
   }
 
-  fn gcd(self, other: BigInt): BigInt {
+  fn gcd(self, other: BigInt) -> BigInt {
     return bigint_gcd(self, other)
   }
 
-  fn lcm(self, other: BigInt): BigInt {
+  fn lcm(self, other: BigInt) -> BigInt {
     return bigint_lcm(self, other)
   }
 
-  fn mod_pow(self, exp: BigInt, modulus: BigInt): result<BigInt, string> {
+  fn mod_pow(self, exp: BigInt, modulus: BigInt) -> result<BigInt, string> {
     return bigint_mod_pow(self, exp, modulus)
   }
 
-  fn to_i64_checked(self): result<int, string> {
+  fn to_i64_checked(self) -> result<int, string> {
     return bigint_to_i64_checked(self)
   }
 
-  fn to_f64_lossy(self): float {
+  fn to_f64_lossy(self) -> float {
     return bigint_to_f64_lossy(self)
   }
 }

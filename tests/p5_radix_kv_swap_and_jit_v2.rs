@@ -54,29 +54,29 @@ fn available_devices() -> Vec<String> {
 #[test]
 fn p5_2a_radix_prefix_cache_multiturn_cow_and_lru_reclamation() {
     let src = r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {
   let value = d.get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing allocator stat: " + key)
-  end
+  }
   return value
-end
+}
 
 let kv = kv_allocator(6, 2, 2, 4, "f32", "cpu")
 
--- Turn 1: prefill 4-token shared system prompt [10, 20, 30, 40] + 1 user token [99] (3 pages)
+// Turn 1: prefill 4-token shared system prompt [10, 20, 30, 40] + 1 user token [99] (3 pages)
 kv.alloc_seq(1)
 kv.append_tokens(1, 5)
-let p = 0
-while p < 5
+let mut p = 0
+while p < 5 {
   let base = (p + 1) * 1.0
   let kt = Tensor::full([2, 4], base, "f32")
   let vt = Tensor::full([2, 4], base * 10.0, "f32")
   kv.write_kv(1, p, kt, vt)
   p = p + 1
-end
+}
 
--- Cache full 2-token blocks: [10, 20] (blk 0) and [30, 40] (blk 1); trailing token 99 is partial -> 2 blocks cached!
+// Cache full 2-token blocks: [10, 20] (blk 0) and [30, 40] (blk 1); trailing token 99 is partial -> 2 blocks cached!
 let cached_blocks = kv.cache_prefix(1, [10, 20, 30, 40, 99])
 assert_eq(cached_blocks, 2)
 assert_eq(kv.match_prefix([10, 20, 30, 40, 777]), 4)
@@ -85,48 +85,48 @@ assert_eq(kv.match_prefix([99, 20, 30, 40]), 0)
 
 let pages_seq1 = kv.seq_pages(1)
 
--- Free Turn 1: trailing page 2 is reclaimed immediately, while cached prefix pages 0..2 STAY WARM in radix cache!
+// Free Turn 1: trailing page 2 is reclaimed immediately, while cached prefix pages 0..2 STAY WARM in radix cache!
 let freed_after_turn1 = kv.free_seq(1)
 assert_eq(freed_after_turn1, 1)
 assert_eq(kv.used_pages(), 2)
 assert_eq(kv.match_prefix([10, 20, 30, 40]), 4)
 
--- Turn 2: zero-copy attach 4-token shared prefix, append 2 new user tokens [50, 60]
+// Turn 2: zero-copy attach 4-token shared prefix, append 2 new user tokens [50, 60]
 kv.alloc_seq(2)
 let matched_t2 = kv.attach_prefix(2, [10, 20, 30, 40, 50, 60])
 assert_eq(matched_t2, 4)
 assert_eq(kv.seq_tokens(2), 4)
--- Physical pages 0 and 1 are IDENTICAL to Turn 1's cached pages (zero copy!)
+// Physical pages 0 and 1 are IDENTICAL to Turn 1's cached pages (zero copy!)
 let pages_seq2_prefix = kv.seq_pages(2)
 assert_eq(pages_seq2_prefix[0], pages_seq1[0])
 assert_eq(pages_seq2_prefix[1], pages_seq1[1])
 assert_eq(kv.used_pages(), 2)
 
--- Append uncached suffix tokens 4 & 5
+// Append uncached suffix tokens 4 & 5
 kv.append_tokens(2, 2)
 kv.write_kv(2, 4, Tensor::full([2, 4], 50.0, "f32"), Tensor::full([2, 4], 500.0, "f32"))
 kv.write_kv(2, 5, Tensor::full([2, 4], 60.0, "f32"), Tensor::full([2, 4], 600.0, "f32"))
 
--- CoW safety test: mutating token 1 (in cached block 0) on seq 2 must split page via CoW
--- WITHOUT corrupting the immutable cached radix prefix!
+// CoW safety test: mutating token 1 (in cached block 0) on seq 2 must split page via CoW
+// WITHOUT corrupting the immutable cached radix prefix!
 kv.write_kv(2, 1, Tensor::full([2, 4], -999.0, "f32"), Tensor::full([2, 4], -999.0, "f32"))
 let pages_seq2_after_cow = kv.seq_pages(2)
 assert(pages_seq2_after_cow[0] != pages_seq1[0])
 
--- Turn 3 attaches the same prefix and MUST see original value 2.0 (NOT -999.0)!
+// Turn 3 attaches the same prefix and MUST see original value 2.0 (NOT -999.0)!
 kv.alloc_seq(3)
 assert_eq(kv.attach_prefix(3, [10, 20, 30, 40]), 4)
 let kv3 = kv.read_kv(3)
 let k3 = kv3[0].to_list()
 assert_eq(k3[1][0][0], 2.0f32)
 
--- Free active sequences 2 and 3; cached radix prefix remains warm (2 pages used, 4 free out of 6 total)
+// Free active sequences 2 and 3; cached radix prefix remains warm (2 pages used, 4 free out of 6 total)
 kv.free_seq(2)
 kv.free_seq(3)
 assert_eq(kv.used_pages(), 2)
 
--- Automatic LRU Radix Reclamation: allocate a new sequence needing ALL 6 pages (12 tokens).
--- Allocator MUST automatically evict the 2 inactive radix-cached pages instead of OOMing!
+// Automatic LRU Radix Reclamation: allocate a new sequence needing ALL 6 pages (12 tokens).
+// Allocator MUST automatically evict the 2 inactive radix-cached pages instead of OOMing!
 kv.alloc_seq(4)
 kv.append_tokens(4, 12)
 assert_eq(kv.used_pages(), 6)
@@ -149,16 +149,16 @@ fn p5_2a_live_gpu_vram_radix_prefix_and_swap_under_quota() {
     for dev in available_devices() {
         let src = format!(
             r#"
-task required(d: dict<string, any>, key: string): any
+fn required(d: dict<string, any>, key: string) -> any {{
   let value = d.get(key)
-  if value == nil then
+  if value == nil {{
     assert(false, "missing allocator stat: " + key)
-  end
+  }}
   return value
-end
+}}
 
--- 4 physical pages x 2 tokens x 2 heads x 4 head_dim x f32 (each page = 2 * 2*2*4*4 = 128 bytes)
--- Hard quota = 384 bytes (3 pages max!)
+// 4 physical pages x 2 tokens x 2 heads x 4 head_dim x f32 (each page = 2 * 2*2*4*4 = 128 bytes)
+// Hard quota = 384 bytes (3 pages max!)
 let kv = kv_allocator(4, 2, 2, 4, "f32", "{dev}", 384)
 
 kv.alloc_seq(10)
@@ -169,11 +169,11 @@ kv.write_kv(10, 2, Tensor::full([2, 4], 3.5, "f32", "{dev}"), Tensor::full([2, 4
 kv.write_kv(10, 3, Tensor::full([2, 4], 4.5, "f32", "{dev}"), Tensor::full([2, 4], 40.5, "f32", "{dev}"))
 assert_eq(kv.cache_prefix(10, [1, 2, 3, 4]), 2)
 
--- Swap seq 10 out to host RAM; physical pages remain pinned in radix cache while seq 10 is swapped!
+// Swap seq 10 out to host RAM; physical pages remain pinned in radix cache while seq 10 is swapped!
 kv.swap_out(10)
 assert_eq(kv.is_swapped(10), true)
 
--- New seq 11 zero-copy attaches the warm GPU VRAM prefix (uses 0 extra pages!) + 1 new page (3/3 quota!)
+// New seq 11 zero-copy attaches the warm GPU VRAM prefix (uses 0 extra pages!) + 1 new page (3/3 quota!)
 kv.alloc_seq(11)
 assert_eq(kv.attach_prefix(11, [1, 2, 3, 4, 5, 6]), 4)
 kv.append_tokens(11, 2)
@@ -187,7 +187,7 @@ assert_eq(k11[3][0][0], 4.5f32)
 assert_eq(k11[5][0][0], 6.5f32)
 assert_eq(v11[2][0][0], 30.5f32)
 
--- Free seq 11; now swap_in seq 10 needs 2 pages under 3-page quota -> automatically reclaims LRU radix pages!
+// Free seq 11; now swap_in seq 10 needs 2 pages under 3-page quota -> automatically reclaims LRU radix pages!
 kv.free_seq(11)
 kv.swap_in(10)
 assert_eq(kv.is_swapped(10), false)
@@ -219,10 +219,10 @@ let x_f32 = Tensor::from_list([[1.0, -2.0, 0.5, 3.0, -1.5, 2.0], [-0.5, 1.5, 2.0
 let w_f32 = Tensor::from_list([[0.5, -0.25, 1.0, 0.0, -0.5, 0.75, 0.25, -1.0, 0.5, 0.125], [-0.5, 1.0, 0.25, -0.75, 0.5, 0.0, 1.0, 0.25, -0.5, 0.5], [1.0, 0.5, -0.5, 0.25, 1.0, -0.5, 0.0, 0.75, 0.25, -0.25], [0.25, -0.5, 0.75, 1.0, -0.25, 0.5, -0.5, 0.0, 1.0, 0.75], [-0.75, 0.25, 0.0, 0.5, 0.75, -1.0, 0.5, 0.25, -0.25, 1.0], [0.5, 0.75, -0.25, -0.5, 0.25, 1.0, -0.75, 0.5, 0.0, -0.5]], "f32")
 let b_f32 = Tensor::from_list([0.1, -0.2, 0.3, -0.4, 0.5, -0.1, 0.2, -0.3, 0.4, -0.5], "f32")
 
-let dag = trace_dag(fn(x, w, b)
+let dag = trace_dag(fn(x, w, b) {
   let h = ((x @ w) + b).relu()
   return (h * 0.5f32) + 1.0f32
-end, [x_f32, w_f32, b_f32]).fuse()
+}, [x_f32, w_f32, b_f32]).fuse()
 
 let y = dag.run([x_f32, w_f32, b_f32])
 let rep = dag.cost_report()

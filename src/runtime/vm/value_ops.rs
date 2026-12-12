@@ -108,6 +108,23 @@ pub fn index_value_tracked(
     }
 }
 
+/// Update a nominal struct field by name using copy-on-write slot storage.
+pub fn field_assign_value(obj: &mut Value, field: &Value, val: Value) -> MoraResult<()> {
+    match (obj, field) {
+        (Value::StructInstance { fields, def, .. }, Value::String(name)) => {
+            let slot = def.field_index(name).ok_or_else(|| {
+                MoraError::Runtime(format!("struct '{}' has no field '{name}'", def.name))
+            })?;
+            fields.set_slot_cow(slot, val);
+            Ok(())
+        }
+        (other, _) => Err(MoraError::Runtime(format!(
+            "cannot assign a field on {}",
+            type_name(other)
+        ))),
+    }
+}
+
 /// Update `obj[idx] = val` in place for lists and dicts.
 pub fn index_assign_value(obj: &mut Value, idx: &Value, val: &Value) -> MoraResult<()> {
     index_assign_value_fbip(obj, idx, val.clone(), None)

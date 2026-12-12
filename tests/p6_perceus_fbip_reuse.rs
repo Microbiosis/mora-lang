@@ -79,22 +79,22 @@ fn assert_close(got: &[f64], want: &[f64], ctx: &str) {
 #[test]
 fn p6_1_dict_inplace_reuse_preserves_aliases_across_opt_levels() {
     let src = r#"
-task build(n: int): dict<string, int>
-  let d: dict<string, int> = {}
-  let i = 0
-  while i < n
-    assign d = d.set("k" + str(i), i)
-    assign i = i + 1
-  end
+fn build(n: int) -> dict<string, int> {
+  let mut d: dict<string, int> = {}
+  let mut i = 0
+  while i < n {
+    d = d.set("k" + str(i), i)
+    i = i + 1
+  }
   return d
-end
+}
 
-task snapshot_then_grow(d: dict<string, int>): list<any>
+fn snapshot_then_grow(d: dict<string, int>) -> list<any> {
   let snap = d
   let grown = d.set("extra", 99).remove("k0")
   let out: list<any> = []
   return out.push(snap.len()).push(snap.get("extra")).push(snap.get("k0")).push(grown.len()).push(grown.get("extra")).push(grown.get("k0"))
-end
+}
 
 fbip_reset_stats()
 let big = build(200)
@@ -130,24 +130,24 @@ out.push(big.len()).push(big.get("k199")).push(chain.len()).push(chain.get("b"))
 #[test]
 fn p6_1_list_push_and_set_reuse_spine_with_live_snapshots_across_chunks() {
     let src = r#"
-task build(n: int): list<any>
-  let xs: list<int> = []
-  let snaps: list<list<int>> = []
-  let i = 0
-  while i < n
-    if i == 31 or i == 32 or i == 64 then
-      assign snaps = snaps.push(xs)
-    end
-    assign xs = xs.push(i)
-    assign i = i + 1
-  end
-  assign xs = xs.set(0, 1000).set(n - 1, 2000)
+fn build(n: int) -> list<any> {
+  let mut xs: list<int> = []
+  let mut snaps: list<list<int>> = []
+  let mut i = 0
+  while i < n {
+    if i == 31 or i == 32 or i == 64 {
+      snaps = snaps.push(xs)
+    }
+    xs = xs.push(i)
+    i = i + 1
+  }
+  xs = xs.set(0, 1000).set(n - 1, 2000)
   let s0 = snaps.get(0)
   let s1 = snaps.get(1)
   let s2 = snaps.get(2)
   let out: list<any> = []
   return out.push(xs.len()).push(xs.get(0)).push(xs.get(1)).push(xs.get(n - 1)).push(s0.len()).push(s1.len()).push(s2.len()).push(s2.get(0)).push(s2.get(63))
-end
+}
 
 fbip_reset_stats()
 let res = build(500)
@@ -173,21 +173,21 @@ res.push(fbip_stats())
 #[test]
 fn p6_1_std_mcp_server_builder_chain_reuses_tool_dict_in_place() {
     let src = r#"
-import "std/mcp"
+mod "std/mcp"
 
-task make_server(n: int): McpServer
-  let srv = server("fbip-demo", "1.0.0")
+fn make_server(n: int) -> McpServer {
+  let mut srv = server("fbip-demo", "1.0.0")
   let schema: dict<string, any> = {}
-  let i = 0
-  while i < n
-    assign srv = srv.tool("t" + str(i), "tool", schema, fn(args: dict<string, any>) i end)
-    assign i = i + 1
-  end
+  let mut i = 0
+  while i < n {
+    srv = srv.tool("t" + str(i), "tool", schema, fn(args: dict<string, any>) { i })
+    i = i + 1
+  }
   return srv
-end
+}
 
 fbip_reset_stats()
-let srv = make_server(64)
+let mut srv = make_server(64)
 let st = fbip_stats()
 let listed = json.parse(srv.handle_jsonrpc("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"tools/list\"}"))
 let out: list<any> = []
@@ -206,26 +206,26 @@ out.push(srv.tools.len()).push(listed.get("result").get("tools").len()).push(st)
 #[test]
 fn p6_1_cpu_tensor_inplace_reuse_and_safety_guards() {
     let src = r#"
-task residual(x: Tensor<f64, [4], cpu>, b: Tensor<f64, [4], cpu>): list<any>
+fn residual(x: Tensor<f64, [4], cpu>, b: Tensor<f64, [4], cpu>) -> list<any> {
   let p0 = x.storage_id()
   let y = ((x + b) * 2.0 - 1.0).silu().relu()
   let out: list<any> = []
   return out.push(p0 == y.storage_id()).push(y.to_list())
-end
+}
 
-task self_add(x: Tensor<f64, [3], cpu>): list<float>
+fn self_add(x: Tensor<f64, [3], cpu>) -> list<float> {
   return (x + x).to_list()
-end
+}
 
-task view_guard(m: Tensor<f64, [2, 2], cpu>): list<any>
+fn view_guard(m: Tensor<f64, [2, 2], cpu>) -> list<any> {
   let v = m.transpose()
   let y = m + 10.0
   return [v.to_list(), y.to_list()]
-end
+}
 
-task loss(w: Tensor<f64, [2], cpu>): float
+fn loss(w: Tensor<f64, [2], cpu>) -> float {
   return ((w + 1.0) * 2.0).sum()
-end
+}
 
 fbip_reset_stats()
 let r = residual(tensor([1.0, -2.0, 0.5, 3.0]), tensor([0.5, 0.5, 0.5, 0.5]))
@@ -321,12 +321,12 @@ fn p6_1_gpu_vram_tensor_inplace_reuse_when_hardware_present() {
     };
     let src = format!(
         r#"
-task chain(x: Tensor<f64, [8], any>): list<any>
+fn chain(x: Tensor<f64, [8], any>) -> list<any> {{
   let p0 = x.storage_id()
   let y = ((x + 1.0) * 2.0).relu()
   let out: list<any> = []
   return out.push(p0 == y.storage_id()).push(y.is_vram_resident()).push(y.to_device("cpu").to_list())
-end
+}}
 
 fbip_reset_stats()
 let x = tensor([-3.0, -1.0, 0.0, 0.5, 1.0, 2.0, 3.0, 4.0]).to_device("{dev}")
@@ -390,13 +390,13 @@ res.push(out).push(fbip_stats())
 #[test]
 fn p6_1_borrow_inference_marks_read_only_params() {
     let src = r#"
-task inspect_len(d: dict<string, int>): int
+fn inspect_len(d: dict<string, int>) -> int {
   return d.len()
-end
+}
 
-task grow(d: dict<string, int>): dict<string, int>
+fn grow(d: dict<string, int>) -> dict<string, int> {
   return d.set("z", 9)
-end
+}
 
 let base = {"a": 1}
 [inspect_len(base), grow(base).len()]
@@ -425,12 +425,12 @@ fn p6_1_dead_main_global_transfers_ownership_out_of_its_slot() {
     // Perceus pass transfers the ownership out of that slot, so the callee sees a uniquely
     // owned buffer and can reuse it in place instead of cloning it.
     let src = r#"
-task consume(x: Tensor<f64, [4], cpu>): list<any>
+fn consume(x: Tensor<f64, [4], cpu>) -> list<any> {
   let p0 = x.storage_id()
   let y = x + 1.0
   let out: list<any> = []
   return out.push(p0 == y.storage_id()).push(y.to_list())
-end
+}
 
 fbip_reset_stats()
 let x = tensor([1.0, 2.0, 3.0, 4.0])
@@ -507,28 +507,28 @@ let y = x + 1.0
 #[test]
 fn p6_1_morac_aot_bytecode_preserves_fbip_reuse() {
     let src = r#"
-task required_stat(key: string): int
+fn required_stat(key: string) -> int {
   let value = fbip_stats().get(key)
-  if value == nil then
+  if value == nil {
     assert(false, "missing FBIP stat: " + key)
     return 0
-  else
+  } else {
     return value
-  end
-end
+  }
+}
 
-task build(n: int): list<int>
-  let xs: list<int> = []
-  let i = 0
-  while i < n
-    assign xs = xs.push(i)
-    assign i = i + 1
-  end
+fn build(n: int) -> list<int> {
+  let mut xs: list<int> = []
+  let mut i = 0
+  while i < n {
+    xs = xs.push(i)
+    i = i + 1
+  }
   return xs
-end
+}
 
 fbip_reset_stats()
-let xs = build(300)
+let mut xs = build(300)
 let st = fbip_stats()
 print(str(xs.len()) + ":" + str(required_stat("list_inplace_reuses") >= 290))
 "#;
@@ -571,17 +571,17 @@ print(str(xs.len()) + ":" + str(required_stat("list_inplace_reuses") >= 290))
 #[test]
 fn p6_1_std_http_router_builder_chain_reuses_route_spine_in_place() {
     let src = r#"
-import "std/net/http"
+mod "std/net/http"
 
-task build(n: int): any
-  let r = router()
-  let i = 0
-  while i < n
-    assign r = r.get("/p" + str(i), fn(req: any) 1 end)
-    assign i = i + 1
-  end
+fn build(n: int) -> any {
+  let mut r = router()
+  let mut i = 0
+  while i < n {
+    r = r.get("/p" + str(i), fn(req: any) { 1 })
+    i = i + 1
+  }
   return r
-end
+}
 
 fbip_reset_stats()
 let rr = build(64)
@@ -644,25 +644,25 @@ out.push(k_err < 1e-6f32).push(v_err < 1e-6f32).push(fbip_stats())
 #[test]
 fn p6_1_fbip_reuse_keeps_branch_and_closure_aliases_intact() {
     let src = r#"
-task branch_alias(flag: bool): list<any>
-  let d: dict<string, int> = {"a": 1}
+fn branch_alias(flag: bool) -> list<any> {
+  let mut d: dict<string, int> = {"a": 1}
   let alias = d
-  if flag then
-    assign d = d.set("b", 2)
-  else
-    assign d = d.set("c", 3)
-  end
+  if flag {
+    d = d.set("b", 2)
+  } else {
+    d = d.set("c", 3)
+  }
   let out: list<any> = []
   return out.push(alias.len()).push(alias.get("b")).push(alias.get("c")).push(d.len())
-end
+}
 
-task closure_alias(): list<any>
+fn closure_alias() -> list<any> {
   let xs: list<int> = [1, 2, 3]
-  let f = fn(x: int) x + xs.len() end
+  let f = fn(x: int) { x + xs.len() }
   let grown = xs.push(4)
   let out: list<any> = []
   return out.push(f(0)).push(grown.len()).push(xs.len())
-end
+}
 
 fbip_reset_stats()
 let b1 = branch_alias(true)
@@ -711,36 +711,36 @@ out.push(b1).push(b2).push(c1).push(st)
 #[test]
 fn p6_1_struct_field_reuse_is_independent_of_projection_order() {
     let src = r#"
-export struct Holder
+pub struct Holder {
   data: dict<string, int>
   tag: dict<string, int>
-end
+}
 
--- The mutated field is projected FIRST: `self` is still live when `self.data` is read.
-task mutate_data_first(self: Holder, i: int): Holder
+// The mutated field is projected FIRST: `self` is still live when `self.data` is read.
+fn mutate_data_first(self: Holder, i: int) -> Holder {
   return Holder(data = self.data.set("k" + str(i), i), tag = self.tag)
-end
+}
 
--- The mutated field is projected LAST.
-task mutate_data_last(self: Holder, i: int): Holder
+// The mutated field is projected LAST.
+fn mutate_data_last(self: Holder, i: int) -> Holder {
   let tg = self.tag
   let dt = self.data
   return Holder(data = dt.set("k" + str(i), i), tag = tg)
-end
+}
 
-task build(n: int, variant: string): any
-  let h = Holder(data = {}, tag = {"t": 0})
-  let i = 0
-  while i < n
-    if variant == "first" then
-      assign h = mutate_data_first(h, i)
-    else
-      assign h = mutate_data_last(h, i)
-    end
-    assign i = i + 1
-  end
+fn build(n: int, variant: string) -> any {
+  let mut h = Holder(data = {}, tag = {"t": 0})
+  let mut i = 0
+  while i < n {
+    if variant == "first" {
+      h = mutate_data_first(h, i)
+    } else {
+      h = mutate_data_last(h, i)
+    }
+    i = i + 1
+  }
   return h
-end
+}
 
 fbip_reset_stats()
 let a = build(64, "first")
@@ -769,22 +769,22 @@ out.push(a.data.len()).push(b.data.len()).push(sa).push(sb)
 #[test]
 fn p6_1_struct_projection_with_zero_arg_impl_method_and_continuation_is_sound() {
     let src = r#"
-struct Boxed
+struct Boxed {
   data: dict<string, int>
   tag: dict<string, int>
-end
+}
 
-impl Boxed
-  task summary(self): int
+impl Boxed {
+  fn summary(self) -> int {
     return self.data.len()
-  end
-end
+  }
+}
 
-task field_then_method(b: Boxed): list<int>
+fn field_then_method(b: Boxed) -> list<int> {
   let d2 = b.data.set("extra", 99)
   let orig_n = b.summary()
   return [d2.len(), orig_n]
-end
+}
 
 fbip_reset_stats()
 let mix = field_then_method(Boxed(data = {"a": 1}, tag = {"t": 0}))
@@ -798,7 +798,7 @@ let replay_sum = handle Eff {
   resume(10) * 1000 + resume(20)
 }
 
--- Top-level `<main>`-private global struct projection order parity (`data` projected first vs last).
+// Top-level `<main>`-private global struct projection order parity (`data` projected first vs last).
 fbip_reset_stats()
 let g1 = Boxed(data = {"a": 1}, tag = {"t": 0})
 let g1_next = Boxed(data = g1.data.set("b", 2), tag = g1.tag)
@@ -842,51 +842,51 @@ out.push(mix).push(replay_sum).push(g1_next.data.len()).push(g2_next.tag.len()).
 #[test]
 fn p6_1_borrowed_params_elide_caller_clones_across_inspections_and_reductions() {
     let src = r#"
-struct Holder
+struct Holder {
   data: dict<string, int>
   tag: dict<string, int>
-end
+}
 
-task check_tensor_stats(t: Tensor<f64, [4], cpu>): bool
+fn check_tensor_stats(t: Tensor<f64, [4], cpu>) -> bool {
   return t.sum() > 0.0 and t.max() < 1000.0
-end
+}
 
-task inspect_holder(h: Holder): int
+fn inspect_holder(h: Holder) -> int {
   let tv = h.tag.get("t")
   return h.data.len() + int(tv != nil)
-end
+}
 
-task transitive_inspect(h: Holder): int
+fn transitive_inspect(h: Holder) -> int {
   return inspect_holder(h)
-end
+}
 
-task leak_field(h: Holder): dict<string, int>
+fn leak_field(h: Holder) -> dict<string, int> {
   return h.data
-end
+}
 
-task peer_check(borrowed: dict<string, int>, mutated: dict<string, int>): list<int>
+fn peer_check(borrowed: dict<string, int>, mutated: dict<string, int>) -> list<int> {
   return [borrowed.len(), mutated.set("second", 3).len()]
-end
+}
 
-task loop_driver(n: int): list<any>
-  let h = Holder(data = {}, tag = {"t": 1})
-  let t = tensor([1.0, 2.0, 3.0, 4.0])
-  let acc = 0
-  let i = 0
-  while i < n
-    if check_tensor_stats(t) then
-      assign acc = acc + transitive_inspect(h)
-    end
-    assign h = Holder(data = h.data.set("k" + str(i), i), tag = h.tag)
-    assign t = t + 1.0
-    assign i = i + 1
-  end
+fn loop_driver(n: int) -> list<any> {
+  let mut h = Holder(data = {}, tag = {"t": 1})
+  let mut t = tensor([1.0, 2.0, 3.0, 4.0])
+  let mut acc = 0
+  let mut i = 0
+  while i < n {
+    if check_tensor_stats(t) {
+      acc = acc + transitive_inspect(h)
+    }
+    h = Holder(data = h.data.set("k" + str(i), i), tag = h.tag)
+    t = t + 1.0
+    i = i + 1
+  }
   let d_single = {"only": 1}
   let hazard = peer_check(d_single, d_single.set("second", 2))
   let leaked = leak_field(h)
   let out: list<any> = []
   return out.push(acc).push(leaked.len()).push(t.to_list()).push(hazard)
-end
+}
 
 fbip_reset_stats()
 let res = loop_driver(50)
@@ -936,23 +936,23 @@ res.push(fbip_stats())
 #[test]
 fn p6_1_math_module_and_tensor_log_sin_cos_reuse_host_and_vram_in_place() {
     let src = r#"
-task math_mod_chain(x: Tensor<f64, [4], cpu>): list<any>
+fn math_mod_chain(x: Tensor<f64, [4], cpu>) -> list<any> {
   let p0 = x.storage_id()
   let y = math.cos(math.sin(math.log(math.exp(x))))
   let out: list<any> = []
   return out.push(p0 == y.storage_id()).push(y.to_list())
-end
+}
 
-task method_chain(x: Tensor<f64, [4], cpu>): list<any>
+fn method_chain(x: Tensor<f64, [4], cpu>) -> list<any> {
   let p0 = x.storage_id()
   let y = x.exp().log().sin().cos()
   let out: list<any> = []
   return out.push(p0 == y.storage_id()).push(y.to_list())
-end
+}
 
-task grad_target(w: Tensor<f64, [2], cpu>): float
+fn grad_target(w: Tensor<f64, [2], cpu>) -> float {
   return math.sin(w.log()).sum()
-end
+}
 
 fbip_reset_stats()
 let m1 = math_mod_chain(tensor([0.2, 0.5, 1.0, 1.5]))
@@ -997,11 +997,11 @@ fn p6_1_over_64_operands_transfer_ownership_and_nested_handlers_keep_barrier_cou
     let big_list = elems.join(", ");
     let src = format!(
         r#"
-task big_arity(): int
+fn big_arity() -> int {{
   let hi = {{"k": 1}}
   let xs = [{big_list}]
   return xs.len()
-end
+}}
 
 let nested = handle Outer {{
   let a = handle Inner {{
@@ -1015,14 +1015,14 @@ let nested = handle Outer {{
   resume(1) + resume(2)
 }}
 
-let caught = try_call(fn()
+let caught = try_call(fn() {{
   handle Boom {{
     let bad = 1 / 0
     bad
   }} {{
     resume(0)
   }}
-end)
+}})
 
 [big_arity(), nested, int(caught.is_err())]
 "#
@@ -1038,7 +1038,7 @@ end)
         big_reg_elems.push_str(&format!("r{i}"));
     }
     let ir_probe = format!(
-        "task many(): list<int>\n{big_lets}  return [{big_reg_elems}]\nend\nmany().len()\n"
+        "fn many() -> list<int> {{\n{big_lets}  return [{big_reg_elems}]\n}}\nmany().len()\n"
     );
     let (mut prog, _) =
         mora::test_support::pipeline::compile(&ir_probe).expect("compile >64-input ListLit");
@@ -1079,18 +1079,18 @@ end)
 #[test]
 fn p6_1_borrowed_and_owned_receivers_observe_the_same_nominal_methods() {
     let src = r#"
-enum Verdict
+enum Verdict {
   Ok
   Err
-end
-impl Verdict
-  task is_ok(self): int
+}
+impl Verdict {
+  fn is_ok(self) -> int {
     return 41
-  end
-end
-task borrowed_scalar(t: any): int
+  }
+}
+fn borrowed_scalar(t: any) -> int {
   return t.len()
-end
+}
 let scalar = Tensor::ones([], "f64")
 let custom = Verdict::Err
 let own = Verdict::Ok.is_ok()
@@ -1110,16 +1110,16 @@ let own = Verdict::Ok.is_ok()
 #[test]
 fn p6_1_owned_pattern_and_concatenation_preserve_live_values() {
     let src = r#"
-enum Packet
+enum Packet {
   Data(dict<string, int>)
   Empty
-end
-task update(p: Packet): dict<string,int>
-  return match p with
+}
+fn update(p: Packet) -> dict<string,int> {
+  return match p {
     Packet::Empty -> {}
     Packet::Data(d) -> d.set("two", 2)
-  end
-end
+  }
+}
 fbip_reset_stats()
 let extended = update(Packet::Data({"one": 1}))
 let moves = fbip_stats().get("dict_inplace_reuses")
@@ -1149,19 +1149,19 @@ out.push(extended.len()).push(moves).push(again.len()).push(source.len()).push(s
     assert_eq!(v[7], Value::String("原".into()));
     assert_eq!(floats(&v[8]), [4., 6.]);
     let repeated = run(r#"
-task read_twice(d: dict<string,int>): list<int>
-  return match d with
+fn read_twice(d: dict<string,int>) -> list<int> {
+  return match d {
     {a: first, a: second, ..} -> [first, second]
     _ -> []
-  end
-end
+  }
+}
 read_twice({"a": 7})
 "#);
     assert_eq!(floats(&repeated), [7., 7.]);
     let counts = items(run(r#"
-task append(left: list<int>): list<int>
+fn append(left: list<int>) -> list<int> {
   return left + [31,32,33]
-end
+}
 fbip_reset_stats()
 let result = append([1,2])
 let hits = fbip_stats().get("list_inplace_reuses")
@@ -1187,29 +1187,29 @@ out.push(result).push(hits)
 #[test]
 fn p6_1_norm_storage_and_live_tapes() {
     let src = r#"
-task norms(x: any): list<any>
+fn norms(x: any) -> list<any> {
   let id = x.storage_id()
   let y = x.rms_norm(0.00001)
   let mid = y.storage_id()
   let z = y.layer_norm(0.00001)
   let out: list<any> = []
   return out.push(id == mid).push(mid == z.storage_id()).push(z.to_device("cpu").to_list()).push(z.requires_grad())
-end
+}
 fbip_reset_stats()
 let r = norms(tensor([1.0,2.0,3.0], requires_grad = true))
 let hits = fbip_stats().get("tensor_host_reuses")
-let loss = fn(x: Tensor<f64,[3],cpu>)
+let loss = fn(x: Tensor<f64,[3],cpu>) {
   let y = x * 2.0
   return (y.rms_norm() * tensor([1.0,2.0,-3.0])).sum()
-end
+}
 let x = tensor([1.0,2.0,3.0])
 let direction = tensor([1.0,0.0,0.0])
 let g = grad(loss)(x)
 let tangent = jvp(loss, x, direction)[1]
 let graph = trace_dag(loss, x).run(x)
-let checked = no_grad
+let checked = no_grad {
   norms(tensor([1.0,2.0,3.0], requires_grad = true))
-end
+}
 let out: list<any> = []
 out.push(r).push(hits).push(g.to_list()).push(float(tangent.item())).push(float(graph.item())).push(float(loss(x))).push(checked)
 "#;
@@ -1232,16 +1232,16 @@ out.push(r).push(hits).push(g.to_list()).push(float(tangent.item())).push(float(
 #[test]
 fn p6_1_real_adamw_step_and_no_grad_transformer() {
     let src = r#"
-import "std/nn/layers"
-import "std/nn/optim"
+mod "std/nn/layers"
+mod "std/nn/optim"
 let cfg = ModelConfig(vocab_size = 12, d_model = 8, n_layers = 1, n_heads = 2, n_kv_heads = 1, d_ff = 16, dtype = "f32", device = "cpu")
 let model = causal_lm_init(cfg, 0.15)
 let ids = [1,2,3]
 let targets = [2,3,4]
 let params = model.parameters()
-let loss = fn(ps: list<DynTensor>)
+let loss = fn(ps: list<DynTensor>) {
   return cross_entropy_loss(model.with_parameters(ps).forward(ids), targets)
-end
+}
 let vg = value_and_grad(loss)(params)
 let opt = adamw_new(params, 0.01)
 fbip_reset_stats()
@@ -1250,17 +1250,17 @@ let step_hits = fbip_stats().get("tensor_host_reuses")
 let trained = model.with_parameters(update.params)
 let reference = trained.forward(ids)
 fbip_reset_stats()
-let inference = no_grad
+let inference = no_grad {
   trained.forward(ids)
-end
+}
 let forward_hits = fbip_stats().get("tensor_host_reuses")
-let ref_diff = unpack reference as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> in
+let ref_diff = unpack reference as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> {
   float((a - b).abs().max())
-end
+}
 let init_logits = model.forward(ids)
-let train_diff = unpack init_logits as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> in
+let train_diff = unpack init_logits as a: Tensor<D, S, Dev>, inference as b: Tensor<D, S, Dev> {
   float((a - b).abs().max())
-end
+}
 assert(ref_diff < 0.00001)
 assert(train_diff > 0.00001)
 assert(float(loss(params)) == float(vg[0]))
@@ -1277,14 +1277,14 @@ fn p6_1_gpu_row_norm_preserves_vram_and_row_boundaries() {
         for dtype in ["f32", "f64", "f16", "bf16"] {
             let src = format!(
                 r#"
-task norm(x: any): list<any>
+fn norm(x: any) -> list<any> {{
   let id = x.storage_id()
   let y = x.rms_norm(0.00001)
   let id2 = y.storage_id()
   let z = y.layer_norm(0.00001)
   let out: list<any> = []
   return out.push(id == id2 and id2 == z.storage_id()).push(z.to_device("cpu").to_list())
-end
+}}
 let x = tensor([[1.0,2.0,3.0], [6.0,4.0,2.0], [2.0,2.0,2.0]])
 fbip_reset_stats()
 let target = norm(x.to_dtype("{dtype}").to_device("{dev}"))
@@ -1441,33 +1441,33 @@ fn p6_1_custom_impl_method_borrow_summary_matches_runtime_dispatch() {
     // name table: here Verdict::is_ok(self) returns self, so a wrapper returning x.is_ok()
     // must not borrow x (the value escapes through the wrapper's return).
     let src = r#"
-enum Verdict
+enum Verdict {
   Ok
   Err
-end
+}
 
-impl Verdict
-  task is_ok(self): Verdict
+impl Verdict {
+  fn is_ok(self) -> Verdict {
     return self
-  end
+  }
 
-  task code(self): int
+  fn code(self) -> int {
     return 41
-  end
-end
+  }
+}
 
-task wrap(x: Verdict): Verdict
+fn wrap(x: Verdict) -> Verdict {
   return x.is_ok()
-end
+}
 
-task read_only(x: Verdict): int
+fn read_only(x: Verdict) -> int {
   return x.code()
-end
+}
 
-let wrapped = match wrap(Verdict::Ok) with
+let wrapped = match wrap(Verdict::Ok) {
   Verdict::Ok -> 1
   Verdict::Err -> 0
-end
+}
 let out: list<any> = []
 out.push(wrapped).push(read_only(Verdict::Err))
 "#;
@@ -1515,18 +1515,18 @@ fn p6_1_borrowed_calls_do_not_clone_the_outer_arc() {
     // thread: a borrowing call loop must add none, while `borrowed_call_elisions` proves the
     // borrow path (not a copy) was actually taken.
     let src = r#"
-task read_len(d: dict<string, int>): int
+fn read_len(d: dict<string, int>) -> int {
   return d.len()
-end
+}
 
 let base = {"a": 1, "b": 2}
 fbip_reset_stats()
-let i = 0
-let total = 0
-while i < 9
-  assign total = total + read_len(base)
-  assign i = i + 1
-end
+let mut i = 0
+let mut total = 0
+while i < 9 {
+  total = total + read_len(base)
+  i = i + 1
+}
 let stats = fbip_stats()
 let out: list<any> = []
 out.push(total).push(stats.get("regslot_heap_clones")).push(stats.get("borrowed_call_elisions"))
@@ -1548,48 +1548,48 @@ out.push(total).push(stats.get("regslot_heap_clones")).push(stats.get("borrowed_
 #[test]
 fn p6_1_trait_default_method_borrow_summary_handles_escape_and_borrow() {
     let src = r#"
-struct BoxVal
+struct BoxVal {
   payload: dict<string, int>
-end
+}
 
-trait ProbeTrait
-  task size(self): int
+trait ProbeTrait {
+  fn size(self) -> int
 
-  task is_ok(self): any
+  fn is_ok(self) -> any {
     return self
-  end
+  }
 
-  task peek_len(self): int
+  fn peek_len(self) -> int {
     return self.size()
-  end
-end
+  }
+}
 
-impl ProbeTrait for BoxVal
-  task size(self): int
+impl ProbeTrait for BoxVal {
+  fn size(self) -> int {
     return type_of(self).len()
-  end
-end
+  }
+}
 
-task wrap_default(b: BoxVal): any
+fn wrap_default(b: BoxVal) -> any {
   return b.is_ok()
-end
+}
 
-task read_default(b: BoxVal): int
+fn read_default(b: BoxVal) -> int {
   return b.peek_len()
-end
+}
 
-task run_loop(same: BoxVal): list<any>
+fn run_loop(same: BoxVal) -> list<any> {
   fbip_reset_stats()
-  let i = 0
-  let total = 0
-  while i < 6
-    assign total = total + read_default(same)
-    assign i = i + 1
-  end
+  let mut i = 0
+  let mut total = 0
+  while i < 6 {
+    total = total + read_default(same)
+    i = i + 1
+  }
   let stats = fbip_stats()
   let out: list<any> = []
   return out.push(total).push(same.payload.len()).push(stats.get("regslot_heap_clones")).push(stats.get("borrowed_call_elisions"))
-end
+}
 
 let item = BoxVal(payload = {"a": 1, "b": 2})
 let same = wrap_default(item)
@@ -1653,15 +1653,15 @@ fn p6_1_verifier_rejects_clobbered_borrow_mutated_borrowed_param_and_unsound_pro
 
     // 1. Clobbering a `BorrowLocal` source via DropLocal / FreshLocalCell / MatchPattern must fail verification.
     let borrow_src = r#"
-task inspect(d: dict<string, int>): int
+fn inspect(d: dict<string, int>) -> int {
   return d.len()
-end
+}
 
-task caller(): int
+fn caller() -> int {
   let d = {"a": 1}
   let n = inspect(d)
   return n + d.len()
-end
+}
 
 caller()
 "#;
@@ -1783,14 +1783,14 @@ caller()
 
     // 3. `ProjectField` followed by a non-ProjectField use, duplicate field read, or block escape must fail.
     let proj_src = r#"
-struct Pair
+struct Pair {
   a: int
   b: int
-end
+}
 
-task extract(p: Pair): int
+fn extract(p: Pair) -> int {
   return p.a + p.b
-end
+}
 
 extract(Pair(a = 1, b = 2))
 "#;
@@ -1877,24 +1877,24 @@ extract(Pair(a = 1, b = 2))
 #[test]
 fn p6_1_borrowed_param_survives_first_class_closure_snapshot() {
     let helper_src = r#"
-export task inner(d: dict<string, int>, cb: any): int
+pub fn inner(d: dict<string, int>, cb: any) -> int {
   let n = d.len()
   return n + cb()
-end
+}
 
-export task outer(): int
+pub fn outer() -> int {
   let d = {"a": 1, "b": 2}
-  let cb = fn() d.len() end
+  let cb = fn() { d.len() }
   let r = inner(d, cb)
   return r + d.len()
-end
+}
 "#;
     let module_sources = mora::typeck::modules::VirtualModules::from([(
         "helper".to_string(),
         helper_src.to_string(),
     )]);
     let main_src = r#"
-import "helper"
+mod "helper"
 outer()
 "#;
     let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_modules(

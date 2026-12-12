@@ -59,21 +59,21 @@ fn match_compiles() {
 
 #[test]
 fn task_compiles() {
-    let prog = compile_ok("task main()\n  print(1)\nend");
+    let prog = compile_ok("fn main() {\n  print(1)\n}");
     assert!(!prog.functions.is_empty());
 }
 
 #[test]
 fn import_compiles() {
     // import 语句编译成功（文件不存在时 parser 不验证，运行时才报错）
-    let result = mora::test_support::pipeline::compile("import \"some_module\"");
+    let result = mora::test_support::pipeline::compile("mod \"some_module\"");
     // import 可能因文件不存在在编译阶段就失败，这是可接受的
     assert!(result.is_ok() || result.is_err(), "import should not panic");
 }
 
 #[test]
 fn closure_compiles() {
-    let prog = compile_ok("let f = fn(x) x * 2 end\nprint(f(5))");
+    let prog = compile_ok("let f = fn(x) { x * 2 }\nprint(f(5))");
     assert!(
         !prog.functions[prog.entry.0 as usize].blocks[0]
             .insts
@@ -104,7 +104,7 @@ fn mcp_tool_compiles() {
 
 #[test]
 fn fn_block_body_compiles() {
-    let prog = compile_ok("fn(x)\n  return x\nend");
+    let prog = compile_ok("fn(x) {\n  return x\n}");
     assert!(
         !prog.functions[prog.entry.0 as usize].blocks[0]
             .insts

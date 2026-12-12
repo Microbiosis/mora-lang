@@ -36,12 +36,12 @@ mod tests {
     fn lowers_and_verifies_control_flow_and_loops() {
         let src = r#"
 let total = 0i
-for x in [1i, 2i, 3i, 4i]
-  if x == 3i
+for x in [1i, 2i, 3i, 4i] {
+  if x == 3i {
     continue
-  end
+  }
   let total = total + x
-end
+}
 total
 "#;
         for opt in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {
@@ -53,12 +53,12 @@ total
     #[test]
     fn constant_folding_and_dead_branch_elimination() {
         let src = r#"
-if true
+if true {
   10i + 32i
-else
+} else {
   print("dead branch")
   999i
-end
+}
 "#;
         let prog = compile_ctrl(src, OptLevel::Aggressive);
         let main = prog.func(prog.entry);
@@ -89,10 +89,10 @@ end
     #[test]
     fn preserves_fallible_ops_when_dce_runs() {
         let src = r#"
-task test(x)
+fn test(x) {
   let _unused = x / 0i
   return 1i
-end
+}
 "#;
         let prog = compile_ctrl(src, OptLevel::Aggressive);
         let test_fn = prog
@@ -117,14 +117,14 @@ end
     #[test]
     fn preserves_fallible_ops_in_zero_trip_loop_licm() {
         let src = r#"
-task f(n)
-  let i = 0i
-  while i < 0i
+fn f(n) {
+  let mut i = 0i
+  while i < 0i {
     let bad = n / 0i
     i = i + 1i
-  end
+  }
   return 7i
-end
+}
 "#;
         let prog = compile_ctrl(src, OptLevel::Aggressive);
         let f_fn = prog
@@ -145,17 +145,17 @@ end
     #[test]
     fn short_circuit_and_match_guards_lower_cleanly() {
         let src = r#"
-task bump() : bool
+fn bump() -> bool {
   print("BUMP")
   return true
-end
+}
 let a = true or bump()
 let b = false and bump()
-let m = match -5i with
+let m = match -5i {
   x when x > 0i -> 1i
   x when x < 0i -> 2i
   _ -> 0i
-end
+}
 m
 "#;
         for opt in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {
@@ -195,14 +195,14 @@ let r2 = handle Choice {
     #[test]
     fn closure_capture_promotes_mutated_outer_local_to_shared() {
         let src = r#"
-task make_counter()
-  let n = 0i
-  let inc = fn()
+fn make_counter() {
+  let mut n = 0i
+  let inc = fn() {
     n = n + 1i
     return n
-  end
+  }
   return inc
-end
+}
 "#;
         let prog = compile_ctrl(src, OptLevel::Basic);
         let maker = prog

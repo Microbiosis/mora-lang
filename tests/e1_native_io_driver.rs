@@ -143,13 +143,13 @@ fn concurrent_readers_on_one_stream_are_all_woken() {
     let src = r#"
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
-let server = spawn fn()
+let server = spawn fn() {
   let c = listener.accept()
-  let h1 = spawn fn() return c.read_line() end
-  let h2 = spawn fn() return c.read_line() end
+  let h1 = spawn fn() { return c.read_line() }
+  let h2 = spawn fn() { return c.read_line() }
   sleep(800)
   return [h1.is_done(), h2.is_done()]
-end
+}
 let client = tcp_connect(addr)
 sleep(250)
 client.write("a\n")
@@ -191,7 +191,7 @@ let c1 = listener.accept()
 s1.write("x\n")
 let first = c1.read_line()
 s1.close()
--- 关闭之后再做一次完整的 I/O 往返
+// 关闭之后再做一次完整的 I/O 往返
 let s2 = tcp_connect(addr)
 let c2 = listener.accept()
 s2.write("y\n")

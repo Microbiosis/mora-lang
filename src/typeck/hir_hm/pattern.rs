@@ -19,7 +19,14 @@ impl Inferencer {
                     Some(ty) if is_covered_type(&ty) => ty,
                     _ => self.hm.fresh_type_var(),
                 };
-                self.bind_current(name.clone(), Binding { ty, callable: None });
+                self.bind_current(
+                    name.clone(),
+                    Binding {
+                        mutable: false,
+                        ty,
+                        callable: None,
+                    },
+                );
             }
             HirPattern::Tuple(items) => {
                 let elem_tys = match &resolved {

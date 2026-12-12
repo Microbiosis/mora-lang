@@ -781,7 +781,7 @@ mod tests {
 
     #[test]
     fn hir_std_module_symbols_are_available() {
-        let (symbols, errors) = collect_hir("import \"std/json\"\n", &[]);
+        let (symbols, errors) = collect_hir("mod \"std/json\"\n", &[]);
         assert!(errors.is_empty(), "std import 不应报错: {errors:?}");
         let parse_ty = binding_type(&symbols, "json_parse").expect("std/json 的导出 task 必须可见");
         assert!(
@@ -799,11 +799,8 @@ mod tests {
 
     #[test]
     fn hir_export_visibility_is_enforced() {
-        let module = "export task pub_fn(x: int): int\n  return x\nend\n\
-                      task priv_fn(x: int): int\n  return x\nend\n\
-                      export let pub_value = 10\n\
-                      let priv_value = 20\n";
-        let (symbols, errors) = collect_hir("import \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
+        let module = "pub fn pub_fn(x: int) -> int {\n  return x\n}\nfn priv_fn(x: int) -> int {\n  return x\n}\npub let pub_value = 10\nlet priv_value = 20\n";
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
         assert!(errors.is_empty(), "{errors:?}");
         assert!(matches!(
             binding_type(&symbols, "pub_fn"),
@@ -826,14 +823,10 @@ mod tests {
 
     #[test]
     fn hir_exported_enum_is_visible() {
-        let module = "export enum Color\n  Red\n  Blue\nend\n\
-                      enum Private\n  Hidden\nend\n";
-        let (symbols, errors) = collect_hir("import \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
+        let module = "pub enum Color {\n  Red\n  Blue\n}\nenum Private {\n  Hidden\n}\n";
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
         assert!(errors.is_empty(), "{errors:?}");
-        let color = symbols
-            .enum_defs
-            .get("Color")
-            .expect("export enum 必须可见");
+        let color = symbols.enum_defs.get("Color").expect("pub enum 必须可见");
         assert_eq!(
             color
                 .variants
@@ -851,13 +844,13 @@ mod tests {
     #[test]
     fn hir_nested_import_propagates_symbols_and_types() {
         let modules = [
-            ("mod_b.mora", "export let base = 41\n"),
+            ("mod_b.mora", "pub let base = 41\n"),
             (
                 "mod_a.mora",
-                "import \"mod_b.mora\"\nexport let derived = base + 1\n",
+                "mod \"mod_b.mora\"\npub let derived = base + 1\n",
             ),
         ];
-        let (symbols, errors) = collect_hir("import \"mod_a.mora\"\n", &modules);
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &modules);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
             binding_type(&symbols, "derived"),
@@ -874,11 +867,10 @@ mod tests {
     #[test]
     fn hir_cross_module_nominal_conflict_is_reported() {
         let modules = [
-            ("mod_a.mora", "export struct P\n  x: int\nend\n"),
-            ("mod_b.mora", "export struct P\n  y: string\nend\n"),
+            ("mod_a.mora", "pub struct P {\n  x: int\n}\n"),
+            ("mod_b.mora", "pub struct P {\n  y: string\n}\n"),
         ];
-        let (symbols, errors) =
-            collect_hir("import \"mod_a.mora\"\nimport \"mod_b.mora\"\n", &modules);
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\nmod \"mod_b.mora\"\n", &modules);
         assert_eq!(
             errors.len(),
             1,
@@ -898,22 +890,19 @@ mod tests {
         let modules = [
             (
                 "mod_a.mora",
-                "export struct Box\n  value: int\nend\n\
-                 export impl Box\n  task get(self): int\n    return self.value\n  end\nend\n",
+                "pub struct Box {\n  value: int\n}\npub impl Box {\n  fn get(self) -> int {\n    return self.value\n  }\n}\n",
             ),
             (
                 "mod_b.mora",
-                "struct Hidden\n  value: int\nend\n\
-                 impl Hidden\n  task peek(self): int\n    return self.value\n  end\nend\n",
+                "struct Hidden {\n  value: int\n}\nimpl Hidden {\n  fn peek(self) -> int {\n    return self.value\n  }\n}\n",
             ),
             (
                 "mod_c.mora",
-                "struct Mystery\n  value: int\nend\n\
-                 export impl Mystery\n  task reveal(self): int\n    return self.value\n  end\nend\n",
+                "struct Mystery {\n  value: int\n}\npub impl Mystery {\n  fn reveal(self) -> int {\n    return self.value\n  }\n}\n",
             ),
         ];
         let (symbols, errors) = collect_hir(
-            "import \"mod_a.mora\"\nimport \"mod_b.mora\"\nimport \"mod_c.mora\"\n",
+            "mod \"mod_a.mora\"\nmod \"mod_b.mora\"\nmod \"mod_c.mora\"\n",
             &modules,
         );
         assert!(errors.is_empty(), "{errors:?}");
@@ -954,9 +943,8 @@ mod tests {
 
     #[test]
     fn hir_exported_kernel_projects_typed_signature() {
-        let module = "export kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32)\nend\n\
-                      kernel private_k(a: f64)\nend\n";
-        let (symbols, errors) = collect_hir("import \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
+        let module = "pub kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32) {\n}\nkernel private_k(a: f64) {\n}\n";
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
         assert!(errors.is_empty(), "{errors:?}");
         assert_eq!(
             binding_type(&symbols, "saxpy"),
@@ -977,12 +965,11 @@ mod tests {
 
     #[test]
     fn hir_exported_macro_projects_param_arity() {
-        let module = "export macro add(a, b)\na + b\nend\n\
-                      export macro ping()\n42\nend\n\
-                      macro hidden(x)\nx\nend\n";
-        let (symbols, errors) = collect_hir("import \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
+        let module =
+            "pub macro add(a, b) {\na + b\n}\npub macro ping() {\n42\n}\nmacro hidden(x) {\nx\n}\n";
+        let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
         assert!(errors.is_empty(), "{errors:?}");
-        let add = binding_type(&symbols, "add").expect("export macro 必须可见");
+        let add = binding_type(&symbols, "add").expect("pub macro 必须可见");
         assert_eq!(
             arrow_param_count(add),
             2,
@@ -1008,7 +995,7 @@ mod tests {
 
     #[test]
     fn hir_import_read_failure_is_reported() {
-        let program = parse_hir_root("import \"missing_module_xyz.mora\"\n");
+        let program = parse_hir_root("mod \"missing_module_xyz.mora\"\n");
         let (symbols, errors) = collect_imported_symbols_hir(&program, None);
         assert!(symbols.env_bindings.is_empty());
         assert_eq!(errors.len(), 1);

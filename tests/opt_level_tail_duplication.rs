@@ -134,7 +134,7 @@ fn default_opt_level_is_correct_for_all_these_shapes() {
         ("无 let", "print(\"A\")\nprint(\"B\")\n", vec!["A", "B"]),
         (
             "赋值非 let",
-            "let a = 0i\na = 5i\nprint(\"A\")\nprint(\"B\")\n",
+            "let mut a = 0i\na = 5i\nprint(\"A\")\nprint(\"B\")\n",
             vec!["A", "B"],
         ),
     ] {
@@ -150,7 +150,7 @@ fn default_opt_level_is_correct_for_all_these_shapes() {
 /// for 循环在默认档也会空输出。
 #[test]
 fn for_loop_is_fine_at_the_default_level() {
-    let got = run("for i in [1, 2, 3]\n  print(i)\nend\n", "for", false);
+    let got = run("for i in [1, 2, 3] {\n  print(i)\n}\n", "for", false);
     assert_eq!(
         got,
         vec!["1", "2", "3"],

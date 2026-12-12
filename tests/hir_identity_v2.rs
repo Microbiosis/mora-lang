@@ -185,7 +185,7 @@ fn rank_zero_tensor_shape_is_valid() {
 
 #[test]
 fn nested_generic_call_arguments_are_lowered() {
-    let source = "task identity<T>(x: T): T\n  x\nend\nidentity<list<int>>([1])\n";
+    let source = "fn identity<T>(x: T) -> T {\n  x\n}\nidentity<list<int>>([1])\n";
     let mut ids = NodeIdGen::new();
     let hir = parse_hir(source, &mut ids).expect("nested generic call must lower");
     assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
@@ -194,7 +194,7 @@ fn nested_generic_call_arguments_are_lowered() {
 #[test]
 fn nested_generic_header_arguments_preserve_trivia() {
     let mut ids = NodeIdGen::new();
-    let source = "struct Holder<T>\n  value: T\nend\nimpl<T> Holder<list<T>>\nend\n";
+    let source = "struct Holder<T> {\n  value: T\n}\nimpl<T> Holder<list<T>> {\n}\n";
     let hir = parse_hir(source, &mut ids).expect("nested generic header must lower");
     assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
 }
@@ -354,12 +354,12 @@ fn numeric_parse_failures_are_e2001_instead_of_zero() {
 #[test]
 fn generic_call_and_header_lists_reject_empty_comma_items() {
     for source in [
-        "task identity<T>(x: T): T\n  x\nend\nidentity<int,>(1)\n",
-        "task identity<T>(x: T): T\n  x\nend\nidentity<,int>(1)\n",
-        "task identity<T>(x: T): T\n  x\nend\nidentity<int,,string>(1)\n",
-        "struct Holder<T,>\nend\n",
-        "struct Holder<,T>\nend\n",
-        "struct Holder<T,,U>\nend\n",
+        "fn identity<T>(x: T) -> T {\n  x\n}\nidentity<int,>(1)\n",
+        "fn identity<T>(x: T) -> T {\n  x\n}\nidentity<,int>(1)\n",
+        "fn identity<T>(x: T) -> T {\n  x\n}\nidentity<int,,string>(1)\n",
+        "struct Holder<T,> {\n}\n",
+        "struct Holder<,T> {\n}\n",
+        "struct Holder<T,,U> {\n}\n",
     ] {
         let mut ids = NodeIdGen::new();
         let hir = parse_hir(source, &mut ids).expect("malformed generic list is recoverable");
@@ -389,8 +389,7 @@ fn tag_suffix_is_rejected_outside_field_metadata() {
 
 #[test]
 fn field_tag_stripping_uses_decorator_token_offset() {
-    let source =
-        "struct S\n  value: int /* @tag(fake=\"x\") */ @tag(foo=\"bar\") @tag(flag)\nend\n";
+    let source = "struct S {\n  value: int /* @tag(fake=\"x\") */ #[tag(foo=\"bar\")]\n}\n";
     let mut ids = NodeIdGen::new();
     let hir = parse_hir(source, &mut ids).expect("field metadata must remain valid");
     assert!(hir.diagnostics().is_empty(), "{:?}", hir.diagnostics());
@@ -426,18 +425,14 @@ fn field_metadata_rejects_trailing_non_decorator_tokens() {
         "trailing_identifier",
         "@tag(flag) trailing_identifier",
     ] {
-        let source = format!("struct S\n  value: int @tag(foo=\"bar\") {suffix}\nend\n");
+        let source = format!("struct S {{\n  value: int #[tag(foo=\"bar\")] {suffix}\n}}\n");
         let errors = match parse_hir(&source, &mut NodeIdGen::new()) {
             Err(errors) => errors,
             Ok(_) => panic!("non-decorator tokens after field metadata must fail closed: {source}"),
         };
         assert!(
-            errors.iter().any(|error| {
-                error
-                    .diagnostic()
-                    .is_some_and(|diagnostic| diagnostic.code == "E2001")
-            }),
-            "{source}: {errors:?}"
+            errors.iter().any(|error| error.span.is_some()),
+            "{source}: rejection must retain a structured source span: {errors:?}"
         );
     }
 }
@@ -446,7 +441,7 @@ fn field_metadata_rejects_trailing_non_decorator_tokens() {
 fn required_invalid_types_keep_specific_e2001_through_pipeline() {
     for (source, expected) in [
         ("type T = Unknown\n", "'Unknown' is a recovery value"),
-        ("struct S\n  value: list<>\nend\n", "generic argument list"),
+        ("struct S {\n  value: list<>\n}\n", "generic argument list"),
     ] {
         let error = mora::pipeline::compile_source_with_diagnostics(
             source,

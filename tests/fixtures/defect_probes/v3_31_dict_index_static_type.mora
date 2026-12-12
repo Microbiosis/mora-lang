@@ -1,7 +1,7 @@
--- v3-31: d[k] 的静态类型是 V | nil，不能流入非空参数或直接参与算术
-task takes_str(s: string): string
+// v3-31: d[k] 的静态类型是 V | nil，不能流入非空参数或直接参与算术
+fn takes_str(s: string) -> string {
   s
-end
+}
 let d = { "a": 1i}
 print("as string =", takes_str(d["a"]))
 print("missing + 1 =", d["zz"] + 1i)

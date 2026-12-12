@@ -57,7 +57,7 @@ fn run(tag: &str, src: &str, opt: Option<&str>) -> (String, String, i32) {
 const BLOCK_FORMS: &[(&str, &str, Expect)] = &[
     (
         "parallel-3stmt",
-        "parallel\n  print(1)\n  print(2)\n  print(3)\nend\nprint(\"after\")\n",
+        "parallel {\n  print(1)\n  print(2)\n  print(3)\n}\nprint(\"after\")\n",
         Expect::Out("1\n2\n3\nafter"),
     ),
     (
@@ -72,32 +72,32 @@ const BLOCK_FORMS: &[(&str, &str, Expect)] = &[
 const DECLARATION_FORMS: &[(&str, &str, Expect)] = &[
     (
         "struct-1print",
-        "struct P\n  x: number\nend\nprint(1)\n",
+        "struct P {\n  x: number\n}\nprint(1)\n",
         Expect::Out("1"),
     ),
     (
         "struct-3print",
-        "struct P\n  x: number\nend\nprint(1)\nprint(2)\nprint(3)\n",
+        "struct P {\n  x: number\n}\nprint(1)\nprint(2)\nprint(3)\n",
         Expect::Out("1\n2\n3"),
     ),
     (
         "enum-1print",
-        "enum E\n  A\n  B\nend\nprint(1)\n",
+        "enum E {\n  A\n  B\n}\nprint(1)\n",
         Expect::Out("1"),
     ),
     (
         "enum-3print",
-        "enum E\n  A\n  B\nend\nprint(1)\nprint(2)\nprint(3)\n",
+        "enum E {\n  A\n  B\n}\nprint(1)\nprint(2)\nprint(3)\n",
         Expect::Out("1\n2\n3"),
     ),
     (
         "struct-then-let",
-        "struct P\n  x: number\nend\nlet y = 1\nprint(y)\nprint(y + 1)\n",
+        "struct P {\n  x: number\n}\nlet y = 1\nprint(y)\nprint(y + 1)\n",
         Expect::Out("1\n2"),
     ),
     (
         "enum-then-for",
-        "enum E\n  A\n  B\nend\nlet t = 0\nfor i in [1,2,3]\n  t = t + i\nend\nprint(t)\n",
+        "enum E {\n  A\n  B\n}\nlet mut t = 0\nfor i in [1,2,3] {\n  t = t + i\n}\nprint(t)\n",
         Expect::Out("6"),
     ),
 ];

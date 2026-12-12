@@ -81,7 +81,7 @@ fn macro_expansion_is_hygienic_and_preserves_call_site_backtrace() {
 #[test]
 fn parameter_substitution_and_fresh_node_id_allocation_are_deterministic() {
     let source =
-        "macro add(a, b)\n  a + b\nend\nlet one = add(1, 2)\nlet two = add(3, 4)\none + two\n";
+        "macro add(a, b) {\n  a + b\n}\nlet one = add(1, 2)\nlet two = add(3, 4)\none + two\n";
     let mut ids = NodeIdGen::new();
     let parsed = parse_hir(source, &mut ids).expect("fixture must lower");
     let original_ids: HashSet<_> = parsed.walk().map(|node| node.id().get()).collect();
@@ -136,7 +136,7 @@ fn parameter_substitution_and_fresh_node_id_allocation_are_deterministic() {
 
 #[test]
 fn caller_and_macro_binders_are_hygienic_in_both_directions() {
-    let caller_source = "macro m(arg)\n  let x = 100\n  arg + x\nend\nlet x = 41\nm(x)\n";
+    let caller_source = "macro m(arg) {\n  let x = 100\n  arg + x\n}\nlet x = 41\nm(x)\n";
     assert_eq!(
         run(caller_source),
         Value::Int(141),
@@ -146,7 +146,7 @@ fn caller_and_macro_binders_are_hygienic_in_both_directions() {
     let local_source = "macro m()\n  let x = 100\n  x\nend\nlet x = 41\nlet y = m()\nx\n";
     assert_eq!(run(local_source), Value::Int(41));
 
-    let free_source = "macro m()\n  x\nend\nlet x = 41\nm()\n";
+    let free_source = "macro m() {\n  x\n}\nlet x = 41\nm()\n";
     assert!(
         check(free_source).is_err(),
         "a macro-introduced free identifier must not capture a caller binding"
@@ -155,7 +155,7 @@ fn caller_and_macro_binders_are_hygienic_in_both_directions() {
 
 #[test]
 fn nested_macro_expansion_propagates_scope_and_parent_frames() {
-    let source = "macro inner(x)\n  x + 1\nend\nmacro outer(x)\n  inner(x) * 2\nend\nouter(3)\n";
+    let source = "macro inner(x) {\n  x + 1\n}\nmacro outer(x) {\n  inner(x) * 2\n}\nouter(3)\n";
     let program = expand(source);
     assert_eq!(program.expansions.len(), 2);
     let ids = expansion_ids(&program);
@@ -195,7 +195,7 @@ fn nested_macro_expansion_propagates_scope_and_parent_frames() {
 
 #[test]
 fn definition_site_and_call_site_spans_form_a_nested_backtrace() {
-    let source = "macro inner()\n  1\nend\nmacro outer()\n  inner()\nend\nouter()\n";
+    let source = "macro inner() {\n  1\n}\nmacro outer() {\n  inner()\n}\nouter()\n";
     let program = expand(source);
     let inner = expansion_ids(&program)[1];
     let backtrace = program.expansions.backtrace(inner);
@@ -227,7 +227,7 @@ fn definition_site_and_call_site_spans_form_a_nested_backtrace() {
 
 #[test]
 fn recursion_limit_failure_has_structured_diagnostics() {
-    let source = "macro recurse()\n  recurse()\nend\nrecurse()\n";
+    let source = "macro recurse() {\n  recurse()\n}\nrecurse()\n";
     let mut ids = NodeIdGen::new();
     let errors = expand_macros(
         parse_hir(source, &mut ids).expect("fixture must lower"),
@@ -263,7 +263,7 @@ fn unknown_macro_arity_and_type_errors_fail_at_compile_time() {
     );
 
     let mut ids = NodeIdGen::new();
-    let arity_source = "macro one(x)\n  x\nend\none()\n";
+    let arity_source = "macro one(x) {\n  x\n}\none()\n";
     let errors = expand_macros(
         parse_hir(arity_source, &mut ids).expect("fixture must lower"),
         &mut ids,
@@ -276,7 +276,7 @@ fn unknown_macro_arity_and_type_errors_fail_at_compile_time() {
     );
 
     assert!(
-        check("macro bad(x)\n  x + \"str\"\nend\nbad(1)\n").is_err(),
+        check("macro bad(x) {\n  x + \"str\"\n}\nbad(1)\n").is_err(),
         "expanded macro bodies must be typechecked"
     );
 }
@@ -284,7 +284,7 @@ fn unknown_macro_arity_and_type_errors_fail_at_compile_time() {
 #[test]
 fn runtime_macro_symbols_remain_absent_from_compiled_programs() {
     let compiled = mora::pipeline::compile_source(
-        "macro twice(x)\n  x + x\nend\ntwice(21)\n",
+        "macro twice(x) {\n  x + x\n}\ntwice(21)\n",
         None,
         OptLevel::None,
     )
@@ -302,7 +302,7 @@ fn runtime_macro_symbols_remain_absent_from_compiled_programs() {
         }),
         "compile-time macros must not become runtime macro functions"
     );
-    assert!(run("macro twice(x)\n  x + x\nend\ntwice(21)\n") == Value::Int(42));
+    assert!(run("macro twice(x) {\n  x + x\n}\ntwice(21)\n") == Value::Int(42));
 }
 
 #[test]
@@ -327,31 +327,26 @@ fn imported_macros_expand_across_transitive_module_graph() {
     let modules = VirtualModules::from([
         (
             "macro_base".to_string(),
-            "export macro add_one(x)\n  x + 1\nend".to_string(),
+            "pub macro add_one(x) {\n  x + 1\n}".to_string(),
         ),
         (
             "macro_chain".to_string(),
-            "import \"macro_base\"\nexport macro add_two(x)\n  add_one(add_one(x))\nend"
-                .to_string(),
+            "mod \"macro_base\"\npub macro add_two(x) {\n  add_one(add_one(x))\n}".to_string(),
         ),
     ]);
-    let source = "import \"macro_chain\"\nadd_two(40)\n";
+    let source = "mod \"macro_chain\"\nadd_two(40)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
 #[test]
 fn macro_free_identifiers_use_the_definition_site_top_level_closure() {
-    let source = "let x = 40\nmacro read_definition()\n  x + 2\nend\n\
-                  task caller(): int\n  let x = 100\n  return read_definition()\nend\n\
-                  caller()\n";
+    let source = "let x = 40\nmacro read_definition() {\n  x + 2\n}\nfn caller() -> int {\n  let x = 100\n  return read_definition()\n}\ncaller()\n";
     assert_eq!(run(source), Value::Int(42));
 }
 
 #[test]
 fn macro_builtin_callees_do_not_capture_caller_local_bindings() {
-    let source = "macro read_builtin()\n  len([1])\nend\n\
-                  task caller(): int\n  let len = fn(x) 100 end\n  return read_builtin()\nend\n\
-                  caller()\n";
+    let source = "macro read_builtin() {\n  len([1])\n}\nfn caller() -> int {\n  let len = fn(x) { 100 }\n  return read_builtin()\n}\ncaller()\n";
     assert_eq!(run(source), Value::Int(1));
 }
 
@@ -359,15 +354,15 @@ fn macro_builtin_callees_do_not_capture_caller_local_bindings() {
 fn imported_macro_free_identifiers_keep_their_definition_module_binding() {
     let modules = VirtualModules::from([(
         "macro_definitions".to_string(),
-        "export let OFFSET = 40\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+        "pub let OFFSET = 40\npub macro add_offset(x) {\n  x + OFFSET\n}".to_string(),
     )]);
-    let source = "import \"macro_definitions\"\nlet OFFSET = 100\nadd_offset(2)\n";
+    let source = "mod \"macro_definitions\"\nlet OFFSET = 100\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
 #[test]
 fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() {
-    let source = "macro inner(x)\n  x\nend\nmacro outer()\n  inner()\nend\nouter()\n";
+    let source = "macro inner(x) {\n  x\n}\nmacro outer() {\n  inner()\n}\nouter()\n";
     let error = mora::pipeline::compile_source_with_diagnostics(source, None, OptLevel::None)
         .expect_err("nested macro arity error must fail compilation");
     let mora::pipeline::PipelineError::Typeck(errors) = error else {
@@ -437,15 +432,14 @@ fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() 
 
 #[test]
 fn spawn_target_macro_calls_expand_before_typechecking_and_lowering() {
-    let source = "macro worker(value)\n  fn()\n    return value + 1\n  end\nend\n\
-                  let h = spawn worker(41)\nh.join()\n";
+    let source = "macro worker(value) {\n  fn() {\n    return value + 1\n  }\n}\nlet h = spawn worker(41)\nh.join()\n";
     assert_eq!(run(source), Value::Int(42));
 }
 
 #[test]
 fn total_expansion_budget_fails_closed_with_structured_diagnostics() {
     let source = format!(
-        "macro identity(x)\n  x\nend\n{}",
+        "macro identity(x) {{\n  x\n}}\n{}",
         "identity(1)\n".repeat(4_097)
     );
     let mut ids = NodeIdGen::new();
@@ -475,9 +469,9 @@ fn total_expansion_budget_fails_closed_with_structured_diagnostics() {
 fn exported_offset_name_survives_caller_deconfliction() {
     let modules = VirtualModules::from([(
         "macro_definitions".to_string(),
-        "export let OFFSET = 40\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+        "pub let OFFSET = 40\npub macro add_offset(x) {\n  x + OFFSET\n}".to_string(),
     )]);
-    let source = "import \"macro_definitions\"\nexport let OFFSET = 100\nadd_offset(2)\n";
+    let source = "mod \"macro_definitions\"\npub let OFFSET = 100\nadd_offset(2)\n";
     let compiled = mora::pipeline::compile_source(source, Some(&modules), OptLevel::None)
         .expect("exported caller binding must compile alongside an imported macro");
     let offset_slot = compiled
@@ -509,11 +503,10 @@ fn exported_offset_name_survives_caller_deconfliction() {
 fn imported_macro_private_task_helper_remains_in_definition_closure() {
     let modules = VirtualModules::from([(
         "private_task_helper".to_string(),
-        "task helper(x: int): int\n  return x + 1\nend\n\
-         export macro add_one(x)\n  helper(x)\nend"
+        "fn helper(x: int) -> int {\n  return x + 1\n}\npub macro add_one(x) {\n  helper(x)\n}"
             .to_string(),
     )]);
-    let source = "import \"private_task_helper\"\nadd_one(41)\n";
+    let source = "mod \"private_task_helper\"\nadd_one(41)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
@@ -521,11 +514,10 @@ fn imported_macro_private_task_helper_remains_in_definition_closure() {
 fn imported_macro_private_value_producer_remains_in_definition_closure() {
     let modules = VirtualModules::from([(
         "private_value_helper".to_string(),
-        "task offset(): int\n  return 40\nend\n\
-         export macro add_offset(x)\n  x + offset()\nend"
+        "fn offset() -> int {\n  return 40\n}\npub macro add_offset(x) {\n  x + offset()\n}"
             .to_string(),
     )]);
-    let source = "import \"private_value_helper\"\nadd_offset(2)\n";
+    let source = "mod \"private_value_helper\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
@@ -533,25 +525,21 @@ fn imported_macro_private_value_producer_remains_in_definition_closure() {
 fn imported_macro_private_macro_helper_remains_in_definition_closure() {
     let modules = VirtualModules::from([(
         "private_macro_helper".to_string(),
-        "macro helper(x)\n  x + 1\nend\nexport macro add_one(x)\n  helper(x)\nend".to_string(),
+        "macro helper(x) {\n  x + 1\n}\npub macro add_one(x) {\n  helper(x)\n}".to_string(),
     )]);
-    let source = "import \"private_macro_helper\"\nadd_one(41)\n";
+    let source = "mod \"private_macro_helper\"\nadd_one(41)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
 #[test]
 fn top_level_builtin_shadowing_does_not_capture_macro_callees() {
-    let source = "macro read_builtin()\n  len([1])\nend\n\
-                   let len = fn(x) 100 end\n\
-                   read_builtin()\n";
+    let source = "macro read_builtin() {\n  len([1])\n}\nlet len = fn(x) { 100 }\nread_builtin()\n";
     assert_eq!(run(source), Value::Int(1));
 }
 
 #[test]
 fn caller_bindings_shadow_macro_names_without_expansion() {
-    let source = "macro answer()\n  42\nend\n\
-                   let answer = fn() 7 end\n\
-                   answer()\n";
+    let source = "macro answer() {\n  42\n}\nlet answer = fn() { 7 }\nanswer()\n";
     assert_eq!(run(source), Value::Int(7));
 }
 
@@ -560,15 +548,15 @@ fn diamond_reexport_macro_shadowing_follows_import_order() {
     let modules = VirtualModules::from([
         (
             "c".to_string(),
-            "export macro choose()\n  \"C\"\nend".to_string(),
+            "pub macro choose() {\n  \"C\"\n}".to_string(),
         ),
         (
             "a".to_string(),
-            "import \"c\"\nexport macro choose()\n  \"A\"\nend".to_string(),
+            "mod \"c\"\npub macro choose() {\n  \"A\"\n}".to_string(),
         ),
-        ("b".to_string(), "import \"c\"".to_string()),
+        ("b".to_string(), "mod \"c\"".to_string()),
     ]);
-    let source = "import \"a\"\nimport \"b\"\nchoose()\n";
+    let source = "mod \"a\"\nmod \"b\"\nchoose()\n";
     assert_eq!(
         run_with_modules(source, Some(&modules)),
         Value::String("C".to_string())
@@ -581,12 +569,11 @@ fn lsp_imported_macro_diagnostics_match_cli_structure() {
     let module_path = temp.path().join("macro_definitions.mora");
     std::fs::write(
         &module_path,
-        "export macro inner(x)\n  x\nend\n\
-         export macro outer()\n  inner()\nend",
+        "pub macro inner(x) {\n  x\n}\npub macro outer() {\n  inner()\n}",
     )
     .expect("write imported macro module");
     let import = module_path.to_string_lossy().replace('\\', "/");
-    let source = format!("import \"{import}\"\nouter()\n");
+    let source = format!("mod \"{import}\"\nouter()\n");
 
     let error = mora::pipeline::compile_source_with_diagnostics(&source, None, OptLevel::None)
         .expect_err("imported nested macro arity error must fail compilation");
@@ -633,19 +620,18 @@ fn nested_macro_environment_uses_later_import_wins() {
     let modules = VirtualModules::from([
         (
             "macro_a".to_string(),
-            "export macro choose()\n  \"A\"\nend".to_string(),
+            "pub macro choose() {\n  \"A\"\n}".to_string(),
         ),
         (
             "macro_c".to_string(),
-            "export macro choose()\n  \"C\"\nend".to_string(),
+            "pub macro choose() {\n  \"C\"\n}".to_string(),
         ),
         (
             "macro_b".to_string(),
-            "import \"macro_a\"\nimport \"macro_c\"\nexport macro outer()\n  choose()\nend"
-                .to_string(),
+            "mod \"macro_a\"\nmod \"macro_c\"\npub macro outer() {\n  choose()\n}".to_string(),
         ),
     ]);
-    let source = "import \"macro_b\"\nouter()\n";
+    let source = "mod \"macro_b\"\nouter()\n";
     assert_eq!(
         run_with_modules(source, Some(&modules)),
         Value::String("C".to_string())
@@ -654,19 +640,13 @@ fn nested_macro_environment_uses_later_import_wins() {
 
 #[test]
 fn top_level_len_shadowing_keeps_the_definition_binding() {
-    let source = "let len = fn(values) 42 end\n\
-                  macro read_len()\n  len([1])\nend\n\
-                  let len = fn(values) 100 end\n\
-                  read_len()\n";
+    let source = "let len = fn(values) { 42 }\nmacro read_len() {\n  len([1])\n}\nlet len = fn(values) { 100 }\nread_len()\n";
     assert_eq!(run(source), Value::Int(42));
 }
 
 #[test]
 fn macro_name_answer_shadowing_keeps_the_definition_value() {
-    let source = "macro answer()\n  42\nend\n\
-                  let answer = 7\n\
-                  macro read_answer()\n  answer\nend\n\
-                  read_answer()\n";
+    let source = "macro answer() {\n  42\n}\nlet answer = 7\nmacro read_answer() {\n  answer\n}\nread_answer()\n";
     assert_eq!(run(source), Value::Int(7));
 }
 
@@ -675,19 +655,16 @@ fn imported_macro_private_helpers_are_module_scoped() {
     let modules = VirtualModules::from([
         (
             "private_helper_a".to_string(),
-            "task helper(): int\n  return 41\nend\n\
-             export macro a_value()\n  helper() + 1\nend"
+            "fn helper() -> int {\n  return 41\n}\npub macro a_value() {\n  helper() + 1\n}"
                 .to_string(),
         ),
         (
             "private_helper_b".to_string(),
-            "task helper(): int\n  return 100\nend\n\
-             export macro b_value()\n  helper() + 2\nend"
+            "fn helper() -> int {\n  return 100\n}\npub macro b_value() {\n  helper() + 2\n}"
                 .to_string(),
         ),
     ]);
-    let source =
-        "import \"private_helper_a\"\nimport \"private_helper_b\"\na_value() + b_value()\n";
+    let source = "mod \"private_helper_a\"\nmod \"private_helper_b\"\na_value() + b_value()\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(144));
 }
 
@@ -695,11 +672,9 @@ fn imported_macro_private_helpers_are_module_scoped() {
 fn imported_macro_private_len_closure_tracks_the_renamed_binding() {
     let modules = VirtualModules::from([(
         "private_len_helper".to_string(),
-        "task len(): int\n  return 42\nend\n\
-         export macro answer()\n  len()\nend"
-            .to_string(),
+        "fn len() -> int {\n  return 42\n}\npub macro answer() {\n  len()\n}".to_string(),
     )]);
-    let source = "import \"private_len_helper\"\nanswer()\n";
+    let source = "mod \"private_len_helper\"\nanswer()\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
@@ -708,23 +683,18 @@ fn imported_macro_exported_binding_stays_in_its_definition_module() {
     let modules = VirtualModules::from([
         (
             "offset_a".to_string(),
-            "export let OFFSET = 40\n\
-             export macro add_offset(x)\n  x + OFFSET\nend"
-                .to_string(),
+            "pub let OFFSET = 40\npub macro add_offset(x) {\n  x + OFFSET\n}".to_string(),
         ),
-        (
-            "offset_b".to_string(),
-            "export let OFFSET = 100".to_string(),
-        ),
+        ("offset_b".to_string(), "pub let OFFSET = 100".to_string()),
     ]);
-    let source = "import \"offset_a\"\nimport \"offset_b\"\nadd_offset(2)\n";
+    let source = "mod \"offset_a\"\nmod \"offset_b\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
 #[test]
 fn exported_captured_callable_keeps_its_public_contract() {
-    let module = "export task helper(x: int): int\n  return x + 1\nend\n\
-                  export macro add_one(x)\n  helper(x)\nend";
+    let module =
+        "pub fn helper(x: int) -> int {\n  return x + 1\n}\npub macro add_one(x) {\n  helper(x)\n}";
     let modules = VirtualModules::from([("callable_contract".to_string(), module.to_string())]);
     let graph = ModuleGraph::from_sources(&[("callable_contract", module)])
         .expect("graph with a captured exported callable must resolve");
@@ -743,7 +713,7 @@ fn exported_captured_callable_keeps_its_public_contract() {
     );
 
     mora::pipeline::compile_source_with_diagnostics(
-        "import \"callable_contract\"\nhelper(y=41)\n",
+        "mod \"callable_contract\"\nhelper(y=41)\n",
         Some(&modules),
         OptLevel::None,
     )
@@ -752,43 +722,41 @@ fn exported_captured_callable_keeps_its_public_contract() {
 
 #[test]
 fn sequential_same_name_bindings_keep_definition_identity() {
-    let source = "let x = 1\nmacro a()\n  x\nend\n\
-                  let x = 2\nmacro b()\n  x\nend\n\
-                  a() + b()\n";
+    let source = "let x = 1\nmacro a() {\n  x\n}\nlet x = 2\nmacro b() {\n  x\n}\na() + b()\n";
     assert_eq!(run(source), Value::Int(3));
 }
 
 #[test]
 fn imported_definition_site_binding_gets_module_local_closure() {
     let modules = VirtualModules::from([
-        ("offset_d".to_string(), "export let OFFSET = 40".to_string()),
+        ("offset_d".to_string(), "pub let OFFSET = 40".to_string()),
         (
             "offset_a".to_string(),
-            "import \"offset_d\"\nexport macro add_offset(x)\n  x + OFFSET\nend".to_string(),
+            "mod \"offset_d\"\npub macro add_offset(x) {\n  x + OFFSET\n}".to_string(),
         ),
         (
             "offset_b".to_string(),
-            "import \"offset_a\"\nexport let OFFSET = 100".to_string(),
+            "mod \"offset_a\"\npub let OFFSET = 100".to_string(),
         ),
     ]);
-    let source = "import \"offset_b\"\nadd_offset(2)\n";
+    let source = "mod \"offset_b\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }
 
 #[test]
 fn imported_definition_site_binding_is_captured_through_private_macro_helper() {
     let modules = VirtualModules::from([
-        ("offset_d".to_string(), "export let OFFSET = 40".to_string()),
+        ("offset_d".to_string(), "pub let OFFSET = 40".to_string()),
         (
             "offset_a".to_string(),
-            "import \"offset_d\"\nmacro helper()\n  OFFSET\nend\nexport macro add_offset(x)\n  x + helper()\nend"
+            "mod \"offset_d\"\nmacro helper() {\n  OFFSET\n}\npub macro add_offset(x) {\n  x + helper()\n}"
                 .to_string(),
         ),
         (
             "offset_b".to_string(),
-            "import \"offset_a\"\nexport let OFFSET = 100".to_string(),
+            "mod \"offset_a\"\npub let OFFSET = 100".to_string(),
         ),
     ]);
-    let source = "import \"offset_b\"\nadd_offset(2)\n";
+    let source = "mod \"offset_b\"\nadd_offset(2)\n";
     assert_eq!(run_with_modules(source, Some(&modules)), Value::Int(42));
 }

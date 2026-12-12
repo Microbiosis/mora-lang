@@ -214,7 +214,14 @@ impl Inferencer {
         } else {
             self.push_scope();
             for (var, ty) in then_narrowed {
-                self.bind_current(var, Binding { ty, callable: None });
+                self.bind_current(
+                    var,
+                    Binding {
+                        mutable: false,
+                        ty,
+                        callable: None,
+                    },
+                );
             }
             let ty = self.infer_branch(then_branch);
             self.pop_scope();
@@ -245,7 +252,14 @@ impl Inferencer {
         } else {
             self.push_scope();
             for (var, ty) in else_narrowed {
-                self.bind_current(var, Binding { ty, callable: None });
+                self.bind_current(
+                    var,
+                    Binding {
+                        mutable: false,
+                        ty,
+                        callable: None,
+                    },
+                );
             }
             let ty = self.infer_branch(else_stmt);
             self.pop_scope();

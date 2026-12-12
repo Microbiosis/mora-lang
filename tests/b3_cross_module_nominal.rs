@@ -13,12 +13,12 @@ fn duplicate_struct_across_modules_is_rejected() {
     let dir = TempDir::new("b3_dup_nominal");
     let root = dir.path();
     // 两个模块各自导出同名 struct P —— 合并时旧实现是 HashMap::extend（后者静默覆盖）。
-    write_module(root, "mod_a.mora", "export struct P\nx: int\nend\n");
-    write_module(root, "mod_b.mora", "export struct P\ny: string\nend\n");
+    write_module(root, "mod_a.mora", "pub struct P {\nx: int\n}\n");
+    write_module(root, "mod_b.mora", "pub struct P {\ny: string\n}\n");
     write_module(
         root,
         "main.mora",
-        "import \"mod_a.mora\"\nimport \"mod_b.mora\"\nlet q = P(x = 1)\n",
+        "mod \"mod_a.mora\"\nmod \"mod_b.mora\"\nlet q = P(x = 1)\n",
     );
     let output = Command::new(env!("CARGO_BIN_EXE_mora"))
         .args(["--check", "main.mora"])
@@ -42,12 +42,12 @@ fn duplicate_struct_across_modules_is_rejected() {
 fn distinct_structs_across_modules_are_accepted() {
     let dir = TempDir::new("b3_dup_ok");
     let root = dir.path();
-    write_module(root, "mod_a.mora", "export struct P\nx: int\nend\n");
-    write_module(root, "mod_b.mora", "export struct Q\ny: string\nend\n");
+    write_module(root, "mod_a.mora", "pub struct P {\nx: int\n}\n");
+    write_module(root, "mod_b.mora", "pub struct Q {\ny: string\n}\n");
     write_module(
         root,
         "main.mora",
-        "import \"mod_a.mora\"\nimport \"mod_b.mora\"\nlet p = P(x = 1)\nlet q = Q(y = \"s\")\n",
+        "mod \"mod_a.mora\"\nmod \"mod_b.mora\"\nlet p = P(x = 1)\nlet q = Q(y = \"s\")\n",
     );
     let output = Command::new(env!("CARGO_BIN_EXE_mora"))
         .args(["--check", "main.mora"])
@@ -68,17 +68,13 @@ fn nested_import_nominal_conflict_is_reported() {
     let root = dir.path();
     // b 导出 P；a 自己声明 P 又 import b；main 只 import a。
     // 冲突发生在 a 的内部合并（自身声明 vs 嵌套 import），旧实现会在此丢记录。
-    write_module(root, "mod_b.mora", "export struct P\ny: string\nend\n");
+    write_module(root, "mod_b.mora", "pub struct P {\ny: string\n}\n");
     write_module(
         root,
         "mod_a.mora",
-        "import \"mod_b.mora\"\nexport struct P\nx: int\nend\n",
+        "mod \"mod_b.mora\"\npub struct P {\nx: int\n}\n",
     );
-    write_module(
-        root,
-        "main.mora",
-        "import \"mod_a.mora\"\nlet q = P(x = 1)\n",
-    );
+    write_module(root, "main.mora", "mod \"mod_a.mora\"\nlet q = P(x = 1)\n");
     let output = Command::new(env!("CARGO_BIN_EXE_mora"))
         .args(["--check", "main.mora"])
         .current_dir(root)

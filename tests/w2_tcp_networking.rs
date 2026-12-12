@@ -43,19 +43,19 @@ let listener: tcp_listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 let accepted_ch: channel<tcp_stream> = channel(2)
 
-let accept_task = spawn fn()
+let accept_task = spawn fn() {
   let conn1: tcp_stream = listener.accept()
   accepted_ch.send(conn1)
   let conn2: tcp_stream = listener.accept()
   accepted_ch.send(conn2)
   return 2
-end
+}
 
-let server_worker = spawn fn()
-  let s1: tcp_stream = select
+let server_worker = spawn fn() {
+  let s1: tcp_stream = select {
     case c = accepted_ch.recv() => c
     timeout(2000) => tcp_connect(addr)
-  end
+  }
   let line1 = s1.read_line()
   let body1 = s1.read(5)
   s1.write("HTTP/1.1 200 OK\r\n\r\n" + line1 + body1)
@@ -68,7 +68,7 @@ let server_worker = spawn fn()
   s2.shutdown()
   s2.close()
   return "served"
-end
+}
 
 let c1: tcp_stream = tcp_connect(addr=addr, timeout_ms=2000)
 let peer = c1.peer_addr()
@@ -113,10 +113,10 @@ let listener = tcp_listen("127.0.0.1:0")
 let ctx = context()
 let accept_ctx = ctx.with_timeout(60)
 
-let h1 = spawn fn()
+let h1 = spawn fn() {
   return listener.accept(accept_ctx)
-end
--- Wait briefly then cancel/timeout triggers cleanly, or join error propagates.
+}
+// Wait briefly then cancel/timeout triggers cleanly, or join error propagates.
 sleep(90)
 listener.close()
 true

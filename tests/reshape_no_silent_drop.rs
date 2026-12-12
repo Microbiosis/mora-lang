@@ -117,10 +117,7 @@ fn d325_reshape_never_silently_drops_elements() {
 #[test]
 fn d325_reshape_preserves_element_sum() {
     let (code, got) = run(
-        "let t = [1,2,3,4].reshape(2,2)\n\
-         let s = 0\n\
-         for row in t\n  for v in row\n    s = s + v\n  end\nend\n\
-         print(s)\n",
+        "let t = [1,2,3,4].reshape(2,2)\nlet mut s = 0\nfor row in t {\n  for v in row {\n    s = s + v\n  }\n}\nprint(s)\n",
         "sum_exact",
     );
     assert_eq!(code, 0, "恰好整除时应成功; 实得 {got}");

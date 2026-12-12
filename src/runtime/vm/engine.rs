@@ -2314,6 +2314,21 @@ impl<'a> VmEngine<'a> {
                     Err(e) => StepOutcome::Err(e),
                 }
             }
+            ControlInst::FieldAssign(dst, obj, field, val) => {
+                let mut container =
+                    frame.read_or_take_val(obj, kill(0), can_move, &self.core.session.fbip_stats);
+                let field_val =
+                    frame.read_or_take_val(field, kill(1), can_move, &self.core.session.fbip_stats);
+                let elem_val =
+                    frame.read_or_take_val(val, kill(2), can_move, &self.core.session.fbip_stats);
+                match super::value_ops::field_assign_value(&mut container, &field_val, elem_val) {
+                    Ok(()) => {
+                        frame.set_val(dst, container);
+                        StepOutcome::NextInst
+                    }
+                    Err(e) => StepOutcome::Err(e),
+                }
+            }
             ControlInst::TensorSlice { dst, target, axes } => {
                 let target_val = frame.read_or_take_val(
                     target,

@@ -216,6 +216,29 @@ pub enum HirSpawnTarget {
     Expr(Box<HirExpr>),
 }
 
+/// ADR §5 assignment place: a local name followed by field/index projections.
+#[derive(Debug)]
+pub enum HirPlace {
+    Local(String),
+    Field {
+        object: Box<HirPlace>,
+        field: String,
+    },
+    Index {
+        object: Box<HirPlace>,
+        index: HirExpr,
+    },
+}
+
+impl HirPlace {
+    pub fn root_name(&self) -> &str {
+        match self {
+            Self::Local(name) => name,
+            Self::Field { object, .. } | Self::Index { object, .. } => object.root_name(),
+        }
+    }
+}
+
 /// 表达式节点。
 #[derive(Debug)]
 pub struct HirExpr {
@@ -380,17 +403,13 @@ pub enum HirStmtKind {
     Block(Vec<HirStmt>),
     Let {
         name: String,
+        mutable: bool,
         type_hint: Option<TypeHint>,
         value: Option<HirExpr>,
         init_body: Option<Box<HirStmt>>,
     },
     Assign {
-        target: String,
-        value: HirExpr,
-    },
-    IndexAssign {
-        object: HirExpr,
-        index: HirExpr,
+        target: HirPlace,
         value: HirExpr,
     },
     FnDef {
@@ -526,7 +545,10 @@ impl HirStmt {
         match kind {
             HirStmtKind::Block(stmts) => out.extend(stmts.into_iter().map(Work::Stmt)),
             HirStmtKind::Let {
-                value, init_body, ..
+                mutable: _,
+                value,
+                init_body,
+                ..
             } => {
                 if let Some(v) = value {
                     out.push(Work::Expr(v));
@@ -535,14 +557,8 @@ impl HirStmt {
                     out.push(Work::Stmt(*b));
                 }
             }
-            HirStmtKind::Assign { value, .. } => out.push(Work::Expr(value)),
-            HirStmtKind::IndexAssign {
-                object,
-                index,
-                value,
-            } => {
-                out.push(Work::Expr(object));
-                out.push(Work::Expr(index));
+            HirStmtKind::Assign { target, value } => {
+                push_place_children(target, out);
                 out.push(Work::Expr(value));
             }
             HirStmtKind::FnDef { params, body, .. } => {
@@ -635,6 +651,17 @@ impl HirStmt {
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
             | HirStmtKind::Rollback => {}
+        }
+    }
+}
+
+fn push_place_children(place: HirPlace, out: &mut Vec<Work>) {
+    match place {
+        HirPlace::Local(_) => {}
+        HirPlace::Field { object, .. } => push_place_children(*object, out),
+        HirPlace::Index { object, index } => {
+            push_place_children(*object, out);
+            out.push(Work::Expr(index));
         }
     }
 }

@@ -206,26 +206,23 @@ fn d418_loop_shapes_survive_every_opt_level() {
     for (tag, src) in [
         (
             "for-accumulate",
-            "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nprint(acc)\n",
+            "let mut acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nprint(acc)\n",
         ),
         (
             "for-break",
-            "let total = 0i\nfor i in [1,2,3,4,5,6]\n  if i == 4i\n    break\n  end\n\
-             total = total + i\nend\nprint(total)\n",
+            "let mut total = 0i\nfor i in [1,2,3,4,5,6] {\n  if i == 4i {\n    break\n  }\ntotal = total + i\n}\nprint(total)\n",
         ),
         (
             "while-continue",
-            "let total = 0i\nlet i = 0i\nwhile i < 5i\n  i = i + 1i\n  if i == 2i\n\
-             continue\n  end\n  total = total + i\nend\nprint(total)\n",
+            "let mut total = 0i\nlet mut i = 0i\nwhile i < 5i {\n  i = i + 1i\n  if i == 2i {\ncontinue\n  }\n  total = total + i\n}\nprint(total)\n",
         ),
         (
             "nested-for",
-            "for i in [1,2]\n  for j in [1,2]\n    print(i + j)\n  end\nend\nprint(\"done\")\n",
+            "for i in [1,2] {\n  for j in [1,2] {\n    print(i + j)\n  }\n}\nprint(\"done\")\n",
         ),
         (
             "env-loop",
-            "let total = 0i\nlet i = 1i\nwhile i <= 10i\n  if i == 5i\n    break\n  end\n\
-             total = total + i\n  i = i + 1i\nend\nprint(total)\n",
+            "let mut total = 0i\nlet mut i = 1i\nwhile i <= 10i {\n  if i == 5i {\n    break\n  }\ntotal = total + i\n  i = i + 1i\n}\nprint(total)\n",
         ),
     ] {
         let p = dir.join(format!("{tag}.mora"));

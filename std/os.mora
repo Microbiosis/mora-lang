@@ -7,31 +7,31 @@
 //
 // 进程执行不在本库：那是领域能力，见 `std/proc`（基础库不许依赖上层库）。
 
-pub fn check_path(raw: string): checked_path ! io {
+pub fn check_path(raw: string) -> checked_path io {
   return file.check_path(raw)
 }
 
-pub fn cwd(): string ! io {
+pub fn cwd() -> string io {
   return file.cwd()
 }
 
-pub fn chdir(path: any): nil ! io {
+pub fn chdir(path: any) -> nil io {
   return file.chdir(path)
 }
 
-pub fn home_dir(): string ! io {
+pub fn home_dir() -> string io {
   return file.home_dir()
 }
 
-pub fn is_confined(): bool ! io {
+pub fn is_confined() -> bool io {
   return file.is_confined()
 }
 
-pub fn env(key: string): string | nil ! io {
+pub fn env(key: string) -> string | nil io {
   return file.env(key)
 }
 
-pub fn env_or(key: string, default_val: string): string ! io {
+pub fn env_or(key: string, default_val: string) -> string io {
   let v = file.env(key)
   if v == nil {
     return default_val
@@ -39,70 +39,70 @@ pub fn env_or(key: string, default_val: string): string ! io {
   return str(v)
 }
 
-pub fn platform(): string ! io {
+pub fn platform() -> string io {
   return file.os_name()
 }
 
-pub fn arch(): string ! io {
+pub fn arch() -> string io {
   return file.arch()
 }
 
-pub fn path_join(a: any, b: any): string ! io {
+pub fn path_join(a: any, b: any) -> string io {
   return file.join(a, b)
 }
 
-pub fn abs_path(p: any): string ! io {
+pub fn abs_path(p: any) -> string io {
   return file.abs(p)
 }
 
-pub fn basename(p: string): string ! io {
+pub fn basename(p: string) -> string io {
   return file.basename(p)
 }
 
-pub fn dirname(p: string): string ! io {
+pub fn dirname(p: string) -> string io {
   return file.dirname(p)
 }
 
-pub fn extname(p: string): string ! io {
+pub fn extname(p: string) -> string io {
   return file.extname(p)
 }
 
-pub fn exists(p: any): bool ! io {
+pub fn exists(p: any) -> bool io {
   return file.exists(p)
 }
 
-pub fn is_file(p: any): bool ! io {
+pub fn is_file(p: any) -> bool io {
   return file.is_file(p)
 }
 
-pub fn is_dir(p: any): bool ! io {
+pub fn is_dir(p: any) -> bool io {
   return file.is_dir(p)
 }
 
-pub fn list_dir(p: any): list<string> ! io {
+pub fn list_dir(p: any) -> list<string> io {
   return file.list(p)
 }
 
-pub fn mkdir(p: any): nil ! io {
+pub fn mkdir(p: any) -> nil io {
   return file.mkdir(p)
 }
 
-pub fn mkdir_all(p: any): nil ! io {
+pub fn mkdir_all(p: any) -> nil io {
   return file.mkdir_all(p)
 }
 
-pub fn remove(p: any): nil ! io {
+pub fn remove(p: any) -> nil io {
   return file.remove(p)
 }
 
-pub fn remove_all(p: any): nil ! io {
+pub fn remove_all(p: any) -> nil io {
   return file.remove_all(p)
 }
 
-pub fn rename(src: any, dst: any): nil ! io {
+pub fn rename(src: any, dst: any) -> nil io {
   return file.rename(src, dst)
 }
 
-pub fn copy_file(src: any, dst: any): nil ! io {
+pub fn copy_file(src: any, dst: any) -> nil io {
   return file.copy(src, dst)
 }

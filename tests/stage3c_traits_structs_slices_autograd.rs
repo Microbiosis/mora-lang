@@ -69,21 +69,21 @@ fn compile_check_and_run(src: &str) -> Value {
 #[test]
 fn stage3c_nominal_structs_tags_defaults_reflection_and_patterns() {
     let src = r#"
-struct Config
-  host: string = "localhost" @tag(json="server_host")
-  port: int = 8080 @tag(json="port,omitempty")
-  secret: string = "tok" @tag(json="-")
-end
+struct Config {
+  host: string = "localhost" #[tag(json="server_host")]
+  port: int = 8080 #[tag(json="port,omitempty")]
+  secret: string = "tok" #[tag(json="-")]
+}
 
 let c1 = Config()
 let c2 = Config(port=0, host="0.0.0.0")
 let c3 = Config::from_dict(json.parse("{\"host\":\"127.0.0.1\",\"port\":9000}"))
 
-let matched = match c3 with
+let matched = match c3 {
   Config { host: h, port: p, .. } -> "host=" + h + ":" + str(p)
-end
+}
 let host_tags = c1.tags().get("host")
-let host_json = if host_tags == nil then nil else host_tags.get("json") end
+let host_json = if host_tags == nil { nil } else { host_tags.get("json") }
 
 [c1.host, str(c1.port), c2.json(), str(Config::fields().len()), matched, host_json]
 "#;
@@ -104,16 +104,16 @@ let host_json = if host_tags == nil then nil else host_tags.get("json") end
 
     // Static checks on struct errors
     assert_typecheck_fails(
-        "struct Pt\n  x: int\n  y: int\nend\nlet p = Pt(1)\n",
+        "struct Pt {\n  x: int\n  y: int\n}\nlet p = Pt(1)\n",
         "missing required field",
     );
     assert_typecheck_fails(
-        "struct Pt\n  x: int\nend\nlet p = Pt(z=1)\n",
+        "struct Pt {\n  x: int\n}\nlet p = Pt(z=1)\n",
         "unknown field",
     );
-    assert_typecheck_fails("struct Pt\n  x: int = \"bad\"\nend\n", "default value");
+    assert_typecheck_fails("struct Pt {\n  x: int = \"bad\"\n}\n", "default value");
     assert_typecheck_fails(
-        "struct Pt\n  x: int @tag(json=\"a,bogus\")\nend\n",
+        "struct Pt {\n  x: int #[tag(json=\"a,bogus\")]\n}\n",
         "option",
     );
 }
@@ -121,17 +121,17 @@ let host_json = if host_tags == nil then nil else host_tags.get("json") end
 #[test]
 fn stage3c_nominal_generic_enums_and_pattern_matching() {
     let src = r#"
-enum Maybe<T>
+enum Maybe<T> {
   Just(T)
   Nothing
-end
+}
 
-task unwrap_or(m: Maybe<int>, fallback: int): int
-  match m with
+fn unwrap_or(m: Maybe<int>, fallback: int) -> int {
+  match m {
     Maybe::Just(v) -> v + 1
     Maybe::Nothing -> fallback
-  end
-end
+  }
+}
 
 let a = Maybe::Just(41)
 let b = Maybe::Nothing
@@ -144,11 +144,11 @@ let b = Maybe::Nothing
     );
 
     assert_typecheck_fails(
-        "enum E\n  A(int)\nend\nlet x = E::A(1, 2)\n",
+        "enum E {\n  A(int)\n}\nlet x = E::A(1, 2)\n",
         "expected 1 arguments, got 2",
     );
     assert_typecheck_fails(
-        "enum E\n  A(int)\nend\nlet x = E::A(1)\nmatch x with\n  E::A(a, b) -> a\nend\n",
+        "enum E {\n  A(int)\n}\nlet x = E::A(1)\nmatch x {\n  E::A(a, b) -> a\n}\n",
         "expected 1 arguments, got 2",
     );
 }
@@ -156,41 +156,41 @@ let b = Maybe::Nothing
 #[test]
 fn stage3c_source_traits_supertraits_default_methods_and_dyn_dispatch() {
     let src = r#"
-trait Named
-  task label(self): string
-end
+trait Named {
+  fn label(self) -> string
+}
 
-trait Describable: Named
-  task describe(self): string
+trait Describable: Named {
+  fn describe(self) -> string {
     return "item:" + self.label()
-  end
-end
+  }
+}
 
-struct Layer
+struct Layer {
   name: string
   width: int
-end
+}
 
-impl Layer
-  task new_square(n: int): Layer
+impl Layer {
+  fn new_square(n: int) -> Layer {
     return Layer(name="sq", width=n)
-  end
-end
+  }
+}
 
-impl Named for Layer
-  task label(self): string
+impl Named for Layer {
+  fn label(self) -> string {
     return self.name
-  end
-end
+  }
+}
 
-impl Describable for Layer
-end
+impl Describable for Layer {
+}
 
-impl Named for int
-  task label(self): string
+impl Named for int {
+  fn label(self) -> string {
     return str(self)
-  end
-end
+  }
+}
 
 let l = Layer::new_square(64)
 let d: dyn Describable = l
@@ -214,30 +214,30 @@ let c = (7 as dyn Named).label()
 
     // Unimplemented trait coercion must be statically rejected.
     assert_typecheck_fails(
-        "trait Foo\n  task bar(self): int\nend\nlet x: dyn Foo = 1\n",
+        "trait Foo {\n  fn bar(self) -> int\n}\nlet x: dyn Foo = 1\n",
         "does not implement trait",
     );
     assert_typecheck_fails(
-        "trait Foo\n  task bar(self): int\nend\nlet x = 1 as dyn Foo\n",
+        "trait Foo {\n  fn bar(self) -> int\n}\nlet x = 1 as dyn Foo\n",
         "does not implement trait",
     );
     // Missing required method in impl must be statically rejected.
     assert_typecheck_fails(
-        "trait Foo\n  task bar(self): int\nend\nstruct S\n  x: int\nend\nimpl Foo for S\nend\n",
+        "trait Foo {\n  fn bar(self) -> int\n}\nstruct S {\n  x: int\n}\nimpl Foo for S {\n}\n",
         "missing method",
     );
     // Cyclic supertrait must be statically rejected.
-    assert_typecheck_fails("trait A: B\nend\ntrait B: A\nend\n", "cyclic");
+    assert_typecheck_fails("trait A: B {\n}\ntrait B: A {\n}\n", "cyclic");
 }
 
 #[test]
 fn stage3c_default_params_and_named_keyword_arguments() {
     let src = r#"
-task linear_combo(a: int, b: int = 10, scale: int = 2): int
+fn linear_combo(a: int, b: int = 10, scale: int = 2) -> int {
   return (a + b) * scale
-end
+}
 
-let f = fn(x: int, bias: int = 5) x + bias end
+let f = fn(x: int, bias: int = 5) { x + bias }
 
 [linear_combo(3), linear_combo(3, scale=4), linear_combo(scale=3, b=2, a=1), f(10), f(bias=20, x=5)]
 "#;
@@ -260,7 +260,7 @@ let f = fn(x: int, bias: int = 5) x + bias end
     // `pipeline::compile` 按 `src/test_support.rs` 的契约返回 Ok(占位程序, 诊断)，
     // 因此这里改用 `type_errors` 读取诊断文本（断言内容不变）。
     let kw_errors = mora::test_support::pipeline::type_errors(
-        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, bogus=2)\n",
+        "fn g(a: int, b: int = 1) -> int {\n  return a + b\n}\ng(1, bogus=2)\n",
     )
     .expect("parse must succeed");
     let kw_err = kw_errors
@@ -273,7 +273,7 @@ let f = fn(x: int, bias: int = 5) x + bias end
         "expected unknown-keyword diagnostic, got: {kw_err}"
     );
     let dup_errors = mora::test_support::pipeline::type_errors(
-        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(1, a=2)\n",
+        "fn g(a: int, b: int = 1) -> int {\n  return a + b\n}\ng(1, a=2)\n",
     )
     .expect("parse must succeed");
     let dup_err = dup_errors
@@ -286,7 +286,7 @@ let f = fn(x: int, bias: int = 5) x + bias end
         "expected duplicate-keyword diagnostic, got: {dup_err}"
     );
     let miss_err = mora::test_support::pipeline::compile(
-        "task g(a: int, b: int = 1): int\n  return a + b\nend\ng(b=2)\n",
+        "fn g(a: int, b: int = 1) -> int {\n  return a + b\n}\ng(b=2)\n",
     )
     .err()
     .map(|e| e.to_string())
@@ -296,7 +296,7 @@ let f = fn(x: int, bias: int = 5) x + bias end
         "unexpected error: {miss_err}"
     );
     assert_typecheck_fails(
-        "task g(a: int = \"bad\"): int\n  return a\nend\n",
+        "fn g(a: int = \"bad\") -> int {\n  return a\n}\n",
         "mismatch",
     );
 }
@@ -342,21 +342,21 @@ let s4 = Tensor::arange(0, 5, dtype="f64")[::-1]
 fn stage3c_reverse_mode_autograd_grad_value_and_grad_and_no_grad() {
     // 1. Scalar differentiation + multi-arg value_and_grad
     let scalar_src = r#"
-task poly(x: float, y: float): float
+fn poly(x: float, y: float) -> float {
   return (x ** 2.0) * y + 3.0 * y
-end
+}
 
 let vg = value_and_grad(poly, argnums=[0, 1])
 let res = vg(2.0, 5.0)
 let val = res[0]
 let grads = res[1]
 
-let detached = grad(fn(x: float)
-  let c = no_grad
+let detached = grad(fn(x: float) {
+  let c = no_grad {
     x * 10.0
-  end
+  }
   return x * 2.0 + c
-end)(3.0)
+})(3.0)
 
 [val, grads[0], grads[1], detached]
 "#;
@@ -372,26 +372,26 @@ end)(3.0)
 
     // 2. Neural layer (matmul @, bias, activation, slice, sum) verified against finite differences
     let nn_src = r#"
-struct Linear
+struct Linear {
   w: Tensor<f64, [2, 2], cpu>
   b: Tensor<f64, [1, 2], cpu>
-end
+}
 
-impl Linear
-  task forward(self, x: Tensor<f64, [1, 2], cpu>): Tensor<f64, [1, 2], cpu>
+impl Linear {
+  fn forward(self, x: Tensor<f64, [1, 2], cpu>) -> Tensor<f64, [1, 2], cpu> {
     return (x @ self.w + self.b).silu()
-  end
-end
+  }
+}
 
 let layer = Linear(w=tensor([[1.0, -0.5], [0.25, 0.75]]), b=tensor([[0.1, -0.2]]))
 let x = tensor([[1.5, -2.0]])
 
-task loss_fn(w: Tensor<f64, [2, 2], cpu>, b: Tensor<f64, [1, 2], cpu>): float
+fn loss_fn(w: Tensor<f64, [2, 2], cpu>, b: Tensor<f64, [1, 2], cpu>) -> float {
   let m = Linear(w=w, b=b)
   let h = m.forward(x)
   let sliced = h[0, :]
   return (sliced * sliced).sum()
-end
+}
 
 let res = value_and_grad(loss_fn, argnums=[0, 1])(layer.w, layer.b)
 let l0 = res[0]
@@ -441,15 +441,15 @@ let fd_b00 = (loss_fn(layer.w, b_p) - loss_fn(layer.w, b_m)) / (2.0 * eps)
 
     // 3. Static safety checks for grad / value_and_grad
     assert_typecheck_fails(
-        "task bad(x: Tensor<f64, [2], cpu>): float\n  x.fill_(1.0)\n  return x.sum()\nend\ngrad(bad)\n",
+        "fn bad(x: Tensor<f64, [2], cpu>) -> float {\n  x.fill_(1.0)\n  return x.sum()\n}\ngrad(bad)\n",
         "tensor_mutate",
     );
     assert_typecheck_fails(
-        "task bad(x: int): float\n  return 1.0\nend\ngrad(bad)\n",
+        "fn bad(x: int) -> float {\n  return 1.0\n}\ngrad(bad)\n",
         "floating-point",
     );
     assert_typecheck_fails(
-        "task bad(x: Tensor<f64, [2], cpu>): Tensor<f64, [2], cpu>\n  return x\nend\ngrad(bad)\n",
+        "fn bad(x: Tensor<f64, [2], cpu>) -> Tensor<f64, [2], cpu> {\n  return x\n}\ngrad(bad)\n",
         "scalar",
     );
 }
@@ -500,9 +500,7 @@ fn stage3c_lsp_completion_exposes_new_keywords() {
             "LSP completion missing v2 entry {expected:?}"
         );
     }
-    for removed in [
-        "task", "import", "export", "assign", "then", "end", "do", "with",
-    ] {
+    for removed in ["task", "import", "assign", "then", "end", "do", "with"] {
         assert!(
             !labels.contains(&removed),
             "LSP completion still recommends removed syntax {removed:?}"

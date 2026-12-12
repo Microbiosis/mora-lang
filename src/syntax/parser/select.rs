@@ -49,7 +49,11 @@ impl super::Parser<'_> {
                     let mut has_arrow = false;
                     if self.eat(SyntaxKind::FatArrow) || self.eat(SyntaxKind::Arrow) {
                         has_arrow = true;
-                        if self.at(SyntaxKind::DoKw) {
+                        if self.at(SyntaxKind::LBrace) {
+                            self.bump();
+                            self.stmt_list(&[SyntaxKind::RBrace]);
+                            self.eat(SyntaxKind::RBrace);
+                        } else if self.at(SyntaxKind::DoKw) {
                             self.bump(); // do
                             self.eat(SyntaxKind::Newline);
                             self.stmt_list(&[SyntaxKind::EndKw]);

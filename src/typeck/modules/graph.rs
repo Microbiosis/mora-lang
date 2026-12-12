@@ -349,7 +349,7 @@ impl ModuleGraph {
             })?;
         let mut root_source = String::new();
         for (path, _) in sources {
-            root_source.push_str(&format!("import {:?}\n", path.replace('\\', "/")));
+            root_source.push_str(&format!("mod {:?}\n", path.replace('\\', "/")));
         }
         let mut ids = NodeIdGen::new();
         let root = parse_hir_with_source_id(
@@ -1071,7 +1071,10 @@ fn declared_name(stmt: &HirStmt) -> Option<&str> {
 fn signature_for(stmt: &HirStmt) -> ExportSignature {
     match &stmt.kind {
         HirStmtKind::Let {
-            name, type_hint, ..
+            mutable: false,
+            name,
+            type_hint,
+            ..
         } => ExportSignature {
             kind: "value",
             rendered: format!(

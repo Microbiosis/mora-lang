@@ -40,7 +40,7 @@ fn print_bench_usage() {
     println!("  -h, --help      Show this help");
     println!();
     println!("Discovers `*_bench.mora` and `bench_*.mora` files recursively under each directory.");
-    println!("Runs every zero-argument `task bench_*()` function.");
+    println!("Runs every zero-argument `fn bench_*()` function.");
 }
 
 fn is_bench_filename(path: &Path) -> bool {

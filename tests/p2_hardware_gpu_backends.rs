@@ -132,7 +132,7 @@ let c = a @ b
 #[test]
 fn p2_cuda_ptx_all_five_fused_kernels_match_cpu_reference() {
     let src = r#"
--- Build identical fused ComputeDags on `cpu` and `cuda:0` and compare elementwise parity!
+// Build identical fused ComputeDags on `cpu` and `cuda:0` and compare elementwise parity!
 let x_cpu = tensor([[0.5, -1.2, 0.8, 0.3], [-0.4, 1.5, -0.7, 0.9], [1.1, 0.2, -0.3, 0.6]], dtype="f64", device="cpu")
 let w_cpu = tensor([[0.3, -0.5, 0.7], [0.2, 0.4, -0.1], [-0.6, 0.8, 0.2], [0.5, -0.3, 0.9]], dtype="f64", device="cpu")
 let g_cpu = tensor([1.1, 0.9, 1.2, 0.8], dtype="f64", device="cpu")
@@ -143,35 +143,35 @@ let w_gpu = w_cpu.to_device("cuda:0")
 let g_gpu = g_cpu.to_device("cuda:0")
 let b_gpu = b_cpu.to_device("cuda:0")
 
--- 1. FusedRmsNormLinear (RMSNorm * gamma @ W + bias + gelu)
-let rms_fn = fn(x, g, w, b) ((x.rms_norm(1e-5) * g) @ w + b).gelu() end
+// 1. FusedRmsNormLinear (RMSNorm * gamma @ W + bias + gelu)
+let rms_fn = fn(x, g, w, b) { ((x.rms_norm(1e-5) * g) @ w + b).gelu() }
 let d_rms_cpu = trace_dag(rms_fn, x_cpu, g_cpu, w_cpu, b_cpu).compile()
 let d_rms_gpu = trace_dag(rms_fn, x_gpu, g_gpu, w_gpu, b_gpu).compile()
 let out_rms_cpu = d_rms_cpu.run(x_cpu, g_cpu, w_cpu, b_cpu)
 let out_rms_gpu = d_rms_gpu.run(x_gpu, g_gpu, w_gpu, b_gpu)
 let diff_rms = (out_rms_cpu - out_rms_gpu.to_device("cpu")).abs().max()
 
--- 2. FusedLinearAct across silu / tanh / sigmoid / relu
-let lin_fn = fn(x, w, b) (x @ w + b).silu().tanh().sigmoid().relu() end
+// 2. FusedLinearAct across silu / tanh / sigmoid / relu
+let lin_fn = fn(x, w, b) { (x @ w + b).silu().tanh().sigmoid().relu() }
 let d_lin_cpu = trace_dag(lin_fn, x_cpu, w_cpu, b_cpu).compile()
 let d_lin_gpu = trace_dag(lin_fn, x_gpu, w_gpu, b_gpu).compile()
 let diff_lin = (d_lin_cpu.run(x_cpu, w_cpu, b_cpu) - d_lin_gpu.run(x_gpu, w_gpu, b_gpu).to_device("cpu")).abs().max()
 
--- 3. Batched broadcast MatMul [2, 2, 3] @ [1, 3, 2]
+// 3. Batched broadcast MatMul [2, 2, 3] @ [1, 3, 2]
 let ba_cpu = tensor([[[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], [[-1.0, 0.5, 2.0], [3.0, -2.0, 1.0]]], dtype="f64", device="cpu")
 let bb_cpu = tensor([[[0.5, -0.5], [1.0, 2.0], [-1.5, 0.25]]], dtype="f64", device="cpu")
 let ba_gpu = ba_cpu.to_device("cuda:0")
 let bb_gpu = bb_cpu.to_device("cuda:0")
-let mm_fn = fn(a, b) a @ b end
+let mm_fn = fn(a, b) { a @ b }
 let diff_mm = (trace_dag(mm_fn, ba_cpu, bb_cpu).compile().run(ba_cpu, bb_cpu) - trace_dag(mm_fn, ba_gpu, bb_gpu).compile().run(ba_gpu, bb_gpu).to_device("cpu")).abs().max()
 
--- 4. FusedFlashAttention (multi-head GQA [1, 4, 3, 4] Q with [1, 2, 3, 4] K,V + causal mask!)
+// 4. FusedFlashAttention (multi-head GQA [1, 4, 3, 4] Q with [1, 2, 3, 4] K,V + causal mask!)
 let q_cpu = Tensor::arange(0.0, 48.0, 1.0, dtype="f64", device="cpu").reshape([1, 4, 3, 4]) * 0.05
 let k_cpu = Tensor::arange(0.0, 24.0, 1.0, dtype="f64", device="cpu").reshape([1, 2, 3, 4]) * 0.04
 let v_cpu = Tensor::arange(1.0, 25.0, 1.0, dtype="f64", device="cpu").reshape([1, 2, 3, 4]) * 0.1
 let mask_cpu = tensor([[0.0, -1000000000.0, -1000000000.0], [0.0, 0.0, -1000000000.0], [0.0, 0.0, 0.0]], dtype="f64", device="cpu")
 
--- Broadcast K, V along dim 1 cleanly via repeat-compatible shape [1, 1, 3, 4] (MQA)
+// Broadcast K, V along dim 1 cleanly via repeat-compatible shape [1, 1, 3, 4] (MQA)
 let km_cpu = Tensor::arange(0.0, 12.0, 1.0, dtype="f64", device="cpu").reshape([1, 1, 3, 4]) * 0.04
 let vm_cpu = Tensor::arange(1.0, 13.0, 1.0, dtype="f64", device="cpu").reshape([1, 1, 3, 4]) * 0.1
 let q_gpu = q_cpu.to_device("cuda:0")
@@ -179,13 +179,13 @@ let km_gpu = km_cpu.to_device("cuda:0")
 let vm_gpu = vm_cpu.to_device("cuda:0")
 let mask_gpu = mask_cpu.to_device("cuda:0")
 
-let attn_fn = fn(q, k, v, m) (((q @ k.transpose(-2, -1)) * 0.5) + m).softmax() @ v end
+let attn_fn = fn(q, k, v, m) { (((q @ k.transpose(-2, -1)) * 0.5) + m).softmax() @ v }
 let d_fa_cpu = trace_dag(attn_fn, q_cpu, km_cpu, vm_cpu, mask_cpu).compile()
 let d_fa_gpu = trace_dag(attn_fn, q_gpu, km_gpu, vm_gpu, mask_gpu).compile()
 let diff_fa = (d_fa_cpu.run(q_cpu, km_cpu, vm_cpu, mask_cpu) - d_fa_gpu.run(q_gpu, km_gpu, vm_gpu, mask_gpu).to_device("cpu")).abs().max()
 
--- 5. FusedElementwise multi-step broadcast chain (exp, ln, sqrt, tanh, sigmoid, pow, abs, neg)
-let ew_fn = fn(a, b) (((a * 0.5 + b).abs() + 0.5).exp().ln().sqrt() + (-a).tanh() + b.sigmoid() - (a ** 2.0) * 0.1) end
+// 5. FusedElementwise multi-step broadcast chain (exp, ln, sqrt, tanh, sigmoid, pow, abs, neg)
+let ew_fn = fn(a, b) { (((a * 0.5 + b).abs() + 0.5).exp().ln().sqrt() + (-a).tanh() + b.sigmoid() - (a ** 2.0) * 0.1) }
 let e1_cpu = tensor([[0.4, -0.8, 1.2], [0.9, -0.3, 0.5]], dtype="f64", device="cpu")
 let e2_cpu = tensor([0.2, 0.5, -0.1], dtype="f64", device="cpu")
 let e1_gpu = e1_cpu.to_device("cuda:0")
@@ -259,12 +259,12 @@ let x_vk = x_cpu.to_device("vulkan:0")
 let w_vk = w_cpu.to_device("vulkan:0")
 let b_vk = b_cpu.to_device("vulkan:0")
 
-let f_mm = fn(x, w) x @ w end
-let f_relu = fn(x, w, b) (x @ w + b).relu() end
-let f_gelu = fn(x, w, b) (x @ w + b).gelu() end
-let f_silu = fn(x, w, b) (x @ w + b).silu() end
-let f_tanh = fn(x, w, b) (x @ w + b).tanh() end
-let f_sig = fn(x, w, b) (x @ w + b).sigmoid() end
+let f_mm = fn(x, w) { x @ w }
+let f_relu = fn(x, w, b) { (x @ w + b).relu() }
+let f_gelu = fn(x, w, b) { (x @ w + b).gelu() }
+let f_silu = fn(x, w, b) { (x @ w + b).silu() }
+let f_tanh = fn(x, w, b) { (x @ w + b).tanh() }
+let f_sig = fn(x, w, b) { (x @ w + b).sigmoid() }
 
 let d_mm_vk = trace_dag(f_mm, x_vk, w_vk).compile()
 let d_relu_vk = trace_dag(f_relu, x_vk, w_vk, b_vk).compile()
@@ -273,8 +273,8 @@ let d_silu_vk = trace_dag(f_silu, x_vk, w_vk, b_vk).compile()
 let d_tanh_vk = trace_dag(f_tanh, x_vk, w_vk, b_vk).compile()
 let d_sig_vk = trace_dag(f_sig, x_vk, w_vk, b_vk).compile()
 
--- Concurrent spawn executing Vulkan & CUDA DAGs simultaneously
-let h_vk = spawn fn()
+// Concurrent spawn executing Vulkan & CUDA DAGs simultaneously
+let h_vk = spawn fn() {
   let e_mm = (trace_dag(f_mm, x_cpu, w_cpu).compile().run(x_cpu, w_cpu) - d_mm_vk.run(x_vk, w_vk).to_device("cpu")).abs().max()
   let e_relu = (trace_dag(f_relu, x_cpu, w_cpu, b_cpu).compile().run(x_cpu, w_cpu, b_cpu) - d_relu_vk.run(x_vk, w_vk, b_vk).to_device("cpu")).abs().max()
   let e_gelu = (trace_dag(f_gelu, x_cpu, w_cpu, b_cpu).compile().run(x_cpu, w_cpu, b_cpu) - d_gelu_vk.run(x_vk, w_vk, b_vk).to_device("cpu")).abs().max()
@@ -282,16 +282,16 @@ let h_vk = spawn fn()
   let e_tanh = (trace_dag(f_tanh, x_cpu, w_cpu, b_cpu).compile().run(x_cpu, w_cpu, b_cpu) - d_tanh_vk.run(x_vk, w_vk, b_vk).to_device("cpu")).abs().max()
   let e_sig = (trace_dag(f_sig, x_cpu, w_cpu, b_cpu).compile().run(x_cpu, w_cpu, b_cpu) - d_sig_vk.run(x_vk, w_vk, b_vk).to_device("cpu")).abs().max()
   return e_mm < 1e-4f32 and e_relu < 1e-4f32 and e_gelu < 1e-4f32 and e_silu < 1e-4f32 and e_tanh < 1e-4f32 and e_sig < 1e-4f32
-end
+}
 
 let x_cu = x_cpu.to_device("cuda:0")
 let w_cu = w_cpu.to_device("cuda:0")
 let b_cu = b_cpu.to_device("cuda:0")
 let d_cu = trace_dag(f_gelu, x_cu, w_cu, b_cu).compile()
-let h_cu = spawn fn()
+let h_cu = spawn fn() {
   let e = (trace_dag(f_gelu, x_cpu, w_cpu, b_cpu).compile().run(x_cpu, w_cpu, b_cpu) - d_cu.run(x_cu, w_cu, b_cu).to_device("cpu")).abs().max()
   return e < 1e-4f32
-end
+}
 
 let ok_vk = h_vk.join()
 let ok_cu = h_cu.join()
@@ -329,7 +329,7 @@ let ci = Tensor::device_info("cuda:0")
 let vi = Tensor::device_info("vulkan:0")
 let x = tensor([[1.0, 2.0], [3.0, 4.0]], dtype="f64", device="cuda:0")
 let y = tensor([[0.5, -0.5], [1.0, 2.0]], dtype="f64", device="cuda:0")
-let d = trace_dag(fn(a, b) (a @ b).relu() end, x, y).compile()
+let d = trace_dag(fn(a, b) { (a @ b).relu() }, x, y).compile()
 let out = d.run(x, y).to_device("cpu")
 print(ci.get("driver"), ci.get("hardware_accelerated"), vi.get("driver"), vi.get("hardware_accelerated"), out.sum())
 "#;

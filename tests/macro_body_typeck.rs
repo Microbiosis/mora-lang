@@ -114,7 +114,7 @@ fn printed(source: &str) -> String {
 /// ⚠ 本条原本断言 `n == 0` —— 把缺陷钉成了契约。修好后必然变红，红得对。
 #[test]
 fn d274_macro_body_type_mismatch_is_caught() {
-    let n = typeck_error_count("macro m()\n  1 + \"str\"\nend\nm()\n");
+    let n = typeck_error_count("macro m() {\n  1 + \"str\"\n}\nm()\n");
     assert!(
         n > 0,
         "宏体里的 `1 + \"str\"` 必须被 typeck 检出（修前是 0 诊断 + 运行期 `1.0str`）"
@@ -126,7 +126,7 @@ fn d274_macro_body_type_mismatch_is_caught() {
 /// 修前：`macro m() let z = nosuchvar end` 零诊断、运行期得 `nil`。
 #[test]
 fn d274_macro_body_unbound_var_is_caught() {
-    let n = typeck_error_count("macro m()\n  let z = nosuchvar\nend\nm()\n");
+    let n = typeck_error_count("macro m() {\n  let z = nosuchvar\n}\nm()\n");
     assert!(
         n > 0,
         "宏体里引用未绑定变量必须被检出 Unbound（修前是 0 诊断）"
@@ -142,19 +142,19 @@ fn d274_macro_body_unbound_var_is_caught() {
 fn d274_legal_macro_bodies_are_not_false_positives() {
     // ① 语句序列（`infer_sequence` 的 do-notation 语义）
     assert_eq!(
-        typeck_error_count("macro two()\n  let x = 1\n  let y = 2\n  x + y\nend\ntwo()\n"),
+        typeck_error_count("macro two() {\n  let x = 1\n  let y = 2\n  x + y\n}\ntwo()\n"),
         0,
         "宏体是语句序列，最后一个表达式即宏的结果 —— 不该报错"
     );
     // ② 形参绑定
     assert_eq!(
-        typeck_error_count("macro add2(a, b)\n  a + b\nend\nadd2(1, 2)\n"),
+        typeck_error_count("macro add2(a, b) {\n  a + b\n}\nadd2(1, 2)\n"),
         0,
         "宏形参必须绑进宏体作用域"
     );
     // ③ 自由标识符不得捕获调用者绑定；未解析的模板标识符在展开后保持卫生
     assert!(
-        typeck_error_count("macro m()\n  g\nend\nlet g = \"G\"\nm()\n") > 0,
+        typeck_error_count("macro m() {\n  g\n}\nlet g = \"G\"\nm()\n") > 0,
         "宏体不得捕获调用者变量"
     );
 }
@@ -178,7 +178,7 @@ fn d274_top_level_and_closure_are_still_checked() {
 #[test]
 fn d274_macro_body_uses_definition_site_outer_variables() {
     assert_eq!(
-        printed("let g = \"G\"\nmacro m()\n  g\nend\nm()\n"),
+        printed("let g = \"G\"\nmacro m() {\n  g\n}\nm()\n"),
         "G",
         "宏体必须解析定义点可见的顶层绑定"
     );
@@ -187,7 +187,7 @@ fn d274_macro_body_uses_definition_site_outer_variables() {
 /// **运行时契约（正向）**：宏的**形参被正确绑定**。
 #[test]
 fn d274_runtime_macro_params_are_bound() {
-    match run("macro add(a, b)\n  a + b\nend\nadd(1, 2)\n").expect("应跑通") {
+    match run("macro add(a, b) {\n  a + b\n}\nadd(1, 2)\n").expect("应跑通") {
         Value::Int(i) => assert_eq!(i, 3, "宏形参应被实参绑定 ⇒ 1 + 2 = 3，实际：{i}"),
         other => panic!("期望整数结果，实际：{other:?}"),
     }
@@ -201,7 +201,7 @@ fn d274_runtime_macro_params_are_bound() {
 #[test]
 fn d274_runtime_macro_supports_forward_reference() {
     assert_eq!(
-        printed("macro outer()\n  inner()\nend\nmacro inner()\n  \"I\"\nend\nouter()\n"),
+        printed("macro outer() {\n  inner()\n}\nmacro inner() {\n  \"I\"\n}\nouter()\n"),
         "I",
         "宏体可调用**后定义**的宏 —— typeck 修复必须先做预登记，否则会误报 Unbound"
     );

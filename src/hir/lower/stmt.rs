@@ -132,6 +132,9 @@ impl<'a> Lower<'a> {
                     return None;
                 }
                 let name = self.first_ident(node).unwrap_or_default();
+                let mutable = node.children().into_iter().any(|element| {
+                    matches!(element, SyntaxElement::Token(token) if token.kind() == SyntaxKind::MutKw)
+                });
                 // 注解只取 `=` 之前那一个直属 TypeRef：右值内部的注解（闭包形参、
                 // 嵌套调用里的类型）不是 let 的注解，不能抢先。
                 let type_hint = self
@@ -148,26 +151,14 @@ impl<'a> Lower<'a> {
                     offset,
                     HirStmtKind::Let {
                         name,
+                        mutable,
                         type_hint,
                         value,
                         init_body: None,
                     },
                 ))
             }
-            SyntaxKind::AssignStmt => {
-                if node.children().iter().any(|child| {
-                    matches!(child, SyntaxElement::Node(inner) if inner.kind() == SyntaxKind::ErrorNode)
-                }) {
-                    self.fail(node, "assign 左值必须是裸标识符，不支持下标或字段目标");
-                    return None;
-                }
-                let target = self
-                    .first_ident_except_keyword(node, "assign")
-                    .unwrap_or_default();
-                let value = self.first_expr_child(node)?;
-                Some(self.stmt_node(offset, HirStmtKind::Assign { target, value }))
-            }
-            SyntaxKind::IndexAssign => self.lower_index_assign(node),
+            SyntaxKind::AssignStmt => self.lower_assign(node),
             SyntaxKind::ReturnStmt => {
                 let value = self.first_expr_child(node);
                 Some(self.stmt_node(offset, HirStmtKind::Return(value)))
@@ -1180,14 +1171,10 @@ impl<'a> Lower<'a> {
         Some(shared)
     }
 
-    /// 签名 `!` 之后的 effect row 注解 → Option<EffectRow>。
+    /// ADR §7 effect row annotation after `->`.
     ///
-    /// 返回三层：None 表示注解结点存在但语法不合法（已记翻译错误）；
-    /// Some(None) 表示签名没有 `!` 注解；Some(Some(row)) 是注解语义。
-    /// 语义与 旧前端::parse_effect_row_annotation 同一份：
-    /// - `! pure` / `! {}` → EffectRow::Empty；
-    /// - `! io, async` / `! {io, async}` → 标签按源码顺序挂成 Cons 链（同名去重）；
-    /// - `! ..r` / `! {io, ..r}` → 行变量收尾，标签排在它前面。
+    /// `None` means the node is malformed; `Some(None)` means the row was
+    /// omitted and therefore defaults to `pure`.
     pub(super) fn lower_effect_row_annotation(
         &mut self,
         node: &SyntaxNode,
@@ -1197,72 +1184,19 @@ impl<'a> Lower<'a> {
         };
         let tokens = significant_tokens(&spec);
         if tokens.is_empty() {
-            self.fail(&spec, "effect row 注解缺少标签或行变量");
+            self.fail(&spec, "effect row 注解缺少标签");
             return None;
         }
-        let braced = tokens[0].kind() == SyntaxKind::LBrace;
-        let mut index = usize::from(braced);
-        // `! {}` 是显式的空行。
-        if braced && tokens.len() == 2 && tokens[1].kind() == SyntaxKind::RBrace {
-            return Some(Some(EffectRow::Empty));
-        }
-        let mut labels: Vec<String> = Vec::new();
-        let mut tail: Option<String> = None;
-        let mut closed = !braced;
-        // 条目之间必须由逗号分隔（与 旧前端 同一份文法）；空条目与缺逗号
-        // 都按翻译失败上报，不把两个相邻标识符读成两个标签。
+        let mut labels = Vec::new();
         let mut expect_item = true;
-        while index < tokens.len() {
-            let token = &tokens[index];
+        for (index, token) in tokens.iter().enumerate() {
             match token.kind() {
-                SyntaxKind::RBrace => {
-                    if !braced {
-                        self.fail(&spec, "非花括号形式的 effect row 不允许 '}'");
-                        return None;
-                    }
-                    closed = true;
-                    index += 1;
-                    if index != tokens.len() {
-                        self.fail(&spec, "effect row 注解在 '}' 之后还有内容");
-                        return None;
-                    }
-                    break;
-                }
                 SyntaxKind::Comma => {
                     if expect_item {
                         self.fail(&spec, "effect row 注解里有空条目");
                         return None;
                     }
                     expect_item = true;
-                    index += 1;
-                }
-                SyntaxKind::DotDot | SyntaxKind::DotDotDot => {
-                    if !expect_item {
-                        self.fail(&spec, "effect row 标签之间缺少逗号");
-                        return None;
-                    }
-                    let Some(var) = tokens.get(index + 1) else {
-                        self.fail(&spec, "effect row 的 '..' 行变量缺少名字");
-                        return None;
-                    };
-                    if var.kind() != SyntaxKind::Ident {
-                        self.fail(&spec, &format!("effect row 行变量名不合法: {}", var.text()));
-                        return None;
-                    }
-                    if tail.is_some() {
-                        self.fail(&spec, "effect row 只能有一个行变量");
-                        return None;
-                    }
-                    tail = Some(var.text().to_string());
-                    expect_item = false;
-                    index += 2;
-                    // 行变量必须是最后一项（旧前端 在同一位置直接 break）。
-                    if let Some(rest) = tokens.get(index) {
-                        if !braced || rest.kind() != SyntaxKind::RBrace {
-                            self.fail(&spec, "effect row 的 '..' 行变量必须是最后一项");
-                            return None;
-                        }
-                    }
                 }
                 SyntaxKind::Ident => {
                     if !expect_item {
@@ -1271,11 +1205,7 @@ impl<'a> Lower<'a> {
                     }
                     let label = token.text();
                     if label == "pure" {
-                        let rest = &tokens[index + 1..];
-                        let only_close =
-                            braced && rest.len() == 1 && rest[0].kind() == SyntaxKind::RBrace;
-                        if !labels.is_empty() || tail.is_some() || !(rest.is_empty() || only_close)
-                        {
+                        if !labels.is_empty() || index + 1 != tokens.len() {
                             self.fail(&spec, "pure 不能与其他 effect 标签同时出现");
                             return None;
                         }
@@ -1285,7 +1215,6 @@ impl<'a> Lower<'a> {
                         labels.push(label.to_string());
                     }
                     expect_item = false;
-                    index += 1;
                 }
                 other => {
                     self.fail(&spec, &format!("无法识别的 effect row 片段: {:?}", other));
@@ -1293,27 +1222,15 @@ impl<'a> Lower<'a> {
                 }
             }
         }
-        if !closed {
-            self.fail(&spec, "effect row 注解缺少 '}'");
-            return None;
-        }
-        if labels.is_empty() && tail.is_none() {
-            self.fail(&spec, "effect row 注解缺少标签或行变量");
-            return None;
-        }
-        if !braced && expect_item {
+        if expect_item {
             self.fail(&spec, "effect row 注解不能以逗号结尾");
             return None;
         }
-        Some(Some(effect_row_from_parts(labels, tail)))
+        Some(Some(effect_row_from_parts(labels)))
     }
 
-    /// `object[index] = value` → HirStmtKind::IndexAssign。
-    ///
-    /// CST 形状是 IndexAssign[Expr(下标链), '=', Expr(右值)]：左值是普通表达式
-    /// 链（a.b[i][j] 也是合法低形），因此先按表达式 lowering，再把链顶的
-    /// Index 拆成 object / index 两半。非下标目标的形状按翻译失败上报。
-    pub(super) fn lower_index_assign(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
+    /// ADR §5 `place = value` lowering.
+    pub(super) fn lower_assign(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
         let offset = node.text_range().0;
         let mut exprs: Vec<SyntaxNode> = Vec::new();
         for element in node.children() {
@@ -1325,29 +1242,35 @@ impl<'a> Lower<'a> {
         }
         let mut exprs = exprs.into_iter();
         let Some(lhs) = exprs.next() else {
-            self.fail(node, "下标赋值缺少目标");
+            self.fail(node, "赋值缺少目标");
             return None;
         };
         let Some(rhs) = exprs.next() else {
-            self.fail(node, "下标赋值缺少右值");
+            self.fail(node, "赋值缺少右值");
             return None;
         };
-        let mut target = self.lower_expr(&lhs)?;
+        let target = self.lower_expr(&lhs)?;
         let value = self.lower_expr(&rhs)?;
-        let kind = std::mem::replace(&mut target.kind, HirExprKind::Variable(String::new()));
+        let Some(target) = Self::expr_into_place(target) else {
+            self.fail(node, "赋值目标必须是局部名、字段投影或下标投影");
+            return None;
+        };
+        Some(self.stmt_node(offset, HirStmtKind::Assign { target, value }))
+    }
+
+    fn expr_into_place(mut expr: HirExpr) -> Option<HirPlace> {
+        let kind = std::mem::replace(&mut expr.kind, HirExprKind::Variable(String::new()));
         match kind {
-            HirExprKind::Index { object, index } => Some(self.stmt_node(
-                offset,
-                HirStmtKind::IndexAssign {
-                    object: *object,
-                    index: *index,
-                    value,
-                },
-            )),
-            _ => {
-                self.fail(node, "下标赋值的目标必须是下标访问");
-                None
-            }
+            HirExprKind::Variable(name) => Some(HirPlace::Local(name)),
+            HirExprKind::Field { object, field } => Some(HirPlace::Field {
+                object: Box::new(Self::expr_into_place(*object)?),
+                field,
+            }),
+            HirExprKind::Index { object, index } => Some(HirPlace::Index {
+                object: Box::new(Self::expr_into_place(*object)?),
+                index: *index,
+            }),
+            _ => None,
         }
     }
 }
@@ -1504,30 +1427,25 @@ pub(super) fn kernel_shared_type(type_ref: &SyntaxNode) -> Option<(KernelScalarT
     Some((elem_ty, len))
 }
 
-/// 由标签序列与可选行变量构造 effect row。
-///
-/// 标签按源码顺序依次挂到行尾：io, async → Cons(io, Cons(async, 尾))。
-/// 有行变量时显式构 Cons：EffectRow::extend 把 Var 尾视为「已包含任意标签」
-/// 而拒绝追加，那是给封闭行用的 API。
-pub(super) fn effect_row_from_parts(labels: Vec<String>, tail: Option<String>) -> EffectRow {
-    let mut row = match tail {
-        Some(name) => EffectRow::Var(name),
-        None => EffectRow::Empty,
-    };
+/// 由 ADR §7 标签序列构造 effect row；标签按源码顺序去重。
+pub(super) fn effect_row_from_parts(labels: Vec<String>) -> EffectRow {
+    let mut row = EffectRow::Empty;
     for label in labels.into_iter().rev() {
         row = EffectRow::Cons(label, Box::new(row));
     }
     row
 }
 
-/// `import` 路径文本：引号字符串优先，否则拼接裸路径 token（标识符 / `/` / `.`）。
+/// `mod` 路径文本：引号字符串优先，否则拼接裸路径 token（标识符 / `/` / `.`）。
 ///
-/// 与 旧前端 的 emit_import_w 同一套三种形态；`import` 关键字本身不参与路径。
+/// `mod` 关键字本身不参与路径。
 pub(super) fn import_path_text(node: &SyntaxNode) -> String {
     let mut raw = String::new();
     let mut quoted: Option<String> = None;
     for token in node.descendant_tokens() {
-        if token.kind().is_trivia() || token.kind() == SyntaxKind::ImportKw {
+        if token.kind().is_trivia()
+            || matches!(token.kind(), SyntaxKind::ImportKw | SyntaxKind::ModKw)
+        {
             continue;
         }
         if token.kind() == SyntaxKind::StringLit {

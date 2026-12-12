@@ -130,7 +130,7 @@ fn d193_hover_reports_explicit_annotations() {
 /// 无标注变量/函数由 HM 给出真实推断类型；无法解决的标识符诚实回落 `<inferred>`。
 #[test]
 fn d193_hover_infers_unannotated_bindings_and_honestly_falls_back() {
-    let text = "let b = 7.5\nprint(b)\ntask add(x: Int, y: Int)\n  return x + y\nend\n";
+    let text = "let b = 7.5\nprint(b)\nfn add(x: Int, y: Int) {\n  return x + y\n}\n";
     let got = hovers("noanno", text, &[(0, 4), (2, 5)]);
     let v_b = value_of(&got, 100);
     assert!(

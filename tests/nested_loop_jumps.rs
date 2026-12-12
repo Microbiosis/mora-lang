@@ -40,18 +40,7 @@ fn num(v: Value) -> f64 {
 #[test]
 fn nested_for_inner_break_exits_only_inner() {
     let v = assert_source_ok(
-        "let outer = 0\n\
-         let inner = 0\n\
-         for x in [1, 2, 3]\n  \
-           assign outer = outer + 1\n  \
-           for y in [1, 2, 3]\n    \
-             if y == 2 then\n      \
-               break\n    \
-             end\n    \
-             assign inner = inner + 1\n  \
-           end\n\
-         end\n\
-         outer * 100 + inner",
+        "let mut outer = 0\nlet mut inner = 0\nfor x in [1, 2, 3] {\n  outer = outer + 1\n  for y in [1, 2, 3] {\n    if y == 2 {\n      break\n    }\n    inner = inner + 1\n  }\n}\nouter * 100 + inner",
     );
     assert_eq!(
         num(v),
@@ -66,18 +55,7 @@ fn nested_for_inner_break_exits_only_inner() {
 #[test]
 fn nested_for_inner_continue_completes_program() {
     let v = assert_source_ok(
-        "let outer = 0\n\
-         let inner = 0\n\
-         for x in [1, 2, 3]\n  \
-           assign outer = outer + 1\n  \
-           for y in [1, 2, 3]\n    \
-             if y == 2 then\n      \
-               continue\n    \
-             end\n    \
-             assign inner = inner + 1\n  \
-           end\n\
-         end\n\
-         outer * 100 + inner",
+        "let mut outer = 0\nlet mut inner = 0\nfor x in [1, 2, 3] {\n  outer = outer + 1\n  for y in [1, 2, 3] {\n    if y == 2 {\n      continue\n    }\n    inner = inner + 1\n  }\n}\nouter * 100 + inner",
     );
     assert_eq!(
         num(v),
@@ -90,20 +68,7 @@ fn nested_for_inner_continue_completes_program() {
 #[test]
 fn nested_while_inner_break_exits_only_inner() {
     let v = assert_source_ok(
-        "let a = 0i\n\
-         let total = 0i\n\
-         while a < 3i\n  \
-           let b = 0i\n  \
-           while b < 10i\n    \
-             if b == 2i then\n      \
-               break\n    \
-             end\n    \
-             assign total = total + 1i\n    \
-             assign b = b + 1i\n  \
-           end\n  \
-           assign a = a + 1i\n\
-         end\n\
-         total",
+        "let mut a = 0i\nlet mut total = 0i\nwhile a < 3i {\n  let mut b = 0i\n  while b < 10i {\n    if b == 2i {\n      break\n    }\n    total = total + 1i\n    b = b + 1i\n  }\n  a = a + 1i\n}\ntotal",
     );
     assert_eq!(num(v), 6.0, "嵌套 while 的内层 break 只能跳出内层");
 }
@@ -117,18 +82,7 @@ fn nested_while_inner_break_exits_only_inner() {
 #[test]
 fn triple_nested_innermost_break() {
     let v = assert_source_ok(
-        "let n = 0\n  \
-         for x in [1, 2]\n    \
-           for y in [1, 2]\n      \
-             for z in [1, 2, 3]\n        \
-               assign n = n + 1\n        \
-               if z == 2 then\n          \
-                 break\n        \
-               end\n      \
-             end\n    \
-           end\n  \
-         end\n\
-         n",
+        "let mut n = 0\n  for x in [1, 2] {\n    for y in [1, 2] {\n      for z in [1, 2, 3] {\n        n = n + 1\n        if z == 2 {\n          break\n        }\n      }\n    }\n  }\nn",
     );
     assert_eq!(num(v), 8.0, "三层嵌套最内层 break：2*2*2=8");
 }
@@ -141,27 +95,13 @@ fn triple_nested_innermost_break() {
 fn break_target_depends_on_statement_order() {
     // 判 break 在前：break 那轮不执行 assign → 计 2
     let a = assert_source_ok(
-        "let n = 0\n\
-         for x in [1, 2, 3, 4, 5]\n  \
-           if x == 3 then\n    \
-             break\n  \
-           end\n  \
-           assign n = n + 1\n\
-         end\n\
-         n",
+        "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 {\n    break\n  }\n  n = n + 1\n}\nn",
     );
     assert_eq!(num(a), 2.0, "break 检查在前：break 那轮不计数");
 
     // assign 在前：break 那轮先计数 → 计 3
     let b = assert_source_ok(
-        "let n = 0\n\
-         for x in [1, 2, 3, 4, 5]\n  \
-           assign n = n + 1\n  \
-           if x == 3 then\n    \
-             break\n  \
-           end\n\
-         end\n\
-         n",
+        "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  n = n + 1\n  if x == 3 {\n    break\n  }\n}\nn",
     );
     assert_eq!(num(b), 3.0, "assign 在前：break 那轮已计数");
 }
@@ -171,44 +111,21 @@ fn break_target_depends_on_statement_order() {
 fn single_level_control_flow_unchanged() {
     assert_eq!(
         num(assert_source_ok(
-            "let n = 0\n\
-             for x in [1, 2, 3, 4, 5]\n  \
-               if x == 3 then\n    \
-                 break\n  \
-               end\n  \
-               assign n = n + 1\n\
-             end\n\
-             n"
+            "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 {\n    break\n  }\n  n = n + 1\n}\nn"
         )),
         2.0
     );
     // for + continue（1+2+4+5 = 12）
     assert_eq!(
         num(assert_source_ok(
-            "let n = 0\n\
-             for x in [1, 2, 3, 4, 5]\n  \
-               if x == 3 then\n    \
-                 continue\n  \
-               end\n  \
-               assign n = n + x\n\
-             end\n\
-             n"
+            "let mut n = 0\nfor x in [1, 2, 3, 4, 5] {\n  if x == 3 {\n    continue\n  }\n  n = n + x\n}\nn"
         )),
         12.0
     );
     // while + break
     assert_eq!(
         num(assert_source_ok(
-            "let n = 0i\n\
-             let k = 0i\n\
-             while k < 50i\n  \
-               if k == 4i then\n    \
-                 break\n  \
-               end\n  \
-               assign n = n + 1i\n  \
-               assign k = k + 1i\n\
-             end\n\
-             n"
+            "let mut n = 0i\nlet mut k = 0i\nwhile k < 50i {\n  if k == 4i {\n    break\n  }\n  n = n + 1i\n  k = k + 1i\n}\nn"
         )),
         4.0
     );
@@ -220,17 +137,7 @@ fn single_level_control_flow_unchanged() {
     // 内先有别的语句则正常。该限制与本次修复无关，pristine HEAD 同样如此。
     assert_eq!(
         num(assert_source_ok(
-            "let a = 0\n\
-             for x in [1, 2, 3]\n  \
-               assign a = a + 1\n  \
-               for y in [1, 2, 3]\n    \
-                 if y == 2 then\n      \
-                   break\n    \
-                 end\n    \
-                 assign a = a + 10\n  \
-               end\n\
-             end\n\
-             a"
+            "let mut a = 0\nfor x in [1, 2, 3] {\n  a = a + 1\n  for y in [1, 2, 3] {\n    if y == 2 {\n      break\n    }\n    a = a + 10\n  }\n}\na"
         )),
         33.0,
         "嵌套循环跑满且循环之后的语句必须执行（outer 3 + inner 3x10）"
@@ -248,17 +155,7 @@ fn single_level_control_flow_unchanged() {
 fn while_continue_bare_expression() {
     assert_eq!(
         num(assert_source_ok(
-            "let n = 0i\n\
-             let k = 0i\n\
-             while k < 5i\n  \
-               if k == 2i then\n    \
-                 assign k = k + 1i\n    \
-                 continue\n  \
-               end\n  \
-               assign n = n + 1i\n  \
-               assign k = k + 1i\n\
-             end\n\
-             n"
+            "let mut n = 0i\nlet mut k = 0i\nwhile k < 5i {\n  if k == 2i {\n    k = k + 1i\n    continue\n  }\n  n = n + 1i\n  k = k + 1i\n}\nn"
         )),
         4.0
     );
@@ -366,23 +263,23 @@ fn if_as_value_not_starved_by_dead_branch() {
 
     // 条件是常量 → else 臂折叠成死块（本缺陷的触发形态）
     assert_eq!(
-        num(run("let x = if 1 == 1 then 5 end\nx")),
+        num(run("let x = if 1 == 1 { 5 }\nx")),
         5.0,
         "if 作值：常量条件折叠（产生死块）后仍须取到 then 分支的值"
     );
     assert_eq!(
-        num(run("let x = if 1 == 1 then 5 end\nx + 1")),
+        num(run("let x = if 1 == 1 { 5 }\nx + 1")),
         6.0,
         "if 作值：结果被后续表达式消费，尾部必须照常执行"
     );
     // 条件是变量 → 无死块，两种分支都应正确
     assert_eq!(
-        num(run("let c = 1\nlet x = if c == 1 then 5 else 7 end\nx")),
+        num(run("let c = 1\nlet x = if c == 1 { 5 } else { 7 }\nx")),
         5.0,
         "if/else 作值：取 then 分支"
     );
     assert_eq!(
-        num(run("let c = 2\nlet x = if c == 1 then 5 else 7 end\nx")),
+        num(run("let c = 2\nlet x = if c == 1 { 5 } else { 7 }\nx")),
         7.0,
         "if/else 作值：取 else 分支"
     );
@@ -443,37 +340,17 @@ fn if_as_value_not_starved_by_dead_branch() {
 fn loop_var_usable_in_first_body_statement() {
     // 外层 for：if 紧跟 for 头部
     let v = assert_source_ok(
-        "let c = 0\n\
-         for x in [1, 2, 3]\n  \
-           if x == 2 then\n    \
-             assign c = c + 1\n  \
-           end\n\
-         end\n\
-         c",
+        "let mut c = 0\nfor x in [1, 2, 3] {\n  if x == 2 {\n    c = c + 1\n  }\n}\nc",
     );
     assert_eq!(num(v), 1.0, "if 紧跟 for 头部应可用循环变量");
 
     // 内层 for：同一形态在嵌套中同样成立
     let v2 = assert_source_ok(
-        "let c = 0\n\
-         for x in [1, 2]\n  \
-           for y in [1, 2, 3]\n    \
-             if y == 2 then\n      \
-               assign c = c + 1\n    \
-             end\n  \
-         end\n\
-         end\n\
-         c",
+        "let mut c = 0\nfor x in [1, 2] {\n  for y in [1, 2, 3] {\n    if y == 2 {\n      c = c + 1\n    }\n  }\n}\nc",
     );
     assert_eq!(num(v2), 2.0, "内层 for 首条语句同样可用循环变量");
 
     // 循环变量参与算术
-    let v3 = assert_source_ok(
-        "let s = 0\n\
-         for n in [1, 2, 3]\n  \
-           assign s = s + n * 2\n\
-         end\n\
-         s",
-    );
+    let v3 = assert_source_ok("let mut s = 0\nfor n in [1, 2, 3] {\n  s = s + n * 2\n}\ns");
     assert_eq!(num(v3), 12.0, "循环变量参与算术");
 }

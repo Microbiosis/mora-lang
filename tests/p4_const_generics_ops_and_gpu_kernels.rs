@@ -38,20 +38,20 @@ fn eval_source(src: &str) -> Result<Value, String> {
 #[test]
 fn p4_1a_const_generics_tensor_shape_and_runtime_values() {
     let ok_src = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
-end
+}
 
-impl<const IN: int, const OUT: int> Linear<IN, OUT>
-  task forward<B>(self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu>
+impl<const IN: int, const OUT: int> Linear<IN, OUT> {
+  fn forward<B>(self, x: Tensor<f32, [B, IN], cpu>) -> Tensor<f32, [B, OUT], cpu> {
     return (x @ self.weight) + self.bias
-  end
+  }
 
-  task dims(self): list<int>
+  fn dims(self) -> list<int> {
     return [IN, OUT]
-  end
-end
+  }
+}
 
 let w = Tensor::from_list([[1.0, 0.0, 2.0], [0.0, 1.0, -1.0], [2.0, 0.0, 1.0], [0.0, 2.0, 0.5]], "f32")
 let b = Tensor::from_list([0.5, -0.5, 1.0], "f32")
@@ -96,10 +96,10 @@ assert_eq(d2[1], 3)
 
     // 1. Static compile-time rejection: explicit const arg mismatch against field tensor shape.
     let bad_explicit = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
-end
+}
 let w = Tensor::zeros([4, 3], "f32")
 let b = Tensor::zeros([3], "f32")
 let layer = Linear<4, 5>(w, b)
@@ -112,10 +112,10 @@ layer
 
     // 2. Static compile-time rejection: shape-inferred const conflict between weight and bias.
     let bad_inferred = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
-end
+}
 let w = Tensor::zeros([4, 3], "f32")
 let b = Tensor::zeros([7], "f32")
 let layer = Linear(w, b)
@@ -128,10 +128,10 @@ layer
 
     // 3. Static compile-time rejection: annotation const mismatch (`Linear<4, 5>` vs `Linear<4, 3>`).
     let bad_anno = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
-end
+}
 let w = Tensor::zeros([4, 3], "f32")
 let b = Tensor::zeros([3], "f32")
 let layer: Linear<4, 5> = Linear<4, 3>(w, b)
@@ -144,15 +144,15 @@ layer
 
     // 4. Static compile-time rejection: method call tensor shape mismatch (`[2, 9]` vs `[B, 4]`).
     let bad_forward = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
   bias: Tensor<f32, [OUT], cpu>
-end
-impl<const IN: int, const OUT: int> Linear<IN, OUT>
-  task forward<B>(self, x: Tensor<f32, [B, IN], cpu>): Tensor<f32, [B, OUT], cpu>
+}
+impl<const IN: int, const OUT: int> Linear<IN, OUT> {
+  fn forward<B>(self, x: Tensor<f32, [B, IN], cpu>) -> Tensor<f32, [B, OUT], cpu> {
     return (x @ self.weight) + self.bias
-  end
-end
+  }
+}
 let w = Tensor::zeros([4, 3], "f32")
 let b = Tensor::zeros([3], "f32")
 let layer = Linear<4, 3>(w, b)
@@ -166,9 +166,9 @@ layer.forward(bad_x)
 
     // 5. Static compile-time rejection: non-integer argument in const generic slot.
     let bad_const_kind = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
   weight: Tensor<f32, [IN, OUT], cpu>
-end
+}
 let w = Tensor::zeros([4, 3], "f32")
 let layer = Linear<string, 3>(w)
 layer
@@ -181,16 +181,16 @@ layer
     // 6. Enum const generics: explicit unit variant, explicit payload variant, shape-inferred
     // payload variant, and runtime reading of `N` inside `impl<const N: int> Packet<N>`.
     let enum_ok = r#"
-enum Packet<const N: int>
+enum Packet<const N: int> {
   Empty
   Data(Tensor<f32, [N], cpu>)
-end
+}
 
-impl<const N: int> Packet<N>
-  task width(self): int
+impl<const N: int> Packet<N> {
+  fn width(self) -> int {
     return N
-  end
-end
+  }
+}
 
 let t4 = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32")
 let p_empty: Packet<6> = Packet<6>::Empty
@@ -209,10 +209,10 @@ assert_eq(p_inferred.width(), 4)
 
     // 7. Static compile-time rejection on enum const generic shape mismatch (`Packet<8>::Data([4])`).
     let bad_enum = r#"
-enum Packet<const N: int>
+enum Packet<const N: int> {
   Empty
   Data(Tensor<f32, [N], cpu>)
-end
+}
 let t4 = Tensor::zeros([4], "f32")
 let p = Packet<8>::Data(t4)
 p
@@ -226,70 +226,70 @@ p
 #[test]
 fn p4_1a_trait_operator_overloading_full_suite_and_static_errors() {
     let ok_src = r#"
-struct Vec2
+struct Vec2 {
   x: float
   y: float
-end
+}
 
-impl Add for Vec2
-  task add(self, rhs: Vec2): Vec2
+impl Add for Vec2 {
+  fn add(self, rhs: Vec2) -> Vec2 {
     return Vec2(self.x + rhs.x, self.y + rhs.y)
-  end
-end
+  }
+}
 
-impl Sub for Vec2
-  task sub(self, rhs: Vec2): Vec2
+impl Sub for Vec2 {
+  fn sub(self, rhs: Vec2) -> Vec2 {
     return Vec2(self.x - rhs.x, self.y - rhs.y)
-  end
-end
+  }
+}
 
-impl Mul for Vec2
-  task mul(self, rhs: float): Vec2
+impl Mul for Vec2 {
+  fn mul(self, rhs: float) -> Vec2 {
     return Vec2(self.x * rhs, self.y * rhs)
-  end
-end
+  }
+}
 
-impl Div for Vec2
-  task div(self, rhs: float): Vec2
+impl Div for Vec2 {
+  fn div(self, rhs: float) -> Vec2 {
     return Vec2(self.x / rhs, self.y / rhs)
-  end
-end
+  }
+}
 
-impl Mod for Vec2
-  task rem(self, rhs: float): Vec2
+impl Mod for Vec2 {
+  fn rem(self, rhs: float) -> Vec2 {
     return Vec2(self.x % rhs, self.y % rhs)
-  end
-end
+  }
+}
 
-impl Pow for Vec2
-  task pow(self, rhs: float): Vec2
+impl Pow for Vec2 {
+  fn pow(self, rhs: float) -> Vec2 {
     return Vec2(self.x ** rhs, self.y ** rhs)
-  end
-end
+  }
+}
 
-impl MatMul for Vec2
-  task matmul(self, rhs: Vec2): float
+impl MatMul for Vec2 {
+  fn matmul(self, rhs: Vec2) -> float {
     return self.x * rhs.x + self.y * rhs.y
-  end
-end
+  }
+}
 
-impl Neg for Vec2
-  task neg(self): Vec2
+impl Neg for Vec2 {
+  fn neg(self) -> Vec2 {
     return Vec2(-self.x, -self.y)
-  end
-end
+  }
+}
 
-impl Eq for Vec2
-  task eq(self, rhs: Vec2): bool
+impl Eq for Vec2 {
+  fn eq(self, rhs: Vec2) -> bool {
     let dx = self.x - rhs.x
     let dy = self.y - rhs.y
     return (dx * dx + dy * dy) < 0.0001
-  end
-end
+  }
+}
 
-struct Plain
+struct Plain {
   v: int
-end
+}
 
 let a = Vec2(3.0, 4.0)
 let b = Vec2(1.0, 2.0)
@@ -326,15 +326,15 @@ dot
 
     // Static HM error: wrong RHS type for overloaded operator (`Vec2 + "bad"`).
     let bad_rhs = r#"
-struct Vec2
+struct Vec2 {
   x: float
   y: float
-end
-impl Add for Vec2
-  task add(self, rhs: Vec2): Vec2
+}
+impl Add for Vec2 {
+  fn add(self, rhs: Vec2) -> Vec2 {
     return Vec2(self.x + rhs.x, self.y + rhs.y)
-  end
-end
+  }
+}
 let a = Vec2(1.0, 2.0)
 a + "oops"
 "#;
@@ -345,9 +345,9 @@ a + "oops"
 
     // Static HM error: unimplemented operator on nominal struct.
     let missing_op = r#"
-struct Boxed
+struct Boxed {
   v: int
-end
+}
 let a = Boxed(1)
 let b = Boxed(2)
 a + b
@@ -361,33 +361,33 @@ a + b
 #[test]
 fn p4_1b_source_level_gpu_kernel_cpu_codegen_and_morabc02() {
     let src = r#"
-kernel saxpy(a: f32, x: buf<f32>, y: buf<f32>, out: buf<f32>, n: i32)
+kernel saxpy(a: f32, x: buf<f32>, y: buf<f32>, out: buf<f32>, n: i32) {
   let idx = global_id()
-  if idx < n then
+  if idx < n {
     out[idx] = a * x[idx] + y[idx]
-  end
-end
+  }
+}
 
-kernel row_sum(mat: buf<f32>, out: buf<f32>, rows: i32, cols: i32)
+kernel row_sum(mat: buf<f32>, out: buf<f32>, rows: i32, cols: i32) {
   let r = global_id()
-  if r < rows then
-    let acc: f32 = 0.0
-    let c: i32 = 0
-    while c < cols
+  if r < rows {
+    let mut acc: f32 = 0.0
+    let mut c: i32 = 0
+    while c < cols {
       acc = acc + mat[r * cols + c]
       c = c + 1
-    end
+    }
     out[r] = acc
-  end
-end
+  }
+}
 
-kernel act_chain(x: buf<f32>, out: buf<f32>, n: i32)
+kernel act_chain(x: buf<f32>, out: buf<f32>, n: i32) {
   let idx = global_id()
-  if idx < n then
+  if idx < n {
     let v = max(x[idx], 0.0)
     out[idx] = tanh(sqrt(v + 1.0)) + exp(-v)
-  end
-end
+  }
+}
 
 let ptx = saxpy.emit_ptx()
 let spv = saxpy.emit_spirv_words(64)
@@ -395,7 +395,7 @@ let msl = saxpy.emit_msl()
 
 let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f32")
 let y = Tensor::from_list([10.0, 20.0, 30.0, 40.0], "f32")
-let out = Tensor::zeros([4], "f32")
+let mut out = Tensor::zeros([4], "f32")
 saxpy.launch(1, 64, 2.5f32, x, y, out, 4)
 
 let mat = Tensor::from_list([[1.0, 2.0, 3.0], [4.0, 5.0, 6.0]], "f32")
@@ -406,14 +406,14 @@ let act_in = Tensor::from_list([-2.0, 0.0, 3.0], "f32")
 let act_out = Tensor::zeros([3], "f32")
 act_chain.launch(1, 32, act_in, act_out, 3)
 
-struct KernelTestOut
+struct KernelTestOut {
   ptx: string
   spv: list<int>
   msl: string
   saxpy: list<any>
   rsum: list<any>
   act: list<any>
-end
+}
 
 KernelTestOut(ptx, spv, msl, out.to_list(), rsum.to_list(), act_out.to_list())
 "#;
@@ -439,14 +439,14 @@ KernelTestOut(ptx, spv, msl, out.to_list(), rsum.to_list(), act_out.to_list())
     let script_path = tmp.path().join("kernel_test.mora");
     let morac_path = tmp.path().join("kernel_test.morac");
     let morac_src = r#"
-kernel scale_add(a: f32, x: buf<f32>, out: buf<f32>, n: i32)
+kernel scale_add(a: f32, x: buf<f32>, out: buf<f32>, n: i32) {
   let i = global_id()
-  if i < n then
+  if i < n {
     out[i] = a * x[i] + 1.0
-  end
-end
+  }
+}
 let x = Tensor::from_list([2.0, 4.0], "f32")
-let out = Tensor::zeros([2], "f32")
+let mut out = Tensor::zeros([2], "f32")
 scale_add.launch(1, 32, 3.0f32, x, out, 2)
 print(out.to_list())
 "#;
@@ -547,12 +547,12 @@ print(out.to_list())
 
     // 5. Static HM checks on kernel launches: DType mismatch, cross-device mismatch, wrong arity.
     let bad_dtype = r#"
-kernel k(x: buf<f32>, n: i32)
+kernel k(x: buf<f32>, n: i32) {
   let i = global_id()
-  if i < n then
+  if i < n {
     x[i] = x[i] + 1.0
-  end
-end
+  }
+}
 let t = Tensor::zeros([4], "f64")
 k.launch(1, 4, t, 4)
 "#;
@@ -562,12 +562,12 @@ k.launch(1, 4, t, 4)
     );
 
     let bad_cross_dev = r#"
-kernel copy_k(src: buf<f32>, dst: buf<f32>, n: i32)
+kernel copy_k(src: buf<f32>, dst: buf<f32>, n: i32) {
   let i = global_id()
-  if i < n then
+  if i < n {
     dst[i] = src[i]
-  end
-end
+  }
+}
 let a = Tensor::zeros([4], "f32")
 let b = Tensor::zeros([4], "f32", "cuda:0")
 copy_k.launch(1, 4, a, b, 4)
@@ -578,9 +578,9 @@ copy_k.launch(1, 4, a, b, 4)
     );
 
     let bad_body = r#"
-kernel broken(x: buf<f32>)
+kernel broken(x: buf<f32>) {
   let i: i32 = x[0]
-end
+}
 broken
 "#;
     assert!(
@@ -609,37 +609,37 @@ fn p4_1b_live_gpu_cuda_and_vulkan_zero_copy_vram_kernels() {
         }
         let src = format!(
             r#"
-kernel saxpy_vram(a: f32, x: buf<f32>, y: buf<f32>, out: buf<f32>, n: i32)
+kernel saxpy_vram(a: f32, x: buf<f32>, y: buf<f32>, out: buf<f32>, n: i32) {{
   let idx = global_id()
-  if idx < n then
+  if idx < n {{
     out[idx] = a * x[idx] + y[idx]
-  end
-end
+  }}
+}}
 
-kernel relu_tanh_vram(inp: buf<f32>, out: buf<f32>, n: i32)
+kernel relu_tanh_vram(inp: buf<f32>, out: buf<f32>, n: i32) {{
   let idx = global_id()
-  if idx < n then
+  if idx < n {{
     let v = max(inp[idx], 0.0)
     out[idx] = tanh(v * 0.1) + sqrt(v + 1.0)
-  end
-end
+  }}
+}}
 
-kernel row_sum_vram(mat: buf<f32>, out: buf<f32>, rows: i32, cols: i32)
+kernel row_sum_vram(mat: buf<f32>, out: buf<f32>, rows: i32, cols: i32) {{
   let r = global_id()
-  if r < rows then
-    let acc: f32 = 0.0
-    for c in range(cols)
+  if r < rows {{
+    let mut acc: f32 = 0.0
+    for c in range(cols) {{
       acc = acc + mat[r * cols + c]
-    end
+    }}
     out[r] = acc
-  end
-end
+  }}
+}}
 
 let dev = "{target}"
 let x = Tensor::from_list([-4.0, -1.0, 2.0, 5.0, 8.0, 11.0, 14.0, 17.0], "f32").to(dev)
 let y = Tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0, 7.0, 8.0], "f32").to(dev)
 let mid = Tensor::zeros([8], "f32", dev)
-let out = Tensor::zeros([8], "f32", dev)
+let mut out = Tensor::zeros([8], "f32", dev)
 let mat = Tensor::from_list([[1.0, 2.0, 3.0, 4.0], [5.0, 6.0, 7.0, 8.0]], "f32").to(dev)
 let rsum = Tensor::zeros([2], "f32", dev)
 
@@ -649,13 +649,13 @@ relu_tanh_vram.launch(1, 64, mid, out, 8)
 row_sum_vram.launch(1, 32, mat, rsum, 2, 4)
 let after_gpu = Tensor::device_info(dev)
 
-struct GpuRunOut
+struct GpuRunOut {{
   before: dict<string, string>
   after_gpu: dict<string, string>
   still_vram: bool
   host_out: list<any>
   host_rsum: list<any>
-end
+}}
 
 let still_vram = out.is_vram_resident()
 let host_out = out.to_list()
@@ -750,15 +750,15 @@ GpuRunOut(before, after_gpu, still_vram, host_out, host_rsum)
     // Live CUDA f64 kernel test (exercises native PTX f64 + range-reduced exp/tanh on RTX GPU!)
     if devs.iter().any(|d| d == "cuda:0") {
         let f64_src = r#"
-kernel exp_f64(x: buf<f64>, out: buf<f64>, n: i32)
+kernel exp_f64(x: buf<f64>, out: buf<f64>, n: i32) {
   let i = global_id()
-  if i < n then
+  if i < n {
     out[i] = exp(x[i]) + tanh(x[i])
-  end
-end
+  }
+}
 
 let x = Tensor::from_list([-1.5, 0.0, 0.5, 2.0], "f64").to("cuda:0")
-let out = Tensor::zeros([4], "f64", "cuda:0")
+let mut out = Tensor::zeros([4], "f64", "cuda:0")
 exp_f64.launch(1, 32, x, out, 4)
 out.to_list()
 "#;
@@ -782,16 +782,16 @@ out.to_list()
 #[test]
 fn p4_1_mora_fmt_preserves_const_generics_ops_and_kernels() {
     let raw = r#"
-struct Linear<const IN: int, const OUT: int>
+struct Linear<const IN: int, const OUT: int> {
 weight: Tensor<f32, [IN, OUT], cpu>
-end
+}
 
-kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32)
+kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32) {
 let idx = global_id()
-if idx < n then
+if idx < n {
 out[idx] = a * x[idx]
-end
-end
+}
+}
 "#;
     let tmp = TempDir::new("p4_1_fmt");
     let file = tmp.path().join("p4_fmt.mora");

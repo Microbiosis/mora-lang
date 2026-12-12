@@ -27,7 +27,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
   禁把编译期树不变量降级为运行期校验。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
-- 旧前端栈与迁移期对照门禁测试已全部删除，源码树不保留兼容层。
+- 旧前端栈与迁移期对照门禁测试已全部删除；生产仍使用单一无损解析器，R5-2 前接受过渡语法，不保留第二套前端入口。
 - 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，
   四个超大文件按职责拆分，既有守卫的依赖禁止边清零，旧栈符号/路径严格 0，守卫进入严格口径。
 
@@ -48,7 +48,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 段 | 职责 | 输入 -> 输出 | owner（模块） | 当前状态 |
 |---|---|---|---|---|
 | 1 | 编译期模块闭合 | SourceProvider + mod/use -> ModuleGraph + 稳定依赖序 | src/typeck/modules/{graph,source}.rs | 已落地：循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
-| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：CST 无损、ErrorNode 不中断、诊断携带 SourceSpan |
+| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产使用无损 CST 解析；R5-2 前仍接受过渡 legacy 形式，v2 拒绝行为待切换 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/typeck/macros/ | 已定稿：NodeId/HirSpan/MacroScopeSet/ExpansionTable；宏不重新解析 CST |
 | 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
@@ -119,26 +119,30 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 
 ## 4. 依赖方向 DAG
 
-以下为 R5 目标依赖（自下而上，不得逆向）。当前生产代码与本表的差距在
-[architecture-diagram.md](architecture-diagram.md) §1.1 如实登记，由 R5 在同一变更集内收敛。
+以下为 R5 目标依赖白名单，与 Accepted `ADR-frontend-type-system-rewrite` §3.1 的允许边逐项一致；ADR §4.2 另明确 `error → common`。白名单未列出的逻辑模块依赖一律不授予，不得用当前实现反向扩展目标。
 
-| 层 | 允许依赖 |
+| 层 | ADR 允许依赖 / 边界 |
 |---|---|
-| src/common/ | 仅 std（叶子层；类型数据模型、TypeckResults、Diagnostic 与中立算法 home） |
-| src/error/ | src/common |
-| src/syntax/ | src/common |
-| src/hir/ | src/syntax、src/common、src/error |
-| src/typeck/ | src/syntax、src/hir、src/common、src/error、src/flow |
-| src/mir/（IR / opt / codec） | src/common、src/value、src/flow、src/error、src/hir |
-| src/mir/control/lower/ | src/hir、src/common、src/mir、src/error；只消费 common::TypeckResults，不依赖 typeck/value |
-| src/runtime/ | src/common、src/mir、src/value、src/flow、src/error；只消费预编译 ControlProgram |
-| src/lsp/ | src/syntax、src/hir、src/typeck、src/common、src/error、src/flow；只读分析快照，不依赖 runtime/value |
-| src/pipeline/ | src/syntax、src/hir、src/typeck、src/mir、src/common、src/error（唯一编排入口） |
-| src/cli/ | 全部（最外层驱动） |
+| `common` | 纯数据与中立契约，不依赖 `error`、`typeck`、`value`、`runtime` |
+| `syntax` | 只依赖 `common` |
+| `hir` | 依赖 `syntax`、`common` |
+| `macro` | 依赖 `hir`、`common` |
+| `typeck` | 依赖 `hir`、`common`，不依赖 `value`、`runtime` |
+| `mir/lower` | 依赖 `hir`、`common`、`mir`，不依赖 `typeck` 求解器 crate |
+| `lsp` | 依赖 `syntax`、`hir`、`typeck` 的只读分析 API，不依赖 `runtime`、`value` |
+| `pipeline` | 唯一编排入口 |
+| `runtime` | 只消费 `ControlProgram` |
+
+逻辑层名按 ADR 书写；当前 `macro` 实现位于 `src/typeck/macros/`，`mir/lower` 实现位于 `src/mir/control/lower/`。本表约束依赖边，不要求为对齐名称而重写物理目录。
+
+`error` 的唯一允许依赖是 `common`（ADR §4.2），且 `common ↔ error` 不得形成循环。`flow`、`value` 等当前实现模块不在 R5 目标白名单中；尤其不得新增 `hir → error`、`typeck → error/flow`、`mir/lower → error` 或 `lsp → error/flow`。
 
 禁止边（R5 常驻守卫目标，无 ALLOW）：common -> error/typeck/value/runtime、error -> typeck、
 typeck -> mir::control/runtime/value、mir -> typeck、runtime -> syntax/hir/typeck/pipeline、
 lsp -> runtime/value、hir -> typeck、syntax -> 除 common 外任何逻辑模块、common -> 任何逻辑模块。
+上述禁止边是白名单的显式重申，不是完整枚举；未列出边同样不得引入。
+
+**当前实现状态（非 R5 目标）**：生产扫描仍存在 `common → error`、`error ↔ typeck`、`mir → typeck`、`mir/control/lower → value`、`lsp → runtime/value` 以及 runtime/value/flow 循环。这些差距只记录在 [architecture-diagram.md](architecture-diagram.md) §1.1，由 R5 在同一变更集内收敛，不构成对本表白名单的修订。
 
 消除记录：数据模型（Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp / EffectRow /
 TypeHint）迁 src/common/types/ 后，hir / mir / runtime 只依赖 common::types；nominal 定义

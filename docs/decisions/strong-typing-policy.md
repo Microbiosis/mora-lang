@@ -128,7 +128,7 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
 5. 容器同质：list 字面量元素不同质、dict 字面量值不同质；
 6. 算术类型不匹：`1 + "x"`、`"a" - 1`；
 7. 未知方法：list / string / dict / Tensor / channel / result / 名义 struct 各一条；
-8. 导入模块内错误必须被报出：虚拟模块 `import "bad_mod"`，模块体类型错误出现在
+8. 导入模块内错误必须被报出：虚拟模块 `mod "bad_mod"`，模块体类型错误出现在
    根程序诊断里（带 `in imported module` 前缀）；
 9. 保留项的正例：`any` 接收者、`dyn Trait`、`Bool`/`Nil`/`Char` 未知方法在编译期
    通过（运行期才报错），证明保留边界被精确执行而不是漏检。
@@ -180,7 +180,7 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
      并在 `Value::methods()` 的自省契约里记录「空方法集 = 编译期拒绝」。
 2. **跨模块 impl 关系未登记时的 `dyn Trait` 强制转换**
    - 证据：`validate_dyn_trait_coercion` 只在本模块 impl 表能判定时拒绝；跨模块
-     `impl Trait for Type` 关系随 import 投影（`trait_impl_pairs`），投影缺失时无法判定。
+     `impl Trait for Type` 关系随 `mod` / `use` 投影（`trait_impl_pairs`），投影缺失时无法判定。
    - 移除条件：把 impl 关系升级为跨模块名义注册表（导入投影已具备数据，需补齐校验）。
 3. **模块对象（`json`/`file`/`exec`/`math`/`stats`/`linalg`/`random`）未知方法名**
    - 证据：`tests/exec_parallel_arity_and_validation.rs::d337_result_shape_and_errors_unchanged`

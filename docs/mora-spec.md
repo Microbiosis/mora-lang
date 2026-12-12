@@ -750,7 +750,7 @@ effect Log(string)           // 仅载荷契约（结果 = any）
 - **状态模型**：ambient 状态是运行时单属主纯值（无锁），克隆按值
   复制 —— 并行 worker 各自独立推进，并发不需要防御性同步。
 
--- 管道链
+// 管道链
 let result = 5 |> double |> add_one
 ```
 
@@ -1235,7 +1235,7 @@ if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquot
 sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-`quote` / `quasiquote` 是编译期宏模板记号，不是运行期代码值入口。旧 `task` / `then` / `end` / `do` / `import` 只由迁移器识别，生产 v2 前端拒绝。
+`quote` / `quasiquote` 是编译期宏模板记号，不是运行期代码值入口。旧 `task` / `then` / `end` / `do` / `import` 不是 v2 目标语法。生产现状（非 v2 契约）：生产管线当前仍使用无损解析器，在 R5-2 切换前继续接受这些过渡形式；不得把当前接受行为描述为 v2 语义。
 
 **运算符**:
 
@@ -1606,7 +1606,7 @@ if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquot
 sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-`quote` / `quasiquote` 是编译期宏模板记号；旧 `task` / `then` / `end` / `do` / `import` 只由迁移器识别。
+`quote` / `quasiquote` 是编译期宏模板记号；旧 `task` / `then` / `end` / `do` / `import` 不是 v2 目标语法。生产无损解析器在 R5-2 切换前仍接受这些过渡形式。
 
 ### B. 内置类型完整列表
 

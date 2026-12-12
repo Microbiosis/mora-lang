@@ -110,7 +110,7 @@ print(describe(Shape::Circle(15.0)))
 
 | Prolog 原则 | Mora 实现 |
 | :--- | :--- |
-| 模式匹配与守卫 | `match expr with ... when cond -> ... end`（支持字面量、列表 `[h, ...t]`、字典 `{k: v, ..}`、名义 `Struct { .. }` 与 `Enum::Variant(...)`） |
+| 模式匹配与守卫 | `match expr { pattern when cond -> ... }`（支持字面量、列表 `[h, ...t]`、字典 `{k: v, ..}`、名义 `Struct { .. }` 与 `Enum::Variant(...)`） |
 | 约束合一（Unification） | `src/typeck/solver/` 单一 `Span` 追踪 HM 约束求解器 + 张量符号维度（`[M, K] @ [K, N] -> [M, N]`）合一 |
 
 ---

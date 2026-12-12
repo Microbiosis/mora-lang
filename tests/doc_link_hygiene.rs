@@ -140,6 +140,41 @@ fn docs_do_not_advertise_removed_runtime_features() {
     assert!(SPEC.contains("mod \""));
     assert!(SPEC.contains("let mut"));
 
+    let dependency_target = CONTRACT
+        .split("## 4. 依赖方向 DAG")
+        .nth(1)
+        .and_then(|section| section.split("## 5.").next())
+        .expect("R5 dependency target section");
+    let expected_dependency_rows = [
+        "| `common` | 纯数据与中立契约，不依赖 `error`、`typeck`、`value`、`runtime` |",
+        "| `syntax` | 只依赖 `common` |",
+        "| `hir` | 依赖 `syntax`、`common` |",
+        "| `macro` | 依赖 `hir`、`common` |",
+        "| `typeck` | 依赖 `hir`、`common`，不依赖 `value`、`runtime` |",
+        "| `mir/lower` | 依赖 `hir`、`common`、`mir`，不依赖 `typeck` 求解器 crate |",
+        "| `lsp` | 依赖 `syntax`、`hir`、`typeck` 的只读分析 API，不依赖 `runtime`、`value` |",
+        "| `pipeline` | 唯一编排入口 |",
+        "| `runtime` | 只消费 `ControlProgram` |",
+    ];
+    let actual_dependency_rows: Vec<&str> = dependency_target
+        .lines()
+        .filter(|line| line.starts_with("| `"))
+        .collect();
+    assert_eq!(
+        actual_dependency_rows,
+        expected_dependency_rows.to_vec(),
+        "R5 dependency target must match the Accepted ADR exactly"
+    );
+
+    assert!(SPEC.contains("生产管线当前仍使用无损解析器"));
+    assert!(SPEC.contains("R5-2 切换前继续接受这些过渡形式"));
+    assert!(!SPEC.contains("生产 v2 前端拒绝"));
+    assert!(SPEC.contains("// 管道链"));
+    assert!(!SPEC.contains("-- 管道链"));
+    assert!(!INFLUENCES.contains("match expr with"));
+    assert!(STRONG_TYPING_ADR.contains("`mod \"bad_mod\"`"));
+    assert!(!STRONG_TYPING_ADR.contains("`import \"bad_mod\"`"));
+
     assert!(MACRO_ADR.contains("Superseded by `ADR-frontend-type-system-rewrite`"));
     assert!(STRONG_TYPING_ADR.contains("ADR-frontend-type-system-rewrite"));
     assert!(STRONG_TYPING_ADR.contains("dict<K,V>"));

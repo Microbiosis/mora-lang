@@ -108,3 +108,36 @@ Commit message: `docs: migrate normative docs to frontend v2`.
 ## Concerns
 
 R5 target dependency convergence is not implemented yet. Current production code still has `common → error`, `error ↔ typeck`, `mir → typeck`, `mir/control/lower → value`, `lsp → runtime/value`, and runtime/value/flow cycles; the phase constants also remain. These are explicitly recorded in `docs/architecture-diagram.md` and `docs/core-kernel-contract.md` as R5 work, not hidden as completed R4-4 behavior.
+
+## Fix Round 1
+
+Independent review findings were addressed without amending the Accepted ADR:
+
+- Replaced the R5 dependency table in `docs/core-kernel-contract.md` with the ADR §3.1 whitelist, recorded the separate ADR §4.2 `error → common` edge, and explicitly separated current production cycles from the R5 target.
+- Replaced the legacy `--` comment in `docs/mora-spec.md`, migrated the `match expr with ... end` example in `docs/influences.md` to brace-form v2, and changed the current strong-typing example from `import "bad_mod"` to `mod "bad_mod"`.
+- Qualified both parser-state passages: production still uses the lossless parser and accepts transitional legacy forms until R5-2; the normative v2 target remains distinct.
+- Extended `tests/doc_link_hygiene.rs` to lock the exact ADR dependency rows, parser qualification, and removal of the reviewed legacy examples.
+
+Fix Round 1 verification:
+
+```text
+cargo test --test doc_link_hygiene --test agent_context_authority --test readme_code_block_census
+7 passed; 0 failed; 0 ignored
+
+cargo test --test spec_ebnf_census --test spec_ebnf_parity --test spec_ebnf_surface --test spec_ebnf_wellformedness --test test_classification --test frontend_rewrite_test_migration --test core_architecture_guard
+33 passed; 0 failed; 0 ignored
+
+cargo fmt --all -- --check
+PASS
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS
+
+cargo test --all-targets -j 1 --no-fail-fast
+PASS: 301 result blocks; 2,673 passed; 0 failed; 2 ignored; 0 measured; 0 filtered
+exit: 0
+log: target/r4-4-fix-round-1-all-targets.log (4,482 lines)
+
+git diff --check
+PASS
+```

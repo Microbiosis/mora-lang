@@ -18,10 +18,16 @@ use crate::value::BuiltinKind;
 pub(crate) const BYTECODE_MAGIC: &[u8; 8] = b"MORABC02";
 /// Binary wire format version.
 ///
-/// `7`: removes the global-preservation policy and local-name metadata from the payload,
-/// making the layout incompatible with v6. Older artifacts are rejected by the version gate
-/// and must be rebuilt from source.
-pub(crate) const BYTECODE_VERSION: u16 = 7;
+/// `7` serializes the lowered [`ControlProgram`] only. It removes the global-preservation
+/// policy and local-name metadata, making the layout incompatible with v6. Older artifacts
+/// are rejected by the version gate and must be rebuilt from source.
+///
+/// Type-checking conclusions have no post-decode consumer: lowering has already materialized
+/// their runtime effects in this program (resolved callees and field slots, cast operations,
+/// effect/handler CFGs, ownership annotations, and compiled kernels). Re-serializing the
+/// source-keyed `TypeckResults` tables would therefore add unused payload, not preserve a
+/// required plan.
+pub const BYTECODE_VERSION: u16 = 7;
 
 const MAX_COLLECTION_LEN: usize = 1_000_000;
 const MAX_STR_LEN: usize = 64 * 1024 * 1024;

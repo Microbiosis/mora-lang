@@ -42,6 +42,9 @@ const CURRENT_PHASE: &str = "cutover";
 /// 目标 0、数据模型唯一位于 src/common/、核心四组单文件有效行 <= 2000。
 const CUTOVER_COMPLETE: bool = true;
 
+/// MORABC02 wire version; checked against the codec's public constant below.
+const BYTECODE_VERSION: u16 = 7;
+
 /// 契约文档路径（相对仓库根）。
 const CONTRACT_DOC: &str = "docs/core-kernel-contract.md";
 
@@ -1504,6 +1507,16 @@ fn locked_signatures_and_planned_apis_match_doc() {
         "文档-代码一致性检查失败 {} 项：\n{}",
         problems.len(),
         problems.join("\n")
+    );
+}
+
+#[test]
+fn bytecode_version_matches_codec() {
+    assert_eq!(BYTECODE_VERSION, 7);
+    assert_eq!(
+        BYTECODE_VERSION,
+        mora::mir::control::codec::BYTECODE_VERSION,
+        "architecture guard and codec must agree on the MORABC02 wire version"
     );
 }
 

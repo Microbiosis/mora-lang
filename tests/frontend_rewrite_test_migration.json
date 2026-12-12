@@ -2,6 +2,27 @@
   "schema_version": 1,
   "entries": [
     {
+      "test_name": "tests/core_architecture_guard.rs::bytecode_version_matches_codec",
+      "category": "added",
+      "reason": "R5-1 pins the architecture guard to the codec's public MORABC02 version and prevents wire-version drift.",
+      "related_item": "Task R5-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bytecode_v7.rs::v7_roundtrips_and_v6_is_rejected_before_decode",
+      "category": "added",
+      "reason": "R5-1 verifies checksummed v7 zero-source execution and checksum-valid v6 rejection at the version gate before payload decoding.",
+      "related_item": "Task R5-1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/bytecode_v7.rs::v7_checksum_valid_layout_corruption_is_rejected",
+      "category": "added",
+      "reason": "R5-1 verifies checksum-valid truncated and trailing payloads fail closed during v7 structural decoding.",
+      "related_item": "Task R5-1",
+      "added_kind": "regression_test"
+    },
+    {
       "test_name": "tests/w2_5_closure_and_safety.rs::junction_security_probe_is_deterministic_across_repeated_runs",
       "category": "added",
       "reason": "R0-2 adds repeated-run coverage for the stabilized Windows junction security probe.",

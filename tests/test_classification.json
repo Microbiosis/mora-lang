@@ -341,6 +341,10 @@
       "class": "Contract",
       "note": "Contract tests for builtin_zero_arg_arity."
     },
+    "tests/bytecode_v7.rs": {
+      "class": "Contract",
+      "note": "Contract tests for MORABC02 v7 round-trip, checksum-valid v6 rejection before payload decoding, exact payload consumption, and version synchronization."
+    },
     "tests/call_arity.rs": {
       "class": "Contract",
       "note": "Contract tests for call_arity."

@@ -1268,6 +1268,8 @@ pub(super) fn write_function_kind(w: &mut ByteWriter, kind: FunctionKind) {
 }
 
 pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> MoraResult<()> {
+    // V7 stores only the lowered plan. Every field below has a verifier/runtime consumer;
+    // source-keyed TypeckResults tables are compile-time inputs, not runtime artifacts.
     // 1. Symbol table
     let syms = prog.symbols.as_slice();
     w.write_len(syms.len())?;

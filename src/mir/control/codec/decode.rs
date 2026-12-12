@@ -1020,6 +1020,8 @@ pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> MoraResult<FunctionK
 }
 
 pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram> {
+    // V7 reconstructs exactly the fields written by write_program. There is no v6 branch:
+    // lowering materialized every runtime-relevant typed conclusion before encoding.
     // 1. Symbol table
     let n_syms = r.read_len(MAX_COLLECTION_LEN)?;
     let mut names = Vec::with_capacity(n_syms);

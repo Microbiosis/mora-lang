@@ -3938,6 +3938,27 @@
       "reason": "R4-3 Fix Round 1 verifies the removed double-minus comment spelling executes as two unary minus operations.",
       "related_item": "Task R4-3 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_spec.rs::omitted_effect_row_accepts_pure_body",
+      "category": "added",
+      "reason": "R4-3 Fix Round 2 verifies an omitted effect row accepts a pure body and produces an empty function row.",
+      "related_item": "Task R4-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/effect_row_spec.rs::omitted_effect_row_rejects_effectful_body",
+      "category": "added",
+      "reason": "R4-3 Fix Round 2 verifies an omitted effect row is checked as explicit pure and rejects an effectful body.",
+      "related_item": "Task R4-3 Fix Round 2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/lsp_no_reparse.rs::assignment_index_expression_supports_references_hover_and_rename",
+      "category": "added",
+      "reason": "R4-3 Fix Round 2 verifies assignment index expressions participate in references, hover, definition, and rename while preserving root and RHS traversal.",
+      "related_item": "Task R4-3 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

@@ -76,7 +76,7 @@ pub fn clip_grad_norm(grads: list<DynTensor>, max_norm: float) -> list<DynTensor
 
 // Launch non-blocking overlapped gradient AllReduce across all parameter gradients using
 // `ProcessGroup.all_reduce_async(g, op)` and join all `task_handle<DynTensor>`s.
-pub fn sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean") -> list<DynTensor> {
+pub fn sync_grads_async(pg: process_group, grads: list<DynTensor>, op: string = "mean") -> list<DynTensor> async {
   let mut handles: list<task_handle<DynTensor>> = []
   for g in grads {
     let h = pg.all_reduce_async(g, op)
@@ -260,7 +260,7 @@ pub impl CompiledTrainStep {
     return CompiledStepGrads(loss = loss, grads = grads)
   }
 
-  fn step_adamw(self, opt: AdamW, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: process_group | nil = nil) -> CompiledAdamWResult {
+  fn step_adamw(self, opt: AdamW, params: list<DynTensor>, extra_inputs: list<DynTensor> = [], max_grad_norm: float = 0.0, lr_override: float = -1.0, pg: process_group | nil = nil) -> CompiledAdamWResult async {
     let fb = self.forward_backward(params, extra_inputs)
     let mut grads = fb.grads
     if pg != nil {

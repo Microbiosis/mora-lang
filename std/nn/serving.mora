@@ -62,7 +62,7 @@ pub fn extract_prompt_text(body_obj: dict<string, any>) -> string {
 }
 
 // Start a background continuous-batching scheduler fiber backed by `channel` + `KVPageAllocator`.
-pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm") -> ServingEngine {
+pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, model_name: string = "mora-llm") -> ServingEngine async {
   let req_ch: channel<GenerationRequest | nil> = channel(64)
   let id_ch: channel<int> = channel(1)
   id_ch.send(1)
@@ -113,13 +113,13 @@ pub fn create_serving_engine(model: CausalLM, tok: Tokenizer, kv: kv_allocator, 
 }
 
 pub impl ServingEngine {
-  fn alloc_req_id(self) -> int {
+  fn alloc_req_id(self) -> int async {
     let cur = self.next_req_id_ch.recv()
     self.next_req_id_ch.send(cur + 1)
     return cur
   }
 
-  fn engine_stats(self) -> dict<string, int> {
+  fn engine_stats(self) -> dict<string, int> async {
     let st = self.stats_ch.recv()
     self.stats_ch.send(st)
     let kv_st = self.kv.stats()
@@ -127,7 +127,7 @@ pub impl ServingEngine {
   }
 
   // Enqueue a generation request and return a streaming `channel` of `TokenDelta`s.
-  fn submit_stream(self, prompt_text: string, max_tokens: int = 8) -> channel<TokenDelta> {
+  fn submit_stream(self, prompt_text: string, max_tokens: int = 8) -> channel<TokenDelta> async {
     let rid = self.alloc_req_id()
     let reply_ch: channel<TokenDelta> = channel(max_tokens + 4)
     let req = GenerationRequest(req_id = rid, prompt_text = prompt_text, max_tokens = max_tokens, reply_ch = reply_ch)
@@ -136,7 +136,7 @@ pub impl ServingEngine {
   }
 
   // Blocking convenience wrapper returning full generated text & prefix hit telemetry.
-  fn generate_text(self, prompt_text: string, max_tokens: int = 8) -> dict<string, any> {
+  fn generate_text(self, prompt_text: string, max_tokens: int = 8) -> dict<string, any> async {
     let ch = self.submit_stream(prompt_text, max_tokens)
     let mut full = ""
     let mut count = 0
@@ -155,14 +155,14 @@ pub impl ServingEngine {
     return out
   }
 
-  fn shutdown(self) -> nil {
+  fn shutdown(self) -> nil async {
     self.req_ch.send(nil)
     self.worker_handle.join()
     return nil
   }
 }
 
-fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream) -> HttpResponse | nil {
+fn handle_chat_completions(engine: ServingEngine, req: HttpRequest, stream: tcp_stream | tls_stream) -> HttpResponse | nil io, async {
   let parsed = req.body.json()
   let err = parsed.get("err")
   if err != nil {

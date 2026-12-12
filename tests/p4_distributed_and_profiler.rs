@@ -41,7 +41,7 @@ fn required(d: dict<string, any>, key: string) -> any {
   return value
 }
 
-fn run_inproc_rank(my_pg: process_group, my_r: int) -> dict<string, any> {
+fn run_inproc_rank(my_pg: process_group, my_r: int) -> dict<string, any> async {
   let base = float(my_r + 1)
   let t = Tensor::from_list([base, base * 10.0], "f32")
   let s_sum = my_pg.all_reduce(t, "sum")
@@ -186,7 +186,7 @@ fn required(d: dict<string, any>, key: string) -> any {{
   return value
 }}
 
-fn run_tcp_rank(my_r: int, addrs: list<string>) -> dict<string, any> {{
+fn run_tcp_rank(my_r: int, addrs: list<string>) -> dict<string, any> io, async {{
   let pg = tcp_process_group(my_r, 3, addrs)
   assert_eq(pg.rank(), my_r)
   assert_eq(pg.world_size(), 3)

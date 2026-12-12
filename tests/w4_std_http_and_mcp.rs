@@ -24,7 +24,7 @@ mod "std/net/http"
 let listener = tcp_listen("127.0.0.1:0")
 let addr = listener.local_addr()
 
-fn app_handler(req: HttpRequest, stream: tcp_stream) -> any {
+fn app_handler(req: HttpRequest, stream: tcp_stream) -> any io, async {
   if req.path == "/echo" and req.method == "POST" {
     let parsed = json.parse(req.body)
     return json_response(200, {"echo": parsed.get("msg"), "q": req.query})
@@ -383,7 +383,7 @@ fn mcp_tool_params(name: string, args: dict<string, any>) -> dict<string, any> {
   return p.set("name", name).set("arguments", args)
 }
 
-fn call_chained(addr: string) -> result<string, string> {
+fn call_chained(addr: string) -> result<string, string> io, async {
   let a1: dict<string, any> = {"num": 84, "den": 2}
   let r1 = call_http(addr, "tools/call", mcp_tool_params("divide", a1), 100)?
   let txt = str(r1.get("result").get("content").get(0).get("text"))

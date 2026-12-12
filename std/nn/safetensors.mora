@@ -342,14 +342,14 @@ pub fn safetensors_decode(raw_buf: bytes, device: string = "cpu") -> result<Safe
 }
 
 // Save tensors directly to disk using CheckedPath-confined binary I/O; returns total bytes written.
-pub fn safetensors_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}) -> result<int, string> {
+pub fn safetensors_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}) -> result<int, string> io {
   let buf: bytes = safetensors_encode(tensors, metadata)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
 }
 
 // Lazily inspect a `.safetensors` file header from disk (reads ONLY 8 + header_len bytes).
-pub fn safetensors_inspect(path: string) -> result<SafetensorsHeader, string> {
+pub fn safetensors_inspect(path: string) -> result<SafetensorsHeader, string> io {
   if ! file.exists(path) {
     return Err("safetensors: file not found: " + path)
   }
@@ -371,7 +371,7 @@ pub fn safetensors_inspect(path: string) -> result<SafetensorsHeader, string> {
 }
 
 // Lazily load a SINGLE named tensor from disk (reads ONLY header + that tensor's byte slice!).
-pub fn safetensors_load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> {
+pub fn safetensors_load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> io {
   let hdr: SafetensorsHeader = safetensors_inspect(path)?
   let info = hdr.tensors.get(name)
   if info == nil {
@@ -387,7 +387,7 @@ pub fn safetensors_load_tensor(path: string, name: string, device: string = "cpu
 }
 
 // Load an entire `.safetensors` checkpoint from disk onto `device` (default `"cpu"`).
-pub fn safetensors_load(path: string, device: string = "cpu") -> result<SafetensorsFile, string> {
+pub fn safetensors_load(path: string, device: string = "cpu") -> result<SafetensorsFile, string> io {
   if ! file.exists(path) {
     return Err("safetensors: file not found: " + path)
   }
@@ -408,18 +408,18 @@ pub fn decode(buf: bytes, device: string = "cpu") -> result<SafetensorsFile, str
   return safetensors_decode(buf, device)
 }
 
-pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}) -> result<int, string> {
+pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, string> = {}) -> result<int, string> io {
   return safetensors_save(path, tensors, metadata)
 }
 
-pub fn inspect(path: string) -> result<SafetensorsHeader, string> {
+pub fn inspect(path: string) -> result<SafetensorsHeader, string> io {
   return safetensors_inspect(path)
 }
 
-pub fn load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> {
+pub fn load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> io {
   return safetensors_load_tensor(path, name, device)
 }
 
-pub fn load(path: string, device: string = "cpu") -> result<SafetensorsFile, string> {
+pub fn load(path: string, device: string = "cpu") -> result<SafetensorsFile, string> io {
   return safetensors_load(path, device)
 }

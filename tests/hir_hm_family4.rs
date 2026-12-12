@@ -144,7 +144,7 @@ fn impl_method_body_is_really_inferred() {
 
 #[test]
 fn impl_method_call_on_self_dispatches() {
-    let source = "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\nfn twice(self) -> int {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n";
+    let source = "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\nfn twice(self) -> int io {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n";
     assert_legal_and_silent(source, "self_method_call");
     let (output, program) = infer(source);
     assert_eq!(let_type(&output, &program, "r"), Type::Int);
@@ -298,7 +298,7 @@ fn two_argument_closure_arrow_is_curried() {
 
 #[test]
 fn method_effect_row_enters_call_site_row() {
-    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\n}\nfn caller() -> int {\n  let e = Emitter(x = 1)\n  return e.emit()\n}\n";
+    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\n}\nfn caller() -> int io {\n  let e = Emitter(x = 1)\n  return e.emit()\n}\n";
     assert_legal_and_silent(source, "method_effect_call_site");
     let (output, _program) = infer(source);
     assert_eq!(
@@ -310,7 +310,7 @@ fn method_effect_row_enters_call_site_row() {
 
 #[test]
 fn self_method_effect_row_flows_inside_impl_body() {
-    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int {\n    return self.emit()\n  }\n}\n";
+    let source = "struct Emitter {\n  x: int\n}\nimpl Emitter {\n  fn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int io {\n    return self.emit()\n  }\n}\n";
     assert_legal_and_silent(source, "self_method_effect");
     let (output, _program) = infer(source);
     assert_eq!(
@@ -328,7 +328,7 @@ fn self_method_effect_row_flows_inside_impl_body() {
 fn impl_method_effect_rows_project_through_imports() {
     let modules = virtual_modules(&[(
         "mod_eff.mora",
-        "pub struct S {\n  x: int\n}\npub impl S {\nfn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int {\n    return self.emit()\n  }\n}\n",
+        "pub struct S {\n  x: int\n}\npub impl S {\nfn emit(self) -> int io {\n    return perform io()\n  }\nfn twice(self) -> int io {\n    return self.emit()\n  }\n}\n",
     )]);
     let root = lower("mod \"mod_eff.mora\"\n");
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
@@ -353,7 +353,7 @@ fn impl_method_effect_rows_project_through_imports() {
     assert_eq!(
         twice.effect_row.labels(),
         vec!["io"],
-        "无注解的 impl 方法也必须投影体推断行（经方法分派合并）"
+        "显式 io 行必须随 impl 方法签名跨模块投影"
     );
 }
 
@@ -382,7 +382,7 @@ const FAMILY4_LEGAL_SAMPLES: &[(&str, &str)] = &[
     ),
     (
         "self_method_chain",
-        "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\n  fn twice(self) -> int {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n",
+        "struct Counter {\n  x: int\n}\nimpl Counter {\n  fn inc(self) -> int {\n    return self.x + 1\n  }\n  fn twice(self) -> int io {\n    return self.inc() + self.inc()\n  }\n}\nlet c = Counter(x = 1)\nlet r = c.twice()\n",
     ),
     (
         "trait_default",

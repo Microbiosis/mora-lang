@@ -1,5 +1,5 @@
 // v0.91: random.* builtin — PRNG（确定性重放）
-fn main() {
+fn main() -> any random_seed, random_random, random_rand_int, random_rand_float, random_rand_choice, random_shuffle {
   // 确定性：相同种子产生相同序列
   random.seed(42)
   let r1 = random.random()

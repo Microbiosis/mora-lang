@@ -94,7 +94,7 @@ fn tail_sum(n: int, acc: int) -> int {
   return tail_sum(n - 1, acc + n)
 }
 
-fn main() {
+fn main() -> any async {
   let mut handles = []
   let mut k = 1
   while k <= 200 {
@@ -127,7 +127,7 @@ fn main() {
 fn g1_stress_channel_bounded_backpressure_and_fair_select() {
     // Part A: 8 producers × 40 messages (= 320 msgs) through a tight cap=4 channel -> 4 consumers
     let src_backpressure = r#"
-fn producer(ch: channel<int>, worker_id: int, count: int) -> int {
+fn producer(ch: channel<int>, worker_id: int, count: int) -> int async {
   let mut i = 1
   while i <= count {
     ch.send(worker_id * 1000 + i)
@@ -136,7 +136,7 @@ fn producer(ch: channel<int>, worker_id: int, count: int) -> int {
   return count
 }
 
-fn consumer(ch: channel<int>, items_to_read: int) -> int {
+fn consumer(ch: channel<int>, items_to_read: int) -> int async {
   let mut acc = 0
   let mut n = 0
   while n < items_to_read {
@@ -146,7 +146,7 @@ fn consumer(ch: channel<int>, items_to_read: int) -> int {
   return acc
 }
 
-fn main() {
+fn main() -> any async {
   let ch = channel(4)
   let mut prods = []
   let mut w = 1
@@ -194,7 +194,7 @@ fn main() {
 
     // Part B: Fair 4-channel `select` under simultaneous contention + context cancellation
     let src_select = r#"
-fn feed(ch: channel<int>, tag: int, count: int) -> int {
+fn feed(ch: channel<int>, tag: int, count: int) -> int async {
   let mut i = 0
   while i < count {
     ch.send(tag)
@@ -203,7 +203,7 @@ fn feed(ch: channel<int>, tag: int, count: int) -> int {
   return count
 }
 
-fn main() {
+fn main() -> any async {
   let c0 = channel(2)
   let c1 = channel(2)
   let c2 = channel(2)

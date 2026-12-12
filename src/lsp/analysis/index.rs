@@ -7,8 +7,8 @@ use crate::hir::id::NodeIdRef;
 use crate::hir::typed::{AnalysisSnapshot as TypeSnapshot, is_user_presentable};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{
-    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirProgram,
-    HirSelectArm, HirSpawnTarget, HirStmt, HirStmtKind,
+    HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirParam, HirPattern, HirPlace,
+    HirProgram, HirSelectArm, HirSpawnTarget, HirStmt, HirStmtKind,
 };
 use crate::lsp::analysis::{AnalysisHover, AnalysisReference, AnalysisSymbol, AnalysisToken};
 use crate::lsp::providers::hir_tree;
@@ -348,6 +348,7 @@ impl<'a> SymbolBuilder<'a> {
             }
             HirStmtKind::Assign { target, value } => {
                 out.push(Work::Expr(value));
+                push_place_indices(target, out);
                 let root = target.root_name();
                 if let Some(range) = self.node_identifier(stmt, root, None) {
                     out.push(Work::Reference { name: root, range });
@@ -617,6 +618,17 @@ impl<'a> SymbolBuilder<'a> {
             }
         }
         identifier_near(self.text, name, start, usize::MAX)
+    }
+}
+
+fn push_place_indices<'a>(place: &'a HirPlace, out: &mut Vec<Work<'a>>) {
+    match place {
+        HirPlace::Local(_) => {}
+        HirPlace::Field { object, .. } => push_place_indices(object, out),
+        HirPlace::Index { object, index } => {
+            out.push(Work::Expr(index));
+            push_place_indices(object, out);
+        }
     }
 }
 

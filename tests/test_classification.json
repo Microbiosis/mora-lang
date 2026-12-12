@@ -519,7 +519,7 @@
     },
     "tests/effect_row_spec.rs": {
       "class": "Contract",
-      "note": "Contract tests for effect_row_spec."
+      "note": "ADR §7 contracts for canonical effect-row syntax, explicit rows, tuple returns, and omitted rows defaulting to validated pure."
     },
     "tests/effects_cst_hir.rs": {
       "class": "Contract",
@@ -812,7 +812,7 @@
     },
     "tests/lsp_no_reparse.rs": {
       "class": "Contract",
-      "note": "R4-2 contracts for snapshot-only request handlers, scope-aware rename/references, multiline parameter navigation, unified coordinates, and structured macro provenance."
+      "note": "R4-2/R4-3 contracts for snapshot-only request handlers, scope-aware rename/references, multiline parameter and assignment-index navigation, unified coordinates, and structured macro provenance."
     },
     "tests/lsp_negative_position.rs": {
       "class": "Regression",
@@ -1732,6 +1732,18 @@
     "tests/lsp_no_reparse.rs::single_line_fn_parameter_navigation_is_unchanged": {
       "class": "Regression",
       "note": "R4-2 Fix Round 1 regression preserving single-line function parameter navigation."
+    },
+    "tests/effect_row_spec.rs::omitted_effect_row_accepts_pure_body": {
+      "class": "Regression",
+      "note": "R4-3 Fix Round 2 regression proving omitted effect rows accept pure bodies and produce empty rows."
+    },
+    "tests/effect_row_spec.rs::omitted_effect_row_rejects_effectful_body": {
+      "class": "Regression",
+      "note": "R4-3 Fix Round 2 regression proving omitted effect rows are validated as pure and reject effectful bodies."
+    },
+    "tests/lsp_no_reparse.rs::assignment_index_expression_supports_references_hover_and_rename": {
+      "class": "Regression",
+      "note": "R4-3 Fix Round 2 regression for assignment-index references, hover, definition, and rename with root/RHS preservation."
     }
   }
 }

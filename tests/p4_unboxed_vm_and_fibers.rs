@@ -213,14 +213,14 @@ fn cpu_spin(iters: int, tag: int) -> int {
   return s + tag
 }
 
-fn producer(ch: channel<int>, id: int) -> int {
+fn producer(ch: channel<int>, id: int) -> int async {
   sleep(5)
   let work = cpu_spin(800, id)
   ch.send(work)
   return id
 }
 
-fn consumer(ch: channel<int>, id: int) -> int {
+fn consumer(ch: channel<int>, id: int) -> int async {
   let received = select {
     case v = ch.recv() => v
     case timeout(5000) => -999999
@@ -283,14 +283,14 @@ fn p4_2b_mn_fiber_tcp_echo_and_cancellation_on_2_worker_threads() {
     let mut rt = mora::test_support::pipeline::runtime().with_scheduler(Arc::clone(&scheduler));
 
     let src = r#"
-fn handle_client(conn: TcpStream) -> int {
+fn handle_client(conn: TcpStream) -> int io, async {
   let line = conn.read_line()
   conn.write("echo:" + line)
   conn.close()
   return 1
 }
 
-fn run_server(listener: TcpListener, count: int) -> int {
+fn run_server(listener: TcpListener, count: int) -> int io, async {
   let mut handlers: list<TaskHandle<int>> = []
   let mut i = 0
   while i < count {
@@ -308,7 +308,7 @@ fn run_server(listener: TcpListener, count: int) -> int {
   return ok
 }
 
-fn run_client(addr: string, id: int) -> bool {
+fn run_client(addr: string, id: int) -> bool io, async {
   let s = tcp_connect(addr)
   let msg = "hi-" + str(id) + "\n"
   s.write(msg)

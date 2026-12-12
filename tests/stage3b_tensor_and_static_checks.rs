@@ -543,19 +543,19 @@ fn track3b2_check4_and_check5_resource_scoping_aliasing_interproc_and_effects() 
 
     // 5. Inter-procedural resource check: passing grad or view tensor into mutating function rejected at call site!
     assert_typecheck_fails(
-        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet w = Tensor::ones([2, 2], \"f16\", \"cpu\", true)\nzero_out(w)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) -> any tensor_mutate {\nbuf.fill_(0.0f16)\n}\nlet w = Tensor::ones([2, 2], \"f16\", \"cpu\", true)\nzero_out(w)\n",
         "mutated in-place",
     );
     assert_typecheck_fails(
-        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet x = Tensor::ones([2, 2], \"f16\")\nlet v = x.transpose()\nzero_out(v)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) -> any tensor_mutate {\nbuf.fill_(0.0f16)\n}\nlet x = Tensor::ones([2, 2], \"f16\")\nlet v = x.transpose()\nzero_out(v)\n",
         "mutated in-place",
     );
     assert_typecheck_ok(
-        "fn zero_out(buf: Tensor<f16, [2, 2]>) {\nbuf.fill_(0.0f16)\n}\nlet own = Tensor::ones([2, 2], \"f16\")\nzero_out(own)\n",
+        "fn zero_out(buf: Tensor<f16, [2, 2]>) -> any tensor_mutate {\nbuf.fill_(0.0f16)\n}\nlet own = Tensor::ones([2, 2], \"f16\")\nzero_out(own)\n",
     );
 
     // 6. Check 5 (Effect): in-place mutation records `tensor_mutate` and `Tensor::randn` records `random_gauss`
-    let src = "fn mutate_and_sample() {\nlet t = Tensor::randn([2, 2], \"f16\")\nt.fill_(1.0f16)\nreturn t\n}\n";
+    let src = "fn mutate_and_sample() -> any tensor_mutate, random_random {\nlet t = Tensor::randn([2, 2], \"f16\")\nt.fill_(1.0f16)\nreturn t\n}\n";
     let rows = mora::test_support::pipeline::fn_effect_rows(src).expect("compile");
     let row = rows
         .get("mutate_and_sample")

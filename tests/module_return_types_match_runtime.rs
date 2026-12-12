@@ -241,7 +241,7 @@ fn allowed_runtime_names(ty: &mora::common::types::Type) -> BTreeSet<String> {
 
 /// 生成 `.mora` 源码，逐行打印 `key=type_of(call)`。
 fn program_source() -> String {
-    let mut s = String::from("fn main()\n");
+    let mut s = String::from("fn main() -> any io\n");
     for c in CASES {
         s.push_str(&format!("  print(\"{}=\" + type_of({}))\n", c.key, c.call));
     }

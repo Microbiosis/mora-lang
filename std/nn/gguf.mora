@@ -706,7 +706,7 @@ pub fn gguf_decode(raw_buf: bytes, device: string = "cpu") -> result<GgufFile, s
 }
 
 // Save tensors + metadata as a GGUF v3 checkpoint file on disk.
-pub fn gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32) -> result<int, string> {
+pub fn gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32) -> result<int, string> io {
   let buf: bytes = gguf_encode(tensors, metadata, alignment)?
   file.write_bytes(path, buf)
   return Ok(buf.len())
@@ -714,7 +714,7 @@ pub fn gguf_save(path: string, tensors: dict<string, DynTensor>, metadata: dict<
 
 // Lazily inspect a `.gguf` file header from disk using exponentially growing prefix range reads
 // (reads ONLY the metadata/tensor-directory prefix, never the bulk tensor weight blob!).
-pub fn gguf_inspect(path: string) -> result<GgufHeader, string> {
+pub fn gguf_inspect(path: string) -> result<GgufHeader, string> io {
   if ! file.exists(path) {
     return Err("gguf: file not found: " + path)
   }
@@ -740,7 +740,7 @@ pub fn gguf_inspect(path: string) -> result<GgufHeader, string> {
 }
 
 // Lazily load a SINGLE named tensor from a `.gguf` file on disk via exact range I/O.
-pub fn gguf_load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> {
+pub fn gguf_load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> io {
   let hdr: GgufHeader = gguf_inspect(path)?
   let info = hdr.tensors.get(name)
   if info == nil {
@@ -755,7 +755,7 @@ pub fn gguf_load_tensor(path: string, name: string, device: string = "cpu") -> r
 }
 
 // Load an entire `.gguf` checkpoint from disk onto `device` (default `"cpu"`).
-pub fn gguf_load(path: string, device: string = "cpu") -> result<GgufFile, string> {
+pub fn gguf_load(path: string, device: string = "cpu") -> result<GgufFile, string> io {
   if ! file.exists(path) {
     return Err("gguf: file not found: " + path)
   }
@@ -776,18 +776,18 @@ pub fn decode(buf: bytes, device: string = "cpu") -> result<GgufFile, string> {
   return gguf_decode(buf, device)
 }
 
-pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32) -> result<int, string> {
+pub fn save(path: string, tensors: dict<string, DynTensor>, metadata: dict<string, any> = {}, alignment: int = 32) -> result<int, string> io {
   return gguf_save(path, tensors, metadata, alignment)
 }
 
-pub fn inspect(path: string) -> result<GgufHeader, string> {
+pub fn inspect(path: string) -> result<GgufHeader, string> io {
   return gguf_inspect(path)
 }
 
-pub fn load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> {
+pub fn load_tensor(path: string, name: string, device: string = "cpu") -> result<DynTensor, string> io {
   return gguf_load_tensor(path, name, device)
 }
 
-pub fn load(path: string, device: string = "cpu") -> result<GgufFile, string> {
+pub fn load(path: string, device: string = "cpu") -> result<GgufFile, string> io {
   return gguf_load(path, device)
 }

@@ -86,13 +86,13 @@ fn engine_shared_shares_scheduler_and_reactor_across_cloned_runtimes() {
 #[test]
 fn buffered_channels_try_ops_len_close_and_multi_spawn_fanin() {
     let src = r#"
-fn producer(ch: channel<int>, base: int) {
+fn producer(ch: channel<int>, base: int) -> int async {
   ch.send(base + 1i)
   ch.send(base + 2i)
   base
 }
 
-fn main() {
+fn main() -> any async {
   let ch = channel(4i)
   let cap = ch.capacity()
   let h1 = spawn producer(ch, 10i)
@@ -122,7 +122,7 @@ fn main() {
 
     let err = compile_typecheck_run_err(
         r#"
-fn main() {
+fn main() -> any async {
   let ch = channel(1i)
   ch.close()
   ch.send(1i)
@@ -138,7 +138,7 @@ fn main() {
 #[test]
 fn unbuffered_channel_rendezvous_and_spawn_method() {
     let src = r#"
-fn main() {
+fn main() -> any async {
   let ch = channel()
   let h = spawn {
     ch.send("ping")
@@ -157,7 +157,7 @@ fn main() {
 #[test]
 fn select_handles_recv_send_timeout_and_default_arms() {
     let src_recv_and_send = r#"
-fn main() {
+fn main() -> any async {
   let c1 = channel(1i)
   let blocking_unbuf = channel()
   let c2 = channel(1i)
@@ -180,7 +180,7 @@ fn main() {
     );
 
     let src_default_and_timeout = r#"
-fn main() {
+fn main() -> any async {
   let empty = channel(1i)
   let d = select {
     case v = empty.recv() -> v
@@ -202,7 +202,7 @@ fn main() {
 #[test]
 fn context_cancellation_timeout_spawn_and_sleep() {
     let src_ok = r#"
-fn work(ctx: context, out: channel<int>) {
+fn work(ctx: context, out: channel<int>) -> any async {
   sleep(5)
   if ctx.is_cancelled() {
     out.send(-1i)
@@ -211,7 +211,7 @@ fn work(ctx: context, out: channel<int>) {
   }
 }
 
-fn main() {
+fn main() -> any async {
   let root = context()
   let child = root.child()
   let before = child.is_cancelled()
@@ -230,7 +230,7 @@ fn main() {
     );
 
     let src_timeout_err = r#"
-fn main() {
+fn main() -> any async {
   let never = channel()
   let ctx = context().with_timeout(15)
   never.recv_ctx(ctx)

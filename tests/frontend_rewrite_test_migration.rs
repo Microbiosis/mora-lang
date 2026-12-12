@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_669;
+const EXPECTED_NEW_PASSED: u64 = 2_672;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 568);
+    assert_eq!(ledger.entries.len(), 571);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 530);
+    assert_eq!(additions.len(), 533);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -749,6 +749,9 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/corpus_migration.rs::migration_marks_reassigned_bindings_mutable",
         "tests/corpus_migration.rs::migration_emits_canonical_function_signatures",
         "tests/lexer_char_comment_blocks.rs::removed_double_minus_comment_is_two_unary_minuses",
+        "tests/effect_row_spec.rs::omitted_effect_row_accepts_pure_body",
+        "tests/effect_row_spec.rs::omitted_effect_row_rejects_effectful_body",
+        "tests/lsp_no_reparse.rs::assignment_index_expression_supports_references_hover_and_rename",
     ];
     expected.sort();
     assert_eq!(actual, expected);

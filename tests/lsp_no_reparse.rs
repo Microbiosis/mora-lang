@@ -115,6 +115,42 @@ fn single_line_fn_parameter_navigation_is_unchanged() {
 }
 
 #[test]
+fn assignment_index_expression_supports_references_hover_and_rename() {
+    let source = "fn main() -> int {\n  let mut xs = [0]\n  let i = 0\n  let v = 7\n  xs[i] = v\n  return xs[i]\n}\n";
+    let docs = docs(source);
+
+    assert_eq!(
+        positions(&rename_v3(&docs, &rename_params(4, 5))),
+        vec![(2, 6), (4, 5), (5, 12)],
+        "rename from the assignment index must include its declaration and every use"
+    );
+    assert_eq!(
+        positions(&references_v3(&docs, &params(4, 5))),
+        vec![(4, 5), (5, 12)],
+        "references from the assignment index must include the assignment and return uses"
+    );
+    assert_eq!(
+        positions(&definition_v3(&docs, &params(4, 5))),
+        vec![(2, 6)],
+        "definition from the assignment index must resolve its declaration"
+    );
+    let hover = hover_v3(&docs, &params(4, 5)).expect("assignment index hover");
+    let hover = format!("{hover:?}");
+    assert!(hover.contains('i') && hover.contains("int"), "{hover}");
+
+    assert_eq!(
+        positions(&rename_v3(&docs, &rename_params(4, 2))),
+        vec![(1, 10), (4, 2), (5, 9)],
+        "assignment root projection must remain navigable"
+    );
+    assert_eq!(
+        positions(&rename_v3(&docs, &rename_params(4, 10))),
+        vec![(3, 6), (4, 10)],
+        "assignment RHS traversal must remain navigable"
+    );
+}
+
+#[test]
 fn all_request_handlers_leave_parse_hirelaborate_and_formatter_counters_unchanged() {
     let docs = docs("let x=--1\nlet y = x + 2\nfn f(a: Int) -> Int {\n  a + y\n}\n");
     let before = mora::lsp::document::build_counts();

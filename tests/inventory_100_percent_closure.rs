@@ -166,21 +166,21 @@ assert_eq(t.numel(), 64)
 
     // 2. Unified EffectRow tracking for IO, Async, Autograd, and TensorMutate
     let eff_src = r#"
-fn io_reader(path: string) -> string {
+fn io_reader(path: string) -> string io {
   return file.read_text(path)
 }
 
-fn async_sleeper() -> nil {
+fn async_sleeper() -> nil async {
   sleep(1)
   return nil
 }
 
-fn async_spawner() -> int {
+fn async_spawner() -> int async {
   let h = spawn fn() { 42 }
   return h.join()
 }
 
-fn net_client(addr: string) -> string {
+fn net_client(addr: string) -> string io, async {
   let s = tcp_connect(addr)
   let data = s.read(64)
   s.close()

@@ -6,7 +6,7 @@ struct Holder {
 }
 
 impl Holder {
-  fn run(self) -> string {
+  fn run(self) -> string Ask {
     return perform Ask("q")
   }
 }

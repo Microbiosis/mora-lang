@@ -506,7 +506,7 @@ pub impl McpServer {
     return out
   }
 
-  fn serve_stdio_channels(self, in_ch: channel<string>, out_ch: channel<string>, max_messages: int = 0, ctx: any = nil) -> int {
+  fn serve_stdio_channels(self, in_ch: channel<string>, out_ch: channel<string>, max_messages: int = 0, ctx: any = nil) -> int async {
     let mut processed = 0
     while max_messages <= 0 or processed < max_messages {
       if ctx != nil and ctx.is_cancelled() {
@@ -529,7 +529,7 @@ pub impl McpServer {
     return processed
   }
 
-  fn serve_stdio_stream(self, stream: tcp_stream, ctx: any = nil) -> int {
+  fn serve_stdio_stream(self, stream: tcp_stream, ctx: any = nil) -> int io, async {
     let mut processed = 0
     while true {
       if ctx != nil and ctx.is_cancelled() {
@@ -552,7 +552,7 @@ pub impl McpServer {
     return processed
   }
 
-  fn dispatch_http(self, req: HttpRequest, stream: tcp_stream | tls_stream) -> any {
+  fn dispatch_http(self, req: HttpRequest, stream: tcp_stream | tls_stream) -> any io, async {
     if req.path == "/health" and req.method == "GET" {
       return json_response(200, { "status": "ok", "server": self.name, "version": self.version})
     }
@@ -572,19 +572,19 @@ pub impl McpServer {
     return json_response(404, { "error": "not found", "path": req.path})
   }
 
-  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
+  fn serve_listener(self, listener: tcp_listener | tls_listener, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int io, async {
     let handler = fn(req: HttpRequest, stream: tcp_stream | tls_stream) { self.dispatch_http(req, stream)}
     return serve_listener(listener, handler, max_requests, ctx, max_body_bytes)
   }
 
-  fn serve_http(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
+  fn serve_http(self, addr: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int io, async {
     let listener = tcp_listen(addr)
     let n = self.serve_listener(listener, max_requests, ctx, max_body_bytes)
     listener.close()
     return n
   }
 
-  fn serve_https(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int {
+  fn serve_https(self, addr: string, cert_pem: string, key_pem: string, max_requests: int = 0, ctx: any = nil, max_body_bytes: int = 1048576) -> int io, async {
     let mut cfg: dict<string, any> = {}
     cfg = cfg.set("cert_pem", cert_pem)
     cfg = cfg.set("key_pem", key_pem)
@@ -596,7 +596,7 @@ pub impl McpServer {
   }
 }
 
-pub fn call_http(addr: string, method: string, params: dict<string, any>, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> {
+pub fn call_http(addr: string, method: string, params: dict<string, any>, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> io, async {
   let mut req_obj: dict<string, any> = {}
   req_obj = req_obj.set("jsonrpc", "2.0").set("id", id).set("method", method).set("params", params)
   let payload = json.stringify(req_obj)
@@ -604,7 +604,7 @@ pub fn call_http(addr: string, method: string, params: dict<string, any>, id: in
   return decode_mcp_http_response(resp)
 }
 
-pub fn call_https(addr: string, method: string, params: dict<string, any>, server_name: string = "", tls_config: dict<string, any> = {}, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> {
+pub fn call_https(addr: string, method: string, params: dict<string, any>, server_name: string = "", tls_config: dict<string, any> = {}, id: int = 1, timeout_ms: int = 5000) -> result<dict<string, any>, string> io, async {
   let mut req_obj: dict<string, any> = {}
   req_obj = req_obj.set("jsonrpc", "2.0").set("id", id).set("method", method).set("params", params)
   let payload = json.stringify(req_obj)

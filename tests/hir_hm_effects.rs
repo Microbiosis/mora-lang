@@ -5,7 +5,7 @@
 //!   合并被调函数行、互递归迭代到共同不动点；
 //! - 有 `-> T row` 注解时以注解为声明行，并检查体推断行 ⊆ 注解；
 //! - 无效果的函数保持 `EffectRow::Empty`（`pure`）；
-//! - 模块投影：公开 fn 的效果行来自 HIR 体推断，并传播到调用方。
+//! - 模块投影：公开 fn 的声明效果行随 HIR 传播到调用方。
 
 use std::collections::HashMap;
 
@@ -89,10 +89,10 @@ fn error_texts(output: &HirInferOutput) -> Vec<String> {
 
 #[test]
 fn perform_label_lands_in_function_effect_row() {
-    let (output, program) = infer("fn f() -> int {\n  return perform Eff()\n}\n");
+    let (output, program) = infer("fn f() -> int Eff {\n  return perform Eff()\n}\n");
     assert!(
         output.errors.is_empty(),
-        "无注解的 perform 定义不得报错: {:?}",
+        "perform 定义必须被其声明行覆盖: {:?}",
         error_texts(&output)
     );
     assert_eq!(
@@ -124,7 +124,7 @@ fn handle_absorbs_captured_label() {
 
 #[test]
 fn handle_merges_handler_row_into_enclosing_row() {
-    let source = "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n";
+    let source = "fn f() -> int Log {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -136,7 +136,8 @@ fn handle_merges_handler_row_into_enclosing_row() {
 
 #[test]
 fn handle_only_absorbs_matching_label() {
-    let source = "fn f() -> int {\n  return handle Fs {\n    perform Eff()\n  } {\n    1\n  }\n}\n";
+    let source =
+        "fn f() -> int Eff {\n  return handle Fs {\n    perform Eff()\n  } {\n    1\n  }\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -160,8 +161,7 @@ fn nested_handles_absorb_their_own_labels() {
 
 #[test]
 fn call_site_merges_callee_effect_row() {
-    let source =
-        "fn eff() -> int {\n  return perform Eff()\n}\nfn outer() -> int {\n  return eff()\n}\n";
+    let source = "fn eff() -> int Eff {\n  return perform Eff()\n}\nfn outer() -> int Eff {\n  return eff()\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(row_labels(&output, "eff"), vec!["Eff"]);
@@ -188,7 +188,7 @@ fn annotated_call_chain_keeps_declared_row() {
 #[test]
 fn mutual_recursion_reaches_common_fixpoint() {
     // a 与 b 互递归，只有 a 的分支 perform X：不动点后 a、b 的行都含 X。
-    let source = "fn a(n: int) -> int {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int {\n  return a(n - 1)\n}\n";
+    let source = "fn a(n: int) -> int X {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int X {\n  return a(n - 1)\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(row_labels(&output, "a"), vec!["X"]);
@@ -202,8 +202,7 @@ fn mutual_recursion_reaches_common_fixpoint() {
 #[test]
 fn forward_reference_effect_row_is_visible() {
     // 先定义的 outer 调用后定义的 eff：顺序推断看不到，不动点必须补上。
-    let source =
-        "fn outer() -> int {\n  return eff()\n}\nfn eff() -> int {\n  return perform Eff()\n}\n";
+    let source = "fn outer() -> int Eff {\n  return eff()\n}\nfn eff() -> int Eff {\n  return perform Eff()\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
@@ -353,7 +352,7 @@ fn nested_definition_body_does_not_leak_into_enclosing_row() {
 fn imported_function_effect_row_is_projected() {
     let modules = virtual_modules(&[(
         "mod_eff.mora",
-        "pub fn eff() -> int {\n  return perform Eff()\n}\n",
+        "pub fn eff() -> int Eff {\n  return perform Eff()\n}\n",
     )]);
     let root = lower("mod \"mod_eff.mora\"\n");
     let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&modules));
@@ -365,7 +364,7 @@ fn imported_function_effect_row_is_projected() {
     assert_eq!(
         row.labels(),
         vec!["Eff"],
-        "导入行必须来自 HIR 体推断（该 fn 没有注解），实际 {row:?}"
+        "导入行必须保留显式声明效果，实际 {row:?}"
     );
 
     // 调用方注解检查能用上导入行：`pure` 拒绝被导入函数的效果。
@@ -405,7 +404,7 @@ fn imported_effect_signature_projection_is_available() {
 const LEGAL_EFFECT_SAMPLES: &[(&str, &str)] = &[
     (
         "perform_in_definition",
-        "fn f() -> int {\n  return perform Eff()\n}\n",
+        "fn f() -> int Eff {\n  return perform Eff()\n}\n",
     ),
     (
         "handle_absorbs",
@@ -413,15 +412,15 @@ const LEGAL_EFFECT_SAMPLES: &[(&str, &str)] = &[
     ),
     (
         "handler_effect_escapes",
-        "fn f() -> int {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n",
+        "fn f() -> int Log {\n  return handle Eff {\n    perform Eff()\n  } {\n    perform Log()\n    1\n  }\n}\n",
     ),
     (
         "call_propagation",
-        "fn eff() -> int {\n  return perform Eff()\n}\nfn outer() -> int {\n  return eff()\n}\n",
+        "fn eff() -> int Eff {\n  return perform Eff()\n}\nfn outer() -> int Eff {\n  return eff()\n}\n",
     ),
     (
         "mutual_recursion",
-        "fn a(n: int) -> int {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int {\n  return a(n - 1)\n}\n",
+        "fn a(n: int) -> int X {\n  if n == 0 {\n    return perform X()\n  }\n  return b(n - 1)\n}\nfn b(n: int) -> int X {\n  return a(n - 1)\n}\n",
     ),
     (
         "annotation_accepts",

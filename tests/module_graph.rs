@@ -526,7 +526,7 @@ fn graph_projects_computed_imported_trait_default_effect_rows() {
     let graph = ModuleGraph::from_sources(&[
         (
             "observed",
-            "pub trait Observed {\n  fn observe(self) -> int {\n    return perform io()\n  }\n}",
+            "pub trait Observed {\n  fn observe(self) -> int io {\n    return perform io()\n  }\n}",
         ),
         (
             "targets",

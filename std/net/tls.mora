@@ -27,7 +27,7 @@ pub fn server_config(cert_pem: string, key_pem: string, alpn: list<string> = ["h
   return TlsServerConfig(cert_pem = cert_pem, key_pem = key_pem, alpn = alpn)
 }
 
-pub fn server_config_files(cert_path: string, key_path: string, alpn: list<string> = ["http/1.1"]) -> TlsServerConfig {
+pub fn server_config_files(cert_path: string, key_path: string, alpn: list<string> = ["http/1.1"]) -> TlsServerConfig io {
   let cert_pem = file.read_text(cert_path)
   let key_pem = file.read_text(key_path)
   return TlsServerConfig(cert_pem = cert_pem, key_pem = key_pem, alpn = alpn)
@@ -37,7 +37,7 @@ pub fn client_config(server_name: string = "", ca_pem: string = "", alpn: list<s
   return TlsClientConfig(server_name = server_name, ca_pem = ca_pem, alpn = alpn, insecure_skip_verify = insecure_skip_verify)
 }
 
-pub fn client_config_ca_file(server_name: string, ca_path: string, alpn: list<string> = ["http/1.1"]) -> TlsClientConfig {
+pub fn client_config_ca_file(server_name: string, ca_path: string, alpn: list<string> = ["http/1.1"]) -> TlsClientConfig io {
   let ca_pem = file.read_text(ca_path)
   return TlsClientConfig(server_name = server_name, ca_pem = ca_pem, alpn = alpn, insecure_skip_verify = false)
 }
@@ -65,27 +65,27 @@ pub fn client_config_to_dict(cfg: TlsClientConfig) -> dict<string, string | list
   return d
 }
 
-pub fn listen_config(addr: string, cfg: TlsServerConfig) -> tls_listener {
+pub fn listen_config(addr: string, cfg: TlsServerConfig) -> tls_listener io {
   return tls_listen(addr, server_config_to_dict(cfg))
 }
 
-pub fn listen(addr: string, cert_pem: string, key_pem: string, alpn: list<string> = ["http/1.1"]) -> tls_listener {
+pub fn listen(addr: string, cert_pem: string, key_pem: string, alpn: list<string> = ["http/1.1"]) -> tls_listener io {
   return listen_config(addr, server_config(cert_pem, key_pem, alpn))
 }
 
-pub fn listen_files(addr: string, cert_path: string, key_path: string, alpn: list<string> = ["http/1.1"]) -> tls_listener {
+pub fn listen_files(addr: string, cert_path: string, key_path: string, alpn: list<string> = ["http/1.1"]) -> tls_listener io {
   return listen_config(addr, server_config_files(cert_path, key_path, alpn))
 }
 
-pub fn connect_config(addr: string, cfg: TlsClientConfig, timeout_ms: int = 5000, ctx: any = nil) -> tls_stream {
+pub fn connect_config(addr: string, cfg: TlsClientConfig, timeout_ms: int = 5000, ctx: any = nil) -> tls_stream io, async {
   return tls_connect(addr, cfg.server_name, client_config_to_dict(cfg), timeout_ms, ctx)
 }
 
-pub fn connect(addr: string, server_name: string = "", ca_pem: string = "", alpn: list<string> = ["http/1.1"], insecure_skip_verify: bool = false, timeout_ms: int = 5000, ctx: any = nil) -> tls_stream {
+pub fn connect(addr: string, server_name: string = "", ca_pem: string = "", alpn: list<string> = ["http/1.1"], insecure_skip_verify: bool = false, timeout_ms: int = 5000, ctx: any = nil) -> tls_stream io, async {
   let cfg = client_config(server_name, ca_pem, alpn, insecure_skip_verify)
   return connect_config(addr, cfg, timeout_ms, ctx)
 }
 
-pub fn conn_info(stream: tls_stream) -> TlsConnInfo {
+pub fn conn_info(stream: tls_stream) -> TlsConnInfo io {
   return TlsConnInfo(tls_version = stream.tls_version(), cipher_suite = stream.cipher_suite(), alpn_protocol = stream.alpn_protocol(), local_addr = stream.local_addr(), peer_addr = stream.peer_addr())
 }

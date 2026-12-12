@@ -331,11 +331,30 @@ fn method_call(ids: &mut NodeIdGen, receiver: HirExpr, method: &str) -> HirExpr 
     )
 }
 
+fn effect_row(labels: &[&str]) -> EffectRow {
+    let mut row = EffectRow::Empty;
+    for label in labels.iter().rev() {
+        row = EffectRow::Cons((*label).to_string(), Box::new(row));
+    }
+    row
+}
+
 fn fn_def(
     ids: &mut NodeIdGen,
     name: &str,
     params: Vec<HirParam>,
     return_type: Option<Type>,
+    body: HirStmt,
+) -> HirStmt {
+    fn_def_with_effect(ids, name, params, return_type, None, body)
+}
+
+fn fn_def_with_effect(
+    ids: &mut NodeIdGen,
+    name: &str,
+    params: Vec<HirParam>,
+    return_type: Option<Type>,
+    effect_annotation: Option<EffectRow>,
     body: HirStmt,
 ) -> HirStmt {
     stmt(
@@ -346,7 +365,7 @@ fn fn_def(
             param_kinds: Vec::new(),
             params,
             return_type: return_type.map(mora::common::types::TypeHint),
-            effect_annotation: None,
+            effect_annotation,
             body: Box::new(body),
         },
     )
@@ -516,11 +535,12 @@ fn contract_program() -> (HirProgram, BTreeMap<&'static str, NodeIdRef>) {
     nodes.insert("effect", sleep.id());
     let sleep_stmt = stmt(&mut ids, HirStmtKind::Expr(sleep));
     let pause_body = stmt(&mut ids, HirStmtKind::Block(vec![sleep_stmt]));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "pause",
         Vec::new(),
         Some(Type::Nil),
+        Some(effect_row(&["async"])),
         pause_body,
     ));
 
@@ -977,11 +997,12 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
     );
     let sleep_stmt = stmt(&mut ids, HirStmtKind::Expr(sleep));
     let inner_body = stmt(&mut ids, HirStmtKind::Block(vec![sleep_stmt]));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "pause",
         Vec::new(),
         Some(Type::Nil),
+        Some(effect_row(&["async"])),
         inner_body,
     ));
 
@@ -1011,7 +1032,7 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
                 param_kinds: Vec::new(),
                 params: vec![param("self", None)],
                 return_type: Some(mora::common::types::TypeHint(Type::Nil)),
-                effect_annotation: None,
+                effect_annotation: Some(effect_row(&["async"])),
                 body: Box::new(method_body),
                 has_self: true,
             }],
@@ -1156,7 +1177,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
                     param_kinds: Vec::new(),
                     params: vec![param("self", None)],
                     return_type: Some(mora::common::types::TypeHint(Type::Int)),
-                    effect_annotation: None,
+                    effect_annotation: Some(effect_row(&["Eff"])),
                     body: Box::new(touch_body),
                     has_self: true,
                 },
@@ -1166,7 +1187,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
                     param_kinds: Vec::new(),
                     params: vec![param("self", None)],
                     return_type: Some(mora::common::types::TypeHint(Type::Int)),
-                    effect_annotation: None,
+                    effect_annotation: Some(effect_row(&["Eff"])),
                     body: Box::new(leaf_call_body),
                     has_self: true,
                 },
@@ -1208,7 +1229,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
                 param_kinds: Vec::new(),
                 params: vec![param("self", None)],
                 return_type: Some(mora::common::types::TypeHint(Type::Int)),
-                effect_annotation: None,
+                effect_annotation: Some(effect_row(&["Eff"])),
                 body: Box::new(box_call_body),
                 has_self: true,
             }],
@@ -1241,7 +1262,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
                     param_kinds: Vec::new(),
                     params: vec![param("self", None)],
                     return_type: Some(mora::common::types::TypeHint(Type::Int)),
-                    effect_annotation: None,
+                    effect_annotation: Some(effect_row(&["Eff"])),
                     default_body: Some(Box::new(trait_touch_body)),
                     has_self: true,
                 },
@@ -1251,7 +1272,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
                     param_kinds: Vec::new(),
                     params: vec![param("self", None)],
                     return_type: Some(mora::common::types::TypeHint(Type::Int)),
-                    effect_annotation: None,
+                    effect_annotation: Some(effect_row(&["Eff"])),
                     default_body: Some(Box::new(trait_call_body)),
                     has_self: true,
                 },
@@ -1295,11 +1316,12 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     let field_call = method_call(&mut ids, field_value, "touch");
     nodes.insert("field_call", field_call.id());
     let field_body = stmt(&mut ids, HirStmtKind::Return(Some(field_call)));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "field_receiver",
         vec![param("b", Some(box_ty))],
         Some(Type::Int),
+        Some(effect_row(&["Eff"])),
         field_body,
     ));
 
@@ -1315,11 +1337,12 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     let index_call = method_call(&mut ids, indexed_leaf, "touch");
     nodes.insert("index_call", index_call.id());
     let index_body = stmt(&mut ids, HirStmtKind::Return(Some(index_call)));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "index_receiver",
         vec![param("xs", Some(Type::List(Box::new(leaf.clone()))))],
         Some(Type::Int),
+        Some(effect_row(&["Eff"])),
         index_body,
     ));
 
@@ -1334,11 +1357,12 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     let call_result = method_call(&mut ids, made_leaf, "touch");
     nodes.insert("call_result", call_result.id());
     let call_body = stmt(&mut ids, HirStmtKind::Return(Some(call_result)));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "call_receiver",
         Vec::new(),
         Some(Type::Int),
+        Some(effect_row(&["Eff"])),
         call_body,
     ));
 
@@ -1346,11 +1370,12 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     let typed_call = method_call(&mut ids, typed_receiver, "touch");
     nodes.insert("typed_call", typed_call.id());
     let typed_body = stmt(&mut ids, HirStmtKind::Return(Some(typed_call)));
-    statements.push(fn_def(
+    statements.push(fn_def_with_effect(
         &mut ids,
         "typed_receiver",
         vec![param("l", Some(leaf.clone()))],
         Some(Type::Int),
+        Some(effect_row(&["Eff"])),
         typed_body,
     ));
 

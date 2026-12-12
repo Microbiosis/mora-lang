@@ -1233,7 +1233,7 @@ pub(crate) fn tracked_receiver_key(ty: &Type) -> Option<String> {
 /// - 方法调用按接收者可静态确定的类型查派发行（`self` 按目标类型、`let` 绑定
 ///   按构造名/注解），无法确定接收者类型时不贡献标签（避免误报）；
 /// - 有注解时以注解为声明行：闭注解直接用声明行（体行另外检查），
-///   开注解取声明与体行的并集；
+///   开注解取声明与体行的并集；省略注解按 ADR §7 视为显式 `pure`；
 /// - 迭代收敛后，逐个检查「体推断行 ⊆ 注解声明行」。
 pub(crate) fn precompute_fn_effect_rows(
     program: &HirProgram,
@@ -1373,10 +1373,9 @@ pub(crate) fn precompute_fn_effect_rows(
             nominal_names: &nominal_names,
             receivers,
         };
+        let implicit_pure = EffectRow::Empty;
         for def in &defs {
-            let Some(annotation) = def.annotation else {
-                continue;
-            };
+            let annotation = def.annotation.unwrap_or(&implicit_pure);
             let context = format!("fn '{}'", def.name);
             let implicit = param_receiver_types(def.params);
             if let Some(error) = check_body_row_against_annotation(
@@ -1386,9 +1385,10 @@ pub(crate) fn precompute_fn_effect_rows(
             }
         }
         for def in &method_defs {
-            let (Some(annotation), Some(body)) = (def.annotation, def.body) else {
+            let Some(body) = def.body else {
                 continue;
             };
+            let annotation = def.annotation.unwrap_or(&implicit_pure);
             let context = if def.is_trait_declaration {
                 format!("trait method '{}::{}'", def.target_type, def.method)
             } else {
@@ -1441,7 +1441,7 @@ pub(crate) fn precompute_fn_effect_rows(
     }
 }
 
-/// 注解声明行与体行的合成：闭注解取声明行，开注解取并集，无注解取体行。
+/// 注解声明行与体行的合成：闭注解取声明行，开注解取并集，无注解按 pure。
 pub(crate) fn effective_effect_row(
     annotation: Option<&EffectRow>,
     body_row: &EffectRow,

@@ -16,7 +16,7 @@ struct Leaf {
 }
 
 impl Leaf {
-  fn touch(self) -> int {
+  fn touch(self) -> int Eff {
     return perform Eff()
   }
 }
@@ -144,7 +144,7 @@ struct Holder {{
 }}
 
 impl Holder {{
-  fn run(self) -> int {{
+  fn run(self) -> int Eff {{
     return perform Eff()
   }}
 }}
@@ -220,7 +220,7 @@ fn outer(x: Leaf) {{
 fn self_shadowing_let_initializer_uses_the_previous_binding() {
     let source = format!(
         r#"{LEAF_EFFECT_DEFS}
-fn outer(l: Leaf) {{
+fn outer(l: Leaf) -> int Eff {{
   let l = l.touch()
   return l
 }}
@@ -248,7 +248,7 @@ impl Holder {{
   }}
 }}
 
-fn chained(h: Holder) {{
+fn chained(h: Holder) -> int Eff {{
   return h.get_leaf().touch()
 }}
 
@@ -275,15 +275,15 @@ fn capture(l: Leaf) {{
 #[test]
 fn builtin_net_and_ext_method_chains_use_dispatch_return_types() {
     let source = r#"
-fn builtin_chain() {
+fn builtin_chain() -> int async {
   return context().spawn(fn() { 1 }).join()
 }
 
-fn net_chain() {
+fn net_chain() -> string io, async {
   return tcp_listen("127.0.0.1:0").accept().read()
 }
 
-fn ext_chain() {
+fn ext_chain() -> any io {
   return file.check_path("demo").join("child").touch()
 }
 "#;
@@ -322,11 +322,11 @@ impl Holder {{
 }}
 
 trait Provider {{
-  fn leaf(self) -> Leaf
+  fn leaf(self) -> Leaf Eff
 }}
 
 impl Provider for Holder {{
-  fn leaf(self) -> Leaf {{
+  fn leaf(self) -> Leaf Eff {{
     perform Eff()
     return self.get_leaf()
   }}
@@ -336,15 +336,15 @@ fn make_holder() {{
   return Holder(leaf = Leaf(x = 1))
 }}
 
-fn inferred_fn_chain() {{
+fn inferred_fn_chain() -> int Eff {{
   return make_holder().get_leaf().touch()
 }}
 
-fn self_chain(h: Holder) {{
+fn self_chain(h: Holder) -> int Eff {{
   return h.self_leaf().get_leaf().touch()
 }}
 
-fn dyn_chain(h: Holder) {{
+fn dyn_chain(h: Holder) -> int Eff {{
   let p: dyn Provider = h
   return p.leaf().touch()
 }}

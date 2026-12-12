@@ -42,7 +42,7 @@ fn type_errors(src: &str) -> Vec<String> {
 #[test]
 fn seeded_sequence_is_deterministic() {
     let src = r#"
-fn main() {
+fn main() -> any random_seed, random_random {
   random.seed(42)
   random.random()
 }
@@ -58,7 +58,7 @@ fn all_six_methods_run() {
     // （print 逐项输出 —— 不用混合类型列表字面量，列表字面量有同质约束。）
     let v = compile_and_run(
         r#"
-fn main() {
+fn main() -> any random_seed, random_random, random_rand_int, random_rand_float, random_rand_choice, random_shuffle {
   random.seed(7)
   print(random.random())
   print(random.rand_int(1, 10))
@@ -172,7 +172,7 @@ fn interpreters_are_isolated_across_threads() {
     let h1 = std::thread::spawn(|| {
         let mut core = mora::test_support::pipeline::runtime();
         let (prog, _) = mora::test_support::pipeline::compile(
-            "fn main() {\n  random.seed(123)\n  [random.random(), random.random()]\n}",
+            "fn main() -> any random_seed, random_random {\n  random.seed(123)\n  [random.random(), random.random()]\n}",
         )
         .unwrap();
         execute_program(std::sync::Arc::new(prog), &mut core)
@@ -182,7 +182,7 @@ fn interpreters_are_isolated_across_threads() {
     let h2 = std::thread::spawn(|| {
         let mut core = mora::test_support::pipeline::runtime();
         let (prog, _) = mora::test_support::pipeline::compile(
-            "fn main() {\n  random.seed(456)\n  [random.random(), random.random()]\n}",
+            "fn main() -> any random_seed, random_random {\n  random.seed(456)\n  [random.random(), random.random()]\n}",
         )
         .unwrap();
         execute_program(std::sync::Arc::new(prog), &mut core)
@@ -191,7 +191,8 @@ fn interpreters_are_isolated_across_threads() {
     });
     let (a, _b) = (h1.join().unwrap(), h2.join().unwrap());
     // a 的序列 == 单线程同种子序列（未被其他线程推进）
-    let reference =
-        compile_and_run("fn main() {\n  random.seed(123)\n  [random.random(), random.random()]\n}");
+    let reference = compile_and_run(
+        "fn main() -> any random_seed, random_random {\n  random.seed(123)\n  [random.random(), random.random()]\n}",
+    );
     assert_eq!(format!("{}", a), format!("{}", reference));
 }

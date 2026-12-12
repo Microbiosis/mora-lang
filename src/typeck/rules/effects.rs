@@ -48,12 +48,12 @@ pub(crate) fn residual(row: &EffectRow, handled: &BTreeSet<String>) -> EffectRow
 }
 
 /// A closed annotation is the declared contract; an open annotation is refined
-/// by the body's inferred row.
+/// by the body's inferred row. ADR §7 defines omission as explicit `pure`.
 pub(crate) fn effective_row(annotation: Option<&EffectRow>, body: &EffectRow) -> EffectRow {
     match annotation {
         Some(declaration) if !is_open(declaration) => declaration.clone(),
         Some(declaration) => union(declaration, body),
-        None => body.clone(),
+        None => EffectRow::Empty,
     }
 }
 

@@ -339,13 +339,13 @@ fn g2_defer_runs_lifo_on_runtime_error_unwind() {
     let runnable = r#"
 let ch = channel(8)
 
-fn inner() -> int {
+fn inner() -> int async {
   defer ch.send("inner_first_reg")
   defer ch.send("inner_second_reg")
   return 1 / 0
 }
 
-fn outer() -> int {
+fn outer() -> int async {
   defer ch.send("outer_cleanup")
   return inner()
 }

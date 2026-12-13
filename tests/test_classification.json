@@ -1957,6 +1957,22 @@
       "class": "Regression",
       "note": "ACP dependency-convergence review regression: prefix-qualified and nested brace imports must retain every outer path segment so runtime->mir/lower and mir->mir/lower edges are rejected."
     },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_function_body_after_return_type_block": {
+      "class": "Regression",
+      "note": "ACP scoped re-review regression: a brace following a return-type path is a function body, not an import group, so forbidden references inside it must be scanned."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_control_flow_body_after_path_condition": {
+      "class": "Regression",
+      "note": "ACP scoped re-review regression: a brace following a path in an if condition is a control-flow body, not an import group, so forbidden references inside it must be scanned."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_struct_literal_field_references": {
+      "class": "Regression",
+      "note": "ACP scoped re-review regression: a brace following a struct path is a struct literal, not an import group, so forbidden field-value references must be scanned."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_reports_nested_group_self_reference_line": {
+      "class": "Regression",
+      "note": "ACP scoped re-review regression: nested grouped imports must still expand and self references must report the self line rather than the preceding brace line."
+    },
     "tests/core_architecture_guard.rs::control_module_has_no_lower_typed_reexport": {
       "class": "Regression",
       "note": "ACP dependency-convergence review regression: mir/control must not re-export mir/lower::lower_typed through a compatibility facade."

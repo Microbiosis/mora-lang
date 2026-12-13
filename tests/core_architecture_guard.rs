@@ -894,9 +894,10 @@ fn dependency_references(code: &str) -> Vec<DependencyReference> {
         };
 
         let path_start = skip_whitespace(bytes, index + prefix.len());
-        let (segments, first_segment, path_end) = parse_path_segments(code, path_start);
+        let (segments, first_segment, path_end, trailing_colons) =
+            parse_path_segments(code, path_start);
         let group_start = skip_whitespace(bytes, path_end);
-        if bytes.get(group_start) == Some(&b'{') {
+        if (segments.is_empty() || trailing_colons) && bytes.get(group_start) == Some(&b'{') {
             let group_end =
                 collect_group_references(bytes, group_start, &segments, &mut references);
             index = group_end.max(index + prefix.len());
@@ -979,18 +980,21 @@ fn collect_member_reference(
             };
             references.push(DependencyReference {
                 segments,
-                offset: member_start,
+                offset: start,
             });
             return;
         }
     }
 
     let code = std::str::from_utf8(&bytes[..member_end]).expect("UTF-8");
-    let (segments, first_segment, path_end) = parse_path_segments(code, start);
+    let (segments, first_segment, path_end, trailing_colons) = parse_path_segments(code, start);
+    let group_start = skip_whitespace(bytes, path_end);
+    let is_import_group = (segments.is_empty() || trailing_colons)
+        && bytes.get(group_start) == Some(&b'{')
+        && group_start < member_end;
     let mut full_path = prefix.to_vec();
     full_path.extend(segments);
-    let group_start = skip_whitespace(bytes, path_end);
-    if bytes.get(group_start) == Some(&b'{') && group_start < member_end {
+    if is_import_group {
         collect_group_references(bytes, group_start, &full_path, references);
     } else if !full_path.is_empty() {
         references.push(DependencyReference {
@@ -1000,10 +1004,11 @@ fn collect_member_reference(
     }
 }
 
-fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize, usize) {
+fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize, usize, bool) {
     let bytes = code.as_bytes();
     let mut segments = Vec::new();
     let mut first_segment = cursor;
+    let mut trailing_colons = false;
     loop {
         cursor = skip_whitespace(bytes, cursor);
         let segment_start = cursor;
@@ -1025,11 +1030,13 @@ fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize, us
         segments.push(code[start..cursor].to_string());
         cursor = skip_whitespace(bytes, cursor);
         if bytes.get(cursor..cursor + 2) != Some(b"::") {
+            trailing_colons = false;
             break;
         }
+        trailing_colons = true;
         cursor = skip_whitespace(bytes, cursor + 2);
     }
-    (segments, first_segment, cursor)
+    (segments, first_segment, cursor, trailing_colons)
 }
 
 fn skip_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
@@ -1397,6 +1404,91 @@ fn dependency_scanner_expands_prefix_qualified_and_nested_groups() {
                 assert_eq!(hit.sample, format!("{rel}:1: {import}"));
             }
         }
+    }
+}
+
+#[test]
+fn dependency_scanner_detects_function_body_after_return_type_block() {
+    for prefix in ["crate", "mora"] {
+        let rel = "src/runtime/probe.rs";
+        let text = format!(
+            "fn leak() -> {prefix}::common::DType {{\n    let _ = {prefix}::mir::control::lower::lower_typed;\n    {prefix}::common::DType::I64\n}}\n"
+        );
+        let hits = dependency_allowlist_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text,
+        }]);
+        assert_eq!(hits.len(), 1, "{prefix}: {hits:?}");
+        assert_eq!(hits[0].rule, "runtime->mir/lower");
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 1);
+        assert_eq!(
+            hits[0].sample,
+            format!("{rel}:2: let _ = {prefix}::mir::control::lower::lower_typed;")
+        );
+    }
+}
+
+#[test]
+fn dependency_scanner_detects_control_flow_body_after_path_condition() {
+    for prefix in ["crate", "mora"] {
+        let rel = "src/runtime/probe.rs";
+        let text = format!(
+            "fn leak(dt: {prefix}::common::DType) {{\n    if dt == {prefix}::common::DType::I64 {{\n        let _ = {prefix}::typeck::elaborate::elaborate;\n    }}\n}}\n"
+        );
+        let hits = dependency_allowlist_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text,
+        }]);
+        assert_eq!(hits.len(), 1, "{prefix}: {hits:?}");
+        assert_eq!(hits[0].rule, "runtime->typeck");
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 1);
+        assert_eq!(
+            hits[0].sample,
+            format!("{rel}:3: let _ = {prefix}::typeck::elaborate::elaborate;")
+        );
+    }
+}
+
+#[test]
+fn dependency_scanner_detects_struct_literal_field_references() {
+    for prefix in ["crate", "mora"] {
+        let rel = "src/runtime/probe.rs";
+        let text = format!(
+            "fn leak() {{\n    let _ = {prefix}::common::diagnostic::Diagnostic {{\n        code: {prefix}::mir::control::lower::lower_typed,\n    }};\n}}\n"
+        );
+        let hits = dependency_allowlist_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text,
+        }]);
+        assert_eq!(hits.len(), 1, "{prefix}: {hits:?}");
+        assert_eq!(hits[0].rule, "runtime->mir/lower");
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 1);
+        assert_eq!(
+            hits[0].sample,
+            format!("{rel}:3: code: {prefix}::mir::control::lower::lower_typed,")
+        );
+    }
+}
+
+#[test]
+fn dependency_scanner_reports_nested_group_self_reference_line() {
+    for prefix in ["crate", "mora"] {
+        let rel = "src/mir/control/lower/regression.rs";
+        let text = format!(
+            "use {prefix}::{{\n    typeck::{{\n        self,\n        first,\n    }},\n}};\n"
+        );
+        let hits = dependency_allowlist_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text,
+        }]);
+        assert_eq!(hits.len(), 1, "{prefix}: {hits:?}");
+        assert_eq!(hits[0].rule, "mir/lower->typeck");
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 2);
+        assert_eq!(hits[0].sample, format!("{rel}:3: self,"));
     }
 }
 

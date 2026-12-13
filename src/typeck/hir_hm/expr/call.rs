@@ -378,7 +378,7 @@ impl Inferencer {
                 kind: HirExprKind::Literal(Literal::String(strategy, _)),
                 ..
             }) = args.get(1)
-            && crate::value::MergeStrategy::from_name(strategy).is_none()
+            && crate::common::builtins::MergeStrategy::from_name(strategy).is_none()
         {
             self.push_hm_error(HmTypeError::InvalidLiteral {
                 what: "merge_with strategy".to_string(),
@@ -432,7 +432,7 @@ impl Inferencer {
             }
             self.infer_call_arguments(args, named_args);
             // 既不是绑定、不是内建、也不是本程序名义类型/枚举变体：未定义函数。
-            if crate::typeck::methods::lookup_builtin(name).is_none() {
+            if crate::common::builtins::lookup_builtin(name).is_none() {
                 self.push_hm_error(HmTypeError::UnboundVariable {
                     name: name.clone(),
                     span,

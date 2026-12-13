@@ -82,16 +82,16 @@ impl Inferencer {
     /// 把内建函数名与内建模块对象登记为 Unknown。
     ///
     /// 这是**内建值名环境**，不是上下文关键字白名单：名字全部来自现有注册表
-    /// （`dispatch::builtin_signatures` / `value::MODULE_OBJECTS` / ambient 模块
+    /// （`common::builtins::builtin_signatures` / `common::builtins::MODULE_OBJECTS` / ambient 模块
     /// `random`），登记只为保证它们作为值出现在已覆盖表达式里时不被误报为未绑定
     /// （旧检查器判 `let a = print` 合法）。迁移期那个把 spawn / perform / handle
     /// 等 13 个构造名塞进来的白名单已随 CST 与 HIR 建节点而删除。
     pub(crate) fn seed_builtin_value_names(&mut self) {
         let mut names: HashSet<String> = HashSet::new();
-        for (name, _signature) in crate::typeck::methods::builtin_signatures() {
+        for (name, _signature) in crate::common::builtins::builtin_signatures() {
             names.insert(name);
         }
-        for (name, _kind) in crate::value::MODULE_OBJECTS {
+        for (name, _kind) in crate::common::builtins::MODULE_OBJECTS {
             names.insert((*name).to_string());
         }
         names.insert("random".to_string());
@@ -107,7 +107,7 @@ impl Inferencer {
             let ty = match name.as_str() {
                 "random" => Type::RandomModule,
                 other
-                    if crate::value::MODULE_OBJECTS
+                    if crate::common::builtins::MODULE_OBJECTS
                         .iter()
                         .any(|(module, _)| *module == other) =>
                 {

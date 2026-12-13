@@ -1028,7 +1028,8 @@ fn infer_param_borrows(prog: &mut ControlProgram) {
                             } if named_args.is_empty() && is_borrowing_builtin(*bid) => {}
                             ControlInst::ModuleCall {
                                 module:
-                                    crate::value::BuiltinKind::Stats | crate::value::BuiltinKind::Linalg,
+                                    crate::common::builtins::BuiltinKind::Stats
+                                    | crate::common::builtins::BuiltinKind::Linalg,
                                 method,
                                 named_args,
                                 ..

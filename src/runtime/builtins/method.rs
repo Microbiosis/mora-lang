@@ -3,9 +3,9 @@
 use std::collections::HashMap;
 
 use super::*;
+use crate::common::builtins::BuiltinKind;
 use crate::error::{MoraError, MoraResult};
-use crate::value::list::List;
-use crate::value::{BuiltinKind, Value};
+use crate::value::{Value, list::List};
 
 /// Evaluate pure (non-callback, non-ambient) list methods without holding a mutable runtime reference.
 pub(crate) fn call_method_list_pure(

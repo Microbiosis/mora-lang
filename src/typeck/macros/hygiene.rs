@@ -148,7 +148,7 @@ impl Hygiene {
     }
 
     fn is_global_callee(&self, name: &str) -> bool {
-        self.macro_names.contains(name) || crate::typeck::methods::lookup_builtin(name).is_some()
+        self.macro_names.contains(name) || crate::common::builtins::lookup_builtin(name).is_some()
     }
 
     pub(super) fn stmt(&mut self, stmt: &mut HirStmt) {

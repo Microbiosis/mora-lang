@@ -1,7 +1,6 @@
 //! 按接收者类型索引的方法签名表 + 返回类型规则（数据）。
 
-use super::Signature;
-use super::tables::module_method_signature;
+use crate::common::builtins::{Signature, module_method_signature};
 use crate::common::types::Type;
 use crate::typeck::rules::builtins::dict_index_type;
 

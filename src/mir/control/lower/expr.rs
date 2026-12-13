@@ -59,7 +59,7 @@ fn lower_expr_chain(
     prog: &mut ProgramLowerer<'_>,
     root: &HirExpr,
 ) -> MoraResult<FlowState> {
-    use crate::value::BuiltinKind;
+    use crate::common::builtins::BuiltinKind;
 
     enum ChainTask<'a> {
         Eval(&'a HirExpr),

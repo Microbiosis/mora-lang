@@ -28,7 +28,7 @@ fn manifest_is_complete_and_decision_fields_are_rejected() {
         }
     }
     // 2. 内建模块必须全部登记（MODULE_OBJECTS 是内建模块的单一事实源）。
-    for (name, _) in mora::value::MODULE_OBJECTS {
+    for (name, _) in mora::common::builtins::MODULE_OBJECTS {
         if !by_spec.contains_key(*name) {
             problems.push(format!("内建模块未在 std/manifest.json 登记: {name}"));
         }

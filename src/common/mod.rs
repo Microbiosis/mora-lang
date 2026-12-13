@@ -2,6 +2,7 @@
 //!
 //! 被 旧前端、mir、typeck 和 runtime 共同引用的基础类型。
 
+pub mod builtins;
 pub mod diagnostic;
 pub mod dtype;
 pub(crate) mod dynlib;

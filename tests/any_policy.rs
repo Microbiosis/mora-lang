@@ -512,12 +512,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
         ),
     ] {
-        assert_explicit_contract(
-            &census,
-            "src/typeck/methods/registry/tables.rs",
-            line,
-            snippet,
-        );
+        assert_explicit_contract(&census, "src/common/builtins/tables.rs", line, snippet);
     }
 
     for (path, line, snippet) in [
@@ -528,7 +523,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1519,
+            1518,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1840, "Type::Any"),
@@ -547,7 +542,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1538,
+            1537,
             "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
         ),
         (

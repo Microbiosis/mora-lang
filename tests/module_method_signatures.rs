@@ -383,7 +383,7 @@ fn module_table_keys_are_registered_names() {
     // random → `Type::RandomModule` + `infer_method_call` 的 ambient-effect 分支
     const PENDING: &[&str] = &["random"];
 
-    for (name, _kind) in mora::value::MODULE_OBJECTS {
+    for (name, _kind) in mora::common::builtins::MODULE_OBJECTS {
         assert!(
             REGISTERED.contains(name) || PENDING.contains(name),
             "模块 `{name}` 既不在「已登记」名单里，也不在「尚未登记」名单里 —— \
@@ -393,7 +393,9 @@ fn module_table_keys_are_registered_names() {
     // 名单里不该出现**根本不是模块名**的条目（这正是 `toolplane` 那个错误的形态）
     for name in REGISTERED.iter().chain(PENDING.iter()) {
         assert!(
-            mora::value::MODULE_OBJECTS.iter().any(|(n, _)| n == name),
+            mora::common::builtins::MODULE_OBJECTS
+                .iter()
+                .any(|(n, _)| n == name),
             "`{name}` 出现在名单里，但它**不是** MODULE_OBJECTS 的注册名 —— \
              建表时多半是用了枚举变体名而不是注册名"
         );

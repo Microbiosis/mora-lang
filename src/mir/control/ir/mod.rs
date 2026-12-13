@@ -17,9 +17,10 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
+use crate::common::builtins::BuiltinKind;
 use crate::common::{BinaryOp, ScalarValue};
 use crate::error::{MoraError, MoraResult};
-use crate::value::{BuiltinKind, Value};
+use crate::value::Value;
 
 /// Interned identifier index within a [`ControlProgram`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]

@@ -203,7 +203,7 @@ pub(crate) fn call_builtin_merge_with_core(
             ));
         }
     };
-    let ms = match crate::value::MergeStrategy::from_name(strat) {
+    let ms = match crate::common::builtins::MergeStrategy::from_name(strat) {
         Some(s) => s,
         None => {
             return Err(MoraError::Runtime(format!(

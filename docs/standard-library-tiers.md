@@ -287,7 +287,7 @@ Mora 当前采用单一执行管线（`ControlProgram` SSA IR → Rust 堆帧状
 CI 门禁当前能判定的部分（全部可机器判定）：
 
 1. 磁盘上每个 `std/**.mora` 都在清单里；清单登记的 std 模块都真实存在；
-2. 7 个 Rust 内建模块（`mora::value::MODULE_OBJECTS` 是其单一事实源）都在清单里；
+2. 7 个 Rust 内建模块（`mora::common::builtins::MODULE_OBJECTS` 是其单一事实源）都在清单里；
 3. `kind` / `stability` 取值合法；
 4. 适配库必须声明 `follows` / `supports` / `rejects` / `degrade`；
 5. **基础库不得 import 特化库/适配库**；

@@ -14,6 +14,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use crate::common::builtins::{BuiltinKind, MergeStrategy};
 use crate::common::trait_info::{
     TraitInfo, TraitMethodSig, default_impl_method_key, impl_method_key,
 };
@@ -27,9 +28,7 @@ use crate::mir::control::{
 };
 use crate::runtime::CoreRuntime;
 use crate::value::tensor::RuntimeSliceAxis;
-use crate::value::{
-    BuiltinKind, EnumDefRuntime, MergeStrategy, StructDefRuntime, StructFieldRuntime, Value,
-};
+use crate::value::{EnumDefRuntime, StructDefRuntime, StructFieldRuntime, Value};
 
 use super::builtins::{
     CallAction, VmFuture, dispatch_method, resolve_builtin_call_slots_named,

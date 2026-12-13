@@ -1653,7 +1653,7 @@
       "path": "src/typeck/methods/mod.rs",
       "constructor": "type_any",
       "snippet": "return_type: Type::Any,",
-      "line": 143,
+      "line": 141,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1663,7 +1663,7 @@
       "path": "src/typeck/methods/mod.rs",
       "constructor": "type_any",
       "snippet": "return_type: Type::Any,",
-      "line": 211,
+      "line": 209,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1703,7 +1703,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 84,
+      "line": 83,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1713,7 +1713,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 135,
+      "line": 134,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1723,7 +1723,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::List(Box::new(Type::Any)),",
-      "line": 162,
+      "line": 161,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1733,7 +1733,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"value\".to_string(), Type::Any),",
-      "line": 240,
+      "line": 239,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1743,7 +1743,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(k.clone(), Box::new(Type::Any)),",
-      "line": 242,
+      "line": 241,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1753,7 +1753,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 267,
+      "line": 266,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1763,7 +1763,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 475,
+      "line": 474,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1773,7 +1773,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"fn\".to_string(), Type::Any),",
-      "line": 571,
+      "line": 570,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1783,7 +1783,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::TaskHandle(Box::new(Type::Any)),",
-      "line": 573,
+      "line": 572,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1793,7 +1793,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"input\".to_string(), Type::Any),",
-      "line": 774,
+      "line": 773,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1801,7 +1801,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 776,
+      "line": 775,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1813,7 +1813,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"input\".to_string(), Type::Any),",
-      "line": 781,
+      "line": 780,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1821,7 +1821,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 783,
+      "line": 782,
       "constructor": "any_tensor",
       "snippet": "Type::List(Box::new(Type::any_tensor())),",
       "count": 1,
@@ -1833,7 +1833,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"wrt_indices\".to_string(), Type::Any),",
-      "line": 788,
+      "line": 787,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1843,7 +1843,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"arg1\".to_string(), Type::Any),",
-      "line": 796,
+      "line": 795,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1853,7 +1853,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"arg2\".to_string(), Type::Any),",
-      "line": 797,
+      "line": 796,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1863,7 +1863,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 831,
+      "line": 830,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1873,7 +1873,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"input\".to_string(), Type::Any),",
-      "line": 836,
+      "line": 835,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1883,7 +1883,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 838,
+      "line": 837,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1893,7 +1893,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"callback\".to_string(), Type::Any),",
-      "line": 878,
+      "line": 877,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1901,7 +1901,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 917,
+      "line": 916,
       "constructor": "any_tensor",
       "snippet": "Type::List(Box::new(Type::any_tensor())),",
       "count": 1,
@@ -1911,7 +1911,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1023,
+      "line": 1022,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1921,7 +1921,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1039,
+      "line": 1038,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1933,7 +1933,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"callback\".to_string(), Type::Any),",
-      "line": 1062,
+      "line": 1061,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -1941,7 +1941,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1101,
+      "line": 1100,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1951,7 +1951,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1110,
+      "line": 1109,
       "constructor": "any_tensor",
       "snippet": "Type::TaskHandle(Box::new(Type::any_tensor())),",
       "count": 1,
@@ -1961,7 +1961,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1125,
+      "line": 1124,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1971,7 +1971,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1141,
+      "line": 1140,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1981,7 +1981,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1149,
+      "line": 1148,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -1993,7 +1993,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 1182,
+      "line": 1181,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2003,7 +2003,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Box::new(Type::Any),",
-      "line": 1194,
+      "line": 1193,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2013,7 +2013,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 1199,
+      "line": 1198,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2023,7 +2023,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"indices\".to_string(), Type::Any),",
-      "line": 1319,
+      "line": 1318,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2031,7 +2031,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1321,
+      "line": 1320,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -2043,7 +2043,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::List(Box::new(Type::Any)),",
-      "line": 1339,
+      "line": 1338,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2053,7 +2053,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"shape\".to_string(), Type::Any),",
-      "line": 1352,
+      "line": 1351,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2061,7 +2061,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1354,
+      "line": 1353,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -2071,7 +2071,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1369,
+      "line": 1368,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -2081,7 +2081,7 @@
     },
     {
       "path": "src/typeck/methods/registry/methods.rs",
-      "line": 1378,
+      "line": 1377,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
       "count": 1,
@@ -2093,7 +2093,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::List(Box::new(Type::Any)),",
-      "line": 1420,
+      "line": 1419,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2103,7 +2103,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "(\"rhs\".to_string(), Type::Any),",
-      "line": 1442,
+      "line": 1441,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2113,7 +2113,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Any,",
-      "line": 1484,
+      "line": 1483,
       "count": 1,
       "classification": "rule_gap",
       "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
@@ -2123,7 +2123,7 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
-      "line": 1519,
+      "line": 1518,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Argument-dependent scalar conversion returns a dynamically typed scalar by contract.",
@@ -2133,14 +2133,14 @@
       "path": "src/typeck/methods/registry/methods.rs",
       "constructor": "type_any",
       "snippet": "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
-      "line": 1538,
+      "line": 1537,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Fail-closed signature predicate explicitly rejects dynamic or unknown results.",
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
       "line": 14,
@@ -2150,7 +2150,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
       "line": 25,
@@ -2160,7 +2160,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"left\".to_string(), Type::Any),",
       "line": 59,
@@ -2170,7 +2170,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"right\".to_string(), Type::Any),",
       "line": 60,
@@ -2180,7 +2180,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
       "line": 70,
@@ -2190,7 +2190,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "line": 111,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
@@ -2200,7 +2200,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
       "line": 120,
@@ -2210,7 +2210,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
       "line": 147,
@@ -2220,7 +2220,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Channel(Box::new(Type::Any)),",
       "line": 193,
@@ -2230,7 +2230,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
       "line": 233,
@@ -2240,7 +2240,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
       "line": 251,
@@ -2250,7 +2250,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"data\".to_string(), Type::Any),",
       "line": 272,
@@ -2260,7 +2260,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "line": 287,
       "constructor": "any_tensor",
       "snippet": "Type::any_tensor(),",
@@ -2270,7 +2270,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
       "line": 294,
@@ -2280,7 +2280,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
       "line": 308,
@@ -2290,7 +2290,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
       "line": 322,
@@ -2300,7 +2300,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"primals\".to_string(), Type::Any),",
       "line": 323,
@@ -2310,7 +2310,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"tangents\".to_string(), Type::Any),",
       "line": 324,
@@ -2320,7 +2320,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::List(Box::new(Type::Any)),",
       "line": 326,
@@ -2330,7 +2330,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
       "line": 333,
@@ -2340,7 +2340,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"input\".to_string(), Type::Any),",
       "line": 334,
@@ -2350,7 +2350,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"f\".to_string(), Type::Any),",
       "line": 343,
@@ -2360,7 +2360,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"params\".to_string(), Type::Any),",
       "line": 344,
@@ -2370,7 +2370,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "vec![(\"value\".to_string(), Type::Any)],",
       "line": 424,
@@ -2380,7 +2380,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
       "line": 425,
@@ -2390,7 +2390,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "vec![(\"error\".to_string(), Type::Any)],",
       "line": 431,
@@ -2400,7 +2400,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
       "line": 432,
@@ -2410,7 +2410,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "vec![(\"f\".to_string(), Type::Any)],",
       "line": 438,
@@ -2420,7 +2420,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::String)),",
       "line": 439,
@@ -2430,7 +2430,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"math\".to_string(), Signature::new(vec![], Type::Any)),",
       "line": 445,
@@ -2440,7 +2440,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"stats\".to_string(), Signature::new(vec![], Type::Any)),",
       "line": 446,
@@ -2450,7 +2450,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "(\"linalg\".to_string(), Signature::new(vec![], Type::Any)),",
       "line": 447,
@@ -2460,7 +2460,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "Ret::Any => Type::Any,",
       "line": 480,
@@ -2470,7 +2470,7 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/methods/registry/tables.rs",
+      "path": "src/common/builtins/tables.rs",
       "constructor": "type_any",
       "snippet": "params.push((format!(\"a{i}\"), Type::Any));",
       "line": 523,

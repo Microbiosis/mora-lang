@@ -1,7 +1,7 @@
 //! 内建函数注册表 + 模块方法组表（数据）。
 //!
-//! `builtin_signatures()` 是内建函数签名的唯一注册表；模块方法组按模块名索引，
-//! 两者只在这里维护，解释层在 `methods::mod` 与 `super`。
+//! `builtin_signatures()` 是内建函数签名的唯一注册表；模块方法组按模块名索引。
+//! 本表只含中立元数据，typeck-only 方法规则留在 `typeck::methods::registry`。
 
 use super::Signature;
 use crate::common::types::Type;

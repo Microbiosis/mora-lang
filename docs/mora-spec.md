@@ -897,7 +897,7 @@ pub let CONFIG = {debug: true}
 
 ### 10.4 内置模块
 
-核心运行时（`value::MODULE_OBJECTS`）内置以下 7 个基础模块：
+核心运行时（`common::builtins::MODULE_OBJECTS`）内置以下 7 个基础模块：
 
 | 模块 | 说明 |
 |------|------|

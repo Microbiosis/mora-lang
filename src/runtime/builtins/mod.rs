@@ -5,7 +5,7 @@
 //! which delegates to the canonical helpers in this module tree (`impls` / `method`
 //! / `traits`); builtins that need the VM stack (callbacks, ambient effects,
 //! trait mediation) are left to the VM's own dispatch instead.
-//! `registry::RUNTIME_BUILTIN_NAMES` remains the single source of truth for the
+//! `common::builtins::RUNTIME_BUILTIN_NAMES` is the single source of truth for the
 //! runtime free-function name list.
 
 /// Debug-only branch reachability assertion macro (`SQLite testcase()` style).
@@ -89,4 +89,3 @@ pub(crate) mod traits;
 
 pub use exec::call_exec_method;
 pub use file::call_file_method;
-pub use registry::RUNTIME_BUILTIN_NAMES;

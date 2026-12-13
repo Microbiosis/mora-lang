@@ -13,7 +13,7 @@
 //! ## 根因
 //!
 //! `Interpreter::new()`（**历史** `src/interpreter/mod.rs:495-511`；v0.110.0 已解散，
-//! 当时把 7 个内建一起 define 进 globals（**历史**；今运行期按名解析：`runtime/builtins/registry.rs::RUNTIME_BUILTIN_NAMES` + `mir/control/ir.rs::BuiltinFnId`）
+//! 当时把 7 个内建一起 define 进 globals（**历史**；今运行期按名解析：`common/builtins::RUNTIME_BUILTIN_NAMES` + `mir/control/ir.rs::BuiltinFnId`）
 //!
 //! ```text
 //! print  range  len  compose_prompt  tail  compress  crush_json

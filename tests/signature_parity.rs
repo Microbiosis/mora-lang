@@ -24,8 +24,8 @@
 use mora::test_support::TempFile;
 use std::sync::Arc;
 
+use mora::common::builtins::builtin_signatures;
 use mora::runtime::vm::execute_program;
-use mora::typeck::methods::builtin_signatures;
 
 fn run(src: &str) -> String {
     let (prog, _w) =

@@ -1,6 +1,7 @@
 //! v0.110.0: 运行时核心值表示（`Value`）、词法环境（`Environment`）、一等张量（`tensor`）、
 //! 分块持久化列表（`list`）与外部宿主对象契约（`HostObject`）。
 
+use crate::common::builtins::{BuiltinKind, MODULE_OBJECTS, MergeStrategy};
 use crate::common::sync::Mutex;
 use crate::common::{CastError, CastPlan, DType, NumericValue, ScalarValue, apply_cast_plan};
 use crate::error::{MoraError, MoraResult};
@@ -59,79 +60,6 @@ pub trait HostObject: Send + Sync + std::fmt::Debug {
 
     /// Downcast hook enabling host extraction and concrete equality in `dyn_eq`.
     fn as_any(&self) -> &dyn std::any::Any;
-}
-
-/// v0.37 (P1-3.6): Typed enum replacing stringly-typed builtin dispatch.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum BuiltinKind {
-    Print,
-    Range,
-    Len,
-    Json,
-    File,
-    // v0.43.0: exec.* — parallel subprocess execution
-    Exec,
-    // v0.91: math.* — 标量数学
-    Math,
-    // v0.91: stats.* — 统计
-    Stats,
-    // v0.91: linalg.* — 线性代数
-    Linalg,
-    // v0.91: random.* — PRNG
-    Random,
-    // v0.26: tail(path, max) — 文件尾部行读取
-    Tail,
-    // Wave 2 (W2.2): Remaining first-class free built-in functions (int, str, cons, apply, ...).
-    FreeFn(&'static str),
-}
-
-/// 全局**模块对象**（`name.method(...)` 形式）的单一事实源。
-pub const MODULE_OBJECTS: &[(&str, BuiltinKind)] = &[
-    ("json", BuiltinKind::Json),
-    ("file", BuiltinKind::File),
-    ("exec", BuiltinKind::Exec),
-    ("math", BuiltinKind::Math),
-    ("stats", BuiltinKind::Stats),
-    ("linalg", BuiltinKind::Linalg),
-    ("random", BuiltinKind::Random),
-];
-
-impl std::fmt::Display for BuiltinKind {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let s = match self {
-            BuiltinKind::Print => "print",
-            BuiltinKind::Range => "range",
-            BuiltinKind::Len => "len",
-            BuiltinKind::Json => "json",
-            BuiltinKind::File => "file",
-            BuiltinKind::Exec => "Exec::new",
-            BuiltinKind::Math => "math",
-            BuiltinKind::Stats => "stats",
-            BuiltinKind::Linalg => "linalg",
-            BuiltinKind::Random => "random",
-            BuiltinKind::Tail => "tail",
-            BuiltinKind::FreeFn(name) => name,
-        };
-        f.write_str(s)
-    }
-}
-
-impl BuiltinKind {
-    /// v0.75.52: 静态查找表（P6）— 调用名 → BuiltinKind 的单一来源。
-    pub fn from_name(name: &str) -> Option<BuiltinKind> {
-        match name {
-            "print" => return Some(BuiltinKind::Print),
-            "range" => return Some(BuiltinKind::Range),
-            "len" => return Some(BuiltinKind::Len),
-            "tail" => return Some(BuiltinKind::Tail),
-            _ => {}
-        }
-        let prefix = name.split('.').next().unwrap_or(name);
-        if let Some((_, kind)) = MODULE_OBJECTS.iter().find(|(n, _)| *n == prefix) {
-            return Some(*kind);
-        }
-        None
-    }
 }
 
 /// Wave 3 Stage 3C: Runtime descriptor for one field of a nominal `struct`.
@@ -463,42 +391,6 @@ impl PartialEq for Value {
 
 mod display; // Value Display + fmt_inner（纯格式化，无 BuiltinKind/Environment 依赖）
 
-// ─── Merge Strategy ─────────────────────────────────────────
-/// v0.59: CRDT-inspired merge strategies for concurrent state.
-///
-/// When two environments (or state channels) write to the same key,
-/// the merge strategy determines how the values are combined.
-#[derive(Debug, Clone, PartialEq)]
-pub enum MergeStrategy {
-    /// Child overwrites parent (classic last-write-wins).
-    LastWriteWins,
-    /// List: concatenate. String: concatenate. Other: LWW.
-    Append,
-    /// Int/Float: numeric addition. Other: LWW.
-    Add,
-    /// Dict: key-level merge (child keys win on conflict).
-    DictUnion,
-    /// v0.75.5: G-Set（grow-only set）— List: 并集（只加新元素）；
-    /// Dict: key 级并集（child 的 key 仅在 parent 缺失时插入）；其他 LWW。
-    GrowOnlySet,
-}
-
-impl MergeStrategy {
-    /// v0.75.24: 策略名 → 枚举的单一事实来源（替代运行时/typeck 各自的
-    /// 硬编码字符串 match）。`merge_with(key, strategy)` 的运行时解析与
-    /// typeck 字面量校验都走这里。
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "lww" | "last_write_wins" => Some(Self::LastWriteWins),
-            "append" => Some(Self::Append),
-            "add" => Some(Self::Add),
-            "dict_union" => Some(Self::DictUnion),
-            "grow_only_set" => Some(Self::GrowOnlySet),
-            _ => None,
-        }
-    }
-}
-
 impl Value {
     /// Apply the runtime representation of a checked numeric conversion method.
     /// Semantic rules remain in `common::numeric_cast`; this adapter only maps
@@ -816,7 +708,7 @@ impl Value {
                     .find(|(_, k)| std::mem::discriminant(k) == std::mem::discriminant(kind))
                     .map(|(n, _)| *n);
                 return match name {
-                    Some(n) => crate::typeck::methods::module_method_names(n)
+                    Some(n) => crate::common::builtins::module_method_names(n)
                         .into_iter()
                         .map(str::to_string)
                         .collect(),

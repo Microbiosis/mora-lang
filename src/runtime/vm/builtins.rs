@@ -12,6 +12,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::common::Span;
+use crate::common::builtins::{BuiltinKind, MODULE_OBJECTS};
 use crate::common::types::ambient;
 use crate::error::{MoraError, MoraResult};
 use crate::mir::control::BuiltinFnId;
@@ -22,7 +23,7 @@ use crate::runtime::builtins::traits::{
     TraitMethodTarget, construct_trait_instance_core, lookup_concrete_impl_callee,
     resolve_concrete_impl_method, resolve_trait_method_call,
 };
-use crate::value::{BuiltinKind, MODULE_OBJECTS, StructDefRuntime, Value};
+use crate::value::{StructDefRuntime, Value};
 
 use super::continuation::{
     CombinatorFrame, RegSlot, ScriptFrame, materialize_frame_named, materialize_frame_slots_named,

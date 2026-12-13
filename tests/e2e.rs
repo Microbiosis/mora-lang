@@ -631,7 +631,7 @@ fn e2e_export_private_symbol_not_visible() {
 /// plan/mora/document/tea/xform）此前被判 Unbound variable，用户无法调用。
 #[test]
 fn builtin_module_objects_pass_typeck() {
-    use mora::value::MODULE_OBJECTS;
+    use mora::common::builtins::MODULE_OBJECTS;
     for (name, _) in MODULE_OBJECTS {
         let src = format!(
             "let x = {}
@@ -655,7 +655,7 @@ fn builtin_module_objects_pass_typeck() {
 /// 模块对象名单与 globals 注册同源（防再次漂移）。
 #[test]
 fn module_objects_are_registered_in_globals() {
-    use mora::value::MODULE_OBJECTS;
+    use mora::common::builtins::MODULE_OBJECTS;
     let core = mora::test_support::pipeline::runtime();
     let env = core.environment();
     for (name, _) in MODULE_OBJECTS {

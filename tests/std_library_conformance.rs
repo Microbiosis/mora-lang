@@ -107,7 +107,7 @@ fn walk_stmt(stmt: &HirStmt, visit: &mut impl FnMut(&HirExpr)) {
 
 /// 模块里用到的**内建库**（如 `file.*`）——从 HIR 判定，避免注释/字符串误报。
 fn builtin_usage(src: &str) -> BTreeSet<String> {
-    let builtins: BTreeSet<String> = mora::value::MODULE_OBJECTS
+    let builtins: BTreeSet<String> = mora::common::builtins::MODULE_OBJECTS
         .iter()
         .map(|(name, _)| name.to_string())
         .collect();
@@ -158,7 +158,7 @@ struct Verdict {
 fn every_official_library_conforms_to_the_spec() {
     let (by_spec, libs) = load_manifest();
     let sources = module_sources();
-    let builtins: BTreeSet<String> = mora::value::MODULE_OBJECTS
+    let builtins: BTreeSet<String> = mora::common::builtins::MODULE_OBJECTS
         .iter()
         .map(|(name, _)| name.to_string())
         .collect();

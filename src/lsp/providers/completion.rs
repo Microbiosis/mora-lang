@@ -2,8 +2,8 @@
 //!
 //! 数据来源（按插入顺序，后者不覆盖前者）：
 //! - 文档内的 let / fn 定义（分析快照提取，类型来自分析快照）—— kind 6（Variable）；
-//! - runtime::builtins::RUNTIME_BUILTIN_NAMES —— 10（Property）；
-//! - value::MODULE_OBJECTS —— 9（Module）；
+//! - common::builtins::RUNTIME_BUILTIN_NAMES —— 10（Property）；
+//! - common::builtins::MODULE_OBJECTS —— 9（Module）；
 //! - STAGE3B_TYPES_AND_CTORS（Stage 3B 数值类型与 Tensor 构造子）—— 7（Class）；
 //! - CANONICAL_KEYWORDS —— v2 关键字（Keyword）。
 //!
@@ -232,7 +232,7 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
         }
     }
 
-    for &builtin in crate::runtime::builtins::RUNTIME_BUILTIN_NAMES {
+    for &builtin in crate::common::builtins::RUNTIME_BUILTIN_NAMES {
         if seen.insert(builtin.to_string()) {
             let detail = doc.tree.snapshot.builtin_type(builtin);
             items.push(make_completion(
@@ -243,7 +243,7 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
         }
     }
 
-    for &(module_name, _) in crate::value::MODULE_OBJECTS {
+    for &(module_name, _) in crate::common::builtins::MODULE_OBJECTS {
         if seen.insert(module_name.to_string()) {
             items.push(make_completion(module_name, 9.0, Some("module")));
         }

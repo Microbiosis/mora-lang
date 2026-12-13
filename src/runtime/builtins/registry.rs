@@ -1,64 +1,4 @@
-//! 函数分发清单元数据（RUNTIME_BUILTIN_NAMES 单一事实源测试锚点）。
-//! 运行期分派已统一由 `src/runtime/vm/` 接管。
-
-/// v0.104.6：运行期自由函数内建名清单，供 `tests/builtin_registry_consistency.rs`
-/// 与 typeck 注册表双向核对。
-pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
-    "apply",
-    "assert",
-    "assert_eq",
-    "atom",
-    "bool",
-    "bytes",
-    "bytes_concat",
-    "bytes_from_hex",
-    "car",
-    "cdr",
-    "channel",
-    "compose",
-    "cons",
-    "context",
-    "curry",
-    "deref",
-    "Err",
-    "fbip_reset_stats",
-    "fbip_stats",
-    "float",
-    "gensym",
-    "grad",
-    "int",
-    "into",
-    "is_instance",
-    "jvp",
-    "kv_allocator",
-    "len",
-    "memory_pool",
-    "merge_with",
-    "methods_of",
-    "Ok",
-    "partial",
-    "print",
-    "process_group",
-    "profiler",
-    "range",
-    "sleep",
-    "str",
-    "swap",
-    "tail",
-    "tcp_connect",
-    "tcp_listen",
-    "tcp_process_group",
-    "tensor",
-    "tls_connect",
-    "tls_listen",
-    "trace_dag",
-    "trace_value_and_grad_dag",
-    "try_bytes_from_hex",
-    "try_call",
-    "type_of",
-    "uncurry",
-    "value_and_grad",
-];
+//! Runtime behavior tests for builtin dispatch and neutral metadata consumption.
 
 #[cfg(test)]
 mod tests {
@@ -81,7 +21,7 @@ mod tests {
         let strategies = core.environment.merge_strategies().expect("strategies set");
         assert_eq!(
             strategies.get("x"),
-            Some(&crate::value::MergeStrategy::GrowOnlySet)
+            Some(&crate::common::builtins::MergeStrategy::GrowOnlySet)
         );
     }
 
@@ -105,9 +45,12 @@ mod tests {
         assert_eq!(strategies.len(), 4, "多次调用应累积 per-key 策略");
         assert_eq!(
             strategies.get("a"),
-            Some(&crate::value::MergeStrategy::Append)
+            Some(&crate::common::builtins::MergeStrategy::Append)
         );
-        assert_eq!(strategies.get("b"), Some(&crate::value::MergeStrategy::Add));
+        assert_eq!(
+            strategies.get("b"),
+            Some(&crate::common::builtins::MergeStrategy::Add)
+        );
     }
 
     #[test]
@@ -146,7 +89,7 @@ mod tests {
     /// 未登记名返回 None（fallback）。
     #[test]
     fn builtin_kind_from_name_coverage() {
-        use crate::value::BuiltinKind;
+        use crate::common::builtins::BuiltinKind;
         for (name, kind) in [
             ("print", BuiltinKind::Print),
             ("range", BuiltinKind::Range),

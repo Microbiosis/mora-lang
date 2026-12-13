@@ -4,11 +4,11 @@
 //!
 //! 同一个内建名的语义在仓内**多点独立登记**，靠约定保持一致、实际漂移：
 //!
-//! 1. typeck 权威签名表 `typeck::methods::builtin_signatures()`
+//! 1. 中立权威签名表 `common::builtins::builtin_signatures()`
 //! 2. typeck 本地兜底 `typeck::solver::builtin::builtin_callee_ty` 的 match
 //!    （含 `"car" | "cdr" | "uncurry"` 这类多模式 arm）
 //! 3. 运行期分发 `runtime::vm::builtins` 的 `match`（内建名清单见
-//!    `runtime::builtins::registry::RUNTIME_BUILTIN_NAMES`）
+//!    `common::builtins::RUNTIME_BUILTIN_NAMES`）
 //!
 //! D4 / D5 / D9 / D12 / D16 一族缺陷皆源于此。本文件把「不许漂移」从
 //! **约定**变成 **CI 强制的不变量**。
@@ -45,7 +45,7 @@
 //! `let s: string = atom(1)` 报错）。此处已改为行为探针，不再依赖可能算错的
 //! 表枚举。
 
-use mora::runtime::builtins::RUNTIME_BUILTIN_NAMES;
+use mora::common::builtins::RUNTIME_BUILTIN_NAMES;
 use std::collections::BTreeSet;
 
 /// 运行期有实现、但**在类型域里如实无法声明**的内建。

@@ -22,7 +22,7 @@
 | 形态 | 是什么 | 适用条款 |
 |---|---|---|
 | **纯 Mora 库** | 模块是 `std/**.mora` 源文件 | 全部条款（模块级 + 库级） |
-| **内建库** | 模块是 Rust 侧的内建模块对象（`mora::value::MODULE_OBJECTS`：json / file / exec / math / stats / linalg / random） | 库级条款 + §2b 内建库专有条款 |
+| **内建库** | 模块是 Rust 侧的内建模块对象（`mora::common::builtins::MODULE_OBJECTS`：json / file / exec / math / stats / linalg / random） | 库级条款 + §2b 内建库专有条款 |
 
 宿主内建原语（如字节级 RFC 8259 编解码 `json`、进程原语 `exec`、文件原语 `file`）与构建在其上的纯 Mora 高层库
 （如编译期 `#[tag(...)]` 投影库 `std/json`、领域封装 `std/proc`、`std/os`）按实际职责分别独立登记成库（见
@@ -54,7 +54,7 @@
 |---|---|---|
 | E1.1 | 内建库必须登记在清单（`id` / `namespace` / `kind` / `stability` / …） | 自动 |
 | E2.1 | 内建库的公开面必须有 typeck 签名与运行期行为对拍（parity 用例） | 评审 |
-| E3.1 | 内建模块对象集合以 `mora::value::MODULE_OBJECTS` 为准，清单不得漏登或多登 | 自动 |
+| E3.1 | 内建模块对象集合以 `mora::common::builtins::MODULE_OBJECTS` 为准，清单不得漏登或多登 | 自动 |
 | E4.1 | 内建库随编译器发版；基础库承诺跨平台行为一致 | 自动 |
 | E5.1 | **同一库不得同时存在内建实现与 Mora 实现**（避免两份实现、两套行为）；确需并存时按 S8.2 登记例外 | 自动 |
 

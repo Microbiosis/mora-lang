@@ -166,7 +166,7 @@ pub struct CoreRuntime {
 }
 
 fn default_environment() -> Environment {
-    use crate::value::BuiltinKind as Bk;
+    use crate::common::builtins::{BuiltinKind as Bk, MODULE_OBJECTS};
     let mut env = Environment::new();
     env.define(
         "print".to_string(),
@@ -188,7 +188,7 @@ fn default_environment() -> Environment {
         crate::value::Value::Builtin(Bk::Tail),
         false,
     );
-    for (name, kind) in crate::value::MODULE_OBJECTS {
+    for (name, kind) in MODULE_OBJECTS {
         env.define(
             (*name).to_string(),
             crate::value::Value::Builtin(*kind),

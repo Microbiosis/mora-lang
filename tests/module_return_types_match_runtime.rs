@@ -313,7 +313,7 @@ fn declared_return_type_admits_the_runtime_type() {
             continue;
         }
 
-        let sig = mora::typeck::methods::module_method_signature(c.module, c.method)
+        let sig = mora::common::builtins::module_method_signature(c.module, c.method)
             .unwrap_or_else(|| panic!("{} 没有签名 —— 清单与签名表不一致", c.key));
         let allowed = allowed_runtime_names(&sig.return_type);
         if allowed.is_empty() {

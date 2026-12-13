@@ -9,10 +9,10 @@
 
 use std::collections::BTreeMap;
 
+use crate::common::builtins::BuiltinKind;
 use crate::common::{BinaryOp, ScalarValue};
 use crate::error::{MoraError, MoraResult};
 use crate::mir::control::ir::{ControlProgram, verify_program};
-use crate::value::BuiltinKind;
 
 /// File & payload magic header for Mora AOT SSA bytecode (`MORABC02`).
 pub(crate) const BYTECODE_MAGIC: &[u8; 8] = b"MORABC02";

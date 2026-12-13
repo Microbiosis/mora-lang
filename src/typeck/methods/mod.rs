@@ -1,8 +1,8 @@
 //! 内建函数 / 方法与模块方法的签名数据及其解释层（唯一事实源）。
 //!
-//! 数据（[`registry`]）：内建函数签名注册表 `builtin_signatures()`（`variadic` /
-//! `min_arity` / 参数与返回类型）、按接收者类型索引的方法签名表、按模块名索引的
-//! 模块方法组表。两张表只在这里维护；运行时与前端都投影这张表，不另抄一份。
+//! 中立数据（[`crate::common::builtins`]）：内建函数签名注册表 `builtin_signatures()`
+//! （`variadic` / `min_arity` / 参数与返回类型）与按模块名索引的模块方法组表。
+//! [`registry`] 只保留按接收者类型索引的 typeck-only 方法签名与返回类型规则。
 //!
 //! 解释层（本文件）：对需要**每次实例化独立类型变量**的内建（`assert_eq` 的同质
 //! `(T, T)`、`channel`、`Ok`/`Err`，以及 Lisp 系高阶内建 `cons`/`car`/`apply`/…），
@@ -15,11 +15,9 @@ pub mod registry;
 mod module_rules;
 
 pub(crate) use module_rules::module_method_rule;
-pub use registry::{
-    RANDOM_METHODS, Signature, builtin_signatures, lookup_builtin, method_arity,
-    method_return_type, method_signature, module_method_names, module_method_signature,
-};
+pub use registry::{method_arity, method_return_type, method_signature};
 
+use crate::common::builtins::{lookup_builtin, module_method_names, module_method_signature};
 use crate::common::types::Type;
 
 /// 一次内建调用的签名：参数类型、最小元数、是否变参、返回类型。
@@ -102,7 +100,7 @@ pub(crate) fn builtin_call_spec(
             return_type: Type::Result_(Box::new(ok_ty), Box::new(err_ty)),
         });
     }
-    if let Some(sig) = crate::typeck::methods::lookup_builtin(name) {
+    if let Some(sig) = lookup_builtin(name) {
         let min_arity = sig.min_arity.unwrap_or(sig.params.len());
         let params: Vec<Type> = sig.params.into_iter().map(|(_, ty)| ty).collect();
         return Some(BuiltinCallSpec {
@@ -263,10 +261,8 @@ pub(crate) struct MethodCallSpec {
 /// `infer_method_call` 的 `user_arity` / `min_arity` 完全一致）。
 pub(crate) fn method_call_spec(receiver: &Type, method: &str) -> Option<MethodCallSpec> {
     let signature = match receiver {
-        Type::RandomModule => crate::typeck::methods::module_method_signature("random", method)?,
-        Type::BuiltinModule(module) => {
-            crate::typeck::methods::module_method_signature(module, method)?
-        }
+        Type::RandomModule => module_method_signature("random", method)?,
+        Type::BuiltinModule(module) => module_method_signature(module, method)?,
         _ => crate::typeck::methods::method_signature(receiver, method)?,
     };
     let user_arity = signature.params.len().saturating_sub(1);
@@ -336,8 +332,8 @@ impl MethodCallSpec {
 /// 接收者是模块对象时返回其全部方法名（未知方法诊断用；`None` 表示非模块接收者）。
 pub(crate) fn module_method_names_for(receiver: &Type) -> Option<Vec<&'static str>> {
     match receiver {
-        Type::RandomModule => Some(crate::typeck::methods::module_method_names("random")),
-        Type::BuiltinModule(module) => Some(crate::typeck::methods::module_method_names(module)),
+        Type::RandomModule => Some(module_method_names("random")),
+        Type::BuiltinModule(module) => Some(module_method_names(module)),
         _ => None,
     }
 }

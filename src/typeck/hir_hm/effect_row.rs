@@ -537,7 +537,7 @@ pub(crate) fn effect_row_of_body(
                         let module = match &receiver.kind {
                             HirExprKind::Variable(name) if name == "random" => Some("random"),
                             HirExprKind::Variable(name)
-                                if crate::value::MODULE_OBJECTS
+                                if crate::common::builtins::MODULE_OBJECTS
                                     .iter()
                                     .any(|(module, _)| *module == name.as_str()) =>
                             {
@@ -786,7 +786,7 @@ fn receiver_type_for_expr(
                     .then(|| constructor_receiver_type(name, args, named_args, locals, tables))
             })
             .or_else(|| {
-                crate::typeck::methods::lookup_builtin(name).map(|signature| signature.return_type)
+                crate::common::builtins::lookup_builtin(name).map(|signature| signature.return_type)
             }),
         HirExprKind::MethodCall {
             receiver, method, ..

@@ -803,7 +803,7 @@ impl<'a> SymbolBuilder<'a> {
                 (symbol.kind, symbol.detail.as_deref())
             } else {
                 (
-                    if crate::runtime::builtins::RUNTIME_BUILTIN_NAMES
+                    if crate::common::builtins::RUNTIME_BUILTIN_NAMES
                         .contains(&reference.name.as_str())
                     {
                         "builtin"
@@ -927,7 +927,7 @@ impl<'a> SymbolBuilder<'a> {
             )
         });
 
-        let builtin_types = crate::runtime::builtins::RUNTIME_BUILTIN_NAMES
+        let builtin_types = crate::common::builtins::RUNTIME_BUILTIN_NAMES
             .iter()
             .filter_map(|name| {
                 hir_tree::builtin_or_module_type(name)

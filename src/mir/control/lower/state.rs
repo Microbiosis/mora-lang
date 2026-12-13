@@ -1641,8 +1641,8 @@ pub(super) fn hint_base_type_name(hint: &TypeHint) -> String {
 }
 
 /// 内建模块对象名到 BuiltinKind 的映射。
-pub(super) fn module_object_by_name(name: &str) -> Option<crate::value::BuiltinKind> {
-    crate::value::MODULE_OBJECTS
+pub(super) fn module_object_by_name(name: &str) -> Option<crate::common::builtins::BuiltinKind> {
+    crate::common::builtins::MODULE_OBJECTS
         .iter()
         .find(|(n, _)| *n == name)
         .map(|(_, kind)| *kind)

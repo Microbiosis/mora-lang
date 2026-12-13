@@ -3,7 +3,7 @@
 //! ## 背景
 //!
 //! D78 补了 6 个 spec §12 内建后，对 **38 个运行期可调用的裸内建**（名单的唯一
-//! 事实源是**历史** `interpreter/dispatch.rs::call_function` 的分派表，今为 `runtime/builtins/registry.rs::RUNTIME_BUILTIN_NAMES`）逐个做了实证普查：
+//! 事实源是**历史** `interpreter/dispatch.rs::call_function` 的分派表，今为 `common/builtins::RUNTIME_BUILTIN_NAMES`）逐个做了实证普查：
 //! **故意写一个错的标注，看 typeck 是否拒绝**。
 //!
 //! - 标注被拒 → 有签名

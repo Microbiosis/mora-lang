@@ -1378,7 +1378,7 @@ impl Inferencer {
                 };
                 if let Some(module) = module
                     && let Some(signature) =
-                        crate::typeck::methods::module_method_signature(module, field)
+                        crate::common::builtins::module_method_signature(module, field)
                     && signature.params.len() <= 1
                 {
                     return self.hm.subst.apply(&signature.return_type);

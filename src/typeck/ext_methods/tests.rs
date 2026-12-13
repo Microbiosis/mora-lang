@@ -826,7 +826,8 @@ fn module_table_matches_dispatch_signatures() {
             let ours = modm(module_name, method);
             assert!(ours.is_some(), "{module_name}.{method} 应已登记");
             // 接线后 dispatch 的模块方法组表可能移交本表；没有对应签名时跳过比对。
-            if let Some(sig) = methods::module_method_signature(module_name, method) {
+            if let Some(sig) = crate::common::builtins::module_method_signature(module_name, method)
+            {
                 assert_eq!(
                     ours,
                     Some(sig.return_type),

@@ -112,7 +112,7 @@ pub(crate) fn prepare_macros_with_imports(
         }
     }
     protected.extend(templates.keys().cloned());
-    let builtin_names = crate::typeck::methods::builtin_signatures()
+    let builtin_names = crate::common::builtins::builtin_signatures()
         .into_iter()
         .map(|(name, _)| name)
         .collect::<HashSet<_>>();

@@ -31,7 +31,7 @@ impl Inferencer {
             self.push_hm_error(HmTypeError::UnificationFailure {
                 expected: format!(
                     "known random method: random/{}",
-                    crate::typeck::methods::RANDOM_METHODS.join("/")
+                    crate::common::builtins::RANDOM_METHODS.join("/")
                 ),
                 got: format!("random.{method}"),
                 span: Some(span),
@@ -577,7 +577,7 @@ impl Inferencer {
         if !self.is_builtin_value_binding(name) {
             return;
         }
-        if crate::typeck::methods::lookup_builtin(name).is_none() {
+        if crate::common::builtins::lookup_builtin(name).is_none() {
             return;
         }
         let Some(argument) = args.first() else {

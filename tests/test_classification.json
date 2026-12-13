@@ -369,6 +369,10 @@
       "class": "Regression",
       "note": "Regression tests for collection_listing_determinism."
     },
+    "tests/common_builtins.rs": {
+      "class": "Contract",
+      "note": "Contract tests for neutral builtin kinds, module objects, merge strategies, runtime names, signature tables, and typeck registry consistency."
+    },
     "tests/common_contracts.rs": {
       "class": "Contract",
       "note": "Contract tests for neutral frontend identities, source-aware byte ranges, UTF-8 source mapping, source providers, and structured diagnostics."

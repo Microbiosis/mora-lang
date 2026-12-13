@@ -124,7 +124,7 @@ ledger entries  = 585
 
 ## Concerns
 
-1. Full ADR dependency convergence is not complete. Production code still contains `common → error`, `error ↔ typeck`, `mir → typeck`, `mir/control/lower → value`, `lsp → runtime/value`, and runtime/value/flow coupling. The permanent guard preserves the existing strict `use crate::` forbidden-edge matrix, but it does not prove the complete ADR whitelist. `docs/core-kernel-contract.md` now states this limitation explicitly and points to `docs/architecture-diagram.md` §1.1 rather than claiming false completion.
+1. Full ADR dependency convergence remains unfinished. Production code still contains `common → error`, `error ↔ typeck`, `mir → typeck`, `mir/control/lower → value`, `lsp → runtime/value`, and runtime/value/flow coupling. The permanent guard preserves the existing strict `use crate::` forbidden-edge matrix, but it does not prove the complete ADR whitelist. `docs/core-kernel-contract.md` now states this limitation explicitly and points to `docs/architecture-diagram.md` §1.1 rather than claiming false completion.
 2. The aggregate guard is intentionally source-structural and complements, rather than replaces, the behavioral suites `lowering_typed_results`, `macro_hygiene`, `runtime_precompiled_only`, and `bytecode_v7`.
 
 ## Final acceptance

@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`（R5-4 最终验收的代码基线；其后的授权历史清理记账与文档提交不改写代码）
+**Last verified commit**: `4e691c7085205ea342bb7afe7ad973f48c28cf64`（依赖白名单收敛前代码基线；2026-12-14 在该工作树上完成 4c–9 全量复验，最终提交哈希由实施者单独返回）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -100,6 +100,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 - `MORABC02` v7 与旧版本拒绝。
 - R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试已从相位断言改写为依赖方向、无 `SourceCompiler`、v7 拒绝旧版等常驻结构断言。
 - R5-4 已完成全量门禁、性能基线、四个旗舰示例与文档提交戳收口。
+- 2026-12-14 依赖白名单收敛（4c–9）已完成：宏层分离、MIR/LSP 本地错误、value/flow 折叠、CLI/pipeline 收敛与完整白名单守卫均已落地并达到 0 违规。
 - 由于交互式 rebase 未获授权，R5-1/R5-2/R5-3 保持独立提交；这偏离了原“单一原子 cutover 提交”的编排设想，但不改变已验收的生产架构或永久结构守卫。
 
 ### 3.7 旧 S0–S3 的映射
@@ -115,7 +116,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 
 - 开发期可存在尚未接线的独立新模块，但生产入口始终只有一条。
 - cutover 时旧实现全部删除，不保留双轨生产入口。
-- 核心文件保持单文件有效行 ≤2000；runtime/value 只降不增。
+- 核心文件保持单文件有效行 ≤2000；runtime（含内部 value/value_ops）只降不增。
 
 ### 3.9 R5 守卫形态预演清单（R0 交付）
 
@@ -129,7 +130,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 
 **保留或新增的常驻结构断言**
 
-- [x] 既有依赖守卫矩阵无禁止边；完整 ADR 依赖白名单的收敛范围仍在 `core-kernel-contract.md` 与架构图中显式限定，未伪装为已完成。
+- [x] 完整 ADR 依赖白名单守卫已激活：未列生产边、未知层、生产 `test_support` 边与逻辑环全部为 0；`core-kernel-contract.md` 与架构图记录完整物理映射。
 - [x] `TypeckResults` 唯一 home 在 `src/common/`；`typeck` 生产、`mir/lower` 消费，结论缺失 fail closed。
 - [x] 编译期卫生宏单轨；运行期宏、`macroexpand`、`eval`、`quote`/`read`/`quasiquote`、`Value::Code` 与 REPL 入口为 0。
 - [x] 所有 `mod`/`use` 模块依赖编译期闭合；runtime 仅消费预编译 `ControlProgram`，无 `SourceCompiler`。
@@ -172,7 +173,7 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 
 | ID | 最终判据 | 状态 | 证据路径 / 结果 |
 |---|---|---|---|
-| A1 | 最终树结构与 frontend v2 依赖边 | PASS | `target/final-review-fix-round-1-focused.log`：`core_architecture_guard` 11/11，禁止边命中 0、旧栈台账 0/12、生产 ModuleGraph 先于根 CST/HIR；新增词法扫描回归证明 fully-qualified `crate::typeck` 会被检出，且注释/字符串不会误报。`src/mir/control/lower/**` 的 `crate::typeck` 引用为 0。完整 ADR 依赖白名单收敛范围仍按 §8 concerns 限定。 |
+| A1 | 最终树结构与 frontend v2 依赖边 | PASS | 2026-12-14 依赖收敛复验：`dependency_allowlist_edges_are_clean` 报告 0 aggregated violations / 0 references；未列生产边、未知层、生产 `test_support` 边与逻辑环均为 0；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR。词法扫描回归覆盖 fully-qualified、grouped、raw identifier、注释/字符串与 test-only 排除。 |
 | A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`defect_probe_gates` 17 passed / 1 ignored helper；70/70 matched（46 contract/regression 执行、23 characterization 中 15 执行/8 static、1 known-defect static），platform-skipped 0。 |
 | A3 | 类型结论被消费，篡改 fail closed | PASS | `target/final-review-fix-round-1-focused.log`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
 | A4 | Any/Unknown/Error census 与边界政策 | PASS | `target/final-review-fix-round-1-focused.log`：`any_policy` 15/15；`hir_type_syntax` 5/5 见 `target/history-cleanup-all-targets.log`。仅修正代码移动导致的 ledger 行号漂移，基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
@@ -277,7 +278,7 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 | R4 Tensor/LSP/标准库 | 已完成（含 R4-4 规范文档迁移） |
 | R5 cutover/v7/相位机制退役 | 已完成：R5-1 v7、R5-2 单次生产切换与旧栈删除、R5-3 相位退役与常驻结构守卫均已验收 |
 | R5-4 全量验收/性能/示例/文档 | 已完成：A1–A12、全量串行套件、fmt、Clippy、文档/架构门禁、release、性能基线与四个旗舰示例通过 |
-| 规范、守卫与测试分类迁移 | 已完成：R4-4 规范文档与 R5 守卫/分类收口均已验收；完整 ADR 依赖白名单收敛范围仍显式记录为后续边界 |
+| 规范、守卫与测试分类迁移 | 已完成：R4-4 规范文档、R5 守卫/分类收口与 2026-12-14 完整 ADR 依赖白名单收敛均已验收；最终违规数 0 |
 | 文档索引 | 已完成 |
 | CHANGELOG | 已完成 |
 
@@ -290,4 +291,4 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 - Final Review Fix Round 1：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立身份/tensor/builtin-signature 证据由 `common` 提供；永久依赖守卫改为词法扫描全部真实 `crate::` 路径，并新增两条 Contract 回归。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
 - Git 提交：R5-1 `e5a7aa4`、R5-2 `cdb4ac9`、R5-3 `01475ee` 及其验收记账提交保持独立。R5-4 Step 0 交互式 rebase 因未获授权而跳过，该步骤未发生历史改写。分支此前存在一次 R4-3 amend：`a2c59e8876c1adb19288c202637042e83d4baf85` 被 `5e0825295b68da2d1e02c2da7e953db67f2d6b49` 替换；ledger/briefs 中未找到该 amend 的授权记录。Final Review Fix Round 1 未执行任何历史改写。
-- Concerns：永久依赖守卫现可检出 fully-qualified 路径，但完整 ADR 依赖白名单收敛仍未由该矩阵证明；`common ↔ error`、`error ↔ typeck`、`mir/control/lower → value`、`lsp → runtime/value` 等边界继续在架构图中如实登记，不由 R5-4 伪装为完成。
+- Concerns：依赖收敛 concern 已关闭。完整白名单守卫达到 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；剩余已知边界仅为 LSP partial 分析、尚未实现的 trait `out` / `einsum`，以及守卫不证明 runtime 模块级 DAG。

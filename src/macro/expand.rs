@@ -8,6 +8,7 @@ use crate::common::Literal;
 use crate::common::diagnostic::{Diagnostic, Label, Severity};
 use crate::common::ids::ModuleId;
 use crate::hir::clone::{CloneCtx, clone_expr, clone_stmt};
+use crate::hir::macros::{MacroEnvironment, MacroPreparation, MacroTemplate, collect_templates};
 use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::{ExpansionFrame, ExpansionId};
 use crate::hir::{
@@ -16,20 +17,12 @@ use crate::hir::{
 };
 
 use super::hygiene::{Hygiene, deconflict_caller};
-use super::template::{MacroEnvironment, MacroTemplate, collect_templates};
 
 /// Maximum number of nested macro expansions along one expansion chain.
 pub const MAX_RECURSION_DEPTH: usize = 64;
 /// Maximum total expansions in one compilation unit, preventing exponential
 /// template blow-up while keeping the limit deterministic.
 pub const MAX_TOTAL_EXPANSIONS: usize = 4096;
-
-/// A deconflicted program and the macro environments prepared for it.
-pub(crate) struct MacroPreparation {
-    pub program: HirProgram,
-    pub local_templates: BTreeMap<String, MacroTemplate>,
-    pub templates: BTreeMap<String, MacroTemplate>,
-}
 
 /// Expand all macro calls in `hir` and remove macro definitions from the
 /// executable tree. Non-macro nodes retain their original identities.
@@ -39,7 +32,7 @@ pub fn expand_macros(hir: HirProgram, ids: &mut NodeIdGen) -> Result<HirProgram,
 
 /// Expand local and graph-imported macro templates in one deterministic
 /// environment. Imported templates retain their definition-module bindings.
-pub(crate) fn expand_macros_with_imports(
+pub fn expand_macros_with_imports(
     hir: HirProgram,
     ids: &mut NodeIdGen,
     imported_templates: &BTreeMap<String, &MacroTemplate>,
@@ -51,7 +44,7 @@ pub(crate) fn expand_macros_with_imports(
 
 /// Collect templates, alpha-rename caller binders, and publish module-local
 /// closure identities without expanding any calls yet.
-pub(crate) fn prepare_macros_with_imports(
+pub fn prepare_macros_with_imports(
     mut hir: HirProgram,
     imported_templates: &BTreeMap<String, &MacroTemplate>,
     imported_bindings: &HashSet<String>,
@@ -331,7 +324,7 @@ fn capture_imported_bindings(
 
 /// Expand a program whose caller binders and macro environments are already
 /// prepared. Graph-resolved imported modules use this to keep one identity map.
-pub(crate) fn expand_prepared_program(
+pub fn expand_prepared_program(
     mut hir: HirProgram,
     ids: &mut NodeIdGen,
     templates: &BTreeMap<String, MacroTemplate>,

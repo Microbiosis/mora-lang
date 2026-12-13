@@ -44,9 +44,9 @@
 use std::path::Path;
 use std::process::Command;
 
-use mora::flow::values_equal;
-use mora::value::Value;
-use mora::value::list::List;
+use mora::runtime::value::Value;
+use mora::runtime::value::list::List;
+use mora::runtime::value_ops::values_equal;
 
 fn run_fixture(name: &str) -> (i32, String) {
     let exe = env!("CARGO_BIN_EXE_mora");

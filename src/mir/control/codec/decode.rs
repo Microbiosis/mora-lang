@@ -13,7 +13,7 @@ impl<'a> ByteReader<'a> {
         Self { data, pos: 0 }
     }
 
-    pub(super) fn read_bytes(&mut self, n: usize) -> MoraResult<&'a [u8]> {
+    pub(super) fn read_bytes(&mut self, n: usize) -> CodecResult<&'a [u8]> {
         let end = self
             .pos
             .checked_add(n)
@@ -30,12 +30,12 @@ impl<'a> ByteReader<'a> {
     }
 
     #[inline]
-    pub(super) fn read_u8(&mut self) -> MoraResult<u8> {
+    pub(super) fn read_u8(&mut self) -> CodecResult<u8> {
         Ok(self.read_bytes(1)?[0])
     }
 
     #[inline]
-    pub(super) fn read_bool(&mut self) -> MoraResult<bool> {
+    pub(super) fn read_bool(&mut self) -> CodecResult<bool> {
         match self.read_u8()? {
             0 => Ok(false),
             1 => Ok(true),
@@ -44,40 +44,40 @@ impl<'a> ByteReader<'a> {
     }
 
     #[inline]
-    pub(super) fn read_u16(&mut self) -> MoraResult<u16> {
+    pub(super) fn read_u16(&mut self) -> CodecResult<u16> {
         let b = self.read_bytes(2)?;
         Ok(u16::from_le_bytes([b[0], b[1]]))
     }
 
     #[inline]
-    pub(super) fn read_u32(&mut self) -> MoraResult<u32> {
+    pub(super) fn read_u32(&mut self) -> CodecResult<u32> {
         let b = self.read_bytes(4)?;
         Ok(u32::from_le_bytes([b[0], b[1], b[2], b[3]]))
     }
 
     #[inline]
-    pub(super) fn read_u64(&mut self) -> MoraResult<u64> {
+    pub(super) fn read_u64(&mut self) -> CodecResult<u64> {
         let b = self.read_bytes(8)?;
         Ok(u64::from_le_bytes(b.try_into().expect("8 bytes")))
     }
 
     #[inline]
-    pub(super) fn read_i64(&mut self) -> MoraResult<i64> {
+    pub(super) fn read_i64(&mut self) -> CodecResult<i64> {
         let b = self.read_bytes(8)?;
         Ok(i64::from_le_bytes(b.try_into().expect("8 bytes")))
     }
 
     #[inline]
-    pub(super) fn read_f32(&mut self) -> MoraResult<f32> {
+    pub(super) fn read_f32(&mut self) -> CodecResult<f32> {
         Ok(f32::from_bits(self.read_u32()?))
     }
 
     #[inline]
-    pub(super) fn read_f64(&mut self) -> MoraResult<f64> {
+    pub(super) fn read_f64(&mut self) -> CodecResult<f64> {
         Ok(f64::from_bits(self.read_u64()?))
     }
 
-    pub(super) fn read_var_u32(&mut self) -> MoraResult<u32> {
+    pub(super) fn read_var_u32(&mut self) -> CodecResult<u32> {
         let mut out: u32 = 0;
         let mut shift = 0u32;
         for _ in 0..5 {
@@ -93,7 +93,7 @@ impl<'a> ByteReader<'a> {
         Err(corrupt("varint exceeded 5 bytes"))
     }
 
-    pub(super) fn read_var_u64(&mut self) -> MoraResult<u64> {
+    pub(super) fn read_var_u64(&mut self) -> CodecResult<u64> {
         let mut out: u64 = 0;
         let mut shift = 0u32;
         for i in 0..10 {
@@ -112,7 +112,7 @@ impl<'a> ByteReader<'a> {
         Err(corrupt("u64 varint exceeded 10 bytes"))
     }
 
-    pub(super) fn read_len(&mut self, max: usize) -> MoraResult<usize> {
+    pub(super) fn read_len(&mut self, max: usize) -> CodecResult<usize> {
         let len = self.read_var_u32()? as usize;
         if len > max {
             return Err(corrupt(format!("length {len} exceeds bound {max}")));
@@ -120,7 +120,7 @@ impl<'a> ByteReader<'a> {
         Ok(len)
     }
 
-    pub(super) fn read_str(&mut self) -> MoraResult<String> {
+    pub(super) fn read_str(&mut self) -> CodecResult<String> {
         let len = self.read_len(MAX_STR_LEN)?;
         let bytes = self.read_bytes(len)?;
         std::str::from_utf8(bytes)
@@ -128,7 +128,7 @@ impl<'a> ByteReader<'a> {
             .map_err(|e| corrupt(format!("invalid UTF-8: {e}")))
     }
 
-    pub(super) fn read_opt_str(&mut self) -> MoraResult<Option<String>> {
+    pub(super) fn read_opt_str(&mut self) -> CodecResult<Option<String>> {
         match self.read_u8()? {
             0 => Ok(None),
             1 => Ok(Some(self.read_str()?)),
@@ -136,41 +136,41 @@ impl<'a> ByteReader<'a> {
         }
     }
 
-    pub(super) fn read_sym(&mut self) -> MoraResult<SymId> {
+    pub(super) fn read_sym(&mut self) -> CodecResult<SymId> {
         Ok(SymId(self.read_var_u32()?))
     }
 
-    pub(super) fn read_block(&mut self) -> MoraResult<BlockId> {
+    pub(super) fn read_block(&mut self) -> CodecResult<BlockId> {
         Ok(BlockId(self.read_var_u32()?))
     }
 
-    pub(super) fn read_fn(&mut self) -> MoraResult<FnId> {
+    pub(super) fn read_fn(&mut self) -> CodecResult<FnId> {
         Ok(FnId(self.read_var_u32()?))
     }
 
-    pub(super) fn read_reg(&mut self) -> MoraResult<VReg> {
+    pub(super) fn read_reg(&mut self) -> CodecResult<VReg> {
         Ok(VReg(self.read_var_u32()?))
     }
 
-    pub(super) fn read_local(&mut self) -> MoraResult<LocalSlot> {
+    pub(super) fn read_local(&mut self) -> CodecResult<LocalSlot> {
         let v = self.read_var_u32()?;
         let slot = u16::try_from(v).map_err(|_| corrupt("LocalSlot overflow"))?;
         Ok(LocalSlot(slot))
     }
 
-    pub(super) fn read_upvalue(&mut self) -> MoraResult<UpvalueSlot> {
+    pub(super) fn read_upvalue(&mut self) -> CodecResult<UpvalueSlot> {
         let v = self.read_var_u32()?;
         let slot = u16::try_from(v).map_err(|_| corrupt("UpvalueSlot overflow"))?;
         Ok(UpvalueSlot(slot))
     }
 
-    pub(super) fn read_global(&mut self) -> MoraResult<GlobalSlot> {
+    pub(super) fn read_global(&mut self) -> CodecResult<GlobalSlot> {
         let v = self.read_var_u32()?;
         let slot = u16::try_from(v).map_err(|_| corrupt("GlobalSlot overflow"))?;
         Ok(GlobalSlot(slot))
     }
 
-    pub(super) fn read_regs(&mut self) -> MoraResult<Vec<VReg>> {
+    pub(super) fn read_regs(&mut self) -> CodecResult<Vec<VReg>> {
         let n = self.read_len(MAX_COLLECTION_LEN)?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
@@ -179,7 +179,7 @@ impl<'a> ByteReader<'a> {
         Ok(out)
     }
 
-    pub(super) fn read_named_regs(&mut self) -> MoraResult<Vec<(SymId, VReg)>> {
+    pub(super) fn read_named_regs(&mut self) -> CodecResult<Vec<(SymId, VReg)>> {
         let n = self.read_len(MAX_COLLECTION_LEN)?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
@@ -188,7 +188,7 @@ impl<'a> ByteReader<'a> {
         Ok(out)
     }
 
-    pub(super) fn read_captures(&mut self) -> MoraResult<Vec<CaptureSource>> {
+    pub(super) fn read_captures(&mut self) -> CodecResult<Vec<CaptureSource>> {
         let n = self.read_len(MAX_COLLECTION_LEN)?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {
@@ -203,7 +203,7 @@ impl<'a> ByteReader<'a> {
     }
 }
 
-pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
+pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
     Ok(match tag {
         0 => BuiltinFnId::Apply,
         1 => BuiltinFnId::Atom,
@@ -263,7 +263,7 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> MoraResult<BuiltinFnId> {
     })
 }
 
-pub(super) fn read_builtin_kind(r: &mut ByteReader<'_>) -> MoraResult<BuiltinKind> {
+pub(super) fn read_builtin_kind(r: &mut ByteReader<'_>) -> CodecResult<BuiltinKind> {
     Ok(match r.read_u8()? {
         0 => BuiltinKind::Print,
         1 => BuiltinKind::Range,
@@ -284,7 +284,7 @@ pub(super) fn read_builtin_kind(r: &mut ByteReader<'_>) -> MoraResult<BuiltinKin
     })
 }
 
-pub(super) fn read_scalar(r: &mut ByteReader<'_>) -> MoraResult<ScalarValue> {
+pub(super) fn read_scalar(r: &mut ByteReader<'_>) -> CodecResult<ScalarValue> {
     Ok(match r.read_u8()? {
         0 => ScalarValue::F32(r.read_f32()?),
         1 => ScalarValue::F16(r.read_u16()?),
@@ -309,7 +309,7 @@ pub(super) fn read_scalar(r: &mut ByteReader<'_>) -> MoraResult<ScalarValue> {
     })
 }
 
-pub(super) fn read_binary_op(r: &mut ByteReader<'_>) -> MoraResult<BinaryOp> {
+pub(super) fn read_binary_op(r: &mut ByteReader<'_>) -> CodecResult<BinaryOp> {
     Ok(match r.read_u8()? {
         0 => BinaryOp::Add,
         1 => BinaryOp::Sub,
@@ -333,7 +333,7 @@ pub(super) fn read_binary_op(r: &mut ByteReader<'_>) -> MoraResult<BinaryOp> {
     })
 }
 
-pub(super) fn read_const(r: &mut ByteReader<'_>) -> MoraResult<ControlConst> {
+pub(super) fn read_const(r: &mut ByteReader<'_>) -> CodecResult<ControlConst> {
     Ok(match r.read_u8()? {
         0 => ControlConst::Nil,
         1 => ControlConst::Bool(r.read_bool()?),
@@ -358,7 +358,7 @@ pub(super) fn read_const(r: &mut ByteReader<'_>) -> MoraResult<ControlConst> {
     })
 }
 
-pub(super) fn read_callee(r: &mut ByteReader<'_>) -> MoraResult<CalleeTarget> {
+pub(super) fn read_callee(r: &mut ByteReader<'_>) -> CodecResult<CalleeTarget> {
     Ok(match r.read_u8()? {
         0 => CalleeTarget::Builtin(decode_builtin_fn_id(r.read_u8()?)?),
         1 => CalleeTarget::Fn(r.read_fn()?),
@@ -368,7 +368,7 @@ pub(super) fn read_callee(r: &mut ByteReader<'_>) -> MoraResult<CalleeTarget> {
     })
 }
 
-pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> MoraResult<CompiledPattern> {
+pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> CodecResult<CompiledPattern> {
     if depth > MAX_PATTERN_DEPTH {
         return Err(corrupt("CompiledPattern exceeded maximum nesting depth"));
     }
@@ -470,7 +470,7 @@ pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> MoraResult<C
     })
 }
 
-pub(super) fn read_opt_global(r: &mut ByteReader<'_>) -> MoraResult<Option<GlobalSlot>> {
+pub(super) fn read_opt_global(r: &mut ByteReader<'_>) -> CodecResult<Option<GlobalSlot>> {
     match r.read_u8()? {
         0 => Ok(None),
         1 => Ok(Some(r.read_global()?)),
@@ -478,7 +478,7 @@ pub(super) fn read_opt_global(r: &mut ByteReader<'_>) -> MoraResult<Option<Globa
     }
 }
 
-pub(super) fn read_opt_fn(r: &mut ByteReader<'_>) -> MoraResult<Option<FnId>> {
+pub(super) fn read_opt_fn(r: &mut ByteReader<'_>) -> CodecResult<Option<FnId>> {
     match r.read_u8()? {
         0 => Ok(None),
         1 => Ok(Some(r.read_fn()?)),
@@ -486,7 +486,7 @@ pub(super) fn read_opt_fn(r: &mut ByteReader<'_>) -> MoraResult<Option<FnId>> {
     }
 }
 
-pub(super) fn read_opt_reg(r: &mut ByteReader<'_>) -> MoraResult<Option<VReg>> {
+pub(super) fn read_opt_reg(r: &mut ByteReader<'_>) -> CodecResult<Option<VReg>> {
     match r.read_u8()? {
         0 => Ok(None),
         1 => Ok(Some(r.read_reg()?)),
@@ -494,7 +494,7 @@ pub(super) fn read_opt_reg(r: &mut ByteReader<'_>) -> MoraResult<Option<VReg>> {
     }
 }
 
-pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
+pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
     Ok(match r.read_u8()? {
         0 => ControlInst::Const(r.read_reg()?, read_const(r)?),
         1 => ControlInst::Copy(r.read_reg()?, r.read_reg()?),
@@ -930,7 +930,8 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
             let name = r.read_sym()?;
             let len = r.read_len(MAX_COLLECTION_LEN)?;
             let raw = r.read_bytes(len)?;
-            let program = crate::common::kernel_ir::KernelProgram::decode_bytes(raw)?;
+            let program = crate::common::kernel_ir::KernelProgram::decode_bytes(raw)
+                .map_err(|error| CodecError::serialization(error.to_string()))?;
             ControlInst::RegisterKernel {
                 name,
                 program: Box::new(program),
@@ -970,7 +971,7 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> MoraResult<ControlInst> {
     })
 }
 
-pub(super) fn read_terminator(r: &mut ByteReader<'_>) -> MoraResult<ControlTerminator> {
+pub(super) fn read_terminator(r: &mut ByteReader<'_>) -> CodecResult<ControlTerminator> {
     Ok(match r.read_u8()? {
         0 => ControlTerminator::Jump {
             target: r.read_block()?,
@@ -999,7 +1000,7 @@ pub(super) fn read_terminator(r: &mut ByteReader<'_>) -> MoraResult<ControlTermi
     })
 }
 
-pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> MoraResult<FunctionKind> {
+pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> CodecResult<FunctionKind> {
     Ok(match r.read_u8()? {
         0 => FunctionKind::Main,
         1 => FunctionKind::Task,
@@ -1019,7 +1020,7 @@ pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> MoraResult<FunctionK
     })
 }
 
-pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram> {
+pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram> {
     // V7 reconstructs exactly the fields written by write_program. There is no v6 branch:
     // lowering materialized every runtime-relevant typed conclusion before encoding.
     // 1. Symbol table
@@ -1187,6 +1188,6 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> MoraResult<ControlProgram>
         entry,
         globals,
     };
-    verify_program(&prog)?;
+    verify_program(&prog).map_err(CodecError::Verify)?;
     Ok(prog)
 }

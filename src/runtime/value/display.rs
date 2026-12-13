@@ -50,7 +50,7 @@ impl std::fmt::Display for Value {
                 write!(f, "]")
             }
             Value::Dict(map) => {
-                // 按 key 排序保证输出可复现；JSON 值的序列化内核统一由 `flow::json::value_to_json` 承载。
+                // 按 key 排序保证输出可复现；JSON 值的序列化内核统一由 `runtime::value::json::value_to_json` 承载。
                 write!(f, "{{")?;
                 let mut entries: Vec<(&String, &Value)> = map.iter().collect();
                 entries.sort_by(|a, b| a.0.cmp(b.0));

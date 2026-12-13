@@ -12,9 +12,9 @@
 //!    (`Inf * 0i -> NaN`, `NaN * 0i -> NaN`).
 
 use mora::mir::control::{CalleeTarget, ControlInst, ControlTerminator, OptLevel};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 use std::process::Command;
 use std::sync::Arc;
 

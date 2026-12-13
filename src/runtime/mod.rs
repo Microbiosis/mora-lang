@@ -40,5 +40,8 @@ pub mod scheduler;
 pub(crate) mod simd_kernels;
 // v0.110.1: Zero-dependency native async TLS 1.2/1.3 transport (Windows Schannel / Unix OpenSSL)
 pub mod tls;
+// Runtime value representation and value operations.
+pub mod value;
+pub mod value_ops;
 // Wave 2 W2.3: Heap-framed stackful VM & delimited continuations
 pub mod vm;

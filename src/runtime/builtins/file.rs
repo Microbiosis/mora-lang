@@ -12,7 +12,7 @@ use std::sync::Arc;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::CoreRuntime;
 use crate::runtime::fs::CheckedPath;
-use crate::value::Value;
+use crate::runtime::value::{Value, bytes::Bytes};
 
 fn expect_str_arg(args: &[Value], idx: usize, op: &str, name: &str) -> MoraResult<String> {
     match args.get(idx) {
@@ -128,7 +128,7 @@ pub(crate) fn call_file_method_on_checked(
                     std::fs::read(checked.as_path())
                         .map_err(|e| MoraError::Io(format!("{op}: cannot read '{raw}': {e}")))
                 })?;
-            Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
+            Ok(Value::Bytes(Bytes::from_vec(bytes)))
         }
         "read_bytes_range" => {
             let offset = expect_nonneg_u64_arg(rest_args, 0, &op, "offset")?;
@@ -159,7 +159,7 @@ pub(crate) fn call_file_method_on_checked(
                     .map_err(|e| MoraError::Io(format!("{op}: read failed on '{raw}': {e}")))?;
                 Ok(buf)
             })?;
-            Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
+            Ok(Value::Bytes(Bytes::from_vec(bytes)))
         }
         "write_bytes" => {
             let Some(Value::Bytes(data)) = rest_args.first() else {

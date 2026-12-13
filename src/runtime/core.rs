@@ -23,7 +23,7 @@ use crate::runtime::compute_dag::DagPlanCache;
 use crate::runtime::fs::FsContext;
 use crate::runtime::reactor::AsyncIoReactor;
 use crate::runtime::scheduler::{TaskContext, TaskScheduler};
-use crate::value::{EnumDefRuntime, Environment, StructDefRuntime, Value};
+use crate::runtime::value::{EnumDefRuntime, Environment, StructDefRuntime, Value};
 
 /// Shared immutable process-level services across tasks and spawned VM workers.
 pub struct EngineShared {
@@ -170,28 +170,28 @@ fn default_environment() -> Environment {
     let mut env = Environment::new();
     env.define(
         "print".to_string(),
-        crate::value::Value::Builtin(Bk::Print),
+        crate::runtime::value::Value::Builtin(Bk::Print),
         false,
     );
     env.define(
         "range".to_string(),
-        crate::value::Value::Builtin(Bk::Range),
+        crate::runtime::value::Value::Builtin(Bk::Range),
         false,
     );
     env.define(
         "len".to_string(),
-        crate::value::Value::Builtin(Bk::Len),
+        crate::runtime::value::Value::Builtin(Bk::Len),
         false,
     );
     env.define(
         "tail".to_string(),
-        crate::value::Value::Builtin(Bk::Tail),
+        crate::runtime::value::Value::Builtin(Bk::Tail),
         false,
     );
     for (name, kind) in MODULE_OBJECTS {
         env.define(
             (*name).to_string(),
-            crate::value::Value::Builtin(*kind),
+            crate::runtime::value::Value::Builtin(*kind),
             false,
         );
     }
@@ -360,7 +360,7 @@ impl CoreRuntime {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::value::Value;
+    use crate::runtime::value::Value;
 
     fn make_trait_info() -> TraitInfo {
         TraitInfo {

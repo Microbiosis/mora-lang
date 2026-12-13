@@ -1,7 +1,7 @@
 //! v0.110.0: 数值方法辅助函数，委托给 `math.*` builtin。
 
 use crate::error::MoraResult;
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// 数值方法链（x.abs() / x.sqrt() / x.sin() 等）。
 // `is_int` 标记输入是否为 Int 类型（决定某些方法是否保留 Int 类型）。

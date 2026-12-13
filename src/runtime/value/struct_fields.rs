@@ -14,8 +14,8 @@ use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 
-use crate::value::dict::Dict;
-use crate::value::{StructDefRuntime, Value};
+use crate::runtime::value::dict::Dict;
+use crate::runtime::value::{StructDefRuntime, Value};
 
 /// Contiguous fixed-slot field storage for a nominal `Value::StructInstance`.
 #[derive(Clone, Default)]

@@ -1,12 +1,12 @@
 //! 一等 `Value::Bytes` 方法分派与 `bytes` 构造内建函数（支持零拷贝视图与 Perceus/FBIP 原地复用）。
 
 use crate::error::{MoraError, MoraResult};
-use crate::flow::{hex_decode, hex_encode, type_name, value_as_f64};
 use crate::runtime::fbip::FbipCounters;
+use crate::runtime::value::Value;
+use crate::runtime::value::bytes::Bytes;
+use crate::runtime::value_ops::{hex_decode, hex_encode, type_name, value_as_f64};
 use crate::runtime::vm::RegSlot;
 use crate::runtime::vm::loans::CallArg;
-use crate::value::Value;
-use crate::value::bytes::Bytes;
 
 /// `Value::Bytes` 支持的方法名单一事实源（与 `Value::methods()` 及 `typeck` 方法表严格对齐）。
 pub const BYTES_METHOD_NAMES: &[&str] = &[

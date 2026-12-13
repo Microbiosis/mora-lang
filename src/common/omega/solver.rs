@@ -710,8 +710,8 @@ fn solve_system(
 ///
 /// # Domain Invariant Cross-Reference
 /// The `dim >= 1` invariant for all Mora tensor dimensions is enforced at runtime by:
-/// - [`crate::value::tensor::checked_numel`] (`"Tensor shape dimensions must be positive (> 0)"`)
-/// - [`crate::value::tensor::Tensor::slice_nd`] (`"Tensor slice produces empty dimension (size 0)"`)
+/// - [`crate::runtime::value::tensor::checked_numel`] (`"Tensor shape dimensions must be positive (> 0)"`)
+/// - [`crate::runtime::value::tensor::Tensor::slice_nd`] (`"Tensor slice produces empty dimension (size 0)"`)
 ///
 /// Static symbolic slice/index proofs built on this context are a compile-time precision
 /// enhancement (rejecting provably empty slices and provably out-of-bounds indices); accepted

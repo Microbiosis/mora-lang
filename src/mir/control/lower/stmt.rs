@@ -4,9 +4,9 @@
 //! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
 use crate::common::impl_identity::{impl_binders, impl_key};
-use crate::error::{MoraError, MoraResult};
 use crate::hir::boundaries::stmt_has_worker;
 use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
+use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
     ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId, VReg,
@@ -24,7 +24,7 @@ pub(super) fn lower_stmt_list(
     prog: &mut ProgramLowerer<'_>,
     stmts: &[HirStmt],
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let refs: Vec<&HirStmt> = stmts.iter().collect();
     lower_stmt_refs(stack, prog, &refs, in_tail)
 }
@@ -35,7 +35,7 @@ pub(super) fn lower_stmt_refs(
     prog: &mut ProgramLowerer<'_>,
     stmts: &[&HirStmt],
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     if stmts.is_empty() {
         return Ok(FlowState::Active(stack.current_mut().emit_nil()));
     }
@@ -58,7 +58,7 @@ fn resolve_loop_target(
     stack: &mut ScopeStack,
     label: Option<LabelId>,
     jump: &str,
-) -> MoraResult<BlockId> {
+) -> LoweringResult<BlockId> {
     let loops = &stack.current_mut().loop_stack;
     let target = match label {
         None => loops.last().map(|target| {
@@ -81,8 +81,8 @@ fn resolve_loop_target(
             }),
     };
     target.ok_or_else(|| match label {
-        None => MoraError::Parse(format!("Compile error: {jump} used outside of a loop")),
-        Some(_) => MoraError::Parse(format!(
+        None => LoweringError::Parse(format!("Compile error: {jump} used outside of a loop")),
+        Some(_) => LoweringError::Parse(format!(
             "Compile error: {jump} label does not resolve to a visible loop"
         )),
     })
@@ -94,20 +94,20 @@ pub(super) fn lower_place_store(
     prog: &mut ProgramLowerer<'_>,
     place: &HirPlace,
     value: VReg,
-) -> MoraResult<VReg> {
+) -> LoweringResult<VReg> {
     let HirPlace::Local(name) = place else {
         let root = place.root_name();
-        let binding = stack.resolve_binding(prog, root, true).ok_or_else(|| {
-            crate::error::MoraError::Runtime(format!("unbound assignment target '{root}'"))
-        })?;
+        let binding = stack
+            .resolve_binding(prog, root, true)
+            .ok_or_else(|| LoweringError::Runtime(format!("unbound assignment target '{root}'")))?;
         let root_reg = emit_load_binding(stack.current_mut(), prog, binding);
         let updated = lower_place_update(stack, prog, place, root_reg, value)?;
         emit_store_binding(stack.current_mut(), prog, binding, updated);
         return Ok(updated);
     };
-    let binding = stack.resolve_binding(prog, name, true).ok_or_else(|| {
-        crate::error::MoraError::Runtime(format!("unbound assignment target '{name}'"))
-    })?;
+    let binding = stack
+        .resolve_binding(prog, name, true)
+        .ok_or_else(|| LoweringError::Runtime(format!("unbound assignment target '{name}'")))?;
     emit_store_binding(stack.current_mut(), prog, binding, value);
     Ok(value)
 }
@@ -118,7 +118,7 @@ fn lower_place_update(
     place: &HirPlace,
     object: VReg,
     value: VReg,
-) -> MoraResult<VReg> {
+) -> LoweringResult<VReg> {
     match place {
         HirPlace::Local(_) => Ok(object),
         HirPlace::Field {
@@ -158,7 +158,7 @@ pub(super) fn lower_stmt(
     prog: &mut ProgramLowerer<'_>,
     stmt: &HirStmt,
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     match &stmt.kind {
         HirStmtKind::Block(items) => {
             let refs: Vec<&HirStmt> = items.iter().collect();
@@ -655,7 +655,7 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
-        HirStmtKind::MacroDef { .. } => Err(MoraError::Parse(
+        HirStmtKind::MacroDef { .. } => Err(LoweringError::Parse(
             "macro definitions must be expanded before lowering".to_string(),
         )),
 
@@ -776,7 +776,7 @@ fn lower_fn_def(
     name: &str,
     params: &[HirParam],
     body: &HirStmt,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let param_names: Vec<String> = params.iter().map(|p| p.name.clone()).collect();
     let is_top_level = stack.frames.len() == 1
         && stack.current_mut().kind == crate::mir::control::ir::FunctionKind::Main
@@ -848,7 +848,7 @@ fn lower_while(
     cond: &HirExpr,
     body: &HirStmt,
     label: Option<LabelId>,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let (header_bb, _) = stack.current_mut().new_block(0);
     let (body_bb, _) = stack.current_mut().new_block(0);
     let (exit_bb, _) = stack.current_mut().new_block(0);
@@ -912,7 +912,7 @@ fn lower_for_loop(
     iterable: &HirExpr,
     body: &HirStmt,
     label: Option<LabelId>,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let iter_reg = match super::expr::lower_expr(stack, prog, iterable, false)? {
         FlowState::Active(r) => r,
         FlowState::Terminated => return Ok(FlowState::Terminated),
@@ -1013,7 +1013,7 @@ fn lower_parallel(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
     body: &HirStmt,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     if !stmt_has_worker(body) {
         // 纯非 worker 的 parallel 块在包围作用域内联执行，let/assign 对外可见（D121、D166），值为 Nil。
         match lower_stmt(stack, prog, body, false)? {

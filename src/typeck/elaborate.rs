@@ -26,14 +26,14 @@ use crate::hir::program::HirProgram;
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has_recovery_type};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, NodeIdRef};
+use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::hir_hm;
-use crate::typeck::macros::{expand_macros, expand_macros_with_imports, expand_prepared_program};
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
-/// 唯一检查/装配入口：把 HIR 精化为「每个表达式都有类型结论」的 `TypedHirProgram`。
+/// 唯一检查/装配入口：把已展开宏的 HIR 精化为「每个表达式都有类型结论」的 `TypedHirProgram`。
 ///
+/// 宏准备与展开由 pipeline/LSP 在调用本入口前完成；typeck 不依赖宏算法层。
 /// 失败时返回全部类型诊断（import 阶段诊断在前，根程序诊断在后）；覆盖门禁失败
 /// 转化为一条内部错误（附缺失节点数与首个位置），因为那是编译器自身的缺陷，
 /// 不应伪装成用户程序错误。
@@ -41,7 +41,6 @@ pub fn elaborate(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let hir = expand_macros_for_typeck(hir)?;
     let output = hir_hm::infer_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
@@ -55,7 +54,6 @@ pub fn elaborate_imported(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let hir = expand_macros_for_typeck(hir)?;
     let output = hir_hm::infer_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
@@ -83,40 +81,11 @@ fn elaborate_graph_module(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let hir = if let Some(templates) = graph.prepared_macro_templates(module) {
-        expand_prepared_program(hir, &mut NodeIdGen::new(), templates)
-    } else {
-        let imported_templates = graph.imported_macro_templates(module);
-        let imported_bindings = graph.imported_macro_bindings(module);
-        expand_macros_with_imports(
-            hir,
-            &mut NodeIdGen::new(),
-            &imported_templates,
-            &imported_bindings,
-        )
-    }
-    .map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(TypeError::from_diagnostic)
-            .collect::<Vec<_>>()
-    })?;
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
     let mut output = hir_hm::infer_program_with_imported(&hir, imported);
     output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
     finish_elaborate(hir, output)
-}
-
-/// Expand macros before any production type inference while retaining each
-/// structured diagnostic in the public type-error channel.
-pub(crate) fn expand_macros_for_typeck(hir: HirProgram) -> Result<HirProgram, Vec<TypeError>> {
-    expand_macros(hir, &mut NodeIdGen::new()).map_err(|diagnostics| {
-        diagnostics
-            .into_iter()
-            .map(TypeError::from_diagnostic)
-            .collect()
-    })
 }
 
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
@@ -193,9 +162,8 @@ pub fn analyze_for_lsp(
     (snapshot, errors, diagnostics)
 }
 
-/// LSP analysis for a graph-resolved module. Macro expansion uses the same
-/// imported template environment as the production compiler, while the snapshot
-/// and diagnostics retain the LSP channel's partial-result behavior.
+/// LSP analysis for an already macro-expanded graph-resolved module. The
+/// snapshot and diagnostics retain the LSP channel's partial-result behavior.
 pub(crate) fn analyze_graph_module_for_lsp(
     hir: HirProgram,
     graph: &ModuleGraph,
@@ -206,28 +174,6 @@ pub(crate) fn analyze_graph_module_for_lsp(
     Vec<TypeError>,
     Vec<Diagnostic>,
 ) {
-    let expansion = if let Some(templates) = graph.prepared_macro_templates(module) {
-        expand_prepared_program(hir, &mut NodeIdGen::new(), templates)
-    } else {
-        let imported_templates = graph.imported_macro_templates(module);
-        let imported_bindings = graph.imported_macro_bindings(module);
-        expand_macros_with_imports(
-            hir,
-            &mut NodeIdGen::new(),
-            &imported_templates,
-            &imported_bindings,
-        )
-    };
-    let (hir, macro_errors) = match expansion {
-        Ok(hir) => (hir, Vec::new()),
-        Err(diagnostics) => (
-            HirProgram::new(Vec::new()),
-            diagnostics
-                .into_iter()
-                .map(TypeError::from_diagnostic)
-                .collect::<Vec<_>>(),
-        ),
-    };
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
     let mut output = hir_hm::infer_program_with_imported(&hir, imported);
@@ -236,7 +182,6 @@ pub(crate) fn analyze_graph_module_for_lsp(
     let mut errors = output.errors;
     errors.extend(validate_annotations(&hir, &output.known_named_types));
     errors.extend(validate_public_signatures(&hir, &output.results));
-    errors.extend(macro_errors);
     let snapshot = AnalysisSnapshot::from_results(&hir, &output.results);
     let mut diagnostics = hir.diagnostics().to_vec();
     diagnostics.extend(output.diagnostics);

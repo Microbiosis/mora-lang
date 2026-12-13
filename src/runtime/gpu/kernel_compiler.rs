@@ -3238,10 +3238,10 @@ pub(crate) fn launch_compiled_kernel(
     kernel: &CompiledGpuKernel,
     grid: [u32; 3],
     block: [u32; 3],
-    args: &[crate::value::Value],
+    args: &[crate::runtime::value::Value],
 ) -> MoraResult<()> {
     use crate::common::Device;
-    use crate::value::Value;
+    use crate::runtime::value::Value;
 
     if grid.contains(&0) || block.contains(&0) {
         return Err(MoraError::Runtime(format!(
@@ -3272,7 +3272,7 @@ pub(crate) fn launch_compiled_kernel(
 
     // 1. Validate parameter types & collect target execution device across all buffer tensors.
     let mut target_device: Option<Device> = None;
-    let mut buf_tensors: Vec<(usize, Arc<crate::value::tensor::Tensor>)> = Vec::new();
+    let mut buf_tensors: Vec<(usize, Arc<crate::runtime::value::tensor::Tensor>)> = Vec::new();
     for (idx, (param, arg)) in kernel.params().iter().zip(args.iter()).enumerate() {
         match param.ty {
             KernelParamType::BufF32
@@ -3288,7 +3288,7 @@ pub(crate) fn launch_compiled_kernel(
                         kernel.name(),
                         param.name,
                         expected_dt.canonical_type_name(),
-                        crate::flow::type_name(arg)
+                        crate::runtime::value_ops::type_name(arg)
                     )));
                 };
                 if t.dtype != expected_dt {
@@ -3328,7 +3328,7 @@ pub(crate) fn launch_compiled_kernel(
                         "kernel '{}': scalar parameter '{}' expects numeric value, got {}",
                         kernel.name(),
                         param.name,
-                        crate::flow::type_name(arg)
+                        crate::runtime::value_ops::type_name(arg)
                     )));
                 }
             }
@@ -3338,7 +3338,7 @@ pub(crate) fn launch_compiled_kernel(
                         "kernel '{}': integer parameter '{}' expects int/i32, got {}",
                         kernel.name(),
                         param.name,
-                        crate::flow::type_name(arg)
+                        crate::runtime::value_ops::type_name(arg)
                     )));
                 }
             }
@@ -3634,19 +3634,19 @@ pub(crate) fn launch_compiled_kernel(
     Ok(())
 }
 
-fn value_to_f64(v: &crate::value::Value) -> f64 {
+fn value_to_f64(v: &crate::runtime::value::Value) -> f64 {
     match v {
-        crate::value::Value::Float(f) => *f,
-        crate::value::Value::Int(n) => *n as f64,
-        crate::value::Value::Scalar(s) => s.as_f64(),
+        crate::runtime::value::Value::Float(f) => *f,
+        crate::runtime::value::Value::Int(n) => *n as f64,
+        crate::runtime::value::Value::Scalar(s) => s.as_f64(),
         _ => 0.0,
     }
 }
 
-fn value_to_i32(v: &crate::value::Value) -> i32 {
+fn value_to_i32(v: &crate::runtime::value::Value) -> i32 {
     match v {
-        crate::value::Value::Int(n) => *n as i32,
-        crate::value::Value::Scalar(s) => s.as_f64() as i32,
+        crate::runtime::value::Value::Int(n) => *n as i32,
+        crate::runtime::value::Value::Scalar(s) => s.as_f64() as i32,
         _ => 0,
     }
 }

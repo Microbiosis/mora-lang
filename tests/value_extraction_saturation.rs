@@ -27,8 +27,8 @@
 //! ⇒ 教训：收口的**位置**和收口本身一样重要。放在只有一部分调用方能到达的
 //! 地方，等于没有收口 —— 它只会挡住「已经看见它」的那部分调用方。
 
-use mora::flow::{value_as_f64, value_as_usize};
-use mora::value::Value;
+use mora::runtime::value::Value;
+use mora::runtime::value_ops::{value_as_f64, value_as_usize};
 
 /// ① 两侧都必须接受 —— 本仓数字有两个来源（D98 dict 字面量给 `Float`，
 /// D129 `json.parse` / 外部 API 给 `Int`），只认一侧就丢整列。
@@ -66,7 +66,7 @@ fn d246_value_as_usize_rejects_negative_and_non_finite() {
 /// —— 但 D230 / D231 的成因分析依然成立（那两个来源必须都能被接受）。
 #[test]
 fn d246_control_group_json_int_parses_to_int_value() {
-    use mora::flow::json_to_value;
+    use mora::runtime::value::json::json_to_value;
     let v = json_to_value(r#"{"usage":{"prompt_tokens":1500}}"#).expect("parse");
     let Value::Dict(m) = &v else {
         panic!("expected dict, got {v:?}")

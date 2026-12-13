@@ -16,8 +16,8 @@
 use std::sync::Arc;
 
 use mora::common::type_error::TypeError;
+use mora::runtime::value::Value;
 use mora::runtime::vm;
-use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<TypeError> {
     let (_, witnesses) = mora::test_support::pipeline::compile(src).expect("parse source");

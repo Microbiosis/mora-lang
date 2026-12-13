@@ -6,8 +6,8 @@ use crate::common::results::{
     validate_tensor_witness as validate_witness_evidence,
 };
 use crate::common::types::Type;
-use crate::error::MoraResult;
 use crate::hir::{HirCallee, HirExpr, HirExprKind};
+use crate::mir::control::error::LoweringResult;
 
 use super::state::{ProgramLowerer, inconsistent_conclusion, missing_conclusion};
 
@@ -32,7 +32,7 @@ pub(super) fn validate_tensor_witness(
     prog: &ProgramLowerer<'_>,
     expr: &HirExpr,
     ty: &Type,
-) -> MoraResult<()> {
+) -> LoweringResult<()> {
     let witness = prog
         .results
         .tensor_witness(expr.id())
@@ -46,7 +46,7 @@ pub(super) fn validate_tensor_lowering_plan(
     prog: &ProgramLowerer<'_>,
     expr: &HirExpr,
     ty: &Type,
-) -> MoraResult<()> {
+) -> LoweringResult<()> {
     let witness = prog
         .results
         .tensor_witness(expr.id())

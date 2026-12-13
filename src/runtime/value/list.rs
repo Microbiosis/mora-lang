@@ -1,4 +1,4 @@
-use crate::value::Value;
+use crate::runtime::value::Value;
 use std::sync::Arc as Rc;
 
 /// 不可变列表：克隆 **O(1)**，追加 **O(n/32) 但只复制指针**。
@@ -33,7 +33,7 @@ use std::sync::Arc as Rc;
 /// **但对本仓库的实际热点，当前实现已经够了**：`push` 的成本从「复制 n 个
 /// `Value`」降到「复制 n/32 个指针 + 32 个 `Value`」，且不碰既有元素。
 ///
-/// ## 实测（`cargo test --release --lib value::list -- --nocapture`）
+/// ## 实测（`cargo test --release --lib runtime::value::list -- --nocapture`）
 ///
 /// ```text
 /// PUSH n=  2000 chunked=    1.43ms  |  deep Vec n=2000 =   135.63ms

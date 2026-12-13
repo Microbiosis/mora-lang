@@ -1,10 +1,10 @@
 //! 模式先检查整个结构，成功后沿同一组投影收集绑定。只有独占的字段允许移动。
 use std::sync::Arc;
 
-use crate::flow::{dynamic_type_name, type_name};
 use crate::mir::control::{CompiledPattern, PatternTarget};
+use crate::runtime::value::Value;
+use crate::runtime::value_ops::{dynamic_type_name, type_name};
 use crate::runtime::vm::RegSlot;
-use crate::value::Value;
 
 enum Subject<'a> {
     Shared(&'a Value),

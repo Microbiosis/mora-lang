@@ -26,7 +26,7 @@
 //! 相等性判定也走 `HashMap` 的 `PartialEq`，与迭代序无关。本改动只影响
 //! **输出顺序**，不改变任何值、相等性或求值结果。
 //!
-//! 仓库内已有正确先例：`src/flow/json.rs::value_to_json` 一直先收进
+//! 仓库内已有正确先例：`src/runtime/value/json.rs::value_to_json` 一直先收进
 //! `BTreeMap` 再输出 —— 本次只是让核心的另一处与它对齐。
 
 use std::sync::Arc;
@@ -99,7 +99,7 @@ fn json_stringify_dict_is_sorted() {
 /// —— `print` 的**返回值**恒为 `Nil`，拿不到它打印的文本。
 #[test]
 fn value_display_dict_is_sorted() {
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     use std::collections::HashMap;
 
     let mut map: HashMap<String, Value> = HashMap::new();

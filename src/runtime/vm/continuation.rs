@@ -22,7 +22,7 @@ use crate::mir::control::{
     BlockId, CaptureSource, ControlFunction, ControlProgram, ControlSelectArm, FnId, FunctionKind,
     LocalSlot, ParallelSegment, UpvalueSlot, VReg,
 };
-use crate::value::{Environment, Value};
+use crate::runtime::value::{Environment, Value};
 
 /// P4-2 + P6-1: Safe 16-byte hybrid unboxed VM register slot replacing full `Value` in
 /// `ScriptFrame.regs` and unshared `LocalCell`s.
@@ -105,7 +105,7 @@ impl RegSlot {
         }
     }
 
-    /// Zero-allocation truthiness test matching [`crate::flow::is_truthy`].
+    /// Zero-allocation truthiness test matching [`crate::runtime::value_ops::is_truthy`].
     #[inline]
     pub(crate) fn is_truthy(&self) -> bool {
         match self {
@@ -113,7 +113,7 @@ impl RegSlot {
             Self::Bool(b) => *b,
             Self::Int(i) => *i != 0,
             Self::Float(f) => *f != 0.0 && !f.is_nan(),
-            Self::Heap(v) => crate::flow::is_truthy(v),
+            Self::Heap(v) => crate::runtime::value_ops::is_truthy(v),
         }
     }
 
@@ -444,7 +444,7 @@ pub struct SelectResumeState {
 /// Boxed state for evaluating omitted `struct` field default initializers on the VM stack.
 #[derive(Debug, Clone)]
 pub struct StructInitState {
-    pub def: Arc<crate::value::StructDefRuntime>,
+    pub def: Arc<crate::runtime::value::StructDefRuntime>,
     pub slots: Vec<Value>,
     pub const_args: Vec<(String, i64)>,
     pub pending_defaults: Vec<(usize, String, FnId)>,
@@ -511,7 +511,7 @@ pub enum CombinatorFrame {
     JvpEval {
         tape_id: u64,
         leaf_nodes: Vec<usize>,
-        leaf_tangents: Vec<Arc<crate::value::tensor::Tensor>>,
+        leaf_tangents: Vec<Arc<crate::runtime::value::tensor::Tensor>>,
         scalar_out_dtype: Option<crate::common::DType>,
     },
     /// Compute graph tracing wrapper (`trace_dag(f, example_inputs...)` and

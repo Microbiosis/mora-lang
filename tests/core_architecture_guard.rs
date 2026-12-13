@@ -2,10 +2,10 @@
 //!
 //! 本文件是 docs/core-kernel-contract.md 的可执行化身：只读源码文本，不依赖任何
 //! 外部 crate，也不改动 src/。所有断言均为常驻结构约束：
-//! - 依赖矩阵：禁止边命中数必须为 0；
+//! - 依赖白名单：未列边、未知层、生产 test_support 边与逻辑环必须为 0；
 //! - 旧栈符号与路径：出现数必须为 0，路径必须不存在；
 //! - 单一事实源：数据模型 / 求解器 / 形状代数只允许位于指定 home；
-//! - 单文件预算：核心组每文件有效行 <= 2000；runtime 与 value 只降不增；
+//! - 单文件预算：核心组每文件有效行 <= 2000；runtime 内部值层只降不增；
 //! - 前端 v2：中立 TypeckResults、编译期卫生宏单轨、预编译运行期、v7 与旧栈删除。
 //!
 //! 值层形状计算（runtime/compute_dag.rs）属 runtime 独立职责，不在 shape-algebra
@@ -36,6 +36,10 @@ const LEGACY_STACK_PATHS: &[&str] = &[
     "src/parser_v3",
     "src/formatter.rs",
     "src/runtime/macros.rs",
+    "src/value.rs",
+    "src/value",
+    "src/flow.rs",
+    "src/flow",
     "src/cli/repl.rs",
     "src/mir/witness.rs",
     "src/mir/control/lower.rs",
@@ -108,7 +112,9 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/io_driver/wsapoll.rs", 131),
     ("src/runtime/kv_cache.rs", 1368),
     ("src/runtime/memory_pool.rs", 352),
-    ("src/runtime/mod.rs", 43),
+    // +3 effective lines register the runtime-internal value/value_ops modules
+    // after the top-level value/flow fold; no unrelated runtime growth is hidden.
+    ("src/runtime/mod.rs", 46),
     ("src/runtime/native_jit.rs", 2442),
     ("src/runtime/profiler.rs", 314),
     ("src/runtime/random.rs", 317),
@@ -129,15 +135,23 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/vm/mod.rs", 205),
     ("src/runtime/vm/value_ops.rs", 251),
     ("src/runtime/vm/value_ops/pattern.rs", 256),
-    ("src/value/bytes.rs", 292),
-    ("src/value/dict.rs", 135),
-    ("src/value/display.rs", 306),
-    ("src/value/list.rs", 623),
-    ("src/value/struct_fields.rs", 125),
+    ("src/runtime/value/bytes.rs", 292),
+    // `ControlConst::to_value` moved here from MIR as a runtime adapter.
+    ("src/runtime/value/const_materialize.rs", 29),
+    ("src/runtime/value/dict.rs", 135),
+    ("src/runtime/value/display.rs", 306),
+    // JSON Value adapter moved physically from flow/json.rs without semantic growth.
+    ("src/runtime/value/json.rs", 483),
+    ("src/runtime/value/list.rs", 623),
+    ("src/runtime/value/mod.rs", 1462),
+    ("src/runtime/value/struct_fields.rs", 125),
     // Foundation #4: `Tensor::{zeros_like, ones_like, full_like}` 与零拷贝 `Tensor.into_dyn()`（+65 行）。
-    ("src/value/tensor.rs", 4513),
-    ("src/value/tensor/normalization.rs", 532),
-    ("src/value/tensor/ops.rs", 473),
+    ("src/runtime/value/tensor.rs", 4513),
+    ("src/runtime/value/tensor/normalization.rs", 532),
+    ("src/runtime/value/tensor/ops.rs", 473),
+    ("src/runtime/value_ops/list_ops.rs", 155),
+    ("src/runtime/value_ops/mod.rs", 816),
+    ("src/runtime/value_ops/numeric.rs", 253),
 ];
 
 /// 数据模型的单一 home。
@@ -236,9 +250,12 @@ const LOCKED_SIGNATURES: &[&str] = &[
     "impl std::error::Error for HirLowerError",
     "pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;",
     "pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;",
-    "pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram>;",
+    "pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> Result<ControlProgram, LoweringError>;",
     "pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }",
-    "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;",
+    "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> Result<CompiledProgram, PipelineError>;",
+    "pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError>;",
+    "pub(crate) fn encode_package(pkg: &CompiledPackage) -> Result<Vec<u8>, CodecError>;",
+    "pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError>;",
 ];
 
 const HIR_LOWER_ERROR_FIELDS: &[(&str, &str)] = &[
@@ -412,31 +429,16 @@ fn src_files() -> Vec<SourceFile> {
 }
 
 // ======================================================================
-// 规则一：依赖矩阵（禁止边目标 0）
+// 规则一：完整逻辑层白名单（未列边、未知层、逻辑环与生产 test_support 均为 0）
 // ======================================================================
-
-/// (来源分组, 禁止的目标分组)。目标 "mir::control" 只禁止该子模块。
-const DEPENDENCY_FORBIDDEN: &[(&str, &[&str])] = &[
-    ("typeck", &["mir::control"]),
-    ("mir", &["typeck", "parser_v3"]),
-    ("runtime", &["syntax", "hir", "typeck", "parser_v3"]),
-    ("hir", &["typeck"]),
-    ("syntax", &["hir", "typeck", "mir", "runtime", "lsp", "cli"]),
-    (
-        "common",
-        &["syntax", "hir", "typeck", "mir", "runtime", "lsp", "cli"],
-    ),
-];
 
 /// Complete logical-layer adjacency from the Accepted frontend rewrite ADR.
 /// Self-edges are explicit so the table remains a total whitelist rather than an
-/// implicit exception. Enforcement is introduced after the convergence work.
+/// implicit exception; every production edge is enforced by the active guard.
 const DEPENDENCY_ALLOWLIST: &[(&str, &[&str])] = &[
     (
         "app",
-        &[
-            "app", "common", "error", "lsp", "pipeline", "runtime", "syntax",
-        ],
+        &["app", "common", "error", "lsp", "pipeline", "runtime"],
     ),
     ("common", &["common"]),
     ("error", &["error", "common"]),
@@ -446,7 +448,10 @@ const DEPENDENCY_ALLOWLIST: &[(&str, &[&str])] = &[
     ("typeck", &["typeck", "hir", "common"]),
     ("mir", &["mir", "common"]),
     ("mir/lower", &["mir/lower", "hir", "common", "mir"]),
-    ("lsp", &["lsp", "syntax", "hir", "typeck", "common"]),
+    (
+        "lsp",
+        &["lsp", "syntax", "hir", "typeck", "macro", "common"],
+    ),
     (
         "pipeline",
         &[
@@ -482,6 +487,7 @@ fn group_of(rel: &str) -> Option<&'static str> {
 
 fn is_test_only_file(rel: &str) -> bool {
     rel == "src/test_support.rs"
+        || rel.starts_with("src/test_support/")
         || matches!(
             Path::new(rel).file_name().and_then(|name| name.to_str()),
             Some("tests.rs" | "test.rs")
@@ -496,20 +502,18 @@ fn logical_layer_of_source(rel: &str) -> Option<&'static str> {
         "src/lib.rs" | "src/main.rs" => Some("app"),
         _ if rel.starts_with("src/bin/") => Some("app"),
         _ if rel.starts_with("src/cli/") => Some("app"),
-        _ if rel.starts_with("src/migrate/") => Some("app"),
         _ if rel.starts_with("src/common/") => Some("common"),
         "src/error.rs" => Some("error"),
         _ if rel.starts_with("src/syntax/") => Some("syntax"),
         _ if rel.starts_with("src/hir/") => Some("hir"),
-        _ if rel.starts_with("src/typeck/macros/") => Some("macro"),
+        _ if rel.starts_with("src/macro/") => Some("macro"),
         _ if rel.starts_with("src/typeck/") => Some("typeck"),
         _ if rel.starts_with("src/mir/control/lower/") => Some("mir/lower"),
         _ if rel.starts_with("src/mir/") => Some("mir"),
         _ if rel.starts_with("src/lsp/") => Some("lsp"),
         "src/pipeline.rs" => Some("pipeline"),
+        _ if rel.starts_with("src/pipeline/") => Some("pipeline"),
         _ if rel.starts_with("src/runtime/") => Some("runtime"),
-        "src/value.rs" | "src/flow.rs" => Some("runtime"),
-        _ if rel.starts_with("src/value/") || rel.starts_with("src/flow/") => Some("runtime"),
         _ => None,
     }
 }
@@ -519,19 +523,18 @@ fn logical_layer_of_target(reference: &DependencyReference) -> Option<&'static s
     let second = reference.segments.get(1).map(String::as_str).unwrap_or("");
     let third = reference.segments.get(2).map(String::as_str).unwrap_or("");
     match first.as_str() {
-        "$crate_root" => Some("app"),
-        "cli" | "migrate" => Some("app"),
+        "$crate_root" | "cli" => Some("app"),
         "common" => Some("common"),
         "error" => Some("error"),
         "syntax" => Some("syntax"),
         "hir" => Some("hir"),
-        "typeck" if second == "macros" => Some("macro"),
+        "macro" => Some("macro"),
         "typeck" => Some("typeck"),
         "mir" if second == "control" && third == "lower" => Some("mir/lower"),
         "mir" => Some("mir"),
         "lsp" => Some("lsp"),
         "pipeline" => Some("pipeline"),
-        "runtime" | "value" | "flow" => Some("runtime"),
+        "runtime" => Some("runtime"),
         _ => None,
     }
 }
@@ -869,18 +872,6 @@ struct DependencyReference {
     offset: usize,
 }
 
-impl DependencyReference {
-    fn target_key(&self) -> String {
-        match self.segments.as_slice() {
-            [first, second, ..] if first == "mir" && second == "control" => {
-                "mir::control".to_string()
-            }
-            [first, ..] => first.clone(),
-            [] => String::new(),
-        }
-    }
-}
-
 /// Parse every `crate::` and `mora::` path in already-masked code. The scanner
 /// intentionally walks the full file so grouped imports may span any number of
 /// lines and nested import trees.
@@ -1009,6 +1000,12 @@ fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize) {
     let mut first_segment = cursor;
     loop {
         cursor = skip_whitespace(bytes, cursor);
+        let segment_start = cursor;
+        let raw_identifier =
+            bytes.get(cursor) == Some(&b'r') && bytes.get(cursor + 1) == Some(&b'#');
+        if raw_identifier {
+            cursor += 2;
+        }
         let start = cursor;
         while cursor < bytes.len() && is_ident_byte(bytes[cursor]) {
             cursor += 1;
@@ -1017,7 +1014,7 @@ fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize) {
             break;
         }
         if segments.is_empty() {
-            first_segment = start;
+            first_segment = segment_start;
         }
         segments.push(code[start..cursor].to_string());
         cursor = skip_whitespace(bytes, cursor);
@@ -1054,7 +1051,7 @@ fn add_dependency_hit(hits: &mut DependencyHitMap, rule: String, path: String, s
     }
 }
 
-fn finish_dependency_hits(hits: DependencyHitMap) -> Vec<DependencyHit> {
+fn finish_dependency_allowlist_hits(hits: DependencyHitMap) -> Vec<DependencyHit> {
     hits.into_iter()
         .map(|((rule, path), (count, sample))| DependencyHit {
             rule,
@@ -1087,41 +1084,6 @@ fn dependency_sample(rel: &str, text: &str, offset: usize) -> String {
         dependency_line(text, offset),
         text[line_start..line_end].trim()
     )
-}
-
-/// 扫描全部 src 文件的 crate:: 与 mora:: 边，返回旧禁止边的命中（按 rule+path 聚合）。
-/// 新白名单审计复用同一词法扫描，但旧守卫在本增量保持常驻。
-fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
-    let mut hits = DependencyHitMap::new();
-    for file in files {
-        if is_test_only_file(&file.rel) {
-            continue;
-        }
-        let Some(source_group) = group_of(&file.rel) else {
-            continue;
-        };
-        let Some(targets) = DEPENDENCY_FORBIDDEN
-            .iter()
-            .find(|(group, _)| *group == source_group)
-            .map(|(_, targets)| *targets)
-        else {
-            continue;
-        };
-        let code = production_code(&file.text);
-        for reference in dependency_references(&code) {
-            let key = reference.target_key();
-            if !targets.contains(&key.as_str()) {
-                continue;
-            }
-            add_dependency_hit(
-                &mut hits,
-                format!("{source_group}->{key}"),
-                file.rel.clone(),
-                dependency_sample(&file.rel, &file.text, reference.offset),
-            );
-        }
-    }
-    finish_dependency_hits(hits)
 }
 
 fn dependency_allowlist_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
@@ -1199,7 +1161,7 @@ fn dependency_allowlist_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
         add_dependency_hit(&mut hits, format!("cycle:{cycle}"), path, sample);
     }
 
-    finish_dependency_hits(hits)
+    finish_dependency_allowlist_hits(hits)
 }
 
 fn dependency_edge_allowed(source: &str, target: &str) -> bool {
@@ -1290,9 +1252,9 @@ fn dependency_scanner_detects_fully_qualified_paths() {
         )
         .to_string(),
     }];
-    let hits = dependency_hits(&files);
+    let hits = dependency_allowlist_hits(&files);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].rule, "mir/lower->typeck");
     assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
     assert_eq!(hits[0].count, 1);
     assert!(hits[0].sample.contains(":9:"), "{}", hits[0].sample);
@@ -1312,7 +1274,7 @@ fn dependency_scanner_ignores_comments_and_string_literals() {
         )
         .to_string(),
     }];
-    assert!(dependency_hits(&files).is_empty());
+    assert!(dependency_allowlist_hits(&files).is_empty());
 }
 
 #[test]
@@ -1327,9 +1289,9 @@ fn dependency_scanner_detects_crate_and_mora_paths() {
         )
         .to_string(),
     }];
-    let hits = dependency_hits(&files);
+    let hits = dependency_allowlist_hits(&files);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].rule, "mir/lower->typeck");
     assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
     assert_eq!(hits[0].count, 2);
     assert_eq!(
@@ -1343,12 +1305,12 @@ fn dependency_scanner_detects_absolute_crate_and_mora_paths() {
     for path in ["::crate::typeck::first();", "::mora::typeck::second();"] {
         let rel = "src/mir/control/lower/regression.rs";
         let text = format!("fn probe() {{\n    {path}\n}}\n");
-        let hits = dependency_hits(&[SourceFile {
+        let hits = dependency_allowlist_hits(&[SourceFile {
             rel: rel.to_string(),
             text,
         }]);
         assert_eq!(hits.len(), 1, "{path}: {hits:?}");
-        assert_eq!(hits[0].rule, "mir->typeck");
+        assert_eq!(hits[0].rule, "mir/lower->typeck");
         assert_eq!(hits[0].path, rel);
         assert_eq!(hits[0].count, 1);
         assert_eq!(hits[0].sample, format!("{rel}:2: {path}"));
@@ -1365,7 +1327,7 @@ fn dependency_scanner_rejects_identifier_qualified_crate_and_mora_prefixes() {
         let references = dependency_references(&production_code(&text));
         assert!(references.is_empty(), "{path}: {references:?}");
         assert!(
-            dependency_hits(&[SourceFile {
+            dependency_allowlist_hits(&[SourceFile {
                 rel: "src/mir/control/lower/regression.rs".to_string(),
                 text,
             }])
@@ -1391,9 +1353,9 @@ fn dependency_scanner_parses_grouped_multiline_imports() {
         )
         .to_string(),
     }];
-    let hits = dependency_hits(&files);
+    let hits = dependency_allowlist_hits(&files);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].rule, "mir/lower->typeck");
     assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
     assert_eq!(hits[0].count, 2);
     assert_eq!(
@@ -1419,7 +1381,7 @@ fn dependency_scanner_masks_all_non_code_literals() {
         )
         .to_string(),
     }];
-    assert!(dependency_hits(&files).is_empty());
+    assert!(dependency_allowlist_hits(&files).is_empty());
 }
 
 #[test]
@@ -1445,9 +1407,9 @@ fn dependency_scanner_excludes_cfg_test_items_and_test_functions() {
         )
         .to_string(),
     }];
-    let hits = dependency_hits(&files);
+    let hits = dependency_allowlist_hits(&files);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].rule, "mir/lower->typeck");
     assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
     assert_eq!(hits[0].count, 1);
     assert_eq!(
@@ -1476,9 +1438,9 @@ fn dependency_scanner_excludes_test_only_files() {
             text: concat!("fn probe() {\n", "    crate::typeck::visible();\n", "}\n",).to_string(),
         },
     ];
-    let hits = dependency_hits(&files);
+    let hits = dependency_allowlist_hits(&files);
     assert_eq!(hits.len(), 1);
-    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].rule, "mir/lower->typeck");
     assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
     assert_eq!(hits[0].count, 1);
     assert_eq!(
@@ -1494,7 +1456,7 @@ fn synthetic_layer_file(layer: &str) -> &'static str {
         "error" => "src/error.rs",
         "syntax" => "src/syntax/probe.rs",
         "hir" => "src/hir/probe.rs",
-        "macro" => "src/typeck/macros/probe.rs",
+        "macro" => "src/macro/probe.rs",
         "typeck" => "src/typeck/probe.rs",
         "mir" => "src/mir/probe.rs",
         "mir/lower" => "src/mir/control/lower/probe.rs",
@@ -1508,7 +1470,7 @@ fn synthetic_layer_file(layer: &str) -> &'static str {
 fn synthetic_target_path(layer: &str) -> String {
     match layer {
         "app" => "crate::cli::probe".to_string(),
-        "macro" => "crate::typeck::macros::probe".to_string(),
+        "macro" => "crate::r#macro::probe".to_string(),
         "mir/lower" => "crate::mir::control::lower::probe".to_string(),
         _ => format!("crate::{layer}::probe"),
     }
@@ -1618,10 +1580,15 @@ fn dependency_scanner_allows_every_whitelisted_edge() {
 fn dependency_scanner_rejects_forbidden_edges_with_exact_locations() {
     let cases = [
         ("app", "hir"),
+        ("app", "macro"),
+        ("app", "mir"),
+        ("app", "syntax"),
+        ("app", "typeck"),
         ("common", "error"),
         ("syntax", "hir"),
         ("hir", "typeck"),
         ("macro", "typeck"),
+        ("typeck", "macro"),
         ("typeck", "syntax"),
         ("mir", "hir"),
         ("mir/lower", "typeck"),
@@ -1642,6 +1609,54 @@ fn dependency_scanner_rejects_forbidden_edges_with_exact_locations() {
         assert_eq!(hits[0].path, rel);
         assert_eq!(hits[0].count, 1);
         assert_eq!(hits[0].sample, format!("{rel}:1: {}", text.trim_end()));
+    }
+}
+
+#[test]
+fn app_composition_root_has_no_frontend_or_test_support_edges() {
+    let forbidden = ["hir", "macro", "mir", "syntax", "typeck", "test_support"];
+    let mut violations = Vec::new();
+    for file in src_files() {
+        if !matches!(file.rel.as_str(), "src/main.rs" | "src/lib.rs")
+            && !file.rel.starts_with("src/cli/")
+            && !file.rel.starts_with("src/bin/")
+        {
+            continue;
+        }
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if let Some(target) = reference.segments.first()
+                && forbidden.contains(&target.as_str())
+            {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "app composition root must use pipeline/runtime/LSP facades: {violations:?}"
+    );
+}
+
+#[test]
+fn value_and_flow_have_no_top_level_compatibility_paths() {
+    for path in ["src/value.rs", "src/value", "src/flow.rs", "src/flow"] {
+        assert!(
+            !repo_path(path).exists(),
+            "retired top-level path remains: {path}"
+        );
+    }
+    let lib = read_text("src/lib.rs");
+    for declaration in [
+        "pub mod value;",
+        "pub mod flow;",
+        "pub use crate::runtime::value",
+        "pub use crate::runtime::value_ops",
+    ] {
+        assert!(
+            !lib.contains(declaration),
+            "crate root must not retain a value/flow compatibility facade: {declaration}"
+        );
     }
 }
 
@@ -1719,8 +1734,9 @@ fn lsp_builtin_metadata_does_not_depend_on_flow() {
     {
         let code = production_code(&file.text);
         for reference in dependency_references(&code) {
-            if reference.segments.first().map(String::as_str) == Some("flow")
-                && reference.segments.get(1).map(String::as_str) == Some("is_builtin_object")
+            if reference.segments.first().map(String::as_str) == Some("runtime")
+                && reference.segments.get(1).map(String::as_str) == Some("value_ops")
+                && reference.segments.get(2).map(String::as_str) == Some("is_builtin_object")
             {
                 violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
             }
@@ -1741,10 +1757,14 @@ fn json_contracts_respect_layer_boundaries() {
             let target = reference.segments.first().map(String::as_str);
             let lsp_or_typeck_runtime_json = (file.rel.starts_with("src/lsp/")
                 || file.rel.starts_with("src/typeck/"))
-                && target == Some("flow")
-                && reference.segments.get(1).map(String::as_str) == Some("json");
+                && target == Some("runtime")
+                && reference.segments.get(1).map(String::as_str) == Some("value")
+                && reference.segments.get(2).map(String::as_str) == Some("json");
             let common_runtime_dependency = file.rel.starts_with("src/common/json/")
-                && matches!(target, Some("error" | "value" | "flow"));
+                && matches!(
+                    logical_layer_of_target(&reference),
+                    Some("error" | "runtime")
+                );
             if lsp_or_typeck_runtime_json || common_runtime_dependency {
                 violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
             }
@@ -1753,6 +1773,69 @@ fn json_contracts_respect_layer_boundaries() {
     assert!(
         violations.is_empty(),
         "JSON contracts must stay neutral: {violations:?}"
+    );
+}
+
+#[test]
+fn mir_and_lsp_do_not_depend_on_global_error() {
+    let mut violations = Vec::new();
+    for file in src_files() {
+        if !file.rel.starts_with("src/mir/") && !file.rel.starts_with("src/lsp/") {
+            continue;
+        }
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if logical_layer_of_target(&reference) == Some("error") {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "MIR and LSP must use domain-local errors: {violations:?}"
+    );
+}
+
+#[test]
+fn mir_has_no_runtime_dependency() {
+    let mut violations = Vec::new();
+    for file in src_files() {
+        if !file.rel.starts_with("src/mir/") {
+            continue;
+        }
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if logical_layer_of_target(&reference) == Some("runtime") {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "MIR constant folding and materialization must stay neutral: {violations:?}"
+    );
+}
+
+#[test]
+fn typeck_has_no_macro_dependency() {
+    let mut violations = Vec::new();
+    for file in src_files() {
+        if !file.rel.starts_with("src/typeck/") {
+            continue;
+        }
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if logical_layer_of_target(&reference) == Some("macro")
+                || reference.segments.first().map(String::as_str) == Some("typeck")
+                    && reference.segments.get(1).map(String::as_str) == Some("macros")
+            {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "typeck must not depend on macro expansion: {violations:?}"
     );
 }
 
@@ -1777,7 +1860,6 @@ fn typeck_has_no_syntax_dependency() {
 }
 
 #[test]
-#[ignore = "whitelist enforcement is deferred until dependency convergence increments 2-9; run with --ignored for the current audit"]
 fn dependency_allowlist_edges_are_clean() {
     let hits = dependency_allowlist_hits(&src_files());
     let mut rule_hits: BTreeMap<&str, usize> = BTreeMap::new();
@@ -1803,35 +1885,6 @@ fn dependency_allowlist_edges_are_clean() {
         "dependency whitelist has {} aggregated violations ({} references):\n{}",
         hits.len(),
         rule_hits.values().sum::<usize>(),
-        problems.join("\n")
-    );
-}
-
-#[test]
-fn dependency_edges_are_clean() {
-    let hits = dependency_hits(&src_files());
-    let mut rule_hits: BTreeMap<&str, usize> = BTreeMap::new();
-    let mut problems = Vec::new();
-    for hit in &hits {
-        *rule_hits.entry(&hit.rule).or_default() += hit.count;
-        problems.push(format!(
-            "依赖矩阵违规（目标 0）: rule={} path={} 命中 {} 次，例如 {}",
-            hit.rule, hit.path, hit.count, hit.sample
-        ));
-    }
-
-    println!("依赖矩阵命中（目标 0）：");
-    for (rule, count) in &rule_hits {
-        println!("  规则 {rule}: 命中 {count} 次");
-    }
-    if rule_hits.is_empty() {
-        println!("  全部禁止边命中 0");
-    }
-
-    assert!(
-        problems.is_empty(),
-        "依赖矩阵检查失败 {} 项：\n{}",
-        problems.len(),
         problems.join("\n")
     );
 }
@@ -1934,7 +1987,7 @@ fn single_source_of_truth_locations() {
     // 属 runtime 独立职责；不得让 runtime 依赖 typeck。证据见
     // docs/core-kernel-contract.md §5.3。
     for file in &files {
-        if file.rel.starts_with("src/runtime/") || file.rel.starts_with("src/value/") {
+        if file.rel.starts_with("src/runtime/") {
             continue;
         }
         let mut matched: Vec<&str> = Vec::new();
@@ -1952,7 +2005,7 @@ fn single_source_of_truth_locations() {
     }
 
     // 值层形状代数（ADR-runtime-value-shape）：执行期形状函数只在 compute_dag.rs；
-    // 类型层入口只在 tensor_rules/；runtime/value 不得反向依赖 typeck。
+    // 类型层入口只在 tensor_rules/；runtime 内部值层不得反向依赖 typeck。
     //
     // 这三条与上面的 shape-algebra 标记规则互补：标记规则保护「类型层标记不外溢」，
     // 这里保护「值层函数不被复制/搬走」以及「反向依赖不存在」。
@@ -1989,14 +2042,14 @@ fn single_source_of_truth_locations() {
     }
     let mut runtime_typeck_edges = 0usize;
     for file in &files {
-        if !(file.rel.starts_with("src/runtime/") || file.rel.starts_with("src/value/")) {
+        if !(file.rel.starts_with("src/runtime/")) {
             continue;
         }
         for (offset, line) in file.text.lines().enumerate() {
             if code_before_comment(line).contains("use crate::typeck") {
                 runtime_typeck_edges += 1;
                 problems.push(format!(
-                    "runtime/value 不得依赖 typeck（值层形状与类型层符号代数不同源）: {}:{}: {}",
+                    "runtime 不得依赖 typeck（值层形状与类型层符号代数不同源）: {}:{}: {}",
                     file.rel,
                     offset + 1,
                     line.trim()
@@ -2046,12 +2099,12 @@ fn file_budget_and_runtime_non_growth() {
         }
     }
 
-    // runtime / value：逐文件只降不增，且不得出现未登记的新文件。
+    // runtime（含内部 value/value_ops）：逐文件只降不增，且不得出现未登记的新文件。
     let mut current_total = 0usize;
     let mut baseline_total = 0usize;
     let mut current_by_path: BTreeMap<&str, usize> = BTreeMap::new();
     for file in &files {
-        if !(file.rel.starts_with("src/runtime/") || file.rel.starts_with("src/value/")) {
+        if !(file.rel.starts_with("src/runtime/")) {
             continue;
         }
         current_by_path.insert(&file.rel, file.effective_lines());
@@ -2063,18 +2116,18 @@ fn file_budget_and_runtime_non_growth() {
         current_total += current;
         if current > *baseline {
             problems.push(format!(
-                "runtime/value 文件只能减少不能增长: {path} 当前 {current} 行，基线 {baseline} 行"
+                "runtime 文件只能减少不能增长: {path} 当前 {current} 行，基线 {baseline} 行"
             ));
         }
     }
     for path in current_by_path.keys() {
         if !baseline_by_path.contains_key(path) {
             problems.push(format!(
-                "runtime/value 出现未登记基线的新文件: {path}（不增长原则要求先登记基线）"
+                "runtime 出现未登记基线的新文件: {path}（不增长原则要求先登记基线）"
             ));
         }
     }
-    println!("runtime/value 有效行: 当前 {current_total}，基线 {baseline_total}（只降不增）");
+    println!("runtime 有效行: 当前 {current_total}，基线 {baseline_total}（只降不增）");
     println!("核心四组超大文件: {oversize} 个（预算 {FILE_BUDGET_LINES} 行/文件）");
 
     assert!(
@@ -2467,7 +2520,7 @@ fn production_module_graph_precedes_root_cst_hir() {
     let collector = braced_item_body(&bundle, "fn collect_import_sources(")
         .unwrap_or_else(|| panic!("bundle import collector missing"));
     assert!(
-        collector.contains("crate::syntax::discover_module_imports(source)"),
+        collector.contains("discover_module_imports(source)"),
         "bundle collection must use lexical module discovery"
     );
     for root_parse in [
@@ -2599,10 +2652,10 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
     }
 
     let files = src_files();
-    let dependency_violations = dependency_hits(&files);
+    let dependency_violations = dependency_allowlist_hits(&files);
     assert!(
         dependency_violations.is_empty(),
-        "dependency matrix must have no forbidden edges: {}",
+        "dependency whitelist must have no unlisted edges, unknown layers, production test-support edges, or cycles: {}",
         dependency_violations
             .iter()
             .map(|hit| format!("{} {}: {}", hit.rule, hit.path, hit.sample))

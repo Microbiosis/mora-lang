@@ -8,7 +8,7 @@
 use crate::common::Span;
 use crate::common::trait_info::{TraitInfo, default_impl_method_key, impl_method_key};
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// 收集 trait 继承链上所有必需方法名
 pub(crate) fn collect_required_methods<'a>(
@@ -167,7 +167,7 @@ pub(crate) fn lookup_concrete_impl_callee(
     receiver: &Value,
     method: &str,
 ) -> MoraResult<Option<(Value, bool)>> {
-    let type_key = crate::flow::dynamic_type_name(receiver);
+    let type_key = crate::runtime::value_ops::dynamic_type_name(receiver);
 
     let target_matches =
         |tgt: &str| crate::common::method_dispatch::target_key_matches(tgt, &type_key);

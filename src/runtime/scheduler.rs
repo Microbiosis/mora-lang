@@ -20,10 +20,10 @@ use std::time::{Duration, Instant};
 use crate::common::sync::Mutex;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::CoreRuntime;
+use crate::runtime::value::Value;
 use crate::runtime::vm::{
     CallAction, VmEngine, VmOutcome, VmYield, resolve_method_call_named, resolve_value_call_named,
 };
-use crate::value::Value;
 
 /// Cooperative VM instruction budget per M:N fiber timeslice on `ExecutorPool`.
 const FIBER_STEP_BUDGET: usize = 2048;
@@ -1147,7 +1147,7 @@ impl TaskScheduler {
         })
     }
 
-    /// Process-wide lazily initialized shared scheduler used by `crate::test_support::pipeline::runtime()`.
+    /// Process-wide lazily initialized shared scheduler used by `CoreRuntime::default()`.
     pub fn shared() -> Arc<Self> {
         Arc::clone(
             SHARED_SCHEDULER

@@ -1,4 +1,4 @@
-use mora::migrate::{MigrationSpan, migrate_source};
+use mora::pipeline::migrate::{MigrationSpan, migrate_source};
 
 #[test]
 fn migrates_task_keyword() {

@@ -10,7 +10,7 @@ use mora::common::source::{SourceProvider, SourceText};
 use mora::common::span::SourceSpan;
 use mora::hir::HirProgram;
 use mora::mir::control::OptLevel;
-use mora::pipeline::{PipelineError, compile_source_with_diagnostics};
+use mora::pipeline::{PipelineError, compile_source_with_diagnostics, prepare_module_graph};
 use mora::test_support::{TempDir, TestModuleSyntaxProjection};
 use mora::typeck::modules::VirtualModules;
 use mora::typeck::modules::graph::{
@@ -778,9 +778,10 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
 fn graph_expands_macros_before_export_symbol_inference() {
     let module = "pub macro answer() {\n  42\n}\npub fn produce() {\n  return answer()\n}";
     let modules = virtual_modules(&[("macro_projection", module)]);
-    let graph =
+    let mut graph =
         ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[("macro_projection", module)])
             .expect("graph with a macro-dependent export must resolve");
+    prepare_module_graph(&mut graph).expect("macro-dependent exports must be prepared");
     let produce = graph
         .imported_symbols(graph.root())
         .expect("root imported symbols")
@@ -817,7 +818,7 @@ fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
             "mod \"offset_macro\"\npub let OFFSET = 40\npub fn len() -> int {\n  return 42\n}",
         ),
     ]);
-    let graph = ModuleGraph::from_sources(
+    let mut graph = ModuleGraph::from_sources(
         &TestModuleSyntaxProjection,
         &[
             ("offset_macro", modules["offset_macro"].as_str()),
@@ -825,6 +826,7 @@ fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
         ],
     )
     .expect("graph with renamed public exports must resolve");
+    prepare_module_graph(&mut graph).expect("macro-renamed public exports must be prepared");
     let symbols = graph
         .imported_symbols(graph.root())
         .expect("root imported symbols");

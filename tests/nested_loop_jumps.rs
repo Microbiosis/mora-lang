@@ -24,7 +24,7 @@
 mod e2e_helpers;
 
 use e2e_helpers::assert_source_ok;
-use mora::value::Value;
+use mora::runtime::value::Value;
 
 fn num(v: Value) -> f64 {
     match v {

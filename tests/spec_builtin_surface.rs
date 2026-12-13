@@ -17,8 +17,8 @@
 
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 /// 「名字没解析上」的四类失败 —— 出现任一即表面失守。
 fn is_unresolved(err: &str, ns: &str) -> bool {

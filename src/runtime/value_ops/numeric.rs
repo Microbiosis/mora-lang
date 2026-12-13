@@ -6,7 +6,7 @@
 use crate::common::BinaryOp;
 use crate::common::numeric::{NumericError, float, guard, int};
 use crate::error::MoraError;
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 impl From<NumericError> for MoraError {
     fn from(error: NumericError) -> Self {

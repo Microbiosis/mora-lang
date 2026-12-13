@@ -11,8 +11,8 @@ use std::collections::{HashMap, HashSet};
 
 use crate::common::BinaryOp;
 use crate::common::types::{DeviceType, DimExpr, DimOp, ShapeType, Type, TypeVarId};
-use crate::error::{MoraError, MoraResult};
 use crate::hir::{HirStmt, HirUnpackBinding};
+use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlTerminator, LocalSlot,
     VReg,
@@ -100,7 +100,7 @@ fn eval_dim_expr(
     prog: &mut ProgramLowerer<'_>,
     dim: &DimExpr,
     ctx: &DimEvalCtx<'_>,
-) -> MoraResult<VReg> {
+) -> LoweringResult<VReg> {
     match dim {
         DimExpr::Known(n) => Ok(stack.current_mut().emit_const(ControlConst::Int(*n as i64))),
         DimExpr::Symbolic(name) => {
@@ -111,7 +111,7 @@ fn eval_dim_expr(
             } else if ctx.outer_consts.contains(name) {
                 Ok(stack.emit_read_var(prog, name))
             } else {
-                Err(MoraError::Runtime(format!(
+                Err(LoweringError::Runtime(format!(
                     "unpack binding '{}' references unbound dimension '{name}'",
                     ctx.binding_var
                 )))
@@ -149,7 +149,7 @@ fn eval_dim_expr(
                 .emit(ControlInst::Binary(dst, lv, bin_op, rv));
             Ok(dst)
         }
-        DimExpr::Var(_) => Err(MoraError::Runtime(format!(
+        DimExpr::Var(_) => Err(LoweringError::Runtime(format!(
             "unpack binding '{}' contains unresolved dimension variable",
             ctx.binding_var
         ))),
@@ -163,7 +163,7 @@ pub(super) fn lower_unpack(
     body: &HirStmt,
     else_branch: Option<&HirStmt>,
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     // 1) 在进入 unpack 词法作用域前先求值全部 scrutinee（允许 `unpack x as x: ...` 遮蔽同名外层变量）。
     let mut scrut_regs: Vec<VReg> = Vec::with_capacity(bindings.len());
     for binding in bindings {

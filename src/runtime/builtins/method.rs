@@ -2,10 +2,11 @@
 
 use std::collections::HashMap;
 
-use super::*;
 use crate::common::builtins::BuiltinKind;
 use crate::error::{MoraError, MoraResult};
-use crate::value::{Value, list::List};
+use crate::runtime::value::json::{json_to_value, value_to_json};
+use crate::runtime::value::tensor;
+use crate::runtime::value::{Value, dict::Dict, list::List};
 
 /// Evaluate pure (non-callback, non-ambient) list methods without holding a mutable runtime reference.
 pub(crate) fn call_method_list_pure(
@@ -377,7 +378,7 @@ fn call_method_list_inner(
 }
 
 pub(crate) fn call_method_dict_pure(
-    map: &crate::value::dict::Dict,
+    map: &Dict,
     method: &str,
     args: &[Value],
 ) -> Option<MoraResult<Value>> {
@@ -387,7 +388,7 @@ pub(crate) fn call_method_dict_pure(
 /// P6-1 Perceus/FBIP: Evaluate pure dict methods consuming `map: Dict` by ownership so uniquely-owned
 /// dicts mutate their underlying `HashMap` in place in $O(1)$ on `set` / `remove`.
 pub(crate) fn call_method_dict_fbip(
-    map: crate::value::dict::Dict,
+    map: Dict,
     method: &str,
     args: &[Value],
     fbip_stats: Option<&crate::runtime::fbip::FbipCounters>,
@@ -639,12 +640,9 @@ pub(crate) fn eval_borrowing_method_slots(
         _ => return None,
     };
     let result = match recv {
-        Value::Tensor(t) => crate::value::tensor::eval_tensor_readonly(
-            t,
-            method,
-            args.len(),
-            autograd.is_tracked(t),
-        )?,
+        Value::Tensor(t) => {
+            tensor::eval_tensor_readonly(t, method, args.len(), autograd.is_tracked(t))?
+        }
         Value::Dict(map) if matches!(method, "len" | "get" | "keys" | "values" | "json") => {
             call_method_dict_pure(map, method, values)?
         }
@@ -727,7 +725,7 @@ pub(crate) fn eval_pure_method(
             args,
             s.dtype().is_int(),
         )),
-        Value::Tensor(t) => Some(crate::value::tensor::call_tensor_method(t, method, args)),
+        Value::Tensor(t) => Some(tensor::call_tensor_method(t, method, args)),
         _ => Some(Err(MoraError::Runtime(
             "Can only call methods on lists, dicts, strings, numbers, or builtin objects"
                 .to_string(),

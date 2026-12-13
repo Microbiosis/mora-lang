@@ -67,8 +67,15 @@ fn tensor(dtype: DType, dims: &[usize], device: Device) -> Type {
     }
 }
 
-fn assert_internal_conclusion_error(error: &mora::error::MoraError, table: &str, node: NodeIdRef) {
-    assert_eq!(error.kind_name(), "other", "{error:?}");
+fn assert_internal_conclusion_error(
+    error: &mora::pipeline::LoweringError,
+    table: &str,
+    node: NodeIdRef,
+) {
+    assert!(
+        matches!(error, mora::pipeline::LoweringError::Other(_)),
+        "{error:?}"
+    );
     let message = error.message();
     assert!(message.contains("internal error"), "{message}");
     assert!(message.contains(table), "{message}");

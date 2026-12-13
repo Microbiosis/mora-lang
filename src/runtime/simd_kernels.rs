@@ -15,7 +15,7 @@ use crate::common::DType;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::autograd::read_broadcast_flat;
 use crate::runtime::compute_dag::{FusedAct, FusedEwStep};
-use crate::value::tensor::{broadcast_runtime_shapes, quantize_for_dtype};
+use crate::runtime::value::tensor::{broadcast_runtime_shapes, quantize_for_dtype};
 
 /// L1/L2 cache blocking dimensions for tiled GEMM micro-kernels.
 const TILE_M: usize = 64;

@@ -63,11 +63,11 @@ impl std::ops::Deref for CallArg<'_> {
 }
 
 impl CallArg<'_> {
-    pub(crate) fn from_value(value: crate::value::Value) -> Self {
+    pub(crate) fn from_value(value: crate::runtime::value::Value) -> Self {
         Self::Owned(RegSlot::from_value(value))
     }
 
-    pub(crate) fn take_value(self) -> crate::value::Value {
+    pub(crate) fn take_value(self) -> crate::runtime::value::Value {
         match self {
             Self::Owned(slot) => slot.take_value(),
             Self::Borrowed(_, slot) => slot.to_value(),

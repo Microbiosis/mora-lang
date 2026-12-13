@@ -12,11 +12,11 @@ use crate::common::results::{
     CastKind, ConstantValue, ImplMethodKey, MethodEffectKey, MethodMember, MethodOwner,
 };
 use crate::common::types::{Type, TypeHint};
-use crate::error::{MoraError, MoraResult};
 use crate::hir::{
     HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpan, HirSpawnTarget, HirStmt,
     HirStmtKind, LabelId, TypeckResults, children_of_expr, children_of_stmt,
 };
+use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BasicBlock, BlockId, BuiltinFnId, CaptureSource, ControlConst, ControlFunction, ControlInst,
     ControlTerminator, FnId, FunctionKind, GlobalKind, GlobalMeta, GlobalSlot, KillMask, LocalSlot,
@@ -87,7 +87,7 @@ impl<'a> ProgramLowerer<'a> {
     /// Validation is intentionally performed at the lowering boundary rather than
     /// reconstructed from syntax. A missing or contradictory conclusion is a
     /// compiler internal error and never authorizes a name-based fallback.
-    pub(super) fn validate_expr(&self, expr: &HirExpr) -> MoraResult<()> {
+    pub(super) fn validate_expr(&self, expr: &HirExpr) -> LoweringResult<()> {
         let id = expr.id();
         let ty = self
             .results
@@ -169,7 +169,7 @@ impl<'a> ProgramLowerer<'a> {
         receiver: Option<&HirExpr>,
         method: &str,
         expected_member: Option<MethodMember>,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let receiver_ty = receiver
             .map(|receiver| {
                 self.results.expr_type(receiver.id()).ok_or_else(|| {
@@ -314,7 +314,7 @@ impl<'a> ProgramLowerer<'a> {
         &self,
         spawn: &HirExpr,
         target: &HirSpawnTarget,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         match target {
             HirSpawnTarget::MethodCall {
                 receiver, method, ..
@@ -335,7 +335,11 @@ impl<'a> ProgramLowerer<'a> {
         Ok(())
     }
 
-    fn validate_spawn_method_effect_row(&self, spawn: &HirExpr, method: &str) -> MoraResult<()> {
+    fn validate_spawn_method_effect_row(
+        &self,
+        spawn: &HirExpr,
+        method: &str,
+    ) -> LoweringResult<()> {
         let Some(resolution) = self.results.method_resolution(spawn.id()) else {
             return Ok(());
         };
@@ -364,7 +368,7 @@ impl<'a> ProgramLowerer<'a> {
         call: &HirExpr,
         trait_name: &str,
         generics: &[crate::common::types::TypeHint],
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let cast = self.results.cast_conclusion(call.id()).ok_or_else(|| {
             missing_conclusion(call, "cast_conclusions", format!("dyn {trait_name}"))
         })?;
@@ -403,7 +407,7 @@ impl<'a> ProgramLowerer<'a> {
         &self,
         call: &HirExpr,
         cast: &crate::common::results::CastConclusion,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let target = self
             .results
             .expr_type(call.id())
@@ -459,7 +463,7 @@ impl<'a> ProgramLowerer<'a> {
         &self,
         expr: &HirExpr,
         cast: &crate::common::results::CastConclusion,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         match &expr.kind {
             HirExprKind::NumericCast { .. } | HirExprKind::DynTrait { .. } => {
                 self.validate_cast_conclusion(expr, cast)
@@ -529,7 +533,7 @@ impl<'a> ProgramLowerer<'a> {
         expr: &HirExpr,
         literal: &crate::common::Literal,
         ty: &Type,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let conclusion = self
             .results
             .constant_conclusion(expr.id())
@@ -551,7 +555,7 @@ impl<'a> ProgramLowerer<'a> {
         method: &str,
         impl_key: &str,
         span: Span,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let key = MethodEffectKey::Impl(match trait_name {
             Some(trait_name) => ImplMethodKey::trait_impl(trait_name, target, method, impl_key),
             None => ImplMethodKey::inherent(target, method, impl_key),
@@ -561,7 +565,7 @@ impl<'a> ProgramLowerer<'a> {
                 Some(trait_name) => format!("impl<{trait_name} for {target}>::{method}"),
                 None => format!("impl<{target}>::{method}"),
             };
-            return Err(MoraError::Other(format!(
+            return Err(LoweringError::Other(format!(
                 "internal error: lowering requires `method_effect_rows` conclusion for declaration `{declaration}` at line {} column {}",
                 span.line + 1,
                 span.column + 1
@@ -575,10 +579,10 @@ impl<'a> ProgramLowerer<'a> {
         trait_name: &str,
         method: &str,
         span: Span,
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let key = MethodEffectKey::trait_default(trait_name, method);
         if self.results.method_effect_row(&key).is_none() {
-            return Err(MoraError::Other(format!(
+            return Err(LoweringError::Other(format!(
                 "internal error: lowering requires `method_effect_rows` conclusion for trait default `trait {trait_name}::{method}` at line {} column {}",
                 span.line + 1,
                 span.column + 1
@@ -1185,7 +1189,7 @@ impl ScopeStack {
         body: &HirStmt,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         self.lower_child_fn_impl(
             prog,
             existing_fn_id,
@@ -1210,7 +1214,7 @@ impl ScopeStack {
         params: &[HirParam],
         stmts: &[&HirStmt],
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         self.lower_child_fn_impl(
             prog,
             None,
@@ -1234,7 +1238,7 @@ impl ScopeStack {
         name: Option<&str>,
         expr: &HirExpr,
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         self.lower_child_fn_impl(
             prog,
             None,
@@ -1264,7 +1268,7 @@ impl ScopeStack {
         body: ChildBody<'_>,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         let fn_id = match existing_fn_id {
             Some(id) => id,
             None => prog.reserve_fn(),
@@ -1305,7 +1309,7 @@ impl ScopeStack {
         }
 
         let emit_default_prologue =
-            |stack: &mut ScopeStack, prog: &mut ProgramLowerer<'_>| -> MoraResult<bool> {
+            |stack: &mut ScopeStack, prog: &mut ProgramLowerer<'_>| -> LoweringResult<bool> {
                 // 从 self（LocalSlot(0)）绑定 const 泛型参数为真实局部量。
                 if has_self && !const_params.is_empty() {
                     let r_self = stack.current_mut().alloc_reg();
@@ -1418,7 +1422,7 @@ impl ScopeStack {
         body: &HirStmt,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         let hparams: Vec<HirParam> = params
             .iter()
             .map(|n| HirParam {
@@ -1455,7 +1459,7 @@ impl ScopeStack {
         body: &HirStmt,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
-    ) -> MoraResult<(FnId, Vec<CaptureSource>)> {
+    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
         self.lower_child_fn_impl(
             prog,
             existing_fn_id,
@@ -1476,7 +1480,7 @@ fn lower_child_body(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
     body: &ChildBody<'_>,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     match body {
         ChildBody::Stmt(stmt) => super::stmt::lower_stmt(stack, prog, stmt, true),
         ChildBody::Stmts(stmts) => super::stmt::lower_stmt_refs(stack, prog, stmts, true),
@@ -1649,7 +1653,7 @@ pub(super) fn module_object_by_name(name: &str) -> Option<crate::common::builtin
 }
 
 /// Emit a control constant from the checked literal conclusion.
-pub(super) fn constant_to_const(value: &ConstantValue) -> MoraResult<ControlConst> {
+pub(super) fn constant_to_const(value: &ConstantValue) -> LoweringResult<ControlConst> {
     Ok(match value {
         ConstantValue::String(value) => ControlConst::String(value.clone()),
         ConstantValue::Bytes(value) => ControlConst::Bytes(value.clone()),
@@ -1658,14 +1662,14 @@ pub(super) fn constant_to_const(value: &ConstantValue) -> MoraResult<ControlCons
         ConstantValue::TypedInt(value, dtype) => {
             if *dtype == crate::common::DType::I64 {
                 ControlConst::Int(i64::try_from(*value).map_err(|_| {
-                    MoraError::Other(format!(
+                    LoweringError::Other(format!(
                         "internal error: checked int constant {value} does not fit i64"
                     ))
                 })?)
             } else if *dtype == crate::common::DType::U64 {
                 ControlConst::Scalar(crate::common::ScalarValue::U64(
                     u64::try_from(*value).map_err(|_| {
-                        MoraError::Other(format!(
+                        LoweringError::Other(format!(
                             "internal error: checked u64 constant {value} is out of range"
                         ))
                     })?,
@@ -1673,7 +1677,7 @@ pub(super) fn constant_to_const(value: &ConstantValue) -> MoraResult<ControlCons
             } else {
                 ControlConst::Scalar(crate::common::ScalarValue::from_i64_checked(
                     i64::try_from(*value).map_err(|_| {
-                        MoraError::Other(format!(
+                        LoweringError::Other(format!(
                             "internal error: checked {dtype} constant {value} does not fit i64"
                         ))
                     })?,
@@ -1689,7 +1693,7 @@ pub(super) fn constant_to_const(value: &ConstantValue) -> MoraResult<ControlCons
                 ControlConst::Scalar(
                     crate::common::ScalarValue::from_f64_quantized(*value, *dtype).ok_or_else(
                         || {
-                            MoraError::Other(format!(
+                            LoweringError::Other(format!(
                                 "internal error: checked {dtype} constant cannot be encoded"
                             ))
                         },
@@ -1859,8 +1863,8 @@ pub(super) fn missing_conclusion(
     expr: &HirExpr,
     table: &str,
     detail: impl std::fmt::Display,
-) -> MoraError {
-    MoraError::Other(format!(
+) -> LoweringError {
+    LoweringError::Other(format!(
         "internal error: lowering requires `{table}` conclusion for node #{} at line {} column {}: {detail}",
         expr.id().get(),
         expr.span.span.line + 1,
@@ -1872,8 +1876,8 @@ pub(super) fn inconsistent_conclusion(
     expr: &HirExpr,
     table: &str,
     detail: impl std::fmt::Display,
-) -> MoraError {
-    MoraError::Other(format!(
+) -> LoweringError {
+    LoweringError::Other(format!(
         "internal error: lowering found inconsistent `{table}` conclusion for node #{} at line {} column {}: {detail}",
         expr.id().get(),
         expr.span.span.line + 1,

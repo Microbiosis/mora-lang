@@ -2,7 +2,7 @@
 
 **Date**: 2026-12-04
 
-**Clarified**: 2026-12-13（D1–D5 依赖白名单收敛）
+**Clarified**: 2026-12-13（D1–D5 依赖白名单收敛）；2026-12-14（4c–9 剩余依赖收敛完成）
 
 **Version**: v0.x 前端/类型系统 cutover
 
@@ -13,6 +13,8 @@
 **Related**: AGENTS.md、docs/core-kernel-contract.md、docs/mora-spec.md、docs/architecture-diagram.md、docs/defect-remediation-plan.md、docs/frontend-type-system-rewrite-migration-plan.md、docs/decisions/strong-typing-policy.md、docs/decisions/library-declaration-only.md、docs/decisions/macro-expansion-phase.md、docs/decisions/agent-context-authority.md
 
 > **权威**：本 ADR 为 Accepted，按 `docs/decisions/agent-context-authority.md` §2 属于 Normative。分期、基线、验收矩阵与执行状态另存于 Descriptive 的 [前端与类型系统重写迁移计划](../frontend-type-system-rewrite-migration-plan.md)，不得反向修改本 ADR 的决策。
+>
+> **依赖收敛完成（2026-12-14）**：4c–9 剩余阶段已作为单一变更集实现。宏模板数据迁入 HIR、展开算法迁入顶层 macro 层；MIR 与 LSP 使用本地错误；value/flow 折叠为 runtime 内部模块；CLI/main 经 pipeline facade 编排。常驻完整白名单守卫报告 0 未列生产边、0 未知层、0 生产 test_support 边、0 逻辑环，不再存在“依赖收敛未完成”的规范例外。
 
 ## Supersedes / Amends
 
@@ -118,18 +120,18 @@ CST 增量重解析
 
 | 逻辑层 | 生产文件映射 | 允许依赖 | 边界 |
 |---|---|---|---|
-| `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/migrate/**`、`src/bin/**`（含 `src/bin/lsp.rs`） | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime`、`syntax` | 进程与 CLI 的 composition root：编排 pipeline、runtime、LSP 与 CLI 关注点；`fmt`/迁移器可直接消费 `syntax`。不得直接依赖 `hir`、`macro`、`typeck`、`mir`、`mir/lower`、`value` 或 `flow`；生产代码不得依赖 `test_support` |
+| `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/bin/**`（含 `src/bin/lsp.rs`） | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime` | 进程与 CLI 的 composition root：编排 pipeline、runtime、LSP 与 CLI 关注点；格式化、迁移、bundle 与诊断统一经 pipeline facade。不得直接依赖 `hir`、`macro`、`typeck`、`mir`、`mir/lower`、`syntax`、`value` 或 `flow`；生产代码不得依赖 `test_support` |
 | `common` | `src/common/**` | `common` | 纯数据与中立契约，不依赖任何其它逻辑层 |
 | `error` | `src/error.rs` | `error`、`common` | `MoraError`/`MoraResult` 仅是运行期、I/O、任务与 CLI 边界错误契约；不承载编译器领域错误 |
 | `syntax` | `src/syntax/**` | `syntax`、`common` | 只依赖中立 source/诊断契约 |
 | `hir` | `src/hir/**` | `hir`、`syntax`、`common` | 拥有 HIR 身份与所有权树，不依赖 typeck、MIR 或 runtime |
-| `macro` | `src/typeck/macros/**` | `macro`、`hir`、`common` | 编译期卫生宏展开只消费 owned HIR 与中立契约 |
-| `typeck` | `src/typeck/**`（排除 `src/typeck/macros/**`） | `typeck`、`hir`、`common` | 生产中立类型结论；不依赖 `error`、`value`、`flow`、`mir` 或 `runtime` |
+| `macro` | `src/macro/**` | `macro`、`hir`、`common` | 编译期卫生宏展开算法只消费 owned HIR 与中立契约；模板数据位于 `src/hir/macros/` |
+| `typeck` | `src/typeck/**` | `typeck`、`hir`、`common` | 生产中立类型结论；不依赖 `error`、`value`、`flow`、`mir`、`runtime` 或 `macro` |
 | `mir` | `src/mir/**`（排除 `src/mir/control/lower/**`） | `mir`、`common` | 非 lower MIR，包括 control IR、优化与 codec；可依赖 `common` 的中立 IR/builtin 契约，不依赖 `hir`、`typeck`、`error`、`value`、`flow` 或 `runtime` |
 | `mir/lower` | `src/mir/control/lower/**` | `mir/lower`、`hir`、`common`、`mir` | 只消费 `TypedHirProgram` 与 `common` 结论；不依赖 typeck 求解器、`error`、`value`、`flow` 或 `runtime` |
-| `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`common` | `typeck` 仅可通过只读分析 API 消费；`common` 仅限中立 `Diagnostic`、JSON、source、version 与 builtin metadata 契约。禁止 `lsp → runtime/value/flow/error` |
-| `pipeline` | `src/pipeline.rs` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` | 唯一编译编排入口；不依赖 `app`、`lsp`、`runtime`、`error`、`value` 或 `flow` |
-| `runtime` | `src/runtime/**`、`src/value.rs`、`src/value/**`、`src/flow.rs`、`src/flow/**` | `runtime`、`common`、`error`、`mir` | `runtime → common` 与 `runtime → error` 是允许的支持边；`runtime → mir` 仅限 `mir::control` 的预编译 `ControlProgram` 与中立元数据，不含 `mir/lower`。禁止 `runtime → syntax/hir/typeck`。`value` 与 `flow` 是 runtime 内部物理模块，不是独立逻辑层；其公共 Rust 路径可迁入 runtime 而不产生新逻辑层 |
+| `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`macro`、`common` | `typeck` 仅可通过只读分析 API 消费；LSP 显式编排宏展开；`common` 仅限中立 `Diagnostic`、JSON、source、version 与 builtin metadata 契约。禁止 `lsp → runtime/value/flow/error` |
+| `pipeline` | `src/pipeline.rs`、`src/pipeline/**` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` | 唯一编译编排入口（含 `pipeline/migrate/**`）；不依赖 `app`、`lsp`、`runtime`、`error`、`value` 或 `flow` |
+| `runtime` | `src/runtime/**` | `runtime`、`common`、`error`、`mir` | `runtime → common` 与 `runtime → error` 是允许的支持边；`runtime → mir` 仅限 `mir::control` 的预编译 `ControlProgram` 与中立元数据，不含 `mir/lower`。禁止 `runtime → syntax/hir/typeck`。`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，不是独立逻辑层；顶层兼容路径禁止保留 |
 
 `src/test_support.rs`、`tests.rs`、`test.rs` 与 `#[cfg(test)]` 代码属于测试支撑，不映射为生产逻辑层；守卫必须拒绝任何生产文件到 `test_support` 的边。`src/lib.rs` 仅承担 crate-root 模块装配，归入 `app`；`pub mod` 声明本身不构成依赖边，且不得借此引入额外生产依赖。
 
@@ -393,6 +395,7 @@ let callback: fn(int) -> int io
 | `Value::Code` | 删除变体与显示/序列化分支 | 仅保留编译期宏模板表示 |
 | `preserve_globals_at_exit` | 删除字段、codec 载荷与 liveness/opt 分支 | 无替代开关 |
 | `compile_source`、`check_source`、`lower_typed`、`verify_program`、`encode_package`/`decode_package` | 错误通道从 `MoraResult` 或含 `MoraError` 的聚合错误统一改为 §4.2 中立领域错误 | 调用方直接匹配领域错误；仅在 `app` composition root 投影为 `MoraError`/CLI 输出；不保留旧签名、re-export 或双轨错误 API |
+| `mora::value`、`mora::flow`、`mora::migrate`、`mora::typeck::macros` | 分别迁到 `mora::runtime::value`、`mora::runtime::value_ops`、`mora::pipeline::migrate`、`mora::r#macro` | 直接迁移 import 路径；crate root 不保留兼容 re-export |
 
 ## 13. 规范级完成不变量
 
@@ -474,7 +477,7 @@ let callback: fn(int) -> int io
 - [x] `tests/unit_stmt_regfile.rs`：移除 `ControlProgram` 构造中的 `preserve_globals_at_exit` 字段。
 - [x] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
 - [ ] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。
-- [ ] `tests/core_architecture_guard.rs`：以 §3.1 完整逻辑层白名单替换依赖禁止边，覆盖 `crate::`/`mora::`、生产文件 total mapping、未知层、未列边、逻辑环与生产 `test_support` 依赖；同步 §4.2 API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；R5 在同一变更集内删除 phase 常量/ALLOW/完成判据，并改写为常驻结构断言。
+- [x] `tests/core_architecture_guard.rs`：以 §3.1 完整逻辑层白名单替换依赖禁止边，覆盖 `crate::`/`mora::`、raw identifier、生产文件 total mapping、未知层、未列边、逻辑环与生产 `test_support` 依赖；同步 §4.2 API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；phase 常量/ALLOW/完成判据已删除并改写为常驻结构断言。
 - [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。
 - [x] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
 - [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1 登记测试删除/迁移，断言登记数等于基线差值且原因非空。

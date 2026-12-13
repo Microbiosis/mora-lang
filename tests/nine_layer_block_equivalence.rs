@@ -23,8 +23,8 @@
 //! `"\n## p\n\nhello section"`）。
 
 use mora::mir::control::{ControlProgram, OptLevel};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 use std::sync::Arc;
 
 /// 执行一个 ControlProgram，返回 `last_expr`（顶层最后表达式值）。

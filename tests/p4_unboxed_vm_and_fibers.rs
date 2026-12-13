@@ -10,11 +10,11 @@ use std::sync::Arc;
 
 use mora::runtime::CoreRuntime;
 use mora::runtime::scheduler::TaskScheduler;
+use mora::runtime::value::Value;
 use mora::runtime::vm::{
     CapturedFrames, RegSlot, VmEngine, VmOutcome, VmYield, execute_program, init_globals,
     materialize_frame,
 };
-use mora::value::Value;
 
 fn eval_with_runtime(src: &str, rt: &mut CoreRuntime) -> Result<Value, String> {
     let witnesses =

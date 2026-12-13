@@ -35,8 +35,8 @@ use crate::error::{MoraError, MoraResult};
 use crate::runtime::CoreRuntime;
 use crate::runtime::autograd::{AutogradContext, TapeNodeId, TapeOp};
 use crate::runtime::compute_dag::DeviceVramBuffer;
-use crate::value::Value;
-use crate::value::list::List;
+use crate::runtime::value::Value;
+use crate::runtime::value::list::List;
 
 /// 64-byte aligned cache-line block (`[u8; 64]`) for SIMD / AVX-512 / DMA alignment.
 #[repr(C, align(64))]
@@ -1139,14 +1139,14 @@ impl Tensor {
     }
 
     /// Return this tensor's raw little-endian hardware bytes as a first-class [`Bytes`] value.
-    pub(crate) fn to_bytes(self: &Arc<Self>) -> MoraResult<crate::value::bytes::Bytes> {
+    pub(crate) fn to_bytes(self: &Arc<Self>) -> MoraResult<crate::runtime::value::bytes::Bytes> {
         let raw = self.to_raw_byte_vec()?;
-        Ok(crate::value::bytes::Bytes::from_vec(raw))
+        Ok(crate::runtime::value::bytes::Bytes::from_vec(raw))
     }
 
     /// Reconstruct a `Tensor<dtype, shape, device>` losslessly from a [`Bytes`] byte slice.
     pub(crate) fn from_bytes(
-        buf: &crate::value::bytes::Bytes,
+        buf: &crate::runtime::value::bytes::Bytes,
         shape: Vec<usize>,
         dtype: DType,
         device: Device,
@@ -1644,7 +1644,7 @@ impl Tensor {
             return Err(MoraError::Runtime(format!(
                 "Tensor.fill_ expects a scalar matching DType '{}', got {}",
                 self.dtype,
-                crate::flow::type_name(val)
+                crate::runtime::value_ops::type_name(val)
             )));
         };
         if val_dt != self.dtype {
@@ -2291,7 +2291,7 @@ fn parse_shape_arg(val: &Value, fn_name: &str) -> MoraResult<Vec<usize>> {
     let Value::List(items) = val else {
         return Err(MoraError::Runtime(format!(
             "{fn_name}: expected a shape list [d1, d2, ...], got {}",
-            crate::flow::type_name(val)
+            crate::runtime::value_ops::type_name(val)
         )));
     };
     let mut dims = Vec::with_capacity(items.len());
@@ -2323,7 +2323,7 @@ fn parse_optional_dtype(val: Option<&Value>, fn_name: &str) -> MoraResult<Option
             .map(Some),
         Some(other) => Err(MoraError::Runtime(format!(
             "{fn_name}: dtype must be a string, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2334,7 +2334,7 @@ fn parse_optional_device(val: Option<&Value>, fn_name: &str) -> MoraResult<Devic
         Some(Value::String(s)) => Device::parse(s).map_err(MoraError::from),
         Some(other) => Err(MoraError::Runtime(format!(
             "{fn_name}: device must be a string ('cpu', 'cuda:0', 'metal:0'), got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2345,7 +2345,7 @@ fn parse_optional_bool(val: Option<&Value>, fn_name: &str) -> MoraResult<bool> {
         Some(Value::Bool(b)) => Ok(*b),
         Some(other) => Err(MoraError::Runtime(format!(
             "{fn_name}: requires_grad must be a bool, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2358,7 +2358,7 @@ fn parse_num_arg(val: &Value, fn_name: &str) -> MoraResult<f64> {
         Value::Bool(b) => Ok(if *b { 1.0 } else { 0.0 }),
         other => Err(MoraError::Runtime(format!(
             "{fn_name}: expected a number, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2817,7 +2817,7 @@ pub fn call_tensor_associated(
             let Value::Bytes(buf) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "Tensor::from_bytes: first argument must be bytes, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let shape = parse_shape_arg(&args[1], "Tensor::from_bytes")?;
@@ -2845,7 +2845,7 @@ pub fn call_tensor_associated(
             let Value::String(text) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "Tensor::from_utf8: expected string, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             Ok(Value::Tensor(Tensor::from_utf8(text)?))
@@ -2860,7 +2860,7 @@ pub fn call_tensor_associated(
             let Value::List(list) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "Tensor::cat: first argument must be a list of tensors, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let mut tensors = Vec::with_capacity(list.len());
@@ -2868,7 +2868,7 @@ pub fn call_tensor_associated(
                 let Value::Tensor(t) = item else {
                     return Err(MoraError::Runtime(format!(
                         "Tensor::cat: element {idx} must be a Tensor, got {}",
-                        crate::flow::type_name(item)
+                        crate::runtime::value_ops::type_name(item)
                     )));
                 };
                 tensors.push(Arc::clone(t));
@@ -2926,7 +2926,7 @@ pub fn call_tensor_associated(
             let Value::Tensor(weight) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "Tensor::embedding: first argument 'weight' must be a Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let (idx_shape, flat_indices) =
@@ -2958,7 +2958,7 @@ pub fn call_tensor_associated(
             let Value::Tensor(x) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "Tensor::rope: first argument 'x' must be a Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let pos_offset = match args.get(1) {
@@ -3218,7 +3218,7 @@ pub(crate) fn call_tensor_method_fbip(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "Tensor.with_grad(enabled?) expects bool, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -4222,7 +4222,7 @@ pub fn eval_tensor_binary_fbip(
                 return Err(MoraError::Runtime(format!(
                     "Unsupported tensor binary operands: tensor {:?} {}",
                     op,
-                    crate::flow::type_name(&scalar)
+                    crate::runtime::value_ops::type_name(&scalar)
                 )));
             };
             if t.dtype != s_dt {
@@ -4305,7 +4305,7 @@ pub fn eval_tensor_binary_fbip(
             let Some((s_dt, s_val)) = scalar_val_dtype_and_f64(&scalar) else {
                 return Err(MoraError::Runtime(format!(
                     "Unsupported tensor binary operands: {} {:?} tensor",
-                    crate::flow::type_name(&scalar),
+                    crate::runtime::value_ops::type_name(&scalar),
                     op
                 )));
             };
@@ -4387,9 +4387,9 @@ pub fn eval_tensor_binary_fbip(
         }
         (l, r) => Err(MoraError::Runtime(format!(
             "Unsupported tensor binary operands: {} {:?} {}",
-            crate::flow::type_name(&l),
+            crate::runtime::value_ops::type_name(&l),
             op,
-            crate::flow::type_name(&r)
+            crate::runtime::value_ops::type_name(&r)
         ))),
     }
 }
@@ -4408,8 +4408,8 @@ pub fn eval_tensor_matmul_tracked(
     let (Value::Tensor(a), Value::Tensor(b)) = (left, right) else {
         return Err(MoraError::Runtime(format!(
             "Tensor matmul (@) requires two tensors, got {} @ {}",
-            crate::flow::type_name(left),
-            crate::flow::type_name(right)
+            crate::runtime::value_ops::type_name(left),
+            crate::runtime::value_ops::type_name(right)
         )));
     };
 
@@ -4673,7 +4673,7 @@ fn flatten_nested_value(
         }
         other => Err(MoraError::Runtime(format!(
             "Tensor elements must be numeric or bool, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }

@@ -10,7 +10,7 @@ fn type_errors(source: &str) -> Vec<mora::common::type_error::TypeError> {
     errors
 }
 
-fn run(source: &str) -> mora::value::Value {
+fn run(source: &str) -> mora::runtime::value::Value {
     let (program, errors) = pipeline::compile(source).expect("compile mutability probe");
     assert!(errors.is_empty(), "unexpected type errors: {errors:?}");
     let program = Arc::new(program);
@@ -35,7 +35,7 @@ fn main() {
   local + point.x + values[0]
 }
 "#;
-    assert_eq!(run(source), mora::value::Value::Int(13));
+    assert_eq!(run(source), mora::runtime::value::Value::Int(13));
 }
 
 #[test]

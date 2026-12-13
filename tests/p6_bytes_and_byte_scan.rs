@@ -6,9 +6,9 @@ use std::sync::Arc;
 
 use mora::cli::bundle::{build_bytecode_file, try_run_bytecode_file};
 use mora::mir::control::OptLevel;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
     let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)

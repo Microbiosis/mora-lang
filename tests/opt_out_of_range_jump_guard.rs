@@ -182,7 +182,7 @@ fn deconstructed_body_keeps_a_terminating_jump() {
             .expect("execute");
         assert_eq!(
             v,
-            mora::value::Value::Int(7),
+            mora::runtime::value::Value::Int(7),
             "opt={opt:?} 应只走 then 分支"
         );
     }

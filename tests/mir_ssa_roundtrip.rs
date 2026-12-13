@@ -52,7 +52,7 @@ fn optimize_without_panic(source: &str, level: OptLevel) {
 /// 对 task 内显式 return 的程序，验证优化前后返回值一致。
 fn assert_task_equiv(source: &str) {
     let run =
-        |level: Option<OptLevel>| -> Result<(mora::value::Value, mora::value::Value), String> {
+        |level: Option<OptLevel>| -> Result<(mora::runtime::value::Value, mora::runtime::value::Value), String> {
             let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, level)
                 .map_err(|e| e.to_string())?;
             mora::mir::control::verify_program(&prog).map_err(|e| e.to_string())?;
@@ -113,7 +113,7 @@ fn task_arithmetic_equiv() {
 /// v0.75.6 曾因 Define src 未参与 rename（寄存器引用丢失）而失败；
 /// v0.75.7 修复后此场景必须等价。
 fn assert_top_level_equiv(source: &str) {
-    let run = |level: Option<OptLevel>| -> Result<mora::value::Value, String> {
+    let run = |level: Option<OptLevel>| -> Result<mora::runtime::value::Value, String> {
         let (prog, _witnesses) = mora::test_support::pipeline::compile_and_opt(source, level)
             .map_err(|e| e.to_string())?;
         mora::mir::control::verify_program(&prog).map_err(|e| e.to_string())?;

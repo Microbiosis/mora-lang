@@ -29,7 +29,7 @@
 //! 已经输出 `null`，两处此前**不一致**）。
 
 /// 跑一段源码，返回其末表达式值。
-fn run(src: &str) -> Result<mora::value::Value, String> {
+fn run(src: &str) -> Result<mora::runtime::value::Value, String> {
     use std::sync::Arc;
     let (prog, _w) = mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;
     let mut core = mora::test_support::pipeline::runtime();

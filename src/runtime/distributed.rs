@@ -22,7 +22,7 @@ use crate::error::{MoraError, MoraResult};
 use crate::runtime::profiler::TraceScope;
 use crate::runtime::reactor::{MoraTcpListener, MoraTcpStream};
 use crate::runtime::scheduler::{AsyncNotify, TaskContext, sleep};
-use crate::value::tensor::{Tensor, quantize_for_dtype};
+use crate::runtime::value::tensor::{Tensor, quantize_for_dtype};
 
 /// Reduction operator supported by `all_reduce` and `reduce_scatter`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

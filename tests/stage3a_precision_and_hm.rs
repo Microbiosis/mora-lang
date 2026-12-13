@@ -6,8 +6,8 @@
 //!   let-polymorphism with ML Value Restriction, Type::Error poison recovery,
 //!   BuiltinModule fail-closed diagnostics, and undefined free-function rejection.
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 use std::sync::Arc;
 
 fn typeck_errors(src: &str) -> Result<Vec<mora::common::type_error::TypeError>, String> {

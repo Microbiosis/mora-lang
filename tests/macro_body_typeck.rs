@@ -81,8 +81,8 @@
 //! 这正是 D273 里拒绝直接遍历 `sub_witnesses()` 的同一条理由：
 //! **假阳性比假阴性更糟。**
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 use std::sync::Arc;
 
 fn typeck_error_count(src: &str) -> usize {

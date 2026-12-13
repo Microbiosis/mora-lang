@@ -12,7 +12,7 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use crate::common::sync::Mutex;
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// One completed nanosecond trace span in Chrome Trace Event format (`ph = "X"`).
 #[derive(Debug, Clone)]

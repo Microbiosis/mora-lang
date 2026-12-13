@@ -226,8 +226,8 @@ fn d320_index_assign_is_canonical_and_mir_handler_exists() {
     assert_eq!(got.trim(), "[1, 99, 3]", "实得: {got}");
     // 该函数仍存在且被 handlers 调用（编译期即可见：能取到它的地址）。
     let _f: fn(
-        &mut mora::value::Value,
-        &mora::value::Value,
-        &mora::value::Value,
+        &mut mora::runtime::value::Value,
+        &mora::runtime::value::Value,
+        &mora::runtime::value::Value,
     ) -> mora::error::MoraResult<()> = mora::runtime::vm::index_assign_value;
 }

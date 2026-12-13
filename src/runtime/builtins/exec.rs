@@ -21,7 +21,7 @@ use crate::common::sync::Mutex;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::CoreRuntime;
 use crate::runtime::scheduler::{Select2, TaskContext, TaskScheduler, race2, sleep};
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 // ─── Native Async Semaphore ──────────────────────────────────────────────────
 
@@ -216,7 +216,7 @@ fn exec_parallel(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<Value> {
     let max_concurrent: usize = if args.len() >= 2 {
         match &args[1] {
             Value::Nil => cmds.len().max(1),
-            other => crate::flow::value_as_usize(other)
+            other => crate::runtime::value_ops::value_as_usize(other)
                 .map(|n| n.max(1))
                 .ok_or_else(|| {
                     MoraError::Runtime(
@@ -232,7 +232,7 @@ fn exec_parallel(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<Value> {
         match &args[2] {
             Value::Nil => None,
             other => {
-                let ms = crate::flow::value_as_usize(other).ok_or_else(|| {
+                let ms = crate::runtime::value_ops::value_as_usize(other).ok_or_else(|| {
                     MoraError::Runtime(
                         "exec.parallel: timeout_ms must be a non-negative number or nil"
                             .to_string(),
@@ -507,7 +507,7 @@ pub fn call_exec_method(core: &mut CoreRuntime, method: &str, args: &[Value]) ->
 #[cfg(test)]
 mod tests_v043_exec {
     use super::*;
-    use crate::value::Value;
+    use crate::runtime::value::Value;
 
     fn call_exec(method: &str, args: &[Value]) -> MoraResult<Value> {
         let mut core = crate::test_support::pipeline::runtime();

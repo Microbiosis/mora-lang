@@ -12,9 +12,14 @@ use crate::hir::{
     MacroScopeTable, NodeIdGen, NodeIdRef, children_of_expr, children_of_stmt,
 };
 
-use super::hygiene::MAX_TEMPLATE_DEPTH;
+/// Maximum owned-HIR template depth accepted before macro validation fails.
+pub(crate) const MAX_TEMPLATE_DEPTH: usize = 512;
 
-pub(super) type MacroEnvironment = Arc<RwLock<BTreeMap<String, Arc<MacroTemplate>>>>;
+/// Neutral macro namespace shared by templates from one definition module.
+pub type MacroEnvironment = Arc<RwLock<BTreeMap<String, Arc<MacroTemplate>>>>;
+
+/// Neutral template table keyed by source-visible macro name.
+pub type MacroTemplateMap = BTreeMap<String, MacroTemplate>;
 
 /// A macro body retained as owned HIR. Parameter occurrences remain ordinary
 /// `HirExprKind::Variable` placeholders until a call is instantiated.
@@ -64,7 +69,7 @@ impl Clone for MacroTemplate {
 }
 
 impl MacroTemplate {
-    pub(super) fn macro_names(&self) -> HashSet<String> {
+    pub(crate) fn macro_names(&self) -> HashSet<String> {
         self.definition_macros
             .read()
             .expect("macro environment lock must not be poisoned")
@@ -196,7 +201,7 @@ impl MacroTemplate {
 
 /// Remove macro definitions from executable HIR while retaining their owned
 /// bodies for deterministic, forward-reference-aware expansion.
-pub fn collect_templates(
+pub(crate) fn collect_templates(
     stmts: Vec<HirStmt>,
     binding_renames: BTreeMap<String, String>,
 ) -> (

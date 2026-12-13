@@ -7,14 +7,14 @@ use mora::common::diagnostic::Severity;
 use mora::common::ids::SourceId;
 use mora::common::types::EffectRow;
 use mora::hir::{ExpansionId, HirChildRef, HirExprKind, HirProgram, NodeIdGen, parse_hir};
+use mora::r#macro::{MAX_RECURSION_DEPTH, expand_macros};
 use mora::mir::control::{BuiltinFnId, OptLevel};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TestModuleSyntaxProjection;
 use mora::typeck::elaborate::elaborate;
-use mora::typeck::macros::{MAX_RECURSION_DEPTH, expand_macros};
 use mora::typeck::modules::VirtualModules;
 use mora::typeck::modules::graph::ModuleGraph;
-use mora::value::Value;
 
 fn expand(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
@@ -423,10 +423,17 @@ fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() 
 
     let unified = mora::pipeline::compile_source(source, None, OptLevel::None)
         .expect_err("the unified pipeline error must retain macro diagnostics");
-    assert_eq!(unified.diagnostics().len(), 1, "{unified:?}");
-    assert_eq!(unified.diagnostics()[0].code, "E3201");
+    let mora::pipeline::PipelineError::Typeck(errors) = unified else {
+        panic!("macro diagnostics must use the pipeline type channel: {unified:?}");
+    };
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let diagnostic = errors[0]
+        .diagnostic
+        .as_ref()
+        .expect("macro diagnostic must retain its structured payload");
+    assert_eq!(diagnostic.code, "E3201");
     assert!(
-        unified.diagnostics()[0]
+        diagnostic
             .notes
             .iter()
             .any(|note| note.contains("expansion backtrace"))

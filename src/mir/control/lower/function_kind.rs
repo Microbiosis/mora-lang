@@ -1,22 +1,22 @@
 //! Maps the shared HIR control-function boundary definition to MIR function kinds.
 
-use crate::error::{MoraError, MoraResult};
 use crate::hir::boundaries::{ControlFunctionBoundary, expr_boundary, stmt_boundary};
 use crate::hir::{HirExpr, HirStmt};
+use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::FunctionKind;
 
-pub(super) fn stmt_function_kind(stmt: &HirStmt) -> MoraResult<FunctionKind> {
+pub(super) fn stmt_function_kind(stmt: &HirStmt) -> LoweringResult<FunctionKind> {
     boundary_function_kind(stmt_boundary(&stmt.kind), "statement")
 }
 
-pub(super) fn expr_function_kind(expr: &HirExpr) -> MoraResult<FunctionKind> {
+pub(super) fn expr_function_kind(expr: &HirExpr) -> LoweringResult<FunctionKind> {
     boundary_function_kind(expr_boundary(&expr.kind), "expression")
 }
 
 fn boundary_function_kind(
     boundary: Option<ControlFunctionBoundary>,
     context: &str,
-) -> MoraResult<FunctionKind> {
+) -> LoweringResult<FunctionKind> {
     boundary
         .and_then(|boundary| match boundary {
             ControlFunctionBoundary::Function => Some(FunctionKind::Task),
@@ -31,7 +31,7 @@ fn boundary_function_kind(
             ControlFunctionBoundary::Kernel => None,
         })
         .ok_or_else(|| {
-            MoraError::Parse(format!(
+            LoweringError::Parse(format!(
                 "Compile error: MIR control-function lowering has no boundary for {context}"
             ))
         })

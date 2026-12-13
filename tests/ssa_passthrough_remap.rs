@@ -63,7 +63,8 @@ use std::sync::Arc;
 
 fn compile_and_verify(src: &str, level: OptLevel) -> mora::error::MoraResult<ControlProgram> {
     let (prog, _) = mora::test_support::pipeline::compile_and_opt(src, Some(level))?;
-    verify_program(&prog)?;
+    verify_program(&prog)
+        .map_err(|error| mora::error::MoraError::Parse(error.message().to_string()))?;
     Ok(prog)
 }
 

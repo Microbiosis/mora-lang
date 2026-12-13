@@ -36,7 +36,7 @@ fn e2e_arithmetic_runs() {
 #[test]
 fn e2e_let_visible_inside_later_blocks() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // let 在 if 块内可见
     let v = assert_source_ok("let mm = 5i\nif true { mm + 1i } else { 0i }");
     assert!(
@@ -70,7 +70,7 @@ fn e2e_let_visible_inside_later_blocks() {
 #[test]
 fn e2e_assign_statement_recognized() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let num = |v: Value| match v {
         Value::Int(n) => n as f64,
         Value::Float(n) => n,
@@ -139,7 +139,7 @@ fn e2e_loop_bodies_are_typechecked() {
     let v = assert_source_ok("for x in [1i, 2i] {\n  print(x)\n}\n42i");
     assert!(matches!(
         v,
-        mora::value::Value::Int(42) | mora::value::Value::Float(_)
+        mora::runtime::value::Value::Int(42) | mora::runtime::value::Value::Float(_)
     ));
 }
 
@@ -158,7 +158,7 @@ fn e2e_loop_bodies_are_typechecked() {
 #[test]
 fn e2e_numeric_tower_at_assign_and_unresolved_sites() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let num = |v: Value| match v {
         Value::Int(n) => n as f64,
         Value::Float(n) => n,
@@ -191,7 +191,7 @@ fn e2e_numeric_tower_at_assign_and_unresolved_sites() {
 #[test]
 fn e2e_numeric_tower_promotes_mixed_int_float() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // 混合算术：1i + 2.5 = 3.5（Float）
     let v = assert_source_ok("1i + 2.5");
     assert!(
@@ -251,7 +251,7 @@ fn e2e_nested_if_runs() {
 /// 对前者完全无感。fixture 末表达式即累加和，故可断言精确值 15。
 #[test]
 fn e2e_for_loop_runs() {
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let (last_expr, _) = assert_ok("for_loop.mora");
     let got = match last_expr {
         Value::Int(n) => n as f64,
@@ -281,7 +281,7 @@ fn e2e_match_default_runs() {
 #[test]
 fn e2e_match_with_arrow_form_matches_spec() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let s = |v: Value| match v {
         Value::String(x) => x,
         other => panic!("期望字符串，得到 {:?}", other),
@@ -317,7 +317,7 @@ fn e2e_match_with_arrow_form_matches_spec() {
 #[test]
 fn e2e_match_arm_body_need_not_match_scrutinee() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // body String / scrutinee Int —— 必须通过
     let v = assert_source_ok("match 1i {\n  1i => \"one\"\n  _ => \"other\"\n}");
     assert!(
@@ -358,7 +358,7 @@ fn e2e_match_arm_body_need_not_match_scrutinee() {
 #[test]
 fn e2e_match_guard_runs() {
     use e2e_helpers::assert_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let (last_expr, _) = assert_ok("match_guard.mora");
     let got: Vec<String> = match last_expr {
         Value::List(items) => items
@@ -680,7 +680,7 @@ fn module_objects_are_registered_in_globals() {
 #[test]
 fn e2e_continue_advances_for_loop_index() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let num = |v: Value| -> f64 {
         match v {
             Value::Int(n) => n as f64,
@@ -732,7 +732,7 @@ fn e2e_continue_advances_for_loop_index() {
 #[test]
 fn e2e_if_then_block_and_single_stmt_forms() {
     use e2e_helpers::{E2eResult, run_source};
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // 注：本测试关心的是「这些拼写能否解析 + 执行后是否继续到后续语句」，
     // 而 `run_source` 的 last_expr 取自顶层末表达式 —— 其取法对
     // `if … end` + 尾随表达式的形状不敏感（helper 语义），故这里断言
@@ -788,7 +788,7 @@ fn e2e_if_then_block_and_single_stmt_forms() {
 #[test]
 fn e2e_pipe_value_application_and_method_forms() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // §7.6 `5 |> double`（值应用）
     let v = assert_source_ok("let double = fn(x) { return x * 2 }\n5 |> double");
     let n = match v {
@@ -822,7 +822,7 @@ fn e2e_pipe_value_application_and_method_forms() {
 #[test]
 fn e2e_string_method_arities_match_runtime() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let s = |v: Value| match v {
         Value::String(x) => x,
         other => panic!("期望字符串，得到 {:?}", other),
@@ -856,8 +856,8 @@ fn e2e_string_method_arities_match_runtime() {
 /// 同样返回哨兵 0。改用真实分配的寄存器。
 #[test]
 fn e2e_empty_blocks_do_not_panic() {
+    use mora::runtime::value::Value;
     use mora::runtime::vm::execute_program;
-    use mora::value::Value;
     use std::sync::Arc;
     // 直调 `execute_program` 断言尾值 —— 与本文件其他条目的 helper 取法无关，
     // 直接验证「空块之后程序继续执行、返回尾值」。
@@ -902,7 +902,7 @@ fn e2e_empty_blocks_do_not_panic() {
 /// 尾部隐式 Return 不产生死节点、变参 `print` 被类型系统接受。
 #[test]
 fn e2e_loop_fixtures_exact_values() {
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let num = |v: Value| match v {
         Value::Int(n) => n as f64,
         Value::Float(n) => n,
@@ -939,7 +939,7 @@ fn e2e_loop_fixtures_exact_values() {
 #[test]
 fn e2e_variadic_print_accepted() {
     use e2e_helpers::assert_source_ok;
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     // 1/2/3 个实参都应通过类型检查并执行
     assert!(matches!(assert_source_ok("print(1i)"), Value::Nil));
     assert!(matches!(assert_source_ok("print(\"a\", 2i)"), Value::Nil));
@@ -953,7 +953,7 @@ fn e2e_variadic_print_accepted() {
 /// 循环累加结果仍可访问。锁定「DAG 节点执行上限静默截断循环后续语句」缺陷。
 #[test]
 fn e2e_loop_beyond_dag_limit_runs() {
-    use mora::value::Value;
+    use mora::runtime::value::Value;
     let (last_expr, _) = assert_ok("loop_beyond_dag_limit.mora");
     // sum(0..599) = 599*600/2 = 179700
     let got = match last_expr {

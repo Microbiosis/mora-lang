@@ -16,8 +16,8 @@ use std::sync::Arc;
 use crate::common::{BinaryOp, DType, ScalarValue};
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::autograd::{AutogradContext, AutogradTape, TapeNode, TapeOp};
-use crate::value::Value;
-use crate::value::tensor::{
+use crate::runtime::value::Value;
+use crate::runtime::value::tensor::{
     Tensor, checked_numel, eval_tensor_binary_tracked, eval_tensor_math_unary_tracked,
     eval_tensor_matmul_tracked, eval_tensor_neg_tracked,
 };
@@ -43,7 +43,7 @@ fn expect_tensor(v: Value, ctx: &str) -> MoraResult<Arc<Tensor>> {
         Value::Tensor(t) => Ok(t),
         other => Err(MoraError::Runtime(format!(
             "higher-order autograd ({ctx}): expected Tensor, got {}",
-            crate::flow::dynamic_type_name(&other)
+            crate::runtime::value_ops::dynamic_type_name(&other)
         ))),
     }
 }
@@ -149,7 +149,7 @@ fn t_matmul(a: &Arc<Tensor>, b: &Arc<Tensor>, ag: &mut AutogradContext) -> MoraR
         ),
         other => Err(MoraError::Runtime(format!(
             "higher-order autograd (matmul): unexpected value {}",
-            crate::flow::dynamic_type_name(&other)
+            crate::runtime::value_ops::dynamic_type_name(&other)
         ))),
     }
 }
@@ -269,7 +269,7 @@ fn t_rope(
     inverse: bool,
     ag: &mut AutogradContext,
 ) -> MoraResult<Arc<Tensor>> {
-    let out = crate::value::tensor::rope_allocated(a, pos_offset, theta, inverse)?;
+    let out = crate::runtime::value::tensor::rope_allocated(a, pos_offset, theta, inverse)?;
     Ok(ag.record_unary(a, out, |src| TapeOp::Rope {
         a: src,
         pos_offset,

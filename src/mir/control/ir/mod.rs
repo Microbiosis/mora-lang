@@ -19,8 +19,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::common::builtins::BuiltinKind;
 use crate::common::{BinaryOp, ScalarValue};
-use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::mir::control::error::{VerifyError, VerifyResult};
 
 /// Interned identifier index within a [`ControlProgram`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -318,31 +317,6 @@ pub enum ControlConst {
     BuiltinModule(BuiltinKind),
     /// Wave 3 Stage 3C: Internal sentinel instructing callee prologue to evaluate its default arg.
     MissingArg,
-}
-
-impl ControlConst {
-    /// Materialize this constant into a runtime [`Value`].
-    pub fn to_value(&self) -> Value {
-        match self {
-            Self::Nil => Value::Nil,
-            Self::Bool(b) => Value::Bool(*b),
-            Self::Int(i) => Value::Int(*i),
-            Self::Float(f) => Value::Float(*f),
-            Self::Scalar(s) => Value::Scalar(*s),
-            Self::String(s) => Value::String(s.clone()),
-            Self::Bytes(b) => Value::Bytes(crate::value::bytes::Bytes::from_slice(b)),
-            Self::Char(c) => Value::Char(*c),
-            Self::BuiltinFn(id) => Value::Builtin(match id {
-                BuiltinFnId::Print => BuiltinKind::Print,
-                BuiltinFnId::Range => BuiltinKind::Range,
-                BuiltinFnId::Len => BuiltinKind::Len,
-                BuiltinFnId::Tail => BuiltinKind::Tail,
-                _ => BuiltinKind::FreeFn(id.name()),
-            }),
-            Self::BuiltinModule(kind) => Value::Builtin(*kind),
-            Self::MissingArg => Value::MissingArg,
-        }
-    }
 }
 
 /// Unary register operations.

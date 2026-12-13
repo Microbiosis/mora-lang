@@ -154,7 +154,7 @@ pub fn is_known_tensor_assoc(name: &str) -> bool {
 /// 与 [`tensor_assoc_type`] 共用同一份参数归位与 dtype 规则：规则不接单（例如
 /// dtype 实参不是字面量）返回 `None`，只有能静态证明非法时才返回 `Some`。
 /// 目前覆盖 `randn` / `rand` 的浮点 dtype 守卫；运行时在
-/// [`crate::value::tensor::Tensor::randn`] 同样拒绝非浮点 dtype，静态检查把这类
+/// [`crate::runtime::value::tensor::Tensor::randn`] 同样拒绝非浮点 dtype，静态检查把这类
 /// 错误提前到编译期。
 pub fn tensor_assoc_violation(
     name: &str,

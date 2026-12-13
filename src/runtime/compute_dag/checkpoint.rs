@@ -20,7 +20,7 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::error::MoraResult;
-use crate::value::tensor::checked_numel;
+use crate::runtime::value::tensor::checked_numel;
 
 use super::{DagCostModel, DagMemoryPlan, DagNode, DagOp, TensorComputeDag};
 

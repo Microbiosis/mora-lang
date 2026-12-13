@@ -73,8 +73,8 @@ use mora::mir::control::{
     BasicBlock, BlockId, ControlConst, ControlFunction, ControlInst, ControlProgram,
     ControlTerminator, FnId, FunctionKind, SymbolTable, VReg,
 };
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 /// 走生产路径（`pipeline::compile_source` + `execute_program`）执行源码。
 fn run(src: &str) -> Result<Value, String> {

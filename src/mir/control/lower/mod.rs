@@ -24,8 +24,8 @@ pub(super) mod stmt;
 pub(super) mod tensor;
 pub(super) mod unpack;
 
-use crate::error::MoraResult;
 use crate::hir::{TypeckResults, TypedHirProgram};
+use crate::mir::control::error::LoweringError;
 use crate::mir::control::ir::{
     ControlInst, ControlProgram, ControlTerminator, FunctionKind, verify_program,
 };
@@ -36,7 +36,10 @@ use state::{FlowState, FuncScope, ProgramLowerer, ScopeStack};
 ///
 /// 顶层语句序列按尾位降低：最后一条语句的值成为 main 的返回值，与旧
 /// 序列降低的 in_tail = true 语义一致。
-pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram> {
+pub fn lower_typed(
+    typed: &TypedHirProgram,
+    results: &TypeckResults,
+) -> Result<ControlProgram, LoweringError> {
     let program = typed.program();
     let mut prog = ProgramLowerer::new(results);
     prog.load_imported_meta(typed.imported());
@@ -73,6 +76,6 @@ pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResu
         entry: main_id,
         globals: prog.globals,
     };
-    verify_program(&out)?;
+    verify_program(&out).map_err(|error| LoweringError::Parse(error.message().to_string()))?;
     Ok(out)
 }

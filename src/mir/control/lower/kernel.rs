@@ -5,8 +5,8 @@
 //! 保留为 `mir::control::lower` 的内部入口名，把调用转发到 hir 侧实现。
 
 use crate::common::kernel_ir::{KernelParam, KernelProgram, KernelSharedArray};
-use crate::error::{MoraError, MoraResult};
 use crate::hir::{HirStmt, kernel};
+use crate::mir::control::error::{LoweringError, LoweringResult};
 
 /// 把 HIR kernel 定义降低为带类型与 SharedSiteId 的 KernelProgram。
 pub(super) fn lower_hir_kernel(
@@ -14,7 +14,7 @@ pub(super) fn lower_hir_kernel(
     params: &[KernelParam],
     shared: &[KernelSharedArray],
     body: &[HirStmt],
-) -> MoraResult<KernelProgram> {
+) -> LoweringResult<KernelProgram> {
     kernel::lower_hir_kernel(name, params, shared, body)
-        .map_err(|error| MoraError::Parse(error.message().to_string()))
+        .map_err(|error| LoweringError::Parse(error.message().to_string()))
 }

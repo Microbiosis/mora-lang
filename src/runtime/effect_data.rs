@@ -10,14 +10,14 @@
 #[derive(Debug, Clone, PartialEq)]
 pub struct SendTask {
     pub target_node: String,
-    pub input: crate::value::Value,
+    pub input: crate::runtime::value::Value,
 }
 
 /// Aggregator 贡献记录。
 #[derive(Debug, Clone, PartialEq)]
 pub struct AggregatorContribution {
     pub name: String,
-    pub value: crate::value::Value,
+    pub value: crate::runtime::value::Value,
 }
 
 /// 一次执行产生的单个效应。与 `EffectRow` 的具名标签一一对应：
@@ -82,14 +82,14 @@ mod tests {
     fn send(target: &str, n: i64) -> Effect {
         Effect::Send(SendTask {
             target_node: target.to_string(),
-            input: crate::value::Value::Int(n),
+            input: crate::runtime::value::Value::Int(n),
         })
     }
 
     fn contribute(name: &str, n: i64) -> Effect {
         Effect::Contribute(AggregatorContribution {
             name: name.to_string(),
-            value: crate::value::Value::Int(n),
+            value: crate::runtime::value::Value::Int(n),
         })
     }
 

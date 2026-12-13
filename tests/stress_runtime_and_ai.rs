@@ -17,8 +17,8 @@ use mora::lsp::transport::{read_message, write_message};
 use mora::mir::control::{OptLevel, optimize_program};
 use mora::runtime::compute_dag::backend_for_device;
 use mora::runtime::scheduler::{TaskContext, TaskScheduler};
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Result<Value, String> {
     let (mut prog, witnesses) =

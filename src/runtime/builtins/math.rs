@@ -9,7 +9,8 @@
 
 use crate::common::ScalarValue;
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value::{self, Scalar};
+use crate::runtime::value::Value::{self, Scalar};
+use crate::runtime::value::tensor::{self, scalar_value_for_dtype};
 
 /// math.* builtin 入口分发（P6-1 Perceus/FBIP：按所有权消费张量实参以支持 64B 主机/VRAM 原地复用，并兼容自动微分磁带追踪）
 pub(crate) fn call_math_method_fbip(
@@ -28,7 +29,7 @@ pub(crate) fn call_math_method_fbip(
         let Some(Value::Tensor(t)) = args.into_iter().next() else {
             unreachable!("checked single Tensor argument above");
         };
-        return crate::value::tensor::eval_tensor_math_unary_fbip(t, method, autograd, fbip_stats);
+        return tensor::eval_tensor_math_unary_fbip(t, method, autograd, fbip_stats);
     }
     call_math_method(method, &args)
 }
@@ -143,7 +144,7 @@ fn unary_float<F: Fn(f64) -> f64>(args: &[Value], f: F) -> MoraResult<Value> {
     if let Some(Value::Scalar(s)) = args.first() {
         let out = f(s.as_f64());
         if s.dtype().is_float() {
-            return Ok(crate::value::tensor::scalar_value_for_dtype(out, s.dtype()));
+            return Ok(scalar_value_for_dtype(out, s.dtype()));
         }
         return Ok(Value::Float(out));
     }
@@ -167,13 +168,13 @@ fn binary_float<F: Fn(f64, f64) -> f64>(args: &[Value], f: F) -> MoraResult<Valu
                     a.dtype, b.dtype
                 )));
             }
-            let out_shape = crate::value::tensor::broadcast_runtime_shapes(&a.shape, &b.shape)?;
-            let numel = crate::value::tensor::checked_numel(&out_shape)?;
+            let out_shape = tensor::broadcast_runtime_shapes(&a.shape, &b.shape)?;
+            let numel = tensor::checked_numel(&out_shape)?;
             let fa = a.to_flat_vec();
             let fb = b.to_flat_vec();
             if a.shape == b.shape {
                 let out: Vec<f64> = fa.into_iter().zip(fb).map(|(x, y)| f(x, y)).collect();
-                return Ok(Value::Tensor(crate::value::tensor::Tensor::from_raw(
+                return Ok(Value::Tensor(tensor::Tensor::from_raw(
                     out,
                     out_shape,
                     a.dtype,
@@ -211,7 +212,7 @@ fn binary_float<F: Fn(f64, f64) -> f64>(args: &[Value], f: F) -> MoraResult<Valu
                     .collect();
                 out.push(f(a.get_at(&ca), b.get_at(&cb)));
             }
-            return Ok(Value::Tensor(crate::value::tensor::Tensor::from_raw(
+            return Ok(Value::Tensor(tensor::Tensor::from_raw(
                 out,
                 out_shape,
                 a.dtype,
@@ -230,10 +231,7 @@ fn binary_float<F: Fn(f64, f64) -> f64>(args: &[Value], f: F) -> MoraResult<Valu
         (Some(Value::Scalar(a)), Some(Value::Scalar(b)))
             if a.dtype() == b.dtype() && a.dtype().is_float() =>
         {
-            return Ok(crate::value::tensor::scalar_value_for_dtype(
-                f(a.as_f64(), b.as_f64()),
-                a.dtype(),
-            ));
+            return Ok(scalar_value_for_dtype(f(a.as_f64(), b.as_f64()), a.dtype()));
         }
         _ => {}
     }
@@ -272,10 +270,7 @@ fn unary_preserve(
         Some(Value::Float(n)) => Ok(Value::Float(float_fn(*n))),
         Some(Value::Scalar(s)) => {
             if s.dtype().is_float() {
-                Ok(crate::value::tensor::scalar_value_for_dtype(
-                    float_fn(s.as_f64()),
-                    s.dtype(),
-                ))
+                Ok(scalar_value_for_dtype(float_fn(s.as_f64()), s.dtype()))
             } else if let Some(n) = s.as_i64() {
                 Ok(Scalar(ScalarValue::from_i64_checked(int_fn(n), s.dtype())?))
             } else {

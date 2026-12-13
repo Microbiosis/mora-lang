@@ -4,7 +4,7 @@
 //! 设计原则：复用 broadcast 后的 list，避免重新实现数值提取。
 
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// stats.* builtin 入口分发
 pub fn call_stats_method(method: &str, args: &[Value]) -> MoraResult<Value> {
@@ -98,7 +98,7 @@ pub fn call_stats_method(method: &str, args: &[Value]) -> MoraResult<Value> {
             // 数值精度上 `2.0` 这类「浮点写的整数」仍应放行（`fract() == 0.0`），
             // 否则 dict 字面量给 `Float`（D98）会让 `histogram(xs, 2.0)` 崩。
             let bins = match args.get(1) {
-                Some(v) => crate::flow::value_as_f64(v)
+                Some(v) => crate::runtime::value_ops::value_as_f64(v)
                     .filter(|n| {
                         n.is_finite() && n.fract() == 0.0 && *n >= 0.0 && *n <= HISTOGRAM_MAX_BINS as f64
                     })

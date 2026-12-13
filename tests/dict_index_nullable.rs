@@ -4,10 +4,10 @@ use std::sync::Arc;
 
 use mora::common::types::Type;
 use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, parse_hir};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::pipeline::{compile_and_opt, runtime, type_errors};
 use mora::typeck::hir_hm::{HirInferOutput, infer_program};
-use mora::value::Value;
 
 fn infer(source: &str) -> (HirInferOutput, HirProgram) {
     let mut ids = NodeIdGen::new();

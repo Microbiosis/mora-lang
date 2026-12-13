@@ -7,7 +7,7 @@
 
 use crate::common::DType;
 use crate::error::{MoraError, MoraResult};
-use crate::value::tensor::{checked_numel, quantize_for_dtype};
+use crate::runtime::value::tensor::{checked_numel, quantize_for_dtype};
 
 const FA_BWD_BR: usize = 32;
 const FA_BWD_BC: usize = 32;

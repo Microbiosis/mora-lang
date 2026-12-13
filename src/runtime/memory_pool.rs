@@ -17,8 +17,8 @@ use crate::common::sync::Mutex;
 use crate::common::{DType, Device};
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::kv_cache::TriggeredWatermark;
-use crate::value::Value;
-use crate::value::tensor::{AlignedByteBuffer, Tensor, checked_numel};
+use crate::runtime::value::Value;
+use crate::runtime::value::tensor::{AlignedByteBuffer, Tensor, checked_numel};
 
 #[derive(Debug, Clone)]
 struct PoolWatermark {

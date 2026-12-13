@@ -4,8 +4,8 @@ use std::cell::Cell;
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 const PAYLOAD_BYTES: usize = 100_003;
 thread_local! {

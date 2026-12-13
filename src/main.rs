@@ -125,10 +125,10 @@ fn dispatch() -> i32 {
     // 未指定 → None → 走 MORA_OPT env 兜底。
     // 剥掉 flag 后重组 args，后续 match 逻辑不变（`--opt` 只在 args[1]，
     // 不进入子命令参数）。
-    let opt_level: Option<mora::mir::control::OptLevel> = args
+    let opt_level: Option<mora::pipeline::OptLevel> = args
         .get(1)
         .and_then(|a| a.strip_prefix("--opt="))
-        .and_then(mora::mir::control::OptLevel::from_arg);
+        .and_then(mora::pipeline::OptLevel::from_arg);
     let mut args = args;
     if opt_level.is_some() {
         args.remove(1);
@@ -202,7 +202,7 @@ fn print_banner() {
     eprintln!();
 }
 
-fn run_file(path: &str, opt_level: Option<mora::mir::control::OptLevel>) {
+fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
     // v0.104: I/O 失败以可读错误 + 退出码 1 报告（此前 `expect` panic ——
     // 路径不存在/无权限/是目录时打印 Rust panic 与回溯，退出码 101，
     // 与 typecheck 的 exit(2)、解析错误的 exit(2) 都不一致）。
@@ -247,7 +247,7 @@ fn run_file(path: &str, opt_level: Option<mora::mir::control::OptLevel>) {
     };
 
     let (entry, modules) = compiled.into_runtime_parts();
-    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let mut core = mora::runtime::CoreRuntime::default().with_precompiled_modules(modules);
     let prog_arc = std::sync::Arc::new(entry);
     let (_top_val, globals) =
         match mora::runtime::vm::execute_program(std::sync::Arc::clone(&prog_arc), &mut core) {
@@ -298,7 +298,7 @@ fn run_check(path: &str) {
     }
 }
 
-fn run_build(rest: &[String], opt_level: Option<mora::mir::control::OptLevel>) {
+fn run_build(rest: &[String], opt_level: Option<mora::pipeline::OptLevel>) {
     if rest.is_empty() {
         eprintln!("Usage: mora build <file.mora> [--emit-bc] [-o <output>]");
         process::exit(1);

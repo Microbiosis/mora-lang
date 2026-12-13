@@ -10,6 +10,8 @@
 /// 打开文档的缓存前端树（CST + HIR + 分析快照）。
 pub mod analysis;
 pub mod document;
+/// LSP-local protocol error contract.
+pub mod error;
 pub mod providers;
 pub mod server;
 pub mod transport;

@@ -10,13 +10,13 @@ use mora::hir::{
     expression_nodes, parse_hir,
 };
 use mora::mir::control::{OptLevel, lower_typed, verify_program};
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::test_support::pipeline::{runtime, type_errors};
 use mora::typeck::core::Checker;
 use mora::typeck::elaborate::{analyze_for_lsp, elaborate};
 use mora::typeck::hir_hm::infer_program;
 use mora::typeck::lint::any_density::{AnyCensus, AnyDensityConfig};
-use mora::value::Value;
 
 fn parse(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();

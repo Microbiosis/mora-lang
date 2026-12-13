@@ -3,7 +3,7 @@
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use mora::migrate::migrate_source;
+use mora::pipeline::migrate::migrate_source;
 use mora::syntax::format::format_document;
 use mora::syntax::parse_green_v2;
 use mora::test_support::{TempDir, TestModuleSyntaxProjection};

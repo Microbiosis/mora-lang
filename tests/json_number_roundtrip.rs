@@ -27,8 +27,8 @@
 //!
 //! ⚠ 若将来线格式改为能表达非有限值，本条会**红**（那时删掉该例外即可）。
 
-use mora::flow::{json_to_value, value_to_json};
-use mora::value::Value;
+use mora::runtime::value::Value;
+use mora::runtime::value::json::{json_to_value, value_to_json};
 
 fn rt(v: &Value) -> mora::error::MoraResult<Value> {
     json_to_value(&value_to_json(v))

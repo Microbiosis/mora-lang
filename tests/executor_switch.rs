@@ -7,8 +7,8 @@
 //! → `optimize_program`。
 //! 本测试走完整生产路径（`compile_and_opt` → `execute_program`）断言执行结果。
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 use std::sync::Arc;
 
 /// 生产路径执行：compile_and_opt → execute_program + run_main_task。

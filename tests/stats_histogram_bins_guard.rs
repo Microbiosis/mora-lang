@@ -35,10 +35,10 @@
 //! `HISTOGRAM_MAX_BINS = 1_000_000`（1e6 bin ≈ 8 MB）远超任何合理直方图用法。
 //! 目的是**不崩**，不是规定合理值。若认为过严/过松，改 `stats.rs` 里那一个常量即可。
 
-use mora::value::Value;
+use mora::runtime::value::Value;
 
 fn hist(bins: Value) -> Result<Value, String> {
-    let xs = Value::List(mora::value::list::List::from_vec(vec![
+    let xs = Value::List(mora::runtime::value::list::List::from_vec(vec![
         Value::Float(1.0),
         Value::Float(2.0),
         Value::Float(3.0),

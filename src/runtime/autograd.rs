@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use crate::common::{DType, Device};
 use crate::error::{MoraError, MoraResult};
-use crate::value::tensor::{RowNorm, Tensor, broadcast_runtime_shapes, checked_numel};
+use crate::runtime::value::tensor::{RowNorm, Tensor, broadcast_runtime_shapes, checked_numel};
 
 /// Unique handle `(tape_id, node_index)` attached to tracked [`Tensor`]s during differentiation.
 pub type TapeNodeId = (u64, usize);
@@ -839,7 +839,7 @@ impl AutogradTape {
                     theta,
                     inverse,
                 } => {
-                    let ga = crate::value::tensor::rope_flat(
+                    let ga = crate::runtime::value::tensor::rope_flat(
                         &g_out,
                         &node.shape,
                         *pos_offset,
@@ -1383,7 +1383,7 @@ impl AutogradTape {
                     theta,
                     inverse,
                 } => match tangents[*a].as_ref() {
-                    Some(da) => Some(crate::value::tensor::rope_flat(
+                    Some(da) => Some(crate::runtime::value::tensor::rope_flat(
                         da,
                         &node.shape,
                         *pos_offset,

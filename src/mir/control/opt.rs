@@ -4,7 +4,7 @@
 //! block parameters, preserving CFG invariants and strict [`Purity`] semantics:
 //! - [`Purity::Fallible`] and [`Purity::Effectful`] operations are never
 //!   discarded by DCE and never speculated out of loops by LICM.
-//! - Constant folding uses [`crate::flow::eval_binary`] directly for exact
+//! - Constant folding uses neutral `common::numeric` contracts for exact
 //!   numeric-tower parity with the runtime VM (and preserves runtime errors on
 //!   invalid ops like `1i / 0i`).
 //!
@@ -16,8 +16,9 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use crate::flow::eval_binary;
-use crate::value::Value;
+use crate::common::builtins::BuiltinKind;
+use crate::common::numeric::{float, guard, int};
+use crate::common::{BinaryOp, ScalarBinaryOut, ScalarValue};
 
 use super::liveness::{
     SlotLiveness, collect_pattern_globals, compute_private_main_globals, compute_slot_liveness,
@@ -151,17 +152,216 @@ fn const_is_truthy(c: &ControlConst) -> bool {
     }
 }
 
-fn value_to_control_const(v: &Value) -> Option<ControlConst> {
-    match v {
-        Value::Nil => Some(ControlConst::Nil),
-        Value::Bool(b) => Some(ControlConst::Bool(*b)),
-        Value::Int(i) => Some(ControlConst::Int(*i)),
-        Value::Float(f) => Some(ControlConst::Float(*f)),
-        Value::Scalar(s) => Some(ControlConst::Scalar(*s)),
-        Value::String(s) => Some(ControlConst::String(s.clone())),
-        Value::Bytes(b) => Some(ControlConst::Bytes(b.as_slice().to_vec())),
-        Value::Char(c) => Some(ControlConst::Char(*c)),
+fn fold_binary(left: &ControlConst, op: &BinaryOp, right: &ControlConst) -> Option<ControlConst> {
+    match op {
+        BinaryOp::Add => fold_add(left, right),
+        BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod | BinaryOp::Pow => {
+            fold_numeric_arith(left, op, right)
+        }
+        BinaryOp::MatMul => None,
+        BinaryOp::Equal => Some(ControlConst::Bool(const_values_equal(left, right))),
+        BinaryOp::NotEqual => Some(ControlConst::Bool(!const_values_equal(left, right))),
+        BinaryOp::Greater | BinaryOp::Less | BinaryOp::GreaterEqual | BinaryOp::LessEqual => {
+            fold_order(left, op, right)
+        }
+        BinaryOp::BitAnd | BinaryOp::BitOr | BinaryOp::BitXor | BinaryOp::Shl | BinaryOp::Shr => {
+            fold_bitwise(left, op, right)
+        }
+    }
+}
+
+fn fold_add(left: &ControlConst, right: &ControlConst) -> Option<ControlConst> {
+    if matches!(left, ControlConst::Scalar(_)) || matches!(right, ControlConst::Scalar(_)) {
+        match (left, right) {
+            (ControlConst::String(a), _) => {
+                return Some(ControlConst::String(format!("{a}{}", display_const(right))));
+            }
+            (_, ControlConst::String(b)) => {
+                return Some(ControlConst::String(format!("{}{b}", display_const(left))));
+            }
+            (ControlConst::Scalar(a), ControlConst::Scalar(b)) => {
+                return scalar_binary_result(*a, *b, &BinaryOp::Add);
+            }
+            _ => return None,
+        }
+    }
+    match (left, right) {
+        (
+            ControlConst::Int(_) | ControlConst::Float(_),
+            ControlConst::Int(_) | ControlConst::Float(_),
+        ) => fold_numeric_arith(left, &BinaryOp::Add, right),
+        (ControlConst::Bytes(a), ControlConst::Bytes(b)) => {
+            let mut bytes = Vec::with_capacity(a.len() + b.len());
+            bytes.extend_from_slice(a);
+            bytes.extend_from_slice(b);
+            Some(ControlConst::Bytes(bytes))
+        }
+        (ControlConst::String(a), ControlConst::String(b)) => {
+            Some(ControlConst::String(format!("{a}{b}")))
+        }
+        (ControlConst::String(a), _) => {
+            Some(ControlConst::String(format!("{a}{}", display_const(right))))
+        }
+        (_, ControlConst::String(b)) => {
+            Some(ControlConst::String(format!("{}{b}", display_const(left))))
+        }
         _ => None,
+    }
+}
+
+fn fold_numeric_arith(
+    left: &ControlConst,
+    op: &BinaryOp,
+    right: &ControlConst,
+) -> Option<ControlConst> {
+    match (left, right) {
+        (ControlConst::Int(a), ControlConst::Int(b)) => {
+            int::arith(op, *a, *b).ok().map(ControlConst::Int)
+        }
+        (ControlConst::Float(a), ControlConst::Float(b)) => {
+            float::arith(op, *a, *b).ok().map(ControlConst::Float)
+        }
+        (ControlConst::Int(a), ControlConst::Float(b)) => {
+            if !guard::int_fits_float_exactly(*a) {
+                return None;
+            }
+            float::arith(op, *a as f64, *b)
+                .ok()
+                .map(ControlConst::Float)
+        }
+        (ControlConst::Float(a), ControlConst::Int(b)) => {
+            if !guard::int_fits_float_exactly(*b) {
+                return None;
+            }
+            float::arith(op, *a, *b as f64)
+                .ok()
+                .map(ControlConst::Float)
+        }
+        _ => None,
+    }
+}
+
+fn fold_order(left: &ControlConst, op: &BinaryOp, right: &ControlConst) -> Option<ControlConst> {
+    let ordering = match (left, right) {
+        (ControlConst::Int(a), ControlConst::Int(b)) => Some(int::cmp(*a, *b)),
+        (ControlConst::Float(a), ControlConst::Float(b)) => float::cmp(*a, *b),
+        (ControlConst::Int(a), ControlConst::Float(b)) => {
+            if !guard::int_fits_float_exactly(*a) {
+                return None;
+            }
+            float::cmp(*a as f64, *b)
+        }
+        (ControlConst::Float(a), ControlConst::Int(b)) => {
+            if !guard::int_fits_float_exactly(*b) {
+                return None;
+            }
+            float::cmp(*a, *b as f64)
+        }
+        _ => return None,
+    };
+    let result = match ordering {
+        None => false,
+        Some(ordering) => match op {
+            BinaryOp::Greater => ordering == std::cmp::Ordering::Greater,
+            BinaryOp::Less => ordering == std::cmp::Ordering::Less,
+            BinaryOp::GreaterEqual => ordering != std::cmp::Ordering::Less,
+            BinaryOp::LessEqual => ordering != std::cmp::Ordering::Greater,
+            _ => return None,
+        },
+    };
+    Some(ControlConst::Bool(result))
+}
+
+fn fold_bitwise(left: &ControlConst, op: &BinaryOp, right: &ControlConst) -> Option<ControlConst> {
+    let (ControlConst::Int(a), ControlConst::Int(b)) = (left, right) else {
+        return None;
+    };
+    let result = match op {
+        BinaryOp::BitAnd => a & b,
+        BinaryOp::BitOr => a | b,
+        BinaryOp::BitXor => a ^ b,
+        BinaryOp::Shl => a.wrapping_shl((*b as u32) & 63),
+        BinaryOp::Shr => a.wrapping_shr((*b as u32) & 63),
+        _ => return None,
+    };
+    Some(ControlConst::Int(result))
+}
+
+fn scalar_binary_result(a: ScalarValue, b: ScalarValue, op: &BinaryOp) -> Option<ControlConst> {
+    match ScalarValue::eval_binary(op, a, b).ok()? {
+        ScalarBinaryOut::Scalar(value) => Some(ControlConst::Scalar(value)),
+        ScalarBinaryOut::Bool(value) => Some(ControlConst::Bool(value)),
+    }
+}
+
+fn const_values_equal(left: &ControlConst, right: &ControlConst) -> bool {
+    match (left, right) {
+        (ControlConst::Nil, ControlConst::Nil) => true,
+        (ControlConst::Bool(a), ControlConst::Bool(b)) => a == b,
+        (ControlConst::Int(a), ControlConst::Int(b)) => a == b,
+        (ControlConst::Float(a), ControlConst::Float(b)) => a == b,
+        (ControlConst::Int(a), ControlConst::Float(b)) => {
+            guard::int_fits_float_exactly(*a) && *a as f64 == *b
+        }
+        (ControlConst::Float(a), ControlConst::Int(b)) => {
+            guard::int_fits_float_exactly(*b) && *a == *b as f64
+        }
+        (ControlConst::Scalar(a), ControlConst::Scalar(b)) => a == b,
+        (ControlConst::String(a), ControlConst::String(b)) => a == b,
+        (ControlConst::Bytes(a), ControlConst::Bytes(b)) => a == b,
+        (ControlConst::Char(a), ControlConst::Char(b)) => a == b,
+        _ => false,
+    }
+}
+
+fn builtin_kind(id: BuiltinFnId) -> BuiltinKind {
+    match id {
+        BuiltinFnId::Print => BuiltinKind::Print,
+        BuiltinFnId::Range => BuiltinKind::Range,
+        BuiltinFnId::Len => BuiltinKind::Len,
+        BuiltinFnId::Tail => BuiltinKind::Tail,
+        _ => BuiltinKind::FreeFn(id.name()),
+    }
+}
+
+fn display_const(value: &ControlConst) -> String {
+    match value {
+        ControlConst::Nil => "nil".to_string(),
+        ControlConst::Bool(value) => value.to_string(),
+        ControlConst::Int(value) => value.to_string(),
+        ControlConst::Float(value) => {
+            if value.is_nan() {
+                "nan".to_string()
+            } else if value.is_infinite() {
+                if *value > 0.0 { "inf" } else { "-inf" }.to_string()
+            } else if value.fract() == 0.0 {
+                format!("{value:.1}")
+            } else {
+                value.to_string()
+            }
+        }
+        ControlConst::Scalar(value) => value.to_string(),
+        ControlConst::String(value) => value.clone(),
+        ControlConst::Bytes(bytes) => {
+            let mut out = String::from("b\"");
+            for byte in bytes {
+                match *byte {
+                    b'\\' => out.push_str("\\\\"),
+                    b'"' => out.push_str("\\\""),
+                    b'\n' => out.push_str("\\n"),
+                    b'\r' => out.push_str("\\r"),
+                    b'\t' => out.push_str("\\t"),
+                    0x20..=0x7e => out.push(*byte as char),
+                    other => out.push_str(&format!("\\x{other:02x}")),
+                }
+            }
+            out.push('"');
+            out
+        }
+        ControlConst::Char(value) => value.to_string(),
+        ControlConst::BuiltinFn(id) => format!("<builtin {}>", builtin_kind(*id)),
+        ControlConst::BuiltinModule(kind) => format!("<builtin {kind}>"),
+        ControlConst::MissingArg => "<missing_arg>".to_string(),
     }
 }
 
@@ -238,8 +438,7 @@ fn const_and_copy_prop(func: &mut ControlFunction) -> bool {
                 }
                 ControlInst::Binary(dst, lhs, op, rhs) => {
                     if let (Some(lc), Some(rc)) = (consts.get(lhs), consts.get(rhs))
-                        && let Ok(val) = eval_binary(lc.to_value(), op, rc.to_value())
-                        && let Some(folded) = value_to_control_const(&val)
+                        && let Some(folded) = fold_binary(lc, op, rc)
                     {
                         let d = *dst;
                         consts.insert(d, folded.clone());

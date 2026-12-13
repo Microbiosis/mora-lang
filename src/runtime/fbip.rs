@@ -7,7 +7,7 @@
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 #[cfg(debug_assertions)]
 use std::cell::Cell;

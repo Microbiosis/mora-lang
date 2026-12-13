@@ -13,9 +13,9 @@ use mora::hir::{
     HirCallee, HirChildRef, HirExprKind, HirProgram, NodeIdGen, TypedHirProgram, parse_hir,
 };
 use mora::mir::control::{OptLevel, lower_typed, verify_program};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 
 fn parse(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();

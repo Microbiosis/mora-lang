@@ -12,9 +12,9 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::mir::control::{ControlInst, OptLevel, optimize_program};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 
 fn run_at(src: &str, level: OptLevel) -> Value {
     let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_opt(src, Some(level))
@@ -1173,7 +1173,7 @@ out.push(result).push(hits)
     let mut left = String::with_capacity(64);
     left.push_str("mora");
     let original = left.as_ptr();
-    let Value::String(joined) = mora::flow::eval_binary(
+    let Value::String(joined) = mora::runtime::value_ops::eval_binary(
         Value::String(left),
         &mora::common::BinaryOp::Add,
         Value::String("语言".into()),

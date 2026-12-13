@@ -4,7 +4,8 @@
 //! 不引入新类型，复用 list — 与 §3 既有列表广播/reshape 风格一致。
 
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::runtime::value::Value;
+use crate::runtime::value::tensor::{Tensor, eval_tensor_matmul};
 
 /// linalg.* builtin 入口分发
 pub fn call_linalg_method(method: &str, args: &[Value]) -> MoraResult<Value> {
@@ -17,10 +18,7 @@ pub fn call_linalg_method(method: &str, args: &[Value]) -> MoraResult<Value> {
                         a.shape, b.shape
                     )));
                 }
-                return crate::value::tensor::eval_tensor_matmul(
-                    &Value::Tensor(std::sync::Arc::clone(a)),
-                    &Value::Tensor(std::sync::Arc::clone(b)),
-                );
+                return eval_tensor_matmul(&Value::Tensor(a.clone()), &Value::Tensor(b.clone()));
             }
             let a = expect_f64_vec(args.first(), "linalg.dot")?;
             let b = expect_f64_vec(args.get(1), "linalg.dot")?;
@@ -47,7 +45,7 @@ pub fn call_linalg_method(method: &str, args: &[Value]) -> MoraResult<Value> {
                     )));
                 }
                 let out = cross(&a.to_flat_vec(), &b.to_flat_vec())?;
-                return Ok(Value::Tensor(crate::value::tensor::Tensor::from_raw(
+                return Ok(Value::Tensor(Tensor::from_raw(
                     out,
                     vec![3],
                     a.dtype,
@@ -85,7 +83,7 @@ pub fn call_linalg_method(method: &str, args: &[Value]) -> MoraResult<Value> {
         }
         "matmul" => {
             if let (Some(Value::Tensor(_)), Some(Value::Tensor(_))) = (args.first(), args.get(1)) {
-                return crate::value::tensor::eval_tensor_matmul(&args[0], &args[1]);
+                return eval_tensor_matmul(&args[0], &args[1]);
             }
             let a = expect_f64_matrix(args.first(), "linalg.matmul")?;
             let b = expect_f64_matrix(args.get(1), "linalg.matmul")?;

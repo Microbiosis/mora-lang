@@ -1,13 +1,13 @@
 //! v0.110.1: First-class `mora fmt` source formatter CLI.
 //!
-//! 与 `mora-lsp` 共享唯一 CST 格式化器（`crate::syntax::format::format_document`），
+//! 与 `mora-lsp` 共享唯一 CST 格式化器（经 `crate::pipeline::format_source`），
 //! 因此 CLI 与编辑器保存时格式化结果逐字节一致。
 
 use std::fs;
 use std::io::{self, Read, Write};
 use std::path::{Path, PathBuf};
 
-use crate::syntax::format::format_document;
+use crate::pipeline::format_source;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",
@@ -108,7 +108,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
             return 1;
         }
         let src = crate::cli::strip_bom(&raw);
-        let formatted = format_document(src);
+        let formatted = format_source(src);
         if check_only {
             if formatted != src {
                 eprintln!("<stdin>");
@@ -147,7 +147,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        let formatted = format_document(&src);
+        let formatted = format_source(&src);
         if let Err(e) = io::stdout().write_all(formatted.as_bytes()) {
             eprintln!("mora fmt: failed to write stdout: {e}");
             return 1;
@@ -166,7 +166,7 @@ pub fn run_fmt(args: &[String]) -> i32 {
                 return 1;
             }
         };
-        let formatted = format_document(&src);
+        let formatted = format_source(&src);
         if formatted != src {
             if check_only {
                 unformatted.push(path.clone());

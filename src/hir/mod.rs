@@ -12,7 +12,8 @@
 //! 并保留 transition re-export。
 //!
 //! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，由
-//! `typeck::macros::expand_macros` 在类型检查与 lowering 之前展开为普通 HIR。
+//! `macro::expand_macros` 在类型检查与 lowering 之前展开为普通 HIR；
+//! 本模块只拥有中立模板数据，不依赖宏算法层。
 
 pub(crate) mod boundaries;
 pub mod clone;
@@ -21,6 +22,8 @@ pub mod id;
 pub mod kernel;
 pub mod literal_syntax;
 pub mod lower;
+/// Neutral owned-HIR macro template data; algorithms live in `crate::r#macro`.
+pub mod macros;
 pub mod node;
 pub mod program;
 pub mod results;

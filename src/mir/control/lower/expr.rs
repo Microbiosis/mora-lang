@@ -7,11 +7,11 @@
 use crate::common::BinaryOp;
 use crate::common::results::{MethodMember, TensorLoweringOperation};
 use crate::common::types::Type;
-use crate::error::{MoraError, MoraResult};
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirSelectArm, HirSliceAxis,
     HirSpawnTarget, HirStmt,
 };
+use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlSelectArm,
     ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId, UnaryOp, VReg,
@@ -30,7 +30,7 @@ pub(super) fn lower_expr(
     prog: &mut ProgramLowerer<'_>,
     expr: &HirExpr,
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     if matches!(
         &expr.kind,
         HirExprKind::Binary { .. }
@@ -58,7 +58,7 @@ fn lower_expr_chain(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
     root: &HirExpr,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     use crate::common::builtins::BuiltinKind;
 
     enum ChainTask<'a> {
@@ -129,7 +129,7 @@ fn lower_expr_chain(
         method: &'a str,
         args: &'a [HirExpr],
         named_args: &'a [(String, HirExpr)],
-    ) -> MoraResult<()> {
+    ) -> LoweringResult<()> {
         let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
         let field_syntax = matches!(call.kind, HirExprKind::Field { .. });
         let resolution = prog.results.method_resolution(call.id());
@@ -137,7 +137,7 @@ fn lower_expr_chain(
             && let Some(Type::BuiltinModule(module)) = resolution.map(|resolved| &resolved.receiver)
         {
             let kind = module_object_by_name(module).ok_or_else(|| {
-                MoraError::Other(format!(
+                LoweringError::Other(format!(
                     "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
                     call.id().get()
                 ))
@@ -464,7 +464,7 @@ fn lower_expr_single(
     prog: &mut ProgramLowerer<'_>,
     expr: &HirExpr,
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     prog.validate_expr(expr)?;
     match &expr.kind {
         HirExprKind::Literal(_) => {
@@ -544,7 +544,7 @@ fn lower_expr_single(
                 generics,
             } = &cast.target
             else {
-                return Err(MoraError::Other(format!(
+                return Err(LoweringError::Other(format!(
                     "internal error: lowering expected a trait-object cast target at node #{}",
                     expr.id().get()
                 )));
@@ -578,7 +578,7 @@ fn lower_expr_single(
                     missing_conclusion(expr, "expr_types", "folded numeric cast type")
                 })?;
                 if &constant.ty != expected_ty {
-                    return Err(MoraError::Other(format!(
+                    return Err(LoweringError::Other(format!(
                         "internal error: folded numeric cast type mismatch at node #{}",
                         expr.id().get()
                     )));
@@ -606,7 +606,7 @@ fn lower_expr_single(
                 checked,
             } = plan
             else {
-                return Err(MoraError::Other(format!(
+                return Err(LoweringError::Other(format!(
                     "internal error: numeric 'as' node #{} has a non-As CastPlan",
                     expr.id().get()
                 )));
@@ -635,7 +635,7 @@ fn lower_expr_single(
             Ok(FlowState::Active(dst))
         }
 
-        HirExprKind::Quasiquote { .. } => Err(MoraError::Parse(
+        HirExprKind::Quasiquote { .. } => Err(LoweringError::Parse(
             "runtime quasiquote is not supported; quasiquote templates are compile-time macro data"
                 .to_string(),
         )),
@@ -834,18 +834,18 @@ fn lower_expr_single(
 
         HirExprKind::Spawn { target } => lower_spawn(stack, prog, expr, target),
 
-        HirExprKind::Tuple(_) => Err(MoraError::Parse(
+        HirExprKind::Tuple(_) => Err(LoweringError::Parse(
             "元组表达式没有运行时表示，无法降低到 ControlProgram".to_string(),
         )),
     }
 }
 
 /// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
-fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> MoraResult<SymId> {
+fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymId> {
     match &key.kind {
         HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),
         HirExprKind::Variable(name) => Ok(prog.intern(name)),
-        _ => Err(MoraError::Parse(
+        _ => Err(LoweringError::Parse(
             "字典字面量的键必须是标识符或字符串字面量".to_string(),
         )),
     }
@@ -862,7 +862,7 @@ fn resolve_callee_target(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
     callee: &HirCallee,
-) -> MoraResult<Option<ResolvedCallee>> {
+) -> LoweringResult<Option<ResolvedCallee>> {
     match callee {
         HirCallee::Evaluated(e) => {
             let creg = match lower_expr(stack, prog, e, false)? {
@@ -917,7 +917,7 @@ fn lower_spawn(
     prog: &mut ProgramLowerer<'_>,
     spawn: &HirExpr,
     target: &HirSpawnTarget,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     prog.validate_spawn_target(spawn, target)?;
     let compiled_target = match target {
         HirSpawnTarget::MethodCall {
@@ -991,7 +991,7 @@ fn lower_spawn(
                     return Ok(FlowState::Terminated);
                 };
                 let ResolvedCallee::Target(ct) = resolved else {
-                    return Err(MoraError::Runtime(
+                    return Err(LoweringError::Runtime(
                         "spawn target must be a callable function or task".to_string(),
                     ));
                 };
@@ -1037,7 +1037,7 @@ pub(super) fn lower_select(
     prog: &mut ProgramLowerer<'_>,
     arms: &[HirSelectArm],
     kind: FunctionKind,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let mut compiled_arms = Vec::with_capacity(arms.len());
     for arm in arms {
         match arm {
@@ -1170,7 +1170,7 @@ fn lower_call(
     args: &[HirExpr],
     named_args: &[(String, HirExpr)],
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     // HirCallee::Method(obj, m)：args[0] 当接收者，或零实参时回落读取变量 obj
     //（与 typeck 侧口径一致）。
     if let HirCallee::Method(obj, method) = callee {
@@ -1221,7 +1221,7 @@ fn lower_call(
         let method_sym = prog.intern(method);
         if let Type::BuiltinModule(module) = &resolution.receiver {
             let kind = module_object_by_name(module).ok_or_else(|| {
-                MoraError::Other(format!(
+                LoweringError::Other(format!(
                     "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
                     call.id().get()
                 ))
@@ -1364,7 +1364,7 @@ fn lower_call(
             let arg = arg_regs
                 .into_iter()
                 .next()
-                .ok_or_else(|| MoraError::Parse("Unary not expects 1 argument".to_string()))?;
+                .ok_or_else(|| LoweringError::Parse("Unary not expects 1 argument".to_string()))?;
             let dst = stack.current_mut().alloc_reg();
             stack
                 .current_mut()
@@ -1375,7 +1375,7 @@ fn lower_call(
             let arg = arg_regs
                 .into_iter()
                 .next()
-                .ok_or_else(|| MoraError::Parse("Unary - expects 1 argument".to_string()))?;
+                .ok_or_else(|| LoweringError::Parse("Unary - expects 1 argument".to_string()))?;
             let dst = stack.current_mut().alloc_reg();
             stack
                 .current_mut()
@@ -1386,7 +1386,7 @@ fn lower_call(
             let arg = arg_regs
                 .into_iter()
                 .next()
-                .ok_or_else(|| MoraError::Parse("assert expects 1 argument".to_string()))?;
+                .ok_or_else(|| LoweringError::Parse("assert expects 1 argument".to_string()))?;
             let dst = stack.current_mut().alloc_reg();
             stack.current_mut().emit(ControlInst::Assert(dst, arg));
             Ok(FlowState::Active(dst))
@@ -1416,13 +1416,13 @@ fn lower_call(
                     for (kw, r) in named_regs {
                         let Some(idx) = param_specs.iter().position(|(pname, _)| pname == &kw)
                         else {
-                            return Err(MoraError::Parse(format!(
+                            return Err(LoweringError::Parse(format!(
                                 "unknown keyword argument '{}' in call",
                                 kw
                             )));
                         };
                         if slots[idx].is_some() {
-                            return Err(MoraError::Parse(format!(
+                            return Err(LoweringError::Parse(format!(
                                 "multiple values provided for parameter '{}'",
                                 kw
                             )));
@@ -1437,7 +1437,7 @@ fn lower_call(
                             let missing = stack.current_mut().emit_const(ControlConst::MissingArg);
                             out_args.push(missing);
                         } else {
-                            return Err(MoraError::Parse(format!(
+                            return Err(LoweringError::Parse(format!(
                                 "missing required argument '{}'",
                                 pname
                             )));
@@ -1486,7 +1486,7 @@ fn lower_if(
     then_branch: &HirStmt,
     else_branch: Option<&HirStmt>,
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let cond_reg = match lower_expr(stack, prog, cond, false)? {
         FlowState::Active(r) => r,
         FlowState::Terminated => return Ok(FlowState::Terminated),
@@ -1557,7 +1557,7 @@ fn lower_match(
     scrutinee: &HirExpr,
     arms: &[HirMatchArm],
     in_tail: bool,
-) -> MoraResult<FlowState> {
+) -> LoweringResult<FlowState> {
     let scrut_reg = match lower_expr(stack, prog, scrutinee, false)? {
         FlowState::Active(r) => r,
         FlowState::Terminated => return Ok(FlowState::Terminated),

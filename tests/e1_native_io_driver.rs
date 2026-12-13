@@ -12,8 +12,8 @@ use std::time::{Duration, Instant};
 
 use mora::runtime::reactor::{AsyncTcpListener, AsyncTcpStream};
 use mora::runtime::scheduler::TaskContext;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn reactor_source() -> &'static str {
     include_str!("../src/runtime/reactor.rs")

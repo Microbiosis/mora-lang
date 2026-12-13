@@ -10,6 +10,7 @@
 //! 本模块的构建计数器用于测试断言（单请求期间所有计数都不增长）。
 
 use std::cell::Cell;
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
@@ -17,9 +18,14 @@ use crate::common::ids::SourceId;
 use crate::common::source::SourceText;
 use crate::common::span::SourceSpan;
 use crate::common::type_error::TypeError;
+use crate::hir::clone::{CloneCtx, clone_stmt};
 use crate::hir::program::HirProgram;
+use crate::hir::scope::MacroScopeTable;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::lsp::analysis::AnalysisSnapshot;
+use crate::r#macro::{
+    expand_macros, expand_macros_with_imports, expand_prepared_program, prepare_macros_with_imports,
+};
 use crate::syntax::green::GreenNode;
 use crate::typeck::modules::graph::{
     ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
@@ -142,6 +148,114 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
         }
         Ok(program)
     }
+}
+
+fn prepare_lsp_graph_macros(graph: &mut ModuleGraph) -> Vec<TypeError> {
+    let mut errors = Vec::new();
+    for module in graph.topological_order().to_vec() {
+        if module == graph.root() {
+            continue;
+        }
+        graph.refresh_imported_symbols(module);
+        let path = graph
+            .module(module)
+            .map(|info| info.path.clone())
+            .expect("topological order must contain only resolved modules");
+        let imported_templates = graph
+            .imported_macro_templates(module)
+            .into_iter()
+            .map(|(name, template)| (name, template.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let imported_template_refs = imported_templates
+            .iter()
+            .map(|(name, template)| (name.clone(), template))
+            .collect::<BTreeMap<_, _>>();
+        let imported_bindings = graph.imported_macro_bindings(module);
+        let program = graph
+            .take_program(module)
+            .expect("resolved non-root module must retain its HIR for macro preparation");
+        let prepared = match prepare_macros_with_imports(
+            program,
+            &imported_template_refs,
+            &imported_bindings,
+            Some(module),
+        ) {
+            Ok(prepared) => prepared,
+            Err(diagnostics) => {
+                errors.extend(diagnostics.into_iter().map(|diagnostic| {
+                    let mut error = TypeError::from_diagnostic(diagnostic);
+                    error.prefix_message(&format!("in imported module '{path}': "));
+                    error
+                }));
+                return errors;
+            }
+        };
+        let exported_templates = prepared
+            .local_templates
+            .iter()
+            .filter(|(_, template)| template.exported)
+            .map(|(name, template)| (name.clone(), template.clone()))
+            .collect();
+        let visible_templates = prepared.templates.clone();
+        let projection = clone_program_for_projection(&prepared.program);
+        let expanded =
+            match expand_prepared_program(projection, &mut NodeIdGen::new(), &visible_templates) {
+                Ok(program) => program,
+                Err(diagnostics) => {
+                    errors.extend(diagnostics.into_iter().map(|diagnostic| {
+                        let mut error = TypeError::from_diagnostic(diagnostic);
+                        error.prefix_message(&format!("in imported module '{path}': "));
+                        error
+                    }));
+                    return errors;
+                }
+            };
+        graph.install_prepared_module(
+            module,
+            prepared.program,
+            exported_templates,
+            visible_templates,
+            expanded,
+        );
+    }
+    graph.refresh_root_symbols();
+    errors
+}
+
+fn clone_program_for_projection(program: &HirProgram) -> HirProgram {
+    let mut ids = NodeIdGen::new();
+    let mut scopes = MacroScopeTable::default();
+    let mut ctx = CloneCtx::new(&mut ids, &mut scopes, None, None);
+    let stmts = program
+        .stmts
+        .iter()
+        .map(|stmt| clone_stmt(stmt, &mut ctx))
+        .collect();
+    let mut clone = HirProgram::new(stmts);
+    clone.macro_scopes = scopes;
+    clone.export_aliases = program.export_aliases().clone();
+    clone.closure_exports = program.closure_exports().clone();
+    clone
+}
+
+fn expand_lsp_root_macros(
+    graph: &ModuleGraph,
+    program: HirProgram,
+) -> Result<HirProgram, Vec<TypeError>> {
+    let imported_templates = graph.imported_macro_templates(graph.root());
+    let imported_bindings = graph.imported_macro_bindings(graph.root());
+    expand_macros_with_imports(
+        program,
+        &mut NodeIdGen::new(),
+        &imported_templates,
+        &imported_bindings,
+    )
+    .map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(TypeError::from_diagnostic)
+            .collect()
+    })
 }
 
 fn format_module_syntax_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
@@ -292,7 +406,15 @@ impl DocumentTree {
                 root_module_id(),
                 text,
             ) {
-                Ok(graph) => Some(graph),
+                Ok(mut graph) => {
+                    let macro_errors = prepare_lsp_graph_macros(&mut graph);
+                    if macro_errors.is_empty() {
+                        Some(graph)
+                    } else {
+                        graph_type_errors.extend(macro_errors);
+                        None
+                    }
+                }
                 Err(errors) => {
                     for error in errors {
                         match error {
@@ -349,12 +471,24 @@ impl DocumentTree {
         }
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
         let (hir, snapshot, mut type_errors, mut hir_diagnostics) = if let Some(graph) = graph {
-            crate::typeck::elaborate::analyze_graph_module_for_lsp(hir, &graph, graph.root())
-        } else {
-            let (hir, macro_errors) = match crate::typeck::elaborate::expand_macros_for_typeck(hir)
-            {
-                Ok(hir) => (hir, Vec::new()),
+            let (hir, macro_errors) = match expand_lsp_root_macros(&graph, hir) {
+                Ok(program) => (program, Vec::new()),
                 Err(errors) => (crate::hir::HirProgram::new(Vec::new()), errors),
+            };
+            let (analyzed_hir, snapshot, mut type_errors, hir_diagnostics) =
+                crate::typeck::elaborate::analyze_graph_module_for_lsp(hir, &graph, graph.root());
+            type_errors.extend(macro_errors);
+            (analyzed_hir, snapshot, type_errors, hir_diagnostics)
+        } else {
+            let (hir, macro_errors) = match expand_macros(hir, &mut NodeIdGen::new()) {
+                Ok(program) => (program, Vec::new()),
+                Err(diagnostics) => (
+                    crate::hir::HirProgram::new(Vec::new()),
+                    diagnostics
+                        .into_iter()
+                        .map(TypeError::from_diagnostic)
+                        .collect::<Vec<_>>(),
+                ),
             };
             let (snapshot, type_errors, hir_diagnostics) =
                 crate::typeck::elaborate::analyze_for_lsp(&hir, None);

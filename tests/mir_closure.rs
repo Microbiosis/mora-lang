@@ -7,7 +7,7 @@
 //! ⚠ **历史说明**：上文的 `MirInst::Closure` / `MirInst::TaskDef` 与
 //! `Value::Closure.mir_body` 属**已退役**的 9 层 IR / 旧闭包表示（v0.110.0
 //! 删除）。现存形态：`Value::Closure` 持 `Arc<ControlProgram>` +
-//! `ModuleGlobals` + `UpvalueValue`（`src/value.rs`），task 定义经
+//! `ModuleGlobals` + `UpvalueValue`（`src/runtime/value/mod.rs`），task 定义经
 //! `WitnessKind::TaskDef` → `mir::control::lower` 生成 `ControlFunction`。
 //! 这些 runtime 测试验证「闭包 + task → `execute_program` → `run_main_task`」
 //! 真实端到端路径。

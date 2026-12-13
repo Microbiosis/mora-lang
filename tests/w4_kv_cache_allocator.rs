@@ -10,8 +10,8 @@ use std::sync::Arc;
 use mora::common::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
     let (prog, witnesses) = mora::test_support::pipeline::compile(src)

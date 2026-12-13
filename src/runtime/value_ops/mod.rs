@@ -1,14 +1,12 @@
-//! v0.110.0: 核心值运算、真值判定、JSON 编解码入口与精确数值塔分派（`src/flow.rs`）。
+//! v0.110.0: 核心值运算、真值判定与精确数值塔分派（`src/runtime/value_ops/`）。
 //!
-//! 为编译期常量折叠（`mir::control::opt`）与运行期堆帧 VM（`runtime::vm`）
-//! 提供单一共享的算术、比较、容器广播与 JSON 转换语义。
+//! 为编译期常量折叠与运行期堆帧 VM 提供共享算术、比较与容器广播语义。
 
 use crate::common::{BinaryOp, Literal};
 use crate::error::MoraError;
-use crate::value::Value;
+use crate::runtime::value::Value;
 
-// 数值塔自 flow.rs 拆出（数值语义自成一个模块，见 `numeric/mod.rs`
-// 的模块文档）。
+// 数值塔位于 `numeric.rs`，数值语义由该模块独立拥有。
 //
 // 拆分的理由不是"文件太大"，而是**数值语义需要独立的不变量**：
 // 每个数值域（`Int`/`Float`）必须拥有自己的精确算术，跨塔混算
@@ -147,7 +145,9 @@ pub fn eval_unary_neg_fbip(
         }),
         Value::Float(f) => Ok(Value::Float(-f)),
         Value::Scalar(s) => s.neg().map(Value::Scalar).map_err(MoraError::from),
-        Value::Tensor(t) => crate::value::tensor::eval_tensor_neg_fbip(t, autograd, fbip_stats),
+        Value::Tensor(t) => {
+            crate::runtime::value::tensor::eval_tensor_neg_fbip(t, autograd, fbip_stats)
+        }
         other => Err(MoraError::Runtime(format!(
             "cannot negate value of type {}",
             type_name(&other)
@@ -188,7 +188,7 @@ pub fn eval_binary_fbip(
             | BinaryOp::Mod
             | BinaryOp::Pow
             | BinaryOp::MatMul => {
-                return crate::value::tensor::eval_tensor_binary_fbip(
+                return crate::runtime::value::tensor::eval_tensor_binary_fbip(
                     op, left, right, autograd, fbip_stats,
                 );
             }
@@ -416,7 +416,7 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
         // 于是 `'a' == 'a'` 得 false（即使两个操作数都是同一个字符）。
         //
         // 根因是两个相等函数分叉：`Value::PartialEq`（value.rs:463）**有** Char
-        // 分支，`flow::values_equal`（`==` 运算符走这里）没有。实测：
+        // 分支，`value_ops::values_equal`（`==` 运算符走这里）没有。实测：
         //
         // ```text
         // 'a' == 'a'   → Bool(false)   ← 修前
@@ -599,7 +599,7 @@ pub fn value_as_usize(v: &Value) -> Option<usize> {
 pub fn literal_to_value_static(lit: &Literal) -> Value {
     match lit {
         Literal::String(s, _) => Value::String(s.clone()),
-        Literal::Bytes(b, _) => Value::Bytes(crate::value::bytes::Bytes::from_slice(b)),
+        Literal::Bytes(b, _) => Value::Bytes(crate::runtime::value::bytes::Bytes::from_slice(b)),
         Literal::Char(c, _) => Value::Char(*c),
         Literal::Int(i, _) => Value::Int(*i),
         Literal::Float(f, _) => Value::Float(*f),
@@ -683,9 +683,6 @@ pub fn dynamic_type_name(value: &Value) -> String {
 pub fn value_type_name(value: &Value) -> &'static str {
     type_name(value)
 }
-
-pub mod json; // Runtime Value adapter over the neutral common::json contracts.
-pub use json::{json_to_value, value_to_json};
 
 #[cfg(test)]
 mod tests {
@@ -806,7 +803,7 @@ mod tests {
     #[test]
     fn json_to_value_dict_no_space() {
         // 无空格 dict — 应正常解析
-        let v = json_to_value(r#"{"a":1,"b":2}"#).unwrap();
+        let v = super::super::value::json::json_to_value(r#"{"a":1,"b":2}"#).unwrap();
         if let Value::Dict(m) = v {
             // v0.84: parse_json_number 区分 Int/Float — "1" → Int(1), "1.0" → Float(1.0)
             assert_eq!(m.get("a"), Some(&Value::Int(1)));
@@ -820,7 +817,7 @@ mod tests {
     fn json_to_value_dict_with_space() {
         // 带空格 dict — pre-existing bug 应 panic "Expected ',' in dict"
         // 修复后期望 pass
-        let v = json_to_value(r#"{"a": 1, "b": 2}"#).unwrap();
+        let v = super::super::value::json::json_to_value(r#"{"a": 1, "b": 2}"#).unwrap();
         if let Value::Dict(m) = v {
             // v0.84: Int/Float 类型区分 — " 1" 和 " 2" 解析为 Int
             assert_eq!(m.get("a"), Some(&Value::Int(1)));
@@ -833,7 +830,7 @@ mod tests {
     #[test]
     fn json_to_value_list_with_space() {
         // 带空格 list — 同样应正常解析
-        let v = json_to_value("[1, 2, 3]").unwrap();
+        let v = super::super::value::json::json_to_value("[1, 2, 3]").unwrap();
         if let Value::List(items) = v {
             assert_eq!(items.len(), 3);
         } else {
@@ -844,7 +841,7 @@ mod tests {
     #[test]
     fn json_to_value_nested_with_space() {
         // 嵌套 dict + 空格
-        let v = json_to_value(r#"{"a": {"b": [1, 2]}}"#).unwrap();
+        let v = super::super::value::json::json_to_value(r#"{"a": {"b": [1, 2]}}"#).unwrap();
         if let Value::Dict(m) = &v
             && let Some(Value::Dict(inner)) = m.get("a")
             && let Some(Value::List(items)) = inner.get("b")

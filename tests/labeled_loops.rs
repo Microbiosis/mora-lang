@@ -2,14 +2,13 @@
 
 use std::sync::Arc;
 
-use mora::error::MoraError;
 use mora::hir::{HirStmtKind, NodeIdGen, parse_hir};
 use mora::mir::control::{OptLevel, verify_program};
 use mora::pipeline;
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 
-fn compile(source: &str) -> Result<pipeline::CompiledProgram, MoraError> {
+fn compile(source: &str) -> Result<pipeline::CompiledProgram, pipeline::PipelineError> {
     pipeline::compile_source(source, None, OptLevel::default())
 }
 

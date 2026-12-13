@@ -1,10 +1,11 @@
-//! Dynamic list-of-lists matrix multiplication (`@`) helpers separated from `src/flow.rs`
-//! so `src/flow.rs` stays focused on scalar/value dispatch, truthiness, and equality.
+//! Dynamic list-of-lists matrix multiplication (`@`) helpers separated from
+//! `value_ops/mod.rs` so the root stays focused on scalar/value dispatch,
+//! truthiness, and equality.
 
 use crate::common::BinaryOp;
 use crate::error::MoraError;
-use crate::flow::{numeric, type_name};
-use crate::value::Value;
+use crate::runtime::value::Value;
+use crate::runtime::value_ops::{numeric, type_name};
 
 fn eval_dot_slice(a: &[Value], b: &[Value], ctx: &str) -> Result<Value, MoraError> {
     if a.len() != b.len() {

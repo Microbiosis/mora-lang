@@ -62,8 +62,8 @@
 
 use std::sync::Arc;
 
-use mora::value::Value;
-use mora::value::list::List;
+use mora::runtime::value::Value;
+use mora::runtime::value::list::List;
 
 /// 自引用 atom：内容指向自身。
 ///

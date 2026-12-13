@@ -40,8 +40,8 @@
 //! 改 `http_server::value_to_json` 则无法单独做到（`JsonValue::Number` 就是 f64）。
 //! ⇒ 属**对外 wire format 决定**，需裁决。
 
-use mora::flow::value_to_json;
-use mora::value::Value;
+use mora::runtime::value::Value;
+use mora::runtime::value::json::value_to_json;
 
 /// 对照：`flow` 侧**遵守** D84（整值 Float 仍带小数点）。
 #[test]

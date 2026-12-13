@@ -14,7 +14,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use crate::error::{MoraError, MoraResult};
-use crate::value::{HostObject, Value};
+use crate::runtime::value::{HostObject, Value};
 
 /// 符号链接展开最大跳数，防止自指符号链接死循环。
 const MAX_SYMLINK_HOPS: usize = 40;
@@ -141,7 +141,7 @@ impl HostObject for CheckedPath {
                         other => {
                             return Err(MoraError::Runtime(format!(
                                 "checked_path.join: segment must be a string, got {}",
-                                crate::flow::type_name(other)
+                                crate::runtime::value_ops::type_name(other)
                             )));
                         }
                     }

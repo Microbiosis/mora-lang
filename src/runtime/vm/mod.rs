@@ -22,7 +22,7 @@ use std::sync::Arc;
 use crate::error::MoraResult;
 use crate::mir::control::{ControlProgram, FnId, GlobalKind};
 use crate::runtime::CoreRuntime;
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 pub use builtins::{
     CallAction, VmFuture, resolve_dyn_call, resolve_dyn_call_named, resolve_method_call,
@@ -44,7 +44,8 @@ pub fn execute_program(
     prog: Arc<ControlProgram>,
     core: &mut CoreRuntime,
 ) -> MoraResult<(Value, ModuleGlobals)> {
-    crate::mir::control::verify_program(&prog)?;
+    crate::mir::control::verify_program(&prog)
+        .map_err(|error| crate::error::MoraError::Parse(error.message().to_string()))?;
     let globals = init_globals(&prog);
     let entry = prog.entry;
     let frame = materialize_frame(prog, entry, Arc::clone(&globals), Arc::new(Vec::new()), &[])?;

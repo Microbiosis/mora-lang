@@ -4,13 +4,22 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
+### 依赖白名单收敛：宏层、领域错误与 runtime 值层收口
+
+- **宏层拆分**：中立模板数据迁入 `hir::macros`，展开/hygiene 算法迁入顶层 `r#macro`；pipeline 与 LSP 显式编排，`typeck → macro` 边删除。
+- **MIR 本地错误**：新增 `VerifyError`、`CodecError`、`LoweringError`，`lower_typed` / `verify_program` / codec 不再返回或包含 `MoraError`；`ControlConst` 的 runtime 物化迁入 `runtime::value::const_materialize`，优化器常量折叠改用中立数值契约，并在 Int/Float 无法精确混算时保留运行期错误而非折叠为 `false`。
+- **LSP 本地错误**：新增 `LspProtocolError`，JSON-RPC 与 provider 错误不再依赖全局 `error`。
+- **不兼容 Rust 路径迁移**：`mora::value` → `mora::runtime::value`，`mora::flow` → `mora::runtime::value_ops`，`mora::migrate` → `mora::pipeline::migrate`，`mora::typeck::macros` → `mora::r#macro`；不保留兼容 re-export。
+- **Composition root 收敛**：CLI/main 统一经 pipeline facade 编译、格式化、迁移与 bundle 编解码，生产 `test_support` 依赖为 0；`compile_source` 统一返回中立 `PipelineError`。
+- **完整白名单守卫**：常驻守卫从黑名单升级为 Accepted ADR 完整逻辑层白名单，最终审计 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环。
+
 ### 前端与类型系统 cutover：语法 v2、ModuleGraph 与预编译运行期
 
 - **不兼容语法迁移**：具名函数统一为 `fn`，模块统一为 `mod` / `use` / `pub`，可变绑定使用 `let mut` 与 `place = expr`，效果行写在返回类型之后；`std/`、`examples/` 与 conformance 语料已由确定性迁移器迁到 v2。
 - **类型结论驱动 lowering**：`common::TypeckResults` 成为唯一中立结论 home，方法/trait、数值转换、Tensor、效果行与宏来源都必须被 lowering 消费；缺失结论 fail closed。
 - **ModuleGraph 与运行期边界**：所有模块依赖在编译期闭合并预编译；运行期只消费预编译 `ControlProgram` v7，不读取或编译源码。动态源码编译、交互式 REPL、运行期代码数据与未预编译模块回退全部删除，无兼容层或替代入口。
 - **ModuleGraph 先于根解析**：生产管线与 `mora build` 都先由同一 v2 lexer 的顶层 `mod`/`use` 投影完成模块发现与图闭包，再构造根 CST/HIR 并绑定根导出；bundle 收集阶段不再调用根 CST/HIR 解析，结构守卫覆盖 pipeline 与 bundle 生产入口。
-- **单一 v2 生产前端**：生产 lexer/parser 只接受 v2 语法，`task` / `import` / `then` / `end` / `do` 按普通标识符处理；旧 `src/lexer.rs`、独立 parser/typeck/formatter/runtime macro 路径全部删除。机械迁移器复用同一 CST 解析器的 migration-only 模式，不进入生产管线；`src/value.rs` 与 `src/flow.rs` 作为永久运行期值/操作层保留。
+- **单一 v2 生产前端**：生产 lexer/parser 只接受 v2 语法，`task` / `import` / `then` / `end` / `do` 按普通标识符处理；旧 `src/lexer.rs`、独立 parser/typeck/formatter/runtime macro 路径全部删除。机械迁移器复用同一 CST 解析器的 migration-only 模式，不进入生产管线；值/操作层已收敛为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径删除。
 - **MORABC02 v7**：字节码版本升至 7，codec 与守卫同步；v6 及更旧产物在载荷解码前以稳定版本错误拒绝，必须从源码重建。
 - **文档同步**：规范、内核契约、标准库规范、README、影响源与架构图已按 Accepted `ADR-frontend-type-system-rewrite` 更新；旧 ADR 显式保留 Superseded/Amended 历史。
 

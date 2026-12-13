@@ -14,6 +14,7 @@ use std::sync::Mutex;
 use super::analysis::CachedDocumentTree;
 pub use super::analysis::Diagnostic;
 use super::document::DocumentTree;
+use super::error::LspProtocolError;
 use super::providers::position::LspPositionIndex;
 use super::transport;
 use crate::common::json::{JsonParser as Parser, JsonValue as Value};
@@ -255,7 +256,7 @@ impl Server {
         Ok(())
     }
 
-    fn handle_request(&mut self, method: &str, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_request(&mut self, method: &str, params: Value) -> Result<Value, LspProtocolError> {
         match method {
             "initialize" => Ok(self.handle_initialize(params)),
             "shutdown" => {
@@ -272,7 +273,7 @@ impl Server {
             "textDocument/rename" => self.handle_rename(params),
             "textDocument/semanticTokens/full" => self.handle_semantic_tokens(params),
             "textDocument/foldingRange" => self.handle_folding_range(params),
-            _ => Err(crate::error::MoraError::Runtime(format!(
+            _ => Err(LspProtocolError::new(format!(
                 "method not supported: {}",
                 method
             ))),
@@ -370,47 +371,47 @@ impl Server {
     // ============================================================
     // 各 LSP method 的转发 — 真正逻辑在 providers 模块
     // ============================================================
-    fn handle_hover(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_hover(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         super::providers::hover_v3(&docs, &params)
     }
 
-    fn handle_completion(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_completion(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::completion_v3(&docs, &params))
     }
 
-    fn handle_definition(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_definition(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::definition_v3(&docs, &params))
     }
 
-    fn handle_references(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_references(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::references_v3(&docs, &params))
     }
 
-    fn handle_document_symbol(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_document_symbol(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::document_symbol_v3(&docs, &params))
     }
 
-    fn handle_formatting(&self, params: Value, range: bool) -> crate::error::MoraResult<Value> {
+    fn handle_formatting(&self, params: Value, range: bool) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::formatting(&docs, &params, range))
     }
 
-    fn handle_rename(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_rename(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::rename_v3(&docs, &params))
     }
 
-    fn handle_semantic_tokens(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_semantic_tokens(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::semantic_tokens_v3(&docs, &params))
     }
 
-    fn handle_folding_range(&self, params: Value) -> crate::error::MoraResult<Value> {
+    fn handle_folding_range(&self, params: Value) -> Result<Value, LspProtocolError> {
         let docs = lock_or_recover(&self.docs, "lsp_docs");
         Ok(super::providers::folding_range_v3(&docs, &params))
     }
@@ -482,7 +483,7 @@ impl Server {
         &self,
         id: Value,
         result: Option<Value>,
-        err: Option<&crate::error::MoraError>,
+        err: Option<&LspProtocolError>,
         writer: &mut W,
     ) -> io::Result<()> {
         let mut msg = std::collections::BTreeMap::new();
@@ -867,6 +868,59 @@ mod tests {
             ("method", str_value(method)),
             ("params", params),
         ])
+    }
+
+    #[test]
+    fn protocol_errors_keep_jsonrpc_code_and_message() {
+        let mut server = Server::new();
+        let mut out = Vec::new();
+        server
+            .handle_message_to(request(7, "textDocument/unknown", Value::Null), &mut out)
+            .expect("error response must be written");
+        let raw = String::from_utf8(out).expect("LSP output is UTF-8");
+        let (_, body) = raw.split_once("\r\n\r\n").expect("LSP frame");
+        let response = Parser::new(body).parse_value().expect("response JSON");
+        let error = response.get("error").expect("JSON-RPC error");
+        assert!(
+            matches!(error.get("code"), Some(Value::Number(code)) if *code == -32603.0),
+            "unexpected JSON-RPC error code: {error:?}"
+        );
+        assert_eq!(
+            error.get("message").and_then(Value::as_str),
+            Some("method not supported: textDocument/unknown")
+        );
+    }
+
+    #[test]
+    fn hover_provider_errors_preserve_exact_messages() {
+        let docs = std::collections::HashMap::new();
+        for (params, expected) in [
+            (Value::Null, "missing textDocument.uri"),
+            (
+                obj(vec![(
+                    "textDocument",
+                    obj(vec![("uri", str_value("file:///missing"))]),
+                )]),
+                "missing position",
+            ),
+            (
+                obj(vec![
+                    (
+                        "textDocument",
+                        obj(vec![("uri", str_value("file:///missing"))]),
+                    ),
+                    (
+                        "position",
+                        obj(vec![("line", num(0.0)), ("character", num(0.0))]),
+                    ),
+                ]),
+                "document not found",
+            ),
+        ] {
+            let error = super::super::providers::hover_v3(&docs, &params)
+                .expect_err("invalid hover request must fail");
+            assert_eq!(error.message(), expected);
+        }
     }
 
     #[test]

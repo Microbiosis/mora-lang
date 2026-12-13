@@ -13,8 +13,6 @@ use crate::hir::{
     NodeIdRef,
 };
 
-pub(super) const MAX_TEMPLATE_DEPTH: usize = 512;
-
 const PARAM_PREFIX: &str = "$mora_param_";
 
 #[derive(Debug, Clone)]

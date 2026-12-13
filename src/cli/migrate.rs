@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::migrate::migrate_source;
+use crate::pipeline::migrate::migrate_source;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",

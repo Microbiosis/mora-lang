@@ -9,8 +9,8 @@ use std::process::{Command, Stdio};
 use std::sync::Arc;
 
 use mora::common::type_error::{TypeError, format_error};
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 
 fn compile_typecheck_run(source: &str) -> Value {
     let (program, witnesses) = mora::test_support::pipeline::compile(source)

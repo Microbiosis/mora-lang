@@ -8,9 +8,9 @@
 use std::sync::Arc;
 
 use mora::runtime::CoreRuntime;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 
 fn compile_check_and_run_with(src: &str, core: &mut CoreRuntime) -> Result<Value, String> {
     let (prog, modules) = mora::test_support::pipeline::compile_bundle_with_opt(

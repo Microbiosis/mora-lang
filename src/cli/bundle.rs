@@ -18,15 +18,34 @@ use std::sync::Arc;
 
 use crate::cli::read_source;
 use crate::error::{MoraError, MoraResult};
-use crate::mir::control::OptLevel;
-use crate::mir::control::codec::{
-    CompiledPackage, decode_package, encode_package, is_bytecode_bytes,
+use crate::pipeline::{
+    CodecError, CompiledPackage, ControlProgram, OptLevel, PipelineError, VirtualModules,
+    decode_package, discover_module_imports, encode_package, is_bytecode_bytes,
 };
-use crate::typeck::modules::VirtualModules;
 
 /// Standalone executable trailer magic identifying an appended `MORABC02` bytecode payload.
 pub(crate) const BUNDLE_FOOTER_MAGIC: &[u8; 12] = b"MORABC02TAIL";
 const FOOTER_LEN: usize = 20; // u64 payload_len (8) + magic (12)
+
+fn pipeline_error_to_mora(error: PipelineError) -> MoraError {
+    match error {
+        PipelineError::Syntax(message) => MoraError::Parse(message),
+        PipelineError::Typeck(errors) => MoraError::from_type_errors(&errors),
+        PipelineError::Lowering(error) => match error {
+            crate::pipeline::LoweringError::Parse(message) => MoraError::Parse(message),
+            crate::pipeline::LoweringError::Runtime(message) => MoraError::Runtime(message),
+            crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
+        },
+        PipelineError::Verify(error) => MoraError::Parse(error.message().to_string()),
+    }
+}
+
+fn codec_error_to_mora(error: CodecError) -> MoraError {
+    match error {
+        CodecError::Serialization(message) => MoraError::Serialization(message),
+        CodecError::Verify(error) => MoraError::Parse(error.message().to_string()),
+    }
+}
 
 fn encode_opt_level(opt: Option<OptLevel>) -> u8 {
     match opt.unwrap_or_default() {
@@ -64,7 +83,7 @@ fn collect_import_sources(
     visited: &mut HashSet<String>,
     out_modules: &mut VirtualModules,
 ) -> MoraResult<()> {
-    for path in crate::syntax::discover_module_imports(source) {
+    for path in discover_module_imports(source) {
         if !visited.insert(path.clone()) {
             continue;
         }
@@ -96,7 +115,8 @@ pub(crate) fn compile_package(
     };
 
     // 2. 单一管线编译入口与全部递归导入模块（类型检查、SSA 降低、优化、校验各一次）。
-    let compiled = crate::pipeline::compile_source(&entry_source, mods_opt, opt)?;
+    let compiled = crate::pipeline::compile_source(&entry_source, mods_opt, opt)
+        .map_err(pipeline_error_to_mora)?;
     let modules = compiled.module_map();
 
     Ok(CompiledPackage {
@@ -113,7 +133,7 @@ pub fn build_bytecode_file(
     opt_level: Option<OptLevel>,
 ) -> MoraResult<()> {
     let pkg = compile_package(entry_path, opt_level)?;
-    let payload = encode_package(&pkg)?;
+    let payload = encode_package(&pkg).map_err(codec_error_to_mora)?;
     if let Some(parent) = output_path.parent()
         && !parent.as_os_str().is_empty()
     {
@@ -131,7 +151,7 @@ pub fn build_single_binary(
     opt_level: Option<OptLevel>,
 ) -> MoraResult<()> {
     let pkg = compile_package(entry_path, opt_level)?;
-    let payload = encode_package(&pkg)?;
+    let payload = encode_package(&pkg).map_err(codec_error_to_mora)?;
 
     // Clone current mora runtime executable (stripping any existing MORABC02TAIL trailer if present).
     let exe_path = std::env::current_exe().map_err(MoraError::from)?;
@@ -223,12 +243,12 @@ pub fn try_run_bytecode_file(path: &Path) -> Option<i32> {
 /// Execute a precompiled [`CompiledPackage`] directly on the stackful VM with zero parsing,
 /// zero HM typechecking, and O(1) precompiled `import` loading.
 pub fn run_bundled_program(pkg: CompiledPackage) -> i32 {
-    let precompiled: HashMap<String, Arc<crate::mir::control::ControlProgram>> = pkg
+    let precompiled: HashMap<String, Arc<ControlProgram>> = pkg
         .modules
         .into_iter()
         .map(|(k, v)| (k, Arc::new(v)))
         .collect();
-    let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(precompiled);
+    let mut core = crate::runtime::CoreRuntime::default().with_precompiled_modules(precompiled);
     let prog_arc = Arc::new(pkg.entry);
     let (_top, globals) =
         match crate::runtime::vm::execute_program(Arc::clone(&prog_arc), &mut core) {

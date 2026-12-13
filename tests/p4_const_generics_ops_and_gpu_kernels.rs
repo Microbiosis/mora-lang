@@ -6,9 +6,9 @@
 use std::process::Command;
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::value::Value;
 
 fn check_source(src: &str) -> Result<(), String> {
     let witnesses =

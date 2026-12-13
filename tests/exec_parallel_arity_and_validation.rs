@@ -270,7 +270,7 @@ fn d337_result_shape_and_errors_unchanged() {
     let error = pipeline::compile_source_with_diagnostics(source, None, Default::default())
         .expect_err("missing method resolution must fail closed");
     assert!(
-        matches!(&error, PipelineError::Other(message) if message.message().contains("method_resolutions")),
+        matches!(&error, PipelineError::Lowering(message) if message.message().contains("method_resolutions")),
         "应报告缺失的方法分派结论; 实得: {error:?}"
     );
 

@@ -68,7 +68,7 @@ fn significant_tokens(node: &Arc<SyntaxNode>) -> Vec<String> {
         .collect()
 }
 
-fn run(source: &str) -> mora::value::Value {
+fn run(source: &str) -> mora::runtime::value::Value {
     use mora::runtime::vm::{execute_program, run_main_task};
     let (program, witnesses) = mora::test_support::pipeline::compile(source)
         .unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
@@ -85,15 +85,15 @@ fn run(source: &str) -> mora::value::Value {
     let (last, globals) = execute_program(Arc::clone(&program), &mut core)
         .unwrap_or_else(|e| panic!("execute failed: {e}\n{source}"));
     match run_main_task(program, globals, &mut core) {
-        Ok(value) if value != mora::value::Value::Nil => value,
+        Ok(value) if value != mora::runtime::value::Value::Nil => value,
         Ok(_) => last,
         Err(e) => panic!("run_main_task failed: {e}\n{source}"),
     }
 }
 
-fn int_value(value: &mora::value::Value) -> i64 {
+fn int_value(value: &mora::runtime::value::Value) -> i64 {
     match value {
-        mora::value::Value::Int(n) => *n,
+        mora::runtime::value::Value::Int(n) => *n,
         other => panic!("期望 Int，实得 {other:?}"),
     }
 }
@@ -301,7 +301,7 @@ fn generic_closure_cst_and_hir() {
 
     let fetched = run(source);
     match fetched {
-        mora::value::Value::String(text) => assert_eq!(text, "s"),
+        mora::runtime::value::Value::String(text) => assert_eq!(text, "s"),
         other => panic!("期望 String(s)，实得 {other:?}"),
     }
 }
@@ -494,7 +494,7 @@ fn unary_not_keyword_is_a_cst_node_and_builtin_call() {
         panic!("`not false` 应降成内建调用: {:?}", value.kind);
     };
     assert!(matches!(callee, HirCallee::Builtin(HirBuiltinOp::Not)));
-    assert_eq!(run(source), mora::value::Value::Bool(true));
+    assert_eq!(run(source), mora::runtime::value::Value::Bool(true));
 }
 
 #[test]
@@ -524,9 +524,9 @@ fn power_binds_tighter_than_unary_minus() {
     assert!(matches!(args[0].kind, HirExprKind::Binary { .. }));
     let out = run(source);
     match out {
-        mora::value::Value::List(items) => {
-            assert_eq!(items[0], mora::value::Value::Int(-4));
-            assert_eq!(items[1], mora::value::Value::Int(512));
+        mora::runtime::value::Value::List(items) => {
+            assert_eq!(items[0], mora::runtime::value::Value::Int(-4));
+            assert_eq!(items[1], mora::runtime::value::Value::Int(512));
         }
         other => panic!("期望列表，实得 {other:?}"),
     }
@@ -567,9 +567,12 @@ fn numeric_suffix_may_contain_underscores() {
     }
     let out = run("[type_of(1.0fp8_e5m2), type_of(-8i4)]\n");
     match out {
-        mora::value::Value::List(items) => {
-            assert_eq!(items[0], mora::value::Value::String("fp8_e5m2".into()));
-            assert_eq!(items[1], mora::value::Value::String("i4".into()));
+        mora::runtime::value::Value::List(items) => {
+            assert_eq!(
+                items[0],
+                mora::runtime::value::Value::String("fp8_e5m2".into())
+            );
+            assert_eq!(items[1], mora::runtime::value::Value::String("i4".into()));
         }
         other => panic!("期望列表，实得 {other:?}"),
     }
@@ -636,9 +639,12 @@ fn field_default_and_tag_with_spaces_do_not_mix() {
     );
     let out = run(source);
     match out {
-        mora::value::Value::List(items) => {
-            assert_eq!(items[0], mora::value::Value::String("localhost".into()));
-            assert_eq!(items[1], mora::value::Value::String("8080".into()));
+        mora::runtime::value::Value::List(items) => {
+            assert_eq!(
+                items[0],
+                mora::runtime::value::Value::String("localhost".into())
+            );
+            assert_eq!(items[1], mora::runtime::value::Value::String("8080".into()));
         }
         other => panic!("期望列表，实得 {other:?}"),
     }
@@ -735,5 +741,5 @@ fn bare_enum_variant_is_zero_arg_construction() {
     };
     assert_eq!(name, "Maybe::Nothing");
     assert!(args.is_empty() && named_args.is_empty());
-    assert_eq!(run(source), mora::value::Value::Int(7));
+    assert_eq!(run(source), mora::runtime::value::Value::Int(7));
 }

@@ -3,8 +3,8 @@
 #[cfg(test)]
 mod tests {
 
+    use crate::runtime::value::Value;
     use crate::runtime::vm::execute_named;
-    use crate::value::Value;
 
     #[test]
     fn merge_with_builtin_sets_per_key_strategy() {

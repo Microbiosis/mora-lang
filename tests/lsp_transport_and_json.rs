@@ -230,7 +230,7 @@ fn d371_lsp_and_flow_json_agree_on_malformed_numbers() {
         ("两个数字", "1 2"),
     ] {
         let lsp_ok = parse(src).is_ok();
-        let flow_ok = mora::flow::json_to_value(src).is_ok();
+        let flow_ok = mora::runtime::value::json::json_to_value(src).is_ok();
         assert_eq!(
             lsp_ok, flow_ok,
             "`{label}`（{src:?}）: lsp={lsp_ok} flow={flow_ok} —— 两套实现应一致"

@@ -67,6 +67,9 @@
 //! `tests/test_tempdir_hygiene.rs` 会扫全仓 `src/` + `tests/`，发现
 //! `src/test_support.rs` 之外的直接调用就判失败 —— 碎片化**不许重新长出来**。
 
+#[cfg(test)]
+mod codec_tests;
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -322,8 +325,14 @@ pub fn clear_lowering_method_effect_row(
 pub fn elaborate_lenient(
     program: crate::hir::HirProgram,
 ) -> crate::error::MoraResult<crate::hir::TypedHirProgram> {
-    let program = crate::typeck::elaborate::expand_macros_for_typeck(program)
-        .map_err(|errors| crate::error::MoraError::from_type_errors(&errors))?;
+    let program = crate::r#macro::expand_macros(program, &mut crate::hir::NodeIdGen::new())
+        .map_err(|diagnostics| {
+            let errors = diagnostics
+                .into_iter()
+                .map(crate::common::type_error::TypeError::from_diagnostic)
+                .collect::<Vec<_>>();
+            crate::error::MoraError::from_type_errors(&errors)
+        })?;
     let mut output = crate::typeck::hir_hm::infer_program_with_modules(&program, None);
     for (id, _span) in crate::hir::typed::expression_nodes(&program) {
         if output.results.expr_type(id).is_none() {
@@ -635,7 +644,14 @@ pub mod pipeline {
                 Ok((control, errors))
             }
             Err(crate::pipeline::PipelineError::Syntax(message)) => Err(MoraError::Parse(message)),
-            Err(crate::pipeline::PipelineError::Other(error)) => Err(error),
+            Err(crate::pipeline::PipelineError::Lowering(error)) => Err(match error {
+                crate::pipeline::LoweringError::Parse(message) => MoraError::Parse(message),
+                crate::pipeline::LoweringError::Runtime(message) => MoraError::Runtime(message),
+                crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
+            }),
+            Err(crate::pipeline::PipelineError::Verify(error)) => {
+                Err(MoraError::Parse(error.message().to_string()))
+            }
         }
     }
 
@@ -654,10 +670,38 @@ pub mod pipeline {
             )
         })?;
         let typed = super::elaborate_lenient(hir)?;
-        let mut control = crate::mir::control::lower_typed(&typed, typed.results())?;
+        let mut control = crate::mir::control::lower_typed(&typed, typed.results()).map_err(
+            |error| match error {
+                crate::mir::control::error::LoweringError::Parse(message) => {
+                    MoraError::Parse(message)
+                }
+                crate::mir::control::error::LoweringError::Runtime(message) => {
+                    MoraError::Runtime(message)
+                }
+                crate::mir::control::error::LoweringError::Other(message) => {
+                    MoraError::Other(message)
+                }
+            },
+        )?;
         crate::mir::control::optimize_program(&mut control, opt);
-        crate::mir::control::verify_program(&control)?;
+        crate::mir::control::verify_program(&control)
+            .map_err(|error| MoraError::Parse(error.message().to_string()))?;
         Ok(control)
+    }
+
+    fn pipeline_error_to_mora(error: crate::pipeline::PipelineError) -> MoraError {
+        match error {
+            crate::pipeline::PipelineError::Syntax(message) => MoraError::Parse(message),
+            crate::pipeline::PipelineError::Typeck(errors) => MoraError::from_type_errors(&errors),
+            crate::pipeline::PipelineError::Lowering(error) => match error {
+                crate::pipeline::LoweringError::Parse(message) => MoraError::Parse(message),
+                crate::pipeline::LoweringError::Runtime(message) => MoraError::Runtime(message),
+                crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
+            },
+            crate::pipeline::PipelineError::Verify(error) => {
+                MoraError::Parse(error.message().to_string())
+            }
+        }
     }
 
     /// Test runtime for executing precompiled ControlProgram values.
@@ -692,7 +736,8 @@ pub mod pipeline {
         ControlProgram,
         std::collections::HashMap<String, std::sync::Arc<ControlProgram>>,
     )> {
-        let compiled = crate::pipeline::compile_source(src, modules, opt.unwrap_or_default())?;
+        let compiled = crate::pipeline::compile_source(src, modules, opt.unwrap_or_default())
+            .map_err(pipeline_error_to_mora)?;
         Ok(compiled.into_runtime_parts())
     }
 

@@ -13,8 +13,8 @@ use std::net::TcpListener;
 use std::sync::Arc;
 
 use mora::runtime::scheduler::TaskScheduler;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn eval_typechecked_with_workers(src: &str, workers: usize) -> Result<Value, String> {
     let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)

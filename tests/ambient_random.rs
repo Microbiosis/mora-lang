@@ -8,8 +8,8 @@
 //! 3. 可覆写：用户 `handle random_* { ... }` 按动态作用域截获；
 //! 4. 并发自然属性：实例/线程间序列按值隔离，无共享无锁。
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 /// 编译 + typeck + 运行，返回最后表达式值。任何失败 panic。
 fn compile_and_run(src: &str) -> Value {

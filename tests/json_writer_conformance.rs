@@ -57,7 +57,7 @@
 //! 另有：`Char` 与 Dict key 两个位点单独钉（**只修 String 会漏掉它们**）、
 //! Mora 自身 parser 的往返、真实 CLI 路径。
 
-use mora::flow::{json_to_value, value_to_json};
+use mora::runtime::value::json::{json_to_value, value_to_json};
 use mora::test_support::TempDir;
 use std::process::Command;
 
@@ -90,10 +90,10 @@ fn d209_stringify_never_emits_raw_control_chars() {
             continue;
         };
         for v in [
-            value_to_json(&mora::value::Value::String(format!("a{c}b"))),
+            value_to_json(&mora::runtime::value::Value::String(format!("a{c}b"))),
             // **Dict 的 key 是独立位点** —— 只修 String 会漏掉它
             value_to_json(&dict_with_key(c)),
-            value_to_json(&mora::value::Value::Char(c)),
+            value_to_json(&mora::runtime::value::Value::Char(c)),
         ] {
             let found = raw_control_chars(&v);
             if !found.is_empty() {
@@ -109,7 +109,7 @@ fn d209_stringify_never_emits_raw_control_chars() {
         let Some(c) = char::from_u32(cp) else {
             continue;
         };
-        let v = value_to_json(&mora::value::Value::String(format!("a{c}b")));
+        let v = value_to_json(&mora::runtime::value::Value::String(format!("a{c}b")));
         if !raw_control_chars(&v).is_empty() {
             bad.push(format!("U+{cp:06X} 产出 `{}` 含裸控制字符", show(&v)));
         }
@@ -125,17 +125,20 @@ fn d209_stringify_never_emits_raw_control_chars() {
     );
 }
 
-fn dict_with_key(c: char) -> mora::value::Value {
+fn dict_with_key(c: char) -> mora::runtime::value::Value {
     let mut m = std::collections::HashMap::new();
-    m.insert(format!("k{c}y"), mora::value::Value::String("v".into()));
-    mora::value::Value::Dict(m.into())
+    m.insert(
+        format!("k{c}y"),
+        mora::runtime::value::Value::String("v".into()),
+    );
+    mora::runtime::value::Value::Dict(m.into())
 }
 
 /// `Value::Char` 修前**一种字符都没转义** —— 单独钉住。
 #[test]
 fn d209_char_is_escaped() {
     for (c, want) in [('"', "\\\""), ('\\', "\\\\"), ('\n', "\\n")] {
-        let got = value_to_json(&mora::value::Value::Char(c));
+        let got = value_to_json(&mora::runtime::value::Value::Char(c));
         assert_eq!(
             got,
             format!("\"{}\"", want),
@@ -151,9 +154,9 @@ fn d209_dict_key_and_value_use_the_same_escaper() {
     let mut m = std::collections::HashMap::new();
     m.insert(
         "a\nb".to_string(),
-        mora::value::Value::String("c\nd".into()),
+        mora::runtime::value::Value::String("c\nd".into()),
     );
-    let got = value_to_json(&mora::value::Value::Dict(m.into()));
+    let got = value_to_json(&mora::runtime::value::Value::Dict(m.into()));
     assert_eq!(
         got, r#"{"a\nb":"c\nd"}"#,
         "key 与 value 的转义结果应完全一致"
@@ -169,10 +172,10 @@ fn d209_dict_key_and_value_use_the_same_escaper() {
 #[test]
 fn d209_mora_own_parser_still_round_trips() {
     for s in ["a\nb", "a\tb", "含中文 😀", "q\"q", "back\\slash"] {
-        let json = value_to_json(&mora::value::Value::String(s.into()));
+        let json = value_to_json(&mora::runtime::value::Value::String(s.into()));
         let back = json_to_value(&json).unwrap_or_else(|e| panic!("`{json}` 解析失败: {e}"));
         match back {
-            mora::value::Value::String(t) => assert_eq!(t, s, "[{s:?}] 往返内容变了"),
+            mora::runtime::value::Value::String(t) => assert_eq!(t, s, "[{s:?}] 往返内容变了"),
             other => panic!("[{s:?}] 读回类型不对: {other:?}"),
         }
     }

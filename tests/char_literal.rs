@@ -184,7 +184,7 @@ fn char_equality_works() {
 /// 覆盖 `values_equal` 与 `PartialEq` **本应一致**的类型。
 #[test]
 fn equality_functions_do_not_diverge() {
-    use mora::value::Value;
+    use mora::runtime::value::Value;
 
     let v = |x: Value| x;
     let cases: Vec<(&str, Value, Value)> = vec![
@@ -214,7 +214,7 @@ fn equality_functions_do_not_diverge() {
 
     let mut failures = Vec::new();
     for (name, a, b) in cases {
-        let via_op = mora::flow::values_equal(&a, &b);
+        let via_op = mora::runtime::value_ops::values_equal(&a, &b);
         let via_eq = a == b;
         if via_op != via_eq {
             failures.push(format!(

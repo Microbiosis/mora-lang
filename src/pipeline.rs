@@ -17,6 +17,8 @@
 //! 虚拟模块表（[`VirtualModules`]）、内嵌 std 模块与文件系统统一由编译期 source provider
 //! 解析；图闭合后类型检查与 lowering 只消费图中的源码快照，不再重新发现模块。
 
+pub mod migrate;
+
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -25,21 +27,57 @@ use crate::common::ids::SourceId;
 use crate::common::source::SourceText;
 use crate::common::span::SourceSpan;
 use crate::common::type_error::{TypeError, format_error};
-use crate::error::{MoraError, MoraResult};
+use crate::hir::clone::{CloneCtx, clone_stmt};
 use crate::hir::program::HirProgram;
+use crate::hir::scope::MacroScopeTable;
 use crate::hir::typed::TypedHirProgram;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
+use crate::r#macro::{
+    expand_macros_with_imports, expand_prepared_program, prepare_macros_with_imports,
+};
+pub use crate::mir::control::codec::CompiledPackage;
+use crate::mir::control::codec::{
+    decode_package as decode_package_inner, encode_package as encode_package_inner,
+    is_bytecode_bytes as is_bytecode_bytes_inner,
+};
+pub use crate::mir::control::error::{CodecError, LoweringError, VerifyError};
 use crate::mir::control::lower::lower_typed;
-use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_program};
+pub use crate::mir::control::{ControlProgram, FnId, OptLevel};
+use crate::mir::control::{optimize_program, verify_program};
 use crate::syntax::green::GreenNode;
 use crate::typeck::elaborate;
-use crate::typeck::modules::VirtualModules;
+pub use crate::typeck::modules::VirtualModules;
 use crate::typeck::modules::graph::{
     ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
 };
 use crate::typeck::modules::source::{
     CompileTimeSourceProvider, ResolvedModuleSource, root_module_id,
 };
+
+/// Discover top-level module imports through the production syntax projection.
+pub(crate) fn discover_module_imports(source: &str) -> Vec<String> {
+    crate::syntax::discover_module_imports(source)
+}
+
+/// Format source through the same CST formatter used by the LSP.
+pub(crate) fn format_source(source: &str) -> String {
+    crate::syntax::format::format_document(source)
+}
+
+/// Encode a verified package through the pipeline facade.
+pub(crate) fn encode_package(package: &CompiledPackage) -> Result<Vec<u8>, CodecError> {
+    encode_package_inner(package)
+}
+
+/// Decode and verify a package through the pipeline facade.
+pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError> {
+    decode_package_inner(data)
+}
+
+/// Return whether bytes carry the production bytecode magic.
+pub(crate) fn is_bytecode_bytes(bytes: &[u8]) -> bool {
+    is_bytecode_bytes_inner(bytes)
+}
 
 /// 一个被编译的导入模块。
 ///
@@ -93,33 +131,17 @@ impl CompiledProgram {
 
 /// 管线失败分类。
 ///
-/// CLI 需要区分「语法错误」「类型诊断」「其它错误」三种输出格式，因此管线在
-/// 边界上保留分类；[`compile_source`] 把它压成统一的 [`MoraError`]。
+/// 管线只聚合中立领域错误；CLI composition root 负责投影为进程输出与退出码。
 #[derive(Debug)]
 pub enum PipelineError {
     /// CST 语法错误或 HIR 翻译缺口（消息含源码位置）。
     Syntax(String),
     /// 类型检查诊断（已按源码顺序排列）。
     Typeck(Vec<TypeError>),
-    /// I/O、lowering、SSA 校验等其它失败。
-    Other(MoraError),
-}
-
-impl PipelineError {
-    /// 转成统一错误：类型诊断按 `format_error` 逐条拼行。
-    pub fn into_mora(self) -> MoraError {
-        match self {
-            PipelineError::Syntax(message) => MoraError::Parse(message),
-            PipelineError::Typeck(errors) => MoraError::from_type_errors(&errors),
-            PipelineError::Other(error) => error,
-        }
-    }
-}
-
-impl From<MoraError> for PipelineError {
-    fn from(error: MoraError) -> Self {
-        PipelineError::Other(error)
-    }
+    /// HIR 到 Control SSA 降低失败。
+    Lowering(LoweringError),
+    /// Control SSA 结构校验失败。
+    Verify(VerifyError),
 }
 
 impl std::fmt::Display for PipelineError {
@@ -134,7 +156,8 @@ impl std::fmt::Display for PipelineError {
                     .join("\n");
                 write!(f, "{text}")
             }
-            PipelineError::Other(error) => write!(f, "{error}"),
+            PipelineError::Lowering(error) => write!(f, "{error}"),
+            PipelineError::Verify(error) => write!(f, "{error}"),
         }
     }
 }
@@ -411,6 +434,141 @@ fn resolve_module_graph(
     .map_err(graph_errors_to_pipeline)
 }
 
+/// Prepare every imported module's macro environment in topological order.
+///
+/// The graph only stores neutral HIR template data and symbol projections; the
+/// pipeline owns all expansion algorithm calls and diagnostic ordering.
+pub fn prepare_module_graph(graph: &mut ModuleGraph) -> Result<(), Vec<TypeError>> {
+    for module in graph.topological_order().to_vec() {
+        if module == graph.root() {
+            continue;
+        }
+        graph.refresh_imported_symbols(module);
+        let path = graph
+            .module(module)
+            .map(|info| info.path.clone())
+            .expect("topological order must contain only resolved modules");
+        let imported_templates = graph
+            .imported_macro_templates(module)
+            .into_iter()
+            .map(|(name, template)| (name, template.clone()))
+            .collect::<BTreeMap<_, _>>();
+        let imported_template_refs = imported_templates
+            .iter()
+            .map(|(name, template)| (name.clone(), template))
+            .collect::<BTreeMap<_, _>>();
+        let imported_bindings = graph.imported_macro_bindings(module);
+        let program = graph
+            .take_program(module)
+            .expect("resolved non-root module must retain its HIR for macro preparation");
+        let prepared = prepare_macros_with_imports(
+            program,
+            &imported_template_refs,
+            &imported_bindings,
+            Some(module),
+        )
+        .map_err(|diagnostics| {
+            diagnostics
+                .into_iter()
+                .map(|diagnostic| {
+                    let mut error = TypeError::from_diagnostic(diagnostic);
+                    error.prefix_message(&format!("in imported module '{path}': "));
+                    error
+                })
+                .collect::<Vec<_>>()
+        })?;
+        let exported_templates = prepared
+            .local_templates
+            .iter()
+            .filter(|(_, template)| template.exported)
+            .map(|(name, template)| (name.clone(), template.clone()))
+            .collect();
+        let visible_templates = prepared.templates.clone();
+        let projection = clone_program_for_projection(&prepared.program);
+        let expanded =
+            expand_prepared_program(projection, &mut NodeIdGen::new(), &visible_templates)
+                .map_err(|diagnostics| {
+                    diagnostics
+                        .into_iter()
+                        .map(|diagnostic| {
+                            let mut error = TypeError::from_diagnostic(diagnostic);
+                            error.prefix_message(&format!("in imported module '{path}': "));
+                            error
+                        })
+                        .collect::<Vec<_>>()
+                })?;
+        graph.install_prepared_module(
+            module,
+            prepared.program,
+            exported_templates,
+            visible_templates,
+            expanded,
+        );
+    }
+    graph.refresh_root_symbols();
+    Ok(())
+}
+
+fn clone_program_for_projection(program: &HirProgram) -> HirProgram {
+    let mut ids = NodeIdGen::new();
+    let mut scopes = MacroScopeTable::default();
+    let mut ctx = CloneCtx::new(&mut ids, &mut scopes, None, None);
+    let stmts = program
+        .stmts
+        .iter()
+        .map(|stmt| clone_stmt(stmt, &mut ctx))
+        .collect();
+    let mut clone = HirProgram::new(stmts);
+    clone.macro_scopes = scopes;
+    clone.export_aliases = program.export_aliases().clone();
+    clone.closure_exports = program.closure_exports().clone();
+    clone
+}
+
+fn expand_imported_module(
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+    program: HirProgram,
+) -> Result<HirProgram, Vec<TypeError>> {
+    let path = graph
+        .module(module)
+        .map(|info| info.path.clone())
+        .expect("imported module must exist");
+    let templates = graph
+        .prepared_macro_templates(module)
+        .expect("prepared imported module must retain macro templates");
+    expand_prepared_program(program, &mut NodeIdGen::new(), templates).map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(|diagnostic| {
+                let mut error = TypeError::from_diagnostic(diagnostic);
+                error.prefix_message(&format!("in imported module '{path}': "));
+                error
+            })
+            .collect()
+    })
+}
+
+fn expand_root_module(
+    graph: &ModuleGraph,
+    program: HirProgram,
+) -> Result<HirProgram, Vec<TypeError>> {
+    let imported_templates = graph.imported_macro_templates(graph.root());
+    let imported_bindings = graph.imported_macro_bindings(graph.root());
+    expand_macros_with_imports(
+        program,
+        &mut NodeIdGen::new(),
+        &imported_templates,
+        &imported_bindings,
+    )
+    .map_err(|diagnostics| {
+        diagnostics
+            .into_iter()
+            .map(TypeError::from_diagnostic)
+            .collect()
+    })
+}
+
 fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
     let mut syntax = Vec::new();
     let mut types = Vec::new();
@@ -449,6 +607,8 @@ fn compile_graph_modules(
         let module_hir = graph
             .take_program(module_id)
             .expect("resolved non-root module must retain its HIR");
+        let module_hir =
+            expand_imported_module(graph, module_id, module_hir).map_err(PipelineError::Typeck)?;
         let typed = elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
             .map_err(|mut errors| {
                 for error in &mut errors {
@@ -457,10 +617,10 @@ fn compile_graph_modules(
                 PipelineError::Typeck(errors)
             })?;
         let mut control = lower_typed(&typed, typed.results()).map_err(|error| {
-            PipelineError::Other(error.with_prefix(&format!("in imported module '{path}': ")))
+            PipelineError::Lowering(error.with_prefix(&format!("in imported module '{path}': ")))
         })?;
         optimize_program(&mut control, opt);
-        verify_program(&control).map_err(PipelineError::Other)?;
+        verify_program(&control).map_err(PipelineError::Verify)?;
         for alias in aliases {
             out.push((
                 alias,
@@ -487,6 +647,13 @@ fn validate_graph_modules(graph: &mut ModuleGraph) -> Vec<TypeError> {
         let module_hir = graph
             .take_program(module_id)
             .expect("resolved non-root module must retain its HIR");
+        let module_hir = match expand_imported_module(graph, module_id, module_hir) {
+            Ok(program) => program,
+            Err(module_errors) => {
+                errors.extend(module_errors);
+                continue;
+            }
+        };
         if let Err(mut module_errors) =
             elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
         {
@@ -506,16 +673,18 @@ pub fn compile_source_with_diagnostics(
     opt: OptLevel,
 ) -> Result<CompiledProgram, PipelineError> {
     let mut graph = resolve_module_graph(source, modules)?;
+    prepare_module_graph(&mut graph).map_err(PipelineError::Typeck)?;
     let hir = parse_source_to_hir(source)?;
     graph
         .bind_root_program(&hir)
         .map_err(graph_errors_to_pipeline)?;
     let module_sink = compile_graph_modules(&mut graph, opt)?;
+    let hir = expand_root_module(&graph, hir).map_err(PipelineError::Typeck)?;
     let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
         .map_err(PipelineError::Typeck)?;
-    let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Other)?;
+    let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Lowering)?;
     optimize_program(&mut control, opt);
-    verify_program(&control).map_err(PipelineError::Other)?;
+    verify_program(&control).map_err(PipelineError::Verify)?;
     Ok(CompiledProgram {
         typed_hir: typed,
         control,
@@ -523,13 +692,13 @@ pub fn compile_source_with_diagnostics(
     })
 }
 
-/// 锁死入口：编译源码为 [`CompiledProgram`]（失败压成 [`MoraError`]）。
+/// 锁死入口：编译源码为 [`CompiledProgram`]，失败保留中立 [`PipelineError`] 分类。
 pub fn compile_source(
     source: &str,
     modules: Option<&VirtualModules>,
     opt: OptLevel,
-) -> MoraResult<CompiledProgram> {
-    compile_source_with_diagnostics(source, modules, opt).map_err(PipelineError::into_mora)
+) -> Result<CompiledProgram, PipelineError> {
+    compile_source_with_diagnostics(source, modules, opt)
 }
 
 /// 只做解析 + 类型检查（`mora --check` 使用），不做 SSA 降低与优化。
@@ -540,12 +709,20 @@ pub fn check_source(
     modules: Option<&VirtualModules>,
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
     let mut graph = resolve_module_graph(source, modules)?;
+    prepare_module_graph(&mut graph).map_err(PipelineError::Typeck)?;
     let hir = parse_source_to_hir(source)?;
     graph
         .bind_root_program(&hir)
         .map_err(graph_errors_to_pipeline)?;
     let expressions = elaborate::expression_count(&hir);
     let mut errors = validate_graph_modules(&mut graph);
+    let hir = match expand_root_module(&graph, hir) {
+        Ok(program) => program,
+        Err(mut root_errors) => {
+            errors.append(&mut root_errors);
+            return Err(PipelineError::Typeck(errors));
+        }
+    };
     match elaborate::elaborate_with_graph(hir, &graph, graph.root()) {
         Ok(typed) if errors.is_empty() => Ok((typed, expressions)),
         Ok(_) => Err(PipelineError::Typeck(errors)),

@@ -4,6 +4,8 @@
 //! `TypedHirProgram -> control::lower::lower_typed -> ControlProgram -> control::opt::optimize_program`
 
 pub mod codec;
+/// MIR-local neutral verification, codec, and lowering errors.
+pub mod error;
 pub mod ir;
 pub mod liveness;
 pub mod lower;

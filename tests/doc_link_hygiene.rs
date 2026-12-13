@@ -146,15 +146,18 @@ fn docs_do_not_advertise_removed_runtime_features() {
         .and_then(|section| section.split("## 5.").next())
         .expect("R5 dependency target section");
     let expected_dependency_rows = [
-        "| `common` | 纯数据与中立契约，不依赖 `error`、`typeck`、`value`、`runtime` |",
-        "| `syntax` | 只依赖 `common` |",
-        "| `hir` | 依赖 `syntax`、`common` |",
-        "| `macro` | 依赖 `hir`、`common` |",
-        "| `typeck` | 依赖 `hir`、`common`，不依赖 `value`、`runtime` |",
-        "| `mir/lower` | 依赖 `hir`、`common`、`mir`，不依赖 `typeck` 求解器 crate |",
-        "| `lsp` | 依赖 `syntax`、`hir`、`typeck` 的只读分析 API，不依赖 `runtime`、`value` |",
-        "| `pipeline` | 唯一编排入口 |",
-        "| `runtime` | 只消费 `ControlProgram` |",
+        "| `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/bin/**` | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime` |",
+        "| `common` | `src/common/**` | `common` |",
+        "| `error` | `src/error.rs` | `error`、`common` |",
+        "| `syntax` | `src/syntax/**` | `syntax`、`common` |",
+        "| `hir` | `src/hir/**` | `hir`、`syntax`、`common` |",
+        "| `macro` | `src/macro/**` | `macro`、`hir`、`common` |",
+        "| `typeck` | `src/typeck/**` | `typeck`、`hir`、`common` |",
+        "| `mir` | `src/mir/**`（排除 `src/mir/control/lower/**`） | `mir`、`common` |",
+        "| `mir/lower` | `src/mir/control/lower/**` | `mir/lower`、`hir`、`common`、`mir` |",
+        "| `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`macro`、`common` |",
+        "| `pipeline` | `src/pipeline.rs`、`src/pipeline/**` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` |",
+        "| `runtime` | `src/runtime/**` | `runtime`、`common`、`error`、`mir` |",
     ];
     let actual_dependency_rows: Vec<&str> = dependency_target
         .lines()

@@ -21,8 +21,8 @@ use std::time::Duration;
 use mora::error::{MoraError, MoraResult};
 use mora::runtime::reactor::{AsyncIoReactor, AsyncTcpListener};
 use mora::runtime::scheduler::{Select2, TaskContext, TaskScheduler};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 #[test]
 fn mora_error_variants_kind_prefix_and_cancellation() {

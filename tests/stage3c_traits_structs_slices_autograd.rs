@@ -18,8 +18,8 @@ use std::sync::Arc;
 use mora::common::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn typeck_errors(src: &str) -> Result<Vec<mora::common::type_error::TypeError>, String> {
     let (_prog, witnesses) =

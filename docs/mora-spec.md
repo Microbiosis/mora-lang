@@ -941,7 +941,7 @@ let x = 10
 when(x > 5, print("big"))
 ```
 
-宏定义在 owned HIR 中保留为模板，`typeck::macros::expand_macros` 在类型检查与 lowering 之前将调用点替换为模板实例。展开不重新解析 CST 文本；参数占位在 owned HIR 上替换，所有新节点分配 fresh `NodeId`，并通过 `MacroScopeSet` 与 `ExpansionTable` 保留作用域父链、调用点/定义点双位置帧及嵌套 backtrace。
+宏定义在 owned HIR 中保留为模板，pipeline 与 LSP 在类型检查与 lowering 之前调用顶层 `r#macro::expand_macros` 将调用点替换为模板实例；中立模板数据由 `hir::macros` 拥有。展开不重新解析 CST 文本；参数占位在 owned HIR 上替换，所有新节点分配 fresh `NodeId`，并通过 `MacroScopeSet` 与 `ExpansionTable` 保留作用域父链、调用点/定义点双位置帧及嵌套 backtrace。
 
 宏模板局部绑定使用源不可拼写的 gensym；调用者实参在调用者作用域展开后拼接。递归深度与总展开数受确定性上限约束，超限产生结构化诊断。展开后的程序必须经过完整类型检查；运行期宏调用与运行期代码数据不是语言契约。
 

@@ -23,7 +23,7 @@ pub(super) fn parse_int_arg(val: &Value, op_name: &str, what: &str) -> MoraResul
         }),
         other => Err(MoraError::Runtime(format!(
             "{op_name}: {what} must be an integer, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -145,7 +145,7 @@ pub(super) fn parse_indices_arg(
         }
         other => Err(MoraError::Runtime(format!(
             "{op_name}: indices must be a list of integers or an integer Tensor, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }

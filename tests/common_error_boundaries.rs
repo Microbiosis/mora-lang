@@ -9,8 +9,8 @@ use mora::common::kernel_ir::{KernelExpr, KernelIrError, KernelProgram, KernelSt
 use mora::common::span::SourceSpan;
 use mora::common::type_error::{TypeError, format_error};
 use mora::error::MoraError;
-use mora::flow::{eval_binary, eval_unary_neg_fbip};
-use mora::value::Value;
+use mora::runtime::value::Value;
+use mora::runtime::value_ops::{eval_binary, eval_unary_neg_fbip};
 
 fn assert_runtime(error: MoraError, message: &str) {
     assert_eq!(error.kind_name(), "runtime");

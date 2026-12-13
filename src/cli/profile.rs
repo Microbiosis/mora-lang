@@ -12,7 +12,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use crate::common::type_error::format_error;
-use crate::mir::control::OptLevel;
+use crate::pipeline::OptLevel;
 use crate::runtime::profiler::{format_chrome_trace_json, global_handle};
 use crate::runtime::vm::{execute_program, run_main_task};
 
@@ -129,7 +129,7 @@ pub fn run_profile(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
     prof.start();
     let wall_start = Instant::now();
     let (entry, modules) = compiled.into_runtime_parts();
-    let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    let mut core = crate::runtime::CoreRuntime::default().with_precompiled_modules(modules);
     let prog_arc = Arc::new(entry);
     let run_res = execute_program(Arc::clone(&prog_arc), &mut core)
         .and_then(|(_top, globals)| run_main_task(prog_arc, globals, &mut core));

@@ -25,7 +25,7 @@
 use std::collections::HashSet;
 
 use crate::error::{MoraError, MoraResult};
-use crate::value::tensor::checked_numel;
+use crate::runtime::value::tensor::checked_numel;
 
 use super::flash_bwd::FlashAttnGradTarget;
 use super::{

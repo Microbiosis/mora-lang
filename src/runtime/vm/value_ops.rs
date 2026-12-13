@@ -10,9 +10,9 @@ pub use pattern::match_pattern;
 pub(crate) use pattern::match_pattern_slot;
 
 use crate::error::{MoraError, MoraResult};
-use crate::flow::{dynamic_type_name, type_name, values_equal};
 use crate::runtime::autograd::AutogradContext;
-use crate::value::Value;
+use crate::runtime::value::Value;
+use crate::runtime::value_ops::{dynamic_type_name, type_name, values_equal};
 
 /// Validate and truncate an index into `0..len` using exact source-facing error contracts.
 fn checked_index(n: f64, len: usize, what: &str) -> MoraResult<usize> {

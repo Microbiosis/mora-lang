@@ -7,8 +7,8 @@
 use std::net::TcpListener;
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn check_source(src: &str) -> Result<(), String> {
     let witnesses =

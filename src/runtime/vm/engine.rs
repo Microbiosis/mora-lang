@@ -21,14 +21,14 @@ use crate::common::trait_info::{
 use crate::common::types::ambient;
 use crate::common::{BinaryOp, DType, ScalarValue, Span};
 use crate::error::{MoraError, MoraResult};
-use crate::flow::is_truthy;
 use crate::mir::control::{
     CalleeTarget, ControlConst, ControlInst, ControlSelectArm, ControlSliceAxis,
     ControlSpawnTarget, ControlTerminator, FnId, KillMask, ParallelSegment, PatternTarget, UnaryOp,
 };
 use crate::runtime::CoreRuntime;
-use crate::value::tensor::RuntimeSliceAxis;
-use crate::value::{EnumDefRuntime, StructDefRuntime, StructFieldRuntime, Value};
+use crate::runtime::value::tensor::RuntimeSliceAxis;
+use crate::runtime::value::{EnumDefRuntime, StructDefRuntime, StructFieldRuntime, Value};
+use crate::runtime::value_ops::is_truthy;
 
 use super::builtins::{
     CallAction, VmFuture, dispatch_method, resolve_builtin_call_slots_named,
@@ -608,7 +608,7 @@ impl<'a> VmEngine<'a> {
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "grad: differentiated function must return a scalar float or 0-D tensor, got {}",
-                            crate::flow::type_name(other)
+                            crate::runtime::value_ops::type_name(other)
                         )));
                     }
                 };
@@ -657,7 +657,7 @@ impl<'a> VmEngine<'a> {
                                 tape.forward_jvp(out_idx, &leaf_nodes, &leaf_tangents)?
                             }
                         } else {
-                            crate::value::tensor::Tensor::zeros(
+                            crate::runtime::value::tensor::Tensor::zeros(
                                 t.shape.clone(),
                                 t.dtype,
                                 t.device.clone(),
@@ -692,7 +692,7 @@ impl<'a> VmEngine<'a> {
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "jvp: differentiated function must return a Tensor or float scalar, got {}",
-                            crate::flow::type_name(other)
+                            crate::runtime::value_ops::type_name(other)
                         )));
                     }
                 };
@@ -719,7 +719,7 @@ impl<'a> VmEngine<'a> {
                 let Value::Tensor(t) = &reply else {
                     return Err(MoraError::Runtime(format!(
                         "{ctx_name}: traced function must return a Tensor, got {}",
-                        crate::flow::type_name(&reply)
+                        crate::runtime::value_ops::type_name(&reply)
                     )));
                 };
                 let Some(out_idx) = t.node_on_tape(tape_id) else {
@@ -749,7 +749,9 @@ impl<'a> VmEngine<'a> {
                         &st.slots,
                     )?;
                     return Ok(Some(Value::StructInstance {
-                        fields: crate::value::struct_fields::StructFields::from_slots(st.slots),
+                        fields: crate::runtime::value::struct_fields::StructFields::from_slots(
+                            st.slots,
+                        ),
                         const_args: Arc::from(final_consts),
                         def: st.def,
                     }));
@@ -1850,7 +1852,9 @@ impl<'a> VmEngine<'a> {
                     ControlConst::Bool(b) => RegSlot::Bool(b),
                     ControlConst::Int(i) => RegSlot::Int(i),
                     ControlConst::Float(f) => RegSlot::Float(f),
-                    other => RegSlot::from_value(other.to_value()),
+                    other => RegSlot::from_value(
+                        crate::runtime::value::const_materialize::control_const_to_value(&other),
+                    ),
                 };
                 frame.set_slot(dst, slot);
                 StepOutcome::NextInst
@@ -1927,7 +1931,7 @@ impl<'a> VmEngine<'a> {
                                 Err(e) => StepOutcome::Err(e),
                             };
                         }
-                        match crate::flow::eval_unary_neg_fbip(
+                        match crate::runtime::value_ops::eval_unary_neg_fbip(
                             v,
                             Some(&mut self.core.session.autograd),
                             Some(&self.core.session.fbip_stats),
@@ -2076,7 +2080,7 @@ impl<'a> VmEngine<'a> {
                         Err(e) => StepOutcome::Err(e),
                     };
                 }
-                match crate::flow::eval_binary_fbip(
+                match crate::runtime::value_ops::eval_binary_fbip(
                     l,
                     &op,
                     r,
@@ -2091,7 +2095,7 @@ impl<'a> VmEngine<'a> {
                 }
             }
             ControlInst::ListLit(dst, items) => {
-                let list: crate::value::list::List = items
+                let list: crate::runtime::value::list::List = items
                     .into_iter()
                     .enumerate()
                     .map(|(i, r)| {
@@ -2626,7 +2630,7 @@ impl<'a> VmEngine<'a> {
                         let other = frame.get_val(src);
                         Err(MoraError::Runtime(format!(
                             "cannot read const generic '{cname}' from non-nominal receiver {}",
-                            crate::flow::type_name(&other)
+                            crate::runtime::value_ops::type_name(&other)
                         )))
                     }
                 };
@@ -3471,7 +3475,11 @@ impl<'a> VmEngine<'a> {
             } => {
                 let mut bit_idx = 0usize;
                 let callee_val = match target {
-                    CalleeTarget::Builtin(id) => ControlConst::BuiltinFn(id).to_value(),
+                    CalleeTarget::Builtin(id) => {
+                        crate::runtime::value::const_materialize::control_const_to_value(
+                            &ControlConst::BuiltinFn(id),
+                        )
+                    }
                     CalleeTarget::Fn(fn_id) => {
                         let f = frame.program.func(fn_id);
                         let name = f
@@ -3504,7 +3512,9 @@ impl<'a> VmEngine<'a> {
                     CalleeTarget::DynGlobal(sym) => {
                         let name = frame.program.symbols.resolve(sym);
                         if let Some(id) = crate::mir::control::BuiltinFnId::from_name(name) {
-                            ControlConst::BuiltinFn(id).to_value()
+                            crate::runtime::value::const_materialize::control_const_to_value(
+                                &ControlConst::BuiltinFn(id),
+                            )
                         } else if let Some(val) = self.lookup_visible_binding(name) {
                             val
                         } else {
@@ -3630,7 +3640,7 @@ impl<'a> VmEngine<'a> {
                     let Value::Channel(ch) = ch_val else {
                         return StepOutcome::Err(MoraError::Runtime(format!(
                             "select recv arm requires a channel, got {}",
-                            crate::flow::type_name(&ch_val)
+                            crate::runtime::value_ops::type_name(&ch_val)
                         )));
                     };
                     branches.push(SelectBranch::Recv(ch));
@@ -3653,7 +3663,7 @@ impl<'a> VmEngine<'a> {
                     let Value::Channel(ch) = ch_val else {
                         return StepOutcome::Err(MoraError::Runtime(format!(
                             "select send arm requires a channel, got {}",
-                            crate::flow::type_name(&ch_val)
+                            crate::runtime::value_ops::type_name(&ch_val)
                         )));
                     };
                     branches.push(SelectBranch::Send(ch, val));
@@ -3725,7 +3735,7 @@ fn value_to_slice_isize(val: &Value) -> MoraResult<isize> {
         Value::Scalar(s) if s.dtype().is_int() => Ok(s.as_f64() as isize),
         other => Err(MoraError::Runtime(format!(
             "slice index must be an integer, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -3783,13 +3793,14 @@ fn slice_sequence_value(target: &Value, axes: &[RuntimeSliceAxis]) -> MoraResult
     if axes.len() != 1 {
         return Err(MoraError::Runtime(format!(
             "multi-dimensional slicing requires a Tensor, got {}",
-            crate::flow::type_name(target)
+            crate::runtime::value_ops::type_name(target)
         )));
     }
     match (target, &axes[0]) {
         (Value::List(list), RuntimeSliceAxis::Range { start, stop, step }) => {
             let idxs = normalize_seq_slice(list.len(), *start, *stop, *step)?;
-            let out: crate::value::list::List = idxs.into_iter().map(|i| list[i].clone()).collect();
+            let out: crate::runtime::value::list::List =
+                idxs.into_iter().map(|i| list[i].clone()).collect();
             Ok(Value::List(out))
         }
         (Value::String(s), RuntimeSliceAxis::Range { start, stop, step }) => {
@@ -3803,7 +3814,7 @@ fn slice_sequence_value(target: &Value, axes: &[RuntimeSliceAxis]) -> MoraResult
         }
         _ => Err(MoraError::Runtime(format!(
             "cannot slice value of type {}",
-            crate::flow::type_name(target)
+            crate::runtime::value_ops::type_name(target)
         ))),
     }
 }
@@ -3812,7 +3823,7 @@ fn slice_sequence_value(target: &Value, axes: &[RuntimeSliceAxis]) -> MoraResult
 /// matching the [`GradTreeSpec`] recorded when entering `grad` / `value_and_grad`.
 fn reconstruct_grad_tree(
     spec: &crate::runtime::vm::continuation::GradTreeSpec,
-    grads: &mut impl Iterator<Item = Arc<crate::value::tensor::Tensor>>,
+    grads: &mut impl Iterator<Item = Arc<crate::runtime::value::tensor::Tensor>>,
     higher_order: bool,
 ) -> MoraResult<Value> {
     use crate::runtime::vm::continuation::GradTreeSpec;

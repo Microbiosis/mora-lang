@@ -194,7 +194,7 @@ mod x86_64_impl {
     use crate::common::sync::RwLock;
     use crate::error::{MoraError, MoraResult};
     use crate::runtime::compute_dag::{FusedAct, FusedEwStep};
-    use crate::value::tensor::quantize_for_dtype;
+    use crate::runtime::value::tensor::quantize_for_dtype;
 
     use super::{
         Ordering, STAT_CACHE_HITS, STAT_COMPILED_KERNELS, STAT_F32_NATIVE_DISPATCHES,

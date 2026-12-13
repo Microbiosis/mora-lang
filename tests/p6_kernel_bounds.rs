@@ -11,8 +11,8 @@
 
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm;
-use mora::value::Value;
 
 fn typecheck_source(src: &str) -> Result<(), String> {
     let (_, witnesses) = mora::test_support::pipeline::compile(src).map_err(|e| e.to_string())?;

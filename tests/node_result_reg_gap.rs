@@ -45,8 +45,8 @@
 //! 与这里的末值选取是**两件事**，故不构成 D58 回归。仅记录。
 
 use mora::mir::control::{ControlProgram, OptLevel};
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 use std::sync::Arc;
 
 /// 跑整个程序：顶层 body（取末值）+ `main` task。

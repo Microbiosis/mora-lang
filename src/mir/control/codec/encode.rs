@@ -72,21 +72,22 @@ impl ByteWriter {
         self.buf.push(v as u8);
     }
 
-    pub(super) fn write_len(&mut self, len: usize) -> MoraResult<()> {
-        let v = u32::try_from(len)
-            .map_err(|_| MoraError::Serialization("bytecode collection exceeds u32".to_string()))?;
+    pub(super) fn write_len(&mut self, len: usize) -> CodecResult<()> {
+        let v = u32::try_from(len).map_err(|_| {
+            CodecError::serialization("bytecode collection exceeds u32".to_string())
+        })?;
         self.write_var_u32(v);
         Ok(())
     }
 
-    pub(super) fn write_str(&mut self, s: &str) -> MoraResult<()> {
+    pub(super) fn write_str(&mut self, s: &str) -> CodecResult<()> {
         let bytes = s.as_bytes();
         self.write_len(bytes.len())?;
         self.buf.extend_from_slice(bytes);
         Ok(())
     }
 
-    pub(super) fn write_opt_str(&mut self, s: Option<&str>) -> MoraResult<()> {
+    pub(super) fn write_opt_str(&mut self, s: Option<&str>) -> CodecResult<()> {
         match s {
             None => self.write_u8(0),
             Some(v) => {
@@ -125,7 +126,7 @@ impl ByteWriter {
         self.write_var_u32(u32::from(s.0));
     }
 
-    pub(super) fn write_regs(&mut self, regs: &[VReg]) -> MoraResult<()> {
+    pub(super) fn write_regs(&mut self, regs: &[VReg]) -> CodecResult<()> {
         self.write_len(regs.len())?;
         for &r in regs {
             self.write_reg(r);
@@ -133,7 +134,7 @@ impl ByteWriter {
         Ok(())
     }
 
-    pub(super) fn write_named_regs(&mut self, named: &[(SymId, VReg)]) -> MoraResult<()> {
+    pub(super) fn write_named_regs(&mut self, named: &[(SymId, VReg)]) -> CodecResult<()> {
         self.write_len(named.len())?;
         for &(sym, r) in named {
             self.write_sym(sym);
@@ -142,7 +143,7 @@ impl ByteWriter {
         Ok(())
     }
 
-    pub(super) fn write_captures(&mut self, caps: &[CaptureSource]) -> MoraResult<()> {
+    pub(super) fn write_captures(&mut self, caps: &[CaptureSource]) -> CodecResult<()> {
         self.write_len(caps.len())?;
         for cap in caps {
             match *cap {
@@ -219,7 +220,7 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
     }
 }
 
-pub(super) fn write_builtin_kind(w: &mut ByteWriter, kind: BuiltinKind) -> MoraResult<()> {
+pub(super) fn write_builtin_kind(w: &mut ByteWriter, kind: BuiltinKind) -> CodecResult<()> {
     match kind {
         BuiltinKind::Print => w.write_u8(0),
         BuiltinKind::Range => w.write_u8(1),
@@ -234,7 +235,7 @@ pub(super) fn write_builtin_kind(w: &mut ByteWriter, kind: BuiltinKind) -> MoraR
         BuiltinKind::Tail => w.write_u8(11),
         BuiltinKind::FreeFn(name) => {
             let id = BuiltinFnId::from_name(name).ok_or_else(|| {
-                MoraError::Serialization(format!("unknown FreeFn builtin '{name}'"))
+                CodecError::serialization(format!("unknown FreeFn builtin '{name}'"))
             })?;
             w.write_u8(12);
             w.write_u8(encode_builtin_fn_id(id));
@@ -324,7 +325,7 @@ pub(super) fn write_binary_op(w: &mut ByteWriter, op: BinaryOp) {
     w.write_u8(tag);
 }
 
-pub(super) fn write_const(w: &mut ByteWriter, c: &ControlConst) -> MoraResult<()> {
+pub(super) fn write_const(w: &mut ByteWriter, c: &ControlConst) -> CodecResult<()> {
     match c {
         ControlConst::Nil => w.write_u8(0),
         ControlConst::Bool(b) => {
@@ -394,7 +395,7 @@ pub(super) fn write_pattern(
     w: &mut ByteWriter,
     pat: &CompiledPattern,
     depth: usize,
-) -> MoraResult<()> {
+) -> CodecResult<()> {
     if depth > MAX_PATTERN_DEPTH {
         return Err(corrupt("CompiledPattern exceeded maximum nesting depth"));
     }
@@ -545,7 +546,7 @@ pub(super) fn write_opt_reg(w: &mut ByteWriter, reg: Option<VReg>) {
     }
 }
 
-pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<()> {
+pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<()> {
     match inst {
         ControlInst::Const(d, c) => {
             w.write_u8(0);
@@ -1198,7 +1199,7 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> MoraResult<(
     Ok(())
 }
 
-pub(super) fn write_terminator(w: &mut ByteWriter, term: &ControlTerminator) -> MoraResult<()> {
+pub(super) fn write_terminator(w: &mut ByteWriter, term: &ControlTerminator) -> CodecResult<()> {
     match term {
         ControlTerminator::Jump { target, args } => {
             w.write_u8(0);
@@ -1267,7 +1268,7 @@ pub(super) fn write_function_kind(w: &mut ByteWriter, kind: FunctionKind) {
     w.write_u8(tag);
 }
 
-pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> MoraResult<()> {
+pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> CodecResult<()> {
     // V7 stores only the lowered plan. Every field below has a verifier/runtime consumer;
     // source-keyed TypeckResults tables are compile-time inputs, not runtime artifacts.
     // 1. Symbol table

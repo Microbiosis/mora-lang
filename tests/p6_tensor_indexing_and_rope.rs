@@ -11,9 +11,9 @@
 use std::sync::Arc;
 
 use mora::mir::control::{OptLevel, optimize_program};
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::pipeline::{compile, errors_of, runtime};
-use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<String> {
     let (_, witnesses) =

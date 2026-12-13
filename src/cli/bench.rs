@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::type_error::format_error;
-use crate::mir::control::OptLevel;
+use crate::pipeline::OptLevel;
 use crate::runtime::vm::{execute_program, list_zero_arg_bench_tasks, run_task_by_id};
 
 const SKIP_DIRS: &[&str] = &[
@@ -273,7 +273,7 @@ pub fn run_bench(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
         }
 
         let prog_arc = Arc::new(prog);
-        let mut core = crate::test_support::pipeline::runtime().with_precompiled_modules(modules);
+        let mut core = crate::runtime::CoreRuntime::default().with_precompiled_modules(modules);
         let globals = match execute_program(Arc::clone(&prog_arc), &mut core) {
             Ok((_v, g)) => g,
             Err(e) => {

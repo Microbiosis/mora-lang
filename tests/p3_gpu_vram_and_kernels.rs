@@ -15,8 +15,8 @@ use std::sync::{Arc, Mutex};
 /// serialize telemetry-delta assertions so parallel test threads do not perturb H2D/D2H deltas.
 static GPU_TELEMETRY_LOCK: Mutex<()> = Mutex::new(());
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
     let (prog, witnesses) = mora::test_support::pipeline::compile(src)

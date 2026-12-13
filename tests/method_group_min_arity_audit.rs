@@ -31,7 +31,7 @@ use mora::runtime::builtins::linalg::call_linalg_method;
 use mora::runtime::builtins::math::call_math_method;
 use mora::runtime::builtins::stats::call_stats_method;
 use mora::runtime::builtins::{call_exec_method, call_file_method};
-use mora::value::Value;
+use mora::runtime::value::Value;
 
 fn s(x: &str) -> Value {
     Value::String(x.to_string())

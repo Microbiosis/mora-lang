@@ -4,24 +4,25 @@ use std::collections::{BTreeMap, HashMap};
 
 use super::position::{lsp_range, pos_of, position_to_offset};
 use crate::common::json::JsonValue as Value;
+use crate::lsp::error::LspProtocolError;
 use crate::lsp::server::DocumentState;
 
 pub fn hover_v3(
     docs: &HashMap<String, DocumentState>,
     params: &Value,
-) -> crate::error::MoraResult<Value> {
+) -> Result<Value, LspProtocolError> {
     let uri = params
         .get("textDocument")
         .and_then(|document| document.get("uri"))
         .and_then(Value::as_str)
-        .ok_or_else(|| crate::error::MoraError::Runtime("missing textDocument.uri".to_string()))?;
+        .ok_or_else(|| LspProtocolError::new("missing textDocument.uri".to_string()))?;
     let position = params
         .get("position")
-        .ok_or_else(|| crate::error::MoraError::Runtime("missing position".to_string()))?;
+        .ok_or_else(|| LspProtocolError::new("missing position".to_string()))?;
     let (line, character) = pos_of(position.get("line"), position.get("character"));
     let document = docs
         .get(uri)
-        .ok_or_else(|| crate::error::MoraError::Runtime("document not found".to_string()))?;
+        .ok_or_else(|| LspProtocolError::new("document not found".to_string()))?;
     let offset = position_to_offset(&document.text, line, character);
     let Some(hover) = document
         .tree

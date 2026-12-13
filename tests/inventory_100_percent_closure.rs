@@ -1,7 +1,7 @@
 //! 100% `module_disposition_inventory.md` Closure & P5-1A Verification Suite:
 //! 1. §1.1 (98% -> 100%): Zero `Result<..., String>` signatures across all of `src/**/*.rs`.
 //! 2. §1.4 (97% -> 100%): Single neutral JSON core (`src/common/json/`, `src/lsp/json.rs` physically
-//!    deleted) with only the runtime Value adapter in `src/flow/json.rs`, `CoreRuntime` free of
+//!    deleted) with only the runtime Value adapter in `src/runtime/value/json.rs`, `CoreRuntime` free of
 //!    `current_merge_strategies`, and pure-Mora `std/json` with
 //!    compile-time `@tag(json=...)` struct encoding/decoding.
 //! 3. §1.2 (96% -> 100%): Static `Resource` byte-quota checks on `memory_pool`/`kv_allocator` AND
@@ -14,8 +14,8 @@ use std::sync::Arc;
 
 use mora::common::types::ambient;
 use mora::runtime::scheduler::TaskScheduler;
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn walk_rs_files(dir: &Path, out: &mut Vec<std::path::PathBuf>) {
     let Ok(entries) = std::fs::read_dir(dir) else {
@@ -54,7 +54,7 @@ fn inventory_100_guard_zero_result_string_and_no_legacy_duplicates() {
     );
     assert!(
         !src_dir.join("lsp").join("json.rs").exists(),
-        "duplicate src/lsp/json.rs must not exist; src/flow/json.rs only adapts runtime Value"
+        "duplicate src/lsp/json.rs must not exist; src/runtime/value/json.rs only adapts runtime Value"
     );
 
     // 2. §1.4: `CoreRuntime` must stay free of `current_merge_strategies`.

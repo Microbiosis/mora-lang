@@ -19,9 +19,9 @@ use mora::common::{
 use mora::error::MoraError;
 use mora::lsp::providers::{completion_v3, hover_v3};
 use mora::lsp::server::DocumentState;
+use mora::runtime::value::Value;
+use mora::runtime::value::tensor::{AlignedByteBuffer, Tensor};
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
-use mora::value::tensor::{AlignedByteBuffer, Tensor};
 fn typeck_errors(src: &str) -> Result<Vec<mora::common::type_error::TypeError>, String> {
     let (_prog, witnesses) =
         mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;

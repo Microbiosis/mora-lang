@@ -179,9 +179,9 @@ impl ControlProgram {
 
 /// Structurally verify CFG well-formedness, register bounds, block-argument arity,
 /// and SSA dominance invariants across an entire [`ControlProgram`].
-pub fn verify_program(prog: &ControlProgram) -> MoraResult<()> {
+pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError> {
     if (prog.entry.0 as usize) >= prog.functions.len() {
-        return Err(MoraError::Parse(format!(
+        return Err(VerifyError(format!(
             "ControlProgram entry {:?} out of range (len {})",
             prog.entry,
             prog.functions.len()
@@ -193,7 +193,7 @@ pub fn verify_program(prog: &ControlProgram) -> MoraResult<()> {
 
     for (idx, func) in prog.functions.iter().enumerate() {
         if func.id.0 as usize != idx {
-            return Err(MoraError::Parse(format!(
+            return Err(VerifyError(format!(
                 "Function slot {idx} has mismatched id {:?}",
                 func.id
             )));
@@ -217,11 +217,11 @@ fn verify_function(
     n_globals: usize,
     is_main: bool,
     private_main_globals: &HashSet<GlobalSlot>,
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     let n_funcs = all_funcs.len();
     let n_blocks = func.blocks.len();
     if (func.entry.0 as usize) >= n_blocks {
-        return Err(MoraError::Parse(format!(
+        return Err(VerifyError(format!(
             "fn {:?}: entry block {:?} >= n_blocks {n_blocks}",
             func.id, func.entry
         )));
@@ -231,20 +231,20 @@ fn verify_function(
     let mut defs: HashMap<VReg, (BlockId, Option<usize>)> = HashMap::new();
     for (bidx, block) in func.blocks.iter().enumerate() {
         if block.id.0 as usize != bidx {
-            return Err(MoraError::Parse(format!(
+            return Err(VerifyError(format!(
                 "fn {:?}: block index {bidx} has id {:?}",
                 func.id, block.id
             )));
         }
         for &p in &block.params {
             if p.0 >= func.n_regs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?} {:?}: param reg {:?} >= n_regs {}",
                     func.id, block.id, p, func.n_regs
                 )));
             }
             if defs.insert(p, (block.id, None)).is_some() {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?} {:?}: duplicate SSA definition of {:?}",
                     func.id, block.id, p
                 )));
@@ -253,13 +253,13 @@ fn verify_function(
         for (iidx, inst) in block.insts.iter().enumerate() {
             if let Some(d) = inst.dst() {
                 if d.0 >= func.n_regs {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?}: dst reg {:?} >= n_regs {}",
                         func.id, block.id, d, func.n_regs
                     )));
                 }
                 if defs.insert(d, (block.id, Some(iidx))).is_some() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?}: duplicate SSA definition of {:?}",
                         func.id, block.id, d
                     )));
@@ -284,13 +284,13 @@ fn verify_function(
             }
             ControlTerminator::Perform { resume_bb, .. } => {
                 let target_bb = func.blocks.get(resume_bb.0 as usize).ok_or_else(|| {
-                    MoraError::Parse(format!(
+                    VerifyError(format!(
                         "fn {:?} {:?}: perform target {:?} OOB",
                         func.id, block.id, resume_bb
                     ))
                 })?;
                 if target_bb.params.len() != 1 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?}: perform resume_bb {:?} must accept 1 reply param, got {}",
                         func.id,
                         block.id,
@@ -323,7 +323,7 @@ fn verify_function(
         }
     }
     if seen.len() != reachable.len() {
-        return Err(MoraError::Parse(format!(
+        return Err(VerifyError(format!(
             "fn {:?}: RPO/BFS reachability mismatch",
             func.id
         )));
@@ -332,7 +332,7 @@ fn verify_function(
     for &bid in &reachable {
         let block = &func.blocks[bid.0 as usize];
         if !block.inst_kill_masks.is_empty() && block.inst_kill_masks.len() != block.insts.len() {
-            return Err(MoraError::Parse(format!(
+            return Err(VerifyError(format!(
                 "fn {:?} {:?}: inst_kill_masks len {} != insts len {}",
                 func.id,
                 bid,
@@ -344,7 +344,7 @@ fn verify_function(
             if let ControlInst::DropReg(r) = inst
                 && r.0 >= func.n_regs
             {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?} {:?}: DropReg {:?} >= n_regs {}",
                     func.id, bid, r, func.n_regs
                 )));
@@ -381,7 +381,7 @@ fn verify_function(
 fn verify_perceus_project_fields(
     func: &ControlFunction,
     reachable: &HashSet<BlockId>,
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     use crate::mir::control::liveness;
 
     let has_project = func.blocks.iter().any(|b| {
@@ -427,7 +427,7 @@ fn verify_perceus_project_fields(
                 && live.contains(receiver)
             {
                 if live_out.contains(receiver) || term_inputs.contains(receiver) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?} pc {pc}: ProjectField receiver {:?} escapes block after destructive projection",
                         func.id, bid, receiver
                     )));
@@ -446,13 +446,13 @@ fn verify_perceus_project_fields(
                             ..
                         } if r2 == receiver && f2 != field => {}
                         ControlInst::ProjectField { field: f2, .. } if f2 == field => {
-                            return Err(MoraError::Parse(format!(
+                            return Err(VerifyError(format!(
                                 "fn {:?} {:?} pc {pc}: duplicate ProjectField of field {:?} on receiver {:?} at pc {next_pc}",
                                 func.id, bid, field, receiver
                             )));
                         }
                         _ => {
-                            return Err(MoraError::Parse(format!(
+                            return Err(VerifyError(format!(
                                 "fn {:?} {:?} pc {pc}: ProjectField receiver {:?} used by non-projection instruction at pc {next_pc}",
                                 func.id, bid, receiver
                             )));
@@ -482,7 +482,7 @@ fn verify_perceus_slot_moves(
     reachable: &HashSet<BlockId>,
     is_main: bool,
     private_main_globals: &HashSet<GlobalSlot>,
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     use crate::mir::control::liveness;
 
     let has_slot_move = func.blocks.iter().any(|b| {
@@ -539,13 +539,13 @@ fn verify_perceus_slot_moves(
                                     all_funcs,
                                 )
                             {
-                                return Err(MoraError::Parse(format!(
+                                return Err(VerifyError(format!(
                                     "fn {:?} {:?} pc {pc}: BorrowLocal reg {:?} escapes into non-borrowing terminator",
                                     func.id, bid, dst
                                 )));
                             }
                             if consumer_pc.replace(ub.insts.len()).is_some() {
-                                return Err(MoraError::Parse(format!(
+                                return Err(VerifyError(format!(
                                     "fn {:?} {:?} pc {pc}: BorrowLocal reg {:?} used by multiple consumers",
                                     func.id, bid, dst
                                 )));
@@ -556,19 +556,19 @@ fn verify_perceus_slot_moves(
                                 continue;
                             }
                             if ubid != bid || upc <= pc {
-                                return Err(MoraError::Parse(format!(
+                                return Err(VerifyError(format!(
                                     "fn {:?} {:?} pc {pc}: BorrowLocal reg {:?} used outside following block consumer",
                                     func.id, bid, dst
                                 )));
                             }
                             if consumer_pc.replace(upc).is_some_and(|prev| prev != upc) {
-                                return Err(MoraError::Parse(format!(
+                                return Err(VerifyError(format!(
                                     "fn {:?} {:?} pc {pc}: BorrowLocal reg {:?} used by multiple instructions",
                                     func.id, bid, dst
                                 )));
                             }
                             if !liveness::is_valid_borrow_inst(uinst, *dst, all_funcs, symbols) {
-                                return Err(MoraError::Parse(format!(
+                                return Err(VerifyError(format!(
                                     "fn {:?} {:?} pc {pc}: BorrowLocal reg {:?} passed to non-borrowing consumer",
                                     func.id, bid, dst
                                 )));
@@ -576,7 +576,7 @@ fn verify_perceus_slot_moves(
                         }
                     }
                     let Some(upc) = consumer_pc else {
-                        return Err(MoraError::Parse(format!(
+                        return Err(VerifyError(format!(
                             "fn {:?} {:?} pc {pc}: unused BorrowLocal reg {:?}",
                             func.id, bid, dst
                         )));
@@ -584,7 +584,7 @@ fn verify_perceus_slot_moves(
                     let end_excl = upc.saturating_add(1).min(block.insts.len());
                     for inner in &block.insts[pc + 1..end_excl] {
                         if liveness::inst_clobbers_local(inner, *s) {
-                            return Err(MoraError::Parse(format!(
+                            return Err(VerifyError(format!(
                                 "fn {:?} {:?} pc {pc}: slot {:?} clobbered before BorrowLocal consumer at pc {upc}",
                                 func.id, bid, s
                             )));
@@ -594,7 +594,7 @@ fn verify_perceus_slot_moves(
                 ControlInst::MoveLocal(_, s) => {
                     let after = liveness::local_live_after(block, pc, local_out, &eligible_local);
                     if after.contains(s) {
-                        return Err(MoraError::Parse(format!(
+                        return Err(VerifyError(format!(
                             "fn {:?} {:?} pc {pc}: MoveLocal on still-live local slot {:?}",
                             func.id, bid, s
                         )));
@@ -602,13 +602,13 @@ fn verify_perceus_slot_moves(
                 }
                 ControlInst::MoveGlobal(_, g) => {
                     if !is_main {
-                        return Err(MoraError::Parse(format!(
+                        return Err(VerifyError(format!(
                             "fn {:?} {:?} pc {pc}: MoveGlobal is only allowed in <main>",
                             func.id, bid
                         )));
                     }
                     if !private_main_globals.contains(g) {
-                        return Err(MoraError::Parse(format!(
+                        return Err(VerifyError(format!(
                             "fn {:?} {:?} pc {pc}: MoveGlobal on non-private global {:?}",
                             func.id, bid, g
                         )));
@@ -616,7 +616,7 @@ fn verify_perceus_slot_moves(
                     let after =
                         liveness::global_live_after(block, pc, global_out, private_main_globals);
                     if after.contains(g) {
-                        return Err(MoraError::Parse(format!(
+                        return Err(VerifyError(format!(
                             "fn {:?} {:?} pc {pc}: MoveGlobal on still-live global {:?}",
                             func.id, bid, g
                         )));
@@ -626,7 +626,7 @@ fn verify_perceus_slot_moves(
                     if liveness::local_live_after(block, pc, local_out, &eligible_local)
                         .contains(s) =>
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?} pc {pc}: DropLocal on still-live local slot {:?}",
                         func.id, bid, s
                     )));
@@ -640,7 +640,7 @@ fn verify_perceus_slot_moves(
 
 /// P6-1 Perceus/FBIP soundness verifier: ensures no `inst_kill_masks` / `term_kill_mask` bit kills
 /// a `VReg` that is still live on any reachable path, and no `DropReg` drops a live `VReg`.
-fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) -> MoraResult<()> {
+fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) -> VerifyResult<()> {
     use crate::mir::control::liveness;
 
     let any_annotated = func.blocks.iter().any(|b| {
@@ -677,7 +677,7 @@ fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) ->
                 liveness::compute_terminator_kill_mask(func, bid, reachable, &live_in, &live);
             let t_inputs = block.terminator.input_regs();
             if tmask.has_bits_at_or_above(t_inputs.len()) {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?} {:?}: term_kill_mask has out-of-range bits (len {})",
                     func.id,
                     bid,
@@ -686,7 +686,7 @@ fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) ->
             }
             for (i, &r) in t_inputs.iter().enumerate() {
                 if tmask.test(i) && !max_valid.test(i) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?}: terminator reg {:?} (operand {i}) killed while still live",
                         func.id, bid, r
                     )));
@@ -702,13 +702,13 @@ fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) ->
             let imask = block.inst_kill_masks.get(pc);
             if let ControlInst::DropReg(r) = inst {
                 if imask.is_some_and(|m| !m.is_empty()) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?} pc {pc}: DropReg must have empty kill_mask",
                         func.id, bid
                     )));
                 }
                 if live.contains(r) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?} pc {pc}: DropReg on live reg {:?}",
                         func.id, bid, r
                     )));
@@ -723,14 +723,14 @@ fn verify_perceus_kills(func: &ControlFunction, reachable: &HashSet<BlockId>) ->
             if let Some(m) = imask
                 && m.has_bits_at_or_above(inputs.len())
             {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?} {:?} pc {pc}: inst_kill_mask has out-of-range bits",
                     func.id, bid
                 )));
             }
             for (k, &r) in inputs.iter().enumerate().rev() {
                 if imask.is_some_and(|m| m.test(k)) && live.contains(&r) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?} {:?} pc {pc}: Perceus use-after-move on reg {:?}",
                         func.id, bid, r
                     )));
@@ -747,15 +747,15 @@ fn check_edge_args(
     from: BlockId,
     target: BlockId,
     args: &[VReg],
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     let target_bb = func.blocks.get(target.0 as usize).ok_or_else(|| {
-        MoraError::Parse(format!(
+        VerifyError(format!(
             "fn {:?} {:?}: jump target {:?} OOB",
             func.id, from, target
         ))
     })?;
     if args.len() != target_bb.params.len() {
-        return Err(MoraError::Parse(format!(
+        return Err(VerifyError(format!(
             "fn {:?} {:?} -> {:?}: edge passes {} args, block expects {}",
             func.id,
             from,
@@ -774,9 +774,9 @@ fn check_dominance(
     reg: VReg,
     use_bb: BlockId,
     use_inst: Option<usize>,
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     let &(def_bb, def_inst) = defs.get(&reg).ok_or_else(|| {
-        MoraError::Parse(format!(
+        VerifyError(format!(
             "fn {:?} {:?}: use of undefined reg {:?}",
             func.id, use_bb, reg
         ))
@@ -786,7 +786,7 @@ fn check_dominance(
             (None, _) => Ok(()),
             (Some(di), Some(ui)) if di < ui => Ok(()),
             (Some(_), None) => Ok(()),
-            (Some(di), Some(ui)) => Err(MoraError::Parse(format!(
+            (Some(di), Some(ui)) => Err(VerifyError(format!(
                 "fn {:?} {:?}: reg {:?} used at inst {ui} before definition at inst {di}",
                 func.id, use_bb, reg
             ))),
@@ -794,7 +794,7 @@ fn check_dominance(
     } else if func.dominates(idom, def_bb, use_bb) {
         Ok(())
     } else {
-        Err(MoraError::Parse(format!(
+        Err(VerifyError(format!(
             "fn {:?}: def of {:?} in {:?} does not dominate use in {:?}",
             func.id, reg, def_bb, use_bb
         )))
@@ -806,7 +806,7 @@ fn verify_inst_slots(
     func: &ControlFunction,
     n_funcs: usize,
     n_globals: usize,
-) -> MoraResult<()> {
+) -> VerifyResult<()> {
     match inst {
         ControlInst::LoadLocal(_, l)
         | ControlInst::BorrowLocal(_, l)
@@ -816,7 +816,7 @@ fn verify_inst_slots(
         | ControlInst::IsMissingArg(_, l)
         | ControlInst::StoreLocal(l, _) => {
             if l.0 >= func.n_locals {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: local slot {:?} >= n_locals {}",
                     func.id, l, func.n_locals
                 )));
@@ -832,7 +832,7 @@ fn verify_inst_slots(
                 .copied()
                 .unwrap_or(false)
             {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: MoveLocal/BorrowLocal/DropLocal forbidden on shared local {:?}",
                     func.id, l
                 )));
@@ -849,7 +849,7 @@ fn verify_inst_slots(
                 .copied()
                 .unwrap_or(false)
             {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: MoveLocal/DropLocal/StoreLocal/FreshLocalCell forbidden on borrowed parameter {:?}",
                     func.id, l
                 )));
@@ -863,7 +863,7 @@ fn verify_inst_slots(
                         LocalSlot(idx as u16),
                     )
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?}: MatchPattern binding forbidden on borrowed parameter LocalSlot({idx})",
                         func.id
                     )));
@@ -872,7 +872,7 @@ fn verify_inst_slots(
         }
         ControlInst::LoadUpvalue(_, u) | ControlInst::StoreUpvalue(u, _) => {
             if (u.0 as usize) >= func.upvalues.len() {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: upvalue {:?} >= upvalues {}",
                     func.id,
                     u,
@@ -885,7 +885,7 @@ fn verify_inst_slots(
         | ControlInst::StoreGlobal(g, _)
         | ControlInst::ExportGlobal(g) => {
             if (g.0 as usize) >= n_globals {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: global {:?} >= globals {n_globals}",
                     func.id, g
                 )));
@@ -893,7 +893,7 @@ fn verify_inst_slots(
         }
         ControlInst::MakeClosure { fn_id, .. } => {
             if (fn_id.0 as usize) >= n_funcs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: closure fn {:?} OOB",
                     func.id, fn_id
                 )));
@@ -905,7 +905,7 @@ fn verify_inst_slots(
             ..
         } => {
             if (body_fn.0 as usize) >= n_funcs || (handler_fn.0 as usize) >= n_funcs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: handle sub-function OOB",
                     func.id
                 )));
@@ -915,21 +915,21 @@ fn verify_inst_slots(
             body_fn, comp_fn, ..
         } => {
             if (body_fn.0 as usize) >= n_funcs || (comp_fn.0 as usize) >= n_funcs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: transaction sub-function OOB",
                     func.id
                 )));
             }
         }
         ControlInst::RegisterTask { fn_id, .. } if (fn_id.0 as usize) >= n_funcs => {
-            return Err(MoraError::Parse(format!(
+            return Err(VerifyError(format!(
                 "fn {:?}: task fn {:?} OOB",
                 func.id, fn_id
             )));
         }
         ControlInst::NoGrad { body_fn, .. } => {
             if (body_fn.0 as usize) >= n_funcs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: no_grad body fn {:?} OOB",
                     func.id, body_fn
                 )));
@@ -937,7 +937,7 @@ fn verify_inst_slots(
         }
         ControlInst::PushDefer { fn_id, .. } => {
             if (fn_id.0 as usize) >= n_funcs {
-                return Err(MoraError::Parse(format!(
+                return Err(VerifyError(format!(
                     "fn {:?}: defer fn {:?} OOB",
                     func.id, fn_id
                 )));
@@ -948,7 +948,7 @@ fn verify_inst_slots(
                 if let Some(df) = f.default_fn
                     && (df.0 as usize) >= n_funcs
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?}: struct field default fn {:?} OOB",
                         func.id, df
                     )));
@@ -960,7 +960,7 @@ fn verify_inst_slots(
                 if let Some(df) = m.default_fn
                     && (df.0 as usize) >= n_funcs
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?}: trait default fn {:?} OOB",
                         func.id, df
                     )));
@@ -970,7 +970,7 @@ fn verify_inst_slots(
         ControlInst::RegisterImpl { methods, .. } => {
             for m in methods {
                 if (m.fn_id.0 as usize) >= n_funcs {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?}: impl method fn {:?} OOB",
                         func.id, m.fn_id
                     )));
@@ -986,7 +986,7 @@ fn verify_inst_slots(
                     | ControlSelectArm::Default { body_fn, .. } => *body_fn,
                 };
                 if (body_fn.0 as usize) >= n_funcs {
-                    return Err(MoraError::Parse(format!(
+                    return Err(VerifyError(format!(
                         "fn {:?}: select arm fn {:?} OOB",
                         func.id, body_fn
                     )));

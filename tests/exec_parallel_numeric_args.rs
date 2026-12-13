@@ -27,7 +27,7 @@
 //! `max_concurrent` / `timeout_ms` 显式传 `nil` 与**缺参**同义。
 
 use mora::runtime::builtins::call_exec_method;
-use mora::value::Value;
+use mora::runtime::value::Value;
 
 fn exec(args: &[Value]) -> Result<Value, String> {
     let mut core = mora::test_support::pipeline::runtime();
@@ -35,9 +35,9 @@ fn exec(args: &[Value]) -> Result<Value, String> {
 }
 
 fn cmds() -> Value {
-    Value::List(mora::value::list::List::from_vec(vec![Value::String(
-        "echo x".into(),
-    )]))
+    Value::List(mora::runtime::value::list::List::from_vec(vec![
+        Value::String("echo x".into()),
+    ]))
 }
 
 /// **主断言**：负数 `max_concurrent` 必须被拒绝（两种数值类型都是）。

@@ -13,7 +13,7 @@ use crate::common::sync::Mutex;
 
 use super::*;
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// D327：取一元内建的**唯一**实参入口。
 ///
@@ -73,7 +73,7 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::Sleep => Some(call_builtin_sleep_core(core, args)),
         BuiltinFnId::MergeWith => Some(call_builtin_merge_with_core(core, args)),
         BuiltinFnId::Gensym => Some(call_builtin_gensym_core(core, args)),
-        BuiltinFnId::Tensor => Some(crate::value::tensor::call_builtin_tensor(args)),
+        BuiltinFnId::Tensor => Some(crate::runtime::value::tensor::call_builtin_tensor(args)),
         BuiltinFnId::Grad => Some(call_builtin_grad(args, false)),
         BuiltinFnId::ValueAndGrad => Some(call_builtin_grad(args, true)),
         BuiltinFnId::Ok => Some(call_builtin_result_variant_owned("Ok", args)),
@@ -117,8 +117,8 @@ pub(crate) fn eval_borrowing_builtin_slots(
         }
         BuiltinFnId::TypeOf if args.len() == 1 => {
             let s = match args[0].as_heap() {
-                Some(v) => crate::flow::dynamic_type_name(v),
-                None => crate::flow::dynamic_type_name(&args[0].to_value()),
+                Some(v) => crate::runtime::value_ops::dynamic_type_name(v),
+                None => crate::runtime::value_ops::dynamic_type_name(&args[0].to_value()),
             };
             Some(Ok(RegSlot::from_value(Value::String(s))))
         }
@@ -128,11 +128,13 @@ pub(crate) fn eval_borrowing_builtin_slots(
             };
             let matched = match args[0].as_heap() {
                 Some(v) => {
-                    crate::flow::dynamic_type_name(v) == *target || value_type_name(v) == target
+                    crate::runtime::value_ops::dynamic_type_name(v) == *target
+                        || value_type_name(v) == target
                 }
                 None => {
                     let v = args[0].to_value();
-                    crate::flow::dynamic_type_name(&v) == *target || value_type_name(&v) == target
+                    crate::runtime::value_ops::dynamic_type_name(&v) == *target
+                        || value_type_name(&v) == target
                 }
             };
             Some(Ok(RegSlot::Bool(matched)))
@@ -240,7 +242,7 @@ pub(crate) fn call_builtin_range(args: &[Value]) -> MoraResult<Value> {
             Value::Int(n) => Ok(Some(*n)),
             other => Err(MoraError::Runtime(format!(
                 "range() {which} must be a number, got {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             ))),
         }
     }
@@ -369,7 +371,7 @@ pub(crate) fn call_builtin_int(args: &[Value]) -> MoraResult<Value> {
         other => {
             return Err(MoraError::Runtime(format!(
                 "int() does not accept {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             )));
         }
     };
@@ -397,7 +399,7 @@ pub(crate) fn call_builtin_float(args: &[Value]) -> MoraResult<Value> {
         other => {
             return Err(MoraError::Runtime(format!(
                 "float() does not accept {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             )));
         }
     };
@@ -408,7 +410,7 @@ pub(crate) fn call_builtin_float(args: &[Value]) -> MoraResult<Value> {
 pub(crate) fn call_builtin_bool(args: &[Value]) -> MoraResult<Value> {
     let v = require_1("bool", args.first())?;
     testcase!(true, "bool: coercion");
-    Ok(Value::Bool(crate::flow::is_truthy(v)))
+    Ok(Value::Bool(crate::runtime::value_ops::is_truthy(v)))
 }
 
 pub(crate) fn call_builtin_compose(args: &[Value]) -> MoraResult<Value> {
@@ -473,7 +475,7 @@ pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResul
     if !is_callable {
         return Err(MoraError::Runtime(format!(
             "{fname}() expects a callable function, got {}",
-            crate::flow::dynamic_type_name(&func)
+            crate::runtime::value_ops::dynamic_type_name(&func)
         )));
     }
     let argnums = match args.get(1) {
@@ -498,7 +500,7 @@ pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResul
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "{fname}() argnums entries must be non-negative integers, got {}",
-                            crate::flow::dynamic_type_name(other)
+                            crate::runtime::value_ops::dynamic_type_name(other)
                         )));
                     }
                 };
@@ -514,7 +516,7 @@ pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResul
         Some(other) => {
             return Err(MoraError::Runtime(format!(
                 "{fname}() second argument `argnums` must be a non-negative integer or list of integers, got {}",
-                crate::flow::dynamic_type_name(other)
+                crate::runtime::value_ops::dynamic_type_name(other)
             )));
         }
     };
@@ -529,7 +531,9 @@ pub(crate) fn call_builtin_type_of(args: &[Value]) -> MoraResult<Value> {
     let value = args
         .first()
         .ok_or_else(|| MoraError::Runtime("type_of() requires 1 argument".to_string()))?;
-    Ok(Value::String(crate::flow::dynamic_type_name(value)))
+    Ok(Value::String(crate::runtime::value_ops::dynamic_type_name(
+        value,
+    )))
 }
 
 pub(crate) fn call_builtin_is_instance(args: &[Value]) -> MoraResult<Value> {
@@ -548,7 +552,8 @@ pub(crate) fn call_builtin_is_instance(args: &[Value]) -> MoraResult<Value> {
         }
     };
     Ok(Value::Bool(
-        crate::flow::dynamic_type_name(value) == target || value_type_name(value) == target,
+        crate::runtime::value_ops::dynamic_type_name(value) == target
+            || value_type_name(value) == target,
     ))
 }
 
@@ -717,7 +722,7 @@ pub(crate) fn call_builtin_gensym_core(
 pub(crate) fn call_builtin_channel(args: &[Value]) -> MoraResult<Value> {
     let cap = match args.first() {
         None | Some(Value::Nil) => 0usize,
-        Some(v) => crate::flow::value_as_usize(v).ok_or_else(|| {
+        Some(v) => crate::runtime::value_ops::value_as_usize(v).ok_or_else(|| {
             MoraError::Runtime(format!(
                 "channel(): capacity must be a non-negative integer, got {}",
                 v
@@ -764,7 +769,7 @@ pub(crate) fn call_builtin_assert(args: &[Value]) -> MoraResult<Value> {
     let Value::Bool(cond) = args[0] else {
         return Err(MoraError::Runtime(format!(
             "assert(cond, msg?) expects bool as first argument, got {}",
-            crate::flow::type_name(&args[0])
+            crate::runtime::value_ops::type_name(&args[0])
         )));
     };
     if let Some(msg_val) = args.get(1)
@@ -772,7 +777,7 @@ pub(crate) fn call_builtin_assert(args: &[Value]) -> MoraResult<Value> {
     {
         return Err(MoraError::Runtime(format!(
             "assert(cond, msg?) expects string as optional message, got {}",
-            crate::flow::type_name(msg_val)
+            crate::runtime::value_ops::type_name(msg_val)
         )));
     }
     if cond {
@@ -798,10 +803,10 @@ pub(crate) fn call_builtin_assert_eq(args: &[Value]) -> MoraResult<Value> {
     {
         return Err(MoraError::Runtime(format!(
             "assert_eq(left, right, msg?) expects string as optional message, got {}",
-            crate::flow::type_name(msg_val)
+            crate::runtime::value_ops::type_name(msg_val)
         )));
     }
-    if crate::flow::values_equal(&args[0], &args[1]) {
+    if crate::runtime::value_ops::values_equal(&args[0], &args[1]) {
         return Ok(Value::Nil);
     }
     match args.get(2) {

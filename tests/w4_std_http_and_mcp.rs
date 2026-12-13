@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn compile_check_and_run(src: &str) -> Value {
     let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)

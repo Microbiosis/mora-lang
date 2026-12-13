@@ -33,8 +33,8 @@ use crate::runtime::autograd::{
     AutogradTape, TapeOp, cat_flat, pad_flat, scatter_add_flat, slice_flat, sum_axis_flat,
     transpose_flat,
 };
-use crate::runtime::simd_kernels;
-use crate::value::tensor::{AlignedByteBuffer, RowNorm, Tensor, checked_numel, quantize_for_dtype};
+use crate::runtime::{simd_kernels, value};
+use value::tensor::{AlignedByteBuffer, RowNorm, Tensor, checked_numel, quantize_for_dtype};
 
 mod autodiff;
 mod checkpoint;
@@ -4320,7 +4320,7 @@ fn eval_node_into(
             theta,
             inverse,
         } => {
-            let out = crate::value::tensor::rope_flat(
+            let out = value::tensor::rope_flat(
                 get(*a),
                 &node.shape,
                 *pos_offset,

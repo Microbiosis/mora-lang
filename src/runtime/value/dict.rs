@@ -16,7 +16,7 @@ use std::fmt;
 use std::ops::Deref;
 use std::sync::Arc;
 
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// Immutable-by-semantics, `Arc`-shared dictionary with $O(1)$ FBIP in-place mutation when unique.
 #[derive(Clone, Default)]

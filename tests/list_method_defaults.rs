@@ -39,8 +39,8 @@
 
 use std::sync::Arc;
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
 
 fn run(src: &str) -> Result<Value, String> {
     let (prog, witnesses) = mora::test_support::pipeline::compile_and_opt(src, None)

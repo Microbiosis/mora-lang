@@ -11,14 +11,9 @@ use crate::common::ids::{ModuleId, SourceId};
 use crate::common::source::SourceText;
 use crate::common::span::SourceSpan;
 use crate::common::type_error::TypeError;
-use crate::hir::clone::{CloneCtx, clone_stmt};
+use crate::hir::macros::{MacroTemplate, MacroTemplateMap};
 use crate::hir::typed::ImportedModuleInfo;
-use crate::hir::{
-    HirProgram, HirStmt, HirStmtKind, MacroScopeTable, NodeIdGen, parse_hir_with_source_id,
-};
-use crate::typeck::macros::expand_prepared_program;
-use crate::typeck::macros::prepare_macros_with_imports;
-use crate::typeck::macros::template::MacroTemplate;
+use crate::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir_with_source_id};
 
 use super::ImportedModuleSymbols;
 use super::VirtualModules;
@@ -133,11 +128,11 @@ impl ModuleKey for &String {
     }
 }
 
-type MacroTemplateMap = BTreeMap<String, MacroTemplate>;
-
 struct GraphSymbolTables {
     symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
     infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
+    export_symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
+    export_infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
     macro_templates: BTreeMap<ModuleId, MacroTemplateMap>,
 }
 
@@ -160,6 +155,8 @@ pub struct ModuleGraph {
     exports: BTreeMap<ModuleId, BTreeMap<String, ModuleExport>>,
     symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
     infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
+    export_symbols: BTreeMap<ModuleId, ImportedModuleSymbols>,
+    export_infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>>,
     macro_templates_by_module: BTreeMap<ModuleId, MacroTemplateMap>,
 }
 
@@ -171,6 +168,8 @@ impl std::fmt::Debug for ModuleGraph {
             .field("exports", &self.exports)
             .field("symbols", &self.symbols)
             .field("infos", &self.infos)
+            .field("export_symbols", &self.export_symbols)
+            .field("export_infos", &self.export_infos)
             .finish_non_exhaustive()
     }
 }
@@ -380,8 +379,10 @@ impl ModuleGraph {
         let GraphSymbolTables {
             symbols,
             infos,
+            export_symbols,
+            export_infos,
             macro_templates: macro_templates_by_module,
-        } = graph_symbol_tables(root, &mut nodes, &order, &mut errors);
+        } = graph_symbol_tables(root, &mut nodes, &order);
         if let Some(root_symbols) = symbols.get(&root) {
             super::report_symbol_collisions(root_symbols, &mut errors);
         }
@@ -395,6 +396,8 @@ impl ModuleGraph {
             exports,
             symbols,
             infos,
+            export_symbols,
+            export_infos,
             macro_templates_by_module,
         })
     }
@@ -556,6 +559,84 @@ impl ModuleGraph {
             .unwrap_or_default()
     }
 
+    /// Refresh one module's imported symbol environment from already prepared
+    /// dependencies. Macro algorithms intentionally do not participate here.
+    pub(crate) fn refresh_imported_symbols(&mut self, module: ModuleId) {
+        let Some(node) = self.nodes.get(&module) else {
+            return;
+        };
+        let mut imported = ImportedModuleSymbols::default();
+        let mut infos = Vec::new();
+        for dependency in &node.imports {
+            if let Some(symbols) = self.export_symbols.get(dependency) {
+                imported.extend_ref(symbols);
+            }
+            if let Some(dependency_infos) = self.export_infos.get(dependency) {
+                extend_unique_infos(&mut infos, dependency_infos);
+            }
+        }
+        imported.project_trait_default_effect_rows();
+        self.symbols.insert(module, imported);
+        self.infos.insert(module, infos);
+    }
+
+    /// Refresh the root import environment and visible macro template table
+    /// after every imported module has been prepared in topological order.
+    pub(crate) fn refresh_root_symbols(&mut self) {
+        self.refresh_imported_symbols(self.root);
+        if let Some(imported) = self.symbols.get(&self.root).cloned() {
+            self.export_symbols.insert(self.root, imported);
+        }
+        if let Some(infos) = self.infos.get(&self.root).cloned() {
+            self.export_infos.insert(self.root, infos);
+        }
+        let mut visible = MacroTemplateMap::new();
+        if let Some(node) = self.nodes.get(&self.root) {
+            for dependency in &node.imports {
+                if let Some(templates) = self.macro_templates_by_module.get(dependency) {
+                    visible.extend(templates.clone());
+                }
+            }
+        }
+        self.macro_templates_by_module.insert(self.root, visible);
+    }
+
+    /// Install a pipeline/LSP-prepared module and its expanded symbol-projection
+    /// snapshot without teaching the graph any macro expansion algorithm.
+    pub(crate) fn install_prepared_module(
+        &mut self,
+        module: ModuleId,
+        program: HirProgram,
+        exported_templates: MacroTemplateMap,
+        visible_templates: MacroTemplateMap,
+        expanded_program: HirProgram,
+    ) {
+        let path = self
+            .nodes
+            .get(&module)
+            .map(|node| node.info.path.clone())
+            .expect("prepared module must exist in the graph");
+        let imported = self.symbols.get(&module).cloned().unwrap_or_default();
+        let mut combined = project_graph_module_symbols(&expanded_program, &imported, &path);
+        combined.extend(imported);
+        combined.project_trait_default_effect_rows();
+        let mut infos = self.infos.get(&module).cloned().unwrap_or_default();
+        let mut info = project_graph_lowering_info(&expanded_program);
+        info.path = path;
+        infos.push(info);
+
+        let node = self
+            .nodes
+            .get_mut(&module)
+            .expect("prepared module must exist in the graph");
+        node.program = Some(program);
+        node.macro_templates = exported_templates;
+        self.macro_templates_by_module
+            .insert(module, visible_templates);
+        self.export_symbols.insert(module, combined);
+        self.export_infos.insert(module, infos);
+    }
+
     pub fn program(&self, module: ModuleId) -> Option<&HirProgram> {
         self.nodes.get(&module)?.program.as_ref()
     }
@@ -643,13 +724,12 @@ fn graph_symbol_tables(
     root: ModuleId,
     nodes: &mut BTreeMap<ModuleId, ModuleNode>,
     order: &[ModuleId],
-    errors: &mut Vec<TypeError>,
 ) -> GraphSymbolTables {
     let mut symbols = BTreeMap::new();
     let mut export_symbols = BTreeMap::new();
     let mut infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
     let mut export_infos: BTreeMap<ModuleId, Vec<ImportedModuleInfo>> = BTreeMap::new();
-    let mut macro_templates_by_module: BTreeMap<ModuleId, MacroTemplateMap> = BTreeMap::new();
+    let macro_templates_by_module = BTreeMap::new();
     for module in order {
         let Some(node) = nodes.get(module) else {
             continue;
@@ -667,102 +747,22 @@ fn graph_symbol_tables(
         imported.project_trait_default_effect_rows();
         symbols.insert(*module, imported.clone());
         infos.insert(*module, module_infos.clone());
-        let imported_templates = node
-            .imports
-            .iter()
-            .filter_map(|dependency| macro_templates_by_module.get(dependency))
-            .flat_map(|templates| templates.iter())
-            .map(|(name, template)| (name.clone(), template.clone()))
-            .collect::<BTreeMap<_, _>>();
         if *module == root {
-            macro_templates_by_module.insert(*module, imported_templates);
             export_symbols.insert(*module, imported);
             export_infos.insert(*module, module_infos);
             continue;
         }
 
-        let imported_names = imported
-            .env_bindings
-            .iter()
-            .map(|(name, _)| name.clone())
-            .collect::<HashSet<_>>();
-        let imported_template_refs = imported_templates
-            .iter()
-            .map(|(name, template)| (name.clone(), template))
-            .collect::<BTreeMap<_, _>>();
         let module_path = node.info.path.clone();
-        let program = nodes
-            .get_mut(module)
-            .expect("topological order must contain only resolved modules")
+        let program = node
             .program
-            .take()
-            .expect("resolved non-root module must retain its HIR for macro preparation");
-        let prepared = match prepare_macros_with_imports(
-            program,
-            &imported_template_refs,
-            &imported_names,
-            Some(*module),
-        ) {
-            Ok(prepared) => prepared,
-            Err(diagnostics) => {
-                for diagnostic in diagnostics {
-                    let mut error = TypeError::from_diagnostic(diagnostic);
-                    error.prefix_message(&format!("in imported module '{module_path}': "));
-                    errors.push(error);
-                }
-                return GraphSymbolTables {
-                    symbols,
-                    infos,
-                    macro_templates: macro_templates_by_module,
-                };
-            }
-        };
-        let exported_templates = prepared
-            .local_templates
-            .into_iter()
-            .filter(|(_, template)| template.exported)
-            .collect();
-        let visible_templates = prepared.templates;
-        {
-            let node = nodes
-                .get_mut(module)
-                .expect("topological order must contain only resolved modules");
-            node.program = Some(prepared.program);
-            node.macro_templates = exported_templates;
-        }
-        macro_templates_by_module.insert(*module, visible_templates.clone());
-        let node = nodes
-            .get(module)
-            .expect("topological order must contain only resolved modules");
-        let projection_program = clone_program_for_projection(
-            node.program
-                .as_ref()
-                .expect("prepared module must retain its HIR for symbol projection"),
-        );
-        let expanded = match expand_prepared_program(
-            projection_program,
-            &mut NodeIdGen::new(),
-            &visible_templates,
-        ) {
-            Ok(program) => program,
-            Err(diagnostics) => {
-                for diagnostic in diagnostics {
-                    let mut error = TypeError::from_diagnostic(diagnostic);
-                    error.prefix_message(&format!("in imported module '{module_path}': "));
-                    errors.push(error);
-                }
-                return GraphSymbolTables {
-                    symbols,
-                    infos,
-                    macro_templates: macro_templates_by_module,
-                };
-            }
-        };
-        let own = project_graph_module_symbols(&expanded, &imported, &module_path);
+            .as_ref()
+            .expect("resolved non-root module must retain its HIR for symbol projection");
+        let own = project_graph_module_symbols(program, &imported, &module_path);
         let mut combined = own;
         combined.extend(imported);
         combined.project_trait_default_effect_rows();
-        let mut info = project_graph_lowering_info(&expanded);
+        let mut info = project_graph_lowering_info(program);
         info.path = module_path;
         module_infos.push(info);
         export_symbols.insert(*module, combined);
@@ -771,6 +771,8 @@ fn graph_symbol_tables(
     GraphSymbolTables {
         symbols,
         infos,
+        export_symbols,
+        export_infos,
         macro_templates: macro_templates_by_module,
     }
 }
@@ -785,22 +787,6 @@ fn extend_unique_infos(target: &mut Vec<ImportedModuleInfo>, incoming: &[Importe
             target.push(info.clone());
         }
     }
-}
-
-fn clone_program_for_projection(program: &HirProgram) -> HirProgram {
-    let mut ids = NodeIdGen::new();
-    let mut scopes = MacroScopeTable::default();
-    let mut ctx = CloneCtx::new(&mut ids, &mut scopes, None, None);
-    let stmts = program
-        .stmts
-        .iter()
-        .map(|stmt| clone_stmt(stmt, &mut ctx))
-        .collect();
-    let mut clone = HirProgram::new(stmts);
-    clone.macro_scopes = scopes;
-    clone.export_aliases = program.export_aliases().clone();
-    clone.closure_exports = program.closure_exports().clone();
-    clone
 }
 
 fn import_read_error(error: SourceResolutionError) -> TypeError {

@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`（R5-4 最终验收的代码基线；其后的授权历史清理记账与文档提交不改写代码）
+> **Last verified commit**: `4e691c7085205ea342bb7afe7ad973f48c28cf64`（依赖白名单收敛前的代码基线；本次变更在该工作树上完成全量复验，最终提交哈希由实施者单独返回）
 >
-> **Verified by**: R5-4 最终验收与授权历史清理后复验；串行全量套件 303 个 result blocks / 2,687 passed / 0 failed / 2 ignored，日志见 `target/history-cleanup-all-targets.log`；A1–A12、静态门禁、release、性能与四个旗舰示例见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`
+> **Verified by**: 2026-12-14 依赖白名单收敛验证：`cargo check --all-targets`、聚焦测试、完整白名单审计、架构/文档/authority/分类守卫、fmt、Clippy 与串行全量套件；最终结果见本文件 §四与实施报告
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述代码基线提交 `8ac9357`、经 R5-4 最终验收与授权历史清理后全量复验的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。R5-3 已退役 phase/ALLOW 机制，永久结构断言由 `core_architecture_guard` 承载。版本化历史与路线图不在本文档维护。
+本文档描述代码基线提交 `4e691c7` 上完成依赖白名单收敛后的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -23,7 +23,7 @@ flowchart TD
 
     subgraph FRONTEND["前端层 Frontend（正交前端树）"]
         LEX["syntax/lexer + parser + literal\n单一 v2 无损词法 → Red-Green CST（容错，ErrorNode 不中断）\n旧 task/import/then/end/do 按标识符处理"]
-        HIR["hir/ + typeck/macros/\nCST → Owned HIR → 编译期卫生宏展开\n（NodeId + HirSpan + MacroScopeSet + ExpansionTable）"]
+        HIR["hir/ + hir/macros/ + macro/\nCST → Owned HIR → 编译期卫生宏展开\n（NodeId + HirSpan + MacroScopeSet + ExpansionTable）"]
     end
 
     subgraph IR_OPT["中间表示、优化与 AOT 字节码 Control SSA IR"]
@@ -71,8 +71,8 @@ flowchart TD
 
     subgraph BUILTINS_VALUE["内建域、值与基础底座"]
         BUILTINS["runtime/builtins/\n纯方法分发 + registry + domain modules ({file,exec,math,stats,linalg,traits})"]
-        VALUE["value.rs + value/{list,display,tensor}.rs\nValue (Channel/TaskHandle/Context/Tcp/Tensor/ComputeDag/KVAllocator/MemoryPool)\nEnvironment: HashMap + Arc<Environment> 父链"]
-        FLOW["flow.rs + flow/json.rs + flow/numeric/\n数值塔 / type_name / 统一 RFC 8259 迭代 JSON"]
+        VALUE["runtime/value/{mod,list,display,tensor,json}.rs\nValue (Channel/TaskHandle/Context/Tcp/Tensor/ComputeDag/KVAllocator/MemoryPool)\nEnvironment: HashMap + Arc<Environment> 父链"]
+        FLOW["runtime/value_ops/{mod,list_ops,numeric}.rs\n数值塔 / type_name / truthiness / equality"]
         ERR["error.rs\nMoraError / MoraResult 统一结构化错误"]
     end
 
@@ -97,103 +97,106 @@ flowchart TD
 
 ### 1.1 Module Dependency Graph（生产代码静态扫描）
 
-> 扫描口径：扫描 `src/**/*.rs` 中的 `crate::<top-level>` 引用，排除注释、字符串、`#[cfg(test)]`、`tests.rs` 与 `test_support`。本图描述现状，不替代 [core-kernel-contract.md](core-kernel-contract.md) 的规范依赖矩阵。
+> 扫描口径：常驻守卫扫描 `src/**/*.rs` 中的全部真实 `crate::` / `mora::` 路径，遮蔽注释、字符串与 test-only 项，拒绝未知来源/目标层、未列生产边、生产 `test_support` 边与逻辑环。本图与 [core-kernel-contract.md](core-kernel-contract.md) §4 的完整白名单一致。
 
 ```mermaid
 flowchart BT
     subgraph LEAF["叶子 / 中立层"]
-        COMMON["common\n类型 / TypeckResults / Diagnostic / 中立算法"]
-        ERR["error"]
+        COMMON["common
+类型 / TypeckResults / Diagnostic / 中立算法"]
+        ERR["error
+MoraError / MoraResult"]
     end
     subgraph FRONT["前端 / 类型"]
         SYN["syntax"]
-        HIR["hir"]
-        TCK["typeck\n含 ModuleGraph 与宏展开"]
+        HIR["hir
+含 hir/macros 中立模板数据"]
+        MAC["macro
+展开与 hygiene 算法"]
+        TCK["typeck
+ModuleGraph / 类型结论"]
     end
-    subgraph EXEC["IR / 值 / 运行时"]
-        MIR["mir::control"]
-        VAL["value"]
-        FLOW["flow"]
-        RT["runtime\n只消费预编译 ControlProgram"]
+    subgraph IR["Control SSA IR"]
+        MIR["mir
+IR / opt / codec / 本地错误"]
+        LOWER["mir/lower
+结论驱动 lowering / 本地错误"]
+    end
+    subgraph EXEC["运行期"]
+        RT["runtime
+仅消费预编译 ControlProgram"]
+        VAL["runtime/value
+Value / tensor / JSON adapter"]
+        OPS["runtime/value_ops
+数值塔 / truthiness / equality"]
     end
     subgraph APP["编排 / 消费者"]
-        PIPE["pipeline"]
-        CLI["cli / main"]
-        LSP["lsp / mora-lsp\n只读分析快照"]
+        PIPE["pipeline
+唯一编译编排入口"]
+        CLI["app
+main / cli / bin"]
+        LSP["lsp
+只读分析快照 / 本地协议错误"]
     end
 
-    COMMON -. "cycle" .-> ERR
     ERR --> COMMON
-    ERR -. "cycle" .-> TCK
     SYN --> COMMON
     HIR --> SYN
     HIR --> COMMON
-    HIR --> ERR
+    MAC --> HIR
+    MAC --> COMMON
     TCK --> HIR
     TCK --> COMMON
-    TCK --> SYN
-    TCK --> ERR
-    TCK --> FLOW
-
-    MIR --> HIR
     MIR --> COMMON
-    MIR --> VAL
-    MIR --> FLOW
-    MIR --> ERR
-    PIPE --> SYN
-    PIPE --> HIR
-    PIPE --> TCK
-    PIPE --> MIR
-    PIPE --> COMMON
-    PIPE --> ERR
-
-    RT --> MIR
-    RT --> COMMON
-    RT --> VAL
-    RT --> FLOW
-    RT --> ERR
-    VAL --> MIR
-    VAL --> FLOW
-    VAL --> COMMON
-    VAL --> ERR
-    VAL -. "cycle" .-> RT
-    FLOW --> VAL
-    FLOW --> COMMON
-    FLOW --> ERR
-
-    CLI --> PIPE
-    CLI --> MIR
-    CLI --> RT
-    CLI --> SYN
-    CLI --> TCK
-    CLI --> VAL
-    CLI --> ERR
+    LOWER --> HIR
+    LOWER --> MIR
+    LOWER --> COMMON
     LSP --> SYN
     LSP --> HIR
     LSP --> TCK
+    LSP --> MAC
     LSP --> COMMON
-    LSP --> FLOW
-    LSP --> RT
-    LSP --> VAL
-    LSP --> ERR
+    PIPE --> SYN
+    PIPE --> HIR
+    PIPE --> MAC
+    PIPE --> TCK
+    PIPE --> MIR
+    PIPE --> LOWER
+    PIPE --> COMMON
+    CLI --> PIPE
+    CLI --> LSP
+    CLI --> RT
+    CLI --> ERR
+    CLI --> COMMON
+    RT --> MIR
+    RT --> COMMON
+    RT --> ERR
+    VAL --> MIR
+    VAL --> COMMON
+    VAL --> ERR
+    OPS --> VAL
+    OPS --> COMMON
+    OPS --> ERR
 ```
 
-| 模块 | 生产代码依赖 |
-| :--- | :--- |
-| `common` | `error` |
-| `error` | `common`、`typeck` |
-| `syntax` | `common` |
-| `hir` | `syntax`、`common`、`error` |
-| `typeck` | `syntax`、`hir`、`common`、`error`、`flow` |
-| `mir` | `hir`、`common`、`value`、`flow`、`error` |
-| `pipeline` | `syntax`、`hir`、`typeck`、`mir`、`common`、`error` |
-| `runtime` | `mir`、`common`、`value`、`flow`、`error`；模块导入只查预编译表 |
-| `value` | `mir`、`flow`、`runtime`、`common`、`error` |
-| `flow` | `value`、`common`、`error` |
-| `cli` | `pipeline`、`mir`、`runtime`、`syntax`、`typeck`、`value`、`error` |
-| `lsp` | `syntax`、`hir`、`typeck`、`common`、`flow`、`runtime`、`value`、`error` |
+`runtime/value` 与 `runtime/value_ops` 是 runtime 内部物理模块，不是独立逻辑层；守卫只证明逻辑层 DAG，不宣称 runtime 模块级 DAG。
 
-**当前依赖结论**：`runtime → pipeline` 动态重入已删除，ModuleGraph 在编译期闭合全部模块依赖，运行期只消费预编译 `ControlProgram`。R5-2 已完成旧前端栈删除与单一 v2 生产入口切换，R5-3 已退役 phase/ALLOW 机制；R5-4 与授权历史清理后复验的真实 `crate::` 禁止边矩阵命中 0。当前生产代码仍存在 `common ↔ error`、`error ↔ typeck`、`value ↔ runtime`、`value ↔ flow` 等耦合，以及 `mir/control/lower → value`、`lsp → runtime/value` 等边。完整 ADR 依赖白名单收敛仍超出该守卫矩阵的证明范围，继续作为 [core-kernel-contract.md](core-kernel-contract.md) §4 的显式后续边界，不由前端切换或相位退役伪装为已完成。
+| 逻辑层 | 生产代码允许依赖 |
+| :--- | :--- |
+| `app` | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime` |
+| `common` | `common` |
+| `error` | `error`、`common` |
+| `syntax` | `syntax`、`common` |
+| `hir` | `hir`、`syntax`、`common` |
+| `macro` | `macro`、`hir`、`common` |
+| `typeck` | `typeck`、`hir`、`common` |
+| `mir` | `mir`、`common` |
+| `mir/lower` | `mir/lower`、`hir`、`common`、`mir` |
+| `lsp` | `lsp`、`syntax`、`hir`、`typeck`、`macro`、`common` |
+| `pipeline` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` |
+| `runtime` | `runtime`、`common`、`error`、`mir` |
+
+**当前依赖结论**：完整白名单守卫已激活并报告 **0 aggregated violations / 0 references**。`typeck → macro`、`mir → error/runtime/value/flow`、`mir/lower → error`、`lsp → error/runtime/value/flow`、`app → mir/typeck/syntax` 与生产 `test_support` 边均为 0；逻辑层 DAG 无环。`value` / `flow` 已折叠为 runtime 内部模块，顶层兼容路径保持删除。CLI 与 pipeline 的领域错误在 app 边界显式投影，pipeline 不再依赖 `error`。
 
 ---
 
@@ -217,17 +220,17 @@ flowchart LR
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
 
-- **当前实现**：`mora build` 先由 `cli::bundle::collect_import_sources` 通过 `syntax::discover_module_imports` 词法预收集传递 import 源码，再进入 `pipeline::compile_source`；后者由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块。图解析返回后才由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出，随后走 `typeck::macros` → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定 pipeline 与 bundle 生产入口的该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
+- **当前实现**：`mora build` 先由 `cli::bundle::collect_import_sources` 通过 `pipeline::discover_module_imports` 词法预收集传递 import 源码，再进入 `pipeline::compile_source`；后者由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块。pipeline 按拓扑序调用顶层 `r#macro` 层准备导入模块模板，LSP 对分析快照执行相同编排。图解析返回后才由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出，随后走宏展开 → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定 pipeline 与 bundle 生产入口的该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
 - **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v7；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
 - **尚未进入当前管线**：trait `out` 参数与编译期 `einsum` 仍属路线图，不得当作已实现能力。
-- **已知边界**：LSP 使用独立 partial 分析快照，不进入生产 lowering；trait `out` 与 `einsum` 尚未实现。当前管线没有源码编译回退或类型结论静默降级路径，phase/ALLOW 机制已退役；§1.1 的完整 ADR 依赖白名单收敛仍是显式后续边界。
+- **已知边界**：LSP 使用独立 partial 分析快照，不进入生产 lowering；trait `out` 与 `einsum` 尚未实现。当前管线没有源码编译回退或类型结论静默降级路径，phase/ALLOW 机制已退役，完整 ADR 依赖白名单已由常驻守卫强制执行并达到 0 违规。
 ---
 
 ## 三、LSP 架构（`mora-lsp`）
 
 - **入口**：[lsp.rs](../src/bin/lsp.rs) 运行于 OS 默认栈，启动 `lsp::server::Server::new().run()`。
 - **有界 stdio 分帧**：[transport.rs](../src/lsp/transport.rs) 强制执行 `MAX_CONTENT_LENGTH`（16 MiB）、`MAX_HEADER_LINES`（64）、`MAX_HEADER_LINE_BYTES`（8 KiB）与冲突 `Content-Length` 拒绝。
-- **统一 JSON 内核**：LSP 直接复用 `flow::json` 的唯一显式栈迭代 RFC 8259 解析器（`MAX_JSON_DEPTH = 256`），不保留第二份 JSON 实现。
+- **统一 JSON 内核**：LSP 直接复用 `common::json` 的唯一显式栈迭代 RFC 8259 解析器（`MAX_JSON_DEPTH = 256`）；runtime Value 适配器位于 `runtime::value::json`，不保留第二份 JSON 实现。
 - **缓存前端树**：`lsp::document::CachedDocumentTree { cst, hir, snapshot }` 在 didOpen / didChange 一次构建（CST 增量重解析），请求期只读，不重新解析 / 推断。
 - **Provider 层**：[providers/mod.rs](../src/lsp/providers/mod.rs) 提供诊断、hover、补全、跳转、引用、重命名、文档符号、格式化与语义高亮。
 
@@ -239,7 +242,7 @@ flowchart LR
 |---|---|---|
 | ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs)、[syntax/imports.rs](../src/syntax/imports.rs)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir`、`tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax` |
 | CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs)、[syntax/literal.rs](../src/syntax/literal.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs`、`tests/cutover_v2.rs` |
-| HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[typeck/macros](../src/typeck/macros) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs` |
+| HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[hir/macros](../src/hir/macros)、[macro](../src/macro) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs`、`tests/module_graph.rs` |
 | 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[common/results.rs](../src/common/results.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |
 | Control SSA lowering | [mir/control/lower/mod.rs](../src/mir/control/lower/mod.rs) | `tests/lowering_new_path.rs`、`tests/lowering_typed_results.rs` |
 | 优化与校验 | [mir/control/opt.rs](../src/mir/control/opt.rs)、[mir/control/ir](../src/mir/control/ir) | `tests/opt_*`、`tests/ssa_*` |

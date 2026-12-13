@@ -57,15 +57,15 @@
       "class": "Contract",
       "note": "Unit contract tests for error.rs."
     },
-    "src/flow.rs": {
+    "src/runtime/value_ops/mod.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for flow.rs."
+      "note": "Unit contract tests for runtime-internal value operations, truthiness, equality, and exact numeric-tower dispatch."
     },
-    "src/flow/json.rs": {
+    "src/runtime/value/json.rs": {
       "class": "Contract",
       "note": "Unit contract tests for the runtime Value JSON adapter and exact MoraError serialization projection."
     },
-    "src/flow/numeric/mod.rs": {
+    "src/runtime/value_ops/numeric.rs": {
       "class": "Contract",
       "note": "Unit contract tests for the runtime Value numeric adapter and exact NumericError to MoraError projection."
     },
@@ -97,6 +97,10 @@
       "class": "Contract",
       "note": "Unit contract tests for lsp/document.rs."
     },
+    "src/lsp/error.rs": {
+      "class": "Contract",
+      "note": "Contract test for LSP-local protocol error message preservation."
+    },
     "src/lsp/server.rs": {
       "class": "Contract",
       "note": "Unit contract tests for lsp/server.rs."
@@ -105,9 +109,9 @@
       "class": "Contract",
       "note": "Unit contract tests for lsp/transport.rs."
     },
-    "src/mir/control/codec/mod.rs": {
+    "src/mir/control/error.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for mir/control/codec/mod.rs."
+      "note": "Contract tests for MIR-local verification, codec, and lowering error categories, messages, displays, and prefixes."
     },
     "src/mir/control/mod.rs": {
       "class": "Contract",
@@ -193,6 +197,10 @@
       "class": "Contract",
       "note": "Unit contract tests for test_support.rs."
     },
+    "src/test_support/codec_tests.rs": {
+      "class": "Contract",
+      "note": "Contract tests for MORABC02 round-trip, corruption/version rejection, opcode preservation, and runtime execution parity."
+    },
     "src/typeck/builtin_methods/tests.rs": {
       "class": "Contract",
       "note": "Unit contract tests for typeck/builtin_methods/tests.rs."
@@ -269,17 +277,17 @@
       "class": "Contract",
       "note": "Unit contract tests for typeck/trait_methods/mod.rs."
     },
-    "src/value.rs": {
+    "src/runtime/value/mod.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for value.rs."
+      "note": "Unit contract tests for the runtime-internal Value representation and environment."
     },
-    "src/value/list.rs": {
+    "src/runtime/value/list.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for value/list.rs."
+      "note": "Unit contract tests for runtime/value/list.rs."
     },
-    "src/value/tensor/normalization.rs": {
+    "src/runtime/value/tensor/normalization.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for value/tensor/normalization.rs."
+      "note": "Unit contract tests for runtime/value/tensor/normalization.rs."
     },
     "tests/agent_context_authority.rs": {
       "class": "Contract",
@@ -925,6 +933,10 @@
     "tests/mir_closure.rs": {
       "class": "Contract",
       "note": "Contract tests for mir_closure."
+    },
+    "tests/mir_constant_folding_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests proving neutral MIR constant folding matches runtime evaluation and preserves overflow, division, lossy mixed-comparison errors, builtin, string, bytes, char, numeric-tower, and bitwise semantics."
     },
     "tests/mir_dyntrait.rs": {
       "class": "Contract",

@@ -25,7 +25,7 @@
 //! - `Value::Dict` 的 Display **已经**排序（浅层与深层两处分支都有）
 //!   ⇒ 打印 dict 不会因 HashMap 顺序而抖动。
 
-use mora::value::Value;
+use mora::runtime::value::Value;
 
 /// dict 的 `Display` 必须**按 key 有序**（跨进程可复现）。
 ///
@@ -72,7 +72,7 @@ fn d282_nested_dict_display_is_sorted_too() {
             ("b".to_string(), inner.clone()),
             (
                 "a".to_string(),
-                Value::List(mora::value::list::List::from_vec(vec![inner])),
+                Value::List(mora::runtime::value::list::List::from_vec(vec![inner])),
             ),
         ]
         .into_iter()

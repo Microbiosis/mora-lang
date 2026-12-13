@@ -14,7 +14,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crate::common::type_error::format_error;
-use crate::mir::control::{ControlProgram, FnId, OptLevel};
+use crate::pipeline::{ControlProgram, FnId, OptLevel};
 use crate::runtime::scheduler::{TaskContext, TaskScheduler};
 use crate::runtime::vm::{execute_program, list_zero_arg_test_tasks, run_task_by_id};
 
@@ -353,7 +353,7 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                         prog,
                         modules,
                     } => {
-                        let mut core = crate::test_support::pipeline::runtime()
+                        let mut core = crate::runtime::CoreRuntime::default()
                             .with_precompiled_modules((*modules).clone())
                             .with_task_context(task_ctx);
                         let err = execute_program(prog, &mut core)
@@ -371,7 +371,7 @@ pub fn run_test(args: &[String], initial_opt: Option<OptLevel>) -> i32 {
                         modules,
                         fn_id,
                     } => {
-                        let mut core = crate::test_support::pipeline::runtime()
+                        let mut core = crate::runtime::CoreRuntime::default()
                             .with_precompiled_modules((*modules).clone())
                             .with_task_context(task_ctx);
                         let err = match execute_program(Arc::clone(&prog), &mut core) {

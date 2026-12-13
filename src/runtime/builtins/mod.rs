@@ -20,8 +20,8 @@ macro_rules! testcase {
 }
 
 use crate::error::{MoraError, MoraResult};
-use crate::flow::*;
-use crate::value::Value;
+use crate::runtime::value::Value;
+use crate::runtime::value_ops::*;
 
 /// Extract a required numeric argument at `idx`, rejecting missing/`nil` or non-numeric values.
 pub(crate) fn required_num_arg(
@@ -36,7 +36,7 @@ pub(crate) fn required_num_arg(
         Some(Value::Float(n)) => Ok(*n),
         Some(other) => Err(MoraError::Runtime(format!(
             "{callee}: {what} must be a number, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -53,7 +53,7 @@ pub(crate) fn required_str_arg(
         Some(Value::String(s)) => Ok(s.clone()),
         Some(other) => Err(MoraError::Runtime(format!(
             "{callee}: {what} must be a string, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -70,7 +70,7 @@ pub(crate) fn duration_from_ms(val: &Value, callee: &str) -> MoraResult<std::tim
         ))),
         other => Err(MoraError::Runtime(format!(
             "{callee}: duration must be a number, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }

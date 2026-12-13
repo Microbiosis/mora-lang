@@ -10,9 +10,9 @@ use std::sync::Arc;
 use mora::common::Device;
 use mora::mir::control::{OptLevel, optimize_program};
 use mora::runtime::compute_dag::backend_for_device;
+use mora::runtime::value::Value;
+use mora::runtime::value::tensor::Tensor;
 use mora::runtime::vm::execute_program;
-use mora::value::Value;
-use mora::value::tensor::Tensor;
 
 fn compile_check_and_run(src: &str) -> Result<Value, String> {
     let (mut prog, witnesses) =

@@ -7,8 +7,8 @@ use std::sync::Arc;
 
 use mora::mir::control::ControlProgram;
 use mora::runtime::CoreRuntime;
+use mora::runtime::value::Value;
 use mora::runtime::vm::{ModuleGlobals, execute_program, run_main_task};
-use mora::value::Value;
 
 /// 公共执行入口：compile → typeck → execute_program → run_main_task
 fn run_via_execute(source: &str) -> Result<(), String> {

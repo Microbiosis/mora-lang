@@ -4,8 +4,9 @@
 ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 ControlProgram v7 -> 堆帧状态机 VM）
 的边界：谁拥有数据、谁能依赖谁、公开签名是什么、规模预算多大，以及哪些旧实现和动态代码路径必须保持删除。
 
-守卫只表达常驻结构不变量：依赖禁止边命中数必须为 0，旧栈符号出现数与旧栈路径存在数必须为 0，
-数据模型必须有唯一 home，核心组与中立层单文件有效行不得超过 2000，runtime/value 只降不增。
+守卫只表达常驻结构不变量：完整逻辑层白名单外的生产依赖、未知层、生产 test_support 边与逻辑环必须为 0，
+旧栈符号出现数与旧栈路径存在数必须为 0，数据模型必须有唯一 home，核心组与中立层单文件有效行不得超过
+2000，runtime 内部值层只降不增。
 行数口径为「有效行」（非纯空白行）。
 
 ---
@@ -14,8 +15,9 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 
 - 唯一执行管线：所有 Mora 程序最终只经过预编译 ControlProgram v7 SSA IR 交给 runtime::vm::execute_program；
   存在且仅存在一条执行路径（设备算子经 TensorComputeDag / KernelProgram 下沉硬件后端）。
-- 前端正交建树：ModuleGraph（src/typeck/modules/）-> CST（src/syntax/）-> HIR（src/hir/）-> Typeck 结论
-  （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
+- 前端正交建树：ModuleGraph（src/typeck/modules/）-> CST（src/syntax/）-> HIR（src/hir/）-> 编译期宏展开
+  （src/macro/，模板数据在 src/hir/macros/）-> Typeck 结论（src/common/results.rs，由 src/typeck/ 生产）
+  各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
   禁把编译期树不变量降级为运行期校验。ModuleGraph 与 `mora build` 的 bundle 收集都先用同一 v2
   lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 必须在
   `ModuleGraph::resolve` 返回后构造，并由 `ModuleGraph::bind_root_program` 校验词法发现与 HIR
@@ -23,7 +25,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
 - 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
 - 语言类型数据模型位于 src/common/types/，TypeckResults 位于 src/common/results.rs；核心文件按职责拆分，
-  依赖禁止边、旧栈符号与旧栈路径均由常驻守卫严格断言。
+  完整依赖白名单、旧栈符号与旧栈路径均由常驻守卫严格断言。
 
 ## 2. 唯一执行管线（7 段 + owner）
 
@@ -31,7 +33,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 |---|---|---|---|---|
 | 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
 | 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
-| 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/typeck/macros/ | 已定稿：NodeId/HirSpan/MacroScopeSet/ExpansionTable；宏不重新解析 CST |
+| 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/hir/macros/、src/macro/；pipeline/LSP 编排 | 已定稿：模板数据归 HIR，展开/hygiene 算法归顶层 macro 层；宏不重新解析 CST |
 | 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
 | 6 | SSA 验证、优化与 v7 编解码 | ControlProgram -> ControlProgram -> MORABC02 v7 | src/mir/control/{ir,opt,codec}/ | 已落地：旧版本在载荷解码前拒绝，不保留旧解码分支 |
@@ -58,9 +60,12 @@ impl fmt::Display for HirLowerError
 impl std::error::Error for HirLowerError
 pub fn elaborate(hir: HirProgram, modules: Option<&VirtualModules>) -> Result<TypedHirProgram, Vec<TypeError>>;
 pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> AnalysisSnapshot;
-pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> MoraResult<ControlProgram>;
+pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> Result<ControlProgram, LoweringError>;
 pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }
-pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> MoraResult<CompiledProgram>;
+pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> Result<CompiledProgram, PipelineError>;
+pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError>;
+pub(crate) fn encode_package(pkg: &CompiledPackage) -> Result<Vec<u8>, CodecError>;
+pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError>;
 ~~~
 
 `HirLowerError.diagnostic` 是私有结构化诊断载荷；公开调用方通过 `diagnostic()` 读取，不能直接构造或修改该字段。
@@ -77,7 +82,8 @@ pub fn execute_program(prog: Arc<ControlProgram>, core: &mut CoreRuntime) -> Mor
 pub fn run_main_task(prog: Arc<ControlProgram>, globals: ModuleGlobals, core: &mut CoreRuntime) -> MoraResult<Value>;
 ~~~
 
-宏展开由 `typeck::macros::expand_macros(hir, ids)` 在类型检查与 lowering 之前执行：
+宏展开由顶层 `r#macro::expand_macros(hir, ids)` 在类型检查与 lowering 之前执行，pipeline 与 LSP 显式编排；
+中立模板数据位于 `src/hir/macros/`，typeck 不依赖宏算法层：
 宏定义保留为 owned HIR 模板，调用点在 HIR 上替换，参数、NodeId、MacroScopeSet 与
 ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpand` 已移除；旧
 [ADR-macro-expansion-phase](decisions/macro-expansion-phase.md) 的运行期决策由本契约与
@@ -92,7 +98,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
 | lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致；显式消费 TypeckResults） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
-| compile_source | src/pipeline.rs | 已定稿：compile_source（三类错误通道：语法/类型/其它） |
+| compile_source | src/pipeline.rs | 已定稿：compile_source 返回中立 PipelineError（语法/类型/lowering/verify） |
 | ModuleGraph | src/typeck/modules/graph.rs | 已定稿：resolve 在根 CST/HIR 前完成词法发现与依赖闭合，bind_root_program 校验根 import 投影并绑定导出；稳定拓扑序与导出签名 |
 | Diagnostic | src/common/diagnostic.rs | 已定稿：CLI/LSP 共用的结构化诊断模型 |
 | execute_program / run_main_task | src/runtime/vm/mod.rs | 已定稿：只接受预编译 ControlProgram 与预编译模块表 |
@@ -101,39 +107,41 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 
 ## 4. 依赖方向 DAG
 
-以下为 Accepted `ADR-frontend-type-system-rewrite` §3.1 的依赖白名单；ADR §4.2 另明确 `error → common`。白名单未列出的逻辑模块依赖一律不授予，不得用当前实现反向扩展目标。
+以下为 Accepted `ADR-frontend-type-system-rewrite` §3.1 的完整逻辑层白名单；每行显式包含同层依赖。白名单未列出的逻辑模块依赖一律不授予，不得用当前实现反向扩展目标。
 
-| 层 | ADR 允许依赖 / 边界 |
-|---|---|
-| `common` | 纯数据与中立契约，不依赖 `error`、`typeck`、`value`、`runtime` |
-| `syntax` | 只依赖 `common` |
-| `hir` | 依赖 `syntax`、`common` |
-| `macro` | 依赖 `hir`、`common` |
-| `typeck` | 依赖 `hir`、`common`，不依赖 `value`、`runtime` |
-| `mir/lower` | 依赖 `hir`、`common`、`mir`，不依赖 `typeck` 求解器 crate |
-| `lsp` | 依赖 `syntax`、`hir`、`typeck` 的只读分析 API，不依赖 `runtime`、`value` |
-| `pipeline` | 唯一编排入口 |
-| `runtime` | 只消费 `ControlProgram` |
+| 逻辑层 | 生产文件映射 | 允许依赖 |
+|---|---|---|
+| `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/bin/**` | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime` |
+| `common` | `src/common/**` | `common` |
+| `error` | `src/error.rs` | `error`、`common` |
+| `syntax` | `src/syntax/**` | `syntax`、`common` |
+| `hir` | `src/hir/**` | `hir`、`syntax`、`common` |
+| `macro` | `src/macro/**` | `macro`、`hir`、`common` |
+| `typeck` | `src/typeck/**` | `typeck`、`hir`、`common` |
+| `mir` | `src/mir/**`（排除 `src/mir/control/lower/**`） | `mir`、`common` |
+| `mir/lower` | `src/mir/control/lower/**` | `mir/lower`、`hir`、`common`、`mir` |
+| `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`macro`、`common` |
+| `pipeline` | `src/pipeline.rs`、`src/pipeline/**` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` |
+| `runtime` | `src/runtime/**` | `runtime`、`common`、`error`、`mir` |
 
-逻辑层名按 ADR 书写；当前 `macro` 实现位于 `src/typeck/macros/`，`mir/lower` 实现位于 `src/mir/control/lower/`。本表约束依赖边，不要求为对齐名称而重写物理目录。
+`value` 与 `flow` 已折叠为 runtime 内部物理模块：`src/runtime/value/**` 与
+`src/runtime/value_ops/**`；顶层 `src/value.rs`、`src/value/`、`src/flow.rs`、`src/flow/`
+必须保持不存在，且不得在 crate root 保留兼容 re-export。`runtime → mir` 仅限预编译
+`ControlProgram` 与中立元数据，不含 `mir/lower`。
 
-`error` 的唯一允许依赖是 `common`（ADR §4.2），且 `common ↔ error` 不得形成循环。`flow`、`value` 等当前实现模块不在目标白名单中；尤其不得新增 `hir → error`、`typeck → error/flow`、`mir/lower → error` 或 `lsp → error/flow`。
+常驻守卫先遮蔽注释、字符串与 test-only 项，再扫描 `src/` 下的全部真实 `crate::` / `mora::`
+路径（包括 raw identifier、分组导入与全限定表达式），执行以下硬约束：
 
-常驻守卫先遮蔽注释与字符串字面量，再扫描 `src/` 下的全部真实 `crate::` 路径（包括分组导入与全限定表达式），并对以下禁止边严格断言命中数为 0：
-`typeck -> mir::control`、`mir -> typeck/parser_v3`、`runtime -> syntax/hir/typeck/parser_v3`、
-`hir -> typeck`、`syntax -> hir/typeck/mir/runtime/lsp/cli`、`common -> syntax/hir/typeck/mir/runtime/lsp/cli`。
-上述禁止边是白名单的显式重申，不是完整枚举；未列出边同样不得引入。
+1. 每个生产文件必须映射到表中唯一逻辑层，未知来源与未知目标 fail closed；
+2. 每条生产依赖必须出现在白名单中，生产文件到 `test_support` 的依赖必须为 0；
+3. 逻辑层 DAG 必须无环；
+4. `app` 不得直接依赖 `hir`、`macro`、`mir`、`mir/lower`、`syntax` 或 `typeck`；
+5. `typeck` 不得依赖 `macro`，`mir` / `mir/lower` / `lsp` 不得依赖 `error`，`mir` 不得依赖 `runtime`。
 
-完整白名单仍是规范目标。当前生产代码中 `common → error`、`error ↔ typeck`、
-`mir/control/lower → value`、`lsp → runtime/value` 以及 runtime/value/flow 循环等尚未收敛的边记录在
-[architecture-diagram.md](architecture-diagram.md) §1.1；它们不属于本守卫已锁定的禁止边矩阵，
-不得因守卫通过而宣称完整依赖收敛已完成。
-
-消除记录：数据模型（Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp / EffectRow /
-TypeHint）迁 src/common/types/ 后，hir / mir / runtime 只依赖 common::types；nominal 定义
-（StructTypeDef / EnumTypeDef / NominalRegistry）迁 common 且 TypeckResults 迁入
-src/common/results.rs，hir -> typeck 边消失；共享内存边界算法与 omega 求解器迁 common 后
-runtime -> typeck 边消失（kernel_compiler 只依赖 common::kernel_bounds）。
+数据模型、TypeckResults、omega 与 kernel bounds 已迁入 `common`；宏模板数据迁入
+`src/hir/macros/`，展开算法迁入 `src/macro/`；MIR 验证、字节码与 lowering 使用本地
+`VerifyError` / `CodecError` / `LoweringError`；LSP 使用本地 `LspProtocolError`。这些边界均由
+常驻白名单守卫与领域测试共同证明，不再保留未收敛依赖清单。
 
 ## 5. 单一事实源所有权表
 
@@ -144,7 +152,7 @@ runtime -> typeck 边消失（kernel_compiler 只依赖 common::kernel_bounds）
 | 1 | 节点身份 NodeId / NodeIdGen | src/hir/id.rs | 外部铸造、复制分配器 | -- |
 | 2 | HIR 所有权树 HirProgram / HirStmt / HirExpr / HirPattern | src/hir/node.rs、src/hir/program.rs | 裸 u32 Arena、Clone 隐式复制身份 | -- |
 | 3 | 位置与展开溯源 HirSpan / ExpansionTable | src/hir/span.rs | 按 Span 回填 NodeId | -- |
-| 4 | 宏卫生作用域 MacroScopeTable | src/hir/scope.rs | 裸名跨宏边界暴露 | -- |
+| 4 | 宏卫生作用域 MacroScopeTable 与中立模板数据 | src/hir/scope.rs、src/hir/macros/ | 裸名跨宏边界暴露；模板数据依赖展开算法 | -- |
 | 5 | Type / ShapeType / DeviceType / DimExpr / DimOp / TypeVarId | src/common/types/{type_def,shape,device}.rs（定义）；算法 src/typeck/model/ | 任何模块复制定义 | 恰 1 处定义 + data-model-home |
 | 6 | EffectRow + ambient 效果标签 | src/common/types/effect.rs | 任何模块复制定义 | 恰 1 处定义 + data-model-home |
 | 7 | TypeHint（显式注解包装） | src/common/types/hint.rs | 任何模块复制定义 | 恰 1 处定义 + data-model-home |
@@ -171,7 +179,7 @@ runtime -> typeck 边消失（kernel_compiler 只依赖 common::kernel_bounds）
 neutral 层只能得到对 usize 或 DimExpr 之一参数化的新抽象，而两侧分别是各自领域的唯一实现者；
 强行共享会引入 runtime -> typeck 反向依赖或把符号代数降级成具体维度。因此值层形状计算属
 runtime 独立职责，shape-algebra 守卫规则只覆盖类型层（syntax/hir/typeck/mir/common），
-runtime/value 文件不在其 scope 内（守卫代码内有同样的证据注释）。
+runtime 内部值层文件不在其 scope 内（守卫代码内有同样的证据注释）。
 
 **已决策（ADR docs/decisions/runtime-value-shape.md）**：两套表示、两个入口，不共享实现。
 守卫的精确范围与唯一性断言：
@@ -180,7 +188,7 @@ runtime/value 文件不在其 scope 内（守卫代码内有同样的证据注�
    src/typeck/tensor_rules/；
 2. 值层形状函数（`fn broadcast_shapes_dag(` / `fn matmul_shape_dag(` / `fn sum_axis_shape_dag(`）
    恰 1 处定义且只在 src/runtime/compute_dag.rs；
-3. runtime/ 与 value/ 的代码行不得出现 `use crate::typeck`（反向依赖显式断言，与第 4 节依赖
+3. runtime/ 的代码行不得出现 `use crate::typeck`（反向依赖显式断言，与第 4 节依赖
    矩阵互为双保险）；
 4. 不抽取共享 neutral 层；若未来需要，只能在 src/common/ 定义中立算法并由两端投影，
    不得让 runtime 依赖 typeck。
@@ -210,7 +218,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 | 规则 | 口径 | 目标 | 当前基线 |
 |---|---|---|---|
 | 核心文件预算 | src/syntax、src/hir、src/typeck、src/mir、src/common 每文件有效行 | <= 2000 | 0 个超限 |
-| runtime 只降不增 | src/runtime/** 与 src/value/** 每文件有效行 | current <= baseline | 61 文件实测基线（含 runtime/effect_data.rs、一等零拷贝 value/bytes.rs + runtime/builtins/bytes.rs、定长槽位 value/struct_fields.rs、一等可微索引/RoPE 内核 value/tensor/ops.rs 与 `Tensor::{*_like}` / `into_dyn` / `DynTensor::pack` 原语） |
+| runtime 只降不增 | src/runtime/**（含内部 value/value_ops）每文件有效行 | current <= baseline | 基线覆盖 runtime 全部物理模块；value/flow 折叠时按原有效行迁入，不用于隐藏无关增长 |
 
 拆分结果（拆分前物理行 -> 拆分后物理行 / 有效行，全为纯移动、行为不变）：
 
@@ -256,6 +264,7 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 | `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支 | 脚本/AOT 的全局所有权统一由 v7 生命周期规则处理 |
 | MORABC02 v6 及更旧解码分支 | v7 版本门禁；旧产物在载荷解码前明确拒绝并需重建 |
 | 旧 `src/lexer.rs`、`src/parser.rs`、`src/formatter.rs`、`src/runtime/macros.rs` 与 `src/cli/repl.rs` | 单一 `src/syntax/` v2 前端；迁移器仅使用 `src/syntax/` 的 lossless lexer 与同一 CST 解析器 |
+| 顶层 `src/value.rs`、`src/value/`、`src/flow.rs`、`src/flow/` | 仅保留 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，不得保留兼容 re-export |
 
 非归档清理项：src/mir/effect.rs 的 EffectRow 与 ambient 已迁
 src/common/types/effect.rs，运行时效应数据迁 src/runtime/effect_data.rs；src/mir/hint.rs 的
@@ -271,10 +280,11 @@ formatting.rs 已改为 CST 格式化器。
 | check_program_witnesses | 0 | 0 |
 | hir_check | 0 | 0 |
 
-旧栈路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，12/12 已删除）：
+旧栈与退役物理路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，16/16 已删除）：
 src/lexer.rs、src/parser.rs、src/parser_v3、src/formatter.rs、src/runtime/macros.rs、
 src/cli/repl.rs、src/mir/witness.rs、src/mir/control/lower.rs、src/typeck/check_mir.rs、
-src/typeck/hm、src/typeck/dispatch.rs、src/lsp/providers/parsed_doc_v3.rs。
+src/typeck/hm、src/typeck/dispatch.rs、src/lsp/providers/parsed_doc_v3.rs、
+src/value.rs、src/value/、src/flow.rs、src/flow/。
 
 迁移期对照门禁测试（已删除，目标保持不存在；残留即门禁失败；9 个）：
 tests/hir_hm_differential.rs、tests/hir_structure_differential.rs、tests/b5_coverage_census.rs、
@@ -314,22 +324,21 @@ tests/compile_differential.rs。
 | 字节码 | codec 与守卫中的 BYTECODE_VERSION 均为 7；v6 fixture 在载荷解码前拒绝 |
 | 值层形状代数 | runtime 独立职责（ADR docs/decisions/runtime-value-shape.md）；值层函数唯一 home 断言通过 |
 | 核心四组超大文件 | 0 个（预算 2000 有效行/文件） |
-| runtime/value 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
+| runtime 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
-| 依赖禁止边 | 第 4 节锁定的真实 `crate::` 禁止边全部为 0；完整白名单差距见 architecture-diagram.md §1.1 |
+| 完整依赖白名单 | 未列生产边、未知层、生产 test_support 边与逻辑环全部为 0 |
 | 旧栈符号/路径 | 符号 4 类严格 0；路径 12/12 不存在；迁移期门禁 9/9 不存在 |
 
 ## 11. 常驻结构判据
 
 以下判据由常驻守卫与完整验证命令持续执行，不表示任何迁移进度。
 
-1. 第 4 节锁定的依赖禁止边命中数全部为 0；完整 ADR 白名单的未收敛项必须继续显式记录，
-   不得用当前守卫范围冒充完整依赖收敛。
+1. 第 4 节完整逻辑层白名单强制执行：未列生产边、未知层、生产 test_support 边与逻辑环全部为 0。
 2. 第 8 节旧栈路径、旧栈符号与迁移期对照门禁文件保持删除状态。
 3. 第 3 节锁死签名与 API 表全部已定稿；parse_hir 不保留 tuple 兼容 helper。
 4. 数据模型唯一 home 为 src/common/types/（定义）/ src/typeck/model/（算法）。
-5. 核心组与中立层无超过 2000 有效行的文件；runtime/value 总量与逐文件行数不超过
+5. 核心组与中立层无超过 2000 有效行的文件；runtime 总量与逐文件行数不超过
    RUNTIME_BASELINE（只降不增）。
 6. TypeckResults 唯一 home 为 src/common/results.rs；typeck 生产结论，lowering 强制消费，
    删除或篡改关键结论时 fail closed。

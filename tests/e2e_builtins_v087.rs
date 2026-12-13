@@ -12,8 +12,8 @@
 //!   （gensym 是"volatile" builtin，但 DAG 层尚不知）—— 用多个 let 绑定规避
 //! - v0.84 JSON 对称性：2 + 3 结果为 Float(5.0)（+ 操作语义升级），用字符串比较断言
 
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 use std::sync::Arc;
 
 fn run_mora(source: &str) -> Result<Value, String> {

@@ -16,8 +16,8 @@ use std::sync::Arc;
 use mora::common::ids::SourceId;
 use mora::mir::control::{OptLevel, verify_program};
 use mora::pipeline::{self, PipelineError};
+use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::value::Value;
 
 /// 编译并执行一段源码，返回 (顶层末值, globals)。
 fn compile_and_run(source: &str) -> Result<(Value, mora::runtime::vm::ModuleGlobals), String> {
@@ -209,10 +209,12 @@ fn std_import_modules_are_compiled_and_loaded() {
 fn syntax_errors_are_classified() {
     let error = pipeline::compile_source("let x =\n", None, OptLevel::default())
         .expect_err("缺少右值的 let 必须报错");
+    let PipelineError::Syntax(message) = error else {
+        panic!("syntax failure must use PipelineError::Syntax: {error:?}");
+    };
     assert!(
-        error.message().contains("Unexpected character"),
-        "语法错误消息应带位置与原始 token: {}",
-        error.message()
+        message.contains("Unexpected character"),
+        "语法错误消息应带位置与原始 token: {message}"
     );
 }
 

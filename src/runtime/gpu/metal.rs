@@ -865,7 +865,7 @@ mod macos_impl {
         }
     }
 
-    /// Persistent RAII Metal `MTLBuffer` owned by a VRAM-resident [`Tensor`](crate::value::Tensor)
+    /// Persistent RAII Metal `MTLBuffer` owned by a VRAM-resident [`Tensor`](crate::runtime::value::Tensor)
     /// or [`KVPageAllocator`](crate::runtime::kv_cache::KVPageAllocator) page.
     struct MetalVramBuffer {
         inner: Arc<MetalDeviceInner>,

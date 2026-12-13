@@ -8,6 +8,10 @@ use crate::error::{MoraError, MoraResult};
 use std::collections::HashMap;
 use std::sync::Arc;
 
+/// Runtime materialization adapter for neutral Control SSA constants.
+pub mod const_materialize;
+/// Runtime Value adapter over the neutral JSON contracts.
+pub mod json;
 // 一等零拷贝字节序列与切片视图 —— `Value::Bytes` 的实际表示。
 pub mod bytes;
 // P6-1: Perceus / FBIP `Arc`-backed copy-on-write dictionary —— `Value::Dict` 的实际表示。
@@ -409,7 +413,7 @@ impl Value {
                     other => {
                         return Some(Err(MoraError::Runtime(format!(
                             "dtype expects a number, got {}",
-                            crate::flow::type_name(other)
+                            crate::runtime::value_ops::type_name(other)
                         ))));
                     }
                 };
@@ -566,7 +570,7 @@ impl Value {
             }
             other => Err(MoraError::Runtime(format!(
                 "numeric conversion expects a number, got {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             ))),
         }
     }

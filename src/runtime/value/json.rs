@@ -7,7 +7,7 @@ use crate::common::json::{
     JsonBuilder, JsonError, MAX_JSON_DEPTH, parse_json_with, write_escaped_json_string,
 };
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::runtime::value::Value;
 
 /// Builds runtime [`Value`] nodes with the neutral explicit-stack JSON parser.
 pub struct FlowJsonBuilder;

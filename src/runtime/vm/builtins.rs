@@ -23,7 +23,7 @@ use crate::runtime::builtins::traits::{
     TraitMethodTarget, construct_trait_instance_core, lookup_concrete_impl_callee,
     resolve_concrete_impl_method, resolve_trait_method_call,
 };
-use crate::value::{StructDefRuntime, Value};
+use crate::runtime::value::{StructDefRuntime, Value};
 
 use super::continuation::{
     CombinatorFrame, RegSlot, ScriptFrame, materialize_frame_named, materialize_frame_slots_named,
@@ -102,8 +102,11 @@ pub fn resolve_builtin_call_named(
     if !named_args.is_empty() {
         match id {
             BuiltinFnId::Tensor => {
-                return crate::value::tensor::call_builtin_tensor_named(&args, &named_args)
-                    .map(CallAction::Done);
+                return crate::runtime::value::tensor::call_builtin_tensor_named(
+                    &args,
+                    &named_args,
+                )
+                .map(CallAction::Done);
             }
             BuiltinFnId::Grad | BuiltinFnId::ValueAndGrad => {
                 let mut fn_slot = args.first().cloned();
@@ -527,7 +530,7 @@ pub fn resolve_builtin_call_named(
             let Value::String(addr) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tcp_listen(addr): expected string address, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             if let Some(c) = core.session.task_context.as_ref() {
@@ -549,7 +552,7 @@ pub fn resolve_builtin_call_named(
             let Value::String(addr) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tcp_connect(addr, ...): expected string address, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let timeout = match args.get(1) {
@@ -565,7 +568,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "tcp_connect(..., ctx): expected context, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -591,13 +594,13 @@ pub fn resolve_builtin_call_named(
             let Value::String(addr) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tls_listen(addr, config): expected string address, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let Value::Dict(cfg_map) = &args[1] else {
                 return Err(MoraError::Runtime(format!(
                     "tls_listen(addr, config): expected config dict, got {}",
-                    crate::flow::type_name(&args[1])
+                    crate::runtime::value_ops::type_name(&args[1])
                 )));
             };
             let cert_pem = match cfg_map.get("cert_pem") {
@@ -643,7 +646,7 @@ pub fn resolve_builtin_call_named(
             let Value::String(addr) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tls_connect(addr, ...): expected string address, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let mut server_name = match args.get(1) {
@@ -652,7 +655,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "tls_connect(..., server_name): expected string or nil, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -670,7 +673,7 @@ pub fn resolve_builtin_call_named(
                             other => {
                                 return Err(MoraError::Runtime(format!(
                                     "tls_connect: config.ca_pem expected string or nil, got {}",
-                                    crate::flow::type_name(other)
+                                    crate::runtime::value_ops::type_name(other)
                                 )));
                             }
                         }
@@ -683,7 +686,7 @@ pub fn resolve_builtin_call_named(
                         } else if !matches!(v, Value::Nil) {
                             return Err(MoraError::Runtime(format!(
                                 "tls_connect: config.server_name expected string, got {}",
-                                crate::flow::type_name(v)
+                                crate::runtime::value_ops::type_name(v)
                             )));
                         }
                     }
@@ -695,7 +698,7 @@ pub fn resolve_builtin_call_named(
                             other => {
                                 return Err(MoraError::Runtime(format!(
                                     "tls_connect: config.insecure_skip_verify expected bool, got {}",
-                                    crate::flow::type_name(other)
+                                    crate::runtime::value_ops::type_name(other)
                                 )));
                             }
                         }
@@ -704,7 +707,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "tls_connect(..., config): expected dict or nil, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             }
@@ -724,7 +727,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "tls_connect(..., ctx): expected context, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -797,7 +800,7 @@ pub fn resolve_builtin_call_named(
                     )),
                     other => Err(MoraError::Runtime(format!(
                         "jvp: expected float or floating-point Tensor, got {}",
-                        crate::flow::dynamic_type_name(other)
+                        crate::runtime::value_ops::dynamic_type_name(other)
                     ))),
                 }
             };
@@ -857,7 +860,7 @@ pub fn resolve_builtin_call_named(
                                 "jvp: failed to allocate scalar autograd leaf".to_string(),
                             ));
                         };
-                        let t_tensor = crate::value::tensor::Tensor::from_raw(
+                        let t_tensor = crate::runtime::value::tensor::Tensor::from_raw(
                             vec![t_val],
                             Vec::new(),
                             pt.dtype,
@@ -891,7 +894,7 @@ pub fn resolve_builtin_call_named(
                                 "jvp: failed to allocate scalar autograd leaf".to_string(),
                             ));
                         };
-                        let p_tensor = crate::value::tensor::Tensor::from_raw(
+                        let p_tensor = crate::runtime::value::tensor::Tensor::from_raw(
                             vec![p_val],
                             Vec::new(),
                             tt.dtype,
@@ -933,14 +936,14 @@ pub fn resolve_builtin_call_named(
                                 "jvp: failed to allocate scalar autograd leaf".to_string(),
                             ));
                         };
-                        let p_tensor = crate::value::tensor::Tensor::from_raw(
+                        let p_tensor = crate::runtime::value::tensor::Tensor::from_raw(
                             vec![p_val],
                             p_shape.clone(),
                             p_dt,
                             p_dev.clone(),
                             true,
                         )?;
-                        let t_tensor = crate::value::tensor::Tensor::from_raw(
+                        let t_tensor = crate::runtime::value::tensor::Tensor::from_raw(
                             vec![t_val],
                             p_shape,
                             p_dt,
@@ -993,14 +996,14 @@ pub fn resolve_builtin_call_named(
             for (i, inp) in raw_inputs.into_iter().enumerate() {
                 let t = match inp {
                     Value::Tensor(t) => t,
-                    Value::Float(f) => crate::value::tensor::Tensor::from_raw(
+                    Value::Float(f) => crate::runtime::value::tensor::Tensor::from_raw(
                         vec![f],
                         Vec::new(),
                         crate::common::DType::F64,
                         crate::common::Device::Cpu,
                         true,
                     )?,
-                    Value::Scalar(s) => crate::value::tensor::Tensor::from_raw(
+                    Value::Scalar(s) => crate::runtime::value::tensor::Tensor::from_raw(
                         vec![s.as_f64()],
                         Vec::new(),
                         s.dtype(),
@@ -1011,7 +1014,7 @@ pub fn resolve_builtin_call_named(
                         core.session.autograd.pop_tape(tape_id);
                         return Err(MoraError::Runtime(format!(
                             "trace_dag: example input #{i} must be Tensor or numeric scalar, got {}",
-                            crate::flow::dynamic_type_name(&other)
+                            crate::runtime::value_ops::dynamic_type_name(&other)
                         )));
                     }
                 };
@@ -1048,49 +1051,49 @@ pub fn resolve_builtin_call_named(
                 )));
             }
             let func = args[0].clone();
-            let to_example_tensor = |v: Value,
-                                     label: &str|
-             -> MoraResult<Arc<crate::value::tensor::Tensor>> {
-                match v {
-                    Value::Tensor(t) => Ok(t),
-                    Value::Float(f) => crate::value::tensor::Tensor::from_raw(
-                        vec![f],
-                        Vec::new(),
-                        crate::common::DType::F64,
-                        crate::common::Device::Cpu,
-                        true,
-                    ),
-                    Value::Scalar(s) => crate::value::tensor::Tensor::from_raw(
-                        vec![s.as_f64()],
-                        Vec::new(),
-                        s.dtype(),
-                        crate::common::Device::Cpu,
-                        true,
-                    ),
-                    other => Err(MoraError::Runtime(format!(
-                        "trace_value_and_grad_dag: {label} must be Tensor or numeric scalar, got {}",
-                        crate::flow::dynamic_type_name(&other)
-                    ))),
-                }
-            };
+            let to_example_tensor =
+                |v: Value, label: &str| -> MoraResult<Arc<crate::runtime::value::tensor::Tensor>> {
+                    match v {
+                        Value::Tensor(t) => Ok(t),
+                        Value::Float(f) => crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![f],
+                            Vec::new(),
+                            crate::common::DType::F64,
+                            crate::common::Device::Cpu,
+                            true,
+                        ),
+                        Value::Scalar(s) => crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![s.as_f64()],
+                            Vec::new(),
+                            s.dtype(),
+                            crate::common::Device::Cpu,
+                            true,
+                        ),
+                        other => Err(MoraError::Runtime(format!(
+                            "trace_value_and_grad_dag: {label} must be Tensor or numeric scalar, got {}",
+                            crate::runtime::value_ops::dynamic_type_name(&other)
+                        ))),
+                    }
+                };
 
             let tape_id = core.session.autograd.push_tape();
             let mut leaf_nodes: Vec<usize> = Vec::new();
             let mut call_args: Vec<Value> = Vec::with_capacity(args.len() - 1);
-            let mut alloc_leaf = |t: Arc<crate::value::tensor::Tensor>| -> MoraResult<Value> {
-                let Some((_, leaf_idx)) = core.session.autograd.register_leaf(
-                    tape_id,
-                    t.shape.clone(),
-                    t.dtype,
-                    t.device.clone(),
-                ) else {
-                    return Err(MoraError::Runtime(
-                        "trace_value_and_grad_dag: failed to allocate input leaf".to_string(),
-                    ));
+            let mut alloc_leaf =
+                |t: Arc<crate::runtime::value::tensor::Tensor>| -> MoraResult<Value> {
+                    let Some((_, leaf_idx)) = core.session.autograd.register_leaf(
+                        tape_id,
+                        t.shape.clone(),
+                        t.dtype,
+                        t.device.clone(),
+                    ) else {
+                        return Err(MoraError::Runtime(
+                            "trace_value_and_grad_dag: failed to allocate input leaf".to_string(),
+                        ));
+                    };
+                    leaf_nodes.push(leaf_idx);
+                    Ok(Value::Tensor(t.with_pushed_grad_node((tape_id, leaf_idx))))
                 };
-                leaf_nodes.push(leaf_idx);
-                Ok(Value::Tensor(t.with_pushed_grad_node((tape_id, leaf_idx))))
-            };
 
             let param_count = match args[1].clone() {
                 Value::List(xs) => {
@@ -1195,7 +1198,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "kv_allocator: dtype must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -1205,7 +1208,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "kv_allocator: device must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -1245,7 +1248,7 @@ pub fn resolve_builtin_call_named(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "memory_pool: device must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -1302,7 +1305,7 @@ pub fn resolve_builtin_call_named(
                             other => {
                                 return Err(MoraError::Runtime(format!(
                                     "tcp_process_group: peer address must be string, got {}",
-                                    crate::flow::type_name(other)
+                                    crate::runtime::value_ops::type_name(other)
                                 )));
                             }
                         }
@@ -1312,7 +1315,7 @@ pub fn resolve_builtin_call_named(
                 other => {
                     return Err(MoraError::Runtime(format!(
                         "tcp_process_group: 'addrs' must be list<string>, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -1450,7 +1453,7 @@ pub(crate) fn construct_struct_instance_with_consts(
     if pending_defaults.is_empty() {
         let const_args = finalize_struct_const_args(&def, &explicit_const_args, &slots)?;
         return Ok(CallAction::Done(Value::StructInstance {
-            fields: crate::value::struct_fields::StructFields::from_slots(slots),
+            fields: crate::runtime::value::struct_fields::StructFields::from_slots(slots),
             const_args: Arc::from(const_args),
             def,
         }));
@@ -1482,7 +1485,7 @@ pub(crate) fn construct_struct_instance_with_consts(
 /// P4-1A: Construct a nominal `Value::EnumVariant`, propagating explicit const-generic
 /// arguments and inferring any omitted const generics from tensor payload shapes.
 pub(crate) fn construct_enum_variant_with_consts(
-    def: &crate::value::EnumDefRuntime,
+    def: &crate::runtime::value::EnumDefRuntime,
     variant: &str,
     explicit_const_args: Vec<(String, i64)>,
     args: Vec<Value>,
@@ -1741,20 +1744,23 @@ fn dispatch_owned_method(
     let mut receiver = match receiver {
         Value::Tensor(t) => {
             if named_args.is_empty() {
-                match crate::value::tensor::call_tensor_method_fbip(
+                match crate::runtime::value::tensor::call_tensor_method_fbip(
                     t,
                     method,
                     &args,
                     Some(&mut core.session.autograd),
                     Some(&core.session.fbip_stats),
                 ) {
-                    crate::value::tensor::TensorMethodDispatch::Handled(Ok(v)) => {
+                    crate::runtime::value::tensor::TensorMethodDispatch::Handled(Ok(v)) => {
                         return Ok(CallAction::Done(v));
                     }
-                    crate::value::tensor::TensorMethodDispatch::Handled(Err(e)) => {
+                    crate::runtime::value::tensor::TensorMethodDispatch::Handled(Err(e)) => {
                         return Err(e);
                     }
-                    crate::value::tensor::TensorMethodDispatch::UnknownMethod(t_back, e) => {
+                    crate::runtime::value::tensor::TensorMethodDispatch::UnknownMethod(
+                        t_back,
+                        e,
+                    ) => {
                         let recv_back = Value::Tensor(t_back);
                         if let Some((func, all_args)) =
                             resolve_concrete_impl_method(core, &recv_back, method, &args)?
@@ -1891,9 +1897,9 @@ fn dispatch_owned_method(
                 "schema" => return Ok(CallAction::Done(def.to_schema_value())),
                 "tags" => return Ok(CallAction::Done(def.to_tags_value())),
                 "json" => {
-                    return Ok(CallAction::Done(Value::String(crate::flow::value_to_json(
-                        &receiver,
-                    ))));
+                    return Ok(CallAction::Done(Value::String(
+                        crate::runtime::value::json::value_to_json(&receiver),
+                    )));
                 }
                 "parameters" => {
                     if !args.is_empty() || !named_args.is_empty() {
@@ -1934,7 +1940,7 @@ fn dispatch_owned_method(
                         return Err(MoraError::Runtime(format!(
                             "{}.to_device(device) expects a device string, got {}",
                             type_name,
-                            crate::flow::type_name(&args[0])
+                            crate::runtime::value_ops::type_name(&args[0])
                         )));
                     };
                     let dev = crate::common::Device::parse(dev_str)?;
@@ -2227,7 +2233,7 @@ fn dispatch_owned_method(
         }
         other => Err(MoraError::Runtime(format!(
             "cannot call method '{method}' on {}",
-            crate::flow::type_name(&other)
+            crate::runtime::value_ops::type_name(&other)
         ))),
     }
 }
@@ -2421,7 +2427,7 @@ fn parse_tcp_max_bytes(val: Option<&Value>, default_bytes: usize, op: &str) -> M
         Some(Value::Float(f)) if f.is_finite() && *f >= 0.0 && f.fract() == 0.0 => Ok(*f as usize),
         Some(other) => Err(MoraError::Runtime(format!(
             "{op}: max_bytes must be a non-negative integer, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2435,7 +2441,7 @@ fn parse_optional_tcp_ctx(
         Some(Value::Context(c)) => Ok(Some(c.clone())),
         Some(other) => Err(MoraError::Runtime(format!(
             "{op}: ctx must be a context, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2537,7 +2543,9 @@ fn resolve_tcp_stream_method(
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
                 let bytes = stream.read_bytes(max_bytes, eff_ctx.as_ref()).await?;
-                Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
+                Ok(Value::Bytes(crate::runtime::value::bytes::Bytes::from_vec(
+                    bytes,
+                )))
             })))
         }
         "read_line" => {
@@ -2569,7 +2577,7 @@ fn resolve_tcp_stream_method(
             let Value::String(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tcp_stream.write(data, ctx?): expected string, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let explicit_ctx = parse_optional_tcp_ctx(args.get(1), "tcp_stream.write")?;
@@ -2591,7 +2599,7 @@ fn resolve_tcp_stream_method(
             let Value::Bytes(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tcp_stream.write_bytes(bytes, ctx?): expected bytes, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let raw = data.clone();
@@ -2675,7 +2683,7 @@ fn parse_tls_alpn_opt(val: Option<&Value>, fn_name: &str) -> MoraResult<Vec<Stri
                 let Value::String(s) = item else {
                     return Err(MoraError::Runtime(format!(
                         "{fn_name}: config.alpn elements must be strings, got {}",
-                        crate::flow::type_name(item)
+                        crate::runtime::value_ops::type_name(item)
                     )));
                 };
                 out.push(s.clone());
@@ -2684,7 +2692,7 @@ fn parse_tls_alpn_opt(val: Option<&Value>, fn_name: &str) -> MoraResult<Vec<Stri
         }
         Some(other) => Err(MoraError::Runtime(format!(
             "{fn_name}: config.alpn expected list<string> or nil, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -2800,7 +2808,9 @@ fn resolve_tls_stream_method(
             let stream = Arc::clone(stream);
             Ok(CallAction::AwaitFuture(Box::pin(async move {
                 let bytes = stream.read_bytes(max_bytes, eff_ctx.as_ref()).await?;
-                Ok(Value::Bytes(crate::value::bytes::Bytes::from_vec(bytes)))
+                Ok(Value::Bytes(crate::runtime::value::bytes::Bytes::from_vec(
+                    bytes,
+                )))
             })))
         }
         "read_line" => {
@@ -2832,7 +2842,7 @@ fn resolve_tls_stream_method(
             let Value::String(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tls_stream.write(data, ctx?): expected string, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let explicit_ctx = parse_optional_tcp_ctx(args.get(1), "tls_stream.write")?;
@@ -2854,7 +2864,7 @@ fn resolve_tls_stream_method(
             let Value::Bytes(data) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "tls_stream.write_bytes(bytes, ctx?): expected bytes, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let raw = data.clone();
@@ -2997,7 +3007,7 @@ fn resolve_compute_dag_method(
                             other => {
                                 return Err(MoraError::Runtime(format!(
                                     "ComputeDag.autodiff: wrt_indices[{pos}] must be a non-negative Int, got {}",
-                                    crate::flow::dynamic_type_name(other)
+                                    crate::runtime::value_ops::dynamic_type_name(other)
                                 )));
                             }
                         }
@@ -3007,7 +3017,7 @@ fn resolve_compute_dag_method(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "ComputeDag.autodiff: wrt_indices must be list<int>, int, or nil, got {}",
-                        crate::flow::dynamic_type_name(other)
+                        crate::runtime::value_ops::dynamic_type_name(other)
                     )));
                 }
             };
@@ -3036,7 +3046,7 @@ fn resolve_compute_dag_method(
                                 other => {
                                     return Err(MoraError::Runtime(format!(
                                         "ComputeDag.autodiff_checkpointed: wrt_indices[{pos}] must be a non-negative Int, got {}",
-                                        crate::flow::dynamic_type_name(other)
+                                        crate::runtime::value_ops::dynamic_type_name(other)
                                     )));
                                 }
                             }
@@ -3046,7 +3056,7 @@ fn resolve_compute_dag_method(
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "ComputeDag.autodiff_checkpointed: wrt_indices must be list<int>, int, or nil, got {}",
-                            crate::flow::dynamic_type_name(other)
+                            crate::runtime::value_ops::dynamic_type_name(other)
                         )));
                     }
                 };
@@ -3057,7 +3067,7 @@ fn resolve_compute_dag_method(
                 other => {
                     return Err(MoraError::Runtime(format!(
                         "ComputeDag.autodiff_checkpointed: vram_budget_bytes must be a non-negative Int, got {}",
-                        crate::flow::dynamic_type_name(other)
+                        crate::runtime::value_ops::dynamic_type_name(other)
                     )));
                 }
             };
@@ -3077,7 +3087,7 @@ fn resolve_compute_dag_method(
                 other => {
                     return Err(MoraError::Runtime(format!(
                         "ComputeDag.checkpoint: vram_budget_bytes must be a non-negative Int, got {}",
-                        crate::flow::dynamic_type_name(other)
+                        crate::runtime::value_ops::dynamic_type_name(other)
                     )));
                 }
             };
@@ -3098,7 +3108,7 @@ fn resolve_compute_dag_method(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "ComputeDag.{method}: input_idx must be a non-negative Int, got {}",
-                        crate::flow::dynamic_type_name(other)
+                        crate::runtime::value_ops::dynamic_type_name(other)
                     )));
                 }
             };
@@ -3122,24 +3132,28 @@ fn resolve_compute_dag_method(
             for (i, v) in raw_inputs.into_iter().enumerate() {
                 match v {
                     Value::Tensor(t) => tensors.push(t),
-                    Value::Float(f) => tensors.push(crate::value::tensor::Tensor::from_raw(
-                        vec![f],
-                        Vec::new(),
-                        crate::common::DType::F64,
-                        crate::common::Device::Cpu,
-                        false,
-                    )?),
-                    Value::Scalar(s) => tensors.push(crate::value::tensor::Tensor::from_raw(
-                        vec![s.as_f64()],
-                        Vec::new(),
-                        s.dtype(),
-                        crate::common::Device::Cpu,
-                        false,
-                    )?),
+                    Value::Float(f) => {
+                        tensors.push(crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![f],
+                            Vec::new(),
+                            crate::common::DType::F64,
+                            crate::common::Device::Cpu,
+                            false,
+                        )?)
+                    }
+                    Value::Scalar(s) => {
+                        tensors.push(crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![s.as_f64()],
+                            Vec::new(),
+                            s.dtype(),
+                            crate::common::Device::Cpu,
+                            false,
+                        )?)
+                    }
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "ComputeDag.{method}: argument #{i} must be Tensor or numeric scalar, got {}",
-                            crate::flow::dynamic_type_name(&other)
+                            crate::runtime::value_ops::dynamic_type_name(&other)
                         )));
                     }
                 }
@@ -3165,24 +3179,28 @@ fn resolve_compute_dag_method(
             for (i, v) in raw_inputs.into_iter().enumerate() {
                 match v {
                     Value::Tensor(t) => tensors.push(t),
-                    Value::Float(f) => tensors.push(crate::value::tensor::Tensor::from_raw(
-                        vec![f],
-                        Vec::new(),
-                        crate::common::DType::F64,
-                        crate::common::Device::Cpu,
-                        false,
-                    )?),
-                    Value::Scalar(s) => tensors.push(crate::value::tensor::Tensor::from_raw(
-                        vec![s.as_f64()],
-                        Vec::new(),
-                        s.dtype(),
-                        crate::common::Device::Cpu,
-                        false,
-                    )?),
+                    Value::Float(f) => {
+                        tensors.push(crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![f],
+                            Vec::new(),
+                            crate::common::DType::F64,
+                            crate::common::Device::Cpu,
+                            false,
+                        )?)
+                    }
+                    Value::Scalar(s) => {
+                        tensors.push(crate::runtime::value::tensor::Tensor::from_raw(
+                            vec![s.as_f64()],
+                            Vec::new(),
+                            s.dtype(),
+                            crate::common::Device::Cpu,
+                            false,
+                        )?)
+                    }
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "ComputeDag.run_profiled: argument #{i} must be Tensor or numeric scalar, got {}",
-                            crate::flow::dynamic_type_name(&other)
+                            crate::runtime::value_ops::dynamic_type_name(&other)
                         )));
                     }
                 }
@@ -3604,7 +3622,7 @@ fn parse_shape_arg(val: &Value, ctx: &str) -> MoraResult<Vec<usize>> {
     let Value::List(items) = val else {
         return Err(MoraError::Runtime(format!(
             "{ctx}: shape must be list<int>, got {}",
-            crate::flow::type_name(val)
+            crate::runtime::value_ops::type_name(val)
         )));
     };
     let mut dims = Vec::with_capacity(items.len());
@@ -3727,7 +3745,7 @@ fn resolve_kv_allocator_method(
             if !is_callable_value(&args[1]) {
                 return Err(MoraError::Runtime(format!(
                     "kv_allocator.on_watermark: 'callback' must be callable, got {}",
-                    crate::flow::type_name(&args[1])
+                    crate::runtime::value_ops::type_name(&args[1])
                 )));
             }
             kv.register_watermark(threshold, args[1].clone())?;
@@ -3958,7 +3976,7 @@ fn parse_int_list(val: &Value, ctx: &str) -> MoraResult<Vec<i64>> {
     let Value::List(items) = val else {
         return Err(MoraError::Runtime(format!(
             "{ctx}: expected list<int>, got {}",
-            crate::flow::type_name(val)
+            crate::runtime::value_ops::type_name(val)
         )));
     };
     let mut out = Vec::with_capacity(items.len());
@@ -3988,7 +4006,7 @@ fn resolve_memory_pool_method(
                 .ok_or_else(|| MoraError::Runtime(format!("{ctx}: unknown dtype '{s}'"))),
             Some(other) => Err(MoraError::Runtime(format!(
                 "{ctx}: dtype must be string, got {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             ))),
         }
     };
@@ -4027,7 +4045,7 @@ fn resolve_memory_pool_method(
             let Value::Tensor(t) = &args[0] else {
                 return Err(MoraError::Runtime(format!(
                     "memory_pool.release: expected Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             Ok(CallAction::Done(Value::Int(pool.release_tensor(t)? as i64)))
@@ -4067,7 +4085,7 @@ fn resolve_memory_pool_method(
             if !is_callable_value(&args[1]) {
                 return Err(MoraError::Runtime(format!(
                     "memory_pool.on_watermark: 'callback' must be callable, got {}",
-                    crate::flow::type_name(&args[1])
+                    crate::runtime::value_ops::type_name(&args[1])
                 )));
             }
             pool.register_watermark(threshold, args[1].clone())?;
@@ -4162,7 +4180,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.all_reduce: first argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let op_name = match args.get(1) {
@@ -4171,7 +4189,7 @@ fn resolve_process_group_method(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "process_group.all_reduce: 'op' must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -4193,7 +4211,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.reduce_scatter: first argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let op_name = match args.get(1) {
@@ -4202,7 +4220,7 @@ fn resolve_process_group_method(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "process_group.reduce_scatter: 'op' must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -4224,7 +4242,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.all_gather: argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let pg = Arc::clone(pg);
@@ -4244,7 +4262,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.broadcast: first argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let root = match &args[1] {
@@ -4272,7 +4290,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.all_reduce_async: first argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let op_name = match args.get(1) {
@@ -4281,7 +4299,7 @@ fn resolve_process_group_method(
                 Some(other) => {
                     return Err(MoraError::Runtime(format!(
                         "process_group.all_reduce_async: 'op' must be string, got {}",
-                        crate::flow::type_name(other)
+                        crate::runtime::value_ops::type_name(other)
                     )));
                 }
             };
@@ -4312,7 +4330,7 @@ fn resolve_process_group_method(
             let Value::Tensor(t) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "process_group.send: first argument must be Tensor, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let dst_rank = match &args[1] {
@@ -4461,13 +4479,13 @@ fn resolve_trace_profiler_method(
             let Value::String(cat) = args[0].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "trace_profiler.record: 'cat' must be string, got {}",
-                    crate::flow::type_name(&args[0])
+                    crate::runtime::value_ops::type_name(&args[0])
                 )));
             };
             let Value::String(name) = args[1].clone() else {
                 return Err(MoraError::Runtime(format!(
                     "trace_profiler.record: 'name' must be string, got {}",
-                    crate::flow::type_name(&args[1])
+                    crate::runtime::value_ops::type_name(&args[1])
                 )));
             };
             let start_ns = match &args[2] {
@@ -4504,7 +4522,7 @@ fn resolve_trace_profiler_method(
                     other => {
                         return Err(MoraError::Runtime(format!(
                             "trace_profiler.record: 'args' must be dict, got {}",
-                            crate::flow::type_name(other)
+                            crate::runtime::value_ops::type_name(other)
                         )));
                     }
                 }
@@ -4780,7 +4798,7 @@ pub fn resolve_value_call_named(
             other => {
                 return Err(MoraError::Runtime(format!(
                     "Cannot call value of type {}",
-                    crate::flow::dynamic_type_name(&other)
+                    crate::runtime::value_ops::dynamic_type_name(&other)
                 )));
             }
         }
@@ -4819,8 +4837,13 @@ pub fn resolve_dyn_call_named(
         .strip_prefix("Tensor::")
         .or_else(|| name.strip_prefix("tensor::"))
     {
-        return crate::value::tensor::call_tensor_associated_named(assoc, &args, &named_args, core)
-            .map(CallAction::Done);
+        return crate::runtime::value::tensor::call_tensor_associated_named(
+            assoc,
+            &args,
+            &named_args,
+            core,
+        )
+        .map(CallAction::Done);
     }
 
     if let Some(assoc) = name
@@ -4852,7 +4875,7 @@ pub fn resolve_dyn_call_named(
                 Value::Tensor(t) => Ok(CallAction::Done(Value::Tensor(t))),
                 other => Err(MoraError::Runtime(format!(
                     "DynTensor::pack(tensor) expects a Tensor, got {}",
-                    crate::flow::type_name(&other)
+                    crate::runtime::value_ops::type_name(&other)
                 ))),
             };
         }
@@ -5055,7 +5078,7 @@ fn collect_struct_tensors(
     val: &Value,
     prefix: &str,
     include_buffers: bool,
-    visit: &mut impl FnMut(String, Arc<crate::value::tensor::Tensor>),
+    visit: &mut impl FnMut(String, Arc<crate::runtime::value::tensor::Tensor>),
 ) {
     match val {
         Value::Tensor(t) => {
@@ -5126,7 +5149,7 @@ fn extract_optional_prefix_arg(
         Some(Value::String(s)) => Ok(s.clone()),
         Some(other) => Err(MoraError::Runtime(format!(
             "{method}(prefix) expects a string prefix, got {}",
-            crate::flow::type_name(other)
+            crate::runtime::value_ops::type_name(other)
         ))),
     }
 }
@@ -5179,7 +5202,7 @@ fn extract_load_state_dict_args<'a>(
         Some(other) => {
             return Err(MoraError::Runtime(format!(
                 "{type_name}.load_state_dict() expects bool for 'strict', got {}",
-                crate::flow::type_name(other)
+                crate::runtime::value_ops::type_name(other)
             )));
         }
     };
@@ -5231,7 +5254,7 @@ fn rebuild_with_state_dict(
                 let Value::Tensor(new_t) = new_val else {
                     return Err(MoraError::Runtime(format!(
                         "load_state_dict: key '{prefix}' expected Tensor, got {}",
-                        crate::flow::type_name(new_val)
+                        crate::runtime::value_ops::type_name(new_val)
                     )));
                 };
                 if new_t.shape != existing.shape {
@@ -5322,7 +5345,7 @@ fn move_struct_to_device(val: &Value, dev: &crate::common::Device) -> MoraResult
                 }
             }
             Ok(Value::StructInstance {
-                fields: crate::value::struct_fields::StructFields::from_slots(new_slots),
+                fields: crate::runtime::value::struct_fields::StructFields::from_slots(new_slots),
                 const_args: Arc::clone(const_args),
                 def: Arc::clone(def),
             })
@@ -5391,7 +5414,7 @@ fn register_grad_tree(
                 ));
             };
             leaf_nodes.push(leaf_idx);
-            let t = crate::value::tensor::Tensor::from_raw(
+            let t = crate::runtime::value::tensor::Tensor::from_raw(
                 vec![f],
                 Vec::new(),
                 crate::common::DType::F64,
@@ -5416,7 +5439,7 @@ fn register_grad_tree(
                 ));
             };
             leaf_nodes.push(leaf_idx);
-            let t = crate::value::tensor::Tensor::from_raw(
+            let t = crate::runtime::value::tensor::Tensor::from_raw(
                 vec![s.as_f64()],
                 Vec::new(),
                 dt,
@@ -5462,7 +5485,7 @@ fn register_grad_tree(
         }
         other => Err(MoraError::Runtime(format!(
             "grad: argument {arg_idx} must be a floating-point tensor, float scalar, or list/dict PyTree of them, got {}",
-            crate::flow::dynamic_type_name(&other)
+            crate::runtime::value_ops::dynamic_type_name(&other)
         ))),
     }
 }

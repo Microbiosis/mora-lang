@@ -92,7 +92,7 @@ fn d420_ssa_copy_lowers_to_register_copy() {
     let mut core = mora::test_support::pipeline::runtime();
     let (v, _) =
         mora::runtime::vm::execute_program(std::sync::Arc::new(prog), &mut core).expect("execute");
-    assert_eq!(v, mora::value::Value::Int(7));
+    assert_eq!(v, mora::runtime::value::Value::Int(7));
 }
 
 /// **执行级：`let x = if … end` 在三档下必须给出同一个值。**

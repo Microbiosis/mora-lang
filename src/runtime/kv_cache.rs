@@ -23,8 +23,8 @@ use crate::common::sync::Mutex;
 use crate::common::{DType, Device};
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::compute_dag::{DeviceBackend, DeviceVramBuffer, backend_for_device};
-use crate::value::Value;
-use crate::value::tensor::{AlignedByteBuffer, Tensor};
+use crate::runtime::value::Value;
+use crate::runtime::value::tensor::{AlignedByteBuffer, Tensor};
 
 /// Triggered watermark callback invocation `(mora_callable, event_payload_dict)`.
 pub(crate) type TriggeredWatermark = (Value, HashMap<String, Value>);

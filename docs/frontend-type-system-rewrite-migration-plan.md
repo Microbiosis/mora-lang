@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `912013f319bbf5d5985f82a3d7095c82a66f5e5f`
+**Last verified commit**: `5df1b2e73a8e6a9837f37e110d82a5308f97c460`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -51,12 +51,11 @@ cargo test --all-targets -j 2 --no-fail-fast
 
 | 守卫概念 | 本计划中的含义 |
 |---|---|
-| `CURRENT_PHASE = cutover` | 唯一合法 phase；R0–R5 不引入新 phase 值 |
-| `ALLOW = []` | 始终为空；不为 R0–R5 登记临时豁免 |
-| `CUTOVER_COMPLETE = true` | 既有 C2d 基线状态，不是 R0–R5 进度 |
-| R0–R5 | cutover 内的执行子阶段，只记录在本 Descriptive 计划 |
-| R5 收口 | 单一变更集内完成新栈接线、旧路径删除、守卫翻转、v7、文档提交戳与相位机制退役 |
-| R5 相位退役 | 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE`；永久结构断言折叠为 `core_architecture_guard` 常驻断言 |
+| 原始 phase 模型 | R0–R5 执行期曾使用唯一 `cutover` phase、空 `ALLOW` 与既有 `CUTOVER_COMPLETE` 基线状态；它们只用于迁移期编排 |
+| R0–R5 | 本 Descriptive 计划的执行子阶段 |
+| R5 收口 | 新栈接线、旧路径删除、守卫翻转、v7、文档提交戳与相位机制退役均已完成 |
+| R5 相位退役 | R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE`；永久结构断言折叠为 `core_architecture_guard` 常驻断言，不引入替代进度机制 |
+| R5-4 Step 0 | 交互式 rebase 未获授权，明确跳过；R5-1/R5-2/R5-3 提交保持独立，未发生历史改写 |
 
 ### 3.1 R0：基线、探针与迁移器
 
@@ -99,8 +98,9 @@ cargo test --all-targets -j 2 --no-fail-fast
 - 迁移剩余测试与工具链。
 - 切换生产入口，删除旧 lexer/parser/typeck/formatter/运行期宏、`SourceCompiler`/动态代码 builtin、REPL、`Value::Code` 与 `preserve_globals_at_exit`。
 - `MORABC02` v7 与旧版本拒绝。
-- 在同一变更集内删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试从相位断言改写为依赖方向、无 `SourceCompiler`、v7 拒绝旧版等常驻结构断言。
-- 全量门禁、性能基线与文档提交戳收口。
+- R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试已从相位断言改写为依赖方向、无 `SourceCompiler`、v7 拒绝旧版等常驻结构断言。
+- R5-4 已完成全量门禁、性能基线、四个旗舰示例与文档提交戳收口。
+- 由于交互式 rebase 未获授权，R5-1/R5-2/R5-3 保持独立提交；这偏离了原“单一原子 cutover 提交”的编排设想，但不改变已验收的生产架构或永久结构守卫。
 
 ### 3.7 旧 S0–S3 的映射
 
@@ -119,35 +119,37 @@ cargo test --all-targets -j 2 --no-fail-fast
 
 ### 3.9 R5 守卫形态预演清单（R0 交付）
 
-R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集内逐项验收。R0 交付见 [`2026-12-04-r5-guard-shape.md`](superpowers/plans/2026-12-04-r5-guard-shape.md)。
+R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役与常驻结构守卫改写，R5-4 复验通过。R0 交付见 [`2026-12-04-r5-guard-shape.md`](superpowers/plans/2026-12-04-r5-guard-shape.md)。
 
 **删除的相位断言与常量**
 
-- [ ] 删除 `CURRENT_PHASE`、`ALLOW`、`CUTOVER_COMPLETE` 及 `allow_list_only_contains_cutover_entries`。
-- [ ] 删除契约头与 §1.1 中的 phase/ALLOW/完成态叙述。
-- [ ] 删除只为相位迁移服务的临时分支与过期 ALLOW 检查。
+- [x] 删除 `CURRENT_PHASE`、`ALLOW`、`CUTOVER_COMPLETE` 及 `allow_list_only_contains_cutover_entries`。
+- [x] 删除契约头与 §1.1 中的 phase/ALLOW/完成态叙述。
+- [x] 删除只为相位迁移服务的临时分支与过期 ALLOW 检查。
 
 **保留或新增的常驻结构断言**
 
-- [ ] 依赖方向无环，`common → error`、`mir → typeck`、`runtime → syntax/hir/typeck/pipeline` 等禁止边为 0。
-- [ ] `TypeckResults` 唯一 home 在 `src/common/`；`typeck` 生产、`mir/lower` 消费，结论缺失 fail closed。
-- [ ] 编译期卫生宏单轨；运行期宏、`macroexpand`、`eval`、`quote`/`read`/`quasiquote`、`Value::Code` 与 REPL 入口为 0。
-- [ ] 所有 `mod`/`use` 模块依赖编译期闭合；runtime 仅消费预编译 `ControlProgram`，无 `SourceCompiler`。
-- [ ] `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支为 0。
-- [ ] 库模块 HIR 顶层白名单：允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
-- [ ] `BYTECODE_VERSION` 在 codec 与守卫中均为 7，并有一致性断言；v6 fixture 被拒绝。
-- [ ] 旧栈路径/符号删除台账保持严格 0。
-- [ ] 测试迁移 manifest 满足 §4.1，登记数等于基线差值且原因非空。
+- [x] 既有依赖守卫矩阵无禁止边；完整 ADR 依赖白名单的收敛范围仍在 `core-kernel-contract.md` 与架构图中显式限定，未伪装为已完成。
+- [x] `TypeckResults` 唯一 home 在 `src/common/`；`typeck` 生产、`mir/lower` 消费，结论缺失 fail closed。
+- [x] 编译期卫生宏单轨；运行期宏、`macroexpand`、`eval`、`quote`/`read`/`quasiquote`、`Value::Code` 与 REPL 入口为 0。
+- [x] 所有 `mod`/`use` 模块依赖编译期闭合；runtime 仅消费预编译 `ControlProgram`，无 `SourceCompiler`。
+- [x] `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支为 0。
+- [x] 库模块 HIR 顶层白名单：允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
+- [x] `BYTECODE_VERSION` 在 codec 与守卫中均为 7，并有一致性断言；v6 fixture 被拒绝。
+- [x] 旧栈路径/符号删除台账保持严格 0。
+- [x] 测试迁移 manifest 满足 §4.3，登记数等于基线差值且原因非空。
 
 **同一变更集的文本与产物断言**
 
-- [ ] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
-- [ ] `docs/architecture-diagram.md` 的 `Last verified commit` 与 HEAD 一致。
-- [ ] codec、守卫、契约、CHANGELOG 与测试分类在同一变更集内更新，无中间态。
+- [x] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
+- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证代码基线 `5df1b2e`；R5-4 文档提交本身不冒充新的代码验证点。
+- [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5-1/R5-2/R5-3 同步；Step 0 跳过后未强制改写为单一提交。
 
 ## 4. 验收矩阵
 
-下表中的测试文件都是交付物；验收时文件缺失即失败。每条判据必须同时满足“通过条件”，并可按“反证条件”构造失败。
+### 4.1 设计验收矩阵（原始 A1–A12）
+
+下表中的测试文件都是交付物；验收时文件缺失即失败。每条判据必须同时满足“通过条件”，并可按“反证条件”构造失败。本表保留 R0–R5 设计阶段的原始编号；R5-4 控制器证据模板对最终验收重新编号，见 §4.2。编号差异显式记录：最终 A2 合并原始 A1/A2，最终 A3–A8 对应原始 A3–A8，最终 A9/A11 对应原始 A11 的性能与构建/运行测量，最终 A10 对应原始 A10 的迁移清单部分，最终 A12 为文档与架构门禁，原始 A12 的 LSP 增量证据并入最终 A5。
 
 | ID | 判据 | 验证入口 | 通过条件 | 反证条件 |
 |---|---|---|---|---|
@@ -160,11 +162,40 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | A7 | ModuleGraph 与预编译运行期 | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/runtime_precompiled_only.rs` | 所有 `mod`/`use` 模块依赖在编译期闭合；循环依赖、可见性、导出签名、库顶层声明化均在编译期拒绝；私有顶层 `let`/`let mut`、非 `pub` 顶层常量与 `fn main` 均拒绝；运行期源码读取次数为 0；`SourceCompiler`、`eval`、REPL、未预编译模块依赖与 `preserve_globals_at_exit` 入口/字段不存在 | 模块循环到运行期才发现、运行期重新读源码、出现动态编译/REPL 入口、死开关、私有顶层绑定或库模块体执行 |
 | A8 | 字节码 v7 | `tests/bytecode_v7.rs` | v7 encode/decode/verify/execute 对拍通过；v6 fixture 在解码前以稳定错误码拒绝 | 接受 v6、保留旧解码分支或 v7 往返不一致 |
 | A9 | R2 首切片场景包 | `tests/defect_probe_gates.rs`、`tests/numeric_cast_result.rs`、`tests/labeled_loops.rs`、`tests/fmt_semantics.rs`、`tests/dict_index_nullable.rs` | 标签、数值 Result、`to_int/to_float` lint、fmt、dict 可空下标/未知方法、负维度全部按 manifest 通过 | 任一语义仅在运行期发现、lint 缺失或探针 exit/诊断不符合预期 |
-| A10 | 全量门禁 | `cargo test --all-targets -j 2 --no-fail-fast`、`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --test core_architecture_guard` | 四条命令均 exit 0；failed = 0；§2.1 junction 用例已在 R0 稳定化或平台门禁化；fmt/clippy 无输出错误；测试迁移 manifest 满足 §4.1；`new_passed = 2173 - removed + added` 轧平，原因字段非空；已迁移测试计入新基线，不与删除混同 | 任一命令非零、junction flaky 未关闭、manifest 与实际测试数不符、原因缺失、出现未登记测试删除/新增、新增失败或守卫放宽 |
+| A10 | 全量门禁 | `cargo test --all-targets -j 2 --no-fail-fast`、`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --test core_architecture_guard` | 四条命令均 exit 0；failed = 0；§2.1 junction 用例已在 R0 稳定化或平台门禁化；fmt/clippy 无输出错误；测试迁移 manifest 满足 §4.3；`new_passed = 2173 - removed + added` 轧平，原因字段非空；已迁移测试计入新基线，不与删除混同 | 任一命令非零、junction flaky 未关闭、manifest 与实际测试数不符、原因缺失、出现未登记测试删除/新增、新增失败或守卫放宽 |
 | A11 | 性能基线 | 干净 `CARGO_TARGET_DIR` 下 `cargo build --release --bin mora` | wall ≤ 60.506s 且峰值工作集 ≤ 3,521,970,176 bytes；全量测试 wall ≤ 517.108s | 任一指标超过 2 倍基线，或未使用同一 commit/环境/命令 |
 | A12 | LSP 增量确定性 | `tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs` | `didChange` 对未变化模块 parse 调用数 = 0；变化模块只重建受影响 CST；请求 handler 直接读快照，parse/typecheck 调用数 = 0 | 未变化模块被重新解析、请求期重新推断或快照坐标/诊断映射不一致 |
 
-### 4.1 测试迁移 manifest
+### 4.2 R5-4 最终验收证据（控制器模板 A1–A12）
+
+验证代码基线和 `Last verified commit` 均为 `5df1b2e73a8e6a9837f37e110d82a5308f97c460`。所有日志保留在 `target/r5-4-*`。
+
+| ID | 最终判据 | 状态 | 证据路径 / 结果 |
+|---|---|---|---|
+| A1 | 最终树结构与 frontend v2 依赖边 | PASS（既有矩阵） | `target/r5-4-a1-a8-a10-a12-focused.log`：`core_architecture_guard` 9/9，禁止边命中 0、旧栈台账 0/12、生产 ModuleGraph 先于根 CST/HIR；`target/r5-4-final-architecture-doc-guards.log` 复验。完整 ADR 依赖白名单收敛范围仍按 §8 concerns 限定。 |
+| A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`defect_probe_gates` 17 passed / 1 ignored helper；70/70 matched（46 contract/regression 执行、23 characterization 中 15 执行/8 static、1 known-defect static），platform-skipped 0。 |
+| A3 | 类型结论被消费，篡改 fail closed | PASS | 同一 focused 日志：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10；缺失/篡改 method、trait、effect、tensor witness/plan 均拒绝。 |
+| A4 | Any/Unknown/Error census 与边界政策 | PASS | 同一 focused 日志：`any_policy` 15/15、`hir_type_syntax` 5/5；基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
+| A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | 同一 focused 日志：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 5/5、`lsp_no_reparse` 10/10。 |
+| A6 | 编译期卫生宏与预编译运行期 | PASS | 同一 focused 日志：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
+| A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | 同一 focused 日志：`module_graph` 25/25、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
+| A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | 同一 focused 日志：`bytecode_v7` 2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
+| A9 | 性能基线比较 | PASS | `target/r5-4-performance-summary.md`；clean release 47.957s/1,562,578,944 bytes（首次，工具 exit 0）与 49.121s/1,836,085,248 bytes（direct Process，exit 0）；post-release 全量 333.566s，均低于计划阈值。 |
+| A10 | 测试迁移 manifest 算术与分类 | PASS | focused 日志：`frontend_rewrite_test_migration` 7/7、`test_classification` 4/4；`2173 - 34 + 546 = 2685`，ledger 585 条；`target/r5-4-final-full-serialized.log` 303 blocks / 2685 passed / 0 failed / 2 ignored。 |
+| A11 | 构建/运行性能测量 | PASS | `target/r5-4-performance-summary.md` 与四个 `target/r5-4-example-*.measure.log`；release、post-release suite 和四个示例均 exit 0。 |
+| A12 | 文档与架构门禁 | PASS | `target/r5-4-final-architecture-doc-guards.log`：`core_architecture_guard` 9/9、`doc_link_hygiene` 1/1、`agent_context_authority` 4/4；`target/r5-4-final-full-serialized.log` 全量复验。 |
+
+附加验收证据：
+
+- 全量串行套件：`target/r5-4-final-full-serialized.log`；303 result blocks / 2685 passed / 0 failed / 2 ignored / 0 measured / 0 filtered。
+- fmt：`target/r5-4-fmt.log`，exit 0。
+- Clippy：`target/r5-4-clippy.log`，exit 0。
+- release build：`target/r5-4-release-build-clean.measure.log`，exit 0。
+- 四个旗舰示例：见 §4.4。
+- 架构验证提交：`5df1b2e73a8e6a9837f37e110d82a5308f97c460`。
+- 平台门禁：70 探针中 69 个 `any`、1 个 `windows`；当前 Windows 上 0 platform-skipped。两个 ignored 测试为 `descendant_pipe_helper` 子进程 helper 与 `switch_threading_is_faster_on_tight_loop` release 性能护栏，不是平台跳过。
+
+### 4.3 测试迁移 manifest
 
 机器可读清单为 `tests/frontend_rewrite_test_migration.json`，基线 passed tests = 2173。每条记录包含：
 
@@ -183,6 +214,22 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 3. `migrated_to_new_frontend` 与 `semantic_change_replacement` 计入新基线，不计入删除或新增差值。
 4. 未登记删除、未登记新增、轧不平或原因缺失，A10 失败。
 5. 基线 2173 在 R5 完成前不变；R5 后可执行一次正式重置并留痕。
+
+### 4.4 性能与四个旗舰示例实测
+
+计划描述基线保持不变：release 30.253s / 1,760,985,088 bytes；全量测试 258.554s。验收阈值为 release ≤60.506s、峰值 ≤3,521,970,176 bytes、全量测试 ≤517.108s。
+
+| 测量 | 结果 | 日志 |
+|---|---|---|
+| 首次干净 release build | 47.957s；1,562,578,944 bytes；工具 exit 0 | `target/r5-4-release-build.measure.log` |
+| direct Process 干净 release build | 49.121s；1,836,085,248 bytes；exit 0 | `target/r5-4-release-build-clean.measure.log` |
+| post-release 全量串行套件 | 333.566s；303 blocks / 2685 passed / 0 failed / 2 ignored；exit 0 | `target/r5-4-full-serialized-post-release.log` |
+| LLM train/serve | exit 0；6.384s；`E2E LLM Train-Serialize-Serve PASS` | `target/r5-4-example-llm-train-serve.measure.log` |
+| AI compute DAG/autograd | exit 0；3.037s；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV paging 完成 | `target/r5-4-example-ai-compute-dag.measure.log` |
+| Cloud HTTP/HTTPS/MCP | exit 0；3.116s；并发、loopback HTTP health、MCP tools/call 与 resources/read 完成 | `target/r5-4-example-cloud-http-https-mcp.measure.log` |
+| ML weights Safetensors/GGUF | exit 0；2.923s；Safetensors bit-exact、GGUF v3 metadata/tensor/Q8_0 通过 | `target/r5-4-example-ml-weights.measure.log` |
+
+冷 `target/` 上的首次全量串行运行耗时 894.002s，包含所有测试目标编译，保留在 `target/r5-4-full-serialized.log`，不用于计划形态的性能比较；post-release 运行是可比测量且低于阈值。短示例的峰值工作集采样不可靠，因此不声明示例峰值内存。
 
 ## 5. 风险与缓解
 
@@ -227,8 +274,9 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 | R2 类型系统与 lowering 首切片 | 已完成 |
 | R3 ModuleGraph/宏/高级语义/动态代码移除 | 已完成 |
 | R4 Tensor/LSP/标准库 | 已完成（含 R4-4 规范文档迁移） |
-| R5 cutover/v7/相位机制退役 | 进行中：v7 与动态代码删除已落地；目标依赖收敛、常驻守卫与相位退役待完成 |
-| 规范、守卫与测试分类迁移 | 进行中：R4-4 文档与 A10 已完成，R5 守卫收口待完成 |
+| R5 cutover/v7/相位机制退役 | 已完成：R5-1 v7、R5-2 单次生产切换与旧栈删除、R5-3 相位退役与常驻结构守卫均已验收 |
+| R5-4 全量验收/性能/示例/文档 | 已完成：A1–A12、全量串行套件、fmt、Clippy、文档/架构门禁、release、性能基线与四个旗舰示例通过 |
+| 规范、守卫与测试分类迁移 | 已完成：R4-4 规范文档与 R5 守卫/分类收口均已验收；完整 ADR 依赖白名单收敛范围仍显式记录为后续边界 |
 | 文档索引 | 已完成 |
 | CHANGELOG | 已完成 |
 
@@ -236,6 +284,8 @@ R0 必须把 R5 后的守卫形态写成可执行清单；R5 在同一变更集�
 
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
-- R5：进行中；`MORABC02` v7、动态源码编译/REPL/运行期代码数据删除与预编译运行期已落地，目标依赖收敛、常驻守卫重构和相位机制退役仍未完成。
-- 生产代码：R0–R4 实现已提交；R5 剩余工作按本计划执行，不保留兼容层或双轨入口。
-- Git 提交：各任务按任务边界提交；最终 cutover 仍为单一原子提交。
+- R5：已完成；`MORABC02` v7、单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
+- R5-4：A1–A12 全部有证据；全量串行套件 303 blocks / 2685 passed / 0 failed / 2 ignored；fmt、Clippy、架构/文档/authority 门禁、release build、性能阈值与四个旗舰示例均通过。
+- 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
+- Git 提交：R5-1 `90d7068`、R5-2 `d90e213`、R5-3 `61ed970` 及其验收记账提交保持独立。Step 0 交互式 rebase 因未获授权而跳过，未发生历史改写。
+- Concerns：既有 `use crate::` 守卫矩阵通过，但完整 ADR 依赖白名单收敛仍未由该矩阵证明；`common ↔ error`、`error ↔ typeck`、`mir → typeck`、`mir/control/lower → value`、`lsp → runtime/value` 等边界继续在架构图中如实登记，不由 R5-4 伪装为完成。

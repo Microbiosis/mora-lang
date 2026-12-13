@@ -403,7 +403,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for core_architecture_guard."
+      "note": "Contract tests for core architecture, including the structural ModuleGraph-before-root-CST/HIR production order guard."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",
@@ -908,7 +908,7 @@
     },
     "tests/module_graph.rs": {
       "class": "Contract",
-      "note": "Contract tests for compile-time module closure, stable identities, deterministic ordering, macro expansion before export symbol/type inference, later-import-wins and bounded diamond macro traversal, reverse export-alias projection for bindings and callables, path-sensitive macro re-export shadowing, value and impl exports, source-provider collision safety, imported-body validation, trait-default effect projection, and graph-aware pipeline integration."
+      "note": "Contract tests for compile-time module closure before root CST/HIR, top-level lexical discovery, bare use binding, stable identities, deterministic ordering, macro expansion before export symbol/type inference, later-import-wins and bounded diamond macro traversal, reverse export-alias projection for bindings and callables, path-sensitive macro re-export shadowing, value and impl exports, source-provider collision safety, imported-body validation, trait-default effect projection, and graph-aware pipeline integration."
     },
     "tests/module_method_groups_single_table.rs": {
       "class": "Contract",

@@ -10,6 +10,7 @@
 
 pub mod format;
 pub mod green;
+mod imports;
 pub mod kind;
 pub mod lexer;
 pub(crate) mod literal;
@@ -21,6 +22,7 @@ pub mod reparse;
 use std::sync::Arc;
 
 pub use green::{GreenChild, GreenNode, GreenNodeBuilder, GreenToken};
+pub(crate) use imports::discover_module_imports;
 pub use kind::SyntaxKind;
 pub use lexer::{
     Lexeme, LexicalError, LosslessLexeme, TokenKind, lex, tokenize, tokenize_with_errors,

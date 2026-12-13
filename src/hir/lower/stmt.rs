@@ -1444,7 +1444,10 @@ pub(super) fn import_path_text(node: &SyntaxNode) -> String {
     let mut quoted: Option<String> = None;
     for token in node.descendant_tokens() {
         if token.kind().is_trivia()
-            || matches!(token.kind(), SyntaxKind::ImportKw | SyntaxKind::ModKw)
+            || matches!(
+                token.kind(),
+                SyntaxKind::ImportKw | SyntaxKind::ModKw | SyntaxKind::UseKw
+            )
         {
             continue;
         }

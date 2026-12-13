@@ -294,14 +294,14 @@ fn top_import_paths(hir: &HirProgram) -> Vec<String> {
         .collect()
 }
 
-/// Resolve the complete import closure before any typechecking or lowering.
+/// Resolve the complete import closure before root CST/HIR construction.
 fn resolve_module_graph(
-    hir: &HirProgram,
+    source: &str,
     modules: Option<&VirtualModules>,
 ) -> Result<ModuleGraph, PipelineError> {
     let provider =
         CompileTimeSourceProvider::from_virtual_modules(modules).map_err(PipelineError::Typeck)?;
-    ModuleGraph::resolve(&provider, root_module_id(), hir).map_err(graph_errors_to_pipeline)
+    ModuleGraph::resolve(&provider, root_module_id(), source).map_err(graph_errors_to_pipeline)
 }
 
 fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
@@ -398,8 +398,11 @@ pub fn compile_source_with_diagnostics(
     modules: Option<&VirtualModules>,
     opt: OptLevel,
 ) -> Result<CompiledProgram, PipelineError> {
+    let mut graph = resolve_module_graph(source, modules)?;
     let hir = parse_source_to_hir(source)?;
-    let mut graph = resolve_module_graph(&hir, modules)?;
+    graph
+        .bind_root_program(&hir)
+        .map_err(graph_errors_to_pipeline)?;
     let module_sink = compile_graph_modules(&mut graph, opt)?;
     let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
         .map_err(PipelineError::Typeck)?;
@@ -429,8 +432,11 @@ pub fn check_source(
     source: &str,
     modules: Option<&VirtualModules>,
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
+    let mut graph = resolve_module_graph(source, modules)?;
     let hir = parse_source_to_hir(source)?;
-    let mut graph = resolve_module_graph(&hir, modules)?;
+    graph
+        .bind_root_program(&hir)
+        .map_err(graph_errors_to_pipeline)?;
     let expressions = elaborate::expression_count(&hir);
     let mut errors = validate_graph_modules(&mut graph);
     match elaborate::elaborate_with_graph(hir, &graph, graph.root()) {

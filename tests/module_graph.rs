@@ -1,13 +1,12 @@
 //! Contract tests for compile-time module graph resolution and source providers.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc;
 use std::thread;
 use std::time::Duration;
 
 use mora::common::ids::SourceId;
 use mora::common::source::{SourceProvider, SourceText};
-use mora::hir::{NodeIdGen, parse_hir};
 use mora::mir::control::OptLevel;
 use mora::pipeline::{PipelineError, compile_source_with_diagnostics};
 use mora::test_support::TempDir;
@@ -17,11 +16,6 @@ use mora::typeck::modules::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, stable_module_id,
 };
-
-fn parse(source: &str) -> mora::hir::HirProgram {
-    let mut ids = NodeIdGen::new();
-    parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("fixture must parse: {errors:?}"))
-}
 
 fn virtual_modules(entries: &[(&str, &str)]) -> VirtualModules {
     entries
@@ -44,6 +38,54 @@ fn graph_error_text(errors: &[ModuleGraphError]) -> String {
         .map(ModuleGraphError::message)
         .collect::<Vec<_>>()
         .join("\n")
+}
+
+struct RecordingProvider {
+    calls: RefCell<Vec<String>>,
+}
+
+impl ModuleSourceProvider for RecordingProvider {
+    fn resolve_module(&self, spec: &str) -> Result<ResolvedModuleSource, SourceResolutionError> {
+        let call = self.calls.borrow_mut().len();
+        self.calls.borrow_mut().push(spec.to_string());
+        let identity = format!("memory:{spec}");
+        Ok(ResolvedModuleSource {
+            module_id: stable_module_id(&identity),
+            identity,
+            path: spec.to_string(),
+            kind: SourceKind::Test,
+            source: SourceText::new(SourceId::new(500 + call as u32), "pub let value = 1"),
+        })
+    }
+}
+
+#[test]
+fn graph_discovery_uses_only_top_level_mod_and_use() {
+    let provider = RecordingProvider {
+        calls: RefCell::new(Vec::new()),
+    };
+    ModuleGraph::resolve(
+        &provider,
+        stable_module_id("root:<root>"),
+        "mod \"a\"\nuse foo.bar\nfn outer() {\n  mod \"nested\"\n}\n",
+    )
+    .expect("top-level module discovery must close before root parsing");
+    assert_eq!(*provider.calls.borrow(), ["a", "foo.bar"]);
+}
+
+#[test]
+fn graph_root_binding_accepts_bare_use_paths() {
+    let provider = RecordingProvider {
+        calls: RefCell::new(Vec::new()),
+    };
+    let mut graph = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), "use foo.bar")
+        .expect("bare use path must be discovered");
+    let mut ids = mora::hir::NodeIdGen::new();
+    let root = mora::hir::parse_hir("use foo.bar", &mut ids).expect("root HIR must parse");
+    graph
+        .bind_root_program(&root)
+        .expect("HIR import projection must match lexical discovery");
+    assert_eq!(graph.imports(graph.root()).len(), 1);
 }
 
 #[test]
@@ -189,9 +231,12 @@ fn graph_rejects_conflicting_duplicate_module_path() {
     let provider = ConflictingDuplicateProvider {
         calls: Cell::new(0),
     };
-    let root = parse("mod \"dup\"\nmod \"./dup\"");
-    let errors = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root)
-        .expect_err("one module path must not resolve to conflicting source texts");
+    let errors = ModuleGraph::resolve(
+        &provider,
+        stable_module_id("root:<root>"),
+        "mod \"dup\"\nmod \"./dup\"",
+    )
+    .expect_err("one module path must not resolve to conflicting source texts");
     assert!(
         graph_error_text(&errors).contains("duplicate module path"),
         "{errors:?}"
@@ -260,19 +305,19 @@ fn transitive_exports_are_complete_and_deterministic() {
 fn pipeline_rejects_invalid_imports_before_typechecking_or_lowering() {
     let modules = virtual_modules(&[("a", "mod \"b\""), ("b", "mod \"a\"")]);
     let error = compile_source_with_diagnostics(
-        "mod \"a\"\nlet bad: int = \"not an int\"",
+        "mod \"a\"\nlet bad: int = $\n",
         Some(&modules),
         OptLevel::default(),
     )
-    .expect_err("cyclic imports must fail statically");
+    .expect_err("cyclic imports must fail before root parsing or typechecking");
     let PipelineError::Typeck(errors) = error else {
         panic!("module graph failures must use the type diagnostic channel");
     };
     let text = error_text(&errors);
     assert!(text.contains("module cycle"), "{text}");
     assert!(
-        !text.contains("not an int"),
-        "root typecheck ran before graph validation: {text}"
+        !text.contains("Unexpected character"),
+        "root CST construction ran before graph validation: {text}"
     );
 
     let nested = format!("let x = {}1{}\n", "(".repeat(600), ")".repeat(600));
@@ -461,13 +506,12 @@ impl ModuleSourceProvider for RootCollisionProvider {
 
 #[test]
 fn graph_detects_root_identity_and_path_collisions() {
-    let root = parse("mod \"x\"");
     let identity_errors = ModuleGraph::resolve(
         &RootCollisionProvider {
             collision: RootCollision::Identity,
         },
         stable_module_id("root:<root>"),
-        &root,
+        "mod \"x\"",
     )
     .expect_err("an imported identity collision with the root must be rejected");
     assert!(
@@ -480,7 +524,7 @@ fn graph_detects_root_identity_and_path_collisions() {
             collision: RootCollision::Path,
         },
         stable_module_id("root:<root>"),
-        &root,
+        "mod \"x\"",
     )
     .expect_err("an imported path collision with the root must be rejected");
     assert!(
@@ -703,10 +747,9 @@ fn diamond_macro_visibility_traversal_is_bounded() {
         .collect::<Vec<_>>();
     let provider = CompileTimeSourceProvider::with_test_sources(None, &source_refs)
         .expect("register diamond sources");
-    let root = parse("mod \"d0\"");
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let result = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), &root);
+        let result = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), "mod \"d0\"");
         sender
             .send(result.map(|graph| graph.topological_order().len()))
             .expect("diamond graph result must be delivered");

@@ -116,8 +116,30 @@ impl DocumentTree {
 
     /// 以两棵既有 CST 为输入构建 HIR 与类型快照。
     fn from_csts(cst: Arc<GreenNode>, formatter_cst: Arc<GreenNode>, text: &str) -> Self {
-        HIR_COUNT.with(|count| count.set(count.get() + 1));
         let cst_diagnostics = cst.diagnostics();
+        let mut graph_type_errors = Vec::new();
+        let mut graph_syntax_errors = Vec::new();
+        let mut graph = match CompileTimeSourceProvider::from_virtual_modules(None) {
+            Ok(provider) => match ModuleGraph::resolve(&provider, root_module_id(), text) {
+                Ok(graph) => Some(graph),
+                Err(errors) => {
+                    for error in errors {
+                        match error {
+                            ModuleGraphError::Type(error) => graph_type_errors.push(error),
+                            ModuleGraphError::Syntax(error) => {
+                                graph_syntax_errors.push(error.render())
+                            }
+                        }
+                    }
+                    None
+                }
+            },
+            Err(errors) => {
+                graph_type_errors.extend(errors);
+                None
+            }
+        };
+        HIR_COUNT.with(|count| count.set(count.get() + 1));
         let mut ids = NodeIdGen::new();
         // 翻译失败时不给半成品 HIR：LSP 保留空程序（符号/类型通道降级为空），
         // 但边界已产生的结构化诊断仍按 SourceSpan 发布。
@@ -141,28 +163,19 @@ impl DocumentTree {
                     )
                 }
             };
-        let mut graph_type_errors = Vec::new();
-        let mut graph_syntax_errors = Vec::new();
-        let graph = match CompileTimeSourceProvider::from_virtual_modules(None) {
-            Ok(provider) => match ModuleGraph::resolve(&provider, root_module_id(), &hir) {
-                Ok(graph) => Some(graph),
-                Err(errors) => {
-                    for error in errors {
-                        match error {
-                            ModuleGraphError::Type(error) => graph_type_errors.push(error),
-                            ModuleGraphError::Syntax(error) => {
-                                graph_syntax_errors.push(error.render())
-                            }
-                        }
-                    }
-                    None
+        if let Some(resolved_graph) = graph.as_mut()
+            && syntax_errors.is_empty()
+            && lowering_diagnostics.is_empty()
+            && let Err(errors) = resolved_graph.bind_root_program(&hir)
+        {
+            for error in errors {
+                match error {
+                    ModuleGraphError::Type(error) => graph_type_errors.push(error),
+                    ModuleGraphError::Syntax(error) => graph_syntax_errors.push(error.render()),
                 }
-            },
-            Err(errors) => {
-                graph_type_errors.extend(errors);
-                None
             }
-        };
+            graph = None;
+        }
         ELABORATE_COUNT.with(|count| count.set(count.get() + 1));
         let (hir, snapshot, mut type_errors, mut hir_diagnostics) = if let Some(graph) = graph {
             crate::typeck::elaborate::analyze_graph_module_for_lsp(hir, &graph, graph.root())

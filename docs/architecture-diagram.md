@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `90d7068b57c2e8d11c0a5dc748bc3864b8738ecd`
+> **Last verified commit**: `d90e2132f92e143f8e38e16029e0855ccb93ba5f`（R5-2 Fix Round 1 基线）
 >
-> **Verified by**: R5-2 生产 cutover、核心管线源码走查、生产代码模块依赖扫描；串行全量套件 303 个 result blocks / 2,682 passed / 0 failed / 2 ignored，日志见 `target/r5-2-all-targets.log`；静态门禁与旗舰示例见 `task-R5-2-report.md`
+> **Verified by**: R5-2 Fix Round 1 核心管线源码走查与结构守卫；串行全量套件 303 个 result blocks / 2,685 passed / 0 failed / 2 ignored，日志见 `target/r5-2-fix-round-1-all-targets.log`；静态门禁与旗舰示例见 `task-R5-2-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述提交 `90d7068` 之上的 R5-2 实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。版本化历史与路线图不在本文档维护。
+本文档描述提交 `d90e213` 之上的 R5-2 Fix Round 1 实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -204,7 +204,7 @@ flowchart BT
 
 ```mermaid
 flowchart LR
-    SRC[".mora 源码"] --> GRAPH["SourceProvider + ModuleGraph\n编译期依赖闭合 / 可见性 / 导出签名"]
+    SRC[".mora 源码"] --> GRAPH["SourceProvider + ModuleGraph\n顶层 mod/use 词法发现 → 依赖闭合\n导入模块 CST/HIR 校验 / 可见性 / 导出签名"]
     GRAPH --> CST["Tree 1: Red-Green CST\n(无损 Trivia + Error 恢复\n服务 mora fmt 与容错 LSP)"]
     CST --> HIR["Tree 2: Owned HIR\n(NodeId + HirSpan + MacroScopeSet)"]
     HIR --> MACRO["Compile-time Macro Expansion\n(fresh NodeId + ExpansionTable)"]
@@ -218,7 +218,7 @@ flowchart LR
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
 
-- **当前实现**：`pipeline::compile_source` 先由 `CompileTimeSourceProvider` 与 `ModuleGraph` 闭合模块依赖，再走 `syntax`（Red-Green CST）→ `hir`（Owned HIR）→ `typeck::macros` → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
+- **当前实现**：`pipeline::compile_source` 先由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 通过 `syntax::discover_module_imports` 发现顶层 `mod`/`use`、完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块；返回后再由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出。随后走 `typeck::macros` → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
 - **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v7；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
 - **尚未进入当前管线**：trait `out` 参数与编译期 `einsum` 仍属路线图，不得当作已实现能力。
 - **已知边界**：LSP 使用独立 partial 分析快照，不进入生产 lowering；trait `out` 与 `einsum` 尚未实现。当前管线没有源码编译回退或类型结论静默降级路径，但 §1.1 的 R5 目标依赖收敛与相位机制退役仍未完成。
@@ -238,7 +238,7 @@ flowchart LR
 
 | 阶段 | 生产入口 / 实现 | 主要验证 |
 |---|---|---|
-| ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs` |
+| ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs)、[syntax/imports.rs](../src/syntax/imports.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` |
 | CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs)、[syntax/literal.rs](../src/syntax/literal.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs`、`tests/cutover_v2.rs` |
 | HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[typeck/macros](../src/typeck/macros) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs` |
 | 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[common/results.rs](../src/common/results.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |

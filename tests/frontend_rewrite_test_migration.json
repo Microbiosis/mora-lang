@@ -4029,6 +4029,27 @@
       "reason": "R5-2 proves runtime execution requires precompiled modules and lowering fails closed when typed-result evidence is removed.",
       "related_item": "Task R5-2",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir",
+      "category": "added",
+      "reason": "R5-2 Fix Round 1 structurally pins production ModuleGraph resolution before root CST/HIR construction and root binding.",
+      "related_item": "Task R5-2 Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_discovery_uses_only_top_level_mod_and_use",
+      "category": "added",
+      "reason": "R5-2 Fix Round 1 verifies lexical graph discovery accepts only top-level mod/use specifiers before root parsing.",
+      "related_item": "Task R5-2 Fix Round 1",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/module_graph.rs::graph_root_binding_accepts_bare_use_paths",
+      "category": "added",
+      "reason": "R5-2 Fix Round 1 keeps bare use paths consistent between lexical discovery and the single HIR import projection.",
+      "related_item": "Task R5-2 Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

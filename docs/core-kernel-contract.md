@@ -25,7 +25,9 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   存在且仅存在一条执行路径（设备算子经 TensorComputeDag / KernelProgram 下沉硬件后端）。
 - 前端正交建树：ModuleGraph（src/typeck/modules/）-> CST（src/syntax/）-> HIR（src/hir/）-> Typeck 结论
   （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
-  禁把编译期树不变量降级为运行期校验。
+  禁把编译期树不变量降级为运行期校验。ModuleGraph 先用同一 v2 lexer 的顶层 `mod`/`use`
+  投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 必须在 `ModuleGraph::resolve` 返回后构造，
+  并由 `ModuleGraph::bind_root_program` 校验词法发现与 HIR import 投影一致。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
 - 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
 - 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，
@@ -47,7 +49,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 
 | 段 | 职责 | 输入 -> 输出 | owner（模块） | 当前状态 |
 |---|---|---|---|---|
-| 1 | 编译期模块闭合 | SourceProvider + mod/use -> ModuleGraph + 稳定依赖序 | src/typeck/modules/{graph,source}.rs | 已落地：循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
+| 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
 | 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/typeck/macros/ | 已定稿：NodeId/HirSpan/MacroScopeSet/ExpansionTable；宏不重新解析 CST |
 | 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
@@ -111,7 +113,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致；显式消费 TypeckResults） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
 | compile_source | src/pipeline.rs | 已定稿：compile_source（三类错误通道：语法/类型/其它） |
-| ModuleGraph | src/typeck/modules/graph.rs | 已定稿：编译期依赖闭合、稳定拓扑序与导出签名 |
+| ModuleGraph | src/typeck/modules/graph.rs | 已定稿：resolve 在根 CST/HIR 前完成词法发现与依赖闭合，bind_root_program 校验根 import 投影并绑定导出；稳定拓扑序与导出签名 |
 | Diagnostic | src/common/diagnostic.rs | 已定稿：CLI/LSP 共用的结构化诊断模型 |
 | execute_program / run_main_task | src/runtime/vm/mod.rs | 已定稿：只接受预编译 ControlProgram 与预编译模块表 |
 

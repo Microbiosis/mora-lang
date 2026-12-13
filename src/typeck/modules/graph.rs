@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use crate::common::diagnostic::Diagnostic;
-use crate::common::ids::ModuleId;
+use crate::common::ids::{ModuleId, SourceId};
 use crate::common::source::SourceText;
 use crate::common::span::SourceSpan;
 use crate::hir::clone::{CloneCtx, clone_stmt};
@@ -132,6 +132,7 @@ struct GraphSymbolTables {
 
 struct ModuleNode {
     info: ModuleInfo,
+    import_specs: Vec<String>,
     imports: Vec<ModuleId>,
     aliases: BTreeSet<String>,
     program: Option<HirProgram>,
@@ -164,22 +165,26 @@ impl std::fmt::Debug for ModuleGraph {
 }
 
 impl ModuleGraph {
-    /// Resolve and validate the complete import closure rooted at `root_hir`.
+    /// Resolve and validate the complete import closure before root CST/HIR construction.
+    ///
+    /// Discovery uses the shared v2 lexer only. After the graph is closed, every
+    /// imported module is parsed through the single CST/HIR path and validated.
+    /// The root program is bound later with [`Self::bind_root_program`].
     pub fn resolve<P: ModuleSourceProvider>(
         provider: &P,
         root: ModuleId,
-        root_hir: &HirProgram,
+        root_source: &str,
     ) -> Result<Self, Vec<ModuleGraphError>> {
         let mut errors = Vec::new();
         let mut syntax_errors = Vec::new();
         let mut nodes = BTreeMap::new();
         let mut identities = BTreeMap::new();
         let mut paths = BTreeMap::new();
-        let mut pending = VecDeque::new();
+        let mut pending: VecDeque<(ModuleId, String)> = VecDeque::new();
 
         identities.insert("root:<root>".to_string(), root);
         paths.insert("<root>".to_string(), root);
-        let root_exports = collect_exports(root, "<root>", root_hir, &mut errors);
+        let root_import_specs = crate::syntax::discover_module_imports(root_source);
         nodes.insert(
             root,
             ModuleNode {
@@ -189,15 +194,16 @@ impl ModuleGraph {
                     path: "<root>".to_string(),
                     kind: SourceKind::Root,
                 },
+                import_specs: root_import_specs.clone(),
                 imports: Vec::new(),
                 aliases: BTreeSet::from(["<root>".to_string()]),
                 program: None,
                 source: None,
-                own_exports: root_exports,
+                own_exports: BTreeMap::new(),
                 macro_templates: BTreeMap::new(),
             },
         );
-        for spec in import_paths(root_hir) {
+        for spec in root_import_specs {
             pending.push_back((root, spec));
         }
 
@@ -245,35 +251,8 @@ impl ModuleGraph {
                         }
                         node.aliases.insert(spec);
                     } else {
-                        let program = match parse_module(&resolved) {
-                            Ok(program) => program,
-                            Err(parse_errors) => {
-                                syntax_errors.extend(parse_errors);
-                                continue;
-                            }
-                        };
-                        let library_diagnostics = validate_library_module(&program);
-                        if !library_diagnostics.is_empty() {
-                            syntax_errors.extend(library_diagnostics.into_iter().map(
-                                |diagnostic| {
-                                    let message =
-                                        format_graph_hir_diagnostic(&resolved.source, &diagnostic);
-                                    ModuleSyntaxError {
-                                        path: resolved.path.clone(),
-                                        message,
-                                        span: Some(diagnostic.span),
-                                    }
-                                },
-                            ));
-                            continue;
-                        }
-                        let nested_imports = import_paths(&program);
-                        let own_exports = collect_exports(
-                            resolved.module_id,
-                            &resolved.path,
-                            &program,
-                            &mut errors,
-                        );
+                        let import_specs =
+                            crate::syntax::discover_module_imports(&resolved.source.text);
                         nodes.insert(
                             resolved.module_id,
                             ModuleNode {
@@ -283,15 +262,16 @@ impl ModuleGraph {
                                     path: resolved.path,
                                     kind: resolved.kind,
                                 },
+                                import_specs: import_specs.clone(),
                                 imports: Vec::new(),
                                 aliases: BTreeSet::from([spec.clone()]),
-                                program: Some(program),
+                                program: None,
                                 source: Some(resolved.source),
-                                own_exports,
+                                own_exports: BTreeMap::new(),
                                 macro_templates: BTreeMap::new(),
                             },
                         );
-                        for nested in nested_imports {
+                        for nested in import_specs {
                             pending.push_back((resolved.module_id, nested));
                         }
                     }
@@ -305,13 +285,82 @@ impl ModuleGraph {
             }
         }
 
-        if !errors.is_empty() || !syntax_errors.is_empty() {
+        if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
         let order = topological_order(&nodes, &mut errors);
         if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
         }
+
+        let parse_order: Vec<ModuleId> = order
+            .iter()
+            .copied()
+            .filter(|module| *module != root)
+            .collect();
+        let mut programs = BTreeMap::new();
+        for module_id in &parse_order {
+            let node = nodes
+                .get(module_id)
+                .expect("parse order must contain only resolved modules");
+            let resolved = ResolvedModuleSource {
+                module_id: *module_id,
+                identity: node.info.identity.clone(),
+                path: node.info.path.clone(),
+                kind: node.info.kind,
+                source: node
+                    .source
+                    .clone()
+                    .expect("resolved non-root module must retain its source"),
+            };
+            match parse_module(&resolved) {
+                Ok(program) => {
+                    programs.insert(*module_id, program);
+                }
+                Err(parse_errors) => syntax_errors.extend(parse_errors),
+            }
+        }
+        if !syntax_errors.is_empty() {
+            return Err(combine_graph_errors(errors, syntax_errors));
+        }
+
+        for module_id in parse_order {
+            let node = nodes
+                .get_mut(&module_id)
+                .expect("parse order must contain only resolved modules");
+            let program = programs
+                .remove(&module_id)
+                .expect("successfully parsed module must retain its HIR");
+            if import_paths(&program) != node.import_specs {
+                errors.push(TypeError::new(
+                    0,
+                    format!(
+                        "import error: module discovery mismatch in '{}'",
+                        node.info.path
+                    ),
+                ));
+                continue;
+            }
+            let source = node
+                .source
+                .as_ref()
+                .expect("resolved non-root module must retain its source");
+            let library_diagnostics = validate_library_module(&program);
+            syntax_errors.extend(library_diagnostics.into_iter().map(|diagnostic| {
+                ModuleSyntaxError {
+                    path: node.info.path.clone(),
+                    message: format_graph_hir_diagnostic(source, &diagnostic),
+                    span: Some(diagnostic.span),
+                }
+            }));
+            let own_exports = collect_exports(module_id, &node.info.path, &program, &mut errors);
+            node.program = Some(program);
+            node.own_exports = own_exports;
+        }
+        if !errors.is_empty() || !syntax_errors.is_empty() {
+            return Err(combine_graph_errors(errors, syntax_errors));
+        }
+
         let exports = transitive_exports(&nodes, &order, &mut errors);
         if !errors.is_empty() {
             return Err(combine_graph_errors(errors, syntax_errors));
@@ -338,6 +387,29 @@ impl ModuleGraph {
         })
     }
 
+    /// Bind the root HIR after graph resolution and refresh root export metadata.
+    pub fn bind_root_program(&mut self, program: &HirProgram) -> Result<(), Vec<ModuleGraphError>> {
+        let node = self
+            .nodes
+            .get_mut(&self.root)
+            .expect("resolved graph must contain its root module");
+        let mut errors = Vec::new();
+        if import_paths(program) != node.import_specs {
+            errors.push(TypeError::new(
+                0,
+                "import error: module discovery mismatch in '<root>'".to_string(),
+            ));
+            return Err(errors.into_iter().map(ModuleGraphError::Type).collect());
+        }
+        node.own_exports = collect_exports(self.root, &node.info.path, program, &mut errors);
+        self.exports = transitive_exports(&self.nodes, &self.order, &mut errors);
+        if errors.is_empty() {
+            Ok(())
+        } else {
+            Err(errors.into_iter().map(ModuleGraphError::Type).collect())
+        }
+    }
+
     /// Convenience resolver for deterministic in-memory test source sets.
     pub fn from_sources(sources: &[(&str, &str)]) -> Result<Self, Vec<ModuleGraphError>> {
         let provider =
@@ -351,24 +423,23 @@ impl ModuleGraph {
         for (path, _) in sources {
             root_source.push_str(&format!("mod {:?}\n", path.replace('\\', "/")));
         }
+        let mut graph = Self::resolve(&provider, root_module_id(), &root_source)?;
         let mut ids = NodeIdGen::new();
-        let root = parse_hir_with_source_id(
-            crate::common::ids::SourceId::fresh(),
-            &root_source,
-            &mut ids,
-        )
-        .map_err(|errors| {
-            errors
-                .into_iter()
-                .map(|error| {
-                    ModuleGraphError::Type(TypeError::new(
-                        0,
-                        format!("import error: failed to parse <root>: {error}"),
-                    ))
-                })
-                .collect::<Vec<_>>()
-        })?;
-        Self::resolve(&provider, root_module_id(), &root)
+        let root = parse_hir_with_source_id(SourceId::fresh(), &root_source, &mut ids).map_err(
+            |errors| {
+                errors
+                    .into_iter()
+                    .map(|error| {
+                        ModuleGraphError::Type(TypeError::new(
+                            0,
+                            format!("import error: failed to parse <root>: {error}"),
+                        ))
+                    })
+                    .collect::<Vec<_>>()
+            },
+        )?;
+        graph.bind_root_program(&root)?;
+        Ok(graph)
     }
 
     pub fn root(&self) -> ModuleId {

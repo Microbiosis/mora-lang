@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_682;
+const EXPECTED_NEW_PASSED: u64 = 2_685;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 581);
+    assert_eq!(ledger.entries.len(), 584);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 543);
+    assert_eq!(additions.len(), 546);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -762,6 +762,9 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/cutover_v2.rs::production_pipeline_rejects_legacy_block_forms",
         "tests/cutover_v2.rs::v2_block_syntax_compiles_and_runs",
         "tests/cutover_v2.rs::runtime_and_typed_results_remain_precompiled_and_fail_closed",
+        "tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir",
+        "tests/module_graph.rs::graph_discovery_uses_only_top_level_mod_and_use",
+        "tests/module_graph.rs::graph_root_binding_accepts_bare_use_paths",
     ];
     expected.sort();
     assert_eq!(actual, expected);

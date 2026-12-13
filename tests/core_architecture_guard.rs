@@ -1521,6 +1521,47 @@ fn locked_signatures_and_planned_apis_match_doc() {
 }
 
 #[test]
+fn production_module_graph_precedes_root_cst_hir() {
+    let pipeline = read_text("src/pipeline.rs");
+    for function in ["compile_source_with_diagnostics", "check_source"] {
+        let marker = format!("pub fn {function}(");
+        let body = braced_item_body(&pipeline, &marker)
+            .unwrap_or_else(|| panic!("production pipeline function missing: {function}"));
+        let graph = body
+            .find("resolve_module_graph(")
+            .unwrap_or_else(|| panic!("{function} must resolve the module graph"));
+        for root_parse in [
+            "parse_source_to_hir(",
+            "parse_green_with_source_id(",
+            "parse_hir_from_cst(",
+        ] {
+            if let Some(parse) = body.find(root_parse) {
+                assert!(
+                    graph < parse,
+                    "{function} constructs root CST/HIR before ModuleGraph resolution: {root_parse}"
+                );
+            }
+        }
+        let root_bind = body
+            .find("bind_root_program(&hir)")
+            .unwrap_or_else(|| panic!("{function} must bind root HIR after graph resolution"));
+        let root_parse = body
+            .find("parse_source_to_hir(source)")
+            .unwrap_or_else(|| panic!("{function} must parse root source after graph resolution"));
+        assert!(
+            graph < root_parse && root_parse < root_bind,
+            "{function} must order ModuleGraph -> root CST/HIR -> root binding"
+        );
+    }
+
+    let graph = read_text("src/typeck/modules/graph.rs");
+    assert!(
+        !graph.contains("root_hir: &HirProgram"),
+        "ModuleGraph::resolve must not require an already-built root HIR"
+    );
+}
+
+#[test]
 fn bytecode_version_matches_codec() {
     assert_eq!(BYTECODE_VERSION, 7);
     assert_eq!(

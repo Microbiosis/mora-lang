@@ -175,3 +175,113 @@ log: target/r5-2-example-ai-dag.log
 1. The timed-out predecessor lane did not retain its original RED log. `target/r5-2-red.log` reconstructs the actual resume-session failures observed before repair; it is not the predecessor's original artifact.
 2. R5-3 phase-mechanism retirement and the remaining ADR dependency-convergence edges are not implemented by R5-2. `docs/architecture-diagram.md` records them as separate follow-up work rather than claiming completion.
 3. No production, runtime, test, or verification failure remains in the R5-2 scope.
+
+## Fix Round 1 — ModuleGraph before root CST/HIR
+
+**Status: DONE_WITH_CONCERNS.** The independent review's blocking pipeline-order finding is fixed and all required verification is green. The concerns are unchanged and outside this fix: the predecessor's original RED artifact is unavailable, and R5-3/dependency convergence remains separate work.
+
+Base commit: `d90e2132f92e143f8e38e16029e0855ccb93ba5f`.
+
+### Implementation
+
+- Added `src/syntax/imports.rs::discover_module_imports`, a lexical projection over the shared v2 lexer that finds only top-level `mod`/`use` specifiers. It is not a parser; the existing CST/HIR path remains authoritative.
+- Refactored `ModuleGraph::resolve` to accept root source text instead of `root_hir`. It now performs deterministic discovery and graph closure first, then parses/validates imported modules through the single CST/HIR path.
+- Added `ModuleGraph::bind_root_program` to verify that HIR import paths match lexical discovery and to bind root export metadata after root parsing.
+- Updated `pipeline::compile_source_with_diagnostics` and `pipeline::check_source` to the exact production order: source provider → ModuleGraph resolution/closure → root CST/HIR → root binding → macros/typeck/lowering.
+- Updated LSP graph construction to resolve before root HIR lowering while retaining the supplied CST identity and one HIR build per document snapshot.
+- Fixed bare `use` path projection so the HIR import path excludes the `UseKw` token and matches lexical discovery.
+- Added `tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir`, which structurally rejects any production root CST/HIR construction before ModuleGraph resolution.
+- Strengthened the existing graph-before-root regression to prove a cyclic graph error wins over an invalid root CST diagnostic.
+- Added graph discovery tests for top-level-only `mod`/`use` scanning and bare `use` root binding.
+
+### A10 and classification
+
+```text
+baseline_passed = 2173
+removed         = 34
+added           = 546
+new_passed      = 2173 - 34 + 546 = 2685
+ledger entries  = 584
+```
+
+`tests/frontend_rewrite_test_migration.{json,rs}` registers the three Fix Round 1 additions and expects exactly 2,685 passed tests. `tests/test_classification.json` keeps the architecture and module-graph suites as Contract and documents the new order/discovery coverage.
+
+### Verification
+
+RED evidence:
+
+```text
+log: target/r5-2-fix-round-1-red.log
+structural guard: FAILED as expected
+graph-before-root-syntax regression: FAILED as expected
+```
+
+Focused suites:
+
+```text
+cargo test -j 1 --no-fail-fast \
+  --test pipeline_e2e --test pipeline_conformance --test pipeline_equivalence \
+  --test module_graph --test macro_hygiene --test typeck_results_contract \
+  --test bidirectional_typeck --test type_soundness --test lowering_typed_results \
+  --test lowering_new_path --test runtime_precompiled_only --test bytecode_v7 \
+  --test cutover_v2 --test core_architecture_guard \
+  --test frontend_rewrite_test_migration --test test_classification \
+  --test doc_link_hygiene --test lsp_incremental --test lsp_no_reparse \
+  --test lsp_syntax_diagnostics
+PASS: 20 result blocks / 263 passed / 0 failed / 0 ignored
+log: target/r5-2-fix-round-1-focused.log
+```
+
+Static gates:
+
+```text
+cargo fmt --all -- --check
+PASS; log: target/r5-2-fix-round-1-fmt.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS; log: target/r5-2-fix-round-1-clippy.log
+
+git diff --check
+PASS; log: target/r5-2-fix-round-1-diff-check.log
+```
+
+Full serialized suite:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+exit code: 0
+result blocks: 303
+passed: 2685
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+log: target/r5-2-fix-round-1-all-targets.log
+```
+
+The first foreground invocation hit the 600-second command limit after 195 green result blocks; the complete serialized rerun was executed in the background and finished green with the counts above.
+
+Flagship examples:
+
+```text
+cargo run --bin mora -- examples/llm_train_and_serve_e2e.mora
+PASS: E2E LLM Train-Serialize-Serve PASS
+log: target/r5-2-fix-round-1-example-llm.log
+
+cargo run --bin mora -- examples/ai_compute_dag_and_autograd.mora
+PASS: device discovery, grad/jvp/HVP, fused DAG, flash attention, and KV-cache paging completed
+log: target/r5-2-fix-round-1-example-ai-dag.log
+```
+
+### Documentation updates
+
+- `docs/architecture-diagram.md`: records lexical graph discovery/closure before root CST/HIR, imported-module validation, root binding, the structural guard, and the 2,685-test verified baseline.
+- `docs/core-kernel-contract.md`: documents the two-phase ModuleGraph boundary and root binding invariant.
+- `CHANGELOG.md`: records the production order fix.
+- A10/classification ledgers: updated for all three new Contract tests.
+
+### Fix Round 1 concerns
+
+1. The predecessor lane's original RED artifact remains unavailable; `target/r5-2-fix-round-1-red.log` is the actual Fix Round 1 RED evidence.
+2. R5-3 phase-mechanism retirement and the remaining ADR dependency-convergence edges are not implemented by this fix.
+3. No production, runtime, focused-test, full-suite, static-gate, or flagship-example failure remains in the Fix Round 1 scope.

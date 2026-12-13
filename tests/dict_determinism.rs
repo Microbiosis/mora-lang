@@ -158,12 +158,12 @@ fn dict_values_aligns_with_keys_by_index() {
          let vs = d.values()\n\
          let bad = 0\n\
          let i = 0\n\
-         while i < len(ks)\n\
-         \x20 if vs[i] != d.get(ks[i]) then\n\
+         while i < len(ks) {{\n\
+         \x20 if vs[i] != d.get(ks[i]) {{\n\
          \x20   let bad = bad + 1\n\
-         \x20 end\n\
+         \x20 }}\n\
          \x20 let i = i + 1\n\
-         end\n\
+         }}\n\
          bad\n",
         dict_literal()
     );

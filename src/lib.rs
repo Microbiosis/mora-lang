@@ -24,12 +24,11 @@ pub mod common;
 pub mod error;
 pub mod flow;
 pub mod hir;
-pub mod lexer;
 pub mod lsp;
 /// Mechanical legacy-to-v2 source migration skeleton.
 pub mod migrate;
 pub mod mir;
-/// 单一编译管线（CST -> HIR -> elaborate -> lower -> ControlProgram）。
+/// 单一 v2 编译管线（source provider -> ModuleGraph -> CST -> HIR -> macros -> typeck -> lowering -> v7）。
 pub mod pipeline;
 pub mod runtime;
 /// v0.113.0 Stage C：无损 Red-Green CST。

@@ -33,7 +33,7 @@ fn error_nodes(root: &GreenNode) -> Vec<(usize, usize, String)> {
 
 #[test]
 fn parser_never_silently_discards_unexpected_tokens() {
-    let source = "for x in xs junk junk2 end";
+    let source = "for x in xs { § ¥ }";
     let source_id = SourceId::new(17);
     let cst = parse_source(source_id, source);
     assert!(cst.has_error_node());
@@ -52,7 +52,7 @@ fn parser_never_silently_discards_unexpected_tokens() {
 
 #[test]
 fn diagnostics_match_error_node_spans() {
-    let source = "for x in xs junk junk2 end";
+    let source = "for x in xs { § ¥ }";
     let cst = parse_source(SourceId::new(23), source);
     let errors = error_nodes(&cst);
     let diagnostics = cst.diagnostics();
@@ -78,7 +78,7 @@ fn match_arm_without_arrow_is_not_silently_accepted() {
 
 #[test]
 fn red_tree_diagnostics_use_absolute_offsets() {
-    let source = "let before = 0\nfor x in xs junk end";
+    let source = "let before = 0\nfor x in xs { § }";
     let root = mora::syntax::parse(source);
     let for_node = root
         .children()
@@ -137,7 +137,7 @@ fn match_missing_arrow_diagnostic_has_context_and_arm_end_span() {
 
 #[test]
 fn select_missing_arrow_and_trailing_tokens_are_visible() {
-    let source = "select\n  case ch.recv() junk\nend";
+    let source = "select {\n  case ch.recv() junk\n}";
     let source_id = SourceId::new(41);
     let cst = parse_source(source_id, source);
     let diagnostics = cst.diagnostics();
@@ -212,7 +212,7 @@ fn empty_match_arm_body_has_contextual_message_and_span() {
 
 #[test]
 fn empty_select_arm_body_has_contextual_message_and_span() {
-    let source = "select\n  case ch.recv() ->\nend";
+    let source = "select {\n  case ch.recv() ->\n}";
     let source_id = SourceId::new(61);
     let cst = parse_source(source_id, source);
     let diagnostic = cst
@@ -225,7 +225,7 @@ fn empty_select_arm_body_has_contextual_message_and_span() {
     assert_eq!(diagnostic.span.source_id(), source_id);
     assert_eq!(
         diagnostic.span.start(),
-        source.find("\nend").expect("arm end")
+        source.find("\n}").expect("arm end")
     );
     assert_eq!(diagnostic.span.end(), diagnostic.span.start());
     assert_eq!(cst.text(), source);
@@ -246,7 +246,7 @@ fn has_error_node_includes_invalid_tokens() {
 
 #[test]
 fn malformed_impl_header_is_visible() {
-    let source = "impl Foo for Bar junk junk\nend";
+    let source = "impl Foo for Bar junk junk {}";
     let cst = parse_source(SourceId::new(71), source);
     assert!(
         cst.diagnostics().iter().any(|diagnostic| {
@@ -260,7 +260,7 @@ fn malformed_impl_header_is_visible() {
 
 #[test]
 fn for_without_in_is_visible() {
-    let source = "for x\n  print(1)\nend";
+    let source = "for x {\n}";
     let cst = parse_source(SourceId::new(73), source);
     assert!(
         cst.diagnostics().iter().any(|diagnostic| {
@@ -275,7 +275,7 @@ fn for_without_in_is_visible() {
 
 #[test]
 fn malformed_struct_field_is_visible() {
-    let source = "struct S\n  junk junk\nend";
+    let source = "struct S {\n  junk junk\n}";
     let cst = parse_source(SourceId::new(79), source);
     assert!(
         cst.diagnostics().iter().any(|diagnostic| {
@@ -420,7 +420,7 @@ fn field_tag_decorator_requires_parentheses() {
 
 #[test]
 fn malformed_impl_where_clause_is_visible() {
-    let source = "impl Foo where junk junk\nend";
+    let source = "impl Foo where junk junk\n{}";
     let cst = parse_source(SourceId::new(127), source);
     let diagnostic = cst
         .diagnostics()
@@ -436,7 +436,7 @@ fn malformed_impl_where_clause_is_visible() {
 
 #[test]
 fn valid_impl_where_clause_is_accepted() {
-    let source = "impl Foo where T: Bar, U: Baz\nend";
+    let source = "impl Foo where T: Bar, U: Baz {}";
     let cst = parse_source(SourceId::new(131), source);
 
     assert!(cst.diagnostics().is_empty(), "{:?}", cst.diagnostics());

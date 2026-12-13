@@ -233,7 +233,7 @@ fn push_does_not_mutate_the_receiver() {
 #[test]
 fn push_accumulation_in_loop_is_correct() {
     assert_eq!(
-        run("let xs = []\nlet i = 0\nwhile i < 5\n  let xs = xs.push(i)\n  let i = i + 1\nend\nxs"),
+        run("let xs = []\nlet i = 0\nwhile i < 5 {\n  let xs = xs.push(i)\n  let i = i + 1\n}\nxs"),
         "List([Int(0), Int(1), Int(2), Int(3), Int(4)])",
     );
     assert_eq!(

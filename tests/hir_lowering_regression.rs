@@ -186,7 +186,7 @@ fn match_arms(program: &HirProgram) -> &[HirMatchArm] {
 // ── 缺口 1：复合模式 ─────────────────────────────────────────────
 
 const PATTERN_MATCH: &str = concat!(
-    "match x with\n",
+    "match x {\n",
     "  [a, b, ..rest] -> 1\n",
     "  (a, b) -> 2\n",
     "  Point { x: a, y } -> 3\n",
@@ -197,7 +197,7 @@ const PATTERN_MATCH: &str = concat!(
     "  _ -> 8\n",
     "  ..rest -> 9\n",
     "  42 -> 10\n",
-    "end\n",
+    "}\n",
 );
 
 #[test]
@@ -910,12 +910,12 @@ fn bare_commit_and_rollback_statements_are_control_statements() {
 // ── 缺口 3c：Select 全部臂 ──────────────────────────────────────
 
 const SELECT_ALL_ARMS: &str = concat!(
-    "select\n",
+    "select {\n",
     "  case msg = ch.recv() => print(1)\n",
     "  case ch.send(7) => print(2)\n",
     "  case timeout(100) => print(3)\n",
     "  case default -> print(4)\n",
-    "end\n",
+    "}\n",
 );
 
 #[test]

@@ -92,18 +92,17 @@ fn d366_comma_at_syntax_is_not_supported() {
     }
 }
 
-/// **源码层断言**：lexer 只切 `,,` → `CommaComma`，没有 `,@` 分支。
+/// **源码层断言**：v2 lexer 只切 `,,` → `CommaComma`，没有 `,@` 分支。
 #[test]
 fn d366_lexer_only_tokenizes_double_comma() {
-    let lexer = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/src/lexer.rs"))
-        .expect("读 lexer.rs");
+    let lexer = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/src/syntax/lexer/scan.rs"
+    ))
+    .expect("读 v2 lexer");
     assert!(
-        lexer.contains("TokenType::CommaComma"),
-        "lexer 应有 `,,` → CommaComma 的分支"
-    );
-    assert!(
-        lexer.contains("单 `,` → Comma"),
-        "lexer 注释应说明单 `,` → Comma"
+        lexer.contains("starts_with(\",,\")") && lexer.contains("TokenKind::CommaComma"),
+        "v2 lexer 应有 `,,` → CommaComma 的分支"
     );
     // spec 承诺的也是 `,,`
     let spec = std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/docs/mora-spec.md"))

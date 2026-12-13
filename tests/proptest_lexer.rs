@@ -1,9 +1,9 @@
-//! v0.77 / v0.110.0: Zero-dependency deterministic property tests — Lexer totality on arbitrary input.
+//! Zero-dependency deterministic property tests for the v2 lossless lexer.
 //!
-//! Verifies that `Lexer::new(&src).scan_tokens()` never panics and always terminates with `TokenType::EOF`
-//! across arbitrary Unicode scalar strings, empty input, and ASCII control byte sequences.
+//! Every source byte must remain represented exactly once and in order across
+//! arbitrary Unicode scalar strings, empty input, and ASCII control bytes.
 
-use mora::lexer::{Lexer, TokenType};
+use mora::syntax::tokenize;
 
 struct SplitMix64(u64);
 
@@ -23,6 +23,17 @@ impl SplitMix64 {
             (self.next_u64() as usize) % len
         }
     }
+}
+
+fn assert_lossless(source: &str) {
+    let tokens = tokenize(source);
+    let mut cursor = 0usize;
+    for token in &tokens {
+        assert_eq!(token.start, cursor, "token stream must be contiguous");
+        assert_eq!(&source[token.start..token.end], token.text);
+        cursor = token.end;
+    }
+    assert_eq!(cursor, source.len(), "token stream must cover every byte");
 }
 
 #[test]
@@ -46,21 +57,13 @@ fn lexer_never_panics() {
                 src.push(unicode_pool[rng.gen_range(unicode_pool.len())]);
             }
         }
-        let tokens = Lexer::new(&src).scan_tokens();
-        assert!(
-            matches!(tokens.last(), Some(t) if matches!(t.token_type, TokenType::EOF)),
-            "tokens must end with EOF, got last={:?}",
-            tokens.last().map(|t| &t.token_type)
-        );
-        assert!(!tokens.is_empty(), "scan_tokens() returned empty vec");
+        assert_lossless(&src);
     }
 }
 
 #[test]
-fn lexer_empty_input_yields_only_eof() {
-    let tokens = Lexer::new("").scan_tokens();
-    assert_eq!(tokens.len(), 1);
-    assert!(matches!(tokens[0].token_type, TokenType::EOF));
+fn lexer_empty_input_yields_empty_stream() {
+    assert_lossless("");
 }
 
 #[test]
@@ -76,10 +79,6 @@ fn lexer_control_chars_dont_panic() {
             };
             s.push(b as char);
         }
-        let tokens = Lexer::new(&s).scan_tokens();
-        assert!(matches!(
-            tokens.last().map(|t| &t.token_type),
-            Some(TokenType::EOF)
-        ));
+        assert_lossless(&s);
     }
 }

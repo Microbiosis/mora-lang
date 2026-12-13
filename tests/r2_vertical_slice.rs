@@ -90,8 +90,8 @@ fn run_defect_probe_gates() {
 fn r2_slice_passes_static_numeric_label_dict_and_format_gates() {
     run_defect_probe_gates();
 
-    let identity_source = "let id = fn(x) x end\nlet a = id(1)\na\n";
-    let string_identity_source = "let id = fn(x) x end\nlet b = id(\"s\")\nb\n";
+    let identity_source = "let id = fn(x) { x }\nlet a = id(1)\na\n";
+    let string_identity_source = "let id = fn(x) { x }\nlet b = id(\"s\")\nb\n";
     let identity = elaborate_source(identity_source);
     assert_eq!(binding_type(identity_source, "a"), Type::Int);
     assert_eq!(binding_type(string_identity_source, "b"), Type::String);

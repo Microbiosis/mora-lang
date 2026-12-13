@@ -430,20 +430,20 @@ let callback: fn(int) -> int io
 
 ### 16.2 守卫与测试
 
-- [ ] `src/runtime/core.rs`、`src/runtime/vm/{engine,builtins,continuation}.rs`、`src/cli/mod.rs`、`src/pipeline.rs`：删除 `SourceCompiler`、`eval` 动态编译、未预编译模块依赖回退与运行期代码数据 builtin。
-- [ ] `src/cli/repl.rs`、`src/cli/mod.rs` 的 `--repl` 入口、`src/pipeline.rs` 的 `compile_repl_chunk`/`compile_eval_source`：整条删除 REPL 与 helper，不留替代外壳。
-- [ ] `src/value/display.rs` 与 `src/value/**`：删除 `Value::Code` 变体、显示/序列化/构造分支及对应测试。
-- [ ] `src/mir/control/codec/{mod,encode,decode}.rs`：将 `BYTECODE_VERSION` 升为 7，更新载荷布局、校验与旧版本拒绝路径。
-- [ ] `tests/core_architecture_guard.rs` 的 `BYTECODE_VERSION` 第二份常量：同步升为 7，并与 codec 常量增加一致性断言。
-- [ ] `src/mir/control/liveness.rs`、`src/mir/control/opt.rs`、`src/mir/control/codec/**` 与 `ControlProgram` 定义：删除 `preserve_globals_at_exit` 字段、往返载荷和全部分支。
-- [ ] `tests/p6_perceus_fbip_reuse.rs`：删除 `chunk.preserve_globals_at_exit` / `!script.preserve_globals_at_exit` 断言并迁移到新所有权语义。
-- [ ] `tests/unit_stmt_regfile.rs`：移除 `ControlProgram` 构造中的 `preserve_globals_at_exit` 字段。
-- [ ] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
+- [x] `src/runtime/core.rs`、`src/runtime/vm/{engine,builtins,continuation}.rs`、`src/cli/mod.rs`、`src/pipeline.rs`：删除 `SourceCompiler`、`eval` 动态编译、未预编译模块依赖回退与运行期代码数据 builtin。
+- [x] `src/cli/repl.rs`、`src/cli/mod.rs` 的 `--repl` 入口、`src/pipeline.rs` 的 `compile_repl_chunk`/`compile_eval_source`：整条删除 REPL 与 helper，不留替代外壳。
+- [x] `src/value/display.rs` 与 `src/value/**`：删除 `Value::Code` 变体、显示/序列化/构造分支及对应测试。
+- [x] `src/mir/control/codec/{mod,encode,decode}.rs`：将 `BYTECODE_VERSION` 升为 7，更新载荷布局、校验与旧版本拒绝路径。
+- [x] `tests/core_architecture_guard.rs` 的 `BYTECODE_VERSION` 第二份常量：同步升为 7，并与 codec 常量增加一致性断言。
+- [x] `src/mir/control/liveness.rs`、`src/mir/control/opt.rs`、`src/mir/control/codec/**` 与 `ControlProgram` 定义：删除 `preserve_globals_at_exit` 字段、往返载荷和全部分支。
+- [x] `tests/p6_perceus_fbip_reuse.rs`：删除 `chunk.preserve_globals_at_exit` / `!script.preserve_globals_at_exit` 断言并迁移到新所有权语义。
+- [x] `tests/unit_stmt_regfile.rs`：移除 `ControlProgram` 构造中的 `preserve_globals_at_exit` 字段。
+- [x] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
 - [ ] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。
 - [ ] `tests/core_architecture_guard.rs`：更新依赖禁止边、API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；R5 在同一变更集内删除 phase 常量/ALLOW/完成判据，并改写为常驻结构断言。
 - [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。
-- [ ] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
-- [ ] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1 登记测试删除/迁移，断言登记数等于基线差值且原因非空。
+- [x] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
+- [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1 登记测试删除/迁移，断言登记数等于基线差值且原因非空。
 - [ ] `tests/agent_context_authority.rs`：增加 Accepted ADR / Descriptive 计划分离与文档状态守卫。
 - [ ] `tests/doc_link_hygiene.rs`：覆盖新 ADR、迁移计划与更新后的本地链接。
 - [ ] `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs`：覆盖新 CST/HIR 身份、无损与增量不变量。

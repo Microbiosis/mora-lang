@@ -1,13 +1,14 @@
-use mora::lexer::Lexer;
+use mora::common::ids::SourceId;
+use mora::syntax::lexer::lex;
 
 #[test]
 fn test_token_stream_inline_closure() {
     let src = "fn(f) f(21)";
-    let tokens = Lexer::new(src).scan_tokens();
-    for (i, t) in tokens.iter().enumerate() {
+    let tokens = lex(src, SourceId::new(0));
+    for (i, token) in tokens.iter().enumerate() {
         println!(
-            "[{} token={:?} line={} col={}",
-            i, t.token_type, t.line, t.column
+            "[{} token={:?} text={:?} span={:?}]",
+            i, token.kind, token.text, token.span
         );
     }
 

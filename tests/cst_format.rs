@@ -127,8 +127,8 @@ fn nested_blocks_get_structural_indent() {
 
 #[test]
 fn else_stays_at_block_level() {
-    let src = "if x>2 then\n  print( \"hi\" ,x)\nelse\n  print(0)\nend\n";
-    let expected = "if x > 2 then\n  print(\"hi\", x)\nelse\n  print(0)\nend\n";
+    let src = "if x>2 {\n  print( \"hi\" ,x)\n}else{\n  print(0)\n}\n";
+    let expected = "if x > 2 {\n  print(\"hi\", x)\n} else {\n  print(0)\n}\n";
     assert_eq!(format_document(src), expected);
 }
 

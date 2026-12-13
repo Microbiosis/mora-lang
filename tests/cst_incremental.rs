@@ -155,12 +155,12 @@ fn real_repo_file_edit_stays_equivalent() {
 
 #[test]
 fn malformed_statement_edit_reuses_unchanged_siblings() {
-    let src = "let before = 0\nfor x in xs junk junk2 end\nlet after = 1\n";
+    let src = "let before = 0\nfor x in xs { § ¥ }\nlet after = 1\n";
     let old = Arc::new(parse_green(src));
-    let at = src.find("junk").expect("malformed token");
-    let new_src = format!("{}junk3{}", &src[..at], &src[at + "junk".len()..]);
+    let at = src.find('§').expect("malformed token");
+    let new_src = format!("{}λ{}", &src[..at], &src[at + '§'.len_utf8()..]);
 
-    let out = incremental_reparse(&old, src, &new_src, at, at + "junk".len());
+    let out = incremental_reparse(&old, src, &new_src, at, at + '§'.len_utf8());
     assert_eq!(out.root.to_text(), new_src);
     assert!(green_eq(&out.root, &parse_green(&new_src)));
     assert!(out.root.diagnostics().iter().any(|d| d.code == "E1001"));
@@ -186,16 +186,16 @@ fn top_level_statement<'a>(root: &'a GreenNode, text: &str) -> &'a Arc<GreenNode
 #[test]
 fn incremental_reparse_preserves_nonzero_source_id() {
     let source_id = SourceId::new(47);
-    let old_source = "let before = 0\nfor x in xs junk end\nlet after = 1\n";
+    let old_source = "let before = 0\nfor x in xs { § }\nlet after = 1\n";
     let old = Arc::new(parse(source_id, tokenize(old_source)));
-    let at = old_source.find("junk").expect("malformed token");
+    let at = old_source.find('§').expect("malformed token");
     let new_source = format!(
-        "{}junk3{}",
+        "{}¤{}",
         &old_source[..at],
-        &old_source[at + "junk".len()..]
+        &old_source[at + '§'.len_utf8()..]
     );
 
-    let out = incremental_reparse(&old, old_source, &new_source, at, at + "junk".len());
+    let out = incremental_reparse(&old, old_source, &new_source, at, at + '§'.len_utf8());
     assert_eq!(out.root.source_id(), source_id);
     assert!(green_eq(
         &out.root,

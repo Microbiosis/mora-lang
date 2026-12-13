@@ -56,9 +56,9 @@ fn d418_for_loop_phis_carry_incoming() {
 #[test]
 fn d254_phi_incoming_covers_every_predecessor() {
     for src in [
-        "let last = 0\nfor i in [1,2,3]\n  last = i\nend\nlast\n",
-        "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n",
-        "let n = 3\nlet acc = 0\nwhile n > 0\n  acc = acc + n\n  n = n - 1\nend\nacc\n",
+        "let last = 0\nfor i in [1,2,3] {\n  last = i\n}\nlast\n",
+        "let acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nacc\n",
+        "let n = 3\nlet acc = 0\nwhile n > 0 {\n  acc = acc + n\n  n = n - 1\n}\nacc\n",
     ] {
         let mut results = Vec::new();
         for level in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {

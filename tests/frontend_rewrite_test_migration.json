@@ -3987,6 +3987,48 @@
       "reason": "R4-4 guards normative documentation links, Accepted ADR status, and removal of obsolete runtime features from current contracts.",
       "related_item": "Task R4-4",
       "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::only_v2_pipeline_entrypoints_remain",
+      "category": "added",
+      "reason": "R5-2 proves the public module surface and production pipeline expose only the v2 frontend path and execute its compiled ControlProgram.",
+      "related_item": "Task R5-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::removed_legacy_files_and_symbols_are_absent",
+      "category": "added",
+      "reason": "R5-2 strictly deletes the remaining legacy frontend files and dynamic/runtime-code symbols.",
+      "related_item": "Task R5-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::production_lexer_treats_removed_keywords_as_identifiers",
+      "category": "added",
+      "reason": "R5-2 classifies task/import/then/end/do as ordinary identifiers in the production v2 lexer.",
+      "related_item": "Task R5-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::production_pipeline_rejects_legacy_block_forms",
+      "category": "added",
+      "reason": "R5-2 rejects historical then/end/do block forms through the real production pipeline.",
+      "related_item": "Task R5-2",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::v2_block_syntax_compiles_and_runs",
+      "category": "added",
+      "reason": "R5-2 preserves end-to-end compilation and execution of canonical v2 function and branch blocks.",
+      "related_item": "Task R5-2",
+      "added_kind": "new_coverage"
+    },
+    {
+      "test_name": "tests/cutover_v2.rs::runtime_and_typed_results_remain_precompiled_and_fail_closed",
+      "category": "added",
+      "reason": "R5-2 proves runtime execution requires precompiled modules and lowering fails closed when typed-result evidence is removed.",
+      "related_item": "Task R5-2",
+      "added_kind": "new_coverage"
     }
   ]
 }

@@ -180,7 +180,7 @@ fn loop_carried_register_makes_construct_emit_phis() {
     use mora::runtime::vm::execute_program;
     use std::sync::Arc;
 
-    let src = "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n";
+    let src = "let acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nacc\n";
     let (p0, _) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::None))
         .expect("compile opt=0");
     let (p1, _) = mora::test_support::pipeline::compile_and_opt(src, Some(OptLevel::Basic))
@@ -206,7 +206,7 @@ fn loop_carried_register_makes_construct_emit_phis() {
 #[test]
 fn phi_incoming_covers_every_predecessor_d418() {
     use mora::mir::control::{OptLevel, verify_program};
-    let src = "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n";
+    let src = "let acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nacc\n";
     for level in [OptLevel::None, OptLevel::Basic, OptLevel::Aggressive] {
         let (prog, _) =
             mora::test_support::pipeline::compile_and_opt(src, Some(level)).expect("compile");

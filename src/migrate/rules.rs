@@ -1,6 +1,6 @@
 //! Rule table for the supported mechanical v2 migration subset.
 
-use crate::lexer::{Lexer, TokenType};
+use crate::common::Span;
 use crate::syntax::SyntaxKind;
 use crate::syntax::lexer::{LosslessLexeme, tokenize_legacy_with_errors};
 
@@ -835,17 +835,14 @@ pub(super) fn valid_tag_token_range(tokens: &[LosslessLexeme], open: usize, clos
 }
 
 pub(super) fn valid_decoded_literal(text: &str) -> bool {
-    let tokens = Lexer::new(text).scan_tokens();
-    tokens.len() == 2
-        && matches!(
-            &tokens[0].token_type,
-            TokenType::Int(_)
-                | TokenType::Float(_)
-                | TokenType::TypedInt(_, _)
-                | TokenType::TypedFloat(_, _)
-                | TokenType::Char(_)
-        )
-        && matches!(&tokens[1].token_type, TokenType::EOF)
+    let kind = if text.starts_with('\'') {
+        SyntaxKind::CharLit
+    } else if text.as_bytes().first().is_some_and(u8::is_ascii_digit) {
+        SyntaxKind::IntLit
+    } else {
+        return false;
+    };
+    crate::syntax::literal::decode_literal(kind, text, Span::default()).is_ok()
 }
 
 pub(super) fn valid_string_literal(text: &str) -> bool {

@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `912013f319bbf5d5985f82a3d7095c82a66f5e5f`
+> **Last verified commit**: `90d7068b57c2e8d11c0a5dc748bc3864b8738ecd`
 >
-> **Verified by**: R4-3 验收提交、核心管线源码走查、生产代码模块依赖扫描；R4-4 文档守卫、fmt、Clippy 与全量串行套件通过（301 result blocks / 2,673 passed / 0 failed / 2 ignored），日志见 `target/r4-4-all-targets.log`
+> **Verified by**: R5-2 生产 cutover、核心管线源码走查、生产代码模块依赖扫描；串行全量套件 303 个 result blocks / 2,682 passed / 0 failed / 2 ignored，日志见 `target/r5-2-all-targets.log`；静态门禁与旗舰示例见 `task-R5-2-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述提交 `912013f` 的实际架构：**单一执行管线**（预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM，绝无第二条解释器）、编译期 ModuleGraph、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。版本化历史与路线图不在本文档维护。
+本文档描述提交 `90d7068` 之上的 R5-2 实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -22,7 +22,7 @@ flowchart TD
     end
 
     subgraph FRONTEND["前端层 Frontend（正交前端树）"]
-        LEX["syntax/lexer + parser\n无损词法 → Red-Green CST（容错，ErrorNode 不中断）"]
+        LEX["syntax/lexer + parser + literal\n单一 v2 无损词法 → Red-Green CST（容错，ErrorNode 不中断）\n旧 task/import/then/end/do 按标识符处理"]
         HIR["hir/ + typeck/macros/\nCST → Owned HIR → 编译期卫生宏展开\n（NodeId + HirSpan + MacroScopeSet + ExpansionTable）"]
     end
 
@@ -194,7 +194,7 @@ flowchart BT
 | `cli` | `pipeline`、`mir`、`runtime`、`syntax`、`typeck`、`value`、`error` |
 | `lsp` | `syntax`、`hir`、`typeck`、`common`、`flow`、`runtime`、`value`、`error` |
 
-**当前依赖结论**：`runtime → pipeline` 动态重入已删除，ModuleGraph 在编译期闭合全部模块依赖，运行期只消费预编译 `ControlProgram`。当前生产代码仍存在 `common ↔ error`、`error ↔ typeck`、`value ↔ runtime`、`value ↔ flow` 等耦合，以及 `mir → typeck`、`mir/control/lower → value`、`lsp → runtime/value` 等边；这些是 [core-kernel-contract.md](core-kernel-contract.md) §4 的 R5 目标依赖收敛项，不在 R4-4 文档迁移中伪装为已完成。
+**当前依赖结论**：`runtime → pipeline` 动态重入已删除，ModuleGraph 在编译期闭合全部模块依赖，运行期只消费预编译 `ControlProgram`。R5-2 已完成旧前端栈删除与单一 v2 生产入口切换；当前生产代码仍存在 `common ↔ error`、`error ↔ typeck`、`value ↔ runtime`、`value ↔ flow` 等耦合，以及 `mir → typeck`、`mir/control/lower → value`、`lsp → runtime/value` 等边。这些是 [core-kernel-contract.md](core-kernel-contract.md) §4 的后续依赖收敛项，不由 R5-2 的前端切换伪装为已完成。
 
 ---
 
@@ -239,7 +239,7 @@ flowchart LR
 | 阶段 | 生产入口 / 实现 | 主要验证 |
 |---|---|---|
 | ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs` |
-| CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs` |
+| CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs)、[syntax/literal.rs](../src/syntax/literal.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs`、`tests/cutover_v2.rs` |
 | HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[typeck/macros](../src/typeck/macros) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs` |
 | 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[common/results.rs](../src/common/results.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |
 | Control SSA lowering | [mir/control/lower/mod.rs](../src/mir/control/lower/mod.rs) | `tests/lowering_new_path.rs`、`tests/lowering_typed_results.rs` |

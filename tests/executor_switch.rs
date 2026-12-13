@@ -89,7 +89,7 @@ fn switch_macro_factorial() {
     // R3-3: fixed-depth macro composition replaces runtime recursion; recursive
     // expansion is covered by the structured E3202 contract test.
     let v =
-        run_production("macro factorial5()\n  5 * 4 * 3 * 2 * 1\nend\nlet f5 = factorial5()\nf5");
+        run_production("macro factorial5() {\n  5 * 4 * 3 * 2 * 1\n}\nlet f5 = factorial5()\nf5");
     assert!(matches!(v, Value::Int(120)));
 }
 
@@ -152,7 +152,7 @@ fn switch_while_break() {
 #[test]
 fn switch_while_continue() {
     // 1+2+4+5 = 12（i==3 时 continue，跳过 3）
-    let source = "let total = 0i\nlet i = 0i\nwhile i < 5i\n  i = i + 1i\n  if i == 3i\n    continue\n  end\n  total = total + i\nend\ntotal";
+    let source = "let total = 0i\nlet i = 0i\nwhile i < 5i {\n  i = i + 1i\n  if i == 3i {\n    continue\n  }\n  total = total + i\n}\ntotal";
     let (prog, _) = mora::test_support::pipeline::compile_and_opt(source, None)
         .expect("compile_and_opt failed");
     let mut core = mora::test_support::pipeline::runtime();
@@ -171,7 +171,7 @@ fn switch_while_continue() {
 #[test]
 fn switch_for_break() {
     // 1+2+3+4+5 = 15
-    let source = "let total = 0i\nfor i in [1i, 2i, 3i, 4i, 5i]\n  total = total + i\nend\ntotal";
+    let source = "let total = 0i\nfor i in [1i, 2i, 3i, 4i, 5i] {\n  total = total + i\n}\ntotal";
     let (prog, _) = mora::test_support::pipeline::compile_and_opt(source, None)
         .expect("compile_and_opt failed");
     let mut core = mora::test_support::pipeline::runtime();

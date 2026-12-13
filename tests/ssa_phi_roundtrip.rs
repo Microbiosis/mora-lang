@@ -58,19 +58,19 @@ fn d418_loop_phis_satisfy_the_ssa_invariants() {
     for (tag, src) in [
         (
             "for 打印",
-            "let last = 0\nfor i in [1,2,3]\n  last = i\nend\nlast\n",
+            "let last = 0\nfor i in [1,2,3] {\n  last = i\n}\nlast\n",
         ),
         (
             "for 累加",
-            "let acc = 0\nfor i in [1,2,3]\n  acc = acc + i\nend\nacc\n",
+            "let acc = 0\nfor i in [1,2,3] {\n  acc = acc + i\n}\nacc\n",
         ),
         (
             "while",
-            "let n = 3\nlet acc = 0\nwhile n > 0\n  acc = acc + n\n  n = n - 1\nend\nacc\n",
+            "let n = 3\nlet acc = 0\nwhile n > 0 {\n  acc = acc + n\n  n = n - 1\n}\nacc\n",
         ),
         (
             "嵌套 for",
-            "let sum = 0\nfor i in [1,2]\n  for j in [1,2]\n    sum = sum + i + j\n  end\nend\nsum\n",
+            "let sum = 0\nfor i in [1,2] {\n  for j in [1,2] {\n    sum = sum + i + j\n  }\n}\nsum\n",
         ),
     ] {
         let base = run_control(src, OptLevel::None);
@@ -91,8 +91,7 @@ fn d418_loop_phis_satisfy_the_ssa_invariants() {
 /// `if … / break / end` 之后的 unreachable 块在各优化档位下不得破坏可达 CFG，且循环正确退出。
 #[test]
 fn d418_dead_join_code_does_not_poison_the_dominator_tree() {
-    let src = "let total = 0i\nfor i in [1,2,3,4,5,6]\n  if i == 4i\n    break\n  end\n\
-               total = total + i\nend\ntotal\n";
+    let src = "let total = 0i\nfor i in [1,2,3,4,5,6] {\n  if i == 4i {\n    break\n  }\n  total = total + i\n}\ntotal\n";
     let base = run_control(src, OptLevel::None);
     assert_eq!(base, "6", "baseline 应为 6");
     for level in [OptLevel::Basic, OptLevel::Aggressive] {
@@ -117,8 +116,7 @@ fn d418_dead_join_code_does_not_poison_the_dominator_tree() {
 /// 环境变量携带循环含 `if break` 在各优化档位下保持语义一致。
 #[test]
 fn d418_unread_phis_exist_in_env_carried_loops() {
-    let src = "let total = 0i\nlet i = 1i\nwhile i <= 10i\n  if i == 5i\n    break\n  end\n\
-               total = total + i\n  i = i + 1i\nend\ntotal\n";
+    let src = "let total = 0i\nlet i = 1i\nwhile i <= 10i {\n  if i == 5i {\n    break\n  }\n  total = total + i\n  i = i + 1i\n}\ntotal\n";
     let base = run_control(src, OptLevel::None);
     assert_eq!(base, "10");
     for level in [OptLevel::Basic, OptLevel::Aggressive] {
@@ -133,22 +131,19 @@ fn d418_no_copy_reads_an_unproduced_register() {
     for (tag, src) in [
         (
             "for + break",
-            "let total = 0i\nfor i in [1,2,3,4,5,6]\n  if i == 4i\n    break\n  end\n\
-             total = total + i\nend\ntotal\n",
+            "let total = 0i\nfor i in [1,2,3,4,5,6] {\n  if i == 4i {\n    break\n  }\n  total = total + i\n}\ntotal\n",
         ),
         (
             "while + continue",
-            "let total = 0i\nlet i = 0i\nwhile i < 5i\n  i = i + 1i\n  if i == 2i\n\
-             continue\n  end\n  total = total + i\nend\ntotal\n",
+            "let total = 0i\nlet i = 0i\nwhile i < 5i {\n  i = i + 1i\n  if i == 2i {\n    continue\n  }\n  total = total + i\n}\ntotal\n",
         ),
         (
             "嵌套 for",
-            "let sum = 0\nfor i in [1,2]\n  for j in [1,2]\n    sum = sum + i + j\n  end\nend\nsum\n",
+            "let sum = 0\nfor i in [1,2] {\n  for j in [1,2] {\n    sum = sum + i + j\n  }\n}\nsum\n",
         ),
         (
             "env 循环 + break",
-            "let total = 0i\nlet i = 1i\nwhile i <= 10i\n  if i == 5i\n    break\n  end\n\
-             total = total + i\n  i = i + 1i\nend\ntotal\n",
+            "let total = 0i\nlet i = 1i\nwhile i <= 10i {\n  if i == 5i {\n    break\n  }\n  total = total + i\n  i = i + 1i\n}\ntotal\n",
         ),
     ] {
         let base = run_control(src, OptLevel::None);

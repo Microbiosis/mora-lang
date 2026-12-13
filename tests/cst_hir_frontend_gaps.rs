@@ -185,10 +185,10 @@ fn select_expression_position_with_arrow_arms() {
     let source = concat!(
         "let c1 = channel(1i)\n",
         "c1.send(42i)\n",
-        "let v = select\n",
+        "let v = select {\n",
         "  case x = c1.recv() -> x + 1i\n",
         "  case timeout(500) -> -1i\n",
-        "end\n",
+        "}\n",
         "v\n",
     );
     let root = parse_cst(source);
@@ -273,7 +273,7 @@ fn select_send_and_brace_form_are_expression_parsable() {
 
 #[test]
 fn generic_closure_cst_and_hir() {
-    let source = "let id = fn<T>(x: T) x end\nlet a = id(1)\nlet b = id(\"s\")\nb\n";
+    let source = "let id = fn<T>(x: T) { x }\nlet a = id(1)\nlet b = id(\"s\")\nb\n";
     let root = parse_cst(source);
     let closures = nodes_of_kind(&root, SyntaxKind::ClosureExpr);
     assert_eq!(closures.len(), 1);
@@ -332,10 +332,10 @@ fn brace_block_control_keywords_cst_and_execution() {
 #[test]
 fn brace_block_return_and_break_parse() {
     let source = concat!(
-        "fn f(x: int) -> int\n",
+        "fn f(x: int) -> int {\n",
         "  if x > 0 { return 1 }\n",
         "  return 0\n",
-        "end\n",
+        "}\n",
         "let n = 0i\n",
         "while n < 10i { break }\n",
         "f(5)\n",
@@ -350,9 +350,9 @@ fn brace_block_return_and_break_parse() {
 #[test]
 fn generic_constructor_call_cst_and_hir() {
     let source = concat!(
-        "struct Linear<const IN: int, const OUT: int>\n",
+        "struct Linear<const IN: int, const OUT: int> {\n",
         "  weight: int\n",
-        "end\n",
+        "}\n",
         "let layer = Linear<4, 3>(weight = 1)\n",
         "layer.weight\n",
     );
@@ -698,15 +698,15 @@ fn nested_named_declaration_is_rejected() {
 #[test]
 fn bare_enum_variant_is_zero_arg_construction() {
     let source = concat!(
-        "enum Maybe<T>\n",
+        "enum Maybe<T> {\n",
         "  Just(T)\n",
         "  Nothing\n",
-        "end\n",
+        "}\n",
         "let b = Maybe::Nothing\n",
-        "match b with\n",
+        "match b {\n",
         "  Maybe::Nothing -> 7\n",
         "  Maybe::Just(v) -> v\n",
-        "end\n",
+        "}\n",
     );
     let root = parse_cst(source);
     assert_eq!(nodes_of_kind(&root, SyntaxKind::ErrorNode).len(), 0);

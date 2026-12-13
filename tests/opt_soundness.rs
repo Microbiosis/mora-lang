@@ -147,11 +147,11 @@ fn licm_does_not_hoist_loop_mutated_var_reads() {
 let i = 0i
 let acc = 0i
 let x = 10i
-while i < 3i
+while i < 3i {
   acc = acc + x
   x = x + 5i
   i = i + 1i
-end
+}
 acc
 "#;
 

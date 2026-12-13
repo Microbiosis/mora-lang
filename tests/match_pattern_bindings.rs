@@ -94,17 +94,17 @@ fn d165_match_arm_bindings_have_correct_runtime_values() {
     for (label, src, want) in [
         (
             "plain var",
-            "let r = match 7 with\n  k -> k\n  _ -> 0\nend\nr\n",
+            "let r = match 7 {\n  k -> k\n  _ -> 0\n}\nr\n",
             "7",
         ),
         (
             "list binding",
-            "let r = match [1, 2] with\n  [a, b] -> a + b\n  _ -> 0\nend\nr\n",
+            "let r = match [1, 2] {\n  [a, b] -> a + b\n  _ -> 0\n}\nr\n",
             "3",
         ),
         (
             "dict binding",
-            "let r = match {a: 9} with\n  {a: k} -> k\n  _ -> 0\nend\nr\n",
+            "let r = match {a: 9} {\n  {a: k} -> k\n  _ -> 0\n}\nr\n",
             "9",
         ),
     ] {
@@ -160,13 +160,13 @@ fn d165_type_ascription_pattern_is_a_known_gap() {
 
     // (2) 运行期：arm 永不匹配，静默落到默认分支（这是最严重的一面）
     assert_eq!(
-        run("let r = match 5 with\n  n: number -> n\n  _ -> 0\nend\nr\n").as_deref(),
+        run("let r = match 5 {\n  n: number -> n\n  _ -> 0\n}\nr\n").as_deref(),
         Ok("0"),
         "已知缺口：`n: number -> n` 永不匹配，静默取 `_` 分支（应为 5）"
     );
     // ⚠ `Value::String` 的 Display **不带引号**（`no` 而非 `"no"`）
     assert_eq!(
-        run("let r = match \"hi\" with\n  x: string -> x\n  _ -> \"no\"\nend\nr\n").as_deref(),
+        run("let r = match \"hi\" {\n  x: string -> x\n  _ -> \"no\"\n}\nr\n").as_deref(),
         Ok("no"),
         "已知缺口：`x: string -> x` 永不匹配，静默取 `_` 分支（应为 hi）"
     );

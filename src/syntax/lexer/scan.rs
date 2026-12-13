@@ -12,8 +12,7 @@ pub(super) enum ScanMode {
     V2,
     /// Lossless projection of the v2 lexical contract for CST construction:
     /// `//` and `/* */` are the only comments and `--` is two unary minus
-    /// tokens, while keyword classification stays on the table the resilient
-    /// parser consumes until the production cutover.
+    /// tokens. Removed legacy spellings remain ordinary identifiers.
     V2Lossless,
     /// Lossless projection that still accepts the removed `--` line comment.
     LegacyLossless,

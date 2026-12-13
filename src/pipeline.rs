@@ -1,16 +1,18 @@
-//! 单一编译管线：CST -> HIR -> elaborate -> lower_typed -> ControlProgram。
+//! 单一 v2 生产管线：source provider → ModuleGraph → CST → HIR → macros →
+//! typeck → typed results → lowering → v7 → runtime。
 //!
-//! 生产入口（CLI、`mora test`/`bench`/`profile`、bundle 预编译）只允许走本模块；
-//! 解析器、检查器、lowering 都是本模块的内部步骤，不再被单独调用。
+//! CLI、`mora test`/`bench`/`profile` 与 bundle 预编译只允许走本模块；不存在
+//! 兼容分支、第二套解析器、fallback interpreter 或运行期源码编译。
 //!
 //! 段与 owner（与 docs/core-kernel-contract.md §2 对应）：
-//! 1. 无损 CST 解析（`syntax::parse`，语法错误以 `ErrorNode` 表示 → 本模块转成诊断）；
-//! 2. HIR 翻译（`hir::parse_hir`）；
-//! 3. 类型精化（[`crate::typeck::elaborate::elaborate`]）；
-//! 4. SSA 降低（[`crate::mir::control::lower::lower_typed`]）；
-//! 5. 优化与校验（`optimize_program` + `verify_program`）；
-//! 6. 按 [`ModuleGraph`] 的拓扑序编译 `import` 闭包，模块 `ControlProgram` 随
-//!    [`CompiledProgram::modules`] 交出。
+//! 1. 编译期 source provider 与 [`ModuleGraph`] 闭合全部 `mod`/`use` 依赖；
+//! 2. 无损 v2 CST 解析（语法错误以 `ErrorNode` 表示 → 本模块转成诊断）；
+//! 3. HIR 翻译与编译期卫生宏展开；
+//! 4. 类型精化并生产 [`crate::common::results::TypeckResults`]；
+//! 5. 结论驱动 SSA 降低（[`crate::mir::control::lower::lower_typed`]）；
+//! 6. 优化与校验（`optimize_program` + `verify_program`）；
+//! 7. 按 [`ModuleGraph`] 的拓扑序编译导入闭包，模块 `ControlProgram` 随
+//!    [`CompiledProgram::modules`] 交出，由 runtime 直接执行。
 //!
 //! 虚拟模块表（[`VirtualModules`]）、内嵌 std 模块与文件系统统一由编译期 source provider
 //! 解析；图闭合后类型检查与 lowering 只消费图中的源码快照，不再重新发现模块。
@@ -168,7 +170,7 @@ fn format_syntax_diagnostic(source: &str, diagnostic: Diagnostic) -> String {
     format!("{message} at {}", offset_position(source, span.start()))
 }
 
-/// 一条语法错误消息：与旧解析器同口径地带上原始 token 文本与 1 基行列。
+/// 一条语法错误消息：带上原始 token 文本与 1 基行列。
 ///
 /// 文本必须原样保留（含不可见字符如 U+FEFF）：调用方/用户靠它定位真实字符。
 fn unexpected_token_message(text: &str) -> String {
@@ -179,7 +181,7 @@ fn unexpected_token_message(text: &str) -> String {
     format!("Unexpected character '{shown}'")
 }
 
-/// 字节偏移 -> 1 基行列（与旧解析器的诊断口径一致）。
+/// 字节偏移 -> 1 基行列。
 fn offset_position(source: &str, offset: usize) -> String {
     let bound = offset.min(source.len());
     let mut line = 1usize;

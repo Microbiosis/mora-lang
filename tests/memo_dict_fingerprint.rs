@@ -66,12 +66,12 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
     vec![
         (
             "index_dict_len_const_1",
-            "let n = 0\nlet s = 0\nwhile n < 4\n  let d = {a: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\nend\ns\n",
+            "let n = 0\nlet s = 0\nwhile n < 4 {\n  let d = {a: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\n}\ns\n",
             "6",
         ),
         (
             "index_dict_len_const_2",
-            "let n = 0\nlet out = 0\nwhile n < 3\n  let d = {a: n, b: 9}\n  let out = d[\"a\"]\n  let n = n + 1\nend\nout\n",
+            "let n = 0\nlet out = 0\nwhile n < 3 {\n  let d = {a: n, b: 9}\n  let out = d[\"a\"]\n  let n = n + 1\n}\nout\n",
             "2",
         ),
         (
@@ -86,17 +86,17 @@ fn cases() -> Vec<(&'static str, &'static str, &'static str)> {
         ),
         (
             "index_list_control",
-            "let n = 0\nlet s = 0\nwhile n < 4\n  let xs = [n]\n  let s = s + xs[0]\n  let n = n + 1\nend\ns\n",
+            "let n = 0\nlet s = 0\nwhile n < 4 {\n  let xs = [n]\n  let s = s + xs[0]\n  let n = n + 1\n}\ns\n",
             "6",
         ),
         (
             "pure_binop_control",
-            "let n = 0\nlet s = 0\nwhile n < 4\n  let s = s + n\n  let n = n + 1\nend\ns\n",
+            "let n = 0\nlet s = 0\nwhile n < 4 {\n  let s = s + n\n  let n = n + 1\n}\ns\n",
             "6",
         ),
         (
             "index_dict_len_varies",
-            "let n = 0\nlet s = 0\nwhile n < 3\n  let d = {a: n, b: n, c: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\nend\ns\n",
+            "let n = 0\nlet s = 0\nwhile n < 3 {\n  let d = {a: n, b: n, c: n}\n  let s = s + d[\"a\"]\n  let n = n + 1\n}\ns\n",
             "3",
         ),
     ]

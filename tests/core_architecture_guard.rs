@@ -80,7 +80,12 @@ const LEGACY_SYMBOL_BASELINE: &[(&str, usize)] = &[
 /// src/mir/control/lower.rs 依赖 lower_typed 接管后才能删（见 contract §8）。
 /// 非 CUTOVER_COMPLETE 时只打印仍存在的项，CUTOVER_COMPLETE 后严格断言全部不存在。
 const LEGACY_STACK_PATHS: &[&str] = &[
+    "src/lexer.rs",
+    "src/parser.rs",
     "src/parser_v3",
+    "src/formatter.rs",
+    "src/runtime/macros.rs",
+    "src/cli/repl.rs",
     "src/mir/witness.rs",
     "src/mir/control/lower.rs",
     "src/typeck/check_mir.rs",
@@ -1223,6 +1228,11 @@ fn legacy_stack_deletion_ledger() {
         "MirWitness",
         "check_program_witnesses",
         "hir_check",
+        "src/lexer.rs",
+        "src/parser.rs",
+        "src/formatter.rs",
+        "src/runtime/macros.rs",
+        "src/cli/repl.rs",
         "src/parser_v3/",
         "src/mir/witness.rs",
         "src/mir/control/lower.rs",

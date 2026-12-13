@@ -55,18 +55,18 @@ fn cases() -> Vec<(&'static str, String, String)> {
         ("A5.bare_if_then", "let c = 1\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n".into(), "Int(8)".into()),
         ("A6.bare_if_else", "let c = 2\nlet n = 0\nif c == 1 {\n  let n = 7\n}\nn + 1\n".into(), "Int(1)".into()),
         ("A7.nested_if", "let a = 1\nlet b = 2\nlet n = 0\nif a == 1 {\n  if b == 2 {\n    let n = 5\n  } else {\n    let n = 6\n  }\n}\nn + 1\n".into(), "Int(6)".into()),
-        ("A8.if_chain", "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n".into(), "Int(20)".into()),
+        ("A8.if_chain", "let x = 5\nlet n = 0\nif x > 9 {\n  let n = 1\n} else if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n".into(), "Int(20)".into()),
 
         // ── B. 纯循环（E1 未触碰，但分块改动会波及 —— 这是重点监控区）
-        ("B1.for_sum", "let t = 0\nfor i in [1, 2, 3, 4]\n  let t = t + i\nend\nt\n".into(), "Int(10)".into()),
-        ("B2.for_bind", "let s = 0\nfor v in [10, 20, 30]\n  let s = s + 1\nend\ns\n".into(), "Int(3)".into()),
-        ("B3.while", "let i = 0\nlet s = 0\nwhile i < 5\n  let s = s + i\n  let i = i + 1\nend\ns\n".into(), "Int(10)".into()),
-        ("B4.for_break", "let t = 0\nfor i in [1, 2, 3, 4, 5]\n  if i == 3 then\n    break\n  end\n  let t = t + i\nend\nt\n".into(), "Int(3)".into()),
-        ("B5.for_continue", "let t = 0\nfor i in [1, 2, 3, 4, 5]\n  if i == 3 then\n    continue\n  end\n  let t = t + i\nend\nt\n".into(), "Int(12)".into()),
-        ("B6.nested_break", "let t = 0\nfor i in [1, 2, 3]\n  for j in [1, 2, 3]\n    if j == 2 then\n      break\n    end\n    let t = t + 1\n  end\nend\nt\n".into(), "Int(3)".into()),
-        ("B7.nested_continue", "let t = 0\nfor i in [1, 2, 3]\n  for j in [1, 2, 3]\n    if j == 2 then\n      continue\n    end\n    let t = t + 1\n  end\nend\nt\n".into(), "Int(6)".into()),
-        ("B8.while_break_continue", "let i = 0\nlet s = 0\nwhile i < 8\n  let i = i + 1\n  if i == 3 then\n    continue\n  end\n  if i == 7 then\n    break\n  end\n  let s = s + i\nend\ns\n".into(), "Int(18)".into()),
-        ("B9.for_then_sum", "let t = 0\nfor i in [1, 2, 3]\n  if i > 1 then\n    let t = t + i\n  end\nend\nt\n".into(), "Int(5)".into()),
+        ("B1.for_sum", "let t = 0\nfor i in [1, 2, 3, 4] {\n  let t = t + i\n}\nt\n".into(), "Int(10)".into()),
+        ("B2.for_bind", "let s = 0\nfor v in [10, 20, 30] {\n  let s = s + 1\n}\ns\n".into(), "Int(3)".into()),
+        ("B3.while", "let i = 0\nlet s = 0\nwhile i < 5 {\n  let s = s + i\n  let i = i + 1\n}\ns\n".into(), "Int(10)".into()),
+        ("B4.for_break", "let t = 0\nfor i in [1, 2, 3, 4, 5] {\n  if i == 3 {\n    break\n  }\n  let t = t + i\n}\nt\n".into(), "Int(3)".into()),
+        ("B5.for_continue", "let t = 0\nfor i in [1, 2, 3, 4, 5] {\n  if i == 3 {\n    continue\n  }\n  let t = t + i\n}\nt\n".into(), "Int(12)".into()),
+        ("B6.nested_break", "let t = 0\nfor i in [1, 2, 3] {\n  for j in [1, 2, 3] {\n    if j == 2 {\n      break\n    }\n    let t = t + 1\n  }\n}\nt\n".into(), "Int(3)".into()),
+        ("B7.nested_continue", "let t = 0\nfor i in [1, 2, 3] {\n  for j in [1, 2, 3] {\n    if j == 2 {\n      continue\n    }\n    let t = t + 1\n  }\n}\nt\n".into(), "Int(6)".into()),
+        ("B8.while_break_continue", "let i = 0\nlet s = 0\nwhile i < 8 {\n  let i = i + 1\n  if i == 3 {\n    continue\n  }\n  if i == 7 {\n    break\n  }\n  let s = s + i\n}\ns\n".into(), "Int(18)".into()),
+        ("B9.for_then_sum", "let t = 0\nfor i in [1, 2, 3] {\n  if i > 1 {\n    let t = t + i\n  }\n}\nt\n".into(), "Int(5)".into()),
 
         // ── C. 直线 + return
         //
@@ -87,8 +87,8 @@ fn cases() -> Vec<(&'static str, String, String)> {
         ("D4.loop_build_list", "let xs = []\nlet i = 0\nwhile i < 4 {\n  let xs = xs.push(i * 2)\n  let i = i + 1\n}\nlen(xs)\n".into(), "Int(4)".into()),
 
         // ── E. 循环 + 分支复合
-        ("E1.loop_if_assign", "let t = 0\nfor i in [1, 2, 3, 4, 5]\n  if i % 2 == 0 then\n    let t = t + i\n  else\n    let t = t + 1\n  end\nend\nt\n".into(), "Int(9)".into()),
-        ("E2.if_in_while_break", "let i = 0\nlet s = 0\nwhile i < 10\n  let i = i + 1\n  if i == 4 then\n    break\n  end\n  let s = s + i\nend\ns\n".into(), "Int(6)".into()),
+        ("E1.loop_if_assign", "let t = 0\nfor i in [1, 2, 3, 4, 5] {\n  if i % 2 == 0 {\n    let t = t + i\n  } else {\n    let t = t + 1\n  }\n}\nt\n".into(), "Int(9)".into()),
+        ("E2.if_in_while_break", "let i = 0\nlet s = 0\nwhile i < 10 {\n  let i = i + 1\n  if i == 4 {\n    break\n  }\n  let s = s + i\n}\ns\n".into(), "Int(6)".into()),
     ]
 }
 

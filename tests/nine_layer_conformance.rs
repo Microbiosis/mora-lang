@@ -153,7 +153,7 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     ),
     (
         "if_elseif",
-        "let c = 1\nif c == 1 then\n  print(1)\nelse if c == 2 {\n  print(2)\n} else {\n  print(3)\n}\n",
+        "let c = 1\nif c == 1 {\n  print(1)\n} else if c == 2 {\n  print(2)\n} else {\n  print(3)\n}\n",
         Expect::Out("1"),
     ),
     (

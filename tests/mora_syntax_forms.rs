@@ -37,10 +37,10 @@ enum Form {
 const FORMS: &[(&str, &str, Form, &str)] = &[
     // ── 函数 / 闭包 ────────────────────────────────���──────
     (
-        "具名 task 定义（已移除）",
-        "task d()\n  print(1)\nend\n",
+        "具名 fn 缺少体",
+        "fn d() -> int\n",
         Form::Rejected,
-        "ADR §5：具名函数统一使用 `fn`",
+        "v2 具名函数必须使用花括号体",
     ),
     (
         "具名 fn 定义",
@@ -67,8 +67,8 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
         "ADR §7：效果行直接跟在返回类型后，不使用 `!`",
     ),
     (
-        "闭包（单表达式 + end）",
-        "let f = fn(x) x + 1 end\nprint(f(1))\n",
+        "闭包（花括号体）",
+        "let f = fn(x) { x + 1 }\nprint(f(1))\n",
         Form::Ok,
         "spec §14.2 `closure` 产生式",
     ),
@@ -80,14 +80,14 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "闭包（return 体）",
-        "let f = fn() return 1 end\nprint(f())\n",
+        "let f = fn() { return 1 }\nprint(f())\n",
         Form::Ok,
         "D118：与省略 end 形式**并存**",
     ),
     // ── match ─────────────────────────────────────────────
     (
-        "match with 形态（spec）",
-        "let r = match 1 with\n  1 -> 10\n  _ -> 20\nend\nprint(r)\n",
+        "match 花括号形态（spec）",
+        "let r = match 1 {\n  1 -> 10\n  _ -> 20\n}\nprint(r)\n",
         Form::Ok,
         "spec §14.2 EBNF `match_stmt`；可折叠",
     ),
@@ -100,7 +100,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "match 空 arm 体",
-        "let r = match 1 with\n  1 ->\nend\nprint(r)\n",
+        "let r = match 1 {\n  1 ->\n}\nprint(r)\n",
         Form::Rejected,
         "arm 体是表达式/语句块，至少要有内容；空体落 ErrorNode",
     ),
@@ -117,10 +117,10 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
         "合法，但 foldingRange **不产出**范围（D138 已知次要缺口）",
     ),
     (
-        "match 跨行 arm（with 形态）",
-        "let r = match 1\n  1 -> 10\n  _ -> 20\nend\nprint(r)\n",
+        "match 缺少花括号",
+        "let r = match 1\n  1 -> 10\n  _ -> 20\nprint(r)\n",
         Form::Rejected,
-        "D137 实测：报 `Expected '{' or 'with' after match subject`",
+        "v2 要求 `match expr { ... }`",
     ),
     (
         "match 花括号 arm 体是块",
@@ -151,7 +151,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     // ── 后缀调用 ─────────────────────────────────────────
     (
         "连续调用 f()(…)",
-        "let mk = fn(x) fn(y) x + y end end\nprint(mk(1)(2))\n",
+        "let mk = fn(x) { fn(y) { x + y } }\nprint(mk(1)(2))\n",
         Form::Gap,
         "v0.104.6 补齐 postfix 值调用后**解析层**已通（此前 D123 报 `Expected ')'`）；\
          但本条这条 src 仍跑不起来：`mk : Float -> (Float -> Float)`，而 typeck 的 arity \
@@ -162,7 +162,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "分两步调用",
-        "let mk = fn(x) fn(y) x + y end end\nlet g = mk(1)\nprint(g(2))\n",
+        "let mk = fn(x) { fn(y) { x + y } }\nlet g = mk(1)\nprint(g(2))\n",
         Form::Ok,
         "连续调用的可用等价写法",
     ),
@@ -181,7 +181,7 @@ const FORMS: &[(&str, &str, Form, &str)] = &[
     ),
     (
         "macro 定义与调用",
-        "macro m(x)\n  return x + 1\nend\nprint(m(1))\n",
+        "macro m(x) {\n  return x + 1\n}\nprint(m(1))\n",
         Form::Ok,
         "§11",
     ),

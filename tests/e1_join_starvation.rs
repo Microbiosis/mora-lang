@@ -130,7 +130,7 @@ fn e1_nested_if_join_points() {
 fn e1_if_else_if_chain() {
     assert_val(
         "A8",
-        "let x = 5\nlet n = 0\nif x > 9 then\n  let n = 1\nelse if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n",
+        "let x = 5\nlet n = 0\nif x > 9 {\n  let n = 1\n} else if x > 4 {\n  let n = 2\n} else {\n  let n = 3\n}\nn * 10\n",
         "Int(20)",
     );
 }
@@ -143,7 +143,7 @@ fn e1_if_else_if_chain() {
 fn e1_for_loop_join_after_backedge() {
     assert_val(
         "B2",
-        "let s = 0\nfor v in [10, 20, 30]\n  let s = s + 1\nend\ns\n",
+        "let s = 0\nfor v in [10, 20, 30] {\n  let s = s + 1\n}\ns\n",
         "Int(3)",
     );
 }
@@ -153,7 +153,7 @@ fn e1_for_loop_join_after_backedge() {
 fn e1_while_continue_then_tail() {
     assert_val(
         "B8",
-        "let i = 0\nlet s = 0\nwhile i < 8\n  let i = i + 1\n  if i == 3 then\n    continue\n  end\n  if i == 7 then\n    break\n  end\n  let s = s + i\nend\ns\n",
+        "let i = 0\nlet s = 0\nwhile i < 8 {\n  let i = i + 1\n  if i == 3 {\n    continue\n  }\n  if i == 7 {\n    break\n  }\n  let s = s + i\n}\ns\n",
         "Int(18)",
     );
 }
@@ -163,7 +163,7 @@ fn e1_while_continue_then_tail() {
 fn e1_loop_if_assign_composite() {
     assert_val(
         "E1",
-        "let t = 0\nfor i in [1, 2, 3, 4, 5]\n  if i % 2 == 0 then\n    let t = t + i\n  else\n    let t = t + 1\n  end\nend\nt\n",
+        "let t = 0\nfor i in [1, 2, 3, 4, 5] {\n  if i % 2 == 0 {\n    let t = t + i\n  } else {\n    let t = t + 1\n  }\n}\nt\n",
         "Int(9)",
     );
 }

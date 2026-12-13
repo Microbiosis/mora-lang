@@ -731,7 +731,7 @@ fn compute_pipeline(x: float, y: float) -> EvalResult<float> pure {
   return EvalResult::Ok(nested)
 }
 
-fn deep_arith(seed: int) -> int pure
+fn deep_arith(seed: int) -> int pure {
   let acc = seed
 "#,
     );
@@ -746,7 +746,7 @@ fn deep_arith(seed: int) -> int pure
             "  let step_{i} = if deep_val > {i} {{ deep_val - {i} }} else {{ deep_val + {i} }}\n"
         ));
     }
-    doc.push_str("  return step_15\nend\n\nlet top_res = deep_arith(42)\n");
+    doc.push_str("  return step_15\n}\n\nlet top_res = deep_arith(42)\n");
     doc
 }
 

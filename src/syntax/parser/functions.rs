@@ -26,10 +26,12 @@ impl super::Parser<'_> {
         }
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
             self.stmt_list(&[SyntaxKind::EndKw]);
             self.eat(SyntaxKind::EndKw);
+        } else {
+            self.empty_error_node_with_message("expected '{' after function signature");
         }
         self.finish();
     }

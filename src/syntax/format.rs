@@ -40,8 +40,8 @@ pub struct FormattedDocument {
     pub tokens: Vec<FormattedToken>,
 }
 
-/// 整份文档格式化：以 v2 词法契约（`//`/`/* */` 注释，`--` 为两个一元负号）
-/// 构建 CST 后渲染。生产 parse/execute 管线不受影响（R5-2 切换）。
+/// 整份文档格式化：以生产同款 v2 词法契约（`//`/`/* */` 注释，
+/// `--` 为两个一元负号）构建 CST 后渲染。
 pub fn format_document(src: &str) -> String {
     format_cst(&super::parse_green_v2(src))
 }
@@ -284,7 +284,7 @@ fn assign_depths(
     }
 }
 
-/// 块体在本节点内的相对 token 区间：`[第一个换行之后, 最后一个 end 之前)`。
+/// 块体在本节点内的相对 token 区间：`[第一个换行之后, 最后一个 } 之前)`。
 fn body_range(node: &GreenNode) -> (usize, usize) {
     let mut idx = 0usize;
     let mut start = usize::MAX;
@@ -302,13 +302,10 @@ fn body_range(node: &GreenNode) -> (usize, usize) {
     if start == usize::MAX {
         return (usize::MAX, 0);
     }
-    let end = last_end_index(node)
-        .or_else(|| last_rbrace_index(node))
-        .unwrap_or(idx);
+    let end = last_rbrace_index(node).unwrap_or(idx);
     (start, end)
 }
 
-/// 最后一个 end 关键词在「本节点 token 序列」中的下标（不存在返回 None）。
 /// 最后一个 `}` 在本节点内的相对 token 下标（花括号体的闭合）。
 fn last_rbrace_index(node: &GreenNode) -> Option<usize> {
     let mut idx = 0usize;
@@ -317,23 +314,6 @@ fn last_rbrace_index(node: &GreenNode) -> Option<usize> {
         match child {
             GreenChild::Token(t) => {
                 if t.kind() == SyntaxKind::RBrace {
-                    last = Some(idx);
-                }
-                idx += 1;
-            }
-            GreenChild::Node(n) => idx += count_tokens(n),
-        }
-    }
-    last
-}
-
-fn last_end_index(node: &GreenNode) -> Option<usize> {
-    let mut idx = 0usize;
-    let mut last = None;
-    for child in node.children() {
-        match child {
-            GreenChild::Token(t) => {
-                if t.kind() == SyntaxKind::EndKw {
                     last = Some(idx);
                 }
                 idx += 1;
@@ -621,7 +601,6 @@ impl<'a> Renderer<'a> {
                 | Arrow
                 | ReturnKw
                 | InKw
-                | ThenKw
                 | ElseKw
                 | LetKw
                 | Plus

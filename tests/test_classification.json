@@ -405,6 +405,10 @@
       "class": "Contract",
       "note": "Contract tests for core_architecture_guard."
     },
+    "tests/cutover_v2.rs": {
+      "class": "Contract",
+      "note": "Contracts for the single v2 production pipeline, legacy-stack deletion, precompiled-only runtime execution, and fail-closed typed-result consumption."
+    },
     "tests/cst_format.rs": {
       "class": "Contract",
       "note": "Contract tests for cst_format."

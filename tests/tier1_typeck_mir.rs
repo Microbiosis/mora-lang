@@ -48,7 +48,7 @@ fn closure_return_type_collected() {
 
 #[test]
 fn if_branches_unify_cleanly() {
-    assert!(typecheck("if 1 < 2 then 10 else 20").is_empty());
+    assert!(typecheck("if 1 < 2 { 10 } else { 20 }").is_empty());
 }
 
 #[test]
@@ -70,7 +70,7 @@ fn unbound_variable_produces_diagnostic() {
 
 #[test]
 fn if_without_else_unifies_with_nil() {
-    assert!(typecheck("if 1 < 2 then 1").is_empty());
+    assert!(typecheck("if 1 < 2 { 1 }").is_empty());
 }
 
 #[test]

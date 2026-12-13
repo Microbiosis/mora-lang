@@ -297,7 +297,7 @@ fn sweep_cases() -> Vec<(&'static str, &'static str)> {
         ("if no else", "let c = 1\nif c == 1 {\n  8.0\n}\n"),
         (
             "if elseif",
-            "let c = 2\nif c == 1\n  1.0\nelse if c == 2 {\n  2.0\n} else {\n  3.0\n}\n",
+            "let c = 2\nif c == 1 {\n  1.0\n} else if c == 2 {\n  2.0\n} else {\n  3.0\n}\n",
         ),
         (
             "while",

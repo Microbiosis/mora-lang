@@ -46,7 +46,7 @@ pub(super) fn migrate(source: &str) -> Result<String, Vec<MigrationDiagnostic>> 
     }
 
     let parse_tokens = project_legacy_tokens(&source_tokens);
-    let root = parser::parse(SourceId::new(0), parse_tokens);
+    let root = parser::parse_legacy(SourceId::new(0), parse_tokens);
     validate_cst(&root, &source_tokens)?;
 
     let mut edits = Vec::new();

@@ -226,10 +226,9 @@ mod tests {
     fn valid_mora_compiles_and_error_page_does_not() {
         assert!(compiles_as_mora("pub fn hello() {\n  return \"hi\"\n}\n"));
         assert!(!compiles_as_mora("<html><body>404 Not Found</body></html>"));
-        // 容错 CST 会为 EOF 截断的声明做恢复（不产生 ErrorNode），因此「末尾缺右括号」
-        // 不构成语法错误；这里用**不可能恢复**的 token 序列验证语法层拒绝路径。
+        // 容错 CST 会保留 EOF 截断的源码，但 v2 声明仍必须具有完整结构；
+        // 这里用不可能恢复的 token 序列与缺失函数体验证语法层拒绝路径。
         assert!(!compiles_as_mora("let = = =\n"));
-        // 反向对照：EOF 截断在容错口径下按可恢复处理（不误删残留包）。
-        assert!(compiles_as_mora("pub fn broken(\n"));
+        assert!(!compiles_as_mora("pub fn broken(\n"));
     }
 }

@@ -751,7 +751,7 @@ fn e2e_if_then_block_and_single_stmt_forms() {
     ok("if 1i > 0i {\n  print(\"pos\")\n} else {\n  print(\"neg\")\n}\n7i");
     // else-if 链
     ok(
-        "let x = 2i\nif x > 5i then\n  print(\"big\")\nelse if x > 1i {\n  print(\"mid\")\n} else {\n  print(\"small\")\n}\n1i",
+        "let x = 2i\nif x > 5i {\n  print(\"big\")\n} else if x > 1i {\n  print(\"mid\")\n} else {\n  print(\"small\")\n}\n1i",
     );
     // then + 单语句 + end
     ok("if true { print(\"t\") }\n9i");

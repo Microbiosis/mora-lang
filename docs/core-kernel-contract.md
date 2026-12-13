@@ -27,7 +27,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
   禁把编译期树不变量降级为运行期校验。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
-- 旧前端栈与迁移期对照门禁测试已全部删除；生产仍使用单一无损解析器，R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态；`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明，不保留第二套前端入口。
+- 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
 - 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，
   四个超大文件按职责拆分，既有守卫的依赖禁止边清零，旧栈符号/路径严格 0，守卫进入严格口径。
 
@@ -48,7 +48,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 段 | 职责 | 输入 -> 输出 | owner（模块） | 当前状态 |
 |---|---|---|---|---|
 | 1 | 编译期模块闭合 | SourceProvider + mod/use -> ModuleGraph + 稳定依赖序 | src/typeck/modules/{graph,source}.rs | 已落地：循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
-| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产使用无损 CST 解析；R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态；`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明；v2 拒绝行为待切换 |
+| 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/typeck/macros/ | 已定稿：NodeId/HirSpan/MacroScopeSet/ExpansionTable；宏不重新解析 CST |
 | 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
@@ -270,6 +270,7 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 | 未预编译模块依赖回退与运行期源码读取 | ModuleGraph 编译期闭合；缺失预编译模块在运行期 fail closed |
 | `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支 | 脚本/AOT 的全局所有权统一由 v7 生命周期规则处理 |
 | MORABC02 v6 及更旧解码分支 | v7 版本门禁；旧产物在载荷解码前明确拒绝并需重建 |
+| 旧 `src/lexer.rs`、`src/parser.rs`、`src/formatter.rs`、`src/runtime/macros.rs` 与 `src/cli/repl.rs` | 单一 `src/syntax/` v2 前端；迁移器仅使用 `src/syntax/` 的 lossless lexer 与同一 CST 解析器 |
 
 非归档清理项（本阶段已落地）：src/mir/effect.rs 的 EffectRow 与 ambient 已迁
 src/common/types/effect.rs，运行时效应数据迁 src/runtime/effect_data.rs；src/mir/hint.rs 的
@@ -285,8 +286,9 @@ formatting.rs 已改为 CST 格式化器。
 | check_program_witnesses | 0 | 0 |
 | hir_check | 0 | 0 |
 
-旧栈路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，7/7 已删除）：
-src/parser_v3、src/mir/witness.rs、src/mir/control/lower.rs、src/typeck/check_mir.rs、
+旧栈路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，12/12 已删除）：
+src/lexer.rs、src/parser.rs、src/parser_v3、src/formatter.rs、src/runtime/macros.rs、
+src/cli/repl.rs、src/mir/witness.rs、src/mir/control/lower.rs、src/typeck/check_mir.rs、
 src/typeck/hm、src/typeck/dispatch.rs、src/lsp/providers/parsed_doc_v3.rs。
 
 迁移期对照门禁测试（已删除，目标保持不存在；残留即门禁失败；9 个）：
@@ -331,7 +333,7 @@ tests/compile_differential.rs。
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
 | 依赖禁止边 | R5 常驻守卫目标为全部 0；当前实现差距见 architecture-diagram.md §1.1 |
-| 旧栈符号/路径 | 符号 4 类严格 0；路径 7/7 不存在；迁移期门禁 9/9 不存在 |
+| 旧栈符号/路径 | 符号 4 类严格 0；路径 12/12 不存在；迁移期门禁 9/9 不存在 |
 
 ## 11. cutover 完成判据
 

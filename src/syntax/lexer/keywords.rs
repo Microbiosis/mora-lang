@@ -90,7 +90,13 @@ pub(crate) fn legacy_keyword(word: &str) -> Option<SyntaxKind> {
 /// compatibility surface.
 pub(crate) fn lossless_keyword(word: &str) -> Option<SyntaxKind> {
     match legacy_keyword(word) {
-        Some(SyntaxKind::TaskKw | SyntaxKind::ImportKw) => None,
+        Some(
+            SyntaxKind::TaskKw
+            | SyntaxKind::ImportKw
+            | SyntaxKind::ThenKw
+            | SyntaxKind::EndKw
+            | SyntaxKind::DoKw,
+        ) => None,
         kind => kind,
     }
 }

@@ -130,6 +130,11 @@ impl super::Parser<'_> {
             self.finish();
             return;
         }
+        if !self.legacy_mode() {
+            self.empty_error_node_with_message("expected '{' after unpack bindings");
+            self.finish();
+            return;
+        }
         self.eat(SyntaxKind::InKw);
         self.eat(SyntaxKind::Newline);
         self.stmt_list(&[SyntaxKind::ElseKw, SyntaxKind::EndKw]);

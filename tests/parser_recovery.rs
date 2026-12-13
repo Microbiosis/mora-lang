@@ -91,38 +91,38 @@ fn malformed_match_arm_is_rejected() {
         // arm 体是语句而非表达式
         (
             "arm_return",
-            "task w()\n  match 1 with\n    1 -> return 9\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> return 9\n  }\n}\nw()\n",
         ),
         (
             "arm_break",
-            "task w()\n  match 1 with\n    1 -> break\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> break\n  }\n}\nw()\n",
         ),
         (
             "arm_let",
-            "task w()\n  match 1 with\n    1 -> let z = 7\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> let z = 7\n  }\n}\nw()\n",
         ),
         // 空体 / 纯垃圾
         (
             "arm_empty",
-            "task w()\n  match 1 with\n    1 ->\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 ->\n  }\n}\nw()\n",
         ),
         (
             "arm_garbage",
-            "task w()\n  match 1 with\n    1 -> @@@\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> @@@\n  }\n}\nw()\n",
         ),
         // 后一个 arm 坏：修前连**前一个合法 arm** 也失效（返回 nil）
         (
             "second_arm_bad",
-            "task w()\n  match 1 with\n    1 -> 5\n    2 -> return 9\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> 5\n    2 -> return 9\n  }\n}\nw()\n",
         ),
         (
             "first_arm_bad",
-            "task w()\n  match 1 with\n    1 -> return 9\n    2 -> 5\n  end\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 -> return 9\n    2 -> 5\n  }\n}\nw()\n",
         ),
         // 大括号形态同样静默
         (
             "brace_form",
-            "task w()\n  match 1 {\n    1 => return 7,\n  }\nend\nw()\n",
+            "fn w() {\n  match 1 {\n    1 => return 7,\n  }\n}\nw()\n",
         ),
     ];
     let mut failures = Vec::new();
@@ -150,14 +150,10 @@ fn malformed_match_arm_is_rejected() {
 fn valid_match_forms_still_work() {
     // (名称, 源码, 期望返回值；None = Nil)
     let cases: &[(&str, &str, Option<f64>)] = &[
-        (
-            "1 arm",
-            "let v = match 1 with\n  1 -> 5\nend\nv\n",
-            Some(5.0),
-        ),
+        ("1 arm", "let v = match 1 {\n  1 -> 5\n}\nv\n", Some(5.0)),
         (
             "2 arms",
-            "let v = match 1 with\n  1 -> 5\n  2 -> 9\nend\nv\n",
+            "let v = match 1 {\n  1 -> 5\n  2 -> 9\n}\nv\n",
             Some(5.0),
         ),
         (
@@ -173,11 +169,11 @@ fn valid_match_forms_still_work() {
         ),
         (
             "guard",
-            "let v = match 1 with\n  1 when true -> 5\nend\nv\n",
+            "let v = match 1 {\n  1 when true -> 5\n}\nv\n",
             Some(5.0),
         ),
         // 无任何 arm 匹配 → Nil（不是 0）
-        ("no match", "let v = match 9 with\n  1 -> 5\nend\nv\n", None),
+        ("no match", "let v = match 9 {\n  1 -> 5\n}\nv\n", None),
     ];
     let mut failures = Vec::new();
     for (name, src, want) in cases {
@@ -204,26 +200,20 @@ fn valid_match_forms_still_work() {
 /// 修前这 5 个块体的语句循环是 `if let Some(..) { .. }` —— 解析失败就跳过，
 /// 而失败路径**不消费任何 token** → `while !check(End)` 条件恒真 → **死循环**。
 ///
-/// 实测（真实 CLI，限时 8s）：`parallel` / `worker` / `observe` / `span` /
-/// `section`(prompt|document) / `with` 六种全部挂死，编译器永不返回。
+/// 实测（真实 CLI，限时 8s）：历史块形态全部挂死，编译器永不返回；
+/// v2 迁移后以 `parallel` / `worker` / `defer` / `no_grad` / `transaction` / `if` 守住同一恢复不变量。
 #[test]
 fn unparsable_statement_in_block_is_rejected() {
     let cases: &[(&str, &str)] = &[
-        ("parallel", "parallel\n  1\n  @@@\n  2\nend\nprint(111)\n"),
-        ("worker", "worker w\n  1\n  @@@\n  2\nend\nprint(111)\n"),
+        ("parallel", "parallel {\n  1\n  @@@\n  2\n}\nprint(111)\n"),
+        ("worker", "worker w {\n  1\n  @@@\n  2\n}\nprint(111)\n"),
+        ("defer", "defer {\n  1\n  @@@\n  2\n}\nprint(111)\n"),
+        ("no_grad", "no_grad {\n  1\n  @@@\n  2\n}\nprint(111)\n"),
         (
-            "observe",
-            "observe tr do\n  1\n  @@@\n  2\nend\nprint(111)\n",
+            "transaction",
+            "transaction {\n  1\n  @@@\n  2\n}\nprint(111)\n",
         ),
-        ("span", "span \"s\" do\n  1\n  @@@\n  2\nend\nprint(111)\n"),
-        (
-            "section",
-            "prompt \"p\" do\n  1\n  @@@\n  2\nend\nprint(111)\n",
-        ),
-        (
-            "with",
-            "with model = \"gpt-4o\"\n  1\n  @@@\n  2\nend\nprint(111)\n",
-        ),
+        ("if", "if true {\n  1\n  @@@\n  2\n}\nprint(111)\n"),
     ];
     let mut failures = Vec::new();
     for (name, src) in cases {
@@ -243,17 +233,17 @@ fn unparsable_statement_in_block_is_rejected() {
 #[test]
 fn unparsable_statement_elsewhere_is_rejected() {
     let cases: &[(&str, &str)] = &[
-        ("task", "task w()\n  1\n  @@@\n  2\nend\nw()\n"),
+        ("fn", "fn w() {\n  1\n  @@@\n  2\n}\nw()\n"),
         (
             "transaction",
-            "transaction\n  1\n  @@@\n  2\nend\nprint(111)\n",
+            "transaction {\n  1\n  @@@\n  2\n}\nprint(111)\n",
         ),
-        ("macro", "macro m(x)\n  @@@\nend\nprint(111)\n"),
-        ("update", "update(m)\n  @@@\nend\nprint(111)\n"),
-        ("closure", "let f = fn(x) @@@ end\nprint(111)\n"),
+        ("macro", "macro m(x) {\n  @@@\n}\nprint(111)\n"),
+        ("no_grad", "no_grad {\n  @@@\n}\nprint(111)\n"),
+        ("closure", "let f = fn(x) { @@@ }\nprint(111)\n"),
         ("top level", "@@@\nprint(111)\n"),
-        ("if body", "if true then\n  @@@\nend\nprint(111)\n"),
-        ("for body", "for i in [0]\n  @@@\nend\nprint(111)\n"),
+        ("if body", "if true {\n  @@@\n}\nprint(111)\n"),
+        ("for body", "for i in [0] {\n  @@@\n}\nprint(111)\n"),
     ];
     let mut failures = Vec::new();
     for (name, src) in cases {
@@ -278,7 +268,7 @@ fn unparsable_statement_elsewhere_is_rejected() {
 /// |---|----------|
 /// | `enum` | **根本没有 `else` 分支** —— 变体名解析失败时既不 push 也不 advance → 循环条件恒真 → **死循环**，且每次重打错误刷屏 |
 /// | `struct` | 字段名失败 → `self.advance()` **静默跳过整行**；类型标注失败 → `if let Some(..)` **静默丢字段** |
-/// | `app` | 字段失败 → `self.advance()` **静默跳过整行** |
+/// | 其它声明块 | 字段失败 → `self.advance()` **静默跳过整行** |
 ///
 /// `struct` / `app` 的后果是**静默的错误成功**（exit 0）：用户以为 `x: Int`
 /// 声明成功了，后续代码照常执行，零提示。
@@ -288,31 +278,27 @@ fn malformed_field_in_decl_block_is_rejected() {
         // enum —— 修前死循环
         (
             "enum_bad_variant",
-            "enum E\n  A\n  @@@\n  B\nend\nprint(111)\n",
+            "enum E {\n  A\n  @@@\n  B\n}\nprint(111)\n",
         ),
         // struct —— 修前静默跳过整行
         (
             "struct_bad_field",
-            "struct S\n  @@@\n  x: Int\nend\nprint(111)\n",
+            "struct S {\n  @@@\n  x: Int\n}\nprint(111)\n",
         ),
         // struct —— 修前静默丢字段
         (
             "struct_bad_type",
-            "struct S\n  x: @@@\n  y: Int\nend\nprint(111)\n",
+            "struct S {\n  x: @@@\n  y: Int\n}\nprint(111)\n",
         ),
         (
             "struct_bad_type_only",
-            "struct S\n  x: @@@\nend\nprint(111)\n",
-        ),
-        // app —— 修前静默跳过整行
-        (
-            "app_bad_field",
-            "app a\n  model: M\n  @@@\n  msg: N\nend\nprint(111)\n",
+            "struct S {\n  x: @@@\n}\nprint(111)\n",
         ),
         (
-            "app_bad_init",
-            "app a\n  model: M\n  init: @@@\n  msg: N\nend\nprint(111)\n",
+            "struct_bad_default",
+            "struct S {\n  x: Int = @@@\n}\nprint(111)\n",
         ),
+        ("enum_bad_payload", "enum E {\n  A(@@@)\n}\nprint(111)\n"),
     ];
     let mut failures = Vec::new();
     for (name, src) in cases {

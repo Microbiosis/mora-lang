@@ -208,8 +208,8 @@ impl SyntaxKind {
         )
     }
 
-    /// 关键字种类（非关键字返回 `None`）。
+    /// Production CST keyword classification (removed spellings return `None`).
     pub fn keyword(word: &str) -> Option<SyntaxKind> {
-        crate::syntax::lexer::legacy_keyword(word)
+        crate::syntax::lexer::lossless_keyword(word)
     }
 }

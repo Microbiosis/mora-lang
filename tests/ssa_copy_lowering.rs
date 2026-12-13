@@ -84,7 +84,7 @@ fn d420_ssa_output_never_uses_dot_tmp_env_names() {
 #[test]
 fn d420_ssa_copy_lowers_to_register_copy() {
     let (prog, _) = mora::test_support::pipeline::compile_and_opt(
-        "let x = if 1 > 0\n  7\nelse\n  8\nend\nx\n",
+        "let x = if 1 > 0 {\n  7\n} else {\n  8\n}\nx\n",
         Some(mora::mir::control::OptLevel::Aggressive),
     )
     .expect("compile");

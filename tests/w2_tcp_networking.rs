@@ -124,9 +124,9 @@ true
     // Verify listener.close() wakes blocked accept() without hanging:
     let close_wake_src = r#"
 let listener = tcp_listen("127.0.0.1:0")
-let h = spawn fn()
+let h = spawn fn() {
   return listener.accept()
-end
+}
 sleep(25)
 listener.close()
 let closed = listener.is_closed()

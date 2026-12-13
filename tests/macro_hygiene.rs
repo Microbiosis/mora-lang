@@ -56,7 +56,7 @@ fn expansion_ids(program: &HirProgram) -> Vec<ExpansionId> {
 
 #[test]
 fn macro_expansion_is_hygienic_and_preserves_call_site_backtrace() {
-    let source = "macro m(x)\n  x + 1\nend\nlet x = 40\nlet y = m(x + 1)\ny\n";
+    let source = "macro m(x) {\n  x + 1\n}\nlet x = 40\nlet y = m(x + 1)\ny\n";
     let program = expand(source);
     assert!(
         program.diagnostics().is_empty(),
@@ -143,7 +143,7 @@ fn caller_and_macro_binders_are_hygienic_in_both_directions() {
         "a macro-local binder must not capture the caller argument"
     );
 
-    let local_source = "macro m()\n  let x = 100\n  x\nend\nlet x = 41\nlet y = m()\nx\n";
+    let local_source = "macro m() {\n  let x = 100\n  x\n}\nlet x = 41\nlet y = m()\nx\n";
     assert_eq!(run(local_source), Value::Int(41));
 
     let free_source = "macro m() {\n  x\n}\nlet x = 41\nm()\n";

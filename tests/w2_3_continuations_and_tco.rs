@@ -54,11 +54,11 @@ fn multishot_amb_backtracking_across_nested_performs() {
 let total = handle Flip {
   let a = perform Flip()
   let b = perform Flip()
-  if a + b == 5i then
+  if a + b == 5i {
     1i
-  else
+  } else {
     0i
-  end
+  }
 } {
   resume(1i) + resume(4i)
 }
@@ -119,7 +119,7 @@ let out = handle Pick {
   x * 10i
 } {
   let k = resume
-  let ys = [1i, 2i, 3i].map(fn(v) k(v) end)
+  let ys = [1i, 2i, 3i].map(fn(v) { k(v) })
   ys[0] + ys[1] + ys[2]
 }
 out

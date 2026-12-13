@@ -19,7 +19,14 @@ mod lookahead;
 mod loops;
 mod recovery;
 mod select;
+mod statements;
 mod unpack;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum ParseMode {
+    V2,
+    LegacyMigration,
+}
 
 pub fn parse_into_green(src: &str) -> GreenNode {
     parse_into_green_with_source_id(SourceId::new(0), src)
@@ -30,8 +37,24 @@ pub(crate) fn parse_into_green_with_source_id(source_id: SourceId, src: &str) ->
     parse(source_id, tokenize(src))
 }
 
-/// Parses the shared scanner's trivia-preserving token stream into a green tree.
+/// Parses the shared scanner's trivia-preserving token stream into a v2 green tree.
 pub fn parse(source_id: SourceId, toks: Vec<LosslessLexeme<'_>>) -> GreenNode {
+    parse_with_mode(source_id, toks, ParseMode::V2)
+}
+
+/// Parses legacy tokens for the mechanical migrator only.
+///
+/// Production entrypoints never call this function; it exists so migration can
+/// reuse the same parser implementation without preserving a runtime fallback.
+pub(crate) fn parse_legacy(source_id: SourceId, toks: Vec<LosslessLexeme<'_>>) -> GreenNode {
+    parse_with_mode(source_id, toks, ParseMode::LegacyMigration)
+}
+
+fn parse_with_mode(
+    source_id: SourceId,
+    toks: Vec<LosslessLexeme<'_>>,
+    mode: ParseMode,
+) -> GreenNode {
     // 递归下降前哨：深嵌套 / 超长单行语句在进入递归之前拦下，直接返回
     // 整份源码的单个 Error token 树（to_text 仍逐字节无损）；诊断文本由
     // syntax::precheck_errors 给出，不依赖这里的 Error token。
@@ -48,6 +71,7 @@ pub fn parse(source_id: SourceId, toks: Vec<LosslessLexeme<'_>>) -> GreenNode {
         in_struct_field_default: false,
         in_unpack_head: false,
         stop_type_at_effect_label: false,
+        mode,
         builder: GreenNodeBuilder::new().with_source_id(source_id),
     };
     parser.source_file();
@@ -71,6 +95,7 @@ struct Parser<'a> {
     in_unpack_head: bool,
     /// 命名函数返回类型必须在首个效果标签前停止（ADR §7 消歧规则）。
     stop_type_at_effect_label: bool,
+    mode: ParseMode,
     builder: GreenNodeBuilder,
 }
 
@@ -371,8 +396,15 @@ impl<'a> Parser<'a> {
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
+        } else {
+            self.empty_error_node_with_message("expected '{' after struct header");
+            while !self.at_stmt_end() {
+                self.bump();
+            }
+            self.finish();
+            return;
         }
         loop {
             self.flush_ws();
@@ -435,8 +467,15 @@ impl<'a> Parser<'a> {
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
+        } else {
+            self.empty_error_node_with_message("expected '{' after enum header");
+            while !self.at_stmt_end() {
+                self.bump();
+            }
+            self.finish();
+            return;
         }
         loop {
             self.flush_ws();
@@ -484,8 +523,15 @@ impl<'a> Parser<'a> {
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
+        } else {
+            self.empty_error_node_with_message("expected '{' after trait header");
+            while !self.at_stmt_end() {
+                self.bump();
+            }
+            self.finish();
+            return;
         }
         loop {
             self.flush_ws();
@@ -542,9 +588,11 @@ impl<'a> Parser<'a> {
         if has_body {
             if self.at(SyntaxKind::LBrace) {
                 self.brace_stmt_block();
-            } else {
+            } else if self.legacy_mode() {
                 self.stmt_list(&[SyntaxKind::EndKw]);
                 self.eat(SyntaxKind::EndKw);
+            } else {
+                self.error_node_with_message("expected '{' for trait method body");
             }
         }
         self.finish();
@@ -567,10 +615,12 @@ impl<'a> Parser<'a> {
         }
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
             self.stmt_list(&[SyntaxKind::EndKw]);
             self.eat(SyntaxKind::EndKw);
+        } else {
+            self.empty_error_node_with_message("expected '{' after impl header");
         }
         self.finish();
     }
@@ -604,9 +654,11 @@ impl<'a> Parser<'a> {
             self.bump();
             self.stmt_list_with(&[SyntaxKind::RBrace], true);
             self.eat(SyntaxKind::RBrace);
-        } else {
+        } else if self.legacy_mode() {
             self.stmt_list_with(&[SyntaxKind::EndKw], true);
             self.eat(SyntaxKind::EndKw);
+        } else {
+            self.empty_error_node_with_message("expected '{' after kernel header");
         }
         self.in_kernel_body = saved_in_kernel_body;
         self.finish();
@@ -627,12 +679,18 @@ impl<'a> Parser<'a> {
         }
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
             self.stmt_list(&[SyntaxKind::EndKw]);
             self.eat(SyntaxKind::EndKw);
+        } else {
+            self.empty_error_node_with_message("expected '{' after macro header");
         }
         self.finish();
+    }
+
+    fn legacy_mode(&self) -> bool {
+        self.mode == ParseMode::LegacyMigration
     }
 
     /// 声明头（`impl ... for ... where ...` 等）整体作为类型结构子树保留，直到换行为止。
@@ -803,10 +861,12 @@ impl<'a> Parser<'a> {
     fn loop_body(&mut self) {
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
             self.stmt_list(&[SyntaxKind::EndKw]);
             self.eat(SyntaxKind::EndKw);
+        } else {
+            self.empty_error_node_with_message("expected '{' for loop body");
         }
     }
 
@@ -822,7 +882,6 @@ impl<'a> Parser<'a> {
         self.bump(); // if
         self.expr(0);
         if self.at(SyntaxKind::LBrace) {
-            // 花括号形态：then 块是直属语句，不消费 end。
             self.brace_stmt_block();
             if self.at(SyntaxKind::ElseKw) {
                 self.start(SyntaxKind::ElseBranch);
@@ -831,14 +890,20 @@ impl<'a> Parser<'a> {
                     self.if_expr();
                 } else if self.at(SyntaxKind::LBrace) {
                     self.brace_stmt_block();
-                } else {
-                    // 非花括号 else 体：换行 + 语句块 + end（由本分支消费）。
+                } else if self.legacy_mode() {
                     self.eat(SyntaxKind::Newline);
                     self.stmt_list(&[SyntaxKind::EndKw]);
                     self.eat(SyntaxKind::EndKw);
+                } else {
+                    self.empty_error_node_with_message("expected '{' after else");
                 }
                 self.finish();
             }
+            self.finish();
+            return;
+        }
+        if !self.legacy_mode() {
+            self.empty_error_node_with_message("expected '{' after if condition");
             self.finish();
             return;
         }
@@ -885,8 +950,17 @@ impl<'a> Parser<'a> {
         self.bump(); // match
         self.expr(0);
         let brace_form = !self.at(SyntaxKind::WithKw);
+        if !brace_form && !self.legacy_mode() {
+            self.empty_error_node_with_message("expected '{' after match scrutinee");
+            self.finish();
+            return;
+        }
         if brace_form {
-            self.eat(SyntaxKind::LBrace);
+            if !self.eat(SyntaxKind::LBrace) {
+                self.empty_error_node_with_message("expected '{' after match scrutinee");
+                self.finish();
+                return;
+            }
         } else {
             self.bump(); // with
             self.eat(SyntaxKind::Newline);
@@ -997,195 +1071,6 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    /// 上下文关键字块语句：`parallel` / `worker` / `defer` / `no_grad`。
-    ///
-    /// 形态对齐 旧前端 的 emit_parallel_w / emit_worker_w / emit_defer_w /
-    /// emit_no_grad_w：
-    /// - `worker <name> [do] … end`：名字是 `worker` 之后的直属标识符 token，
-    ///   HIR `Worker.name` 直接取它（不再落成体里的一条表达式语句）；
-    /// - `defer` / `no_grad`：`… end`、`do … end`、`{ … }` 三种形态都接受；
-    /// - `parallel`：只有 `… end` 形态。
-    ///
-    /// 花括号形态没有 `end`：语句序列直接挂在本节点下，`{` / `}` 是直属 token。
-    fn block_stmt(&mut self) {
-        let keyword = self.text_at(self.pos).to_string();
-        self.start(SyntaxKind::BlockStmt);
-        self.bump(); // 关键字
-        match keyword.as_str() {
-            "worker" => {
-                if self.at(SyntaxKind::Ident) {
-                    self.bump(); // worker 名
-                }
-                self.eat(SyntaxKind::DoKw);
-            }
-            "defer" => {
-                if self.at(SyntaxKind::DoKw) {
-                    self.bump();
-                } else if self.at(SyntaxKind::LBrace) {
-                    self.bump();
-                    self.stmt_list(&[SyntaxKind::RBrace]);
-                    self.eat(SyntaxKind::RBrace);
-                    self.finish();
-                    return;
-                } else if !self.at(SyntaxKind::Newline) {
-                    // 内联单语句形态（对齐 旧前端 `emit_defer_w` 第三种形态）：
-                    // `defer stream.close()`。体就是紧随其后的一条语句，不消费 `end`。
-                    // 缺少本分支时 `defer` 会把后续声明全部当成体吞到 EOF（静默截断）。
-                    let before = self.pos;
-                    self.stmt();
-                    if self.pos == before {
-                        self.error_node();
-                    }
-                    self.finish();
-                    return;
-                }
-            }
-            "no_grad" => {
-                if self.at(SyntaxKind::DoKw) {
-                    self.bump();
-                } else if self.at(SyntaxKind::LBrace) {
-                    self.bump();
-                    self.stmt_list(&[SyntaxKind::RBrace]);
-                    self.eat(SyntaxKind::RBrace);
-                    self.finish();
-                    return;
-                }
-            }
-            _ => {}
-        }
-        if self.at(SyntaxKind::LBrace) {
-            self.bump();
-            self.stmt_list(&[SyntaxKind::RBrace]);
-            self.eat(SyntaxKind::RBrace);
-            self.finish();
-            return;
-        }
-        if self.at(SyntaxKind::LParen) {
-            self.call_args();
-        }
-        self.eat(SyntaxKind::Newline);
-        self.stmt_list(&[SyntaxKind::EndKw]);
-        self.eat(SyntaxKind::EndKw);
-        self.finish();
-    }
-
-    /// `transaction … [compensation …] end`：事务块（spec §9.3）。
-    ///
-    /// 形状：`TransactionStmt[transaction, 体语句…, compensation, 补偿语句…, end]`。
-    /// `compensation` 是上下文关键字（Ident token），编译期即可确定体与补偿的边界；
-    /// 两段各自的语句都是本节点的直属子节点，由 HIR lowering 分成两个块。
-    fn transaction_stmt(&mut self) {
-        self.start(SyntaxKind::TransactionStmt);
-        self.bump(); // transaction
-        if self.at(SyntaxKind::LBrace) {
-            self.bump();
-            loop {
-                self.flush_ws();
-                match self.cur() {
-                    None | Some(SyntaxKind::RBrace) => break,
-                    Some(SyntaxKind::Newline) => {
-                        self.bump();
-                    }
-                    Some(SyntaxKind::Ident) if self.text_at(self.pos) == "compensation" => {
-                        break;
-                    }
-                    _ => {
-                        let before = self.pos;
-                        self.stmt();
-                        if self.pos == before {
-                            self.error_node();
-                        }
-                    }
-                }
-            }
-            if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "compensation" {
-                self.bump();
-                if self.at(SyntaxKind::LBrace) {
-                    self.bump();
-                    self.stmt_list(&[SyntaxKind::RBrace]);
-                    self.eat(SyntaxKind::RBrace);
-                    while self.at(SyntaxKind::Newline) {
-                        self.bump();
-                    }
-                    self.eat(SyntaxKind::RBrace);
-                } else {
-                    self.stmt_list(&[SyntaxKind::RBrace]);
-                    self.eat(SyntaxKind::RBrace);
-                }
-            } else {
-                self.eat(SyntaxKind::RBrace);
-            }
-            self.finish();
-            return;
-        }
-        self.eat(SyntaxKind::Newline);
-        loop {
-            self.flush_ws();
-            match self.cur() {
-                None | Some(SyntaxKind::EndKw) => break,
-                Some(SyntaxKind::Newline) => {
-                    self.bump();
-                }
-                Some(SyntaxKind::Ident) if self.text_at(self.pos) == "compensation" => break,
-                _ => {
-                    let before = self.pos;
-                    self.stmt();
-                    if self.pos == before {
-                        self.error_node();
-                    }
-                }
-            }
-        }
-        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "compensation" {
-            self.bump(); // compensation
-            self.eat(SyntaxKind::Newline);
-            self.stmt_list(&[SyntaxKind::EndKw]);
-        }
-        self.eat(SyntaxKind::EndKw);
-        self.finish();
-    }
-
-    /// `shared name: [dtype; len]`：kernel 体的工作组共享内存声明。
-    ///
-    /// 形状：`KernelSharedDecl[shared, Ident, :, TypeRef([dtype; len])]`。
-    /// dtype 与长度属于语义，由 HIR lowering 解析；这里只保留结构，
-    /// 使 `shared` 不再落成 `Variable("shared")` 加一串错误节点。
-    fn kernel_shared_decl(&mut self) {
-        self.start(SyntaxKind::KernelSharedDecl);
-        self.bump(); // shared
-        if self.at(SyntaxKind::Ident) {
-            self.bump();
-        }
-        self.eat(SyntaxKind::Colon);
-        // 类型注解整体保留为 TypeRef 子树（与其余声明头同一策略）。
-        self.type_ref();
-        self.finish();
-    }
-
-    /// ADR §7 effect row: comma-separated registered labels after the return type.
-    fn effect_row_spec(&mut self) {
-        self.start(SyntaxKind::EffectRowSpec);
-        loop {
-            if self.at_stmt_end() || self.at(SyntaxKind::LBrace) || self.eof() {
-                break;
-            }
-            if !self.at(SyntaxKind::Ident) {
-                self.error_node_with_message("expected an effect row label");
-                self.bump();
-                continue;
-            }
-            self.bump();
-            if !self.eat(SyntaxKind::Comma) {
-                break;
-            }
-            if self.at_stmt_end() || self.at(SyntaxKind::LBrace) || self.eof() {
-                self.empty_error_node_with_message("expected an effect row label after ','");
-                break;
-            }
-        }
-        self.finish();
-    }
-
     /// `spawn <expr>`：表达式位置的并发任务构造（语句位置走同一实现）。
     ///
     /// 目标形状对齐 `旧前端::emit_spawn_w`：
@@ -1195,7 +1080,7 @@ impl<'a> Parser<'a> {
     fn spawn_expr(&mut self) {
         self.start(SyntaxKind::SpawnExpr);
         self.bump(); // spawn
-        if self.at(SyntaxKind::DoKw) {
+        if self.legacy_mode() && self.at(SyntaxKind::DoKw) {
             self.start(SyntaxKind::Expr);
             self.start(SyntaxKind::ClosureExpr);
             self.bump(); // do
@@ -1866,11 +1751,14 @@ impl<'a> Parser<'a> {
             // 花括号块体：语句直属 ClosureExpr 节点（与 旧前端 emit_block_w 同形）。
             self.brace_stmt_block();
         } else if self.inline_closure_body_is_expr() {
-            // 行内表达式体：fn(f, x) f(f(x)) end（end 可有可无，两者都接受）。
             self.expr(0);
-            self.eat(SyntaxKind::EndKw);
-        } else {
+            if self.legacy_mode() {
+                self.eat(SyntaxKind::EndKw);
+            }
+        } else if self.legacy_mode() {
             self.closure_block_body();
+        } else {
+            self.empty_error_node_with_message("expected a closure body");
         }
         self.finish();
     }

@@ -406,13 +406,13 @@ fn async_io_reactor_tcp_multiplexing_sleep_and_timeout() {
 fn spawn_mora_task_cooperatively_cancels_loop_and_preserves_cancelled_in_transaction() {
     // 1. Infinite loop in spawned Mora task cooperatively yields Cancelled when context is cancelled
     let loop_src = r#"
-let spin = fn()
+let spin = fn() {
   let i = 0i
-  while true
+  while true {
     i = i + 1i
-  end
+  }
   i
-end
+}
 spin
 "#;
     let (prog, _w) = mora::test_support::pipeline::compile(loop_src).expect("compile spin");
@@ -435,18 +435,19 @@ spin
 
     // 2. Cancelled execution inside a Mora transaction preserves MoraError::Cancelled
     let tx_src = r#"
-let tx_spin = fn()
+let tx_spin = fn() {
   let x = 0i
-  transaction
+  transaction {
     x = 1i
-    while true
+    while true {
       x = x + 1i
-    end
-  compensation
-    x = 99i
-  end
+    }
+    compensation {
+      x = 99i
+    }
+  }
   x
-end
+}
 tx_spin
 "#;
     let (tx_prog, _w) = mora::test_support::pipeline::compile(tx_src).expect("compile tx_spin");
@@ -477,17 +478,17 @@ fn parallel_workers_run_on_task_scheduler_with_deterministic_merge_and_error_pro
     let merge_src = r#"
 merge_with("sum", "add")
 let sum = 0i
-parallel
-  worker w1 do
+parallel {
+  worker w1 {
     sum = 10i
-  end
-  worker w2 do
+  }
+  worker w2 {
     sum = 20i
-  end
-  worker w3 do
+  }
+  worker w3 {
     sum = 30i
-  end
-end
+  }
+}
 sum
 "#;
     let (prog, _w) =
@@ -512,14 +513,14 @@ sum
     // 3. Error raised by one parallel worker propagates cleanly as MoraError::Runtime
     let err_src = r#"
 let x = 0i
-parallel
-  worker w1 do
+parallel {
+  worker w1 {
     x = 1i
-  end
-  worker w2 do
+  }
+  worker w2 {
     x = 1i / 0i
-  end
-end
+  }
+}
 x
 "#;
     let (err_prog, _w) =

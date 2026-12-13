@@ -242,10 +242,10 @@ fn pipeline_missing_arrow_message_is_contextual() {
 #[test]
 fn pipeline_unexpected_token_messages_have_exactly_one_position() {
     assert_eq!(
-        pipeline::syntax_errors("for x in xs junk junk2 end"),
+        pipeline::syntax_errors("for x in xs § ¥ { }"),
         vec![
-            "Unexpected character 'junk' at line 1, column 13".to_string(),
-            "Unexpected character 'junk2' at line 1, column 18".to_string(),
+            "Unexpected character '§' at line 1, column 13".to_string(),
+            "Unexpected character '¥' at line 1, column 15".to_string(),
         ]
     );
     assert_eq!(
@@ -273,11 +273,8 @@ fn pipeline_empty_match_arm_body_message_is_exact() {
 #[test]
 fn malformed_recovery_families_are_pipeline_syntax_errors() {
     let cases = [
-        ("impl Foo for Bar junk junk\nend", "impl header"),
-        (
-            "for x\n  print(1)\nend",
-            "expected 'in' after for-loop binding",
-        ),
+        ("impl Foo for Bar junk junk {}", "impl header"),
+        ("for x {\n}", "expected 'in' after for-loop binding"),
         (
             "struct S {\n  junk junk\n}\n",
             "expected ':' after struct field name",

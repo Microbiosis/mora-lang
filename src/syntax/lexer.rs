@@ -12,7 +12,7 @@ use crate::common::span::SourceSpan;
 use super::kind::SyntaxKind;
 
 pub use keywords::keyword;
-pub(crate) use keywords::legacy_keyword;
+pub(crate) use keywords::lossless_keyword;
 pub use scan::lex;
 
 /// Lexical classification for a significant v2 token.

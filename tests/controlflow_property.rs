@@ -227,21 +227,21 @@ fn render_stmts(stmts: &[Stmt], depth: usize, out: &mut String) {
                 ));
             }
             Stmt::If(c, thn, els) => {
-                out.push_str(&format!("{}if {}\n", indent(depth), render_cond(c)));
+                out.push_str(&format!("{}if {} {{\n", indent(depth), render_cond(c)));
                 render_stmts(thn, depth + 1, out);
-                out.push_str(&format!("{}else\n", indent(depth)));
+                out.push_str(&format!("{}}} else {{\n", indent(depth)));
                 render_stmts(els, depth + 1, out);
-                out.push_str(&format!("{}end\n", indent(depth)));
+                out.push_str(&format!("{}}}\n", indent(depth)));
             }
             Stmt::For(n, body) => {
                 // 循环变量命名为 `_i`，固定名不与 a/b/c 冲突
                 out.push_str(&format!(
-                    "{}for _i in range(0, {}, 1)\n",
+                    "{}for _i in range(0, {}, 1) {{\n",
                     indent(depth),
                     *n as i64
                 ));
                 render_stmts(body, depth + 1, out);
-                out.push_str(&format!("{}end\n", indent(depth)));
+                out.push_str(&format!("{}}}\n", indent(depth)));
             }
             Stmt::Break => out.push_str(&format!("{}break\n", indent(depth))),
             Stmt::Continue => out.push_str(&format!("{}continue\n", indent(depth))),

@@ -1235,7 +1235,7 @@ if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquot
 sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-`quote` / `quasiquote` 是编译期宏模板记号，不是运行期代码值入口。旧 `task` / `then` / `end` / `do` / `import` 不是 v2 目标语法。生产现状（非 v2 契约）：生产管线当前仍使用无损解析器；R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态。`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明；不得把当前接受行为描述为 v2 语义。
+`quote` / `quasiquote` 是编译期宏模板记号，不是运行期代码值入口。旧 `task` / `then` / `end` / `do` / `import` 不是 v2 语法，生产 v2 前端将它们按普通标识符处理，并在编译期拒绝具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块。生产不存在旧前端兼容分支或 fallback interpreter。
 
 **运算符**:
 
@@ -1606,7 +1606,7 @@ if impl in io kernel let loop match mod mut nil perform pure pub quote quasiquot
 sleep spawn stm struct sync_threads trait true type unpack use where while
 ```
 
-`quote` / `quasiquote` 是编译期宏模板记号；旧 `task` / `then` / `end` / `do` / `import` 不是 v2 目标语法。生产无损解析器在 R5-2 切换前仅接受 `then` 分支、无花括号 `end` 块和 `do … end` 块这些历史形态；`task` 与 `import` 按普通标识符处理，不接受具名 `task` 声明或 `import` 声明。
+`quote` / `quasiquote` 是编译期宏模板记号；旧 `task` / `then` / `end` / `do` / `import` 不是 v2 语法。生产 v2 前端将它们按普通标识符处理，并在编译期拒绝历史块形态与声明。
 
 ### B. 内置类型完整列表
 

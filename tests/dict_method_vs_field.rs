@@ -193,7 +193,7 @@ fn dict_get_semantics_unchanged() {
 #[test]
 fn iterating_a_dict_still_typechecks() {
     let src = "let d = {a: 1, b: 2}\nlet t = 0\nlet ks = d.keys()\nlet i = 0\n\
-               while i < 2\n  let v = d[ks[i]]\n  let contribution = if v != nil then v else 0 end\n  let t = t + contribution\n  let i = i + 1\nend\nt\n";
+               while i < 2 {\n  let v = d[ks[i]]\n  let contribution = if v != nil { v } else { 0 }\n  let t = t + contribution\n  let i = i + 1\n}\nt\n";
     match run(src) {
         Ok(Value::Int(i)) => assert_eq!(i, 3),
         Ok(other) => panic!("实得 {other:?}"),

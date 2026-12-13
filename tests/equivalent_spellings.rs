@@ -101,7 +101,7 @@ fn pairs() -> Vec<(&'static str, String, &'static str)> {
         // ── `keys` / `values` 必须按下标对齐 ───────────────────────────
         // `keys()` 与 `values()` 曾各自独立排序（一个对、一个错就会错配）。
         ("keys_values_aligned_by_index",
-         "let d = {a: 1, b: 2, c: 3}\nlet ks = d.keys()\nlet vs = d.values()\nlet ok = 1\nlet i = 0\nwhile i < 3\n  if vs[i] != d.get(ks[i]) then\n    let ok = 0\n  end\n  let i = i + 1\nend\nok\n".into(), "1"),
+         "let d = {a: 1, b: 2, c: 3}\nlet ks = d.keys()\nlet vs = d.values()\nlet ok = 1\nlet i = 0\nwhile i < 3 {\n  if vs[i] != d.get(ks[i]) {\n    let ok = 0\n  }\n  let i = i + 1\n}\nok\n".into(), "1"),
     ]
 }
 

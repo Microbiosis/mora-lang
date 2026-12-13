@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_676;
+const EXPECTED_NEW_PASSED: u64 = 2_682;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 575);
+    assert_eq!(ledger.entries.len(), 581);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 537);
+    assert_eq!(additions.len(), 543);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -756,6 +756,12 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/effect_row_spec.rs::omitted_effect_row_accepts_pure_body",
         "tests/effect_row_spec.rs::omitted_effect_row_rejects_effectful_body",
         "tests/lsp_no_reparse.rs::assignment_index_expression_supports_references_hover_and_rename",
+        "tests/cutover_v2.rs::only_v2_pipeline_entrypoints_remain",
+        "tests/cutover_v2.rs::removed_legacy_files_and_symbols_are_absent",
+        "tests/cutover_v2.rs::production_lexer_treats_removed_keywords_as_identifiers",
+        "tests/cutover_v2.rs::production_pipeline_rejects_legacy_block_forms",
+        "tests/cutover_v2.rs::v2_block_syntax_compiles_and_runs",
+        "tests/cutover_v2.rs::runtime_and_typed_results_remain_precompiled_and_fail_closed",
     ];
     expected.sort();
     assert_eq!(actual, expected);

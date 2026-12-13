@@ -20,8 +20,12 @@ impl super::Parser<'_> {
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump(); // {
-        } else {
+        } else if self.legacy_mode() {
             self.eat(SyntaxKind::Newline);
+        } else {
+            self.empty_error_node_with_message("expected '{' after select");
+            self.finish();
+            return;
         }
         let stop = if brace_form {
             SyntaxKind::RBrace
@@ -53,7 +57,7 @@ impl super::Parser<'_> {
                             self.bump();
                             self.stmt_list(&[SyntaxKind::RBrace]);
                             self.eat(SyntaxKind::RBrace);
-                        } else if self.at(SyntaxKind::DoKw) {
+                        } else if self.legacy_mode() && self.at(SyntaxKind::DoKw) {
                             self.bump(); // do
                             self.eat(SyntaxKind::Newline);
                             self.stmt_list(&[SyntaxKind::EndKw]);

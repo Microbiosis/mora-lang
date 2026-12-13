@@ -1,46 +1,19 @@
-//! 核心内核架构守卫（单一 cutover 阶段）。
+//! 核心内核架构守卫。
 //!
 //! 本文件是 docs/core-kernel-contract.md 的可执行化身：只读源码文本，不依赖任何
-//! 外部 crate，也不改动 src/。全部规则的目标状态都是「干净」的：
-//! - 依赖矩阵：禁止边命中数目标 0；
-//! - 旧栈符号：ParserV3 / MirWitness / check_program_witnesses / hir_check 出现数目标 0；
+//! 外部 crate，也不改动 src/。所有断言均为常驻结构约束：
+//! - 依赖矩阵：禁止边命中数必须为 0；
+//! - 旧栈符号与路径：出现数必须为 0，路径必须不存在；
 //! - 单一事实源：数据模型 / 求解器 / 形状代数只允许位于指定 home；
-//! - 单文件预算：核心四组每文件有效行 <= 2000；runtime 与 value 只降不增；
-//! - 迁移期对照门禁：tests/ 下 9 个过渡门禁文件必须不存在
-//!
-//! 旧栈（parser_v3 / mir::witness / typeck::check_mir / typeck::hm / dispatch /
-//! lsp::parsed_doc_v3）已在 v0.113.0 C2b 从源码树删除；本守卫中旧栈符号基线全部为 0、
-//! 旧栈路径全部按「必须不存在」严格断言。
-//!
-//! CUTOVER_COMPLETE = true（本轮结构收口完成）：
-//! 1. 数据模型 home：Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp
-//!    / EffectRow / TypeHint 的定义唯一落在 src/common/types/，算法在
-//!    src/typeck/model/；hir / mir / runtime 只依赖 common::types，不再依赖 typeck；
-//! 2. 单文件预算：hir/lower.rs / mir/control/{ir,codec}.rs / typeck/hir_hm/mod.rs
-//!    已按职责拆分为多个文件，核心四组每文件有效行 <= 2000；
-//! 3. 依赖矩阵、旧栈符号/路径、迁移期对照门禁全部严格清零，ALLOW 为空。
+//! - 单文件预算：核心组每文件有效行 <= 2000；runtime 与 value 只降不增；
+//! - 前端 v2：中立 TypeckResults、编译期卫生宏单轨、预编译运行期、v7 与旧栈删除。
 //!
 //! 值层形状计算（runtime/compute_dag.rs）属 runtime 独立职责，不在 shape-algebra
 //! 规则的 scope 内；归属证据见 docs/core-kernel-contract.md §5.3 与
 //! docs/decisions/runtime-value-shape.md（已决策：两套表示、两个入口、不共享）。
-//!
-//! D1 定稿：
-//! - `parse_hir` 为已定稿签名（Result<HirProgram, Vec<HirLowerError>>），契约逐字一致；
-//! - 宏展开阶段已决策（运行期宏调用；编译期卫生宏是 P6-5 计划项），`src/` 不得出现
-//!   `expand_hir_macros`（严格 0，防假实现），运行期宏路径由测试覆盖；
-//! - 契约不再登记任何未落地项（无 FIXME 行、完成判据无未勾选项）。
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-
-/// 单一阶段名：本仓不再有多阶段编号。ALLOW 条目的 phase 只能是这个值。
-const CURRENT_PHASE: &str = "cutover";
-
-/// cutover 是否已完成：true = 严格口径。
-///
-/// 严格口径下：ALLOW 必须为空、旧栈符号计数严格 0、旧栈路径必须不存在、依赖禁止边
-/// 目标 0、数据模型唯一位于 src/common/、核心四组单文件有效行 <= 2000。
-const CUTOVER_COMPLETE: bool = true;
 
 /// MORABC02 wire version; checked against the codec's public constant below.
 const BYTECODE_VERSION: u16 = 7;
@@ -48,37 +21,15 @@ const BYTECODE_VERSION: u16 = 7;
 /// 契约文档路径（相对仓库根）。
 const CONTRACT_DOC: &str = "docs/core-kernel-contract.md";
 
-// ======================================================================
-// 允许清单：只允许登记「当前真实存在、必须在 cutover 内清零」的基线项。
-// ======================================================================
-
-/// 一条允许项：规则名 + 违规定位（文件路径；旧栈符号规则用符号名）+ 阶段。
-struct Allow {
-    rule: &'static str,
-    path: &'static str,
-    phase: &'static str,
-}
-
-const ALLOW: &[Allow] = &[];
-// CUTOVER_COMPLETE = true 后允许清单必须为空：上面 13 条已逐条修复（数据模型迁
-// src/common/types/、四个超大文件拆分、依赖边清零、Tensor 形状代数归属核实），
-// 每条对应的源码事实都已落到目标状态，本清单不再保留任何基线项。
-/// 旧栈符号的实测基线（出现行数）：C2b 删除后全部为 0。
-///
-/// 基线即目标 0：非 CUTOVER_COMPLETE 分支断言「当前 <= 基线」，基线为 0 时等价于
-/// 严格 0（旧栈符号不允许以任何形式回到 src/）。
-const LEGACY_SYMBOL_BASELINE: &[(&str, usize)] = &[
-    ("ParserV3", 0),
-    ("MirWitness", 0),
-    ("check_program_witnesses", 0),
-    ("hir_check", 0),
+/// 旧栈符号必须完全退出源码树。
+const LEGACY_SYMBOLS: &[&str] = &[
+    "ParserV3",
+    "MirWitness",
+    "check_program_witnesses",
+    "hir_check",
 ];
 
-/// 旧栈路径台账（与 target/legacy-archive/MANIFEST.md 的 23 文件一一对应，目录按目录记）。
-///
-/// 除 src/typeck/hir_check.rs 已删除外，其余在 C2 切换提交中一次性删除；
-/// src/mir/control/lower.rs 依赖 lower_typed 接管后才能删（见 contract §8）。
-/// 非 CUTOVER_COMPLETE 时只打印仍存在的项，CUTOVER_COMPLETE 后严格断言全部不存在。
+/// 旧栈路径台账：所有条目必须保持不存在。
 const LEGACY_STACK_PATHS: &[&str] = &[
     "src/lexer.rs",
     "src/parser.rs",
@@ -97,7 +48,7 @@ const LEGACY_STACK_PATHS: &[&str] = &[
 /// 已删除的旧栈单项（严格断言不存在；不参与上面的待删台账）。
 const DELETED_LEGACY_SINGLE_FILES: &[&str] = &["src/typeck/hir_check.rs"];
 
-/// 迁移期对照门禁测试：cutover 完成后这些文件必须不存在。
+/// 旧迁移期对照门禁测试：所有条目必须保持不存在。
 const MIGRATION_GATE_TESTS: &[&str] = &[
     "tests/hir_hm_differential.rs",
     "tests/hir_structure_differential.rs",
@@ -189,7 +140,7 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/value/tensor/ops.rs", 473),
 ];
 
-/// 数据模型的单一 home（cutover 目标目录）。
+/// 数据模型的单一 home。
 const DATA_MODEL_HOME: &str = "src/common/";
 
 /// 数据模型类型：各必须恰有 1 处定义（pub enum / pub struct 定义行）。
@@ -207,7 +158,7 @@ const SOLVER_LEGACY_PREFIX: &str = "src/typeck/hm/";
 
 /// Tensor 形状代数的唯一 home。
 const SHAPE_ALGEBRA_HOME: &str = "src/typeck/tensor_rules/";
-/// 形状代数标记：出现位置只能落在 SHAPE_ALGEBRA_HOME 或 ALLOW 中。
+/// 形状代数标记：出现位置只能落在 SHAPE_ALGEBRA_HOME。
 const SHAPE_ALGEBRA_MARKERS: &[&str] = &["broadcast_tensor_shapes", "contract_dim", "matmul_shape"];
 
 /// 值层形状函数（执行期具体维度）：定义唯一 home。
@@ -307,96 +258,73 @@ const HIR_LOWER_ERROR_TRAIT_IMPLS: &[&str] = &[
     "impl std::error::Error for HirLowerError",
 ];
 
-/// API 当前实现状态。
-///
-/// 本阶段（D1 定稿后）全部条目都是 PresentFinal：不存在过渡实现，也不存在未实现项。
-/// PresentTransitional 保留为状态表词汇（本阶段无条目使用，故对本守卫允许暂未构造），
-/// 以表达「过渡签名」这一历史状态；Absent 分支已随契约缺口清单清零而删除。
-#[allow(dead_code)]
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum ApiStatus {
-    /// 过渡实现已存在，锁死签名未落地。
-    PresentTransitional,
-    /// 锁死签名已落地。
-    PresentFinal,
-}
-
-struct PlannedApi {
+struct LockedApi {
     name: &'static str,
     target_file: &'static str,
-    status: ApiStatus,
     /// 代码存在性探针：能在 src/ 文本里找到即视为已实现。
     code_probe: &'static str,
 }
 
-const PLANNED_APIS: &[PlannedApi] = &[
-    PlannedApi {
+const LOCKED_APIS: &[LockedApi] = &[
+    LockedApi {
         name: "VirtualModules",
         target_file: "src/typeck/modules/mod.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub type VirtualModules",
     },
-    PlannedApi {
+    LockedApi {
         name: "parse_hir",
         target_file: "src/hir/lower/mod.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub fn parse_hir(",
     },
-    PlannedApi {
+    LockedApi {
         name: "HirLowerError",
         target_file: "src/hir/error.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub struct HirLowerError",
     },
-    PlannedApi {
+    LockedApi {
         name: "elaborate",
         target_file: "src/typeck/elaborate.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub fn elaborate(",
     },
-    PlannedApi {
+    LockedApi {
         name: "elaborate_for_lsp",
         target_file: "src/typeck/elaborate.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub fn elaborate_for_lsp(",
     },
-    PlannedApi {
+    LockedApi {
         name: "lower_typed",
         target_file: "src/mir/control/lower/mod.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub fn lower_typed(",
     },
-    PlannedApi {
+    LockedApi {
         name: "CompiledProgram",
         target_file: "src/pipeline.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub struct CompiledProgram",
     },
-    PlannedApi {
+    LockedApi {
         name: "compile_source",
         target_file: "src/pipeline.rs",
-        status: ApiStatus::PresentFinal,
         code_probe: "pub fn compile_source(",
     },
 ];
 
 /// 契约文档必须具备的章节标题（防文档被裁剪后守卫失去依据）。
 const REQUIRED_DOC_SECTIONS: &[&str] = &[
-    "## 1. 契约地位与阶段",
+    "## 1. 契约地位与不变量",
     "## 2. 唯一执行管线（7 段 + owner）",
     "## 3. 锁死签名",
     "## 4. 依赖方向 DAG",
     "## 5. 单一事实源所有权表",
     "## 6. 10 范式矩阵",
     "## 7. 规模预算",
-    "## 8. 本阶段立即删除清单",
+    "## 8. 旧栈与动态代码删除清单",
     "## 9. 验证命令",
     "## 10. 性能与门禁基线",
-    "## 11. cutover 完成判据",
+    "## 11. 常驻结构判据",
 ];
 
 /// 删除清单章节的标题（守卫从该标题起抽取到下一个二级标题）。
-const DELETE_LIST_HEADING: &str = "## 8. 本阶段立即删除清单";
+const DELETE_LIST_HEADING: &str = "## 8. 旧栈与动态代码删除清单";
 
 // ======================================================================
 // 通用读取工具
@@ -481,36 +409,6 @@ fn src_files() -> Vec<SourceFile> {
     collect_rust_files(&manifest_dir().join("src"), &mut files);
     files.sort_by(|left, right| left.rel.cmp(&right.rel));
     files
-}
-
-// ======================================================================
-// ALLOW 查询与策略
-// ======================================================================
-
-fn allow_for(rule: &str, path: &str) -> Option<&'static Allow> {
-    ALLOW
-        .iter()
-        .find(|allow| allow.rule == rule && allow.path == path)
-}
-
-fn allow_phase_error(allow: &Allow) -> Option<String> {
-    if allow.phase == CURRENT_PHASE {
-        None
-    } else {
-        Some(format!(
-            "ALLOW 条目 rule={} path={} 的 phase 只能是 {CURRENT_PHASE}，当前是 {}",
-            allow.rule, allow.path, allow.phase
-        ))
-    }
-}
-
-/// 规则名是否属于「依赖矩阵」规则集（用于未使用条目检查）。
-fn is_dependency_rule(rule: &str) -> bool {
-    DEPENDENCY_FORBIDDEN.iter().any(|(source, targets)| {
-        targets
-            .iter()
-            .any(|target| format!("{source}->{target}") == rule)
-    })
 }
 
 // ======================================================================
@@ -704,96 +602,25 @@ fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
         .collect()
 }
 
-fn check_allow_entries() -> Vec<String> {
-    let mut problems = Vec::new();
-    let mut seen: BTreeSet<(&str, &str)> = BTreeSet::new();
-    for allow in ALLOW {
-        if let Some(error) = allow_phase_error(allow) {
-            problems.push(error);
-        }
-        if !seen.insert((allow.rule, allow.path)) {
-            problems.push(format!(
-                "ALLOW 条目重复: rule={} path={}",
-                allow.rule, allow.path
-            ));
-        }
-    }
-    problems
-}
-
 #[test]
-fn allow_list_only_contains_cutover_entries() {
-    let mut problems = check_allow_entries();
-    if CUTOVER_COMPLETE && !ALLOW.is_empty() {
+fn dependency_edges_are_clean() {
+    let hits = dependency_hits(&src_files());
+    let mut rule_hits: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for hit in &hits {
+        *rule_hits.entry(&hit.rule).or_default() += hit.count;
         problems.push(format!(
-            "cutover 已完成（CUTOVER_COMPLETE = true）时 ALLOW 必须清空，当前仍有 {} 条",
-            ALLOW.len()
+            "依赖矩阵违规（目标 0）: rule={} path={} 命中 {} 次，例如 {}",
+            hit.rule, hit.path, hit.count, hit.sample
         ));
     }
-    println!(
-        "ALLOW 条目数：{}（phase 只允许 {CURRENT_PHASE}{}）",
-        ALLOW.len(),
-        if CUTOVER_COMPLETE {
-            "；cutover 已完成，目标 0"
-        } else {
-            "；切换提交前有效"
-        }
-    );
-    for allow in ALLOW {
-        println!(
-            "  ALLOW {} {} phase={}",
-            allow.rule, allow.path, allow.phase
-        );
-    }
-    assert!(
-        problems.is_empty(),
-        "允许清单不合法：\n{}",
-        problems.join("\n")
-    );
-}
 
-#[test]
-fn dependency_matrix_has_no_unallowed_edges() {
-    let files = src_files();
-    let hits = dependency_hits(&files);
-    let mut problems = Vec::new();
-    let mut used_allows: BTreeSet<(&str, &str)> = BTreeSet::new();
-    let mut rule_hits: BTreeMap<String, (usize, usize)> = BTreeMap::new();
-
-    for hit in &hits {
-        let entry = rule_hits.entry(hit.rule.clone()).or_insert((0, 0));
-        entry.0 += hit.count;
-        match allow_for(&hit.rule, &hit.path) {
-            Some(allow) => {
-                if let Some(error) = allow_phase_error(allow) {
-                    problems.push(error);
-                }
-                used_allows.insert((allow.rule, allow.path));
-                entry.1 += 1;
-            }
-            None => problems.push(format!(
-                "依赖矩阵违规（目标 0，未登记 ALLOW）: rule={} path={} 命中 {} 次，例如 {}",
-                hit.rule, hit.path, hit.count, hit.sample
-            )),
-        }
-    }
-
-    // 未使用 / 多余的依赖规则 ALLOW 必须删除（剩余命中为 0 时规则自动变为严格 0）。
-    for allow in ALLOW.iter().filter(|allow| is_dependency_rule(allow.rule)) {
-        if !used_allows.contains(&(allow.rule, allow.path)) {
-            problems.push(format!(
-                "ALLOW 条目已过期（该文件当前无此项违规，请删除）: rule={} path={}",
-                allow.rule, allow.path
-            ));
-        }
-    }
-
-    println!("依赖矩阵命中基线（目标 0）：");
-    for (rule, (hits, allowed)) in &rule_hits {
-        println!("  规则 {rule}: 命中 {hits} 次，ALLOW 文件 {allowed} 个");
+    println!("依赖矩阵命中（目标 0）：");
+    for (rule, count) in &rule_hits {
+        println!("  规则 {rule}: 命中 {count} 次");
     }
     if rule_hits.is_empty() {
-        println!("  全部禁止边命中 0：依赖矩阵已严格达标");
+        println!("  全部禁止边命中 0");
     }
 
     assert!(
@@ -847,29 +674,19 @@ fn single_source_of_truth_locations() {
     let files = src_files();
     let mut problems = Vec::new();
 
-    // 数据模型：各恰 1 处定义，且只能位于 DATA_MODEL_HOME（否则需 ALLOW）。
+    // 数据模型：各恰 1 处定义，且只能位于 DATA_MODEL_HOME。
     for pattern in DATA_MODEL_TYPES {
         let definitions = definition_lines(&files, pattern);
         let label = pattern.trim();
         match definitions.len() {
             1 => {
                 let (path, line) = &definitions[0];
-                if !path.starts_with(DATA_MODEL_HOME) {
-                    match allow_for("data-model-home", path) {
-                        Some(allow) => {
-                            if let Some(error) = allow_phase_error(allow) {
-                                problems.push(error);
-                            }
-                            println!(
-                                "数据模型 {label}: 定义在 {path}:{line}（cutover 内迁往 {DATA_MODEL_HOME}）"
-                            );
-                        }
-                        None => problems.push(format!(
-                            "数据模型 {label} 必须定义在 {DATA_MODEL_HOME}，当前在 {path}:{line} 且未登记 ALLOW"
-                        )),
-                    }
-                } else {
+                if path.starts_with(DATA_MODEL_HOME) {
                     println!("数据模型 {label}: {path}:{line}");
+                } else {
+                    problems.push(format!(
+                        "数据模型 {label} 必须定义在 {DATA_MODEL_HOME}，当前在 {path}:{line}"
+                    ));
                 }
             }
             0 => problems.push(format!(
@@ -881,8 +698,7 @@ fn single_source_of_truth_locations() {
         }
     }
 
-    // HM 求解器：各恰 1 处定义，且不得留在旧 hm/（否则需 ALLOW）。
-    let mut solver_allows_used: BTreeSet<(&str, &str)> = BTreeSet::new();
+    // HM 求解器：各恰 1 处定义，且不得留在旧 hm/。
     for pattern in SOLVER_FUNCTIONS {
         let definitions = definition_lines_containing(&files, pattern);
         let label = pattern.trim();
@@ -890,20 +706,9 @@ fn single_source_of_truth_locations() {
             1 => {
                 let (path, line) = &definitions[0];
                 if path.starts_with(SOLVER_LEGACY_PREFIX) {
-                    match allow_for("solver-legacy-home", path) {
-                        Some(allow) => {
-                            if let Some(error) = allow_phase_error(allow) {
-                                problems.push(error);
-                            }
-                            solver_allows_used.insert((allow.rule, allow.path));
-                            println!(
-                                "求解器 {label}: 定义在 {path}:{line}（cutover 内迁出 {SOLVER_LEGACY_PREFIX}）"
-                            );
-                        }
-                        None => problems.push(format!(
-                            "求解器 {label} 不得定义在 {SOLVER_LEGACY_PREFIX}，当前 {path}:{line} 且未登记 ALLOW"
-                        )),
-                    }
+                    problems.push(format!(
+                        "求解器 {label} 不得定义在 {SOLVER_LEGACY_PREFIX}，当前 {path}:{line}"
+                    ));
                 } else {
                     println!("求解器 {label}: {path}:{line}");
                 }
@@ -914,19 +719,8 @@ fn single_source_of_truth_locations() {
             )),
         }
     }
-    for allow in ALLOW
-        .iter()
-        .filter(|allow| allow.rule == "solver-legacy-home")
-    {
-        if !solver_allows_used.contains(&(allow.rule, allow.path)) {
-            problems.push(format!(
-                "solver-legacy-home ALLOW 条目已过期（请删除）: path={}",
-                allow.path
-            ));
-        }
-    }
 
-    // 形状代数：标记文本只允许出现在 tensor_rules/（否则需 ALLOW）。
+    // 形状代数：标记文本只允许出现在 tensor_rules/。
     //
     // scope 只覆盖类型层（syntax / hir / typeck / mir / common）：runtime 与 value
     // 是值层，形状是运行期 usize 具体维度（compute_dag 的 matmul_shape_dag /
@@ -934,7 +728,6 @@ fn single_source_of_truth_locations() {
     // DimExpr 符号代数在表示、依赖方向与产出（约束 vs 具体形状）上都不同源，
     // 属 runtime 独立职责；不得让 runtime 依赖 typeck。证据见
     // docs/core-kernel-contract.md §5.3。
-    let mut marker_allows_used: BTreeSet<(&str, &str)> = BTreeSet::new();
     for file in &files {
         if file.rel.starts_with("src/runtime/") || file.rel.starts_with("src/value/") {
             continue;
@@ -945,37 +738,10 @@ fn single_source_of_truth_locations() {
                 matched.push(marker);
             }
         }
-        if matched.is_empty() {
-            continue;
-        }
-        if file.rel.starts_with(SHAPE_ALGEBRA_HOME) {
-            continue;
-        }
-        match allow_for("shape-algebra-home", &file.rel) {
-            Some(allow) => {
-                if let Some(error) = allow_phase_error(allow) {
-                    problems.push(error);
-                }
-                marker_allows_used.insert((allow.rule, allow.path));
-                println!(
-                    "形状代数标记 {:?}: {}（cutover 内清出 {SHAPE_ALGEBRA_HOME}）",
-                    matched, file.rel
-                );
-            }
-            None => problems.push(format!(
-                "形状代数标记 {:?} 只能位于 {SHAPE_ALGEBRA_HOME}，当前出现在 {} 且未登记 ALLOW",
-                matched, file.rel
-            )),
-        }
-    }
-    for allow in ALLOW
-        .iter()
-        .filter(|allow| allow.rule == "shape-algebra-home")
-    {
-        if !marker_allows_used.contains(&(allow.rule, allow.path)) {
+        if !matched.is_empty() && !file.rel.starts_with(SHAPE_ALGEBRA_HOME) {
             problems.push(format!(
-                "shape-algebra-home ALLOW 条目已过期（请删除）: path={}",
-                allow.path
+                "形状代数标记 {:?} 只能位于 {SHAPE_ALGEBRA_HOME}，当前出现在 {}",
+                matched, file.rel
             ));
         }
     }
@@ -1056,49 +822,21 @@ fn file_budget_and_runtime_non_growth() {
     let files = src_files();
     let mut problems = Vec::new();
 
-    // 单文件预算：核心四组（syntax / hir / typeck / mir）每文件有效行 <= 2000。
-    let mut budget_allows_used: BTreeSet<(&str, &str)> = BTreeSet::new();
+    // 单文件预算：核心组与中立层每文件有效行 <= 2000。
     let mut oversize = 0usize;
     for file in &files {
         let Some(group) = group_of(&file.rel) else {
             continue;
         };
-        // 中立层（src/common）同样纳入单文件预算：omega / kernel_bounds 之类的
-        // 文件体量大，拆过之后要防止重新膨胀。
         if !matches!(group, "syntax" | "hir" | "typeck" | "mir" | "common") {
             continue;
         }
         let lines = file.effective_lines();
-        if lines <= FILE_BUDGET_LINES {
-            if allow_for("file-budget", &file.rel).is_some() {
-                problems.push(format!(
-                    "file-budget ALLOW 条目已过期（{} 当前 {} 行 <= 预算）：请删除",
-                    file.rel, lines
-                ));
-            }
-            continue;
-        }
-        oversize += 1;
-        match allow_for("file-budget", &file.rel) {
-            Some(allow) => {
-                if let Some(error) = allow_phase_error(allow) {
-                    problems.push(error);
-                }
-                budget_allows_used.insert((allow.rule, allow.path));
-                println!("超大文件（cutover 内拆分）: {} {} 行", file.rel, lines);
-            }
-            None => problems.push(format!(
-                "文件预算超限（目标 <= {FILE_BUDGET_LINES} 行）: {} 当前 {} 行且未登记 ALLOW",
-                file.rel, lines
-            )),
-        }
-    }
-    for allow in ALLOW.iter().filter(|allow| allow.rule == "file-budget") {
-        if !budget_allows_used.contains(&(allow.rule, allow.path)) {
-            // 允许项指向的文件可能已删除（拆分完成），同样视为过期。
+        if lines > FILE_BUDGET_LINES {
+            oversize += 1;
             problems.push(format!(
-                "file-budget ALLOW 条目失效（文件已达标或不存在，请删除）: path={}",
-                allow.path
+                "文件预算超限（目标 <= {FILE_BUDGET_LINES} 行）: {} 当前 {lines} 行",
+                file.rel
             ));
         }
     }
@@ -1161,25 +899,21 @@ fn legacy_stack_deletion_ledger() {
     let files = src_files();
     let mut problems = Vec::new();
 
-    // 旧栈符号：C2b 已删除，基线全 0 ⇒ 严格 0（任何回涨都判失败）。
-    for entry in LEGACY_SYMBOL_BASELINE {
-        let (symbol, baseline) = *entry;
+    // 旧栈符号必须完全退出源码树。
+    for symbol in LEGACY_SYMBOLS {
         let current: usize = files.iter().map(|file| file.count_lines_with(symbol)).sum();
         if current != 0 {
-            problems.push(format!(
-                "旧栈符号 {symbol} 必须为 0（旧栈已在 C2b 删除），当前 {current} 行"
-            ));
+            problems.push(format!("旧栈符号 {symbol} 必须为 0，当前 {current} 行"));
         }
-        println!("旧栈符号 {symbol}: 当前 {current} 行（基线 {baseline}，严格 0）");
+        println!("旧栈符号 {symbol}: 当前 {current} 行（严格 0）");
     }
 
-    // 旧栈路径台账：CUTOVER_COMPLETE 前只打印仍存在的项，之后严格断言全部不存在。
-    // 旧栈路径：C2b 已删除 ⇒ 严格断言不存在（不再依赖 CUTOVER_COMPLETE 两级口径）。
+    // 旧栈路径必须保持不存在。
     let mut remaining_paths = Vec::new();
     for rel in LEGACY_STACK_PATHS {
         if repo_path(rel).exists() {
             remaining_paths.push(*rel);
-            problems.push(format!("旧栈路径必须已删除（C2b 已完成），仍存在: {rel}"));
+            problems.push(format!("旧栈路径必须保持不存在，仍存在: {rel}"));
         }
     }
     println!(
@@ -1202,12 +936,10 @@ fn legacy_stack_deletion_ledger() {
         DELETED_LEGACY_SINGLE_FILES.len()
     );
 
-    // 迁移期对照门禁测试必须已删除（lead 已删除；残留即报告）。
+    // 旧迁移期对照门禁测试必须保持不存在。
     for rel in MIGRATION_GATE_TESTS {
         if repo_path(rel).exists() {
-            problems.push(format!(
-                "迁移期对照门禁测试未被删除（单一 cutover 阶段不允许保留）: {rel}"
-            ));
+            problems.push(format!("旧迁移期对照门禁测试被重新引入: {rel}"));
         }
     }
     println!(
@@ -1215,7 +947,7 @@ fn legacy_stack_deletion_ledger() {
         MIGRATION_GATE_TESTS.len()
     );
 
-    // 契约文档的立即删除清单必须列出四个旧栈符号与旧栈模块。
+    // 契约文档的删除清单必须列出旧栈符号、路径与动态代码删除项。
     let doc = read_text(CONTRACT_DOC);
     let section = delete_list_section(&doc);
     if section.is_empty() {
@@ -1259,7 +991,7 @@ fn legacy_stack_deletion_ledger() {
 }
 
 // ======================================================================
-// 规则十：锁死签名、API 计划表、文档章节一致性
+// 规则十：锁死签名、API 表、文档章节一致性
 // ======================================================================
 
 /// 在全部 src 文件里查找探针文本。
@@ -1388,16 +1120,10 @@ fn hir_lower_error_public_shape_matches_source_and_contract() {
 }
 
 #[test]
-fn locked_signatures_and_planned_apis_match_doc() {
+fn locked_signatures_and_apis_match_doc() {
     let doc = read_text(CONTRACT_DOC);
     let mut problems = Vec::new();
 
-    if !doc.contains(CURRENT_PHASE) {
-        problems.push(format!("契约文档必须声明 CURRENT_PHASE = {CURRENT_PHASE}"));
-    }
-    if !doc.contains("CUTOVER_COMPLETE") {
-        problems.push("契约文档必须声明守卫的两级口径 CUTOVER_COMPLETE".to_string());
-    }
     for section in REQUIRED_DOC_SECTIONS {
         if !doc.contains(section) {
             problems.push(format!("契约文档缺少章节: {section}"));
@@ -1412,56 +1138,34 @@ fn locked_signatures_and_planned_apis_match_doc() {
     }
     println!("锁死签名: 文档已收录 {} 条", LOCKED_SIGNATURES.len());
 
-    // API 计划表：状态与代码存在性必须一致；本阶段全部条目必须是已定稿。
-    for api in PLANNED_APIS {
-        let present = code_contains(api.code_probe);
-        match api.status {
-            ApiStatus::PresentTransitional => {
-                if !present {
-                    problems.push(format!(
-                        "API {} 标记为过渡实现，但源码探针未命中: {}",
-                        api.name, api.code_probe
-                    ));
-                }
-                problems.push(format!(
-                    "API {} 仍标记为过渡实现；D1 定稿后不可能残留过渡条目（缺口清单必须清零）",
-                    api.name
-                ));
-            }
-            ApiStatus::PresentFinal => {
-                if !present {
-                    problems.push(format!(
-                        "API {} 标记为已定稿，但源码探针未命中: {}",
-                        api.name, api.code_probe
-                    ));
-                }
-                if !doc.contains(&format!("已定稿：{}", api.name)) {
-                    problems.push(format!(
-                        "API {} 已定稿，但文档缺少「已定稿：{}」标注（状态表必须同步）",
-                        api.name, api.name
-                    ));
-                }
-                if !doc.contains(api.target_file) {
-                    problems.push(format!(
-                        "API {} 的 target_file 未写进契约状态表: {}",
-                        api.name, api.target_file
-                    ));
-                }
-            }
+    // API 表：源码探针与契约状态必须一致。
+    for api in LOCKED_APIS {
+        if !code_contains(api.code_probe) {
+            problems.push(format!(
+                "API {} 的源码探针未命中: {}",
+                api.name, api.code_probe
+            ));
+        }
+        if !doc.contains(&format!("已定稿：{}", api.name)) {
+            problems.push(format!(
+                "API {} 已定稿，但文档缺少「已定稿：{}」标注（状态表必须同步）",
+                api.name, api.name
+            ));
+        }
+        if !doc.contains(api.target_file) {
+            problems.push(format!(
+                "API {} 的 target_file 未写进契约状态表: {}",
+                api.name, api.target_file
+            ));
         }
     }
-    println!(
-        "API 计划表: {} 条全部为已定稿（过渡/未实现条目 0）",
-        PLANNED_APIS.len()
-    );
+    println!("API 表: {} 条全部为已定稿", LOCKED_APIS.len());
 
     // 缺口清零：契约不得再出现 FIXME 行、未落地项登记或未勾选的完成判据，
     // 也不得再出现「过渡实现」状态（parse_hir 已定稿）。
     for forbidden in ["FIXME(", "未实现项登记", "过渡实现："] {
         if doc.contains(forbidden) {
-            problems.push(format!(
-                "契约文档仍含未落地标记 {forbidden:?}（D1 要求缺口清单清零）"
-            ));
+            problems.push(format!("契约文档仍含未落地标记 {forbidden:?}"));
         }
     }
     let unchecked = doc.matches("- [ ]").count();
@@ -1604,11 +1308,131 @@ fn bytecode_version_matches_codec() {
 }
 
 #[test]
-fn r5_guard_shape_checklist_covers_phase_retirement() {
-    let plan = include_str!("../docs/superpowers/plans/2026-12-04-r5-guard-shape.md");
-    assert!(plan.contains("CURRENT_PHASE"));
-    assert!(plan.contains("ALLOW"));
-    assert!(plan.contains("CUTOVER_COMPLETE"));
-    assert!(plan.contains("TypeckResults"));
-    assert!(plan.contains("BYTECODE_VERSION"));
+fn frontend_v2_structural_invariants_hold_without_phase_state() {
+    let guard = read_text("tests/core_architecture_guard.rs");
+    let contract = read_text(CONTRACT_DOC);
+    for source in [&guard, &contract] {
+        for forbidden in [
+            concat!("CURRENT", "_PHASE"),
+            concat!("CUTOVER", "_COMPLETE"),
+            concat!("AL", "LOW"),
+            concat!("struct ", "Allow"),
+            concat!("allow", "_for"),
+            concat!("allow", "_phase_error"),
+        ] {
+            assert!(
+                !source.contains(forbidden),
+                "retired phase scaffolding remains: {forbidden}"
+            );
+        }
+    }
+
+    let files = src_files();
+    let dependency_violations = dependency_hits(&files);
+    assert!(
+        dependency_violations.is_empty(),
+        "dependency matrix must have no forbidden edges: {}",
+        dependency_violations
+            .iter()
+            .map(|hit| format!("{} {}: {}", hit.rule, hit.path, hit.sample))
+            .collect::<Vec<_>>()
+            .join("\n")
+    );
+
+    assert_eq!(BYTECODE_VERSION, 7);
+    assert_eq!(
+        BYTECODE_VERSION,
+        mora::mir::control::codec::BYTECODE_VERSION
+    );
+    let codec = read_text("src/mir/control/codec/mod.rs");
+    assert!(codec.contains("if version != BYTECODE_VERSION"));
+    assert!(repo_path("tests/fixtures/r2_3_ssa_equivalence_v6.morac").is_file());
+    assert!(
+        read_text("tests/bytecode_v7.rs")
+            .contains("fn v7_roundtrips_and_v6_is_rejected_before_decode")
+    );
+
+    let common_results = read_text("src/common/results.rs");
+    assert!(common_results.contains("pub struct TypeckResults"));
+    for forbidden in ["use crate::hir", "use crate::typeck"] {
+        assert!(!common_results.contains(forbidden), "{forbidden}");
+    }
+    let result_definitions = definition_lines_containing(&files, "pub struct TypeckResults");
+    assert_eq!(result_definitions.len(), 1, "{result_definitions:?}");
+    assert_eq!(result_definitions[0].0, "src/common/results.rs");
+    assert!(
+        files.iter().any(|file| {
+            file.rel.starts_with("src/typeck/")
+                && file.text.contains("TypeckResults::new()")
+                && file.text.contains("insert_expr_type(")
+        }),
+        "typeck must produce neutral conclusions"
+    );
+    let lower = read_text("src/mir/control/lower/mod.rs");
+    assert!(lower.contains("results: &TypeckResults"));
+    assert!(lower.contains("ProgramLowerer::new(results)"));
+    assert!(!lower.contains("use crate::typeck"));
+
+    assert!(code_contains("pub fn expand_macros("));
+    for forbidden in [
+        "Value::Macro",
+        "FunctionKind::Macro",
+        "GlobalKind::Macro",
+        "ControlInst::RegisterMacro",
+        "BuiltinFnId::Macroexpand",
+        "CallAction::MacroExpand",
+        "schedule_macroexpand",
+        "\"macroexpand\"",
+    ] {
+        assert!(
+            !code_contains(forbidden),
+            "runtime macro path remains: {forbidden}"
+        );
+    }
+
+    let runtime = read_text("src/runtime/vm/mod.rs");
+    assert!(runtime.contains("Arc<ControlProgram>"));
+    assert!(runtime.contains("with_precompiled_modules"));
+    for forbidden in [
+        "SourceCompiler",
+        "SourceCompileMode",
+        "with_source_compiler",
+        "execute_program_with_compiler",
+        "run_main_task_with_compiler",
+        "compile_repl_chunk",
+        "compile_eval_source",
+        "Value::Code",
+        "preserve_globals_at_exit",
+        "BuiltinFnId::Eval",
+        "BuiltinFnId::Quote",
+        "BuiltinFnId::Read",
+        "ControlInst::Quasiquote",
+        "eval_quasiquote",
+    ] {
+        assert!(
+            !code_contains(forbidden),
+            "dynamic source/code-data path remains: {forbidden}"
+        );
+    }
+
+    for path in LEGACY_STACK_PATHS
+        .iter()
+        .chain(DELETED_LEGACY_SINGLE_FILES)
+        .chain(MIGRATION_GATE_TESTS)
+    {
+        assert!(
+            !repo_path(path).exists(),
+            "deleted legacy path remains: {path}"
+        );
+    }
+    for symbol in LEGACY_SYMBOLS {
+        assert_eq!(
+            files
+                .iter()
+                .map(|file| file.count_lines_with(symbol))
+                .sum::<usize>(),
+            0,
+            "legacy symbol remains: {symbol}"
+        );
+    }
 }

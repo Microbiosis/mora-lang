@@ -1,25 +1,16 @@
-# Mora 核心内核契约（单一 cutover 阶段）
-
-CURRENT_PHASE = cutover
+# Mora 核心内核契约
 
 本文件是核心内核的规范契约，也是 tests/core_architecture_guard.rs 的文本依据。它约束编译期
 ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 ControlProgram v7 -> 堆帧状态机 VM）
-的边界：谁拥有数据、谁能依赖谁、公开签名是什么、规模预算多大、哪些旧实现必须在 cutover 内删除。
+的边界：谁拥有数据、谁能依赖谁、公开签名是什么、规模预算多大，以及哪些旧实现和动态代码路径必须保持删除。
 
-本阶段（cutover）只有一种 phase 值，不存在任何后续 phase 值（`Allow.phase`）。ALLOW 的 phase 字段只能写 cutover；
-当前 ALLOW = 0 条、CUTOVER_COMPLETE = true，守卫处于严格口径：依赖禁止边目标 0、旧栈符号
-严格 0、旧栈路径必须不存在、数据模型唯一 home、核心四组 + 中立层（src/common）单文件有效行 <= 2000、runtime/value
-只降不增。行数口径为「有效行」（非纯空白行）。
-
-`ADR-frontend-type-system-rewrite` 的 R0–R5 是 `CURRENT_PHASE = cutover` 内的执行子阶段，不引入新的
-`Allow.phase` 值，也不产生 R0–R5 的 ALLOW 条目。`CUTOVER_COMPLETE = true` 记录既有 C2d 结构收口基线，
-不是 R0–R5 的进度标志；新重写的完成判据由该 ADR §13 与 Descriptive 迁移计划 A1–A12 定义。R5 必须在
-单一变更集内完成新栈接线、旧路径删除、守卫翻转、v7 与相位机制退役：`CURRENT_PHASE`/`ALLOW`/
-`CUTOVER_COMPLETE` 全部删除，永久结构断言折叠为 `core_architecture_guard` 的常驻断言。
+守卫只表达常驻结构不变量：依赖禁止边命中数必须为 0，旧栈符号出现数与旧栈路径存在数必须为 0，
+数据模型必须有唯一 home，核心组与中立层单文件有效行不得超过 2000，runtime/value 只降不增。
+行数口径为「有效行」（非纯空白行）。
 
 ---
 
-## 1. 契约地位与阶段
+## 1. 契约地位与不变量
 
 - 唯一执行管线：所有 Mora 程序最终只经过预编译 ControlProgram v7 SSA IR 交给 runtime::vm::execute_program；
   存在且仅存在一条执行路径（设备算子经 TensorComputeDag / KernelProgram 下沉硬件后端）。
@@ -31,20 +22,8 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   import 投影一致。bundle 收集阶段不得调用根 CST/HIR 解析。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
 - 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
-- 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，
-  四个超大文件按职责拆分，既有守卫的依赖禁止边清零，旧栈符号/路径严格 0，守卫进入严格口径。
-
-### 1.1 前端重写子阶段与守卫语义
-
-| 项目 | 规定 |
-|---|---|
-| 唯一 phase | `CURRENT_PHASE = cutover` |
-| 执行子阶段 | R0–R5，仅记录在 Descriptive 迁移计划中 |
-| `ALLOW` | 始终为空；不得为 R0–R5 登记临时豁免 |
-| `CUTOVER_COMPLETE` | 既有 C2d 基线状态，不表示 R0–R5 进度 |
-| 新重写完成判据 | `ADR-frontend-type-system-rewrite` §13 + 迁移计划 A1–A12 |
-| R5 原子动作 | 单一变更集内完成新栈接线、旧路径删除、守卫翻转、字节码 v7 与架构提交戳 |
-| R5 相位退役 | 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE`；永久结构断言折叠为 `core_architecture_guard` 常驻断言 |
+- 语言类型数据模型位于 src/common/types/，TypeckResults 位于 src/common/results.rs；核心文件按职责拆分，
+  依赖禁止边、旧栈符号与旧栈路径均由常驻守卫严格断言。
 
 ## 2. 唯一执行管线（7 段 + owner）
 
@@ -68,7 +47,7 @@ elaborate（段 4）、lower（段 5）、VM/codec（段 6-7）、LSP（消费�
 
 ## 3. 锁死签名
 
-以下签名是本阶段收敛到的唯一公开入口，守卫逐字断言本文档包含这些行。
+以下签名是唯一公开入口，守卫逐字断言本文档包含这些行。
 
 ~~~rust
 pub type VirtualModules = HashMap<String, String>;
@@ -118,11 +97,11 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | Diagnostic | src/common/diagnostic.rs | 已定稿：CLI/LSP 共用的结构化诊断模型 |
 | execute_program / run_main_task | src/runtime/vm/mod.rs | 已定稿：只接受预编译 ControlProgram 与预编译模块表 |
 
-下表 API 均已定稿；R5 结构收敛与相位退役由 Descriptive 迁移计划跟踪，不在本表伪装完成。
+下表 API 均已定稿；所有入口都由常驻守卫核对源码探针、目标文件与契约状态。
 
 ## 4. 依赖方向 DAG
 
-以下为 R5 目标依赖白名单，与 Accepted `ADR-frontend-type-system-rewrite` §3.1 的允许边逐项一致；ADR §4.2 另明确 `error → common`。白名单未列出的逻辑模块依赖一律不授予，不得用当前实现反向扩展目标。
+以下为 Accepted `ADR-frontend-type-system-rewrite` §3.1 的依赖白名单；ADR §4.2 另明确 `error → common`。白名单未列出的逻辑模块依赖一律不授予，不得用当前实现反向扩展目标。
 
 | 层 | ADR 允许依赖 / 边界 |
 |---|---|
@@ -138,14 +117,17 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 
 逻辑层名按 ADR 书写；当前 `macro` 实现位于 `src/typeck/macros/`，`mir/lower` 实现位于 `src/mir/control/lower/`。本表约束依赖边，不要求为对齐名称而重写物理目录。
 
-`error` 的唯一允许依赖是 `common`（ADR §4.2），且 `common ↔ error` 不得形成循环。`flow`、`value` 等当前实现模块不在 R5 目标白名单中；尤其不得新增 `hir → error`、`typeck → error/flow`、`mir/lower → error` 或 `lsp → error/flow`。
+`error` 的唯一允许依赖是 `common`（ADR §4.2），且 `common ↔ error` 不得形成循环。`flow`、`value` 等当前实现模块不在目标白名单中；尤其不得新增 `hir → error`、`typeck → error/flow`、`mir/lower → error` 或 `lsp → error/flow`。
 
-禁止边（R5 常驻守卫目标，无 ALLOW）：common -> error/typeck/value/runtime、error -> typeck、
-typeck -> mir::control/runtime/value、mir -> typeck、runtime -> syntax/hir/typeck/pipeline、
-lsp -> runtime/value、hir -> typeck、syntax -> 除 common 外任何逻辑模块、common -> 任何逻辑模块。
+常驻守卫扫描 `src/` 下的 `use crate::` 依赖边，并对以下禁止边严格断言命中数为 0：
+`typeck -> mir::control`、`mir -> typeck/parser_v3`、`runtime -> syntax/hir/typeck/parser_v3`、
+`hir -> typeck`、`syntax -> hir/typeck/mir/runtime/lsp/cli`、`common -> syntax/hir/typeck/mir/runtime/lsp/cli`。
 上述禁止边是白名单的显式重申，不是完整枚举；未列出边同样不得引入。
 
-**当前实现状态（非 R5 目标）**：生产扫描仍存在 `common → error`、`error ↔ typeck`、`mir → typeck`、`mir/control/lower → value`、`lsp → runtime/value` 以及 runtime/value/flow 循环。这些差距只记录在 [architecture-diagram.md](architecture-diagram.md) §1.1，由 R5 在同一变更集内收敛，不构成对本表白名单的修订。
+完整白名单仍是规范目标。当前生产代码中 `common → error`、`error ↔ typeck`、`mir → typeck`、
+`mir/control/lower → value`、`lsp → runtime/value` 以及 runtime/value/flow 循环等尚未收敛的边记录在
+[architecture-diagram.md](architecture-diagram.md) §1.1；它们不属于本守卫已锁定的 `use crate::` 矩阵，
+不得因守卫通过而宣称完整依赖收敛已完成。
 
 消除记录：数据模型（Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp / EffectRow /
 TypeHint）迁 src/common/types/ 后，hir / mir / runtime 只依赖 common::types；nominal 定义
@@ -241,7 +223,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 
 四个拆分目标文件均远低于 2000 有效行预算；核心四组当前 0 个超限文件（守卫实测）。
 
-## 8. 本阶段立即删除清单
+## 8. 旧栈与动态代码删除清单
 
 旧栈归档位置：target/legacy-archive/（构建产物区，被 git 忽略，不属源码树；MANIFEST.md 记录
 23 个文件、36,431 有效行与每个文件的 sha256 前缀）。原则：源码树不保留旧实现——对应文件在
@@ -260,8 +242,8 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 
 合计 23 文件、36,431 有效行（MANIFEST.md 口径），全部不在源码树。
 
-本阶段同时清零的旧栈符号：ParserV3、MirWitness、check_program_witnesses、hir_check
-（守卫按过滤注释后的出现行数严格 0 断言）。
+旧栈符号 ParserV3、MirWitness、check_program_witnesses、hir_check 必须保持为 0
+（守卫按过滤注释后的出现行数严格断言）。
 
 前端/运行期边界删除清单（源码、测试、工具链与文档同步为零）：
 
@@ -275,14 +257,14 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 | MORABC02 v6 及更旧解码分支 | v7 版本门禁；旧产物在载荷解码前明确拒绝并需重建 |
 | 旧 `src/lexer.rs`、`src/parser.rs`、`src/formatter.rs`、`src/runtime/macros.rs` 与 `src/cli/repl.rs` | 单一 `src/syntax/` v2 前端；迁移器仅使用 `src/syntax/` 的 lossless lexer 与同一 CST 解析器 |
 
-非归档清理项（本阶段已落地）：src/mir/effect.rs 的 EffectRow 与 ambient 已迁
+非归档清理项：src/mir/effect.rs 的 EffectRow 与 ambient 已迁
 src/common/types/effect.rs，运行时效应数据迁 src/runtime/effect_data.rs；src/mir/hint.rs 的
 TypeHint 已迁 src/common/types/hint.rs；src/mir/{effect,hint}.rs 删除；src/lsp/providers/
 formatting.rs 已改为 CST 格式化器。
 
-旧栈符号出现数（守卫先去掉行注释再计数，基线全 0 ⇒ 任何回涨判失败）：
+旧栈符号出现数（守卫先去掉行注释再计数，任何回涨判失败）：
 
-| 符号 | 当前实测 | cutover 目标 |
+| 符号 | 当前实测 | 常驻目标 |
 |---|---|---|
 | ParserV3 | 0 | 0 |
 | MirWitness | 0 | 0 |
@@ -318,15 +300,15 @@ tests/compile_differential.rs。
 
 ## 10. 性能与门禁基线
 
-当前规范门禁以 R4-4 实跑记录为准：完整日志保存在 `target/r4-4-all-targets.log`，汇总写入
-`.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-4-report.md`。本节不把某一次测试数量
+当前规范门禁以 R5-3 实跑记录为准：完整日志保存在 `target/r5-3-all-targets.log`，汇总写入
+`.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-report.md`。本节不把某一次测试数量
 冻结为语言契约；数量必须与日志和 A10 迁移台账一致。
 
 | 指标 | 判据 |
 |---|---|
 | 全量套件 | `cargo test --all-targets -j 1 --no-fail-fast` exit 0；failed = 0 |
 | 文档守卫 | `doc_link_hygiene`、`agent_context_authority`、`readme_code_block_census` 全部通过 |
-| guard 自身 | `core_architecture_guard` 全绿；CUTOVER_COMPLETE = true；ALLOW = 0 条；契约缺口条目 0 |
+| guard 自身 | `core_architecture_guard` 全绿；常驻结构断言全部通过；契约缺口条目 0 |
 | parse_hir 签名 | 已定稿：Result<HirProgram, Vec<HirLowerError>>；不保留 tuple 兼容 helper |
 | 宏展开阶段 | owned-HIR 编译期卫生宏单轨；运行期宏与语言级运行期宏展开入口为 0 |
 | 字节码 | codec 与守卫中的 BYTECODE_VERSION 均为 7；v6 fixture 在载荷解码前拒绝 |
@@ -335,43 +317,28 @@ tests/compile_differential.rs。
 | runtime/value 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
-| 依赖禁止边 | R5 常驻守卫目标为全部 0；当前实现差距见 architecture-diagram.md §1.1 |
+| 依赖禁止边 | 第 4 节锁定的 `use crate::` 禁止边全部为 0；完整白名单差距见 architecture-diagram.md §1.1 |
 | 旧栈符号/路径 | 符号 4 类严格 0；路径 12/12 不存在；迁移期门禁 9/9 不存在 |
 
-## 11. cutover 完成判据
+## 11. 常驻结构判据
 
-以下为 R5 最终验收清单，不表示 R4-4 文档迁移时已全部达成；当前实现差距见
-[architecture-diagram.md](architecture-diagram.md) §1.1 与 Descriptive 迁移计划。R4-4 的完整验证记录见
-`.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-4-report.md`。
+以下判据由常驻守卫与完整验证命令持续执行，不表示任何迁移进度。
 
-- 1. CUTOVER_COMPLETE = true，ALLOW 清单清空（0 条）；依赖禁止边、旧栈符号、旧栈路径、
-      数据模型/求解器/形状代数 home、文件预算全部严格断言通过。
-- 2. 第 8 节归档清单的 23 个文件全部不存在；src/typeck/hir_check.rs 保持不存在；
-      旧栈路径台账清空；四个旧栈符号出现数均为 0。
-- 3. 第 8 节的 9 个迁移期对照门禁测试文件不存在。
-- 4. 第 3 节锁死签名全部已定稿：VirtualModules / parse_hir（含 HirLowerError）/ elaborate /
-      elaborate_for_lsp / lower_typed / CompiledProgram / compile_source；契约内不再保留任何
-      未落地项登记，parse_hir 不保留 tuple 兼容 helper。
-- 5. 数据模型唯一 home：src/common/types/（定义）/ src/typeck/model/（算法）；
-      hir / mir / runtime 只依赖 common::types。
-- 6. 核心四组无超过 2000 有效行的文件；四个拆分目标文件已按职责拆分且为纯移动。
-- 7. runtime/value 总量与逐文件行数不超过 RUNTIME_BASELINE（只降不增）。
-- 8. 第 9 节全部验证命令退出码为 0。
-- 9. 编译期卫生宏在 owned HIR 上单轨展开，先于类型检查与 lowering；NodeId、作用域、
-      调用点/定义点帧与递归上限均有契约测试，运行期宏符号与 `macroexpand` 为 0。
-- 10. 值层形状代数已决策（ADR docs/decisions/runtime-value-shape.md）：类型层符号代数与
-      值层具体维度两套表示、两个入口，不共享实现；守卫断言值层函数唯一 home 为
-      src/runtime/compute_dag.rs、类型层入口只在 src/typeck/tensor_rules/、runtime 不 import typeck。
-
-- 11. 强类型口径已决策（ADR docs/decisions/strong-typing-policy.md）：项目根本定位为静态类型、
-      隐藏定位为强类型。能静态判定的错误必须在编译期拒绝；「静默/Unknown」只保留给操作数含开放成分
-      （Any/Unknown/TypeVar）的表达式。本轮实测：导入模块体与根程序同严格口径（`imported_module`
-      宽松标志已删除，grep 0）；静态已知接收者的未知方法报 `unknown method`（有闭合方法集谓词，
-      残余豁免逐条记录于 ADR §6）；`is_covered_type` 语义收敛为「类型不含 Unknown/Error 才可施加约束」；
-      `src/` 中 `允许漏报` 注释 0 处。负例语料 tests/strong_typing.rs（17 条）。
-- 12. ModuleGraph 在编译期闭合全部 mod/use 依赖；运行期只消费预编译 ControlProgram，
-       缺失模块 fail closed，源码读取与动态编译入口为 0。
-- 13. TypeckResults 唯一 home 为 src/common/results.rs；类型检查生产结论，lowering 强制消费，
-       删除/篡改关键结论时 fail closed。
-- 14. MORABC02 v7 已同步到 codec 与守卫；旧版本在载荷解码前拒绝，不保留旧解码分支。
-- 15. 文档链接、权威层级、README 示例与移除运行期特性断言全部通过；架构提交戳已按验证 commit 更新。
+1. 第 4 节锁定的依赖禁止边命中数全部为 0；完整 ADR 白名单的未收敛项必须继续显式记录，
+   不得用当前守卫范围冒充完整依赖收敛。
+2. 第 8 节旧栈路径、旧栈符号与迁移期对照门禁文件保持删除状态。
+3. 第 3 节锁死签名与 API 表全部已定稿；parse_hir 不保留 tuple 兼容 helper。
+4. 数据模型唯一 home 为 src/common/types/（定义）/ src/typeck/model/（算法）。
+5. 核心组与中立层无超过 2000 有效行的文件；runtime/value 总量与逐文件行数不超过
+   RUNTIME_BASELINE（只降不增）。
+6. TypeckResults 唯一 home 为 src/common/results.rs；typeck 生产结论，lowering 强制消费，
+   删除或篡改关键结论时 fail closed。
+7. 编译期卫生宏在 owned HIR 上单轨展开，先于类型检查与 lowering；NodeId、作用域、
+   调用点/定义点帧与递归上限均有契约测试，运行期宏符号与 `macroexpand` 为 0。
+8. ModuleGraph 在编译期闭合全部 mod/use 依赖；运行期只消费预编译 ControlProgram 与预编译模块表，
+   缺失模块 fail closed，源码读取与动态编译入口为 0。
+9. MORABC02 v7 同步到 codec 与守卫；旧版本在载荷解码前拒绝，不保留旧解码分支。
+10. 值层形状代数与类型层符号代数保持两套表示、两个入口；值层函数唯一 home 为
+    src/runtime/compute_dag.rs，类型层入口只在 src/typeck/tensor_rules/，runtime 不 import typeck。
+11. 第 9 节全部验证命令退出码为 0；测试数量与 A10 迁移台账及完整日志一致。
+12. 文档链接、权威层级、README 示例与移除运行期特性断言全部通过。

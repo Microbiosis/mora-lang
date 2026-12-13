@@ -403,7 +403,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for core architecture, including the structural ModuleGraph-before-root-CST/HIR production order guard for pipeline and bundle entrypoints."
+      "note": "Contract tests for permanent core architecture invariants: dependency edges, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",

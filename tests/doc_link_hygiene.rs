@@ -93,7 +93,7 @@ fn docs_do_not_advertise_removed_runtime_features() {
     }
 
     let current_contract = CONTRACT
-        .split("## 8. 本阶段立即删除清单")
+        .split("## 8. 旧栈与动态代码删除清单")
         .next()
         .expect("contract deletion-list boundary");
     for stale in [

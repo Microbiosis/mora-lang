@@ -184,11 +184,10 @@
       "added_kind": "new_coverage"
     },
     {
-      "test_name": "tests/core_architecture_guard.rs::r5_guard_shape_checklist_covers_phase_retirement",
-      "category": "added",
-      "reason": "R0-5 adds a documentation guard pinning the R5 phase-retirement checklist's required symbols.",
-      "related_item": "Task R0-5",
-      "added_kind": "new_coverage"
+      "test_name": "tests/core_architecture_guard.rs::frontend_v2_structural_invariants_hold_without_phase_state",
+      "category": "semantic_change_replacement",
+      "reason": "R5-3 replaces the baseline phase allow-list test and the R0-5 phase-checklist test with one permanent structural guard covering dependencies, neutral TypeckResults, compile-time macros, precompiled-only runtime, bytecode v7, old-stack deletion, and dynamic-code absence.",
+      "related_item": "Task R5-3"
     },
     {
       "test_name": "tests/migrate_v2_skeleton.rs::migrates_task_keyword",

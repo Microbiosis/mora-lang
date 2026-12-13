@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_686;
+const EXPECTED_NEW_PASSED: u64 = 2_685;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -210,7 +210,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 547);
+    assert_eq!(additions.len(), 546);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -238,7 +238,6 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/defect_probe_gates.rs::known_defect_probes_match_declared_expectations",
         "tests/frontend_rewrite_test_migration.rs::migration_ledger_matches_baseline_delta",
         "tests/frontend_rewrite_test_migration.rs::ledger_backfills_all_post_baseline_passed_additions",
-        "tests/core_architecture_guard.rs::r5_guard_shape_checklist_covers_phase_retirement",
         "tests/core_architecture_guard.rs::bytecode_version_matches_codec",
         "tests/bytecode_v7.rs::v7_roundtrips_and_v6_is_rejected_before_decode",
         "tests/bytecode_v7.rs::v7_checksum_valid_layout_corruption_is_rejected",
@@ -824,6 +823,7 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         .collect();
     replacements.sort();
     let mut expected_replacements = [
+        "tests/core_architecture_guard.rs::frontend_v2_structural_invariants_hold_without_phase_state",
         "tests/bom_tolerance.rs::d191_bomless_input_is_unaffected",
         "tests/p6_perceus_fbip_reuse.rs::p6_1_repl_chunk_keeps_main_globals_in_their_slots",
         "tests/p6_perceus_fbip_reuse.rs::p6_1_borrowed_param_survives_first_class_eval_snapshot",

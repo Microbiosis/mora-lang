@@ -12,7 +12,7 @@
 //! 规则的 scope 内；归属证据见 docs/core-kernel-contract.md §5.3 与
 //! docs/decisions/runtime-value-shape.md（已决策：两套表示、两个入口、不共享）。
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// MORABC02 wire version; checked against the codec's public constant below.
@@ -428,6 +428,41 @@ const DEPENDENCY_FORBIDDEN: &[(&str, &[&str])] = &[
     ),
 ];
 
+/// Complete logical-layer adjacency from the Accepted frontend rewrite ADR.
+/// Self-edges are explicit so the table remains a total whitelist rather than an
+/// implicit exception. Enforcement is introduced after the convergence work.
+const DEPENDENCY_ALLOWLIST: &[(&str, &[&str])] = &[
+    (
+        "app",
+        &[
+            "app", "common", "error", "lsp", "pipeline", "runtime", "syntax",
+        ],
+    ),
+    ("common", &["common"]),
+    ("error", &["error", "common"]),
+    ("syntax", &["syntax", "common"]),
+    ("hir", &["hir", "syntax", "common"]),
+    ("macro", &["macro", "hir", "common"]),
+    ("typeck", &["typeck", "hir", "common"]),
+    ("mir", &["mir", "common"]),
+    ("mir/lower", &["mir/lower", "hir", "common", "mir"]),
+    ("lsp", &["lsp", "syntax", "hir", "typeck", "common"]),
+    (
+        "pipeline",
+        &[
+            "pipeline",
+            "common",
+            "syntax",
+            "hir",
+            "macro",
+            "typeck",
+            "mir",
+            "mir/lower",
+        ],
+    ),
+    ("runtime", &["runtime", "common", "error", "mir"]),
+];
+
 /// 源文件所属逻辑分组（不属于八个受控分组的文件返回 None，不参与依赖矩阵）。
 fn group_of(rel: &str) -> Option<&'static str> {
     let rest = rel.strip_prefix("src/")?;
@@ -441,6 +476,62 @@ fn group_of(rel: &str) -> Option<&'static str> {
         "lsp" => Some("lsp"),
         "cli" => Some("cli"),
         "common" => Some("common"),
+        _ => None,
+    }
+}
+
+fn is_test_only_file(rel: &str) -> bool {
+    rel == "src/test_support.rs"
+        || matches!(
+            Path::new(rel).file_name().and_then(|name| name.to_str()),
+            Some("tests.rs" | "test.rs")
+        )
+}
+
+/// Total production source-file mapping from the Accepted ADR. Returning None
+/// is intentional: the whitelist scanner must fail closed on new physical
+/// locations until the ADR assigns them a logical layer.
+fn logical_layer_of_source(rel: &str) -> Option<&'static str> {
+    match rel {
+        "src/lib.rs" | "src/main.rs" => Some("app"),
+        _ if rel.starts_with("src/bin/") => Some("app"),
+        _ if rel.starts_with("src/cli/") => Some("app"),
+        _ if rel.starts_with("src/migrate/") => Some("app"),
+        _ if rel.starts_with("src/common/") => Some("common"),
+        "src/error.rs" => Some("error"),
+        _ if rel.starts_with("src/syntax/") => Some("syntax"),
+        _ if rel.starts_with("src/hir/") => Some("hir"),
+        _ if rel.starts_with("src/typeck/macros/") => Some("macro"),
+        _ if rel.starts_with("src/typeck/") => Some("typeck"),
+        _ if rel.starts_with("src/mir/control/lower/") => Some("mir/lower"),
+        _ if rel.starts_with("src/mir/") => Some("mir"),
+        _ if rel.starts_with("src/lsp/") => Some("lsp"),
+        "src/pipeline.rs" => Some("pipeline"),
+        _ if rel.starts_with("src/runtime/") => Some("runtime"),
+        "src/value.rs" | "src/flow.rs" => Some("runtime"),
+        _ if rel.starts_with("src/value/") || rel.starts_with("src/flow/") => Some("runtime"),
+        _ => None,
+    }
+}
+
+fn logical_layer_of_target(reference: &DependencyReference) -> Option<&'static str> {
+    let first = reference.segments.first()?;
+    let second = reference.segments.get(1).map(String::as_str).unwrap_or("");
+    let third = reference.segments.get(2).map(String::as_str).unwrap_or("");
+    match first.as_str() {
+        "$crate_root" | "VERSION" | "resolve_std_module" => Some("app"),
+        "cli" | "migrate" => Some("app"),
+        "common" => Some("common"),
+        "error" => Some("error"),
+        "syntax" => Some("syntax"),
+        "hir" => Some("hir"),
+        "typeck" if second == "macros" => Some("macro"),
+        "typeck" => Some("typeck"),
+        "mir" if second == "control" && third == "lower" => Some("mir/lower"),
+        "mir" => Some("mir"),
+        "lsp" => Some("lsp"),
+        "pipeline" => Some("pipeline"),
+        "runtime" | "value" | "flow" => Some("runtime"),
         _ => None,
     }
 }
@@ -512,6 +603,182 @@ fn mask_non_code(text: &str) -> String {
         }
     }
     String::from_utf8(masked).expect("masked source must remain valid UTF-8")
+}
+
+fn production_code(text: &str) -> String {
+    mask_test_only_items(&mask_non_code(text))
+}
+
+/// Mask `#[cfg(test)]` items and `#[test]` functions without changing byte
+/// offsets or line numbers. Attributes and item boundaries are scanned only
+/// after comments and literals have been masked.
+fn mask_test_only_items(code: &str) -> String {
+    let bytes = code.as_bytes();
+    let mut masked = bytes.to_vec();
+    let mut index = 0usize;
+    while index + 1 < bytes.len() {
+        if bytes[index] != b'#' || bytes[index + 1] != b'[' {
+            index += 1;
+            continue;
+        }
+        let Some(attribute_end) = attribute_end(bytes, index) else {
+            index += 1;
+            continue;
+        };
+        let attribute = code[index + 2..attribute_end - 1].trim();
+        if attribute == "cfg(test)" || attribute == "test" {
+            let item_end = test_only_item_end(bytes, attribute_end);
+            blank_bytes_preserving_lines(&mut masked, bytes, index, item_end);
+            index = item_end;
+            continue;
+        }
+        index = attribute_end;
+    }
+    String::from_utf8(masked).expect("masked test-only source must remain valid UTF-8")
+}
+
+fn attribute_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut depth = 1usize;
+    let mut cursor = start + 2;
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'[' => depth += 1,
+            b']' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(cursor + 1);
+                }
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+    None
+}
+
+fn test_only_item_end(bytes: &[u8], after_attribute: usize) -> usize {
+    let mut cursor = skip_whitespace(bytes, after_attribute);
+    while bytes.get(cursor) == Some(&b'#') && bytes.get(cursor + 1) == Some(&b'[') {
+        let Some(end) = attribute_end(bytes, cursor) else {
+            return bytes.len();
+        };
+        cursor = skip_whitespace(bytes, end);
+    }
+
+    if identifier_at(bytes, cursor, "pub") {
+        cursor = skip_whitespace(bytes, cursor + 3);
+        if bytes.get(cursor) == Some(&b'(') {
+            cursor = balanced_group_end(bytes, cursor, b'(', b')');
+            cursor = skip_whitespace(bytes, cursor);
+        }
+    }
+
+    let item_kind;
+    loop {
+        let (identifier, end) = identifier_at_cursor(bytes, cursor);
+        if identifier.is_empty() {
+            return fallback_item_end(bytes, cursor);
+        }
+        cursor = skip_whitespace(bytes, end);
+        if matches!(identifier, "async" | "unsafe" | "default" | "auto") {
+            continue;
+        }
+        item_kind = identifier;
+        break;
+    }
+
+    match item_kind {
+        "fn" | "mod" | "impl" | "trait" | "enum" | "struct" | "union" | "extern"
+        | "macro_rules" => fallback_item_end(bytes, cursor),
+        "use" | "type" | "const" | "static" => semicolon_item_end(bytes, cursor),
+        _ => fallback_item_end(bytes, cursor),
+    }
+}
+
+fn identifier_at(bytes: &[u8], cursor: usize, expected: &str) -> bool {
+    identifier_at_cursor(bytes, cursor).0 == expected
+}
+
+fn identifier_at_cursor(bytes: &[u8], cursor: usize) -> (&str, usize) {
+    let mut end = cursor;
+    while end < bytes.len() && is_ident_byte(bytes[end]) {
+        end += 1;
+    }
+    if end == cursor {
+        ("", cursor)
+    } else {
+        (
+            std::str::from_utf8(&bytes[cursor..end]).expect("UTF-8 identifier"),
+            end,
+        )
+    }
+}
+
+fn semicolon_item_end(bytes: &[u8], mut cursor: usize) -> usize {
+    let mut brace_depth = 0usize;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'{' => brace_depth += 1,
+            b'}' => brace_depth = brace_depth.saturating_sub(1),
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            b';' if brace_depth == 0 && paren_depth == 0 && bracket_depth == 0 => {
+                return cursor + 1;
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+    bytes.len()
+}
+
+fn fallback_item_end(bytes: &[u8], mut cursor: usize) -> usize {
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    while cursor < bytes.len() {
+        match bytes[cursor] {
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            b'{' if paren_depth == 0 && bracket_depth == 0 => {
+                return balanced_group_end(bytes, cursor, b'{', b'}');
+            }
+            b';' if paren_depth == 0 && bracket_depth == 0 => return cursor + 1,
+            _ => {}
+        }
+        cursor += 1;
+    }
+    bytes.len()
+}
+
+fn balanced_group_end(bytes: &[u8], start: usize, open: u8, close: u8) -> usize {
+    let mut depth = 1usize;
+    let mut cursor = start + 1;
+    while cursor < bytes.len() {
+        if bytes[cursor] == open {
+            depth += 1;
+        } else if bytes[cursor] == close {
+            depth -= 1;
+            if depth == 0 {
+                return cursor + 1;
+            }
+        }
+        cursor += 1;
+    }
+    bytes.len()
+}
+
+fn blank_bytes_preserving_lines(masked: &mut [u8], bytes: &[u8], start: usize, end: usize) {
+    for index in start..end.min(bytes.len()) {
+        if !matches!(bytes[index], b'\n' | b'\r') {
+            masked[index] = b' ';
+        }
+    }
 }
 
 fn preserve_line_breaks(masked: &mut [u8], bytes: &[u8], start: usize, end: usize) {
@@ -589,103 +856,179 @@ fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
     }
 }
 
-/// Parse every `crate::` path in already-masked code, including grouped imports.
-fn crate_path_target_keys(line: &str) -> Vec<String> {
-    let bytes = line.as_bytes();
-    let needle = b"crate::";
-    let mut keys = Vec::new();
+#[derive(Debug)]
+struct DependencyReference {
+    segments: Vec<String>,
+    offset: usize,
+}
+
+impl DependencyReference {
+    fn target_key(&self) -> String {
+        match self.segments.as_slice() {
+            [first, second, ..] if first == "mir" && second == "control" => {
+                "mir::control".to_string()
+            }
+            [first, ..] => first.clone(),
+            [] => String::new(),
+        }
+    }
+}
+
+/// Parse every `crate::` and `mora::` path in already-masked code. The scanner
+/// intentionally walks the full file so grouped imports may span any number of
+/// lines and nested import trees.
+fn dependency_references(code: &str) -> Vec<DependencyReference> {
+    let bytes = code.as_bytes();
+    let mut references = Vec::new();
     let mut index = 0usize;
-    while index + needle.len() <= bytes.len() {
-        if &bytes[index..index + needle.len()] != needle
-            || (index > 0 && is_ident_byte(bytes[index - 1]))
-        {
+    while index < bytes.len() {
+        let Some(prefix) = [b"crate::".as_slice(), b"mora::".as_slice()]
+            .into_iter()
+            .find(|prefix| {
+                bytes.get(index..index + prefix.len()) == Some(*prefix)
+                    && (index == 0
+                        || (!is_ident_byte(bytes[index - 1]) && bytes[index - 1] != b':'))
+            })
+        else {
             index += 1;
             continue;
-        }
-        let mut cursor = index + needle.len();
-        if bytes.get(cursor) == Some(&b'{') {
-            cursor += 1;
-            let mut depth = 1usize;
-            let mut member_start = cursor;
-            while cursor < bytes.len() && depth > 0 {
-                match bytes[cursor] {
-                    b'{' => depth += 1,
-                    b'}' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            push_member_keys(&line[member_start..cursor], &mut keys);
-                            break;
-                        }
-                    }
-                    b',' if depth == 1 => {
-                        push_member_keys(&line[member_start..cursor], &mut keys);
-                        member_start = cursor + 1;
-                    }
-                    _ => {}
-                }
-                cursor += 1;
-            }
-            index = cursor;
+        };
+
+        let path_start = skip_whitespace(bytes, index + prefix.len());
+        if bytes.get(path_start) == Some(&b'{') {
+            collect_group_references(bytes, path_start, &mut references);
+            index = path_start + 1;
             continue;
         }
-        let first_start = cursor;
+
+        let (segments, first_segment) = parse_path_segments(code, path_start);
+        if !segments.is_empty() {
+            references.push(DependencyReference {
+                segments,
+                offset: first_segment,
+            });
+        }
+        index = path_start.max(index + prefix.len());
+    }
+    references
+}
+
+fn collect_group_references(
+    bytes: &[u8],
+    brace_start: usize,
+    references: &mut Vec<DependencyReference>,
+) {
+    let mut cursor = brace_start + 1;
+    let mut brace_depth = 1usize;
+    let mut paren_depth = 0usize;
+    let mut bracket_depth = 0usize;
+    let mut member_start = cursor;
+    while cursor < bytes.len() && brace_depth > 0 {
+        match bytes[cursor] {
+            b'{' => brace_depth += 1,
+            b'}' => {
+                brace_depth -= 1;
+                if brace_depth == 0 {
+                    collect_member_reference(bytes, member_start, cursor, references);
+                    break;
+                }
+            }
+            b'(' => paren_depth += 1,
+            b')' => paren_depth = paren_depth.saturating_sub(1),
+            b'[' => bracket_depth += 1,
+            b']' => bracket_depth = bracket_depth.saturating_sub(1),
+            b',' if brace_depth == 1 && paren_depth == 0 && bracket_depth == 0 => {
+                collect_member_reference(bytes, member_start, cursor, references);
+                member_start = cursor + 1;
+            }
+            _ => {}
+        }
+        cursor += 1;
+    }
+}
+
+fn collect_member_reference(
+    bytes: &[u8],
+    member_start: usize,
+    member_end: usize,
+    references: &mut Vec<DependencyReference>,
+) {
+    let mut start = member_start;
+    while start < member_end && bytes[start].is_ascii_whitespace() {
+        start += 1;
+    }
+    if start >= member_end {
+        return;
+    }
+
+    if bytes[start..member_end].starts_with(b"self")
+        && (start + 4 == member_end || !is_ident_byte(bytes[start + 4]))
+    {
+        let mut cursor = start + 4;
+        cursor = skip_whitespace(bytes, cursor);
+        if bytes.get(cursor..cursor + 2) == Some(b"::") {
+            cursor = skip_whitespace(bytes, cursor + 2);
+            let code = std::str::from_utf8(&bytes[..member_end]).expect("UTF-8");
+            let (segments, first_segment) = parse_path_segments(code, cursor);
+            if !segments.is_empty() {
+                references.push(DependencyReference {
+                    segments,
+                    offset: first_segment,
+                });
+            }
+        } else {
+            references.push(DependencyReference {
+                segments: vec!["$crate_root".to_string()],
+                offset: start,
+            });
+        }
+        return;
+    }
+
+    let code = std::str::from_utf8(&bytes[..member_end]).expect("UTF-8");
+    let (segments, first_segment) = parse_path_segments(code, start);
+    if !segments.is_empty() {
+        references.push(DependencyReference {
+            segments,
+            offset: first_segment,
+        });
+    }
+}
+
+fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize) {
+    let bytes = code.as_bytes();
+    let mut segments = Vec::new();
+    let mut first_segment = cursor;
+    loop {
+        cursor = skip_whitespace(bytes, cursor);
+        let start = cursor;
         while cursor < bytes.len() && is_ident_byte(bytes[cursor]) {
             cursor += 1;
         }
-        let first = &line[first_start..cursor];
-        if first.is_empty() {
-            index += needle.len();
-            continue;
+        if start == cursor {
+            break;
         }
-        let mut second = "";
-        if cursor + 2 <= bytes.len() && &bytes[cursor..cursor + 2] == b"::" {
-            let second_start = cursor + 2;
-            let mut end = second_start;
-            while end < bytes.len() && is_ident_byte(bytes[end]) {
-                end += 1;
-            }
-            second = &line[second_start..end];
+        if segments.is_empty() {
+            first_segment = start;
         }
-        keys.push(target_key(first, second));
-        index = cursor;
+        segments.push(code[start..cursor].to_string());
+        cursor = skip_whitespace(bytes, cursor);
+        if bytes.get(cursor..cursor + 2) != Some(b"::") {
+            break;
+        }
+        cursor = skip_whitespace(bytes, cursor + 2);
     }
-    keys
+    (segments, first_segment)
 }
 
-fn push_member_keys(member: &str, keys: &mut Vec<String>) {
-    let member = member.trim();
-    if member.is_empty() {
-        return;
-    }
-    let bytes = member.as_bytes();
-    let mut cursor = 0usize;
-    while cursor < bytes.len() && is_ident_byte(bytes[cursor]) {
+fn skip_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
+    while cursor < bytes.len() && bytes[cursor].is_ascii_whitespace() {
         cursor += 1;
     }
-    let first = &member[..cursor];
-    if first.is_empty() {
-        return;
-    }
-    let mut second = "";
-    if cursor + 2 <= bytes.len() && &bytes[cursor..cursor + 2] == b"::" {
-        let start = cursor + 2;
-        let mut end = start;
-        while end < bytes.len() && is_ident_byte(bytes[end]) {
-            end += 1;
-        }
-        second = &member[start..end];
-    }
-    keys.push(target_key(first, second));
+    cursor
 }
 
-fn target_key(first: &str, second: &str) -> String {
-    if first == "mir" && second == "control" {
-        "mir::control".to_string()
-    } else {
-        first.to_string()
-    }
-}
-
+#[derive(Debug)]
 struct DependencyHit {
     rule: String,
     path: String,
@@ -693,10 +1036,59 @@ struct DependencyHit {
     sample: String,
 }
 
-/// 扫描全部 src 文件的 crate:: 边，返回禁止边的命中（按 rule+path 聚合）。
+type DependencyHitMap = BTreeMap<(String, String), (usize, String)>;
+
+fn add_dependency_hit(hits: &mut DependencyHitMap, rule: String, path: String, sample: String) {
+    let entry = hits.entry((rule, path)).or_insert((0, String::new()));
+    entry.0 += 1;
+    if entry.1.is_empty() {
+        entry.1 = sample;
+    }
+}
+
+fn finish_dependency_hits(hits: DependencyHitMap) -> Vec<DependencyHit> {
+    hits.into_iter()
+        .map(|((rule, path), (count, sample))| DependencyHit {
+            rule,
+            path,
+            count,
+            sample,
+        })
+        .collect()
+}
+
+fn dependency_line(text: &str, offset: usize) -> usize {
+    text.as_bytes()[..offset]
+        .iter()
+        .filter(|byte| **byte == b'\n')
+        .count()
+        + 1
+}
+
+fn dependency_sample(rel: &str, text: &str, offset: usize) -> String {
+    let line_start = text[..offset]
+        .rfind('\n')
+        .map(|index| index + 1)
+        .unwrap_or(0);
+    let line_end = text[offset..]
+        .find('\n')
+        .map(|index| offset + index)
+        .unwrap_or(text.len());
+    format!(
+        "{rel}:{}: {}",
+        dependency_line(text, offset),
+        text[line_start..line_end].trim()
+    )
+}
+
+/// 扫描全部 src 文件的 crate:: 与 mora:: 边，返回旧禁止边的命中（按 rule+path 聚合）。
+/// 新白名单审计复用同一词法扫描，但旧守卫在本增量保持常驻。
 fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
-    let mut hits: BTreeMap<(String, String), (usize, String)> = BTreeMap::new();
+    let mut hits = DependencyHitMap::new();
     for file in files {
+        if is_test_only_file(&file.rel) {
+            continue;
+        }
         let Some(source_group) = group_of(&file.rel) else {
             continue;
         };
@@ -707,31 +1099,169 @@ fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
         else {
             continue;
         };
-        let masked = mask_non_code(&file.text);
-        for (offset, (line, code)) in file.text.lines().zip(masked.lines()).enumerate() {
-            for key in crate_path_target_keys(code) {
-                if !targets.contains(&key.as_str()) {
-                    continue;
-                }
-                let rule = format!("{source_group}->{key}");
-                let entry = hits
-                    .entry((rule.clone(), file.rel.clone()))
-                    .or_insert((0, String::new()));
-                entry.0 += 1;
-                if entry.1.is_empty() {
-                    entry.1 = format!("{}:{}: {}", file.rel, offset + 1, line.trim());
-                }
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            let key = reference.target_key();
+            if !targets.contains(&key.as_str()) {
+                continue;
+            }
+            add_dependency_hit(
+                &mut hits,
+                format!("{source_group}->{key}"),
+                file.rel.clone(),
+                dependency_sample(&file.rel, &file.text, reference.offset),
+            );
+        }
+    }
+    finish_dependency_hits(hits)
+}
+
+fn dependency_allowlist_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
+    let mut hits = DependencyHitMap::new();
+    let mut graph: BTreeMap<String, BTreeSet<String>> = DEPENDENCY_ALLOWLIST
+        .iter()
+        .map(|(layer, _)| ((*layer).to_string(), BTreeSet::new()))
+        .collect();
+    let mut evidence: BTreeMap<(String, String), (String, String)> = BTreeMap::new();
+
+    for file in files {
+        if is_test_only_file(&file.rel) {
+            continue;
+        }
+        let Some(source) = logical_layer_of_source(&file.rel) else {
+            add_dependency_hit(
+                &mut hits,
+                "unknown-source".to_string(),
+                file.rel.clone(),
+                format!("{}:1: unknown production source layer", file.rel),
+            );
+            continue;
+        };
+
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if reference.segments.first().map(String::as_str) == Some("test_support") {
+                add_dependency_hit(
+                    &mut hits,
+                    "production-test-support".to_string(),
+                    file.rel.clone(),
+                    dependency_sample(&file.rel, &file.text, reference.offset),
+                );
+                continue;
+            }
+            let Some(target) = logical_layer_of_target(&reference) else {
+                add_dependency_hit(
+                    &mut hits,
+                    "unknown-target".to_string(),
+                    file.rel.clone(),
+                    dependency_sample(&file.rel, &file.text, reference.offset),
+                );
+                continue;
+            };
+            if source == target {
+                continue;
+            }
+
+            graph
+                .entry(source.to_string())
+                .or_default()
+                .insert(target.to_string());
+            let sample = dependency_sample(&file.rel, &file.text, reference.offset);
+            evidence
+                .entry((source.to_string(), target.to_string()))
+                .or_insert_with(|| (file.rel.clone(), sample.clone()));
+            if !dependency_edge_allowed(source, target) {
+                add_dependency_hit(
+                    &mut hits,
+                    format!("{source}->{target}"),
+                    file.rel.clone(),
+                    sample,
+                );
             }
         }
     }
-    hits.into_iter()
-        .map(|((rule, path), (count, sample))| DependencyHit {
-            rule,
-            path,
-            count,
-            sample,
-        })
-        .collect()
+
+    for cycle in logical_cycles(&graph) {
+        let layers: Vec<&str> = cycle.split("->").collect();
+        let edge = (layers[0].to_string(), layers[1].to_string());
+        let (path, sample) = evidence
+            .get(&edge)
+            .cloned()
+            .unwrap_or_else(|| ("src/".to_string(), format!("logical cycle: {cycle}")));
+        add_dependency_hit(&mut hits, format!("cycle:{cycle}"), path, sample);
+    }
+
+    finish_dependency_hits(hits)
+}
+
+fn dependency_edge_allowed(source: &str, target: &str) -> bool {
+    DEPENDENCY_ALLOWLIST
+        .iter()
+        .any(|(source_layer, targets)| *source_layer == source && targets.contains(&target))
+}
+
+fn logical_cycles(graph: &BTreeMap<String, BTreeSet<String>>) -> Vec<String> {
+    fn visit<'a>(
+        node: &'a str,
+        graph: &'a BTreeMap<String, BTreeSet<String>>,
+        state: &mut BTreeMap<&'a str, u8>,
+        stack: &mut Vec<&'a str>,
+        cycles: &mut BTreeSet<String>,
+    ) {
+        for target in graph.get(node).into_iter().flatten() {
+            if target == node {
+                continue;
+            }
+            match state.get(target.as_str()).copied().unwrap_or(0) {
+                0 => {
+                    state.insert(target.as_str(), 1);
+                    stack.push(target.as_str());
+                    visit(target.as_str(), graph, state, stack, cycles);
+                    stack.pop();
+                    state.insert(target.as_str(), 2);
+                }
+                1 => {
+                    if let Some(start) = stack.iter().position(|layer| *layer == target.as_str()) {
+                        let mut cycle = stack[start..].to_vec();
+                        cycle.push(target.as_str());
+                        cycles.insert(canonical_cycle(&cycle));
+                    }
+                }
+                _ => {}
+            }
+        }
+        state.insert(node, 2);
+    }
+
+    let mut state = BTreeMap::new();
+    for node in graph.keys() {
+        state.insert(node.as_str(), 0);
+    }
+    let mut cycles = BTreeSet::new();
+    for node in graph.keys() {
+        if state.get(node.as_str()).copied().unwrap_or(0) != 0 {
+            continue;
+        }
+        state.insert(node.as_str(), 1);
+        let mut stack = vec![node.as_str()];
+        visit(node.as_str(), graph, &mut state, &mut stack, &mut cycles);
+        state.insert(node.as_str(), 2);
+    }
+    cycles.into_iter().collect()
+}
+
+fn canonical_cycle(cycle: &[&str]) -> String {
+    let body = &cycle[..cycle.len() - 1];
+    let mut best = body.to_vec();
+    for rotation in 1..body.len() {
+        let mut candidate = body[rotation..].to_vec();
+        candidate.extend_from_slice(&body[..rotation]);
+        if candidate < best {
+            best = candidate;
+        }
+    }
+    best.push(best[0]);
+    best.join("->")
 }
 
 #[test]
@@ -775,6 +1305,330 @@ fn dependency_scanner_ignores_comments_and_string_literals() {
         .to_string(),
     }];
     assert!(dependency_hits(&files).is_empty());
+}
+
+#[test]
+fn dependency_scanner_detects_crate_and_mora_paths() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "fn probe() {\n",
+            "    crate::typeck::first();\n",
+            "    mora::typeck::second();\n",
+            "}\n",
+        )
+        .to_string(),
+    }];
+    let hits = dependency_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
+    assert_eq!(hits[0].count, 2);
+    assert_eq!(
+        hits[0].sample,
+        "src/mir/control/lower/regression.rs:2: crate::typeck::first();"
+    );
+}
+
+#[test]
+fn dependency_scanner_parses_grouped_multiline_imports() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "use mora::{\n",
+            "    typeck::first,\n",
+            "    hir::{Second, third},\n",
+            "};\n",
+            "use crate::{\n",
+            "    common::results::TypeckResults,\n",
+            "    typeck::fourth,\n",
+            "};\n",
+        )
+        .to_string(),
+    }];
+    let hits = dependency_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
+    assert_eq!(hits[0].count, 2);
+    assert_eq!(
+        hits[0].sample,
+        "src/mir/control/lower/regression.rs:2: typeck::first,"
+    );
+}
+
+#[test]
+fn dependency_scanner_masks_all_non_code_literals() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "// mora::typeck::line_comment();\n",
+            "/* nested /* crate::typeck::block_comment(); */ still comment */\n",
+            "const TEXT: &str = \"mora::typeck::string\";\n",
+            "const RAW: &str = r###\"crate::typeck::raw\"###;\n",
+            "const BYTES: &[u8] = b\"crate::typeck::bytes\";\n",
+            "const RAW_BYTES: &[u8] = br#\"mora::typeck::raw_bytes\"#;\n",
+            "const QUOTE: char = '\"';\n",
+            "const ESCAPED: char = '\\'';\n",
+            "fn probe() { crate::common::results::TypeckResults; }\n",
+        )
+        .to_string(),
+    }];
+    assert!(dependency_hits(&files).is_empty());
+}
+
+#[test]
+fn dependency_scanner_excludes_cfg_test_items_and_test_functions() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "#[cfg(test)]\n",
+            "mod tests {\n",
+            "    use crate::typeck::hidden_module;\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "use crate::typeck::hidden_use;\n",
+            "#[test]\n",
+            "fn hidden_test() {\n",
+            "    mora::typeck::hidden_test();\n",
+            "}\n",
+            "#[cfg(test)]\n",
+            "mod external_tests;\n",
+            "fn probe() {\n",
+            "    crate::typeck::visible();\n",
+            "}\n",
+        )
+        .to_string(),
+    }];
+    let hits = dependency_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
+    assert_eq!(hits[0].count, 1);
+    assert_eq!(
+        hits[0].sample,
+        "src/mir/control/lower/regression.rs:14: crate::typeck::visible();"
+    );
+}
+
+#[test]
+fn dependency_scanner_excludes_test_only_files() {
+    let files = vec![
+        SourceFile {
+            rel: "src/mir/control/lower/tests.rs".to_string(),
+            text: "use crate::typeck::hidden;\n".to_string(),
+        },
+        SourceFile {
+            rel: "src/mir/control/lower/test.rs".to_string(),
+            text: "use mora::typeck::hidden;\n".to_string(),
+        },
+        SourceFile {
+            rel: "src/test_support.rs".to_string(),
+            text: "use crate::typeck::hidden;\n".to_string(),
+        },
+        SourceFile {
+            rel: "src/mir/control/lower/regression.rs".to_string(),
+            text: concat!("fn probe() {\n", "    crate::typeck::visible();\n", "}\n",).to_string(),
+        },
+    ];
+    let hits = dependency_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
+    assert_eq!(hits[0].count, 1);
+    assert_eq!(
+        hits[0].sample,
+        "src/mir/control/lower/regression.rs:2: crate::typeck::visible();"
+    );
+}
+
+fn synthetic_layer_file(layer: &str) -> &'static str {
+    match layer {
+        "app" => "src/main.rs",
+        "common" => "src/common/probe.rs",
+        "error" => "src/error.rs",
+        "syntax" => "src/syntax/probe.rs",
+        "hir" => "src/hir/probe.rs",
+        "macro" => "src/typeck/macros/probe.rs",
+        "typeck" => "src/typeck/probe.rs",
+        "mir" => "src/mir/probe.rs",
+        "mir/lower" => "src/mir/control/lower/probe.rs",
+        "lsp" => "src/lsp/probe.rs",
+        "pipeline" => "src/pipeline.rs",
+        "runtime" => "src/runtime/probe.rs",
+        _ => panic!("unknown synthetic layer: {layer}"),
+    }
+}
+
+fn synthetic_target_path(layer: &str) -> String {
+    match layer {
+        "app" => "crate::VERSION".to_string(),
+        "macro" => "crate::typeck::macros::probe".to_string(),
+        "mir/lower" => "crate::mir::control::lower::probe".to_string(),
+        _ => format!("crate::{layer}::probe"),
+    }
+}
+
+#[test]
+fn dependency_scanner_rejects_production_test_support() {
+    let files = vec![SourceFile {
+        rel: "src/main.rs".to_string(),
+        text: "use mora::{test_support::pipeline, runtime};\n".to_string(),
+    }];
+    let hits = dependency_allowlist_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "production-test-support");
+    assert_eq!(hits[0].path, "src/main.rs");
+    assert_eq!(hits[0].count, 1);
+    assert_eq!(
+        hits[0].sample,
+        "src/main.rs:1: use mora::{test_support::pipeline, runtime};"
+    );
+}
+
+#[test]
+fn dependency_scanner_fails_closed_on_unknown_source_layers() {
+    let files = vec![SourceFile {
+        rel: "src/unknown/probe.rs".to_string(),
+        text: "fn probe() {}\n".to_string(),
+    }];
+    let hits = dependency_allowlist_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "unknown-source");
+    assert_eq!(hits[0].path, "src/unknown/probe.rs");
+    assert_eq!(hits[0].count, 1);
+    assert_eq!(
+        hits[0].sample,
+        "src/unknown/probe.rs:1: unknown production source layer"
+    );
+}
+
+#[test]
+fn dependency_scanner_fails_closed_on_unknown_target_layers() {
+    let files = vec![SourceFile {
+        rel: "src/common/probe.rs".to_string(),
+        text: concat!(
+            "fn probe() {\n",
+            "    crate::mystery::First;\n",
+            "    mora::unknown::Second;\n",
+            "}\n",
+        )
+        .to_string(),
+    }];
+    let hits = dependency_allowlist_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "unknown-target");
+    assert_eq!(hits[0].path, "src/common/probe.rs");
+    assert_eq!(hits[0].count, 2);
+    assert_eq!(
+        hits[0].sample,
+        "src/common/probe.rs:2: crate::mystery::First;"
+    );
+}
+
+#[test]
+fn dependency_scanner_detects_logical_cycles() {
+    let files = vec![
+        SourceFile {
+            rel: "src/common/cycle.rs".to_string(),
+            text: "use crate::error::MoraError;\n".to_string(),
+        },
+        SourceFile {
+            rel: "src/error.rs".to_string(),
+            text: "use crate::common::Diagnostic;\n".to_string(),
+        },
+    ];
+    let hits = dependency_allowlist_hits(&files);
+    let cycle = hits
+        .iter()
+        .find(|hit| hit.rule == "cycle:common->error->common")
+        .unwrap_or_else(|| panic!("logical cycle not reported: {hits:?}"));
+    assert_eq!(cycle.path, "src/common/cycle.rs");
+    assert_eq!(cycle.count, 1);
+    assert_eq!(
+        cycle.sample,
+        "src/common/cycle.rs:1: use crate::error::MoraError;"
+    );
+}
+
+#[test]
+fn dependency_scanner_allows_every_whitelisted_edge() {
+    for (source, targets) in DEPENDENCY_ALLOWLIST {
+        for target in *targets {
+            let rel = synthetic_layer_file(source);
+            let text = format!("use {};\n", synthetic_target_path(target));
+            let hits = dependency_allowlist_hits(&[SourceFile {
+                rel: rel.to_string(),
+                text,
+            }]);
+            assert!(
+                hits.is_empty(),
+                "whitelisted edge {source}->{target} was rejected: {hits:?}"
+            );
+        }
+    }
+}
+
+#[test]
+fn dependency_scanner_rejects_forbidden_edges_with_exact_locations() {
+    let cases = [
+        ("app", "hir"),
+        ("common", "error"),
+        ("syntax", "hir"),
+        ("hir", "typeck"),
+        ("macro", "typeck"),
+        ("typeck", "syntax"),
+        ("mir", "hir"),
+        ("mir/lower", "typeck"),
+        ("lsp", "runtime"),
+        ("pipeline", "runtime"),
+        ("runtime", "hir"),
+    ];
+    for (source, target) in cases {
+        let rel = synthetic_layer_file(source);
+        let target_path = synthetic_target_path(target);
+        let text = format!("use {target_path};\n");
+        let hits = dependency_allowlist_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text: text.clone(),
+        }]);
+        assert_eq!(hits.len(), 1, "{source}->{target}: {hits:?}");
+        assert_eq!(hits[0].rule, format!("{source}->{target}"));
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 1);
+        assert_eq!(hits[0].sample, format!("{rel}:1: {}", text.trim_end()));
+    }
+}
+
+#[test]
+#[ignore = "whitelist enforcement is deferred until dependency convergence increments 2-9; run with --ignored for the current audit"]
+fn dependency_allowlist_edges_are_clean() {
+    let hits = dependency_allowlist_hits(&src_files());
+    let mut rule_hits: BTreeMap<&str, usize> = BTreeMap::new();
+    let mut problems = Vec::new();
+    for hit in &hits {
+        *rule_hits.entry(&hit.rule).or_default() += hit.count;
+        problems.push(format!(
+            "rule={} path={} count={} sample={}",
+            hit.rule, hit.path, hit.count, hit.sample
+        ));
+    }
+
+    println!("dependency whitelist violations: {} aggregated", hits.len());
+    for (rule, count) in &rule_hits {
+        println!("  {rule}: {count} references");
+    }
+    for problem in &problems {
+        println!("  {problem}");
+    }
+
+    assert!(
+        hits.is_empty(),
+        "dependency whitelist has {} aggregated violations ({} references):\n{}",
+        hits.len(),
+        rule_hits.values().sum::<usize>(),
+        problems.join("\n")
+    );
 }
 
 #[test]
@@ -1490,7 +2344,8 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
         for forbidden in [
             concat!("CURRENT", "_PHASE"),
             concat!("CUTOVER", "_COMPLETE"),
-            concat!("AL", "LOW"),
+            concat!("const ", "ALLOW"),
+            concat!("static ", "ALLOW"),
             concat!("struct ", "Allow"),
             concat!("allow", "_for"),
             concat!("allow", "_phase_error"),

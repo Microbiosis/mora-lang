@@ -403,7 +403,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for permanent core architecture invariants: fully qualified dependency edges without comment/string false positives, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
+      "note": "Contract tests for permanent core architecture invariants: full-file crate::/mora:: dependency scanning with literal and test-only masking, complete logical-layer whitelist auditing, unknown-layer and cycle rejection, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",
@@ -1776,6 +1776,54 @@
     "tests/core_architecture_guard.rs::dependency_scanner_ignores_comments_and_string_literals": {
       "class": "Contract",
       "note": "Final Review Fix Round 1 contract: comments and string, raw-string, and byte-string literals cannot create forbidden dependency edges."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_crate_and_mora_paths": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: both crate:: and mora:: production paths are scanned with exact rule, path, count, and line diagnostics."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_parses_grouped_multiline_imports": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: grouped and multiline crate::/mora:: import trees are parsed across the full masked file."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_masks_all_non_code_literals": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: line/block comments, strings, raw strings, byte strings, raw byte strings, and char literals cannot create dependency edges."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_excludes_cfg_test_items_and_test_functions": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: #[cfg(test)] items and #[test] functions are excluded without masking following production items."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_excludes_test_only_files": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: tests.rs, test.rs, and src/test_support.rs are excluded from production dependency scanning."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_rejects_production_test_support": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: production crate::/mora:: references to test_support fail closed with exact diagnostics."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_fails_closed_on_unknown_source_layers": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: every production source file must map to an Accepted ADR logical layer."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_fails_closed_on_unknown_target_layers": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: unknown crate::/mora:: target layers are rejected rather than silently ignored."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_logical_cycles": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: the production logical-layer graph must be acyclic and cycle diagnostics retain evidence."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_allows_every_whitelisted_edge": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: every edge explicitly listed in the Accepted ADR whitelist, including self-edges, is accepted."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_rejects_forbidden_edges_with_exact_locations": {
+      "class": "Contract",
+      "note": "Dependency whitelist Increment 1 contract: representative forbidden edges report exact rule, path, count, and source line."
+    },
+    "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
+      "class": "Contract",
+      "note": "Accepted ADR dependency whitelist contract; ignored until convergence increments 2-9 land, then remove the ignore and require zero aggregated violations."
     }
   }
 }

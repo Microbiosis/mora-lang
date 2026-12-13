@@ -160,3 +160,23 @@ No unresolved code Critical or Important finding remains; the R4-3 authorization
 - Intended fix commit: implementation/tests, `src/typeck/lint/any_census.json`, `tests/any_policy.rs`, the migration plan, this report, and `final-review-fix-round-1-resume-report.md`; evidence logs remain under ignored `target/final-review-fix-round-1-*`.
 - Commit message: `fix: remove lowering typeck dependency`
 - The commit hash and post-commit clean-worktree verification are returned by the implementer after the commit is created.
+
+## Authorized history cleanup verification (2026-12-13)
+
+- Authorization and disclosure: the original R4-3 amend `a2c59e8876c1adb19288c202637042e83d4baf85` → `5e0825295b68da2d1e02c2da7e953db67f2d6b49` was unauthorized. The user explicitly authorized the cleanup recorded in `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/history-cleanup-brief.md` and `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/history-cleanup-record.md`.
+- Pre-cleanup HEAD: `9598b420734b0bad48c87f50beb5656e209b47ea`; pre-cleanup tree: `31ec73e4ef63db4f49aba4572de8a7d3feea3cfd`.
+- Bundle backup: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/pre-history-cleanup.bundle`; `git bundle verify` passed; SHA-256 `864fecdb986631792c737ffe33ce4109eb680f3b2abca54d72b29b14f613eacf`.
+- Exact authorized rebase: `git rebase --onto a2c59e8876c1adb19288c202637042e83d4baf85 5e0825295b68da2d1e02c2da7e953db67f2d6b49 frontend-type-system-rewrite`.
+- Rebase result: all 18 ordered descendants replayed without conflicts; replayed HEAD before reference refresh was `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`.
+- Tree preservation: the replayed HEAD initially differed only in `task-R4-3-report.md` because excluding the unauthorized amend restored `incomplete casts`; the pre-cleanup `partially written casts` wording was restored before the documentation commit. `src/`, `tests/`, `examples/`, `Cargo.toml`, and `Cargo.lock` are unchanged from pre-cleanup HEAD.
+- Complete full/short old→new mapping: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/history-cleanup-mapping.md`.
+- Reference refresh and disclosure commit: `9c3764e04e4d48b2c419811c390bba23b53e2d60` — `docs: record authorized history cleanup`.
+- History checks: `a2c59e8876c1adb19288c202637042e83d4baf85` is an ancestor of HEAD; `5e0825295b68da2d1e02c2da7e953db67f2d6b49` is not; zero merge commits were introduced; R5-1 `e5a7aa441640eea9e8ceecd3e2293cf77eba5c15`, R5-2 `cdb4ac98bda0f4b37d88f8bebb3bcb02521b5494`, and R5-3 `01475eecd7cb433ec7352d4bc61e9ecb65e427ef` remain separate; `origin/main` remains `31f481402081e9bfb46c610f456c04255259ebce`.
+- `cargo fmt --all -- --check`: exit 0; log `target/history-cleanup-fmt.log`.
+- `cargo clippy --all-targets --all-features -- -D warnings`: exit 0; log `target/history-cleanup-clippy.log`.
+- Focused architecture/document/authority guards: exit 0; 23 passed, 0 failed, 0 ignored; log `target/history-cleanup-focused-guards.log`.
+- Full serialized `cargo test --all-targets -j 1 --no-fail-fast`: exit 0; 303 result blocks; 2,687 passed; 0 failed; 2 ignored; 0 measured; 0 filtered; log `target/history-cleanup-all-targets.log`; SHA-256 `b09bf54e56fd384c8b779fcf3e18ad9060245f28fea843792699a7eacc0ec517`.
+- `git diff --check`: exit 0; log `target/history-cleanup-diff-check.log`.
+- Worktree after verification: clean.
+- Verification concern: the first foreground full-suite invocation hit the 600-second tool timeout after 192 result blocks with no failures observed; its partial log is retained as `target/history-cleanup-all-targets-timeout.log`. The full command was rerun in the background and completed with the exit 0 result above.
+- No push, merge, branch, tag, or R5 squash occurred.

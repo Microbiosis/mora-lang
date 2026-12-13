@@ -126,3 +126,13 @@ ledger entries  = 585
 
 1. Full ADR dependency convergence is not complete. Production code still contains `common → error`, `error ↔ typeck`, `mir → typeck`, `mir/control/lower → value`, `lsp → runtime/value`, and runtime/value/flow coupling. The permanent guard preserves the existing strict `use crate::` forbidden-edge matrix, but it does not prove the complete ADR whitelist. `docs/core-kernel-contract.md` now states this limitation explicitly and points to `docs/architecture-diagram.md` §1.1 rather than claiming false completion.
 2. The aggregate guard is intentionally source-structural and complements, rather than replaces, the behavioral suites `lowering_typed_results`, `macro_hygiene`, `runtime_precompiled_only`, and `bytecode_v7`.
+
+## Final acceptance
+
+- Verdict: **APPROVE / clean**; R5-3 is **COMPLETE**.
+- Final approved implementation HEAD: `61ed970cbbe85d985d00ef2a2878323eae9bab7c`.
+- Independent review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-review.md` — **APPROVE**, reviewed commit `61ed970cbbe85d985d00ef2a2878323eae9bab7c`, with no open Critical or Important findings.
+- Full serialized suite: `cargo test --all-targets -j 1 --no-fail-fast` — exit 0; 303 result blocks; 2,685 passed; 0 failed; 2 ignored; 0 measured; 0 filtered; log `target/r5-3-all-targets.log`, SHA-256 `9cbe01e2296b3bf7576939817cb3588e8bc692e12faf6f12cb503316977a38c8`. The retained log hash was rechecked during final acceptance.
+- Guard results: `cargo test --test core_architecture_guard frontend_v2_structural_invariants_hold_without_phase_state` passed 1/1; the combined focused guard, authority, documentation, migration, and classification run passed 25/25; `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `git diff --check` passed.
+- The existing R5-3 concerns above remain explicitly out of scope; this acceptance does not claim complete ADR dependency convergence.
+- No R5-4 work has started.

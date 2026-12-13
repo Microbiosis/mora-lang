@@ -8,6 +8,8 @@ use std::fmt;
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
+use crate::common::dtype::{DTypeError, ScalarError};
+use crate::common::kernel_ir::KernelIrError;
 
 /// Unified error type across Mora compilation, typechecking, VM, concurrency, and async I/O layers.
 ///
@@ -237,6 +239,24 @@ impl fmt::Display for MoraError {
 impl From<crate::typeck::TypeError> for MoraError {
     fn from(err: crate::typeck::TypeError) -> Self {
         Self::from_type_error(&err)
+    }
+}
+
+impl From<DTypeError> for MoraError {
+    fn from(err: DTypeError) -> Self {
+        Self::Runtime(err.to_string())
+    }
+}
+
+impl From<ScalarError> for MoraError {
+    fn from(err: ScalarError) -> Self {
+        Self::Runtime(err.to_string())
+    }
+}
+
+impl From<KernelIrError> for MoraError {
+    fn from(err: KernelIrError) -> Self {
+        Self::Serialization(err.to_string())
     }
 }
 

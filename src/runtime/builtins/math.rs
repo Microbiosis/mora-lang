@@ -7,8 +7,9 @@
 //! - 数值参数：Int/Float 接受；结果 Int 输入返回 Int（int 路径），Float 输入返回 Float
 //! - 常量以模块属性形式暴露：`math.PI / math.E / math.TAU / math.INF / math.NAN`
 
+use crate::common::ScalarValue;
 use crate::error::{MoraError, MoraResult};
-use crate::value::Value;
+use crate::value::Value::{self, Scalar};
 
 /// math.* builtin 入口分发（P6-1 Perceus/FBIP：按所有权消费张量实参以支持 64B 主机/VRAM 原地复用，并兼容自动微分磁带追踪）
 pub(crate) fn call_math_method_fbip(
@@ -276,8 +277,7 @@ fn unary_preserve(
                     s.dtype(),
                 ))
             } else if let Some(n) = s.as_i64() {
-                let res = int_fn(n);
-                crate::common::ScalarValue::from_i64_checked(res, s.dtype()).map(Value::Scalar)
+                Ok(Scalar(ScalarValue::from_i64_checked(int_fn(n), s.dtype())?))
             } else {
                 Ok(Value::Scalar(*s))
             }

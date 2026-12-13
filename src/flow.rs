@@ -144,7 +144,7 @@ pub fn eval_unary_neg_fbip(
             MoraError::Runtime("integer overflow in unary negation of i64::MIN".to_string())
         }),
         Value::Float(f) => Ok(Value::Float(-f)),
-        Value::Scalar(s) => s.neg().map(Value::Scalar),
+        Value::Scalar(s) => s.neg().map(Value::Scalar).map_err(MoraError::from),
         Value::Tensor(t) => crate::value::tensor::eval_tensor_neg_fbip(t, autograd, fbip_stats),
         other => Err(MoraError::Runtime(format!(
             "cannot negate value of type {}",
@@ -238,7 +238,7 @@ pub fn eval_binary_fbip(
                 return match crate::common::ScalarValue::eval_binary(op, a, b) {
                     Ok(crate::common::ScalarBinaryOut::Scalar(s)) => Ok(Value::Scalar(s)),
                     Ok(crate::common::ScalarBinaryOut::Bool(flag)) => Ok(Value::Bool(flag)),
-                    Err(err) => Err(err),
+                    Err(err) => Err(MoraError::from(err)),
                 };
             }
             (lhs, BinaryOp::Equal, rhs) => return Ok(Value::Bool(values_equal(&lhs, &rhs))),

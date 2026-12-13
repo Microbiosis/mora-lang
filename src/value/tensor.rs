@@ -2331,7 +2331,7 @@ fn parse_optional_dtype(val: Option<&Value>, fn_name: &str) -> MoraResult<Option
 fn parse_optional_device(val: Option<&Value>, fn_name: &str) -> MoraResult<Device> {
     match val {
         None | Some(Value::Nil) => Ok(Device::Cpu),
-        Some(Value::String(s)) => Device::parse(s),
+        Some(Value::String(s)) => Device::parse(s).map_err(MoraError::from),
         Some(other) => Err(MoraError::Runtime(format!(
             "{fn_name}: device must be a string ('cpu', 'cuda:0', 'metal:0'), got {}",
             crate::flow::type_name(other)

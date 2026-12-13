@@ -15,7 +15,50 @@
 use std::fmt;
 
 use super::BinaryOp;
-use crate::error::{MoraError, MoraResult};
+
+/// Neutral failure produced by dtype range checks or device parsing.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DTypeError(String);
+
+impl DTypeError {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for DTypeError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for DTypeError {}
+
+/// Neutral failure produced by checked hardware scalar construction or arithmetic.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ScalarError(String);
+
+impl ScalarError {
+    fn new(message: impl Into<String>) -> Self {
+        Self(message.into())
+    }
+
+    pub fn message(&self) -> &str {
+        &self.0
+    }
+}
+
+impl fmt::Display for ScalarError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(&self.0)
+    }
+}
+
+impl std::error::Error for ScalarError {}
 
 /// Hardware numeric precision and quantization data type (Wave 3 — Stage 3B).
 ///
@@ -202,14 +245,14 @@ impl DType {
     }
 
     /// Check whether signed integer `v` falls within this integer `DType`'s exact range.
-    pub fn check_int_range(&self, v: i64) -> MoraResult<()> {
+    pub fn check_int_range(&self, v: i64) -> Result<(), DTypeError> {
         match self.int_bounds() {
             Some((lo, hi)) if v >= lo && v <= hi => Ok(()),
-            Some((lo, hi)) => Err(MoraError::Runtime(format!(
+            Some((lo, hi)) => Err(DTypeError::new(format!(
                 "Integer literal {v} out of range for dtype '{}' (valid range: {lo}..={hi})",
                 self.short_name()
             ))),
-            None => Err(MoraError::Runtime(format!(
+            None => Err(DTypeError::new(format!(
                 "DType '{}' does not support integer range check",
                 self.short_name()
             ))),
@@ -656,39 +699,39 @@ impl ScalarValue {
     }
 
     /// Construct a [`ScalarValue`] from an `i64` in `dtype`, returning an error on range overflow.
-    pub fn from_i64_checked(v: i64, dtype: DType) -> MoraResult<Self> {
+    pub fn from_i64_checked(v: i64, dtype: DType) -> Result<Self, ScalarError> {
         match dtype {
             DType::I32 => i32::try_from(v).map(Self::I32).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for i32"))
+                ScalarError::new(format!("integer overflow: {v} out of range for i32"))
             }),
             DType::I16 => i16::try_from(v).map(Self::I16).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for i16"))
+                ScalarError::new(format!("integer overflow: {v} out of range for i16"))
             }),
             DType::I8 => i8::try_from(v).map(Self::I8).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for i8"))
+                ScalarError::new(format!("integer overflow: {v} out of range for i8"))
             }),
             DType::I4 => {
                 if (-8..=7).contains(&v) {
                     Ok(Self::I4(v as i8))
                 } else {
-                    Err(MoraError::Runtime(format!(
+                    Err(ScalarError::new(format!(
                         "integer overflow: {v} out of range for i4 (-8..=7)"
                     )))
                 }
             }
             DType::U64 => u64::try_from(v).map(Self::U64).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for u64"))
+                ScalarError::new(format!("integer overflow: {v} out of range for u64"))
             }),
             DType::U32 => u32::try_from(v).map(Self::U32).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for u32"))
+                ScalarError::new(format!("integer overflow: {v} out of range for u32"))
             }),
             DType::U16 => u16::try_from(v).map(Self::U16).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for u16"))
+                ScalarError::new(format!("integer overflow: {v} out of range for u16"))
             }),
             DType::U8 => u8::try_from(v).map(Self::U8).map_err(|_| {
-                MoraError::Runtime(format!("integer overflow: {v} out of range for u8"))
+                ScalarError::new(format!("integer overflow: {v} out of range for u8"))
             }),
-            _ => Err(MoraError::Runtime(format!(
+            _ => Err(ScalarError::new(format!(
                 "cannot construct low-bitwidth integer ScalarValue for dtype '{dtype}'"
             ))),
         }
@@ -811,33 +854,36 @@ impl ScalarValue {
     }
 
     /// Checked unary negation preserving exact hardware width.
-    pub fn neg(&self) -> MoraResult<Self> {
+    pub fn neg(&self) -> Result<Self, ScalarError> {
         match *self {
             Self::F32(x) => Ok(Self::F32(-x)),
             Self::F16(b) => Ok(Self::F16(b ^ 0x8000)),
             Self::BF16(b) => Ok(Self::BF16(b ^ 0x8000)),
             Self::FP8E4M3(b) => Ok(Self::FP8E4M3(b ^ 0x80)),
             Self::FP8E5M2(b) => Ok(Self::FP8E5M2(b ^ 0x80)),
-            Self::I32(n) => n.checked_neg().map(Self::I32).ok_or_else(|| {
-                MoraError::Runtime("integer overflow in unary negation of i32::MIN".to_string())
-            }),
-            Self::I16(n) => n.checked_neg().map(Self::I16).ok_or_else(|| {
-                MoraError::Runtime("integer overflow in unary negation of i16::MIN".to_string())
-            }),
-            Self::I8(n) => n.checked_neg().map(Self::I8).ok_or_else(|| {
-                MoraError::Runtime("integer overflow in unary negation of i8::MIN".to_string())
-            }),
+            Self::I32(n) => n
+                .checked_neg()
+                .map(Self::I32)
+                .ok_or_else(|| ScalarError::new("integer overflow in unary negation of i32::MIN")),
+            Self::I16(n) => n
+                .checked_neg()
+                .map(Self::I16)
+                .ok_or_else(|| ScalarError::new("integer overflow in unary negation of i16::MIN")),
+            Self::I8(n) => n
+                .checked_neg()
+                .map(Self::I8)
+                .ok_or_else(|| ScalarError::new("integer overflow in unary negation of i8::MIN")),
             Self::I4(n) => {
                 if n <= -8 {
-                    Err(MoraError::Runtime(
-                        "integer overflow in unary negation of -8i4".to_string(),
+                    Err(ScalarError::new(
+                        "integer overflow in unary negation of -8i4",
                     ))
                 } else {
                     Ok(Self::I4(-n))
                 }
             }
             Self::U64(_) | Self::U32(_) | Self::U16(_) | Self::U8(_) => {
-                Err(MoraError::Runtime(format!(
+                Err(ScalarError::new(format!(
                     "cannot negate unsigned integer scalar of dtype '{}'",
                     self.dtype()
                 )))
@@ -846,9 +892,13 @@ impl ScalarValue {
     }
 
     /// Evaluate a binary operator on two scalars of the **same** hardware `DType`.
-    pub fn eval_binary(op: &BinaryOp, lhs: Self, rhs: Self) -> MoraResult<ScalarBinaryOut> {
+    pub fn eval_binary(
+        op: &BinaryOp,
+        lhs: Self,
+        rhs: Self,
+    ) -> Result<ScalarBinaryOut, ScalarError> {
         if lhs.dtype() != rhs.dtype() {
-            return Err(MoraError::Runtime(format!(
+            return Err(ScalarError::new(format!(
                 "DType mismatch: cannot apply {:?} to '{}' and '{}' without explicit cast",
                 op,
                 lhs.dtype(),
@@ -893,7 +943,7 @@ impl ScalarValue {
                 }
                 BinaryOp::Mod => {
                     if b == 0.0 {
-                        return Err(MoraError::Runtime(format!(
+                        return Err(ScalarError::new(format!(
                             "modulo by zero in '{dt}' arithmetic"
                         )));
                     }
@@ -901,7 +951,7 @@ impl ScalarValue {
                 }
                 BinaryOp::Pow => a.powf(b),
                 BinaryOp::MatMul => {
-                    return Err(MoraError::Runtime(format!(
+                    return Err(ScalarError::new(format!(
                         "operator '@' is not defined for scalar dtype '{dt}'"
                     )));
                 }
@@ -910,13 +960,13 @@ impl ScalarValue {
                 | BinaryOp::BitXor
                 | BinaryOp::Shl
                 | BinaryOp::Shr => {
-                    return Err(MoraError::Runtime(format!(
+                    return Err(ScalarError::new(format!(
                         "bitwise operator '{op:?}' is not defined for floating-point dtype '{dt}'"
                     )));
                 }
             };
             let scalar = Self::from_f64_quantized(out, dt).ok_or_else(|| {
-                MoraError::Runtime(format!("cannot quantize scalar result to '{dt}'"))
+                ScalarError::new(format!("cannot quantize scalar result to '{dt}'"))
             })?;
             return Ok(ScalarBinaryOut::Scalar(scalar));
         }
@@ -927,10 +977,10 @@ impl ScalarValue {
         }
 
         let a = lhs.as_i64().ok_or_else(|| {
-            MoraError::Runtime(format!("internal error: non-integer scalar '{dt}'"))
+            ScalarError::new(format!("internal error: non-integer scalar '{dt}'"))
         })?;
         let b = rhs.as_i64().ok_or_else(|| {
-            MoraError::Runtime(format!("internal error: non-integer scalar '{dt}'"))
+            ScalarError::new(format!("internal error: non-integer scalar '{dt}'"))
         })?;
 
         match op {
@@ -941,7 +991,7 @@ impl ScalarValue {
             BinaryOp::GreaterEqual => return Ok(ScalarBinaryOut::Bool(a >= b)),
             BinaryOp::LessEqual => return Ok(ScalarBinaryOut::Bool(a <= b)),
             BinaryOp::MatMul => {
-                return Err(MoraError::Runtime(format!(
+                return Err(ScalarError::new(format!(
                     "operator '@' is not defined for scalar dtype '{dt}'"
                 )));
             }
@@ -954,7 +1004,7 @@ impl ScalarValue {
             BinaryOp::Mul => (a as i128) * (b as i128),
             BinaryOp::Div => {
                 if b == 0 {
-                    return Err(MoraError::Runtime(format!(
+                    return Err(ScalarError::new(format!(
                         "division by zero in '{dt}' arithmetic"
                     )));
                 }
@@ -962,7 +1012,7 @@ impl ScalarValue {
             }
             BinaryOp::Mod => {
                 if b == 0 {
-                    return Err(MoraError::Runtime(format!(
+                    return Err(ScalarError::new(format!(
                         "modulo by zero in '{dt}' arithmetic"
                     )));
                 }
@@ -970,16 +1020,16 @@ impl ScalarValue {
             }
             BinaryOp::Pow => {
                 if b < 0 {
-                    return Err(MoraError::Runtime(format!(
+                    return Err(ScalarError::new(format!(
                         "negative exponent {b} is not valid for integer dtype '{dt}'"
                     )));
                 }
                 let exp = u32::try_from(b).map_err(|_| {
-                    MoraError::Runtime(format!("exponent {b} overflows '{dt}' power"))
+                    ScalarError::new(format!("exponent {b} overflows '{dt}' power"))
                 })?;
-                (a as i128).checked_pow(exp).ok_or_else(|| {
-                    MoraError::Runtime(format!("integer overflow in '{dt}' power"))
-                })?
+                (a as i128)
+                    .checked_pow(exp)
+                    .ok_or_else(|| ScalarError::new(format!("integer overflow in '{dt}' power")))?
             }
             BinaryOp::BitAnd => (a & b) as i128,
             BinaryOp::BitOr => (a | b) as i128,
@@ -996,7 +1046,7 @@ impl ScalarValue {
         };
 
         let res_i64 = i64::try_from(res_i128).map_err(|_| {
-            MoraError::Runtime(format!(
+            ScalarError::new(format!(
                 "integer overflow: result {res_i128} out of range for '{dt}'"
             ))
         })?;
@@ -1005,7 +1055,7 @@ impl ScalarValue {
     }
 }
 
-fn eval_u64_binary(op: &BinaryOp, a: u64, b: u64) -> MoraResult<ScalarBinaryOut> {
+fn eval_u64_binary(op: &BinaryOp, a: u64, b: u64) -> Result<ScalarBinaryOut, ScalarError> {
     match op {
         BinaryOp::Equal => Ok(ScalarBinaryOut::Bool(a == b)),
         BinaryOp::NotEqual => Ok(ScalarBinaryOut::Bool(a != b)),
@@ -1016,31 +1066,31 @@ fn eval_u64_binary(op: &BinaryOp, a: u64, b: u64) -> MoraResult<ScalarBinaryOut>
         BinaryOp::Add => a
             .checked_add(b)
             .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-            .ok_or_else(|| MoraError::Runtime(format!("u64 overflow: {a} + {b}"))),
+            .ok_or_else(|| ScalarError::new(format!("u64 overflow: {a} + {b}"))),
         BinaryOp::Sub => a
             .checked_sub(b)
             .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-            .ok_or_else(|| MoraError::Runtime(format!("u64 underflow: {a} - {b}"))),
+            .ok_or_else(|| ScalarError::new(format!("u64 underflow: {a} - {b}"))),
         BinaryOp::Mul => a
             .checked_mul(b)
             .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-            .ok_or_else(|| MoraError::Runtime(format!("u64 overflow: {a} * {b}"))),
+            .ok_or_else(|| ScalarError::new(format!("u64 overflow: {a} * {b}"))),
         BinaryOp::Div => a
             .checked_div(b)
             .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-            .ok_or_else(|| MoraError::Runtime("division by zero in 'u64' arithmetic".to_string())),
+            .ok_or_else(|| ScalarError::new("division by zero in 'u64' arithmetic".to_string())),
         BinaryOp::Mod => a
             .checked_rem(b)
             .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-            .ok_or_else(|| MoraError::Runtime("modulo by zero in 'u64' arithmetic".to_string())),
+            .ok_or_else(|| ScalarError::new("modulo by zero in 'u64' arithmetic".to_string())),
         BinaryOp::Pow => {
             let exp = u32::try_from(b)
-                .map_err(|_| MoraError::Runtime(format!("exponent {b} overflows 'u64' power")))?;
+                .map_err(|_| ScalarError::new(format!("exponent {b} overflows 'u64' power")))?;
             a.checked_pow(exp)
                 .map(|r| ScalarBinaryOut::Scalar(ScalarValue::U64(r)))
-                .ok_or_else(|| MoraError::Runtime(format!("u64 overflow: {a} ** {b}")))
+                .ok_or_else(|| ScalarError::new(format!("u64 overflow: {a} ** {b}")))
         }
-        BinaryOp::MatMul => Err(MoraError::Runtime(
+        BinaryOp::MatMul => Err(ScalarError::new(
             "operator '@' is not defined for scalar dtype 'u64'".to_string(),
         )),
         BinaryOp::BitAnd => Ok(ScalarBinaryOut::Scalar(ScalarValue::U64(a & b))),
@@ -1124,7 +1174,7 @@ pub enum Device {
 
 impl Device {
     /// Parse a device descriptor (`"cpu"`, `"cuda"`, `"cuda:0"`, `"metal"`, `"metal:0"`, `"vulkan"`, `"vulkan:0"`).
-    pub fn parse(raw: &str) -> MoraResult<Self> {
+    pub fn parse(raw: &str) -> Result<Self, DTypeError> {
         let s = raw.trim().to_ascii_lowercase();
         if s == "cpu" {
             return Ok(Self::Cpu);
@@ -1136,28 +1186,30 @@ impl Device {
             let idx = idx_str
                 .trim()
                 .parse::<u16>()
-                .map_err(|_| MoraError::Runtime(format!("Invalid CUDA device index in '{raw}'")))?;
+                .map_err(|_| DTypeError::new(format!("Invalid CUDA device index in '{raw}'")))?;
             return Ok(Self::Cuda(idx));
         }
         if s == "metal" {
             return Ok(Self::Metal(0));
         }
         if let Some(idx_str) = s.strip_prefix("metal:") {
-            let idx = idx_str.trim().parse::<u16>().map_err(|_| {
-                MoraError::Runtime(format!("Invalid Metal device index in '{raw}'"))
-            })?;
+            let idx = idx_str
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| DTypeError::new(format!("Invalid Metal device index in '{raw}'")))?;
             return Ok(Self::Metal(idx));
         }
         if s == "vulkan" {
             return Ok(Self::Vulkan(0));
         }
         if let Some(idx_str) = s.strip_prefix("vulkan:") {
-            let idx = idx_str.trim().parse::<u16>().map_err(|_| {
-                MoraError::Runtime(format!("Invalid Vulkan device index in '{raw}'"))
-            })?;
+            let idx = idx_str
+                .trim()
+                .parse::<u16>()
+                .map_err(|_| DTypeError::new(format!("Invalid Vulkan device index in '{raw}'")))?;
             return Ok(Self::Vulkan(idx));
         }
-        Err(MoraError::Runtime(format!(
+        Err(DTypeError::new(format!(
             "Unknown device '{raw}' (expected 'cpu', 'cuda:N', 'metal:N', or 'vulkan:N')"
         )))
     }

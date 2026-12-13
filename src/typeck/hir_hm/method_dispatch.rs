@@ -8,6 +8,10 @@ fn cast_kind_for_method(method: &str) -> Option<CastKind> {
     CastKind::from_method(method)
 }
 
+fn builtin_signature_evidence(receiver: &Type, method: &str) -> bool {
+    crate::typeck::methods::method_call_spec(receiver, method).is_some()
+}
+
 fn union_method_label(signature: &MethodSignature) -> String {
     match &signature.trait_name {
         Some(trait_name) => format!("{trait_name}::{}", signature.target_key),
@@ -431,6 +435,7 @@ impl Inferencer {
                         member: crate::common::results::MethodMember::Method,
                         method_effect_key: self
                             .resolved_method_effect_key(receiver, method, signature),
+                        has_builtin_signature: false,
                     }
                 } else {
                     ResultMethodResolution {
@@ -440,6 +445,7 @@ impl Inferencer {
                         member: crate::common::results::MethodMember::Method,
                         method_effect_key: self
                             .resolved_method_effect_key(receiver, method, signature),
+                        has_builtin_signature: false,
                     }
                 }
             }
@@ -449,6 +455,7 @@ impl Inferencer {
                 owner: crate::common::results::MethodOwner::External,
                 member: crate::common::results::MethodMember::Method,
                 method_effect_key: None,
+                has_builtin_signature: builtin_signature_evidence(receiver, method),
             },
             MethodResolution::Ambiguous(_) => return,
         };
@@ -469,6 +476,7 @@ impl Inferencer {
                 owner: crate::common::results::MethodOwner::External,
                 member: crate::common::results::MethodMember::Field,
                 method_effect_key: None,
+                has_builtin_signature: false,
             },
         ));
     }
@@ -647,6 +655,7 @@ impl Inferencer {
                     owner: crate::common::results::MethodOwner::External,
                     member: crate::common::results::MethodMember::Method,
                     method_effect_key: None,
+                    has_builtin_signature: builtin_signature_evidence(&resolved_receiver, method),
                 },
             ));
             return self.infer_gpu_kernel_method(
@@ -713,6 +722,10 @@ impl Inferencer {
                         owner: crate::common::results::MethodOwner::External,
                         member: crate::common::results::MethodMember::Method,
                         method_effect_key: None,
+                        has_builtin_signature: builtin_signature_evidence(
+                            &resolved_receiver,
+                            method,
+                        ),
                     },
                 ));
                 return result;
@@ -734,6 +747,10 @@ impl Inferencer {
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
                             method_effect_key: None,
+                            has_builtin_signature: builtin_signature_evidence(
+                                &resolved_receiver,
+                                method,
+                            ),
                         },
                     ));
                     return result;
@@ -749,6 +766,10 @@ impl Inferencer {
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
                             method_effect_key: None,
+                            has_builtin_signature: builtin_signature_evidence(
+                                &resolved_receiver,
+                                method,
+                            ),
                         },
                     ));
                     return result;
@@ -864,6 +885,7 @@ impl Inferencer {
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Field,
                             method_effect_key: None,
+                            has_builtin_signature: false,
                         },
                     ));
                     if args.is_empty() && named_args.is_empty() {
@@ -920,6 +942,10 @@ impl Inferencer {
                             owner: crate::common::results::MethodOwner::External,
                             member: crate::common::results::MethodMember::Method,
                             method_effect_key: None,
+                            has_builtin_signature: builtin_signature_evidence(
+                                &resolved_receiver,
+                                method,
+                            ),
                         },
                     ));
                     return ty;

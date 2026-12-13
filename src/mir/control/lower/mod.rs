@@ -21,6 +21,7 @@ pub(super) mod kernel;
 pub(super) mod pattern;
 pub(super) mod state;
 pub(super) mod stmt;
+pub(super) mod tensor;
 pub(super) mod unpack;
 
 use crate::error::MoraResult;

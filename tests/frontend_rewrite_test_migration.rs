@@ -8,7 +8,7 @@ use mora::flow::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const BASELINE_PASSED: u64 = 2_173;
-const EXPECTED_NEW_PASSED: u64 = 2_685;
+const EXPECTED_NEW_PASSED: u64 = 2_687;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CATEGORIES: [&str; 5] = [
     "eval_removed",
@@ -204,13 +204,13 @@ fn migration_ledger_matches_baseline_delta() {
 #[test]
 fn ledger_backfills_all_post_baseline_passed_additions() {
     let ledger = TestMigrationLedger::load(LEDGER_PATH).expect("load migration ledger");
-    assert_eq!(ledger.entries.len(), 585);
+    assert_eq!(ledger.entries.len(), 587);
     let additions: Vec<&TestMigrationEntry> = ledger
         .entries
         .iter()
         .filter(|entry| entry.category == "added")
         .collect();
-    assert_eq!(additions.len(), 546);
+    assert_eq!(additions.len(), 548);
     assert!(additions.iter().all(|entry| entry.added_kind.is_some()));
 
     let mut actual: Vec<&str> = additions
@@ -239,6 +239,8 @@ fn ledger_backfills_all_post_baseline_passed_additions() {
         "tests/frontend_rewrite_test_migration.rs::migration_ledger_matches_baseline_delta",
         "tests/frontend_rewrite_test_migration.rs::ledger_backfills_all_post_baseline_passed_additions",
         "tests/core_architecture_guard.rs::bytecode_version_matches_codec",
+        "tests/core_architecture_guard.rs::dependency_scanner_detects_fully_qualified_paths",
+        "tests/core_architecture_guard.rs::dependency_scanner_ignores_comments_and_string_literals",
         "tests/bytecode_v7.rs::v7_roundtrips_and_v6_is_rejected_before_decode",
         "tests/bytecode_v7.rs::v7_checksum_valid_layout_corruption_is_rejected",
         "tests/migrate_v2_skeleton.rs::migrates_task_keyword",

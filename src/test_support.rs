@@ -121,6 +121,16 @@ pub fn set_lowering_tensor_plan(
     let _ = typed.results_mut().insert_tensor_lowering_plan(node, plan);
 }
 
+/// Clear builtin signature evidence for one resolved method call.
+pub fn clear_lowering_method_builtin_signature(
+    typed: &mut crate::hir::TypedHirProgram,
+    node: crate::hir::NodeIdRef,
+) {
+    typed
+        .results_mut()
+        .clear_method_builtin_signature_for_test(node);
+}
+
 /// Drop exactly one `method_effect_rows` declaration key.
 ///
 /// Table-wide clearing removes the trait-default declaration row together with

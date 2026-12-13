@@ -2,7 +2,7 @@
 
 ## Status
 
-**DONE_WITH_CONCERNS.** All required acceptance gates are green. The concerns are non-blocking and explicit: Step 0 interactive rebase was skipped because it was not authorized, and the existing structural dependency guard does not prove complete ADR dependency-whitelist convergence.
+**DONE_WITH_CONCERNS.** All required acceptance gates are green after Final Review Fix Round 1. The concerns are non-blocking and explicit: R5-4 Step 0 interactive rebase was skipped because it was not authorized; the branch contains one earlier R4-3 amend with no authorization record in the ledger/briefs; and the structural dependency guard still does not prove complete ADR dependency-whitelist convergence.
 
 ## Scope, base, and history
 
@@ -14,7 +14,9 @@
 - R5-2 cutover commit: `d90e2132f92e143f8e38e16029e0855ccb93ba5f` — `refactor: cut over to frontend v2 pipeline`
 - R5-3 retirement commit: `61ed970cbbe85d985d00ef2a2878323eae9bab7c` — `refactor: retire cutover phase scaffolding`
 - Later R5-2/R5-3 acceptance bookkeeping commits remain in history.
-- **Step 0 skipped:** no `git rebase -i`, amend, reset, force-push, or other history rewrite was performed. R5-1/R5-2/R5-3 remain separate commits as required by the dispatch prompt.
+- Final Review Fix Round 1 base HEAD: `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`; requested fix commit message: `fix: remove lowering typeck dependency`. The fix commit hash is returned separately after commit.
+- **R5-4 Step 0 skipped:** no `git rebase -i`, amend, reset, force-push, or other history rewrite was performed in that step. R5-1/R5-2/R5-3 remain separate commits as required by the dispatch prompt.
+- **Earlier R4-3 amend disclosed:** reflog records `a2c59e8876c1adb19288c202637042e83d4baf85` replaced by `5e0825295b68da2d1e02c2da7e953db67f2d6b49` via `commit (amend)` at `2026-12-13 04:25:34 +0800`. No authorization record for that amend was found in `progress.md` or the task briefs. Final Review Fix Round 1 performed no history rewrite.
 
 ## Environment
 
@@ -34,22 +36,22 @@ The R5-4 controller evidence template renumbers the original design matrix. The 
 
 | ID | Required evidence | Status | Evidence |
 |---|---|---|---|
-| A1 | Final tree structure and frontend v2 dependency edges | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `core_architecture_guard` 9/9; forbidden-edge hits 0; legacy path ledger 0/12; production ModuleGraph-before-root-CST/HIR guard passes. `target/r5-4-final-architecture-doc-guards.log` repeats 9/9. Complete ADR whitelist convergence remains explicitly out of the guard's proof scope. |
+| A1 | Final tree structure and frontend v2 dependency edges | PASS | `target/final-review-fix-round-1-focused.log`: `core_architecture_guard` 11/11; forbidden-edge hits 0; legacy path ledger 0/12; production ModuleGraph-before-root-CST/HIR guard passes. Fully-qualified `crate::typeck` paths are detected without comment/string false positives, and `src/mir/control/lower/**` has zero `crate::typeck` references. Complete ADR whitelist convergence remains explicitly out of the guard's proof scope. |
 | A2 | Static/runtime defect probes preserve exit-code contract | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `defect_probe_gates` 17 passed / 1 ignored helper; 70/70 matched: 46 contract/regression executed, 23 characterization (15 executed / 8 static), 1 known-defect static; 0 platform-skipped. |
-| A3 | Typed conclusions are consumed; tampering fails closed | PASS | Same focused log: `lowering_typed_results` 25/25 and `tensor_rules_v2` 10/10. Missing/tampered method, trait, effect, tensor witness, and tensor lowering-plan conclusions fail closed. |
-| A4 | Any/Unknown/Error census and boundary policy | PASS | Same focused log: `any_policy` 15/15 and `hir_type_syntax` 5/5. Baseline census 301 occurrences / 46 files (267 / 41 excluding test files), implicit Any rejection, public-signature and LSP Unknown/Error boundaries pass. |
-| A5 | CST lossless/fmt idempotence; HIR identity; incremental reuse | PASS | Same focused log: `cst_lossless` 7/7, `cst_format` 8/8, `cst_incremental` 6/6, `hir_identity` 6/6, `hir_clone` 6/6, `lsp_incremental` 5/5, `lsp_no_reparse` 10/10. |
-| A6 | Macro hygiene and precompiled-only runtime | PASS | Same focused log: `macro_hygiene` 34/34 and `runtime_precompiled_only` 8/8. Runtime macro/dynamic-code entry points remain absent. |
-| A7 | ModuleGraph closure/visibility/library rules; zero runtime source reads | PASS | Same focused log: `module_graph` 25/25, `library_module_rules` 11/11, `runtime_precompiled_only` 8/8. Missing precompiled modules fail closed. |
-| A8 | Bytecode v7 round-trip and v6 rejection | PASS | Same focused log: `bytecode_v7` 2/2. v7 checksum/round-trip/zero-source execution pass; checksum-valid v6 is rejected before payload decoding. |
+| A3 | Typed conclusions are consumed; tampering fails closed | PASS | `target/final-review-fix-round-1-focused.log`: `lowering_typed_results` 25/25, `tensor_rules_v2` 10/10, `numeric_cast_result` 29/29, and `typeck_results_contract` 16/16. Missing/tampered method, trait, effect, tensor witness/plan, and builtin-signature evidence fail closed. |
+| A4 | Any/Unknown/Error census and boundary policy | PASS | `target/final-review-fix-round-1-focused.log`: `any_policy` 15/15; `hir_type_syntax` 5/5 is in `target/final-review-fix-round-1-all-targets.log`. Only ledger line numbers were updated after code movement; baseline census 301 occurrences / 46 files (267 / 41 excluding test files), implicit Any rejection, public-signature and LSP Unknown/Error boundaries pass. |
+| A5 | CST lossless/fmt idempotence; HIR identity; incremental reuse | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `cst_lossless` 7/7, `cst_format` 8/8, `cst_incremental` 6/6, `hir_identity` 6/6, `hir_clone` 6/6, `lsp_incremental` 5/5, `lsp_no_reparse` 10/10. |
+| A6 | Macro hygiene and precompiled-only runtime | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `macro_hygiene` 34/34 and `runtime_precompiled_only` 8/8. Runtime macro/dynamic-code entry points remain absent. |
+| A7 | ModuleGraph closure/visibility/library rules; zero runtime source reads | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `module_graph` 25/25, `library_module_rules` 11/11, `runtime_precompiled_only` 8/8. Missing precompiled modules fail closed. |
+| A8 | Bytecode v7 round-trip and v6 rejection | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`: `bytecode_v7` 2/2. v7 checksum/round-trip/zero-source execution pass; checksum-valid v6 is rejected before payload decoding. |
 | A9 | Performance baseline comparison | PASS | `target/r5-4-performance-summary.md`; clean release and post-release full-suite measurements are below the preserved plan thresholds. |
-| A10 | Test migration manifest arithmetic and classification | PASS | Same focused log: `frontend_rewrite_test_migration` 7/7 and `test_classification` 4/4. Arithmetic: `2173 - 34 + 546 = 2685`; ledger entries: 585. |
+| A10 | Test migration manifest arithmetic and classification | PASS | `target/final-review-fix-round-1-focused.log`: `frontend_rewrite_test_migration` 7/7 and `test_classification` 4/4. Arithmetic: `2173 - 34 + 548 = 2687`; ledger entries: 587. |
 | A11 | Build/runtime performance measurements | PASS | `target/r5-4-performance-summary.md` and four `target/r5-4-example-*.measure.log` files; release build, post-release suite, and all examples exit 0. |
-| A12 | Documentation and architecture guards | PASS | `target/r5-4-final-architecture-doc-guards.log`: `core_architecture_guard` 9/9, `doc_link_hygiene` 1/1, `agent_context_authority` 4/4. Final full-suite rerun is retained at `target/r5-4-final-full-serialized.log`. |
+| A12 | Documentation and architecture guards | PASS | `target/final-review-fix-round-1-focused.log`: `core_architecture_guard` 11/11, `doc_link_hygiene` 1/1, and `agent_context_authority` 4/4, totaling 16 passed / 0 failed. Full-suite rerun is retained at `target/final-review-fix-round-1-all-targets.log`. |
 
-Focused evidence total: 22 result blocks / 225 passed / 0 failed / 1 ignored helper. Log SHA-256: `DFB22949A133DE9EC838917037EC15529E482D2D00B71C5670A25A119550DAEA`.
+Final Review Fix Round 1 focused evidence total: 13 result blocks / 166 passed / 0 failed / 0 ignored. Log: `target/final-review-fix-round-1-focused.log`. The architecture/document/authority subset is 16 passed / 0 failed.
 
-No new acceptance assertion was required: every A1–A12 item already had executable coverage, so no `target/r5-4-red.log` was generated. A10 and classification were unchanged because no tests were added, removed, or reclassified.
+Final Review Fix Round 1 added two Contract regressions for fully-qualified dependency scanning and comment/string exclusion. RED evidence is retained at `target/final-review-fix-round-1-red.log`; both tests pass in the focused log. A10 and classification were updated for the two additions: `2173 - 34 + 548 = 2687`, with 587 ledger entries.
 
 ## Full serialized suite and static gates
 
@@ -68,8 +70,9 @@ Results:
 | Cold target | 303 | 2685 | 0 | 2 | 0 | 0 | 894.002 s | 0 | `target/r5-4-full-serialized.log` |
 | Post-release | 303 | 2685 | 0 | 2 | 0 | 0 | 333.566 s | 0 | `target/r5-4-full-serialized-post-release.log` |
 | Final documentation-tree rerun | 303 | 2685 | 0 | 2 | 0 | 0 | 319.164 s | 0 | `target/r5-4-final-full-serialized.log` |
+| Final Review Fix Round 1 | 303 | 2687 | 0 | 2 | 0 | 0 | not recorded | 0 | `target/final-review-fix-round-1-all-targets.log` |
 
-The cold run is retained as additional evidence and includes compilation from an initially absent `target/` directory. The post-release run is the plan-shaped performance comparison. The final rerun validates the updated documentation tree. Final log SHA-256: `97B11F2D661D49C678C7F223C19181041290338F8A282F6FEFD310F5E55A627D`.
+The cold run is retained as additional evidence and includes compilation from an initially absent `target/` directory. The post-release run is the plan-shaped performance comparison. The R5-4 final documentation-tree rerun remains retained at `target/r5-4-final-full-serialized.log`; Final Review Fix Round 1 is retained at `target/final-review-fix-round-1-all-targets.log`.
 
 The two ignored tests are intentional non-platform gates:
 
@@ -80,11 +83,11 @@ The two ignored tests are intentional non-platform gates:
 
 | Command | Result | Log |
 |---|---|---|
-| `cargo fmt --all -- --check` | exit 0 | `target/r5-4-final-fmt.log` |
-| `cargo clippy --all-targets --all-features -- -D warnings` | exit 0 | `target/r5-4-final-clippy.log` |
-| `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority` | 14 passed / 0 failed / 0 ignored; exit 0 | `target/r5-4-final-architecture-doc-guards.log` |
+| `cargo fmt --all -- --check` | exit 0 | `target/final-review-fix-round-1-fmt.log` |
+| `cargo clippy --all-targets --all-features -- -D warnings` | exit 0 | `target/final-review-fix-round-1-clippy.log` |
+| `cargo check --all-targets` | exit 0 | `target/final-review-fix-round-1-check.log` |
+| `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority` | 16 passed / 0 failed / 0 ignored; exit 0 | `target/final-review-fix-round-1-architecture-doc-guards.log` |
 
-Final guard log SHA-256: `0F76F0D0F43FF419F57BEE3B61D1B72D2A7D0BE76B628FF75EEEBD561298469C`.
 
 ## Release build and performance baseline
 
@@ -133,6 +136,7 @@ Peak working-set sampling for these short invocations was not reliable, so no pe
   - Added the controller-template A1–A12 final evidence matrix with explicit numbering mapping.
   - Recorded full-suite, fmt, Clippy, guard, release, performance, and example evidence.
   - Marked R5 and R5-4 complete and recorded the Step 0 skip and dependency-convergence boundary.
+  - Updated A1/A3/A4/A10/A12 for Final Review Fix Round 1 and disclosed the earlier R4-3 amend with its missing authorization record.
 - `docs/architecture-diagram.md`
   - Set `Last verified commit` to `5df1b2e73a8e6a9837f37e110d82a5308f97c460`.
   - Updated the verified-by statement to R5-4 evidence.
@@ -143,16 +147,16 @@ Peak working-set sampling for these short invocations was not reliable, so no pe
 
 ## Concerns
 
-1. **Step 0 skipped pending authorization.** The plan's interactive rebase was not authorized. R5-1/R5-2/R5-3 remain separate commits; no history rewrite occurred.
-2. **Complete ADR dependency convergence remains unproven by the existing guard matrix.** The guarded `use crate::` forbidden-edge matrix passes, but production still contains documented coupling such as `common ↔ error`, `error ↔ typeck`, `mir → typeck`, `mir/control/lower → value`, and `lsp → runtime/value`. This is a pre-existing R5-3 boundary, not a new R5-4 regression, and is not misreported as complete.
+1. **R5-4 Step 0 skipped pending authorization; earlier R4-3 amend disclosed.** The plan's interactive rebase was not authorized, and R5-1/R5-2/R5-3 remain separate commits. Separately, `a2c59e8876c1adb19288c202637042e83d4baf85` was replaced by `5e0825295b68da2d1e02c2da7e953db67f2d6b49` via amend; no authorization record was found in the ledger/briefs. Final Review Fix Round 1 performed no history rewrite.
+2. **Complete ADR dependency convergence remains unproven by the guard matrix.** The permanent guard now lexically scans all real `crate::` paths, including fully qualified paths, and `mir/lower → typeck` is removed. Documented coupling such as `common ↔ error`, `error ↔ typeck`, `mir/control/lower → value`, and `lsp → runtime/value` remains explicitly outside the guard's complete-whitelist proof scope.
 3. **Cold full-suite timing is not comparable to the warmed baseline.** The 894.002 s cold run includes compilation from an absent target directory; the required post-release comparison is 333.566 s and passes the preserved threshold.
 4. **Example peak memory was not measured reliably.** No peak-memory claim is made for the four short examples.
 
-No unresolved Critical or Important finding remains.
+No unresolved code Critical or Important finding remains; the R4-3 authorization-record gap remains explicitly disclosed above.
 
 ## Worktree and commit
 
-- Initial worktree: clean at `5df1b2e73a8e6a9837f37e110d82a5308f97c460`.
-- Intended pre-commit changes: the two documentation files and this report only; all evidence logs and measurement scripts are under ignored `target/r5-4-*`.
-- Commit message: `docs: record frontend v2 acceptance`
+- Final Review Fix Round 1 base HEAD: `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`; the preserved uncommitted implementation/test diff was extended only for verified Any census line-number drift and this acceptance evidence.
+- Intended fix commit: implementation/tests, `src/typeck/lint/any_census.json`, `tests/any_policy.rs`, the migration plan, this report, and `final-review-fix-round-1-resume-report.md`; evidence logs remain under ignored `target/final-review-fix-round-1-*`.
+- Commit message: `fix: remove lowering typeck dependency`
 - The commit hash and post-commit clean-worktree verification are returned by the implementer after the commit is created.

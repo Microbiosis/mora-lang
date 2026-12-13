@@ -449,29 +449,161 @@ fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
-/// 从 use 行的 crate:: 路径解析出目标分组键（可能一行多条）。
+/// Mask comments and literals while preserving byte offsets and line numbers.
 ///
-/// 支持的形态：use crate::a::b; / use crate::{a, b::c}; / pub use crate::a::{b, c};
-/// 目标键规则：第一段 + （当第一段是 mir 且第二段是 control 时）mir::control。
-fn crate_use_target_keys(line: &str) -> Vec<String> {
-    // 先去掉行注释：注释里的依赖描述不是真实依赖边。
-    let line = code_before_comment(line);
-    // 只扫描 use 语句（含 pub use / 函数内 use）；代码里的全限定路径不是依赖边。
-    if !line.contains("use crate::") {
-        return Vec::new();
+/// The dependency guard must inspect every real `crate::` path, including fully
+/// qualified expressions, without treating documentation or string contents as
+/// code. This is intentionally a small Rust lexical scan rather than a parser.
+fn mask_non_code(text: &str) -> String {
+    let bytes = text.as_bytes();
+    let mut masked = vec![b' '; bytes.len()];
+    let mut index = 0usize;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\n' | b'\r' => {
+                masked[index] = bytes[index];
+                index += 1;
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'/') => {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'\n' {
+                    index += 1;
+                }
+            }
+            b'/' if bytes.get(index + 1) == Some(&b'*') => {
+                let start = index;
+                index += 2;
+                let mut depth = 1usize;
+                while index < bytes.len() && depth > 0 {
+                    if bytes[index] == b'/' && bytes.get(index + 1) == Some(&b'*') {
+                        depth += 1;
+                        index += 2;
+                    } else if bytes[index] == b'*' && bytes.get(index + 1) == Some(&b'/') {
+                        depth -= 1;
+                        index += 2;
+                    } else {
+                        index += 1;
+                    }
+                }
+                preserve_line_breaks(&mut masked, bytes, start, index);
+            }
+            b'"' => {
+                let start = index;
+                index = masked_string_end(bytes, index);
+                preserve_line_breaks(&mut masked, bytes, start, index);
+            }
+            b'r' if raw_string_hashes(bytes, index).is_some() => {
+                let start = index;
+                index = masked_raw_string_end(bytes, index);
+                preserve_line_breaks(&mut masked, bytes, start, index);
+            }
+            b'\'' => {
+                if let Some(end) = char_literal_end(bytes, index) {
+                    index = end;
+                } else {
+                    masked[index] = bytes[index];
+                    index += 1;
+                }
+            }
+            byte => {
+                masked[index] = byte;
+                index += 1;
+            }
+        }
     }
+    String::from_utf8(masked).expect("masked source must remain valid UTF-8")
+}
+
+fn preserve_line_breaks(masked: &mut [u8], bytes: &[u8], start: usize, end: usize) {
+    for index in start..end {
+        if matches!(bytes[index], b'\n' | b'\r') {
+            masked[index] = bytes[index];
+        }
+    }
+}
+
+fn masked_string_end(bytes: &[u8], start: usize) -> usize {
+    let mut index = start + 1;
+    while index < bytes.len() {
+        match bytes[index] {
+            b'\\' => index = (index + 2).min(bytes.len()),
+            b'"' => return index + 1,
+            _ => index += 1,
+        }
+    }
+    bytes.len()
+}
+
+fn raw_string_hashes(bytes: &[u8], start: usize) -> Option<usize> {
+    if bytes.get(start) != Some(&b'r') {
+        return None;
+    }
+    let mut index = start + 1;
+    while bytes.get(index) == Some(&b'#') {
+        index += 1;
+    }
+    if bytes.get(index) == Some(&b'"') {
+        Some(index - start - 1)
+    } else {
+        None
+    }
+}
+
+fn masked_raw_string_end(bytes: &[u8], start: usize) -> usize {
+    let hashes = raw_string_hashes(bytes, start).expect("raw string start");
+    let mut index = start + 1 + hashes + 1;
+    while index < bytes.len() {
+        if bytes[index] == b'"'
+            && bytes
+                .get(index + 1..index + 1 + hashes)
+                .is_some_and(|suffix| suffix.iter().all(|byte| *byte == b'#'))
+        {
+            return index + 1 + hashes;
+        }
+        index += 1;
+    }
+    bytes.len()
+}
+
+fn char_literal_end(bytes: &[u8], start: usize) -> Option<usize> {
+    let mut index = start + 1;
+    match bytes.get(index)? {
+        b'\\' => {
+            index += 1;
+            if bytes.get(index) == Some(&b'u') && bytes.get(index + 1) == Some(&b'{') {
+                index += 2;
+                while index < bytes.len() && bytes[index] != b'}' {
+                    index += 1;
+                }
+                index += 1;
+            } else {
+                index += 1;
+            }
+        }
+        _ => index += 1,
+    }
+    if bytes.get(index) == Some(&b'\'') {
+        Some(index + 1)
+    } else {
+        None
+    }
+}
+
+/// Parse every `crate::` path in already-masked code, including grouped imports.
+fn crate_path_target_keys(line: &str) -> Vec<String> {
     let bytes = line.as_bytes();
     let needle = b"crate::";
     let mut keys = Vec::new();
     let mut index = 0usize;
     while index + needle.len() <= bytes.len() {
-        if &bytes[index..index + needle.len()] != needle {
+        if &bytes[index..index + needle.len()] != needle
+            || (index > 0 && is_ident_byte(bytes[index - 1]))
+        {
             index += 1;
             continue;
         }
         let mut cursor = index + needle.len();
-        if cursor < bytes.len() && bytes[cursor] == b'{' {
-            // 分组导入：逐个顶层成员取第一段。
+        if bytes.get(cursor) == Some(&b'{') {
             cursor += 1;
             let mut depth = 1usize;
             let mut member_start = cursor;
@@ -496,7 +628,6 @@ fn crate_use_target_keys(line: &str) -> Vec<String> {
             index = cursor;
             continue;
         }
-        // 普通路径：取第一段与第二段。
         let first_start = cursor;
         while cursor < bytes.len() && is_ident_byte(bytes[cursor]) {
             cursor += 1;
@@ -562,7 +693,7 @@ struct DependencyHit {
     sample: String,
 }
 
-/// 扫描全部 src 文件的 use crate:: 边，返回禁止边的命中（按 rule+path 聚合）。
+/// 扫描全部 src 文件的 crate:: 边，返回禁止边的命中（按 rule+path 聚合）。
 fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
     let mut hits: BTreeMap<(String, String), (usize, String)> = BTreeMap::new();
     for file in files {
@@ -576,8 +707,9 @@ fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
         else {
             continue;
         };
-        for (offset, line) in file.text.lines().enumerate() {
-            for key in crate_use_target_keys(line) {
+        let masked = mask_non_code(&file.text);
+        for (offset, (line, code)) in file.text.lines().zip(masked.lines()).enumerate() {
+            for key in crate_path_target_keys(code) {
                 if !targets.contains(&key.as_str()) {
                     continue;
                 }
@@ -600,6 +732,49 @@ fn dependency_hits(files: &[SourceFile]) -> Vec<DependencyHit> {
             sample,
         })
         .collect()
+}
+
+#[test]
+fn dependency_scanner_detects_fully_qualified_paths() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "fn probe() {\n",
+            "    /* multiline comment\n",
+            "       crate::typeck::rules::tensor::validate_lowering_plan();\n",
+            "    */\n",
+            "    const TEXT: &str = \"multiline string\n",
+            "crate::typeck::methods::method_call_spec\";\n",
+            "    const RAW: &str = r#\"multiline raw string\n",
+            "crate::typeck::rules::traits::impl_key\"#;\n",
+            "    crate::typeck::rules::traits::impl_key();\n",
+            "}\n",
+        )
+        .to_string(),
+    }];
+    let hits = dependency_hits(&files);
+    assert_eq!(hits.len(), 1);
+    assert_eq!(hits[0].rule, "mir->typeck");
+    assert_eq!(hits[0].path, "src/mir/control/lower/regression.rs");
+    assert_eq!(hits[0].count, 1);
+    assert!(hits[0].sample.contains(":9:"), "{}", hits[0].sample);
+}
+
+#[test]
+fn dependency_scanner_ignores_comments_and_string_literals() {
+    let files = vec![SourceFile {
+        rel: "src/mir/control/lower/regression.rs".to_string(),
+        text: concat!(
+            "// crate::typeck::rules::traits::impl_key();\n",
+            "/* crate::typeck::rules::tensor::validate_lowering_plan(); */\n",
+            "const TEXT: &str = \"crate::typeck::methods::method_call_spec\";\n",
+            "const RAW: &str = r#\"crate::typeck::rules::traits::impl_key\"#;\n",
+            "const BYTES: &[u8] = b\"crate::typeck\";\n",
+            "fn probe() { crate::common::results::MethodEffectKey::trait_default(\"T\", \"m\"); }\n",
+        )
+        .to_string(),
+    }];
+    assert!(dependency_hits(&files).is_empty());
 }
 
 #[test]

@@ -4056,6 +4056,20 @@
       "reason": "R5-2 Fix Round 2 regresses mora build collecting imports through root CST/HIR parsing before ModuleGraph cycle validation.",
       "related_item": "Task R5-2 Fix Round 2",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::dependency_scanner_detects_fully_qualified_paths",
+      "category": "added",
+      "reason": "Final Review Fix Round 1 proves the dependency guard detects fully qualified forbidden crate paths while preserving source line numbers across multiline comments and literals.",
+      "related_item": "Final Review Fix Round 1",
+      "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::dependency_scanner_ignores_comments_and_string_literals",
+      "category": "added",
+      "reason": "Final Review Fix Round 1 proves forbidden paths in comments and string, raw-string, and byte-string literals do not create dependency edges.",
+      "related_item": "Final Review Fix Round 1",
+      "added_kind": "regression_test"
     }
   ]
 }

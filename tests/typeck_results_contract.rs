@@ -677,6 +677,10 @@ fn real_producers_populate_every_required_conclusion_table() {
     assert_eq!(trait_resolution.method, "describe");
     assert_eq!(trait_resolution.surface, TraitDispatchSurface::Concrete);
 
+    let cast_resolution = results
+        .method_resolution(nodes["cast"])
+        .expect("builtin cast method resolution");
+    assert!(cast_resolution.has_builtin_signature);
     let cast = results
         .cast_conclusion(nodes["cast"])
         .expect("cast conclusion");
@@ -705,6 +709,7 @@ fn real_producers_populate_every_required_conclusion_table() {
         tensor_plan.operation,
         mora::common::results::TensorLoweringOperation::Value
     );
+    assert!(tensor_plan.operands.is_none());
     let export = results
         .module_export(nodes["pub"])
         .expect("module export conclusion");

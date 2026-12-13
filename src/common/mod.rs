@@ -6,6 +6,7 @@ pub mod diagnostic;
 pub mod dtype;
 pub(crate) mod dynlib;
 pub mod ids;
+pub mod impl_identity;
 pub mod kernel_bounds;
 pub mod kernel_ir;
 pub mod lock;

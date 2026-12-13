@@ -43,6 +43,9 @@ pub struct MethodResolution {
     /// Exact effect-row declaration selected for a registered method call.
     /// External members have no user method effect row.
     pub method_effect_key: Option<MethodEffectKey>,
+    /// Whether the checker found a builtin method signature for this resolution.
+    /// Lowering consumes this evidence instead of consulting the checker registry.
+    pub has_builtin_signature: bool,
 }
 
 /// Receiver surface that produced a trait method resolution.
@@ -223,11 +226,103 @@ pub enum TensorLoweringOperation {
     Slice,
 }
 
+/// Fail-closed validation errors for neutral tensor lowering evidence.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum TensorEvidenceError {
+    WitnessOnNonTensor,
+    WitnessMismatch,
+    PlanResultMismatch,
+    PlanOperationMismatch,
+    PlanOperandsMismatch,
+    MissingOperandType(&'static str),
+    RuleMismatch(String),
+    RuleResultMismatch { checked: String, ruled: String },
+    NoApplicableBinaryRule,
+}
+
+impl std::fmt::Display for TensorEvidenceError {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WitnessOnNonTensor => {
+                formatter.write_str("tensor witness is attached to a non-tensor expression type")
+            }
+            Self::WitnessMismatch => formatter
+                .write_str("tensor witness metadata does not match the checked tensor type"),
+            Self::PlanResultMismatch => {
+                formatter.write_str("tensor lowering plan result does not match its tensor witness")
+            }
+            Self::PlanOperationMismatch => formatter
+                .write_str("tensor lowering plan operation does not match the HIR expression"),
+            Self::PlanOperandsMismatch => formatter
+                .write_str("tensor lowering plan operands do not match the checked operand types"),
+            Self::MissingOperandType(side) => {
+                write!(formatter, "tensor binary {side} operand type is missing")
+            }
+            Self::RuleMismatch(message) => formatter.write_str(message),
+            Self::RuleResultMismatch { checked, ruled } => write!(
+                formatter,
+                "tensor lowering plan result '{checked}' does not match rule result '{ruled}'"
+            ),
+            Self::NoApplicableBinaryRule => {
+                formatter.write_str("tensor lowering plan has no applicable binary rule")
+            }
+        }
+    }
+}
+
+/// Validate tensor metadata against the checked expression type.
+pub fn validate_tensor_witness(
+    ty: &Type,
+    witness: &TensorWitness,
+) -> Result<(), TensorEvidenceError> {
+    let Type::Tensor {
+        dtype,
+        shape,
+        device,
+    } = ty
+    else {
+        return Err(TensorEvidenceError::WitnessOnNonTensor);
+    };
+    if &witness.dtype != dtype.as_ref() || &witness.shape != shape || &witness.device != device {
+        return Err(TensorEvidenceError::WitnessMismatch);
+    }
+    Ok(())
+}
+
 /// Typed lowering evidence for one tensor-valued expression.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TensorLoweringPlan {
     pub operation: TensorLoweringOperation,
     pub result: TensorWitness,
+    /// Checked operand identities for a binary tensor operation.
+    pub operands: Option<(Type, Type)>,
+}
+
+/// Validate the neutral structural evidence consumed by MIR lowering.
+///
+/// Domain shape-rule validation remains in `typeck`; producers call this before
+/// recording a plan, and consumers call it without depending on the checker.
+pub fn validate_tensor_lowering_plan<'a>(
+    ty: &Type,
+    witness: &TensorWitness,
+    plan: &TensorLoweringPlan,
+    expected_operation: &TensorLoweringOperation,
+    expected_operands: Option<(&'a Type, &'a Type)>,
+) -> Result<(), TensorEvidenceError> {
+    validate_tensor_witness(ty, witness)?;
+    if &plan.result != witness {
+        return Err(TensorEvidenceError::PlanResultMismatch);
+    }
+    if &plan.operation != expected_operation {
+        return Err(TensorEvidenceError::PlanOperationMismatch);
+    }
+    match (&plan.operands, expected_operands) {
+        (None, None) => {}
+        (Some((planned_left, planned_right)), Some((left, right)))
+            if planned_left == left && planned_right == right => {}
+        _ => return Err(TensorEvidenceError::PlanOperandsMismatch),
+    }
+    Ok(())
 }
 
 /// Neutral projection of one macro expansion frame.
@@ -677,6 +772,12 @@ impl<K: Eq + Hash> TypeckResults<K> {
     /// default method need key-level removal.
     pub(crate) fn clear_method_effect_row_for_test(&mut self, key: &MethodEffectKey) {
         self.method_effect_rows.remove(key);
+    }
+
+    pub(crate) fn clear_method_builtin_signature_for_test(&mut self, id: K) {
+        if let Some(resolution) = self.method_resolutions.get_mut(&id) {
+            resolution.has_builtin_signature = false;
+        }
     }
 
     pub(crate) fn clear_cast_plans_for_test(&mut self) {

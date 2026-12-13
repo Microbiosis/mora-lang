@@ -272,4 +272,21 @@ fn tampered_tensor_lowering_plan_fails_closed_in_lowering() {
     mora::test_support::set_lowering_tensor_plan(&mut typed, node, plan);
     let error = lower_typed(&typed, typed.results()).expect_err("tampered plan must fail");
     assert_internal_conclusion_error(&error, "tensor_lowering_plans", node);
+
+    let mut binary = elaborate(
+        "let a = Tensor::ones([2, 3], \"f32\", \"cpu\")\n\
+         let b = Tensor::ones([3, 4], \"f32\", \"cpu\")\n\
+         let c = a @ b\nc\n",
+    );
+    let binary_node = let_value_node(binary.program(), "c");
+    let mut binary_plan = binary
+        .results()
+        .tensor_lowering_plan(binary_node)
+        .expect("binary tensor lowering plan")
+        .clone();
+    binary_plan.operands = Some((Type::Int, Type::Int));
+    mora::test_support::set_lowering_tensor_plan(&mut binary, binary_node, binary_plan);
+    let error = lower_typed(&binary, binary.results())
+        .expect_err("tampered operand evidence must fail closed");
+    assert_internal_conclusion_error(&error, "tensor_lowering_plans", binary_node);
 }

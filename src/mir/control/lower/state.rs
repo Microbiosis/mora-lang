@@ -8,7 +8,9 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::common::Span;
-use crate::common::results::{CastKind, ConstantValue, MethodMember, MethodOwner};
+use crate::common::results::{
+    CastKind, ConstantValue, ImplMethodKey, MethodEffectKey, MethodMember, MethodOwner,
+};
 use crate::common::types::{Type, TypeHint};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::{
@@ -140,8 +142,8 @@ impl<'a> ProgramLowerer<'a> {
             self.validate_cast_attachment(expr, cast)?;
         }
         if let Type::Tensor { .. } = ty {
-            self.validate_tensor_witness(expr, ty)?;
-            self.validate_tensor_lowering_plan(expr, ty)?;
+            super::tensor::validate_tensor_witness(self, expr, ty)?;
+            super::tensor::validate_tensor_lowering_plan(self, expr, ty)?;
         }
         if let HirExprKind::Literal(literal) = &expr.kind {
             self.validate_constant_conclusion(expr, literal, ty)?;
@@ -287,7 +289,7 @@ impl<'a> ProgramLowerer<'a> {
                     format!("expected {kind:?} cast, found {:?}", cast.kind),
                 ));
             }
-            if crate::typeck::methods::method_call_spec(&resolution.receiver, method).is_none() {
+            if !resolution.has_builtin_signature {
                 return Err(inconsistent_conclusion(
                     call,
                     "method_resolutions",
@@ -522,32 +524,6 @@ impl<'a> ProgramLowerer<'a> {
         }
     }
 
-    fn validate_tensor_witness(&self, expr: &HirExpr, ty: &Type) -> MoraResult<()> {
-        let witness = self
-            .results
-            .tensor_witness(expr.id())
-            .ok_or_else(|| missing_conclusion(expr, "tensor_witnesses", "tensor metadata"))?;
-        crate::typeck::rules::tensor::validate_tensor_witness(ty, witness)
-            .map_err(|message| inconsistent_conclusion(expr, "tensor_witnesses", message))?;
-        Ok(())
-    }
-
-    fn validate_tensor_lowering_plan(&self, expr: &HirExpr, ty: &Type) -> MoraResult<()> {
-        let witness = self
-            .results
-            .tensor_witness(expr.id())
-            .ok_or_else(|| missing_conclusion(expr, "tensor_witnesses", "tensor metadata"))?;
-        let plan = self
-            .results
-            .tensor_lowering_plan(expr.id())
-            .ok_or_else(|| {
-                missing_conclusion(expr, "tensor_lowering_plans", "typed tensor lowering plan")
-            })?;
-        crate::typeck::rules::tensor::validate_lowering_plan(expr, ty, witness, plan, self.results)
-            .map_err(|message| inconsistent_conclusion(expr, "tensor_lowering_plans", message))?;
-        Ok(())
-    }
-
     fn validate_constant_conclusion(
         &self,
         expr: &HirExpr,
@@ -576,11 +552,9 @@ impl<'a> ProgramLowerer<'a> {
         impl_key: &str,
         span: Span,
     ) -> MoraResult<()> {
-        let key = crate::typeck::rules::traits::MethodEffectKey::Impl(match trait_name {
-            Some(trait_name) => crate::typeck::rules::traits::ImplMethodKey::trait_impl(
-                trait_name, target, method, impl_key,
-            ),
-            None => crate::typeck::rules::traits::ImplMethodKey::inherent(target, method, impl_key),
+        let key = MethodEffectKey::Impl(match trait_name {
+            Some(trait_name) => ImplMethodKey::trait_impl(trait_name, target, method, impl_key),
+            None => ImplMethodKey::inherent(target, method, impl_key),
         });
         if self.results.method_effect_row(&key).is_none() {
             let declaration = match trait_name {
@@ -602,7 +576,7 @@ impl<'a> ProgramLowerer<'a> {
         method: &str,
         span: Span,
     ) -> MoraResult<()> {
-        let key = crate::typeck::rules::traits::MethodEffectKey::trait_default(trait_name, method);
+        let key = MethodEffectKey::trait_default(trait_name, method);
         if self.results.method_effect_row(&key).is_none() {
             return Err(MoraError::Other(format!(
                 "internal error: lowering requires `method_effect_rows` conclusion for trait default `trait {trait_name}::{method}` at line {} column {}",
@@ -1894,7 +1868,7 @@ pub(super) fn missing_conclusion(
     ))
 }
 
-fn inconsistent_conclusion(
+pub(super) fn inconsistent_conclusion(
     expr: &HirExpr,
     table: &str,
     detail: impl std::fmt::Display,

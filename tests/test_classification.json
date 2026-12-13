@@ -403,7 +403,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for permanent core architecture invariants: dependency edges, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
+      "note": "Contract tests for permanent core architecture invariants: fully qualified dependency edges without comment/string false positives, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",
@@ -1768,6 +1768,14 @@
     "tests/lsp_no_reparse.rs::assignment_index_expression_supports_references_hover_and_rename": {
       "class": "Regression",
       "note": "R4-3 Fix Round 2 regression for assignment-index references, hover, definition, and rename with root/RHS preservation."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_fully_qualified_paths": {
+      "class": "Contract",
+      "note": "Final Review Fix Round 1 contract: the dependency guard detects fully qualified forbidden crate paths and preserves diagnostic line numbers across multiline comments and literals."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_ignores_comments_and_string_literals": {
+      "class": "Contract",
+      "note": "Final Review Fix Round 1 contract: comments and string, raw-string, and byte-string literals cannot create forbidden dependency edges."
     }
   }
 }

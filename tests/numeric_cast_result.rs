@@ -950,6 +950,31 @@ fn spurious_cast_conclusion_on_user_method_fails_closed() {
         .expect_err("user-defined method must not accept a numeric cast plan");
     assert_eq!(error.kind_name(), "other");
     assert!(error.message().contains("method resolution"), "{error}");
+
+    let mut builtin = typed("let x = 1.9\nx.to_int()\n");
+    let builtin_call = builtin
+        .program()
+        .walk()
+        .find_map(|node| match node {
+            HirChildRef::Expr(expr)
+                if matches!(&expr.kind, HirExprKind::MethodCall { method, .. } if method == "to_int") =>
+            {
+                Some(expr.id())
+            }
+            _ => None,
+        })
+        .expect("builtin to_int call");
+    assert!(
+        builtin
+            .results()
+            .method_resolution(builtin_call)
+            .is_some_and(|resolution| resolution.has_builtin_signature)
+    );
+    mora::test_support::clear_lowering_method_builtin_signature(&mut builtin, builtin_call);
+    let error = lower_typed(&builtin, builtin.results())
+        .expect_err("missing builtin signature evidence must fail closed");
+    assert_eq!(error.kind_name(), "other");
+    assert!(error.message().contains("method_resolutions"), "{error}");
 }
 
 #[test]

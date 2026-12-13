@@ -531,7 +531,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1519,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1866, "Type::Any"),
+        ("src/mir/control/lower/state.rs", 1840, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1337, "Type::Any"),
         ("src/typeck/hir_hm/expr/mod.rs", 1366, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),

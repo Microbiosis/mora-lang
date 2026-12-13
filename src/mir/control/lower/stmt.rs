@@ -3,6 +3,7 @@
 //! 由旧 lower.rs 的声明/控制流分支移植。语句的"值"口径与旧 lowering 一致：
 //! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
+use crate::common::impl_identity::{impl_binders, impl_key};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::boundaries::stmt_has_worker;
 use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
@@ -538,9 +539,8 @@ pub(super) fn lower_stmt(
             let t_gens: Vec<String> = trait_generics.iter().map(|g| g.to_type().name()).collect();
             let tgt_gens: Vec<String> =
                 target_generics.iter().map(|g| g.to_type().name()).collect();
-            let binders =
-                crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
-            let impl_key = crate::typeck::rules::traits::impl_key(
+            let binders = impl_binders(type_params, const_params, param_kinds);
+            let impl_key = impl_key(
                 trait_name.as_deref().unwrap_or_default(),
                 target_type,
                 trait_generics,

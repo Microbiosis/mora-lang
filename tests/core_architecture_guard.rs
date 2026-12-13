@@ -1757,6 +1757,26 @@ fn json_contracts_respect_layer_boundaries() {
 }
 
 #[test]
+fn typeck_has_no_syntax_dependency() {
+    let mut violations = Vec::new();
+    for file in src_files() {
+        if !file.rel.starts_with("src/typeck/") {
+            continue;
+        }
+        let code = mask_non_code(&file.text);
+        for reference in dependency_references(&code) {
+            if logical_layer_of_target(&reference) == Some("syntax") {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "typeck must not depend on syntax: {violations:?}"
+    );
+}
+
+#[test]
 #[ignore = "whitelist enforcement is deferred until dependency convergence increments 2-9; run with --ignored for the current audit"]
 fn dependency_allowlist_edges_are_clean() {
     let hits = dependency_allowlist_hits(&src_files());

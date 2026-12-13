@@ -6,7 +6,7 @@ use std::process::Command;
 use mora::migrate::migrate_source;
 use mora::syntax::format::format_document;
 use mora::syntax::parse_green_v2;
-use mora::test_support::TempDir;
+use mora::test_support::{TempDir, TestModuleSyntaxProjection};
 
 fn versioned_mora_files() -> Vec<PathBuf> {
     fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -240,17 +240,20 @@ end
 
 #[test]
 fn v2_module_and_use_dependencies_close_in_module_graph() {
-    let graph = mora::typeck::modules::graph::ModuleGraph::from_sources(&[
-        (
-            "root",
-            "mod \"b\"\nuse \"c\"\npub fn answer() -> int {\n  return b_value + c_value\n}\n",
-        ),
-        (
-            "b",
-            "pub let b_value = 20\nfn hidden_b() -> int {\n  return 0\n}\n",
-        ),
-        ("c", "pub let c_value = 22\n"),
-    ])
+    let graph = mora::typeck::modules::graph::ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            (
+                "root",
+                "mod \"b\"\nuse \"c\"\npub fn answer() -> int {\n  return b_value + c_value\n}\n",
+            ),
+            (
+                "b",
+                "pub let b_value = 20\nfn hidden_b() -> int {\n  return 0\n}\n",
+            ),
+            ("c", "pub let c_value = 22\n"),
+        ],
+    )
     .unwrap_or_else(|error| panic!("mod/use dependencies must close: {error:?}"));
     let exports = graph.exports("root").expect("root exports");
     assert!(exports.contains_key("answer"));

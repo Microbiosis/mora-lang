@@ -70,6 +70,172 @@
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Shared syntax projection for integration tests that exercise `ModuleGraph`.
+pub struct TestModuleSyntaxProjection;
+
+impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String> {
+        crate::syntax::discover_module_imports(source)
+    }
+
+    fn parse_module(
+        &self,
+        module: &crate::typeck::modules::source::ResolvedModuleSource,
+    ) -> Result<crate::hir::HirProgram, Vec<crate::typeck::modules::graph::ModuleSyntaxError>> {
+        let source = &module.source.text;
+        let source_id = module.source.source_id;
+        let precheck = crate::syntax::precheck_errors(source);
+        if !precheck.is_empty() {
+            return Err(precheck
+                .into_iter()
+                .map(|message| crate::typeck::modules::graph::ModuleSyntaxError {
+                    path: module.path.clone(),
+                    span: test_span_from_position_message(source_id, &module.source, &message),
+                    message,
+                })
+                .collect());
+        }
+
+        let cst = std::sync::Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+        let diagnostics = cst.diagnostics();
+        if !diagnostics.is_empty() {
+            return Err(diagnostics
+                .into_iter()
+                .map(
+                    |diagnostic| crate::typeck::modules::graph::ModuleSyntaxError {
+                        path: module.path.clone(),
+                        message: test_format_syntax_diagnostic(&module.source, &diagnostic),
+                        span: Some(diagnostic.span),
+                    },
+                )
+                .collect());
+        }
+
+        let mut ids = crate::hir::NodeIdGen::new();
+        let program = crate::hir::parse_hir_from_cst(&cst, source, &mut ids).map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| {
+                    let span = error
+                        .diagnostic()
+                        .map(|diagnostic| diagnostic.span)
+                        .or_else(|| {
+                            error.span.map(|span| {
+                                test_source_span_from_position(
+                                    source_id,
+                                    &module.source,
+                                    span.line + 1,
+                                    span.column + 1,
+                                )
+                            })
+                        });
+                    let message = match error.diagnostic() {
+                        Some(diagnostic) => test_format_hir_diagnostic(&module.source, diagnostic),
+                        None => error.to_string(),
+                    };
+                    crate::typeck::modules::graph::ModuleSyntaxError {
+                        path: module.path.clone(),
+                        message,
+                        span,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
+        if !program.diagnostics().is_empty() {
+            return Err(program
+                .diagnostics()
+                .iter()
+                .map(
+                    |diagnostic| crate::typeck::modules::graph::ModuleSyntaxError {
+                        path: module.path.clone(),
+                        message: test_format_hir_diagnostic(&module.source, diagnostic),
+                        span: Some(diagnostic.span),
+                    },
+                )
+                .collect());
+        }
+        Ok(program)
+    }
+}
+
+fn test_format_syntax_diagnostic(
+    source: &crate::common::source::SourceText,
+    diagnostic: &crate::common::diagnostic::Diagnostic,
+) -> String {
+    let span = diagnostic.span;
+    let message = match diagnostic.message.as_str() {
+        "unexpected token in CST" | "invalid token" => {
+            test_unexpected_token_message(&source.text[span.start()..span.end()])
+        }
+        message => message.to_string(),
+    };
+    format!("{message} at {}", test_graph_position(source, span.start()))
+}
+
+fn test_format_hir_diagnostic(
+    source: &crate::common::source::SourceText,
+    diagnostic: &crate::common::diagnostic::Diagnostic,
+) -> String {
+    format!(
+        "{}: {}",
+        diagnostic.code,
+        test_format_syntax_diagnostic(source, diagnostic)
+    )
+}
+
+fn test_unexpected_token_message(text: &str) -> String {
+    let mut shown: String = text.chars().take(20).collect();
+    if text.chars().count() > 20 {
+        shown.push_str("...");
+    }
+    format!("Unexpected character '{shown}'")
+}
+
+fn test_graph_position(source: &crate::common::source::SourceText, offset: usize) -> String {
+    let bound = offset.min(source.text.len());
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for ch in source.text[..bound].chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    format!("line {line}, column {column}")
+}
+
+fn test_span_from_position_message(
+    source_id: crate::common::ids::SourceId,
+    source: &crate::common::source::SourceText,
+    message: &str,
+) -> Option<crate::common::span::SourceSpan> {
+    let (_, position) = message.rsplit_once(" at line ")?;
+    let (line, column) = position.split_once(", column ")?;
+    Some(test_source_span_from_position(
+        source_id,
+        source,
+        line.parse().ok()?,
+        column.parse().ok()?,
+    ))
+}
+
+fn test_source_span_from_position(
+    source_id: crate::common::ids::SourceId,
+    source: &crate::common::source::SourceText,
+    line: usize,
+    column: usize,
+) -> crate::common::span::SourceSpan {
+    let line_start = source
+        .line_index
+        .get(line.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
+    let offset = (line_start + column.saturating_sub(1)).min(source.text.len());
+    crate::common::span::SourceSpan::new(source_id, offset, offset)
+}
+
 /// Clear one neutral conclusion table for fail-closed lowering tests.
 ///
 /// The production `TypeckResults` API remains read-only to consumers; this

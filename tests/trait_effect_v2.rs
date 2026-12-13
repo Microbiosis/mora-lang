@@ -4,6 +4,7 @@ use std::collections::BTreeSet;
 
 use mora::common::types::{EffectRow, Type};
 use mora::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
+use mora::test_support::TestModuleSyntaxProjection;
 use mora::typeck::hir_hm::{HirInferOutput, infer_program, infer_program_with_imported};
 use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use mora::typeck::modules::hir::collect_imported_symbols_hir;
@@ -48,7 +49,7 @@ fn arrow_row(ty: &Type) -> Option<&EffectRow> {
 }
 
 fn graph_errors(sources: &[(&str, &str)]) -> Vec<String> {
-    match ModuleGraph::from_sources(sources) {
+    match ModuleGraph::from_sources(&TestModuleSyntaxProjection, sources) {
         Ok(_) => Vec::new(),
         Err(errors) => errors
             .into_iter()
@@ -259,9 +260,11 @@ fn f() -> string pure {
 
 #[test]
 fn cross_module_signatures_and_dispatch_keep_their_effect_rows() {
-    let graph = ModuleGraph::from_sources(&[(
-        "api",
-        r#"
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[(
+            "api",
+            r#"
 pub trait Render {
   fn render(self, suffix: string) -> string io, async
 }
@@ -297,7 +300,8 @@ pub fn decorate(value: string) -> string async, io, async {
   return value
 }
 "#,
-    )])
+        )],
+    )
     .expect("module graph must resolve");
     let symbols = graph
         .imported_symbols(graph.root())
@@ -674,7 +678,7 @@ let string_value = string_holder.read()
 
 #[test]
 fn distinct_generic_impl_identities_survive_imported_dispatch() {
-    let graph = ModuleGraph::from_sources(&[
+    let graph = ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[
         (
             "api",
             "pub trait Read<T> {\n  fn read(self) -> T\n}\npub struct Holder<T> {\n  value: T\n}\n",
@@ -922,9 +926,11 @@ fn pure_string() -> int pure {
 
 #[test]
 fn imported_inherent_generic_impls_keep_distinct_signatures_and_effects() {
-    let graph = ModuleGraph::from_sources(&[(
-        "api",
-        r#"
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[(
+            "api",
+            r#"
 pub struct Holder<T> {
   value: T
 }
@@ -939,7 +945,8 @@ pub impl Holder<string> {
   }
 }
 "#,
-    )])
+        )],
+    )
     .expect("generic inherent impl exports must resolve");
     let symbols = graph
         .imported_symbols(graph.root())

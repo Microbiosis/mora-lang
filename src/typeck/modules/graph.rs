@@ -14,8 +14,7 @@ use crate::common::type_error::TypeError;
 use crate::hir::clone::{CloneCtx, clone_stmt};
 use crate::hir::typed::ImportedModuleInfo;
 use crate::hir::{
-    HirProgram, HirStmt, HirStmtKind, MacroScopeTable, NodeIdGen, parse_hir_from_cst,
-    parse_hir_with_source_id,
+    HirProgram, HirStmt, HirStmtKind, MacroScopeTable, NodeIdGen, parse_hir_with_source_id,
 };
 use crate::typeck::macros::expand_prepared_program;
 use crate::typeck::macros::prepare_macros_with_imports;
@@ -66,6 +65,18 @@ impl ModuleSyntaxError {
     pub fn render(&self) -> String {
         format!("{}: {}", self.path, self.message)
     }
+}
+
+/// Syntax operations required to resolve a module graph.
+///
+/// Adapters own the concrete CST/HIR implementation so graph resolution remains
+/// independent from the syntax layer.
+pub trait ModuleSyntaxProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String>;
+    fn parse_module(
+        &self,
+        module: &ResolvedModuleSource,
+    ) -> Result<HirProgram, Vec<ModuleSyntaxError>>;
 }
 
 /// A graph resolution failure with its user-facing diagnostic category.
@@ -167,11 +178,13 @@ impl std::fmt::Debug for ModuleGraph {
 impl ModuleGraph {
     /// Resolve and validate the complete import closure before root CST/HIR construction.
     ///
-    /// Discovery uses the shared v2 lexer only. After the graph is closed, every
-    /// imported module is parsed through the single CST/HIR path and validated.
-    /// The root program is bound later with [`Self::bind_root_program`].
+    /// Discovery and imported-module parsing use the injected syntax projection.
+    /// After the graph is closed, every imported module is parsed through the
+    /// single CST/HIR path and validated. The root program is bound later with
+    /// [`Self::bind_root_program`].
     pub fn resolve<P: ModuleSourceProvider>(
         provider: &P,
+        projection: &impl ModuleSyntaxProjection,
         root: ModuleId,
         root_source: &str,
     ) -> Result<Self, Vec<ModuleGraphError>> {
@@ -184,7 +197,7 @@ impl ModuleGraph {
 
         identities.insert("root:<root>".to_string(), root);
         paths.insert("<root>".to_string(), root);
-        let root_import_specs = crate::syntax::discover_module_imports(root_source);
+        let root_import_specs = projection.discover_imports(root_source);
         nodes.insert(
             root,
             ModuleNode {
@@ -251,8 +264,7 @@ impl ModuleGraph {
                         }
                         node.aliases.insert(spec);
                     } else {
-                        let import_specs =
-                            crate::syntax::discover_module_imports(&resolved.source.text);
+                        let import_specs = projection.discover_imports(&resolved.source.text);
                         nodes.insert(
                             resolved.module_id,
                             ModuleNode {
@@ -313,7 +325,7 @@ impl ModuleGraph {
                     .clone()
                     .expect("resolved non-root module must retain its source"),
             };
-            match parse_module(&resolved) {
+            match projection.parse_module(&resolved) {
                 Ok(program) => {
                     programs.insert(*module_id, program);
                 }
@@ -411,7 +423,10 @@ impl ModuleGraph {
     }
 
     /// Convenience resolver for deterministic in-memory test source sets.
-    pub fn from_sources(sources: &[(&str, &str)]) -> Result<Self, Vec<ModuleGraphError>> {
+    pub fn from_sources(
+        projection: &impl ModuleSyntaxProjection,
+        sources: &[(&str, &str)],
+    ) -> Result<Self, Vec<ModuleGraphError>> {
         let provider =
             CompileTimeSourceProvider::with_test_sources(None, sources).map_err(|errors| {
                 errors
@@ -423,7 +438,7 @@ impl ModuleGraph {
         for (path, _) in sources {
             root_source.push_str(&format!("mod {:?}\n", path.replace('\\', "/")));
         }
-        let mut graph = Self::resolve(&provider, root_module_id(), &root_source)?;
+        let mut graph = Self::resolve(&provider, projection, root_module_id(), &root_source)?;
         let mut ids = NodeIdGen::new();
         let root = parse_hir_with_source_id(SourceId::fresh(), &root_source, &mut ids).map_err(
             |errors| {
@@ -570,78 +585,6 @@ impl ModuleGraph {
     }
 }
 
-fn parse_module(module: &ResolvedModuleSource) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
-    let source = &module.source.text;
-    let source_id = module.source.source_id;
-    let precheck = crate::syntax::precheck_errors(source);
-    if !precheck.is_empty() {
-        return Err(precheck
-            .into_iter()
-            .map(|message| ModuleSyntaxError {
-                path: module.path.clone(),
-                span: span_from_position_message(source_id, &module.source, &message),
-                message,
-            })
-            .collect());
-    }
-
-    let cst = std::sync::Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
-    let diagnostics = cst.diagnostics();
-    if !diagnostics.is_empty() {
-        return Err(diagnostics
-            .into_iter()
-            .map(|diagnostic| ModuleSyntaxError {
-                path: module.path.clone(),
-                message: format_graph_syntax_diagnostic(&module.source, &diagnostic),
-                span: Some(diagnostic.span),
-            })
-            .collect());
-    }
-
-    let mut ids = NodeIdGen::new();
-    let program = parse_hir_from_cst(&cst, source, &mut ids).map_err(|errors| {
-        errors
-            .into_iter()
-            .map(|error| {
-                let span = error
-                    .diagnostic()
-                    .map(|diagnostic| diagnostic.span)
-                    .or_else(|| {
-                        error.span.map(|span| {
-                            source_span_from_position(
-                                source_id,
-                                &module.source,
-                                span.line + 1,
-                                span.column + 1,
-                            )
-                        })
-                    });
-                let message = match error.diagnostic() {
-                    Some(diagnostic) => format_graph_hir_diagnostic(&module.source, diagnostic),
-                    None => error.to_string(),
-                };
-                ModuleSyntaxError {
-                    path: module.path.clone(),
-                    message,
-                    span,
-                }
-            })
-            .collect::<Vec<_>>()
-    })?;
-    if !program.diagnostics().is_empty() {
-        return Err(program
-            .diagnostics()
-            .iter()
-            .map(|diagnostic| ModuleSyntaxError {
-                path: module.path.clone(),
-                message: format_graph_hir_diagnostic(&module.source, diagnostic),
-                span: Some(diagnostic.span),
-            })
-            .collect());
-    }
-    Ok(program)
-}
-
 fn format_graph_syntax_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
     let span = diagnostic.span;
     let message = match diagnostic.message.as_str() {
@@ -682,36 +625,6 @@ fn graph_position(source: &SourceText, offset: usize) -> String {
         }
     }
     format!("line {line}, column {column}")
-}
-
-fn span_from_position_message(
-    source_id: crate::common::ids::SourceId,
-    source: &SourceText,
-    message: &str,
-) -> Option<SourceSpan> {
-    let (_, position) = message.rsplit_once(" at line ")?;
-    let (line, column) = position.split_once(", column ")?;
-    Some(source_span_from_position(
-        source_id,
-        source,
-        line.parse().ok()?,
-        column.parse().ok()?,
-    ))
-}
-
-fn source_span_from_position(
-    source_id: crate::common::ids::SourceId,
-    source: &SourceText,
-    line: usize,
-    column: usize,
-) -> SourceSpan {
-    let line_start = source
-        .line_index
-        .get(line.saturating_sub(1))
-        .copied()
-        .unwrap_or(0);
-    let offset = (line_start + column.saturating_sub(1)).min(source.text.len());
-    SourceSpan::new(source_id, offset, offset)
 }
 
 fn combine_graph_errors(

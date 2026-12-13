@@ -22,6 +22,8 @@ use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
+use crate::common::source::SourceText;
+use crate::common::span::SourceSpan;
 use crate::common::type_error::{TypeError, format_error};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::program::HirProgram;
@@ -32,8 +34,12 @@ use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_pro
 use crate::syntax::green::GreenNode;
 use crate::typeck::elaborate;
 use crate::typeck::modules::VirtualModules;
-use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
-use crate::typeck::modules::source::{CompileTimeSourceProvider, root_module_id};
+use crate::typeck::modules::graph::{
+    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
+};
+use crate::typeck::modules::source::{
+    CompileTimeSourceProvider, ResolvedModuleSource, root_module_id,
+};
 
 /// 一个被编译的导入模块。
 ///
@@ -276,6 +282,119 @@ fn parse_source_to_hir_with_cst(
     Ok(hir)
 }
 
+struct PipelineModuleSyntaxProjection;
+
+impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String> {
+        crate::syntax::discover_module_imports(source)
+    }
+
+    fn parse_module(
+        &self,
+        module: &ResolvedModuleSource,
+    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+        let source = &module.source.text;
+        let source_id = module.source.source_id;
+        let precheck = crate::syntax::precheck_errors(source);
+        if !precheck.is_empty() {
+            return Err(precheck
+                .into_iter()
+                .map(|message| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    span: module_span_from_position_message(source_id, &module.source, &message),
+                    message,
+                })
+                .collect());
+        }
+
+        let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+        let diagnostics = cst.diagnostics();
+        if !diagnostics.is_empty() {
+            return Err(diagnostics
+                .into_iter()
+                .map(|diagnostic| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    message: format_syntax_diagnostic(source, diagnostic.clone()),
+                    span: Some(diagnostic.span),
+                })
+                .collect());
+        }
+
+        let mut ids = NodeIdGen::new();
+        let program = parse_hir_from_cst(&cst, source, &mut ids).map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| {
+                    let span = error
+                        .diagnostic()
+                        .map(|diagnostic| diagnostic.span)
+                        .or_else(|| {
+                            error.span.map(|span| {
+                                module_source_span_from_position(
+                                    source_id,
+                                    &module.source,
+                                    span.line + 1,
+                                    span.column + 1,
+                                )
+                            })
+                        });
+                    let message = match error.diagnostic() {
+                        Some(diagnostic) => format_hir_diagnostic(source, diagnostic),
+                        None => error.to_string(),
+                    };
+                    ModuleSyntaxError {
+                        path: module.path.clone(),
+                        message,
+                        span,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
+        if !program.diagnostics().is_empty() {
+            return Err(program
+                .diagnostics()
+                .iter()
+                .map(|diagnostic| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    message: format_hir_diagnostic(source, diagnostic),
+                    span: Some(diagnostic.span),
+                })
+                .collect());
+        }
+        Ok(program)
+    }
+}
+
+fn module_span_from_position_message(
+    source_id: SourceId,
+    source: &SourceText,
+    message: &str,
+) -> Option<SourceSpan> {
+    let (_, position) = message.rsplit_once(" at line ")?;
+    let (line, column) = position.split_once(", column ")?;
+    Some(module_source_span_from_position(
+        source_id,
+        source,
+        line.parse().ok()?,
+        column.parse().ok()?,
+    ))
+}
+
+fn module_source_span_from_position(
+    source_id: SourceId,
+    source: &SourceText,
+    line: usize,
+    column: usize,
+) -> SourceSpan {
+    let line_start = source
+        .line_index
+        .get(line.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
+    let offset = (line_start + column.saturating_sub(1)).min(source.text.len());
+    SourceSpan::new(source_id, offset, offset)
+}
+
 /// Resolve the complete import closure before root CST/HIR construction.
 fn resolve_module_graph(
     source: &str,
@@ -283,7 +402,13 @@ fn resolve_module_graph(
 ) -> Result<ModuleGraph, PipelineError> {
     let provider =
         CompileTimeSourceProvider::from_virtual_modules(modules).map_err(PipelineError::Typeck)?;
-    ModuleGraph::resolve(&provider, root_module_id(), source).map_err(graph_errors_to_pipeline)
+    ModuleGraph::resolve(
+        &provider,
+        &PipelineModuleSyntaxProjection,
+        root_module_id(),
+        source,
+    )
+    .map_err(graph_errors_to_pipeline)
 }
 
 fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
@@ -435,6 +560,38 @@ pub fn check_source(
 mod tests {
     use super::*;
     use crate::hir::HirStmtKind;
+    use crate::typeck::modules::source::{ResolvedModuleSource, SourceKind, stable_module_id};
+
+    #[test]
+    fn module_syntax_projection_preserves_imported_diagnostic_spans() {
+        let source = "let ok = 1\nlet bad = $\n";
+        let module = ResolvedModuleSource {
+            module_id: stable_module_id("memory:broken"),
+            identity: "memory:broken".to_string(),
+            path: "broken".to_string(),
+            kind: SourceKind::Test,
+            source: crate::common::source::SourceText::new(SourceId::new(901), source),
+        };
+        let errors = PipelineModuleSyntaxProjection
+            .parse_module(&module)
+            .err()
+            .expect("invalid imported token must fail projection parsing");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(error.path, "broken");
+        assert_eq!(
+            error.message,
+            "Unexpected character '$' at line 2, column 11"
+        );
+        assert_eq!(
+            error.span,
+            Some(crate::common::span::SourceSpan::new(
+                SourceId::new(901),
+                21,
+                22,
+            ))
+        );
+    }
 
     #[test]
     fn pipeline_hir_lowering_reuses_supplied_cst() {

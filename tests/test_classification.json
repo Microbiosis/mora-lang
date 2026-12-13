@@ -1528,6 +1528,22 @@
       "class": "Contract",
       "note": "Contract requiring heterogeneous list and dict literals to fail static type checking."
     },
+    "tests/module_graph.rs::graph_uses_injected_projection_for_discovery_and_parse_order": {
+      "class": "Contract",
+      "note": "Dependency Increment 4b contract: ModuleGraph uses the injected projection for lexical discovery and dependency-first imported parsing."
+    },
+    "tests/module_graph.rs::graph_preserves_projected_syntax_errors": {
+      "class": "Contract",
+      "note": "Dependency Increment 4b contract: projected syntax diagnostics retain their path, message, and source span through graph resolution."
+    },
+    "src/pipeline.rs::module_syntax_projection_preserves_imported_diagnostic_spans": {
+      "class": "Regression",
+      "note": "Dependency Increment 4b regression preserving imported syntax diagnostic text and source spans in the pipeline projection."
+    },
+    "src/lsp/document.rs::module_syntax_projection_preserves_imported_diagnostic_spans": {
+      "class": "Regression",
+      "note": "Dependency Increment 4b regression preserving imported syntax diagnostic text and source spans in the LSP projection."
+    },
     "tests/module_graph.rs::pipeline_preserves_imported_syntax_diagnostics": {
       "class": "Regression",
       "note": "R3-1 Fix Round 1 regresses imported syntax failures being downgraded to locationless type errors."
@@ -1920,6 +1936,10 @@
     "tests/core_architecture_guard.rs::public_type_errors_live_only_in_common": {
       "class": "Contract",
       "note": "Dependency Increment 3a architecture contract: public TypeError and format_error live only in common, error does not depend on typeck, and solver-internal TypeError remains distinct."
+    },
+    "tests/core_architecture_guard.rs::typeck_has_no_syntax_dependency": {
+      "class": "Contract",
+      "note": "Dependency Increment 4b architecture contract: typeck has no syntax-layer dependency, including test-only items."
     },
     "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
       "class": "Contract",

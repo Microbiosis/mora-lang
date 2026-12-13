@@ -7,11 +7,15 @@ use std::time::Duration;
 
 use mora::common::ids::SourceId;
 use mora::common::source::{SourceProvider, SourceText};
+use mora::common::span::SourceSpan;
+use mora::hir::HirProgram;
 use mora::mir::control::OptLevel;
 use mora::pipeline::{PipelineError, compile_source_with_diagnostics};
-use mora::test_support::TempDir;
+use mora::test_support::{TempDir, TestModuleSyntaxProjection};
 use mora::typeck::modules::VirtualModules;
-use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
+use mora::typeck::modules::graph::{
+    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
+};
 use mora::typeck::modules::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, stable_module_id,
@@ -59,6 +63,99 @@ impl ModuleSourceProvider for RecordingProvider {
     }
 }
 
+struct RecordingProjection {
+    events: RefCell<Vec<String>>,
+}
+
+impl ModuleSyntaxProjection for RecordingProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String> {
+        self.events.borrow_mut().push(format!("discover:{source}"));
+        TestModuleSyntaxProjection.discover_imports(source)
+    }
+
+    fn parse_module(
+        &self,
+        module: &ResolvedModuleSource,
+    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+        self.events
+            .borrow_mut()
+            .push(format!("parse:{}", module.path));
+        TestModuleSyntaxProjection.parse_module(module)
+    }
+}
+
+#[test]
+fn graph_uses_injected_projection_for_discovery_and_parse_order() {
+    let provider = CompileTimeSourceProvider::with_test_sources(
+        None,
+        &[("a", "mod \"b\""), ("b", "pub let value = 1")],
+    )
+    .expect("register projection sources");
+    let projection = RecordingProjection {
+        events: RefCell::new(Vec::new()),
+    };
+    ModuleGraph::resolve(
+        &provider,
+        &projection,
+        stable_module_id("root:<root>"),
+        "mod \"a\"",
+    )
+    .expect("injected projection must close and parse the graph");
+    assert_eq!(
+        *projection.events.borrow(),
+        [
+            "discover:mod \"a\"",
+            "discover:mod \"b\"",
+            "discover:pub let value = 1",
+            "parse:b",
+            "parse:a",
+        ]
+    );
+}
+
+struct FailingProjection;
+
+impl ModuleSyntaxProjection for FailingProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String> {
+        if source == "mod \"broken\"" {
+            vec!["broken".to_string()]
+        } else {
+            Vec::new()
+        }
+    }
+
+    fn parse_module(
+        &self,
+        module: &ResolvedModuleSource,
+    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+        Err(vec![ModuleSyntaxError {
+            path: module.path.clone(),
+            message: "projected syntax failure".to_string(),
+            span: Some(SourceSpan::new(SourceId::new(777), 2, 5)),
+        }])
+    }
+}
+
+#[test]
+fn graph_preserves_projected_syntax_errors() {
+    let provider = CompileTimeSourceProvider::with_test_sources(None, &[("broken", "let x = 1")])
+        .expect("register failing projection source");
+    let errors = ModuleGraph::resolve(
+        &provider,
+        &FailingProjection,
+        stable_module_id("root:<root>"),
+        "mod \"broken\"",
+    )
+    .expect_err("projected syntax failures must fail graph resolution");
+    assert_eq!(errors.len(), 1, "{errors:?}");
+    let ModuleGraphError::Syntax(error) = &errors[0] else {
+        panic!("projected parse failures must remain graph syntax errors: {errors:?}");
+    };
+    assert_eq!(error.path, "broken");
+    assert_eq!(error.message, "projected syntax failure");
+    assert_eq!(error.span, Some(SourceSpan::new(SourceId::new(777), 2, 5)));
+}
+
 #[test]
 fn graph_discovery_uses_only_top_level_mod_and_use() {
     let provider = RecordingProvider {
@@ -66,6 +163,7 @@ fn graph_discovery_uses_only_top_level_mod_and_use() {
     };
     ModuleGraph::resolve(
         &provider,
+        &TestModuleSyntaxProjection,
         stable_module_id("root:<root>"),
         "mod \"a\"\nuse foo.bar\nfn outer() {\n  mod \"nested\"\n}\n",
     )
@@ -78,8 +176,13 @@ fn graph_root_binding_accepts_bare_use_paths() {
     let provider = RecordingProvider {
         calls: RefCell::new(Vec::new()),
     };
-    let mut graph = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), "use foo.bar")
-        .expect("bare use path must be discovered");
+    let mut graph = ModuleGraph::resolve(
+        &provider,
+        &TestModuleSyntaxProjection,
+        stable_module_id("root:<root>"),
+        "use foo.bar",
+    )
+    .expect("bare use path must be discovered");
     let mut ids = mora::hir::NodeIdGen::new();
     let root = mora::hir::parse_hir("use foo.bar", &mut ids).expect("root HIR must parse");
     graph
@@ -90,20 +193,26 @@ fn graph_root_binding_accepts_bare_use_paths() {
 
 #[test]
 fn module_graph_rejects_cycles_and_resolves_transitive_exports() {
-    let cycle = ModuleGraph::from_sources(&[("a", "mod \"b\""), ("b", "mod \"a\"")])
-        .expect_err("module cycles must be rejected before type checking");
+    let cycle = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[("a", "mod \"b\""), ("b", "mod \"a\"")],
+    )
+    .expect_err("module cycles must be rejected before type checking");
     assert!(
         graph_error_text(&cycle).contains("module cycle"),
         "{cycle:?}"
     );
 
-    let graph = ModuleGraph::from_sources(&[
-        ("a", "mod \"b\""),
-        (
-            "b",
-            "pub fn f() -> int {\n  return 1\n}\nfn hidden() -> int {\n  return 2\n}",
-        ),
-    ])
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            ("a", "mod \"b\""),
+            (
+                "b",
+                "pub fn f() -> int {\n  return 1\n}\nfn hidden() -> int {\n  return 2\n}",
+            ),
+        ],
+    )
     .expect("acyclic graph must resolve");
     let exports = graph.exports("b").expect("module b must exist");
     assert_eq!(exports.len(), 1);
@@ -158,17 +267,23 @@ fn file_embedded_std_virtual_and_test_sources_resolve_through_provider() {
 
 #[test]
 fn module_ids_and_topological_order_are_stable_across_runs() {
-    let first = ModuleGraph::from_sources(&[
-        ("b", "mod \"c\""),
-        ("c", "pub let c_value = 1"),
-        ("a", "mod \"b\""),
-    ])
+    let first = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            ("b", "mod \"c\""),
+            ("c", "pub let c_value = 1"),
+            ("a", "mod \"b\""),
+        ],
+    )
     .expect("first graph");
-    let second = ModuleGraph::from_sources(&[
-        ("a", "mod \"b\""),
-        ("c", "pub let c_value = 1"),
-        ("b", "mod \"c\""),
-    ])
+    let second = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            ("a", "mod \"b\""),
+            ("c", "pub let c_value = 1"),
+            ("b", "mod \"c\""),
+        ],
+    )
     .expect("second graph");
 
     assert_eq!(
@@ -233,6 +348,7 @@ fn graph_rejects_conflicting_duplicate_module_path() {
     };
     let errors = ModuleGraph::resolve(
         &provider,
+        &TestModuleSyntaxProjection,
         stable_module_id("root:<root>"),
         "mod \"dup\"\nmod \"./dup\"",
     )
@@ -245,21 +361,27 @@ fn graph_rejects_conflicting_duplicate_module_path() {
 
 #[test]
 fn graph_enforces_visibility_and_deterministic_import_shadowing() {
-    let errors = ModuleGraph::from_sources(&[(
-        "bad",
-        "fn value() -> int {\n  return 1\n}\npub fn value() -> string {\n  return \"c\"\n}",
-    )])
+    let errors = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[(
+            "bad",
+            "fn value() -> int {\n  return 1\n}\npub fn value() -> string {\n  return \"c\"\n}",
+        )],
+    )
     .expect_err("private declarations must not conflict with exported signatures");
     assert!(
         graph_error_text(&errors).contains("visibility violation"),
         "{errors:?}"
     );
 
-    let graph = ModuleGraph::from_sources(&[
-        ("a", "mod \"b\"\nmod \"c\""),
-        ("b", "pub fn value() -> int {\n  return 1\n}"),
-        ("c", "pub fn value() -> string {\n  return \"c\"\n}"),
-    ])
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            ("a", "mod \"b\"\nmod \"c\""),
+            ("b", "pub fn value() -> int {\n  return 1\n}"),
+            ("c", "pub fn value() -> string {\n  return \"c\"\n}"),
+        ],
+    )
     .expect("flat value imports preserve deterministic later-import shadowing");
     let exports = graph.exports("a").expect("module a exports");
     assert_eq!(exports["value"].origin, graph.module("c").unwrap().id);
@@ -268,7 +390,7 @@ fn graph_enforces_visibility_and_deterministic_import_shadowing() {
 
 #[test]
 fn graph_rejects_export_signature_mismatches() {
-    let errors = ModuleGraph::from_sources(&[(
+    let errors = ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[(
         "bad",
         "pub fn f(x: int) -> int {\n  return x\n}\npub fn f(x: string) -> string {\n  return x\n}",
     )])
@@ -289,8 +411,10 @@ fn transitive_exports_are_complete_and_deterministic() {
             "pub fn c_value() -> int {\n  return 3\n}\nfn private_value() -> int {\n  return 4\n}",
         ),
     ];
-    let first = ModuleGraph::from_sources(&sources).expect("first graph");
-    let second = ModuleGraph::from_sources(&sources).expect("second graph");
+    let first =
+        ModuleGraph::from_sources(&TestModuleSyntaxProjection, &sources).expect("first graph");
+    let second =
+        ModuleGraph::from_sources(&TestModuleSyntaxProjection, &sources).expect("second graph");
     let exports = first.exports("a").expect("module a exports");
 
     assert_eq!(
@@ -369,7 +493,7 @@ fn pipeline_check_rejects_cycles_before_typechecking() {
 
 #[test]
 fn graph_exports_direct_and_transitive_impl_methods() {
-    let graph = ModuleGraph::from_sources(&[
+    let graph = ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[
         ("a", "mod \"b\""),
         (
             "b",
@@ -431,7 +555,7 @@ fn pipeline_typechecks_transitive_graph_impl_exports() {
 
 #[test]
 fn graph_rejects_conflicting_impl_signatures() {
-    let errors = ModuleGraph::from_sources(&[(
+    let errors = ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[(
         "bad",
         "pub struct Box {\n  value: int\n}\nimpl Box {\n  fn get(self) -> int {\n    return self.value\n  }\n}\nimpl Box {\n  fn get(self) -> string {\n    return \"wrong\"\n  }\n}",
     )])
@@ -510,6 +634,7 @@ fn graph_detects_root_identity_and_path_collisions() {
         &RootCollisionProvider {
             collision: RootCollision::Identity,
         },
+        &TestModuleSyntaxProjection,
         stable_module_id("root:<root>"),
         "mod \"x\"",
     )
@@ -523,6 +648,7 @@ fn graph_detects_root_identity_and_path_collisions() {
         &RootCollisionProvider {
             collision: RootCollision::Path,
         },
+        &TestModuleSyntaxProjection,
         stable_module_id("root:<root>"),
         "mod \"x\"",
     )
@@ -567,7 +693,7 @@ fn pipeline_check_rejects_imported_module_body_type_errors() {
 
 #[test]
 fn graph_projects_computed_imported_trait_default_effect_rows() {
-    let graph = ModuleGraph::from_sources(&[
+    let graph = ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[
         (
             "observed",
             "pub trait Observed {\n  fn observe(self) -> int io {\n    return perform io()\n  }\n}",
@@ -652,8 +778,9 @@ fn pipeline_check_rejects_unhandled_imported_trait_default_effects() {
 fn graph_expands_macros_before_export_symbol_inference() {
     let module = "pub macro answer() {\n  42\n}\npub fn produce() {\n  return answer()\n}";
     let modules = virtual_modules(&[("macro_projection", module)]);
-    let graph = ModuleGraph::from_sources(&[("macro_projection", module)])
-        .expect("graph with a macro-dependent export must resolve");
+    let graph =
+        ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[("macro_projection", module)])
+            .expect("graph with a macro-dependent export must resolve");
     let produce = graph
         .imported_symbols(graph.root())
         .expect("root imported symbols")
@@ -690,10 +817,13 @@ fn graph_projection_reverses_export_aliases_for_bindings_and_callables() {
             "mod \"offset_macro\"\npub let OFFSET = 40\npub fn len() -> int {\n  return 42\n}",
         ),
     ]);
-    let graph = ModuleGraph::from_sources(&[
-        ("offset_macro", modules["offset_macro"].as_str()),
-        ("renamed_exports", modules["renamed_exports"].as_str()),
-    ])
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[
+            ("offset_macro", modules["offset_macro"].as_str()),
+            ("renamed_exports", modules["renamed_exports"].as_str()),
+        ],
+    )
     .expect("graph with renamed public exports must resolve");
     let symbols = graph
         .imported_symbols(graph.root())
@@ -749,7 +879,12 @@ fn diamond_macro_visibility_traversal_is_bounded() {
         .expect("register diamond sources");
     let (sender, receiver) = mpsc::channel();
     let worker = thread::spawn(move || {
-        let result = ModuleGraph::resolve(&provider, stable_module_id("root:<root>"), "mod \"d0\"");
+        let result = ModuleGraph::resolve(
+            &provider,
+            &TestModuleSyntaxProjection,
+            stable_module_id("root:<root>"),
+            "mod \"d0\"",
+        );
         sender
             .send(result.map(|graph| graph.topological_order().len()))
             .expect("diamond graph result must be delivered");

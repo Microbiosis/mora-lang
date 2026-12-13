@@ -9,6 +9,7 @@ use mora::common::types::EffectRow;
 use mora::hir::{ExpansionId, HirChildRef, HirExprKind, HirProgram, NodeIdGen, parse_hir};
 use mora::mir::control::{BuiltinFnId, OptLevel};
 use mora::runtime::vm::execute_program;
+use mora::test_support::TestModuleSyntaxProjection;
 use mora::typeck::elaborate::elaborate;
 use mora::typeck::macros::{MAX_RECURSION_DEPTH, expand_macros};
 use mora::typeck::modules::VirtualModules;
@@ -698,8 +699,11 @@ fn exported_captured_callable_keeps_its_public_contract() {
     let module =
         "pub fn helper(x: int) -> int {\n  return x + 1\n}\npub macro add_one(x) {\n  helper(x)\n}";
     let modules = VirtualModules::from([("callable_contract".to_string(), module.to_string())]);
-    let graph = ModuleGraph::from_sources(&[("callable_contract", module)])
-        .expect("graph with a captured exported callable must resolve");
+    let graph = ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[("callable_contract", module)],
+    )
+    .expect("graph with a captured exported callable must resolve");
     let symbols = graph
         .imported_symbols(graph.root())
         .expect("root imported symbols");

@@ -14,13 +14,19 @@ use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
+use crate::common::source::SourceText;
+use crate::common::span::SourceSpan;
 use crate::common::type_error::TypeError;
 use crate::hir::program::HirProgram;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::lsp::analysis::AnalysisSnapshot;
 use crate::syntax::green::GreenNode;
-use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
-use crate::typeck::modules::source::{CompileTimeSourceProvider, root_module_id};
+use crate::typeck::modules::graph::{
+    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
+};
+use crate::typeck::modules::source::{
+    CompileTimeSourceProvider, ResolvedModuleSource, root_module_id,
+};
 
 thread_local! {
     /// 本线程的 CST 全量解析次数（didOpen / 无增量基线的重建）。
@@ -51,6 +57,166 @@ pub fn build_counts() -> (u64, u64, u64) {
 /// 因此该计数在请求前后必须保持不变。
 pub fn formatter_cst_build_count() -> u64 {
     FORMATTER_CST_BUILD_COUNT.with(Cell::get)
+}
+
+struct LspModuleSyntaxProjection;
+
+impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
+    fn discover_imports(&self, source: &str) -> Vec<String> {
+        crate::syntax::discover_module_imports(source)
+    }
+
+    fn parse_module(
+        &self,
+        module: &ResolvedModuleSource,
+    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+        let source = &module.source.text;
+        let source_id = module.source.source_id;
+        let precheck = crate::syntax::precheck_errors(source);
+        if !precheck.is_empty() {
+            return Err(precheck
+                .into_iter()
+                .map(|message| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    span: module_span_from_position_message(source_id, &module.source, &message),
+                    message,
+                })
+                .collect());
+        }
+
+        let cst = Arc::new(crate::syntax::parse_green_with_source_id(source_id, source));
+        let diagnostics = cst.diagnostics();
+        if !diagnostics.is_empty() {
+            return Err(diagnostics
+                .into_iter()
+                .map(|diagnostic| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    message: format_module_syntax_diagnostic(&module.source, &diagnostic),
+                    span: Some(diagnostic.span),
+                })
+                .collect());
+        }
+
+        let mut ids = NodeIdGen::new();
+        let program = parse_hir_from_cst(&cst, source, &mut ids).map_err(|errors| {
+            errors
+                .into_iter()
+                .map(|error| {
+                    let span = error
+                        .diagnostic()
+                        .map(|diagnostic| diagnostic.span)
+                        .or_else(|| {
+                            error.span.map(|span| {
+                                module_source_span_from_position(
+                                    source_id,
+                                    &module.source,
+                                    span.line + 1,
+                                    span.column + 1,
+                                )
+                            })
+                        });
+                    let message = match error.diagnostic() {
+                        Some(diagnostic) => {
+                            format_module_hir_diagnostic(&module.source, diagnostic)
+                        }
+                        None => error.to_string(),
+                    };
+                    ModuleSyntaxError {
+                        path: module.path.clone(),
+                        message,
+                        span,
+                    }
+                })
+                .collect::<Vec<_>>()
+        })?;
+        if !program.diagnostics().is_empty() {
+            return Err(program
+                .diagnostics()
+                .iter()
+                .map(|diagnostic| ModuleSyntaxError {
+                    path: module.path.clone(),
+                    message: format_module_hir_diagnostic(&module.source, diagnostic),
+                    span: Some(diagnostic.span),
+                })
+                .collect());
+        }
+        Ok(program)
+    }
+}
+
+fn format_module_syntax_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
+    let span = diagnostic.span;
+    let message = match diagnostic.message.as_str() {
+        "unexpected token in CST" | "invalid token" => {
+            module_unexpected_token_message(&source.text[span.start()..span.end()])
+        }
+        message => message.to_string(),
+    };
+    format!(
+        "{message} at {}",
+        module_graph_position(source, span.start())
+    )
+}
+
+fn format_module_hir_diagnostic(source: &SourceText, diagnostic: &Diagnostic) -> String {
+    format!(
+        "{}: {}",
+        diagnostic.code,
+        format_module_syntax_diagnostic(source, diagnostic)
+    )
+}
+
+fn module_unexpected_token_message(text: &str) -> String {
+    let mut shown: String = text.chars().take(20).collect();
+    if text.chars().count() > 20 {
+        shown.push_str("...");
+    }
+    format!("Unexpected character '{shown}'")
+}
+
+fn module_graph_position(source: &SourceText, offset: usize) -> String {
+    let bound = offset.min(source.text.len());
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for ch in source.text[..bound].chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    format!("line {line}, column {column}")
+}
+
+fn module_span_from_position_message(
+    source_id: SourceId,
+    source: &SourceText,
+    message: &str,
+) -> Option<SourceSpan> {
+    let (_, position) = message.rsplit_once(" at line ")?;
+    let (line, column) = position.split_once(", column ")?;
+    Some(module_source_span_from_position(
+        source_id,
+        source,
+        line.parse().ok()?,
+        column.parse().ok()?,
+    ))
+}
+
+fn module_source_span_from_position(
+    source_id: SourceId,
+    source: &SourceText,
+    line: usize,
+    column: usize,
+) -> SourceSpan {
+    let line_start = source
+        .line_index
+        .get(line.saturating_sub(1))
+        .copied()
+        .unwrap_or(0);
+    let offset = (line_start + column.saturating_sub(1)).min(source.text.len());
+    SourceSpan::new(source_id, offset, offset)
 }
 
 /// 一份打开文档的缓存前端树。
@@ -120,7 +286,12 @@ impl DocumentTree {
         let mut graph_type_errors = Vec::new();
         let mut graph_syntax_errors = Vec::new();
         let mut graph = match CompileTimeSourceProvider::from_virtual_modules(None) {
-            Ok(provider) => match ModuleGraph::resolve(&provider, root_module_id(), text) {
+            Ok(provider) => match ModuleGraph::resolve(
+                &provider,
+                &LspModuleSyntaxProjection,
+                root_module_id(),
+                text,
+            ) {
                 Ok(graph) => Some(graph),
                 Err(errors) => {
                     for error in errors {
@@ -247,6 +418,38 @@ pub fn common_affix_span(old: &str, new: &str) -> (usize, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::typeck::modules::source::{ResolvedModuleSource, SourceKind, stable_module_id};
+
+    #[test]
+    fn module_syntax_projection_preserves_imported_diagnostic_spans() {
+        let source = "let ok = 1\nlet bad = $\n";
+        let module = ResolvedModuleSource {
+            module_id: stable_module_id("memory:broken"),
+            identity: "memory:broken".to_string(),
+            path: "broken".to_string(),
+            kind: SourceKind::Test,
+            source: crate::common::source::SourceText::new(SourceId::new(902), source),
+        };
+        let errors = LspModuleSyntaxProjection
+            .parse_module(&module)
+            .err()
+            .expect("invalid imported token must fail projection parsing");
+        assert_eq!(errors.len(), 1, "{errors:?}");
+        let error = &errors[0];
+        assert_eq!(error.path, "broken");
+        assert_eq!(
+            error.message,
+            "Unexpected character '$' at line 2, column 11"
+        );
+        assert_eq!(
+            error.span,
+            Some(crate::common::span::SourceSpan::new(
+                SourceId::new(902),
+                21,
+                22,
+            ))
+        );
+    }
 
     #[test]
     fn build_fills_tree_and_snapshot() {

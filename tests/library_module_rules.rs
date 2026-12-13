@@ -4,6 +4,7 @@ use mora::common::diagnostic::{Diagnostic, Severity};
 use mora::hir::{HirProgram, NodeIdGen, parse_hir};
 use mora::mir::control::OptLevel;
 use mora::pipeline::{PipelineError, check_source, compile_source_with_diagnostics};
+use mora::test_support::TestModuleSyntaxProjection;
 use mora::typeck::modules::VirtualModules;
 use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use mora::typeck::modules::library_rules::validate_library_module;
@@ -183,8 +184,9 @@ fn root_executable_main_and_top_level_bindings_remain_valid() {
 
 #[test]
 fn module_graph_enforces_library_rules_before_export_projection() {
-    let errors = ModuleGraph::from_sources(&[("bad", "let hidden = 1")])
-        .expect_err("private library bindings must fail graph resolution");
+    let errors =
+        ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[("bad", "let hidden = 1")])
+            .expect_err("private library bindings must fail graph resolution");
     assert_eq!(errors.len(), 1, "{errors:?}");
     let ModuleGraphError::Syntax(error) = &errors[0] else {
         panic!("library-rule failures must retain graph syntax diagnostics: {errors:?}");
@@ -195,10 +197,13 @@ fn module_graph_enforces_library_rules_before_export_projection() {
     assert!(error.message.contains("line 1, column 1"), "{error:?}");
     assert_eq!(error.span.expect("library diagnostic span").start(), 0);
 
-    ModuleGraph::from_sources(&[(
-        "good",
-        "fn hidden() -> int {\n  return 1\n}\npub let VALUE = 7",
-    )])
+    ModuleGraph::from_sources(
+        &TestModuleSyntaxProjection,
+        &[(
+            "good",
+            "fn hidden() -> int {\n  return 1\n}\npub let VALUE = 7",
+        )],
+    )
     .expect("private declarations and public constants must resolve");
 }
 

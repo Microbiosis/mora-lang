@@ -8,7 +8,7 @@
 
 - Worktree: `D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
 - Branch: `frontend-type-system-rewrite`
-- Base HEAD: `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`
+- Base HEAD: `988770eb3d7ce1f27e2403ecd08e592eb002cf6b`
 - Requested commit message: `fix: remove lowering typeck dependency`
 - No push, merge, rebase, amend, reset, or history rewrite was performed in this lane.
 

@@ -8,13 +8,13 @@
 
 - Worktree: `D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
 - Branch: `frontend-type-system-rewrite`
-- Requested base HEAD: `5df1b2e73a8e6a9837f37e110d82a5308f97c460`
+- Requested base HEAD: `39e6ecfb442e0a891f77b5da66e14b65dc10e254`
 - Initial worktree: clean.
-- R5-1 implementation commit: `90d7068b57c2e8d11c0a5dc748bc3864b8738ecd` — `feat: upgrade bytecode to v7`
-- R5-2 cutover commit: `d90e2132f92e143f8e38e16029e0855ccb93ba5f` — `refactor: cut over to frontend v2 pipeline`
-- R5-3 retirement commit: `61ed970cbbe85d985d00ef2a2878323eae9bab7c` — `refactor: retire cutover phase scaffolding`
+- R5-1 implementation commit: `e5a7aa441640eea9e8ceecd3e2293cf77eba5c15` — `feat: upgrade bytecode to v7`
+- R5-2 cutover commit: `cdb4ac98bda0f4b37d88f8bebb3bcb02521b5494` — `refactor: cut over to frontend v2 pipeline`
+- R5-3 retirement commit: `01475eecd7cb433ec7352d4bc61e9ecb65e427ef` — `refactor: retire cutover phase scaffolding`
 - Later R5-2/R5-3 acceptance bookkeeping commits remain in history.
-- Final Review Fix Round 1 base HEAD: `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`; requested fix commit message: `fix: remove lowering typeck dependency`. The fix commit hash is returned separately after commit.
+- Final Review Fix Round 1 base HEAD: `988770eb3d7ce1f27e2403ecd08e592eb002cf6b`; requested fix commit message: `fix: remove lowering typeck dependency`. The fix commit hash is returned separately after commit.
 - **R5-4 Step 0 skipped:** no `git rebase -i`, amend, reset, force-push, or other history rewrite was performed in that step. R5-1/R5-2/R5-3 remain separate commits as required by the dispatch prompt.
 - **Earlier R4-3 amend disclosed:** reflog records `a2c59e8876c1adb19288c202637042e83d4baf85` replaced by `5e0825295b68da2d1e02c2da7e953db67f2d6b49` via `commit (amend)` at `2026-12-13 04:25:34 +0800`. No authorization record for that amend was found in `progress.md` or the task briefs. Final Review Fix Round 1 performed no history rewrite.
 
@@ -138,7 +138,7 @@ Peak working-set sampling for these short invocations was not reliable, so no pe
   - Marked R5 and R5-4 complete and recorded the Step 0 skip and dependency-convergence boundary.
   - Updated A1/A3/A4/A10/A12 for Final Review Fix Round 1 and disclosed the earlier R4-3 amend with its missing authorization record.
 - `docs/architecture-diagram.md`
-  - Set `Last verified commit` to `5df1b2e73a8e6a9837f37e110d82a5308f97c460`.
+  - Set `Last verified commit` to `39e6ecfb442e0a891f77b5da66e14b65dc10e254`.
   - Updated the verified-by statement to R5-4 evidence.
   - Recorded phase/ALLOW retirement and the permanent structural guard.
   - Kept the complete ADR dependency-whitelist limitation explicit.
@@ -156,7 +156,7 @@ No unresolved code Critical or Important finding remains; the R4-3 authorization
 
 ## Worktree and commit
 
-- Final Review Fix Round 1 base HEAD: `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`; the preserved uncommitted implementation/test diff was extended only for verified Any census line-number drift and this acceptance evidence.
+- Final Review Fix Round 1 base HEAD: `988770eb3d7ce1f27e2403ecd08e592eb002cf6b`; the preserved uncommitted implementation/test diff was extended only for verified Any census line-number drift and this acceptance evidence.
 - Intended fix commit: implementation/tests, `src/typeck/lint/any_census.json`, `tests/any_policy.rs`, the migration plan, this report, and `final-review-fix-round-1-resume-report.md`; evidence logs remain under ignored `target/final-review-fix-round-1-*`.
 - Commit message: `fix: remove lowering typeck dependency`
 - The commit hash and post-commit clean-worktree verification are returned by the implementer after the commit is created.

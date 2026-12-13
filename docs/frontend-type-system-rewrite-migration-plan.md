@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `5df1b2e73a8e6a9837f37e110d82a5308f97c460`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
+**Last verified commit**: `39e6ecfb442e0a891f77b5da66e14b65dc10e254`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -142,7 +142,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 **同一变更集的文本与产物断言**
 
 - [x] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
-- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证代码基线 `5df1b2e`；R5-4 文档提交本身不冒充新的代码验证点。
+- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证代码基线 `39e6ecf`；R5-4 文档提交本身不冒充新的代码验证点。
 - [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5-1/R5-2/R5-3 同步；Step 0 跳过后未强制改写为单一提交。
 
 ## 4. 验收矩阵
@@ -168,7 +168,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 
 ### 4.2 R5-4 最终验收证据（控制器模板 A1–A12）
 
-R5-4 原始验证代码基线为 `5df1b2e73a8e6a9837f37e110d82a5308f97c460`。Final Review Fix Round 1 从 `fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9` 复验，最新日志保留在 `target/final-review-fix-round-1-*`；修复提交哈希由实施者在提交后单独返回，本文不嵌入自引用哈希。
+R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Final Review Fix Round 1 从 `988770eb3d7ce1f27e2403ecd08e592eb002cf6b` 复验，最新日志保留在 `target/final-review-fix-round-1-*`；修复提交哈希由实施者在提交后单独返回，本文不嵌入自引用哈希。
 
 | ID | 最终判据 | 状态 | 证据路径 / 结果 |
 |---|---|---|---|
@@ -193,7 +193,7 @@ R5-4 原始验证代码基线为 `5df1b2e73a8e6a9837f37e110d82a5308f97c460`。Fi
 - `cargo check --all-targets`：`target/final-review-fix-round-1-check.log`，exit 0。
 - release build：`target/r5-4-release-build-clean.measure.log`，exit 0。
 - 四个旗舰示例：见 §4.4。
-- Final Review Fix Round 1 基线提交：`fe216a8c5b254f0e32e5dce139cd3dae9c88ffb9`；修复提交哈希由实施者在提交后单独返回。
+- Final Review Fix Round 1 基线提交：`988770eb3d7ce1f27e2403ecd08e592eb002cf6b`；修复提交哈希由实施者在提交后单独返回。
 - 平台门禁：70 探针中 69 个 `any`、1 个 `windows`；当前 Windows 上 0 platform-skipped。两个 ignored 测试为 `descendant_pipe_helper` 子进程 helper 与 `switch_threading_is_faster_on_tight_loop` release 性能护栏，不是平台跳过。
 
 ### 4.3 测试迁移 manifest
@@ -289,5 +289,5 @@ R5-4 原始验证代码基线为 `5df1b2e73a8e6a9837f37e110d82a5308f97c460`。Fi
 - R5-4：A1–A12 全部有证据；Final Review Fix Round 1 全量串行套件 303 blocks / 2687 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority 门禁、release build、性能阈值与四个旗舰示例均通过。
 - Final Review Fix Round 1：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立身份/tensor/builtin-signature 证据由 `common` 提供；永久依赖守卫改为词法扫描全部真实 `crate::` 路径，并新增两条 Contract 回归。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
-- Git 提交：R5-1 `90d7068`、R5-2 `d90e213`、R5-3 `61ed970` 及其验收记账提交保持独立。R5-4 Step 0 交互式 rebase 因未获授权而跳过，该步骤未发生历史改写。分支此前存在一次 R4-3 amend：`a2c59e8876c1adb19288c202637042e83d4baf85` 被 `5e0825295b68da2d1e02c2da7e953db67f2d6b49` 替换；ledger/briefs 中未找到该 amend 的授权记录。Final Review Fix Round 1 未执行任何历史改写。
+- Git 提交：R5-1 `e5a7aa4`、R5-2 `cdb4ac9`、R5-3 `01475ee` 及其验收记账提交保持独立。R5-4 Step 0 交互式 rebase 因未获授权而跳过，该步骤未发生历史改写。分支此前存在一次 R4-3 amend：`a2c59e8876c1adb19288c202637042e83d4baf85` 被 `5e0825295b68da2d1e02c2da7e953db67f2d6b49` 替换；ledger/briefs 中未找到该 amend 的授权记录。Final Review Fix Round 1 未执行任何历史改写。
 - Concerns：永久依赖守卫现可检出 fully-qualified 路径，但完整 ADR 依赖白名单收敛仍未由该矩阵证明；`common ↔ error`、`error ↔ typeck`、`mir/control/lower → value`、`lsp → runtime/value` 等边界继续在架构图中如实登记，不由 R5-4 伪装为完成。

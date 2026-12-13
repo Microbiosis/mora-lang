@@ -4,7 +4,7 @@
 
 **DONE_WITH_CONCERNS.** The phase mechanism is retired from the active core guard and contract, the permanent structural guard is green, and the full serialized suite passes. The concern is that the repository still has ADR dependency-convergence edges outside the guard's existing `use crate::` matrix; this task does not claim those edges are resolved.
 
-Base HEAD: `4d88d2ace1cf74032efd6dc684314993ccab8646`.
+Base HEAD: `d4d1c5955fe7b8ef36d413da594dfefcc0a35efd`.
 
 No push, merge, branch, tag, rebase, or main-checkout mutation was performed.
 
@@ -130,8 +130,8 @@ ledger entries  = 585
 ## Final acceptance
 
 - Verdict: **APPROVE / clean**; R5-3 is **COMPLETE**.
-- Final approved implementation HEAD: `61ed970cbbe85d985d00ef2a2878323eae9bab7c`.
-- Independent review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-review.md` — **APPROVE**, reviewed commit `61ed970cbbe85d985d00ef2a2878323eae9bab7c`, with no open Critical or Important findings.
+- Final approved implementation HEAD: `01475eecd7cb433ec7352d4bc61e9ecb65e427ef`.
+- Independent review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-review.md` — **APPROVE**, reviewed commit `01475eecd7cb433ec7352d4bc61e9ecb65e427ef`, with no open Critical or Important findings.
 - Full serialized suite: `cargo test --all-targets -j 1 --no-fail-fast` — exit 0; 303 result blocks; 2,685 passed; 0 failed; 2 ignored; 0 measured; 0 filtered; log `target/r5-3-all-targets.log`, SHA-256 `9cbe01e2296b3bf7576939817cb3588e8bc692e12faf6f12cb503316977a38c8`. The retained log hash was rechecked during final acceptance.
 - Guard results: `cargo test --test core_architecture_guard frontend_v2_structural_invariants_hold_without_phase_state` passed 1/1; the combined focused guard, authority, documentation, migration, and classification run passed 25/25; `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `git diff --check` passed.
 - The existing R5-3 concerns above remain explicitly out of scope; this acceptance does not claim complete ADR dependency convergence.
@@ -139,7 +139,7 @@ ledger entries  = 585
 
 ## Final gate and cleanup
 
-- Pre-gate report bookkeeping commits: `60c7e23aae6c8a2a8d2e5cc5a6792c5a387b8299` and `9dcb4c5397cf669be0c86b88e3ca9555c0c07032`.
+- Pre-gate report bookkeeping commits: `6ef32f41dbb1e424daff7baecc6a49041b304437` and `2b310f2b8a4f6b0517399b44a599ebcd5c77ea68`.
 - Final plan gate command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R5-3 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
 - Final plan gate: exit 0; verdict **PASS**; mode full (`ValidateOnly: False`); profile `post-R4-4`; review verdict `clean`.
 - Gate commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority` all exited 0. The gate's architecture suites passed 11/11; the gate's full serialized suite retained the 2,685 passed / 0 failed / 2 ignored result.

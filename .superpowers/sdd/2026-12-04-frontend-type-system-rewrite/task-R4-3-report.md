@@ -78,7 +78,7 @@ The completed migrator covers:
 - labels → `'label`
 - legacy `--` comments remain supported by the skeleton, but the already-completed R1-6 corpus comment migration was not repeated.
 
-The corpus pass is CST-guided: it derives block boundaries from the existing lossless CST, preserves untouched source bytes, maps diagnostic spans through prior edits, and fails closed on lexical/CST errors, malformed headers, invalid literals, incomplete casts, and unsupported contextual constructs.
+The corpus pass is CST-guided: it derives block boundaries from the existing lossless CST, preserves untouched source bytes, maps diagnostic spans through prior edits, and fails closed on lexical/CST errors, malformed headers, invalid literals, partially written casts, and unsupported contextual constructs.
 
 Residual corpus fixes:
 

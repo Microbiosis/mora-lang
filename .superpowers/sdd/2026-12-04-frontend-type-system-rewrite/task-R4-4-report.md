@@ -186,7 +186,7 @@ No new concerns were introduced. The previously recorded R5 dependency-convergen
 ## Final acceptance
 
 - Verdict: **APPROVE / clean**.
-- Final approved implementation HEAD: `f983ad60de5ce4e8712ae7781585bdab7a2443c5`.
+- Final approved implementation HEAD: `1b53a853fdc2a715052604de555f8fce31e24408`.
 - Independent Fix Round 2 re-review: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R4-4-fix-round-2-rereview.md`.
 - Full serialized suite: `cargo test --all-targets -j 1 --no-fail-fast` — 301 result blocks; 2,673 passed; 0 failed; 2 ignored; 0 measured; 0 filtered; exit 0; log `target/r4-4-fix-round-2-all-targets.log` (4,482 lines).
 - Documentation guards: `cargo test --test doc_link_hygiene --test mora_syntax_forms --test agent_context_authority --test readme_code_block_census --test spec_code_block_census` — 12 passed; 0 failed; 0 ignored; log `target/r4-4-fix-round-2-focused-docs.log`.

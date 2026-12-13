@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `5df1b2e73a8e6a9837f37e110d82a5308f97c460`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
+> **Last verified commit**: `39e6ecfb442e0a891f77b5da66e14b65dc10e254`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
 >
 > **Verified by**: R5-4 最终验收；串行全量套件 303 个 result blocks / 2,685 passed / 0 failed / 2 ignored，日志见 `target/r5-4-final-full-serialized.log`；A1–A12、静态门禁、release、性能与四个旗舰示例见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述提交 `5df1b2e` 之上、经 R5-4 全量复验的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。R5-3 已退役 phase/ALLOW 机制，永久结构断言由 `core_architecture_guard` 承载。版本化历史与路线图不在本文档维护。
+本文档描述提交 `39e6ecf` 之上、经 R5-4 全量复验的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。R5-3 已退役 phase/ALLOW 机制，永久结构断言由 `core_architecture_guard` 承载。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -247,6 +247,6 @@ flowchart LR
 | VM 执行 | [runtime/vm/mod.rs](../src/runtime/vm/mod.rs) | `tests/runtime_precompiled_only.rs`、`tests/w2_*`、`tests/w4_*`、`tests/p6_*` |
 | 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`（含词法收集先于根解析回归）、codec v7 单测 |
 | LSP | [lsp/server.rs](../src/lsp/server.rs)、[lsp/document.rs](../src/lsp/document.rs) | `tests/lsp_*`、`tests/cst_lsp_incremental.rs` |
-| R5-4 最终验收 | 代码基线 `5df1b2e73a8e6a9837f37e110d82a5308f97c460` | A1–A12 与四示例见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`；日志 `target/r5-4-*` |
+| R5-4 最终验收 | 代码基线 `39e6ecfb442e0a891f77b5da66e14b65dc10e254` | A1–A12 与四示例见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`；日志 `target/r5-4-*` |
 
 版本化历史与未来路线图分别由 `CHANGELOG.md`（历史细节见 [`archive/changelog/README.md`](archive/changelog/README.md)）与 [p6_v0113_master_plan.md](p6_v0113_master_plan.md) 承载；它们不是当前架构的 Normative 来源。

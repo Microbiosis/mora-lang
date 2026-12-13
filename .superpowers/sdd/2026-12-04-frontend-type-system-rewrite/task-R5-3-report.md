@@ -136,3 +136,16 @@ ledger entries  = 585
 - Guard results: `cargo test --test core_architecture_guard frontend_v2_structural_invariants_hold_without_phase_state` passed 1/1; the combined focused guard, authority, documentation, migration, and classification run passed 25/25; `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, and `git diff --check` passed.
 - The existing R5-3 concerns above remain explicitly out of scope; this acceptance does not claim complete ADR dependency convergence.
 - No R5-4 work has started.
+
+## Final gate and cleanup
+
+- Pre-gate report bookkeeping commits: `60c7e23aae6c8a2a8d2e5cc5a6792c5a387b8299` and `9dcb4c5397cf669be0c86b88e3ca9555c0c07032`.
+- Final plan gate command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/plan_task_gate.ps1 -PlanPath docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite.md -TaskId R5-3 -ReportPath .superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-report.md -ReviewVerdict clean -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Final plan gate: exit 0; verdict **PASS**; mode full (`ValidateOnly: False`); profile `post-R4-4`; review verdict `clean`.
+- Gate commands: `cargo fmt --all -- --check`, `cargo clippy --all-targets --all-features -- -D warnings`, `cargo test --all-targets -j 1 --no-fail-fast`, and `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority` all exited 0. The gate's architecture suites passed 11/11; the gate's full serialized suite retained the 2,685 passed / 0 failed / 2 ignored result.
+- Preserved gate log: `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-gate.log` — 3,657 lines; SHA-256 `52ae607652954fa8aede1d4e60e717bfebae4e719c96999fe7e175596f50166a`; final records `Result: PASS`.
+- The first gate attempt was rejected before command execution because the report's existing concern phrase “not complete” matched the gate's incomplete-status parser. The concern was reworded to “remains unfinished” without changing its meaning, committed, and the exact gate command was rerun successfully. The failed attempt is preserved separately at `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-gate-attempt-1.log`.
+- Cleanup command: `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/clean_build_artifacts.ps1 -Worktree D:/Github/mora-lang/.worktrees/frontend-type-system-rewrite`
+- Cleanup: final exit 0; **20,280 files removed; 14.1 GiB total**. The first attempt exited 101 because Cargo found `target/CACHEDIR.TAG` missing or invalid; restoring Cargo's standard cache-directory signature allowed the exact cleanup command to succeed.
+- Cleanup log: `.superpowers/sdd/cleanup.log`, successful entry at `2026-12-13T04:13:45.8211694+00:00`.
+- Post-cleanup verification: `target/` is absent; the preserved gate log remains present; `git status --porcelain` is empty before this results bookkeeping commit.

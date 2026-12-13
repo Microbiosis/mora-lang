@@ -1946,21 +1946,31 @@ impl<'a> VmEngine<'a> {
                 match (&frame.regs[lhs.0 as usize], &frame.regs[rhs.0 as usize]) {
                     (&RegSlot::Int(a), &RegSlot::Int(b)) => {
                         let fast = match op {
-                            BinaryOp::Add => crate::flow::numeric::int::arith(&BinaryOp::Add, a, b)
-                                .map(RegSlot::Int)
-                                .map(Some),
-                            BinaryOp::Sub => crate::flow::numeric::int::arith(&BinaryOp::Sub, a, b)
-                                .map(RegSlot::Int)
-                                .map(Some),
-                            BinaryOp::Mul => crate::flow::numeric::int::arith(&BinaryOp::Mul, a, b)
-                                .map(RegSlot::Int)
-                                .map(Some),
-                            BinaryOp::Div => crate::flow::numeric::int::arith(&BinaryOp::Div, a, b)
-                                .map(RegSlot::Int)
-                                .map(Some),
-                            BinaryOp::Mod => crate::flow::numeric::int::arith(&BinaryOp::Mod, a, b)
-                                .map(RegSlot::Int)
-                                .map(Some),
+                            BinaryOp::Add => {
+                                crate::common::numeric::int::arith(&BinaryOp::Add, a, b)
+                                    .map(RegSlot::Int)
+                                    .map(Some)
+                            }
+                            BinaryOp::Sub => {
+                                crate::common::numeric::int::arith(&BinaryOp::Sub, a, b)
+                                    .map(RegSlot::Int)
+                                    .map(Some)
+                            }
+                            BinaryOp::Mul => {
+                                crate::common::numeric::int::arith(&BinaryOp::Mul, a, b)
+                                    .map(RegSlot::Int)
+                                    .map(Some)
+                            }
+                            BinaryOp::Div => {
+                                crate::common::numeric::int::arith(&BinaryOp::Div, a, b)
+                                    .map(RegSlot::Int)
+                                    .map(Some)
+                            }
+                            BinaryOp::Mod => {
+                                crate::common::numeric::int::arith(&BinaryOp::Mod, a, b)
+                                    .map(RegSlot::Int)
+                                    .map(Some)
+                            }
                             BinaryOp::Equal => Ok(Some(RegSlot::Bool(a == b))),
                             BinaryOp::NotEqual => Ok(Some(RegSlot::Bool(a != b))),
                             BinaryOp::Less => Ok(Some(RegSlot::Bool(a < b))),

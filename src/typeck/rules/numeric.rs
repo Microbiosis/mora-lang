@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use crate::common::diagnostic::{Diagnostic, Severity};
+use crate::common::numeric::{float, int};
 use crate::common::results::{CastKind, ConstantValue, TypeckResults};
 use crate::common::types::Type;
 use crate::common::{CastError, CastPlan, DType, NumericValue, apply_cast_plan};
@@ -90,7 +91,7 @@ pub(crate) fn constant_value(expr: &HirExpr) -> Option<ConstantValue> {
                 let (NumericValue::Int(left), NumericValue::Int(right)) = (left, right) else {
                     return None;
                 };
-                let value = crate::flow::numeric::int::arith(op, left, right).ok()?;
+                let value = int::arith(op, left, right).ok()?;
                 return Some(ConstantValue::Int(value));
             }
             if left_dtype.is_float() || right_dtype.is_float() {
@@ -99,7 +100,7 @@ pub(crate) fn constant_value(expr: &HirExpr) -> Option<ConstantValue> {
                 }
                 let left = numeric_as_f64(left)?;
                 let right = numeric_as_f64(right)?;
-                let value = crate::flow::numeric::float::arith(op, left, right).ok()?;
+                let value = float::arith(op, left, right).ok()?;
                 return Some(ConstantValue::Float(value));
             }
             None
@@ -147,7 +148,7 @@ fn constant_numeric(value: &ConstantValue) -> Option<NumericValue> {
 
 fn numeric_fits_f64_exactly(value: NumericValue) -> bool {
     match value {
-        NumericValue::Int(value) => crate::flow::numeric::int::fits_f64_exactly(value),
+        NumericValue::Int(value) => int::fits_f64_exactly(value),
         NumericValue::UInt(value) => {
             let converted = value as f64;
             converted < 18_446_744_073_709_551_616.0 && converted as u64 == value

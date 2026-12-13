@@ -14,6 +14,7 @@ pub mod kernel_ir;
 pub mod lock;
 pub(crate) mod method_dispatch;
 pub mod nominal_registry;
+pub mod numeric;
 pub mod numeric_cast;
 pub mod omega;
 pub mod results;

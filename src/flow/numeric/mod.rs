@@ -1,14 +1,26 @@
-//! v0.110.0: Mora 核心数值塔（`Int` / `Float`）—— 按操作数类型分派到各自的域。
+//! Runtime `Value` adapter for the neutral exact numeric contracts.
 //!
-//! 任意精度大整数不在本塔内：它是独立标准库 `std/math/bigint`（纯 Mora 实现）。
-
-pub mod float;
-pub mod guard;
-pub mod int;
+//! Arbitrary-precision integers remain in the independent `std/math/bigint`
+//! standard-library module.
 
 use crate::common::BinaryOp;
+use crate::common::numeric::{NumericError, float, guard, int};
 use crate::error::MoraError;
 use crate::value::Value;
+
+impl From<NumericError> for MoraError {
+    fn from(error: NumericError) -> Self {
+        match error {
+            NumericError::NegativeIntegerExponent(_) => Self::Runtime(error.to_string()),
+            NumericError::IntegerOverflow { .. }
+            | NumericError::DivisionByZero
+            | NumericError::ModuloByZero
+            | NumericError::UnsupportedIntegerOperation(_)
+            | NumericError::UnsupportedFloatOperation(_)
+            | NumericError::IntNotFloatRepresentable(_) => Self::Other(error.to_string()),
+        }
+    }
+}
 
 /// 数值比较的结果。`None` 表示 `NaN` 参与比较（IEEE：一切皆 false）。
 pub type Ord = Option<std::cmp::Ordering>;
@@ -18,24 +30,28 @@ pub fn eval(op: &BinaryOp, left: &Value, right: &Value) -> Result<Value, MoraErr
     use Value::*;
     match (left, right) {
         // ── Int 域（精确 checked i64）──
-        (Int(a), Int(b)) => int::arith(op, *a, *b).map(Int),
+        (Int(a), Int(b)) => int::arith(op, *a, *b).map(Int).map_err(MoraError::from),
 
         // ── Float 域（IEEE 754）──
-        (Float(a), Float(b)) => float::arith(op, *a, *b).map(Float),
+        (Float(a), Float(b)) => float::arith(op, *a, *b).map(Float).map_err(MoraError::from),
 
         // ── 跨塔：Int ⊗ Float ──
         // Int 侧转 f64 会丢位（2^53 外）⇒ 先守卫。
         (Int(a), Float(b)) => {
             if !guard::int_fits_float_exactly(*a) {
-                return Err(guard::err_int_vs_float(*a));
+                return Err(MoraError::from(guard::err_int_vs_float(*a)));
             }
-            float::arith(op, *a as f64, *b).map(Float)
+            float::arith(op, *a as f64, *b)
+                .map(Float)
+                .map_err(MoraError::from)
         }
         (Float(a), Int(b)) => {
             if !guard::int_fits_float_exactly(*b) {
-                return Err(guard::err_int_vs_float(*b));
+                return Err(MoraError::from(guard::err_int_vs_float(*b)));
             }
-            float::arith(op, *a, *b as f64).map(Float)
+            float::arith(op, *a, *b as f64)
+                .map(Float)
+                .map_err(MoraError::from)
         }
 
         _ => Err(MoraError::Other("Operands must be numbers".to_string())),
@@ -89,13 +105,13 @@ pub fn compare(left: &Value, right: &Value) -> Result<Ord, MoraError> {
         // Int ⊗ Float：Int 侧须装得下 f64，否则报错（D468）。
         (Int(a), Float(b)) => {
             if !guard::int_fits_float_exactly(*a) {
-                return Err(guard::err_int_vs_float(*a));
+                return Err(MoraError::from(guard::err_int_vs_float(*a)));
             }
             Ok(float::cmp(*a as f64, *b))
         }
         (Float(a), Int(b)) => {
             if !guard::int_fits_float_exactly(*b) {
-                return Err(guard::err_int_vs_float(*b));
+                return Err(MoraError::from(guard::err_int_vs_float(*b)));
             }
             Ok(float::cmp(*a, *b as f64))
         }
@@ -199,5 +215,63 @@ mod tests {
         let o = f(1.0);
         assert!(compare(&n, &o).unwrap().is_none());
         assert!(!equal(&n, &o));
+    }
+
+    #[test]
+    fn numeric_errors_keep_existing_mora_categories_and_messages() {
+        let overflow = "integer overflow in Add: 9223372036854775807 Add 1（超出 i64 范围）。\n\
+         建议：需要超出该范围的任意精度整数运算时，请使用 `std/math/bigint` 标准库。";
+        let guard = "int(9007199254740993) 超出 f64 的精确表示范围（f64 只能精确表示 2^53 以内的整数），\
+         与 float 混合运算会产生静默的数值损坏。\n\
+         建议：需要超出该范围的任意精度整数运算时，请使用 `std/math/bigint` 标准库。";
+        assert_eq!(
+            eval(&BinaryOp::Add, &i(i64::MAX), &i(1)),
+            Err(MoraError::Other(overflow.to_string()))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Div, &i(1), &i(0)),
+            Err(MoraError::Other("division by zero".to_string()))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Mod, &i(1), &i(0)),
+            Err(MoraError::Other("modulo by zero".to_string()))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Pow, &i(2), &i(-1)),
+            Err(MoraError::Runtime(
+                "negative integer exponent `-1` is invalid for int ** int; use a float base (e.g. `2.0 ** -1`)"
+                    .to_string()
+            ))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Add, &i(P53P1), &f(P53 as f64)),
+            Err(MoraError::Other(guard.to_string()))
+        );
+        assert_eq!(
+            compare(&i(P53P1), &f(P53 as f64)),
+            Err(MoraError::Other(guard.to_string()))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Equal, &i(1), &i(1)),
+            Err(MoraError::Other(
+                "unsupported integer operation: Equal".to_string()
+            ))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Equal, &f(1.0), &f(1.0)),
+            Err(MoraError::Other(
+                "unsupported float operation: Equal".to_string()
+            ))
+        );
+        assert_eq!(
+            eval(&BinaryOp::Add, &Value::Bool(true), &i(1)),
+            Err(MoraError::Other("Operands must be numbers".to_string()))
+        );
+        assert_eq!(
+            eval_order(&BinaryOp::Add, &i(1), &i(1)),
+            Err(MoraError::Other(
+                "not an ordering operation: Add".to_string()
+            ))
+        );
     }
 }

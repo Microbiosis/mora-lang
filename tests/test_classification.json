@@ -29,6 +29,18 @@
       "class": "Contract",
       "note": "Unit contract tests for common/nominal_registry.rs."
     },
+    "src/common/numeric/float.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for neutral IEEE 754 arithmetic, zero division, modulo sign, and NaN comparison."
+    },
+    "src/common/numeric/guard.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for neutral cross-tower exact representability guards."
+    },
+    "src/common/numeric/int.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for neutral checked i64 arithmetic, overflow, zero divisors, truncation, exact comparison, and f64 representability."
+    },
     "src/common/omega.rs": {
       "class": "Contract",
       "note": "Unit contract tests for common/omega.rs."
@@ -53,21 +65,9 @@
       "class": "Contract",
       "note": "Unit contract tests for the runtime Value JSON adapter and exact MoraError serialization projection."
     },
-    "src/flow/numeric/float.rs": {
-      "class": "Contract",
-      "note": "Unit contract tests for flow/numeric/float.rs."
-    },
-    "src/flow/numeric/guard.rs": {
-      "class": "Contract",
-      "note": "Unit contract tests for flow/numeric/guard.rs."
-    },
-    "src/flow/numeric/int.rs": {
-      "class": "Contract",
-      "note": "Unit contract tests for flow/numeric/int.rs."
-    },
     "src/flow/numeric/mod.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for flow/numeric/mod.rs."
+      "note": "Unit contract tests for the runtime Value numeric adapter and exact NumericError to MoraError projection."
     },
     "src/hir/id.rs": {
       "class": "Contract",
@@ -861,6 +861,10 @@
     "tests/common_json_contract.rs": {
       "class": "Contract",
       "note": "Contract tests for the neutral JSON AST, deterministic serializer, exact errors, depth boundary, and generic builder engine."
+    },
+    "tests/common_numeric_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests for neutral exact integer and IEEE 754 arithmetic, checked overflow, zero divisors, truncation, NaN ordering, stable numeric errors, and cross-tower representability guards."
     },
     "tests/lsp_jsonrpc_contract.rs": {
       "class": "Contract",

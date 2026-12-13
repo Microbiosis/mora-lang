@@ -183,7 +183,7 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 | A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`bytecode_v7` 2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
 | A9 | 性能基线比较 | PASS | `target/r5-4-performance-summary.md`；clean release 47.957s/1,562,578,944 bytes（首次，工具 exit 0）与 49.121s/1,836,085,248 bytes（direct Process，exit 0）；post-release 全量 333.566s，均低于计划阈值。 |
 | A10 | 测试迁移 manifest 算术与分类 | PASS | `target/final-review-fix-round-1-focused.log`：`frontend_rewrite_test_migration` 7/7、`test_classification` 4/4；`2173 - 34 + 548 = 2687`，ledger 587 条；`target/history-cleanup-all-targets.log` 303 blocks / 2687 passed / 0 failed / 2 ignored。 |
-| A11 | 构建/运行性能测量 | PASS | `target/r5-4-performance-summary.md` 与四个 `target/r5-4-example-*.measure.log`；release、post-release suite 和四个示例均 exit 0。 |
+| A11 | 构建/运行性能测量 | PASS | `target/r5-4-performance-summary.md`；2026-12-14 direct-process 复测见 `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md`；release、post-release suite 和四个示例均 exit 0，示例 PeakWorkingSet64 均非零。 |
 | A12 | 文档与架构门禁 | PASS | `target/history-cleanup-focused-guards.log`：`core_architecture_guard` 11/11、`doc_link_hygiene` 1/1、`agent_context_authority` 4/4，合计 16 passed / 0 failed；`target/history-cleanup-all-targets.log` 全量复验。 |
 
 附加验收证据：
@@ -226,12 +226,14 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 | 首次干净 release build | 47.957s；1,562,578,944 bytes；工具 exit 0 | `target/r5-4-release-build.measure.log` |
 | direct Process 干净 release build | 49.121s；1,836,085,248 bytes；exit 0 | `target/r5-4-release-build-clean.measure.log` |
 | post-release 全量串行套件 | 333.566s；303 blocks / 2685 passed / 0 failed / 2 ignored；exit 0 | `target/r5-4-full-serialized-post-release.log` |
-| LLM train/serve | exit 0；6.384s；`E2E LLM Train-Serialize-Serve PASS` | `target/r5-4-example-llm-train-serve.measure.log` |
-| AI compute DAG/autograd | exit 0；3.037s；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV paging 完成 | `target/r5-4-example-ai-compute-dag.measure.log` |
-| Cloud HTTP/HTTPS/MCP | exit 0；3.116s；并发、loopback HTTP health、MCP tools/call 与 resources/read 完成 | `target/r5-4-example-cloud-http-https-mcp.measure.log` |
-| ML weights Safetensors/GGUF | exit 0；2.923s；Safetensors bit-exact、GGUF v3 metadata/tensor/Q8_0 通过 | `target/r5-4-example-ml-weights.measure.log` |
+| LLM train/serve（direct Process） | exit 0；0.7165205s；PeakWorkingSet64 23,330,816 bytes；`E2E LLM Train-Serialize-Serve PASS` | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
+| AI compute DAG/autograd（direct Process） | exit 0；0.9232225s；PeakWorkingSet64 182,820,864 bytes；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV paging 完成 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
+| Cloud HTTP/HTTPS/MCP（direct Process） | exit 0；0.3265289s；PeakWorkingSet64 9,773,056 bytes；并发、loopback HTTP health、MCP tools/call 与 resources/read 完成 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
+| ML weights Safetensors/GGUF（direct Process） | exit 0；0.2354793s；PeakWorkingSet64 12,599,296 bytes；Safetensors bit-exact、GGUF v3 metadata/tensor/Q8_0 通过 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
 
-冷 `target/` 上的首次全量串行运行耗时 894.002s，包含所有测试目标编译，保留在 `target/r5-4-full-serialized.log`，不用于计划形态的性能比较；post-release 运行是可比测量且低于阈值。短示例的峰值工作集采样不可靠，因此不声明示例峰值内存。
+冷 `target/` 上的首次全量串行运行耗时 894.002s，包含所有测试目标编译，保留在 `target/r5-4-full-serialized.log`，不用于计划形态的性能比较；post-release 运行是可比测量且低于阈值。
+
+2026-12-14 使用 `scripts/measure_example_memory.ps1` 重新测量：脚本先执行一次 `cargo build --release --bin mora`，再通过 `System.Diagnostics.Process` 直接运行 `target/release/mora.exe`，保留每个示例的 stdout/stderr 原始日志、JSON 测量记录与 Markdown 汇总。真实子进程 self-check 记录 83,644,416 bytes，四个示例均 exit 0 且 PeakWorkingSet64 非零。Windows PowerShell 5.1 在部分进程退出后会把 `Process.PeakWorkingSet64` 读成 0，因此脚本同时保留存活期间采样与退出后原始属性值；上表采用最大的非零存活采样，若两者均为 0 则失败，绝不把 0 声明为峰值。测量二进制 SHA-256 为 `03AD01DEA12F5AEB1C9DF0A90099AD2FAC6F9170650310F3A140F49F622DDC56`，原始证据见 `target/example-memory-measurement/2026-12-14-task-76-run2/`。
 
 ## 5. 风险与缓解
 

@@ -110,16 +110,16 @@ No baseline value was rewritten to hide a regression. The 894.002 s cold run is 
 
 ## Four flagship examples
 
-All commands used the required form `cargo run --bin mora -- <example>` and exited 0.
+2026-12-14 re-measurement used `scripts/measure_example_memory.ps1`: one `cargo build --release --bin mora`, followed by direct `System.Diagnostics.Process` invocations of `target/release/mora.exe <example>`. The script preserved raw stdout/stderr logs, per-process JSON records, and a Markdown summary under `target/example-memory-measurement/2026-12-14-task-76-run2/`.
 
-| Example | Wall | Semantic result | Log |
-|---|---:|---|---|
-| `examples/llm_train_and_serve_e2e.mora` | 6.384 s | BPE round-trip, training loss decrease, Safetensors/GGUF checkpoint round-trip, live HTTP/SSE/RadixAttention/MCP trace; `E2E LLM Train-Serialize-Serve PASS` | `target/r5-4-example-llm-train-serve.measure.log` |
-| `examples/ai_compute_dag_and_autograd.mora` | 3.037 s | devices `[cpu, cuda:0, vulkan:0]`; grad/JVP/HVP, fused RMSNorm+Linear and FlashAttention DAG, KV-cache CoW paging completed | `target/r5-4-example-ai-compute-dag.measure.log` |
-| `examples/cloud_http_https_mcp.mora` | 3.116 s | spawn/channel/select, loopback HTTP health 200, MCP tools/call and resources/read completed; three requests served cleanly | `target/r5-4-example-cloud-http-https-mcp.measure.log` |
-| `examples/ml_weights_safetensors_gguf.mora` | 2.923 s | Safetensors f32/f16/bf16 bit-exact round-trip; GGUF v3 metadata/tensor round-trip and Q8_0 quantization checks passed | `target/r5-4-example-ml-weights.measure.log` |
+| Example | Exit | Wall (s) | PeakWorkingSet64 (bytes) | Semantic result | Raw logs |
+|---:|---:|---:|---|---|---|
+| `examples/llm_train_and_serve_e2e.mora` | 0 | 0.7165205 | 23,330,816 | BPE round-trip, training loss decrease, Safetensors/GGUF checkpoint round-trip, live HTTP/SSE/RadixAttention/MCP trace; `E2E LLM Train-Serialize-Serve PASS` | `llm_train_and_serve_e2e.{stdout,stderr}.log` |
+| `examples/ai_compute_dag_and_autograd.mora` | 0 | 0.9232225 | 182,820,864 | devices `[cpu, cuda:0, vulkan:0]`; grad/JVP/HVP, fused RMSNorm+Linear and FlashAttention DAG, KV-cache CoW paging completed | `ai_compute_dag_and_autograd.{stdout,stderr}.log` |
+| `examples/cloud_http_https_mcp.mora` | 0 | 0.3265289 | 9,773,056 | spawn/channel/select, loopback HTTP health 200, MCP tools/call and resources/read completed; three requests served cleanly | `cloud_http_https_mcp.{stdout,stderr}.log` |
+| `examples/ml_weights_safetensors_gguf.mora` | 0 | 0.2354793 | 12,599,296 | Safetensors f32/f16/bf16 bit-exact round-trip; GGUF v3 metadata/tensor round-trip and Q8_0 quantization checks passed | `ml_weights_safetensors_gguf.{stdout,stderr}.log` |
 
-Peak working-set sampling for these short invocations was not reliable, so no peak-memory claim is made for the examples. Exit codes, wall times, and semantic output are recorded.
+The real-child self-check exited 0 and recorded 83,644,416 bytes. All four examples exited 0 and recorded non-zero `PeakWorkingSet64`. Windows PowerShell 5.1 can return zero from the after-exit property even when live samples are non-zero, so the script preserves both the maximum live sample and the raw after-exit value; the table reports the maximum non-zero sample and the script fails if both are zero. Measurement binary SHA-256: `03AD01DEA12F5AEB1C9DF0A90099AD2FAC6F9170650310F3A140F49F622DDC56`.
 
 ## Platform-gated probes
 
@@ -144,13 +144,15 @@ Peak working-set sampling for these short invocations was not reliable, so no pe
   - Kept the complete ADR dependency-whitelist limitation explicit.
 - `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`
   - This full acceptance report.
+- `scripts/measure_example_memory.ps1` and `tests/example_memory_measurement.rs`
+  - Added reproducible direct-process measurement and a real-child non-zero peak-working-set self-check.
 
 ## Concerns
 
 1. **R5-4 Step 0 skipped pending authorization; earlier R4-3 amend disclosed.** The plan's interactive rebase was not authorized, and R5-1/R5-2/R5-3 remain separate commits. Separately, `a2c59e8876c1adb19288c202637042e83d4baf85` was replaced by `5e0825295b68da2d1e02c2da7e953db67f2d6b49` via amend; no authorization record was found in the ledger/briefs. Final Review Fix Round 1 performed no history rewrite.
 2. **Complete ADR dependency convergence remains unproven by the guard matrix.** The permanent guard now lexically scans all real `crate::` paths, including fully qualified paths, and `mir/lower → typeck` is removed. Documented coupling such as `common ↔ error`, `error ↔ typeck`, `mir/control/lower → value`, and `lsp → runtime/value` remains explicitly outside the guard's complete-whitelist proof scope.
 3. **Cold full-suite timing is not comparable to the warmed baseline.** The 894.002 s cold run includes compilation from an absent target directory; the required post-release comparison is 333.566 s and passes the preserved threshold.
-4. **Example peak memory was not measured reliably.** No peak-memory claim is made for the four short examples.
+4. **Example peak-memory measurement resolved (2026-12-14).** `scripts/measure_example_memory.ps1` now measures the built Mora executable directly; all four examples exit 0 with non-zero `PeakWorkingSet64`, and raw logs plus exact values are preserved under `target/example-memory-measurement/2026-12-14-task-76-run2/`.
 
 No unresolved code Critical or Important finding remains; the R4-3 authorization-record gap remains explicitly disclosed above.
 
@@ -189,7 +191,7 @@ No unresolved code Critical or Important finding remains; the R4-3 authorization
 - Post-cleanup full serialized suite: `cargo test --all-targets -j 1 --no-fail-fast` — exit 0; **303 result blocks / 2,687 passed / 0 failed / 2 ignored / 0 measured / 0 filtered**. Log: `target/history-cleanup-all-targets.log`; SHA-256 `b09bf54e56fd384c8b779fcf3e18ad9060245f28fea843792699a7eacc0ec517` (rechecked during final acceptance).
 - Post-cleanup static validation: `cargo fmt --all -- --check` exit 0; `cargo clippy --all-targets --all-features -- -D warnings` exit 0; focused architecture/document/authority guards 23 passed / 0 failed / 0 ignored; `git diff --check` exit 0. Summary: `target/history-cleanup-verification-summary.log`.
 - Performance acceptance: clean release build **47.957 s / 1,562,578,944 bytes** peak; corroborating clean release build **49.121 s / 1,836,085,248 bytes** peak; post-release full suite **333.566 s**. All are below the preserved thresholds of 60.506 s, 3,521,970,176 bytes, and 517.108 s. Evidence: `target/r5-4-performance-summary.md`.
-- Flagship examples, all exit 0: `examples/llm_train_and_serve_e2e.mora` **6.384 s** (`E2E LLM Train-Serialize-Serve PASS`); `examples/ai_compute_dag_and_autograd.mora` **3.037 s**; `examples/cloud_http_https_mcp.mora` **3.116 s**; `examples/ml_weights_safetensors_gguf.mora` **2.923 s**. Detailed semantic results and logs are recorded in the Four flagship examples section above.
+- Flagship examples, all exit 0 (2026-12-14 direct-process re-measurement): `examples/llm_train_and_serve_e2e.mora` **0.7165205 s / 23,330,816 bytes** (`E2E LLM Train-Serialize-Serve PASS`); `examples/ai_compute_dag_and_autograd.mora` **0.9232225 s / 182,820,864 bytes**; `examples/cloud_http_https_mcp.mora` **0.3265289 s / 9,773,056 bytes**; `examples/ml_weights_safetensors_gguf.mora` **0.2354793 s / 12,599,296 bytes**. Detailed semantic results, methodology, and raw logs are recorded in the Four flagship examples section above.
 - Authorized history cleanup: complete and recorded in `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/history-cleanup-record.md`; full old→new mapping is in `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/history-cleanup-mapping.md`. The verified bundle backup is `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/pre-history-cleanup.bundle` (SHA-256 `864fecdb986631792c737ffe33ce4109eb680f3b2abca54d72b29b14f613eacf`). The exact authorized rebase replayed all 18 descendants without conflicts; R5-1/R5-2/R5-3 remain separate, and no push, merge, branch, tag, or R5 squash occurred.
 - Pre-gate worktree: clean at the final approved HEAD above.
 
@@ -203,3 +205,11 @@ No unresolved code Critical or Important finding remains; the R4-3 authorization
 - Cleanup first attempt: exit 101 because Cargo found `target/CACHEDIR.TAG` missing or invalid and refused to clean. The standard Cargo cache-directory signature was restored, then the exact cleanup command was rerun.
 - Cleanup final attempt: **exit 0; 23,761 files removed; 14.5 GiB total**. Cleanup log: `.superpowers/sdd/cleanup.log`, successful entry at `2026-12-13T08:51:53.8326799+00:00`.
 - Post-cleanup verification: `target/` is absent; the preserved gate log remains present; `git status --porcelain` was empty before this results bookkeeping commit.
+
+## Task 76 reliable example peak-memory measurement (2026-12-14)
+
+- Measurement: `scripts/measure_example_memory.ps1 -OutputDirectory target/example-memory-measurement/2026-12-14-task-76-run2` — exit 0; build and all four direct `mora.exe` invocations exited 0; every example recorded non-zero `PeakWorkingSet64`.
+- New self-check: `cargo test --test example_memory_measurement` — 1 passed / 0 failed.
+- Focused guards: `example_memory_measurement`, `test_classification`, `frontend_rewrite_test_migration`, `doc_link_hygiene`, `agent_context_authority`, and `core_architecture_guard` — 59 passed / 0 failed / 0 ignored.
+- Static validation: `cargo fmt --all -- --check`, `cargo check --all-targets`, `cargo clippy --all-targets --all-features -- -D warnings`, and `git diff --check` — exit 0.
+- Full serialized suite: `cargo test --all-targets -j 1 --no-fail-fast` — exit 0; 311 result blocks / 2,778 passed / 0 failed / 2 ignored / 0 measured / 0 filtered. Log: `target/task-76-all-targets.log`.

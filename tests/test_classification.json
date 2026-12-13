@@ -577,6 +577,10 @@
       "class": "Contract",
       "note": "Contract tests for equivalent_spellings."
     },
+    "tests/example_memory_measurement.rs": {
+      "class": "Contract",
+      "note": "Contract test proving the direct-process measurement self-check records non-zero peak working set for a real Windows child process."
+    },
     "tests/exec_parallel_arity_and_validation.rs": {
       "class": "Contract",
       "note": "Contract tests for exec_parallel_arity_and_validation."

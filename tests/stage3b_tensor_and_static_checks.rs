@@ -10,13 +10,13 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
+use mora::common::json::JsonValue as JsonVal;
 use mora::common::{
     DType, Device, ScalarValue, bf16_bits_to_f64, f16_bits_to_f64, f64_to_bf16_bits,
     f64_to_f16_bits, f64_to_fp8_e4m3_bits, f64_to_fp8_e5m2_bits, fp8_e4m3_bits_to_f64,
     fp8_e5m2_bits_to_f64, pack_i4_nibble, unpack_i4_nibble,
 };
 use mora::error::MoraError;
-use mora::flow::json::JsonValue as JsonVal;
 use mora::lsp::providers::{completion_v3, hover_v3};
 use mora::lsp::server::DocumentState;
 use mora::runtime::vm::execute_program;

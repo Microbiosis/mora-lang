@@ -12,7 +12,7 @@
 use std::collections::{BTreeSet, HashMap};
 
 use super::position::make_completion;
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 const CANONICAL_KEYWORDS: &[&str] = &[

@@ -11,8 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use mora::common::Device;
-use mora::flow::escape_json_string;
-use mora::flow::json::{JsonParser, JsonValue};
+use mora::common::json::{JsonParser, JsonValue, escape_json_string};
 use mora::lsp::server::Server;
 use mora::lsp::transport::{read_message, write_message};
 use mora::mir::control::{OptLevel, optimize_program};

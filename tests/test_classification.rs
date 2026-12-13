@@ -7,7 +7,7 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
-use mora::flow::json::{self, JsonValue};
+use mora::common::json::{self, JsonValue};
 
 const MANIFEST_JSON: &str = include_str!("test_classification.json");
 const VALID_CLASSES: [&str; 4] = ["Contract", "Regression", "Characterization", "Known-defect"];

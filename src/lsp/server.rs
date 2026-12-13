@@ -16,8 +16,8 @@ pub use super::analysis::Diagnostic;
 use super::document::DocumentTree;
 use super::providers::position::LspPositionIndex;
 use super::transport;
+use crate::common::json::{JsonParser as Parser, JsonValue as Value};
 use crate::common::lock::lock_or_recover;
-use crate::flow::json::{JsonParser as Parser, JsonValue as Value};
 
 pub struct Server {
     docs: Mutex<CachedDocumentTree>,
@@ -129,7 +129,10 @@ impl Server {
             let msg = match Parser::new(&raw).parse_value() {
                 Ok(v) => v,
                 Err(e) => {
-                    eprintln!("[mora-lsp] failed to parse incoming message: {}", e);
+                    eprintln!(
+                        "[mora-lsp] failed to parse incoming message: serialization error: {}",
+                        e
+                    );
                     continue;
                 }
             };

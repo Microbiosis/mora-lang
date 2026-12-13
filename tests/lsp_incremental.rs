@@ -1,6 +1,6 @@
 //! R4-2: per-module incremental CST updates and deterministic analysis snapshots.
 
-use mora::flow::json::{JsonParser, JsonValue};
+use mora::common::json::{JsonParser, JsonValue};
 use mora::lsp::analysis::CachedDocumentTree;
 use mora::lsp::providers::{definition_v3, hover_v3, references_v3, rename_v3};
 use mora::lsp::server::DocumentState;

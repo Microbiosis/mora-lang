@@ -4,7 +4,7 @@
 //!
 //! 内部模块：
 //! - `transport` — JSON-RPC 帧解析（Content-Length 协议）
-//! - `server` — 主循环 + 路由 + diagnostics（JSON 统一复用 `crate::flow::json`）
+//! - `server` — 主循环 + 路由 + diagnostics（JSON 统一复用 `crate::common::json`）
 //! - `providers` — 各 LSP method 的实现
 
 /// 打开文档的缓存前端树（CST + HIR + 分析快照）。

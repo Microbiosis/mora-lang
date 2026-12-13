@@ -10,8 +10,8 @@ use std::path::{Path, PathBuf};
 
 use crate::common::diagnostic::{Diagnostic, Severity};
 use crate::common::ids::SourceId;
+use crate::common::json::{self, JsonValue};
 use crate::common::span::SourceSpan;
-use crate::flow::json::{self, JsonValue};
 
 const TYPE_ANY_OCCURRENCE: &str = concat!("Type", "::", "Any");
 const ANY_TENSOR_OCCURRENCE: &str = concat!("Type", "::", "any_tensor()");
@@ -156,7 +156,8 @@ impl AnyLedger {
     }
 
     pub fn from_json(source: &str) -> Result<Self, AnyLintError> {
-        let root = json::parse(source).map_err(|error| format!("parse any ledger: {error}"))?;
+        let root = json::parse(source)
+            .map_err(|error| format!("parse any ledger: serialization error: {error}"))?;
         let object = json_object(&root, "any ledger")?;
         if json_usize(required(object, "schema_version")?, "schema_version")? != 2 {
             return Err(AnyLintError::from("unsupported any ledger schema_version"));
@@ -428,7 +429,8 @@ impl Default for AnyDensityConfig {
 
 impl AnyDensityConfig {
     pub fn from_json(source: &str) -> Result<Self, AnyLintError> {
-        let root = json::parse(source).map_err(|error| format!("parse density config: {error}"))?;
+        let root = json::parse(source)
+            .map_err(|error| format!("parse density config: serialization error: {error}"))?;
         let object = json_object(&root, "density config")?;
         if json_usize(required(object, "schema_version")?, "schema_version")? != 1 {
             return Err(AnyLintError::from(

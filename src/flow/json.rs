@@ -1,40 +1,16 @@
-//! v0.111.0: 全仓唯一统一 JSON 编解码内核（RFC 8259 迭代状态机，显式栈 + 深度边界）。
-//!
-//! 同时服务：
-//! - 运行时 `Value`（`json_to_value` / `value_to_json`）与纯 Mora `std/json` 标准库
-//! - LSP JSON-RPC 2.0 线格式对象树（`JsonValue` / `parse` / `to_string` / `JsonParser`）
-//!
-//! 消除历史重复的 `lsp/json.rs`，共享单一词法/语法状态机、UTF-8 代理对解码与转义实现。
+//! Runtime `Value` adapter for the neutral JSON parser and serializer.
 
+use std::collections::HashMap;
+use std::fmt::Write as _;
+
+use crate::common::json::{
+    JsonBuilder, JsonError, MAX_JSON_DEPTH, parse_json_with, write_escaped_json_string,
+};
 use crate::error::{MoraError, MoraResult};
 use crate::value::Value;
-use std::collections::{BTreeMap, HashMap};
-use std::fmt::{self, Write as _};
 
-/// JSON 容器最大允许嵌套深度，防止深层嵌套输入导致过度栈/内存消耗。
-pub const MAX_JSON_DEPTH: usize = 256;
-
-/// JSON AST 构造策略，供 `flow::json` 与 `lsp::json` 共享同一套解析状态机。
-pub(crate) trait JsonBuilder {
-    type Output;
-    type ArrayAcc;
-    type ObjectAcc;
-
-    fn null() -> Self::Output;
-    fn bool(v: bool) -> Self::Output;
-    fn number(raw: &str, has_decimal_or_exp: bool) -> MoraResult<Self::Output>;
-    fn string(s: String) -> Self::Output;
-
-    fn begin_array() -> Self::ArrayAcc;
-    fn push_array(arr: &mut Self::ArrayAcc, val: Self::Output);
-    fn finish_array(arr: Self::ArrayAcc) -> Self::Output;
-
-    fn begin_object() -> Self::ObjectAcc;
-    fn insert_object(obj: &mut Self::ObjectAcc, key: String, val: Self::Output);
-    fn finish_object(obj: Self::ObjectAcc) -> Self::Output;
-}
-
-struct FlowJsonBuilder;
+/// Builds runtime [`Value`] nodes with the neutral explicit-stack JSON parser.
+pub struct FlowJsonBuilder;
 
 impl JsonBuilder for FlowJsonBuilder {
     type Output = Value;
@@ -45,504 +21,72 @@ impl JsonBuilder for FlowJsonBuilder {
         Value::Nil
     }
 
-    fn bool(v: bool) -> Self::Output {
-        Value::Bool(v)
+    fn bool(value: bool) -> Self::Output {
+        Value::Bool(value)
     }
 
-    fn number(raw: &str, has_decimal_or_exp: bool) -> MoraResult<Self::Output> {
+    fn number(raw: &str, has_decimal_or_exp: bool) -> Result<Self::Output, JsonError> {
         if !has_decimal_or_exp {
-            if let Ok(n) = raw.parse::<i64>() {
-                Ok(Value::Int(n))
+            if let Ok(number) = raw.parse::<i64>() {
+                Ok(Value::Int(number))
             } else {
-                Err(MoraError::Serialization(format!(
+                Err(JsonError::from(format!(
                     "Integer literal out of i64 range: {}",
                     raw
                 )))
             }
         } else {
-            let num: f64 = raw
+            let number: f64 = raw
                 .parse()
-                .map_err(|_| MoraError::Serialization(format!("Invalid number: {}", raw)))?;
-            if !num.is_finite() {
-                return Err(MoraError::Serialization(format!(
-                    "Number literal overflow: {}",
-                    raw
-                )));
+                .map_err(|_| JsonError::from(format!("Invalid number: {}", raw)))?;
+            if !number.is_finite() {
+                return Err(JsonError::from(format!("Number literal overflow: {}", raw)));
             }
-            Ok(Value::Float(num))
+            Ok(Value::Float(number))
         }
     }
 
-    fn string(s: String) -> Self::Output {
-        Value::String(s)
+    fn string(value: String) -> Self::Output {
+        Value::String(value)
     }
 
     fn begin_array() -> Self::ArrayAcc {
         Vec::new()
     }
 
-    fn push_array(arr: &mut Self::ArrayAcc, val: Self::Output) {
-        arr.push(val);
+    fn push_array(array: &mut Self::ArrayAcc, value: Self::Output) {
+        array.push(value);
     }
 
-    fn finish_array(arr: Self::ArrayAcc) -> Self::Output {
-        Value::List(arr.into())
+    fn finish_array(array: Self::ArrayAcc) -> Self::Output {
+        Value::List(array.into())
     }
 
     fn begin_object() -> Self::ObjectAcc {
         HashMap::new()
     }
 
-    fn insert_object(obj: &mut Self::ObjectAcc, key: String, val: Self::Output) {
-        obj.insert(key, val);
+    fn insert_object(object: &mut Self::ObjectAcc, key: String, value: Self::Output) {
+        object.insert(key, value);
     }
 
-    fn finish_object(obj: Self::ObjectAcc) -> Self::Output {
-        Value::Dict(obj.into())
+    fn finish_object(object: Self::ObjectAcc) -> Self::Output {
+        Value::Dict(object.into())
     }
 }
 
-/// JSON 字符串转 Value（统一返回 [`MoraError::Serialization`]）。
+impl From<JsonError> for MoraError {
+    fn from(error: JsonError) -> Self {
+        Self::Serialization(error.to_string())
+    }
+}
+
+/// Parse JSON into runtime [`Value`], projecting neutral errors at this boundary.
 pub fn json_to_value(json: &str) -> MoraResult<Value> {
-    parse_json_with::<FlowJsonBuilder>(json)
+    parse_json_with::<FlowJsonBuilder>(json).map_err(MoraError::from)
 }
 
-enum OpenContainer<B: JsonBuilder> {
-    Array(B::ArrayAcc),
-    Object {
-        acc: B::ObjectAcc,
-        pending_key: Option<String>,
-    },
-}
-
-fn attach_or_set<B: JsonBuilder>(
-    stack: &mut [OpenContainer<B>],
-    root: &mut Option<B::Output>,
-    val: B::Output,
-) {
-    match stack.last_mut() {
-        Some(OpenContainer::Array(arr)) => B::push_array(arr, val),
-        Some(OpenContainer::Object { acc, pending_key }) => {
-            if let Some(key) = pending_key.take() {
-                B::insert_object(acc, key, val);
-            }
-        }
-        None => *root = Some(val),
-    }
-}
-
-/// 使用显式堆栈与严格 RFC 8259 规则解析单个根 JSON 值。
-pub(crate) fn parse_json_with<B: JsonBuilder>(input: &str) -> MoraResult<B::Output> {
-    let bytes = input.as_bytes();
-    let mut pos = skip_ws(bytes, 0);
-    if pos >= bytes.len() {
-        return Err(MoraError::Serialization("Empty JSON".to_string()));
-    }
-
-    enum Phase {
-        ExpectValue,
-        AfterValue,
-    }
-
-    let mut stack: Vec<OpenContainer<B>> = Vec::new();
-    let mut root: Option<B::Output> = None;
-    let mut phase = Phase::ExpectValue;
-
-    loop {
-        match phase {
-            Phase::ExpectValue => {
-                pos = skip_ws(bytes, pos);
-                if pos >= bytes.len() {
-                    return Err(MoraError::Serialization(if stack.is_empty() {
-                        "Unexpected end of JSON input".to_string()
-                    } else {
-                        "Unterminated JSON container".to_string()
-                    }));
-                }
-                match bytes[pos] {
-                    b'[' => {
-                        if stack.len() >= MAX_JSON_DEPTH {
-                            return Err(MoraError::Serialization(format!(
-                                "JSON nesting depth exceeds maximum of {MAX_JSON_DEPTH}"
-                            )));
-                        }
-                        pos += 1;
-                        pos = skip_ws(bytes, pos);
-                        if pos < bytes.len() && bytes[pos] == b']' {
-                            pos += 1;
-                            attach_or_set::<B>(
-                                &mut stack,
-                                &mut root,
-                                B::finish_array(B::begin_array()),
-                            );
-                            phase = Phase::AfterValue;
-                        } else {
-                            stack.push(OpenContainer::Array(B::begin_array()));
-                        }
-                    }
-                    b'{' => {
-                        if stack.len() >= MAX_JSON_DEPTH {
-                            return Err(MoraError::Serialization(format!(
-                                "JSON nesting depth exceeds maximum of {MAX_JSON_DEPTH}"
-                            )));
-                        }
-                        pos += 1;
-                        pos = skip_ws(bytes, pos);
-                        if pos < bytes.len() && bytes[pos] == b'}' {
-                            pos += 1;
-                            attach_or_set::<B>(
-                                &mut stack,
-                                &mut root,
-                                B::finish_object(B::begin_object()),
-                            );
-                            phase = Phase::AfterValue;
-                        } else {
-                            let key = parse_string_at(bytes, &mut pos)?;
-                            pos = skip_ws(bytes, pos);
-                            if pos >= bytes.len() || bytes[pos] != b':' {
-                                return Err(MoraError::Serialization(
-                                    "Expected ':' in JSON object".to_string(),
-                                ));
-                            }
-                            pos += 1;
-                            stack.push(OpenContainer::Object {
-                                acc: B::begin_object(),
-                                pending_key: Some(key),
-                            });
-                        }
-                    }
-                    _ => {
-                        let val = parse_scalar_at::<B>(bytes, &mut pos)?;
-                        attach_or_set::<B>(&mut stack, &mut root, val);
-                        phase = Phase::AfterValue;
-                    }
-                }
-            }
-            Phase::AfterValue => {
-                pos = skip_ws(bytes, pos);
-                match stack.pop() {
-                    None => {
-                        if pos < bytes.len() {
-                            return Err(MoraError::Serialization(format!(
-                                "Unexpected trailing JSON data at byte {pos}"
-                            )));
-                        }
-                        return root
-                            .ok_or_else(|| MoraError::Serialization("Empty JSON".to_string()));
-                    }
-                    Some(OpenContainer::Array(arr)) => {
-                        if pos >= bytes.len() {
-                            return Err(MoraError::Serialization(
-                                "Unterminated JSON array".to_string(),
-                            ));
-                        }
-                        match bytes[pos] {
-                            b',' => {
-                                pos += 1;
-                                stack.push(OpenContainer::Array(arr));
-                                phase = Phase::ExpectValue;
-                            }
-                            b']' => {
-                                pos += 1;
-                                attach_or_set::<B>(&mut stack, &mut root, B::finish_array(arr));
-                            }
-                            other => {
-                                return Err(MoraError::Serialization(format!(
-                                    "Expected ',' or ']' in JSON array, found '{}'",
-                                    other as char
-                                )));
-                            }
-                        }
-                    }
-                    Some(OpenContainer::Object { acc, .. }) => {
-                        if pos >= bytes.len() {
-                            return Err(MoraError::Serialization(
-                                "Unterminated JSON object".to_string(),
-                            ));
-                        }
-                        match bytes[pos] {
-                            b',' => {
-                                pos += 1;
-                                pos = skip_ws(bytes, pos);
-                                let key = parse_string_at(bytes, &mut pos)?;
-                                pos = skip_ws(bytes, pos);
-                                if pos >= bytes.len() || bytes[pos] != b':' {
-                                    return Err(MoraError::Serialization(
-                                        "Expected ':' in JSON object".to_string(),
-                                    ));
-                                }
-                                pos += 1;
-                                stack.push(OpenContainer::Object {
-                                    acc,
-                                    pending_key: Some(key),
-                                });
-                                phase = Phase::ExpectValue;
-                            }
-                            b'}' => {
-                                pos += 1;
-                                attach_or_set::<B>(&mut stack, &mut root, B::finish_object(acc));
-                            }
-                            other => {
-                                return Err(MoraError::Serialization(format!(
-                                    "Expected ',' or '}}' in JSON object, found '{}'",
-                                    other as char
-                                )));
-                            }
-                        }
-                    }
-                }
-            }
-        }
-    }
-}
-
-fn parse_scalar_at<B: JsonBuilder>(bytes: &[u8], pos: &mut usize) -> MoraResult<B::Output> {
-    match bytes[*pos] {
-        b'"' => parse_string_at(bytes, pos).map(B::string),
-        b't' => {
-            if bytes[*pos..].starts_with(b"true") {
-                *pos += 4;
-                Ok(B::bool(true))
-            } else {
-                Err(MoraError::Serialization("Expected 'true'".to_string()))
-            }
-        }
-        b'f' => {
-            if bytes[*pos..].starts_with(b"false") {
-                *pos += 5;
-                Ok(B::bool(false))
-            } else {
-                Err(MoraError::Serialization("Expected 'false'".to_string()))
-            }
-        }
-        b'n' => {
-            if bytes[*pos..].starts_with(b"null") {
-                *pos += 4;
-                Ok(B::null())
-            } else {
-                Err(MoraError::Serialization("Expected 'null'".to_string()))
-            }
-        }
-        b'-' | b'0'..=b'9' => parse_number_at::<B>(bytes, pos),
-        other => Err(MoraError::Serialization(format!(
-            "Unexpected character in JSON: '{}'",
-            other as char
-        ))),
-    }
-}
-
-fn parse_string_at(bytes: &[u8], pos: &mut usize) -> MoraResult<String> {
-    if *pos >= bytes.len() || bytes[*pos] != b'"' {
-        return Err(MoraError::Serialization("Expected '\"'".to_string()));
-    }
-    *pos += 1;
-    let mut out = String::new();
-    while *pos < bytes.len() {
-        match bytes[*pos] {
-            b'"' => {
-                *pos += 1;
-                return Ok(out);
-            }
-            b'\\' => {
-                *pos += 1;
-                if *pos >= bytes.len() {
-                    return Err(MoraError::Serialization(
-                        "Unterminated string escape".to_string(),
-                    ));
-                }
-                let esc = bytes[*pos];
-                *pos += 1;
-                match esc {
-                    b'"' => out.push('"'),
-                    b'\\' => out.push('\\'),
-                    b'/' => out.push('/'),
-                    b'b' => out.push('\u{0008}'),
-                    b'f' => out.push('\u{000C}'),
-                    b'n' => out.push('\n'),
-                    b'r' => out.push('\r'),
-                    b't' => out.push('\t'),
-                    b'u' => {
-                        let code = parse_hex4(bytes, pos)?;
-                        if (0xD800..0xDC00).contains(&code) {
-                            if *pos + 6 > bytes.len()
-                                || bytes[*pos] != b'\\'
-                                || bytes[*pos + 1] != b'u'
-                            {
-                                return Err(MoraError::Serialization(format!(
-                                    "Invalid escape: unpaired surrogate \\u{:04X}",
-                                    code
-                                )));
-                            }
-                            *pos += 2;
-                            let lo = parse_hex4(bytes, pos)?;
-                            if !(0xDC00..0xE000).contains(&lo) {
-                                return Err(MoraError::Serialization(format!(
-                                    "Invalid escape: \\u{:04X} is not followed by a low surrogate",
-                                    code
-                                )));
-                            }
-                            let combined = 0x10000 + ((code - 0xD800) << 10) + (lo - 0xDC00);
-                            let ch = char::from_u32(combined).ok_or_else(|| {
-                                MoraError::Serialization(
-                                    "Invalid escape: bad surrogate pair".to_string(),
-                                )
-                            })?;
-                            out.push(ch);
-                        } else if (0xDC00..0xE000).contains(&code) {
-                            return Err(MoraError::Serialization(format!(
-                                "Invalid escape: unpaired low surrogate \\u{:04X}",
-                                code
-                            )));
-                        } else {
-                            let ch = char::from_u32(code).ok_or_else(|| {
-                                MoraError::Serialization(format!("Invalid escape: \\u{:04X}", code))
-                            })?;
-                            out.push(ch);
-                        }
-                    }
-                    other => {
-                        return Err(MoraError::Serialization(format!(
-                            "Invalid escape: \\{}",
-                            other as char
-                        )));
-                    }
-                }
-            }
-            c if c < 0x20 => {
-                return Err(MoraError::Serialization(format!(
-                    "Unescaped control character 0x{:02X} in JSON string",
-                    c
-                )));
-            }
-            _ => {
-                let start = *pos;
-                while *pos < bytes.len()
-                    && bytes[*pos] != b'"'
-                    && bytes[*pos] != b'\\'
-                    && bytes[*pos] >= 0x20
-                {
-                    *pos += 1;
-                }
-                let chunk = std::str::from_utf8(&bytes[start..*pos]).map_err(|e| {
-                    MoraError::Serialization(format!("Invalid UTF-8 in JSON string: {}", e))
-                })?;
-                out.push_str(chunk);
-            }
-        }
-    }
-    Err(MoraError::Serialization("Unterminated string".to_string()))
-}
-
-fn parse_hex4(bytes: &[u8], pos: &mut usize) -> MoraResult<u32> {
-    if *pos + 4 > bytes.len() {
-        return Err(MoraError::Serialization("Truncated \\u escape".to_string()));
-    }
-    let hex = std::str::from_utf8(&bytes[*pos..*pos + 4])
-        .map_err(|e| MoraError::Serialization(format!("Invalid \\u escape: {}", e)))?;
-    *pos += 4;
-    u32::from_str_radix(hex, 16)
-        .map_err(|_| MoraError::Serialization(format!("Invalid \\u escape: \\u{}", hex)))
-}
-
-fn parse_number_at<B: JsonBuilder>(bytes: &[u8], pos: &mut usize) -> MoraResult<B::Output> {
-    let start = *pos;
-    if bytes.get(*pos) == Some(&b'-') {
-        *pos += 1;
-    }
-    match bytes.get(*pos) {
-        Some(b'0') => {
-            *pos += 1;
-            if bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-                return Err(MoraError::Serialization(
-                    "Leading zero in JSON number".to_string(),
-                ));
-            }
-        }
-        Some(b'1'..=b'9') => {
-            *pos += 1;
-            while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
-                *pos += 1;
-            }
-        }
-        _ => {
-            return Err(MoraError::Serialization(
-                "Expected digit in JSON number".to_string(),
-            ));
-        }
-    }
-
-    let mut has_decimal_or_exp = false;
-    if bytes.get(*pos) == Some(&b'.') {
-        has_decimal_or_exp = true;
-        *pos += 1;
-        if !bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-            return Err(MoraError::Serialization(
-                "Missing digits after decimal point in JSON number".to_string(),
-            ));
-        }
-        while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
-            *pos += 1;
-        }
-    }
-
-    if matches!(bytes.get(*pos), Some(b'e' | b'E')) {
-        has_decimal_or_exp = true;
-        *pos += 1;
-        if matches!(bytes.get(*pos), Some(b'+' | b'-')) {
-            *pos += 1;
-        }
-        if !bytes.get(*pos).is_some_and(u8::is_ascii_digit) {
-            return Err(MoraError::Serialization(
-                "Missing digits in JSON number exponent".to_string(),
-            ));
-        }
-        while *pos < bytes.len() && bytes[*pos].is_ascii_digit() {
-            *pos += 1;
-        }
-    }
-
-    let raw = std::str::from_utf8(&bytes[start..*pos])
-        .map_err(|e| MoraError::Serialization(format!("Invalid number encoding: {}", e)))?;
-    B::number(raw, has_decimal_or_exp)
-}
-
-/// 跳过 RFC 8259 空白字符（仅空格 / `\t` / `\n` / `\r`）。
-fn skip_ws(s: &[u8], mut i: usize) -> usize {
-    while i < s.len() {
-        match s[i] {
-            b' ' | b'\t' | b'\n' | b'\r' => i += 1,
-            _ => break,
-        }
-    }
-    i
-}
-
-/// JSON 字符串转义（RFC 8259）—— 返回**不含**外层引号的转义结果。
-pub fn escape_json_string(s: &str) -> String {
-    let mut out = String::with_capacity(s.len() + 2);
-    write_escaped_json_string(&mut out, s);
-    out
-}
-
-pub(crate) fn write_escaped_json_string(out: &mut String, s: &str) {
-    for c in s.chars() {
-        match c {
-            '"' => out.push_str("\\\""),
-            '\\' => out.push_str("\\\\"),
-            '\u{0008}' => out.push_str("\\b"),
-            '\u{000C}' => out.push_str("\\f"),
-            '\n' => out.push_str("\\n"),
-            '\r' => out.push_str("\\r"),
-            '\t' => out.push_str("\\t"),
-            c if (c as u32) < 0x20 => {
-                let _ = write!(out, "\\u{:04x}", c as u32);
-            }
-            c => out.push(c),
-        }
-    }
-}
-
-/// Value 转 JSON 字符串（显式栈迭代实现，避免深层嵌套爆栈）。
+/// Serialize a runtime [`Value`] with an explicit stack.
 pub fn value_to_json(value: &Value) -> String {
     use std::borrow::Cow;
 
@@ -791,219 +335,18 @@ pub fn value_to_json(value: &Value) -> String {
     out
 }
 
-fn is_json_empty_value(v: &Value) -> bool {
-    match v {
+fn is_json_empty_value(value: &Value) -> bool {
+    match value {
         Value::Nil | Value::MissingArg => true,
         Value::Bool(false) => true,
         Value::Int(0) => true,
-        Value::Float(f) if *f == 0.0 => true,
-        Value::String(s) => s.is_empty(),
-        Value::Bytes(b) => b.is_empty(),
-        Value::List(l) => l.is_empty(),
-        Value::Dict(d) => d.is_empty(),
+        Value::Float(number) if *number == 0.0 => true,
+        Value::String(string) => string.is_empty(),
+        Value::Bytes(bytes) => bytes.is_empty(),
+        Value::List(list) => list.is_empty(),
+        Value::Dict(dict) => dict.is_empty(),
         _ => false,
     }
-}
-
-// ─── Unified JSON-RPC / Document Value Tree (formerly duplicated in `lsp/json.rs`) ───
-
-/// Deterministic RFC 8259 JSON value tree used by `mora-lsp` JSON-RPC 2.0 wire framing
-/// and protocol tests, built directly on the shared explicit-stack [`parse_json_with`] engine.
-#[derive(Debug, Clone, PartialEq)]
-pub enum JsonValue {
-    Null,
-    Bool(bool),
-    Number(f64),
-    String_(String),
-    Array(Vec<JsonValue>),
-    Object(BTreeMap<String, JsonValue>),
-}
-
-impl JsonValue {
-    pub fn as_str(&self) -> Option<&str> {
-        if let Self::String_(s) = self {
-            Some(s.as_str())
-        } else {
-            None
-        }
-    }
-
-    pub fn as_i64(&self) -> Option<i64> {
-        if let Self::Number(n) = self {
-            Some(*n as i64)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_object(&self) -> Option<&BTreeMap<String, JsonValue>> {
-        if let Self::Object(m) = self {
-            Some(m)
-        } else {
-            None
-        }
-    }
-
-    pub fn as_array(&self) -> Option<&Vec<JsonValue>> {
-        if let Self::Array(a) = self {
-            Some(a)
-        } else {
-            None
-        }
-    }
-
-    pub fn get(&self, key: &str) -> Option<&JsonValue> {
-        self.as_object()?.get(key)
-    }
-}
-
-impl fmt::Display for JsonValue {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&to_string(self))
-    }
-}
-
-/// Serialize a [`JsonValue`] deterministically via an explicit stack (zero OS-stack recursion).
-pub fn to_string(v: &JsonValue) -> String {
-    enum Step<'a> {
-        Val(&'a JsonValue),
-        Raw(&'static str),
-        Key(&'a str),
-    }
-
-    let mut out = String::new();
-    let mut stack = vec![Step::Val(v)];
-
-    while let Some(step) = stack.pop() {
-        match step {
-            Step::Raw(s) => out.push_str(s),
-            Step::Key(k) => {
-                out.push('"');
-                write_escaped_json_string(&mut out, k);
-                out.push_str("\":");
-            }
-            Step::Val(cur) => match cur {
-                JsonValue::Null => out.push_str("null"),
-                JsonValue::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
-                JsonValue::Number(n) => {
-                    if n.is_finite() {
-                        if n.fract() == 0.0 && n.abs() < 1e15 {
-                            let _ = write!(out, "{}", *n as i64);
-                        } else {
-                            let _ = write!(out, "{}", n);
-                        }
-                    } else {
-                        out.push_str("null");
-                    }
-                }
-                JsonValue::String_(s) => {
-                    out.push('"');
-                    write_escaped_json_string(&mut out, s);
-                    out.push('"');
-                }
-                JsonValue::Array(items) => {
-                    out.push('[');
-                    stack.push(Step::Raw("]"));
-                    for (idx, it) in items.iter().enumerate().rev() {
-                        stack.push(Step::Val(it));
-                        if idx > 0 {
-                            stack.push(Step::Raw(","));
-                        }
-                    }
-                }
-                JsonValue::Object(map) => {
-                    out.push('{');
-                    stack.push(Step::Raw("}"));
-                    for (idx, (k, val)) in map.iter().enumerate().rev() {
-                        stack.push(Step::Val(val));
-                        stack.push(Step::Key(k.as_str()));
-                        if idx > 0 {
-                            stack.push(Step::Raw(","));
-                        }
-                    }
-                }
-            },
-        }
-    }
-
-    out
-}
-
-struct DocJsonBuilder;
-
-impl JsonBuilder for DocJsonBuilder {
-    type Output = JsonValue;
-    type ArrayAcc = Vec<JsonValue>;
-    type ObjectAcc = BTreeMap<String, JsonValue>;
-
-    fn null() -> Self::Output {
-        JsonValue::Null
-    }
-
-    fn bool(v: bool) -> Self::Output {
-        JsonValue::Bool(v)
-    }
-
-    fn number(raw: &str, _has_decimal_or_exp: bool) -> MoraResult<Self::Output> {
-        let num: f64 = raw
-            .parse()
-            .map_err(|_| MoraError::Serialization(format!("Invalid number: {}", raw)))?;
-        if !num.is_finite() {
-            return Err(MoraError::Serialization(format!(
-                "Number literal overflow: {}",
-                raw
-            )));
-        }
-        Ok(JsonValue::Number(num))
-    }
-
-    fn string(s: String) -> Self::Output {
-        JsonValue::String_(s)
-    }
-
-    fn begin_array() -> Self::ArrayAcc {
-        Vec::new()
-    }
-
-    fn push_array(arr: &mut Self::ArrayAcc, val: Self::Output) {
-        arr.push(val);
-    }
-
-    fn finish_array(arr: Self::ArrayAcc) -> Self::Output {
-        JsonValue::Array(arr)
-    }
-
-    fn begin_object() -> Self::ObjectAcc {
-        BTreeMap::new()
-    }
-
-    fn insert_object(obj: &mut Self::ObjectAcc, key: String, val: Self::Output) {
-        obj.insert(key, val);
-    }
-
-    fn finish_object(obj: Self::ObjectAcc) -> Self::Output {
-        JsonValue::Object(obj)
-    }
-}
-
-/// Zero-overhead JSON parser wrapper over [`parse`].
-pub struct JsonParser<'a> {
-    src: &'a str,
-}
-
-impl<'a> JsonParser<'a> {
-    pub fn new(s: &'a str) -> Self {
-        Self { src: s }
-    }
-
-    pub fn parse_value(&mut self) -> MoraResult<JsonValue> {
-        parse(self.src)
-    }
-}
-
-/// Parse an RFC 8259 JSON string into a deterministic [`JsonValue`] tree.
-pub fn parse(s: &str) -> MoraResult<JsonValue> {
-    parse_json_with::<DocJsonBuilder>(s)
 }
 
 #[cfg(test)]
@@ -1011,146 +354,89 @@ mod tests {
     use super::*;
 
     #[test]
-    fn json_value_parse_primitives() {
-        assert_eq!(
-            JsonParser::new("null").parse_value().unwrap(),
-            JsonValue::Null
-        );
-        assert_eq!(
-            JsonParser::new("true").parse_value().unwrap(),
-            JsonValue::Bool(true)
-        );
-        assert_eq!(
-            JsonParser::new("false").parse_value().unwrap(),
-            JsonValue::Bool(false)
-        );
-        assert_eq!(
-            JsonParser::new("42").parse_value().unwrap(),
-            JsonValue::Number(42.0)
-        );
-        assert_eq!(
-            JsonParser::new("1.5").parse_value().unwrap(),
-            JsonValue::Number(1.5)
-        );
-        assert_eq!(
-            JsonParser::new("-1").parse_value().unwrap(),
-            JsonValue::Number(-1.0)
-        );
-        assert_eq!(
-            JsonParser::new("\"hi\"").parse_value().unwrap(),
-            JsonValue::String_("hi".to_string())
-        );
-    }
-
-    #[test]
-    fn json_value_parse_array_object_nested_and_roundtrip() {
-        let arr = JsonParser::new("[1, 2, 3]").parse_value().unwrap();
-        assert_eq!(
-            arr,
-            JsonValue::Array(vec![
-                JsonValue::Number(1.0),
-                JsonValue::Number(2.0),
-                JsonValue::Number(3.0)
-            ])
-        );
-        let obj = JsonParser::new(r#"{"a": 1, "b": "x"}"#)
-            .parse_value()
-            .unwrap();
-        if let JsonValue::Object(m) = obj {
-            assert_eq!(m.get("a"), Some(&JsonValue::Number(1.0)));
-            assert_eq!(m.get("b"), Some(&JsonValue::String_("x".to_string())));
-        } else {
-            panic!();
-        }
-        let s = r#"{"jsonrpc":"2.0","id":1,"params":{"x":[1,2]}}"#;
-        let nested = JsonParser::new(s).parse_value().unwrap();
-        assert_eq!(nested.get("jsonrpc").and_then(|v| v.as_str()), Some("2.0"));
-        assert_eq!(nested.get("id").and_then(|v| v.as_i64()), Some(1));
-        let ser = nested.to_string();
-        assert_eq!(JsonParser::new(&ser).parse_value().unwrap(), nested);
-    }
-
-    #[test]
     fn int_roundtrip_symmetry() {
-        let v = Value::Int(42);
-        let json = value_to_json(&v);
+        let value = Value::Int(42);
+        let json = value_to_json(&value);
         assert_eq!(json, "42");
-        let v2 = json_to_value(&json).unwrap();
-        assert_eq!(v2, Value::Int(42));
+        let value = json_to_value(&json).unwrap();
+        assert_eq!(value, Value::Int(42));
     }
 
     #[test]
     fn float_with_fraction_roundtrip_symmetry() {
-        let v = Value::Float(1.5);
-        let json = value_to_json(&v);
+        let value = Value::Float(1.5);
+        let json = value_to_json(&value);
         assert!(json.starts_with("1.5"));
-        let v2 = json_to_value(&json).unwrap();
-        match v2 {
-            Value::Float(f) => assert!((f - 1.5).abs() < 1e-9),
+        let value = json_to_value(&json).unwrap();
+        match value {
+            Value::Float(number) => assert!((number - 1.5).abs() < 1e-9),
             other => panic!("expected Float, got {:?}", other),
         }
     }
 
     #[test]
     fn float_integer_value_uses_decimal_point() {
-        let v = Value::Float(42.0);
-        let json = value_to_json(&v);
+        let value = Value::Float(42.0);
+        let json = value_to_json(&value);
         assert_eq!(json, "42.0");
-        let v2 = json_to_value(&json).unwrap();
-        match v2 {
-            Value::Float(f) => assert!((f - 42.0).abs() < 1e-9),
+        let value = json_to_value(&json).unwrap();
+        match value {
+            Value::Float(number) => assert!((number - 42.0).abs() < 1e-9),
             other => panic!("expected Float, got {:?}", other),
         }
     }
 
     #[test]
     fn negative_int_roundtrip() {
-        let v = Value::Int(-42);
-        let json = value_to_json(&v);
+        let value = Value::Int(-42);
+        let json = value_to_json(&value);
         assert_eq!(json, "-42");
-        let v2 = json_to_value(&json).unwrap();
-        assert_eq!(v2, Value::Int(-42));
+        let value = json_to_value(&json).unwrap();
+        assert_eq!(value, Value::Int(-42));
     }
 
     #[test]
     fn negative_float_roundtrip() {
-        let v = Value::Float(-1.5);
-        let json = value_to_json(&v);
+        let value = Value::Float(-1.5);
+        let json = value_to_json(&value);
         assert!(json.starts_with("-1.5"));
-        let v2 = json_to_value(&json).unwrap();
-        match v2 {
-            Value::Float(f) => assert!((f - (-1.5)).abs() < 1e-9),
+        let value = json_to_value(&json).unwrap();
+        match value {
+            Value::Float(number) => assert!((number - (-1.5)).abs() < 1e-9),
             other => panic!("expected Float, got {:?}", other),
         }
     }
 
     #[test]
     fn zero_int_vs_zero_float_distinct() {
-        let ji = value_to_json(&Value::Int(0));
-        let jf = value_to_json(&Value::Float(0.0));
-        assert_eq!(ji, "0");
-        assert_eq!(jf, "0.0");
-        assert_eq!(json_to_value(&ji).unwrap(), Value::Int(0));
-        match json_to_value(&jf).unwrap() {
-            Value::Float(f) => assert!((f - 0.0).abs() < 1e-9),
+        let int_json = value_to_json(&Value::Int(0));
+        let float_json = value_to_json(&Value::Float(0.0));
+        assert_eq!(int_json, "0");
+        assert_eq!(float_json, "0.0");
+        assert_eq!(json_to_value(&int_json).unwrap(), Value::Int(0));
+        match json_to_value(&float_json).unwrap() {
+            Value::Float(number) => assert!((number - 0.0).abs() < 1e-9),
             other => panic!("expected Float, got {:?}", other),
         }
     }
 
     #[test]
     fn scientific_notation_parsing_yields_float() {
-        let v = json_to_value("1e5").unwrap();
-        match v {
-            Value::Float(f) => assert!((f - 100000.0).abs() < 1e-6),
+        let value = json_to_value("1e5").unwrap();
+        match value {
+            Value::Float(number) => assert!((number - 100000.0).abs() < 1e-6),
             other => panic!("expected Float, got {:?}", other),
         }
     }
 
     #[test]
     fn large_integer_overflow_returns_explicit_error() {
-        let err = json_to_value("999999999999999999999")
+        let error = json_to_value("999999999999999999999")
             .expect_err("out-of-i64 integer should return explicit range error");
-        assert!(err.to_string().contains("out of i64 range"), "got: {err}");
+        assert!(
+            error.to_string().contains("out of i64 range"),
+            "got: {error}"
+        );
     }
 
     #[test]
@@ -1187,8 +473,8 @@ mod tests {
             "[".repeat(MAX_JSON_DEPTH + 1),
             "]".repeat(MAX_JSON_DEPTH + 1)
         );
-        let err = json_to_value(&too_deep).expect_err("depth > MAX_JSON_DEPTH must fail");
-        assert!(err.to_string().contains("depth"), "got: {err}");
+        let error = json_to_value(&too_deep).expect_err("depth > MAX_JSON_DEPTH must fail");
+        assert!(error.to_string().contains("depth"), "got: {error}");
     }
 
     #[test]
@@ -1196,18 +482,38 @@ mod tests {
         let mut map = HashMap::new();
         map.insert("x".to_string(), Value::Int(42));
         map.insert("y".to_string(), Value::Float(1.5));
-        let v = Value::Dict(map.into());
-        let json = value_to_json(&v);
-        let v2 = json_to_value(&json).unwrap();
-        match v2 {
-            Value::Dict(m) => {
-                assert_eq!(m.get("x"), Some(&Value::Int(42)));
-                match m.get("y") {
-                    Some(Value::Float(f)) => assert!((f - 1.5).abs() < 1e-9),
+        let value = Value::Dict(map.into());
+        let json = value_to_json(&value);
+        let value = json_to_value(&json).unwrap();
+        match value {
+            Value::Dict(map) => {
+                assert_eq!(map.get("x"), Some(&Value::Int(42)));
+                match map.get("y") {
+                    Some(Value::Float(number)) => assert!((number - 1.5).abs() < 1e-9),
                     other => panic!("expected Float(1.5), got {:?}", other),
                 }
             }
             other => panic!("expected Dict, got {:?}", other),
+        }
+    }
+
+    #[test]
+    fn json_errors_keep_exact_serialization_messages() {
+        let cases = [
+            ("", "Empty JSON"),
+            ("007", "Leading zero in JSON number"),
+            (
+                "999999999999999999999",
+                "Integer literal out of i64 range: 999999999999999999999",
+            ),
+            ("1e9999", "Number literal overflow: 1e9999"),
+        ];
+        for (input, expected) in cases {
+            assert_eq!(
+                json_to_value(input),
+                Err(MoraError::Serialization(expected.to_string())),
+                "input: {input:?}"
+            );
         }
     }
 }

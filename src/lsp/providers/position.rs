@@ -5,8 +5,8 @@
 
 use std::collections::BTreeMap;
 
+use crate::common::json::JsonValue;
 use crate::common::types::Type;
-use crate::flow::json::JsonValue;
 use crate::hir::typed::is_user_presentable;
 
 /// A half-open UTF-8 byte range in the document text.

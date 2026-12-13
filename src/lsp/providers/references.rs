@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::position::{lsp_location, pos_of, position_to_offset};
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 pub fn references_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> Value {

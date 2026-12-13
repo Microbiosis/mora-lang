@@ -9,7 +9,7 @@ use std::sync::mpsc::{self, Receiver, TryRecvError};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use mora::flow::json::{self, JsonValue};
+use mora::common::json::{self, JsonValue};
 use mora::test_support::TempDir;
 
 const MANIFEST_PATH: &str = "tests/fixtures/defect_probes/manifest.json";

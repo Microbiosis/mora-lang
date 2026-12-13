@@ -3,7 +3,7 @@
 use std::collections::HashMap;
 
 use super::position::LspPositionIndex;
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 pub const TOKEN_TYPES: &[&str] = &[

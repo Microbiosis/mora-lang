@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::position::lsp_location;
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 pub fn document_symbol_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> Value {

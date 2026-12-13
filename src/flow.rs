@@ -684,8 +684,8 @@ pub fn value_type_name(value: &Value) -> &'static str {
     type_name(value)
 }
 
-pub mod json; // v0.111.0: 全仓唯一统一 RFC 8259 迭代 JSON 解析/序列化内核（原 lsp::json 已合入并物理删除）
-pub use json::{MAX_JSON_DEPTH, escape_json_string, json_to_value, value_to_json};
+pub mod json; // Runtime Value adapter over the neutral common::json contracts.
+pub use json::{json_to_value, value_to_json};
 
 #[cfg(test)]
 mod tests {

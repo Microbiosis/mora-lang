@@ -1,7 +1,8 @@
 //! 100% `module_disposition_inventory.md` Closure & P5-1A Verification Suite:
 //! 1. §1.1 (98% -> 100%): Zero `Result<..., String>` signatures across all of `src/**/*.rs`.
-//! 2. §1.4 (97% -> 100%): Single unified JSON core (`src/flow/json.rs`, `src/lsp/json.rs` physically
-//!    deleted), `CoreRuntime` free of `current_merge_strategies`, and pure-Mora `std/json` with
+//! 2. §1.4 (97% -> 100%): Single neutral JSON core (`src/common/json/`, `src/lsp/json.rs` physically
+//!    deleted) with only the runtime Value adapter in `src/flow/json.rs`, `CoreRuntime` free of
+//!    `current_merge_strategies`, and pure-Mora `std/json` with
 //!    compile-time `@tag(json=...)` struct encoding/decoding.
 //! 3. §1.2 (96% -> 100%): Static `Resource` byte-quota checks on `memory_pool`/`kv_allocator` AND
 //!    unified `EffectRow` ambient tracking (`io`, `async`, `autograd`, `tensor_mutate`).
@@ -46,10 +47,14 @@ fn inventory_100_guard_zero_result_string_and_no_legacy_duplicates() {
     let manifest_dir = Path::new(env!("CARGO_MANIFEST_DIR"));
     let src_dir = manifest_dir.join("src");
 
-    // 1. §1.4 & §1.5: `src/lsp/json.rs` must stay physically deleted.
+    // 1. §1.4 & §1.5: neutral JSON has one home and `src/lsp/json.rs` stays deleted.
+    assert!(
+        src_dir.join("common").join("json").join("mod.rs").exists(),
+        "neutral JSON contracts must live in src/common/json/"
+    );
     assert!(
         !src_dir.join("lsp").join("json.rs").exists(),
-        "duplicate src/lsp/json.rs must not exist; all JSON lives in src/flow/json.rs"
+        "duplicate src/lsp/json.rs must not exist; src/flow/json.rs only adapts runtime Value"
     );
 
     // 2. §1.4: `CoreRuntime` must stay free of `current_merge_strategies`.

@@ -13,9 +13,11 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 
+use mora::common::json::{
+    JsonValue as LspJsonValue, MAX_JSON_DEPTH, parse as lsp_parse, to_string as lsp_to_string,
+};
 use mora::error::{MoraError, MoraResult};
-use mora::flow::json::{JsonValue as LspJsonValue, parse as lsp_parse, to_string as lsp_to_string};
-use mora::flow::{MAX_JSON_DEPTH, json_to_value, type_name, value_to_json};
+use mora::flow::{json_to_value, type_name, value_to_json};
 use mora::lsp::transport::{
     MAX_CONTENT_LENGTH, MAX_HEADER_LINE_BYTES, MAX_HEADER_LINES, read_message,
 };
@@ -145,11 +147,8 @@ fn json_enforces_exact_max_depth_iteratively_across_flow_and_lsp() {
         matches!(flow_err, MoraError::Serialization(_)),
         "got: {flow_err:?}"
     );
-    let lsp_err = lsp_parse(&too_deep).expect_err("lsp::json must reject depth > 256");
-    assert!(
-        matches!(lsp_err, MoraError::Serialization(_)),
-        "got: {lsp_err:?}"
-    );
+    let lsp_err = lsp_parse(&too_deep).expect_err("common::json must reject depth > 256");
+    assert_eq!(lsp_err.message(), flow_err.message());
 }
 
 #[test]

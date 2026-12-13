@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::hir_tree;
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
 use crate::lsp::server::DocumentState;
 

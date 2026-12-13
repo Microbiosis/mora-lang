@@ -1,6 +1,6 @@
 //! R4-2: requests consume snapshots only; rename follows lexical bindings.
 
-use mora::flow::json::{JsonParser, JsonValue};
+use mora::common::json::{JsonParser, JsonValue};
 use mora::lsp::providers::{
     completion_v3, definition_v3, document_symbol_v3, folding_range_v3, formatting, hover_v3,
     references_v3, rename_v3, semantic_tokens_v3,

@@ -95,33 +95,33 @@ fn open_document(tag: &str, text: &str) -> (usize, String, String) {
     panic!("没有收到 publishDiagnostics 通知");
 }
 
-fn published_diagnostics(tag: &str, text: &str) -> Vec<mora::flow::json::JsonValue> {
+fn published_diagnostics(tag: &str, text: &str) -> Vec<mora::common::json::JsonValue> {
     let body = run_document(tag, text)
         .into_iter()
         .find(|frame| {
             frame.starts_with(r#"{"jsonrpc":"2.0","method":"textDocument/publishDiagnostics""#)
         })
         .expect("publishDiagnostics notification");
-    let notification = mora::flow::json::JsonParser::new(&body)
+    let notification = mora::common::json::JsonParser::new(&body)
         .parse_value()
         .expect("published diagnostic JSON");
     notification
         .get("params")
         .and_then(|params| params.get("diagnostics"))
-        .and_then(mora::flow::json::JsonValue::as_array)
+        .and_then(mora::common::json::JsonValue::as_array)
         .expect("diagnostics array")
         .clone()
 }
 
-fn position(value: &mora::flow::json::JsonValue) -> (usize, usize) {
+fn position(value: &mora::common::json::JsonValue) -> (usize, usize) {
     (
         value
             .get("line")
-            .and_then(mora::flow::json::JsonValue::as_i64)
+            .and_then(mora::common::json::JsonValue::as_i64)
             .unwrap_or(0) as usize,
         value
             .get("character")
-            .and_then(mora::flow::json::JsonValue::as_i64)
+            .and_then(mora::common::json::JsonValue::as_i64)
             .unwrap_or(0) as usize,
     )
 }
@@ -242,7 +242,7 @@ fn lsp_publishes_structured_cst_diagnostic_for_missing_match_arrow() {
         .find(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| {
                     message.contains("E1001")
                         && message.contains("expected '->' or '=>' after match arm pattern")
@@ -252,7 +252,7 @@ fn lsp_publishes_structured_cst_diagnostic_for_missing_match_arrow() {
     assert_eq!(
         diagnostic
             .get("source")
-            .and_then(mora::flow::json::JsonValue::as_str),
+            .and_then(mora::common::json::JsonValue::as_str),
         Some("mora-parser")
     );
     let range = diagnostic.get("range").expect("diagnostic range");
@@ -268,7 +268,7 @@ fn lsp_publishes_structured_cst_diagnostic_for_invalid_token() {
         .find(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| {
                     message.contains("E1001") && message.contains("invalid token")
                 })
@@ -277,7 +277,7 @@ fn lsp_publishes_structured_cst_diagnostic_for_invalid_token() {
     assert_eq!(
         diagnostic
             .get("source")
-            .and_then(mora::flow::json::JsonValue::as_str),
+            .and_then(mora::common::json::JsonValue::as_str),
         Some("mora-parser")
     );
     let range = diagnostic.get("range").expect("diagnostic range");
@@ -295,7 +295,7 @@ fn lsp_keeps_unterminated_string_precheck_diagnostic() {
         diagnostics.iter().any(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("Unterminated string"))
         }),
         "{diagnostics:?}"
@@ -304,7 +304,7 @@ fn lsp_keeps_unterminated_string_precheck_diagnostic() {
         diagnostics.iter().any(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("E1001"))
         }),
         "{diagnostics:?}"
@@ -323,7 +323,7 @@ fn lsp_keeps_nesting_precheck_diagnostic() {
         diagnostics.iter().any(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("source nesting too deep"))
         }),
         "{diagnostics:?}"
@@ -332,7 +332,7 @@ fn lsp_keeps_nesting_precheck_diagnostic() {
         diagnostics.iter().any(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| {
                     message.contains("E1001") && message.contains("invalid token")
                 })
@@ -350,7 +350,7 @@ fn lsp_hir_diagnostic_range_covers_bmp_duplicate_tag() {
         .find(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("#[tag] 的键"))
         })
         .unwrap_or_else(|| panic!("published duplicate-tag diagnostic: {diagnostics:?}"));
@@ -368,7 +368,7 @@ fn lsp_hir_diagnostic_range_covers_non_bmp_duplicate_tag() {
         .find(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("#[tag] 的键"))
         })
         .unwrap_or_else(|| panic!("published duplicate-tag diagnostic: {diagnostics:?}"));
@@ -385,7 +385,7 @@ fn lsp_precheck_diagnostic_uses_utf16_columns_after_non_bmp() {
         .find(|diagnostic| {
             diagnostic
                 .get("message")
-                .and_then(mora::flow::json::JsonValue::as_str)
+                .and_then(mora::common::json::JsonValue::as_str)
                 .is_some_and(|message| message.contains("Unterminated string"))
         })
         .expect("published unterminated-string diagnostic");

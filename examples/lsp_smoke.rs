@@ -144,5 +144,5 @@ fn read_msg<R: Read>(r: &mut R) -> String {
 }
 
 fn json_string(s: &str) -> String {
-    format!("\"{}\"", mora::flow::escape_json_string(s))
+    format!("\"{}\"", mora::common::json::escape_json_string(s))
 }

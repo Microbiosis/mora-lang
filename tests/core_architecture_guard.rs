@@ -1668,6 +1668,30 @@ fn lsp_builtin_metadata_does_not_depend_on_flow() {
 }
 
 #[test]
+fn json_contracts_respect_layer_boundaries() {
+    let mut violations = Vec::new();
+    for file in src_files() {
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            let target = reference.segments.first().map(String::as_str);
+            let lsp_or_typeck_runtime_json = (file.rel.starts_with("src/lsp/")
+                || file.rel.starts_with("src/typeck/"))
+                && target == Some("flow")
+                && reference.segments.get(1).map(String::as_str) == Some("json");
+            let common_runtime_dependency = file.rel.starts_with("src/common/json/")
+                && matches!(target, Some("error" | "value" | "flow"));
+            if lsp_or_typeck_runtime_json || common_runtime_dependency {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "JSON contracts must stay neutral: {violations:?}"
+    );
+}
+
+#[test]
 #[ignore = "whitelist enforcement is deferred until dependency convergence increments 2-9; run with --ignored for the current audit"]
 fn dependency_allowlist_edges_are_clean() {
     let hits = dependency_allowlist_hits(&src_files());

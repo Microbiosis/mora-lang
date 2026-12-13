@@ -2,7 +2,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 use super::position::{ByteRange, lsp_range, pos_of, position_to_offset};

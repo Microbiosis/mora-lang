@@ -11,7 +11,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use mora::flow::json::JsonValue as JsonVal;
+use mora::common::json::JsonValue as JsonVal;
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
 use mora::runtime::vm::execute_program;

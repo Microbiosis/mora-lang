@@ -84,12 +84,12 @@ fn run_lsp(messages: &[String]) -> Vec<String> {
 }
 
 fn formatting_new_text(response: &str) -> String {
-    let value = mora::flow::json::JsonParser::new(response)
+    let value = mora::common::json::JsonParser::new(response)
         .parse_value()
         .expect("formatting response JSON");
     let edits = value
         .get("result")
-        .and_then(mora::flow::json::JsonValue::as_array)
+        .and_then(mora::common::json::JsonValue::as_array)
         .expect("formatting result array");
     assert_eq!(
         edits.len(),
@@ -98,7 +98,7 @@ fn formatting_new_text(response: &str) -> String {
     );
     edits[0]
         .get("newText")
-        .and_then(mora::flow::json::JsonValue::as_str)
+        .and_then(mora::common::json::JsonValue::as_str)
         .expect("formatting newText")
         .to_string()
 }

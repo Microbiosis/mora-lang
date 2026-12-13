@@ -219,7 +219,7 @@ pub fn load_manifest() -> (BTreeMap<String, (String, String)>, Vec<Library>) {
     let path = manifest_dir().join("std").join("manifest.json");
     let text =
         std::fs::read_to_string(&path).unwrap_or_else(|e| panic!("读不到 std/manifest.json: {e}"));
-    let root = mora::flow::json::parse(&text).expect("std/manifest.json 必须是合法 JSON");
+    let root = mora::common::json::parse(&text).expect("std/manifest.json 必须是合法 JSON");
     let libs = root
         .get("libraries")
         .and_then(|v| v.as_array())
@@ -270,7 +270,7 @@ pub fn load_manifest() -> (BTreeMap<String, (String, String)>, Vec<Library>) {
         }
         let publish = matches!(
             obj.get("publish"),
-            Some(mora::flow::json::JsonValue::Bool(true))
+            Some(mora::common::json::JsonValue::Bool(true))
         );
         let adapted_fields_ok = ["follows", "supports", "rejects", "degrade"]
             .iter()

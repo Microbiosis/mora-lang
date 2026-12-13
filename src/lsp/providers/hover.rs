@@ -3,7 +3,7 @@
 use std::collections::{BTreeMap, HashMap};
 
 use super::position::{lsp_range, pos_of, position_to_offset};
-use crate::flow::json::JsonValue as Value;
+use crate::common::json::JsonValue as Value;
 use crate::lsp::server::DocumentState;
 
 pub fn hover_v3(

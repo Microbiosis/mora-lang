@@ -3,6 +3,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 
+use mora::common::json::JsonValue;
 use mora::common::results::{
     CastKind, ConstantValue, MethodOwner, MethodReturnKey, ProducerEvidence, TraitDispatchSurface,
     TypeckResults,
@@ -10,7 +11,6 @@ use mora::common::results::{
 use mora::common::span::SourceSpan;
 use mora::common::types::{DimExpr, EffectRow, ShapeType, Type, TypeVarId};
 use mora::common::{DType, Device, Literal, Span};
-use mora::flow::json::JsonValue;
 use mora::hir::id::NodeIdRef;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{

@@ -13,6 +13,10 @@
       "class": "Contract",
       "note": "Unit contract tests for fail-closed SourceId allocation."
     },
+    "src/common/json/tests.rs": {
+      "class": "Contract",
+      "note": "Unit contract tests for the neutral JSON AST, iterative parser, serializer, escaping, and stable errors."
+    },
     "src/common/kernel_bounds.rs": {
       "class": "Contract",
       "note": "Unit contract tests for common/kernel_bounds.rs."
@@ -47,7 +51,7 @@
     },
     "src/flow/json.rs": {
       "class": "Contract",
-      "note": "Unit contract tests for flow/json.rs."
+      "note": "Unit contract tests for the runtime Value JSON adapter and exact MoraError serialization projection."
     },
     "src/flow/numeric/float.rs": {
       "class": "Contract",
@@ -853,6 +857,14 @@
     "tests/lsp_syntax_diagnostics.rs": {
       "class": "Contract",
       "note": "Contract tests for lsp_syntax_diagnostics."
+    },
+    "tests/common_json_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests for the neutral JSON AST, deterministic serializer, exact errors, depth boundary, and generic builder engine."
+    },
+    "tests/lsp_jsonrpc_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests for malformed JSON recovery and exact JSON-RPC response framing, ordering, and escaping."
     },
     "tests/lsp_transport_and_json.rs": {
       "class": "Contract",

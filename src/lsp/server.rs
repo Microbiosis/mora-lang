@@ -357,7 +357,7 @@ impl Server {
         server_info.insert("name".to_string(), Value::String_("mora-lsp".to_string()));
         server_info.insert(
             "version".to_string(),
-            Value::String_(crate::VERSION.to_string()),
+            Value::String_(crate::common::version::VERSION.to_string()),
         );
 
         let mut result = std::collections::BTreeMap::new();

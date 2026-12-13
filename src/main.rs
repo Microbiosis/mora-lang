@@ -49,13 +49,13 @@ fn dispatch() -> i32 {
     if args.len() >= 2 {
         match args[1].as_str() {
             "--version" | "-v" => {
-                eprintln!("Mora v{}", mora::VERSION);
+                eprintln!("Mora v{}", mora::common::version::VERSION);
                 return 0;
             }
             "--help" | "-h" => {
                 println!(
                     "Mora v{} — AI-native statically-typed language for compute graphs, LLM systems, and cloud-native services",
-                    mora::VERSION
+                    mora::common::version::VERSION
                 );
                 println!();
                 println!("Usage:");
@@ -190,7 +190,7 @@ fn dispatch() -> i32 {
 fn print_banner() {
     eprintln!(
         "Mora v{} — AI-native statically-typed language",
-        mora::VERSION
+        mora::common::version::VERSION
     );
     eprintln!("  Built-in: json.* / file.* / exec.* / math.* / stats.* / linalg.* / random.*");
     eprintln!(

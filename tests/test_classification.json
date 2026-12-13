@@ -381,6 +381,10 @@
       "class": "Contract",
       "note": "Contract tests for neutral frontend identities, source-aware byte ranges, UTF-8 source mapping, source providers, and structured diagnostics."
     },
+    "tests/common_version_source_contract.rs": {
+      "class": "Contract",
+      "note": "Contract tests for Cargo version identity, embedded std module mappings, and exact std specifier normalization behavior."
+    },
     "tests/common_error_boundaries.rs": {
       "class": "Contract",
       "note": "Contract tests for neutral dtype, scalar, device, and kernel IR errors plus exact MoraError projection categories and messages."

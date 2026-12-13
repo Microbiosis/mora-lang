@@ -281,7 +281,7 @@ Mora 当前采用单一执行管线（`ControlProgram` SSA IR → Rust 堆帧状
 | 层 | 位置 | 现在 | 后续 |
 |---|---|---|---|
 | **管理器** | `src/cli/install.rs` / `src/cli/vendor.rs`（`mora.lock`） | 装包时核对清单：库的 kind / stability / 适配库版本矩阵；不匹配直接拒装 | 最早拦截 |
-| **编译器** | 模块解析（现为 `src/lib.rs::resolve_std_module` 的硬编码 `match`） | 改为清单驱动；编译期检查「基础库不得 import 特化/适配库」 | 诊断更早 |
+| **编译器** | 模块解析（现为 `src/common/source.rs::resolve_std_module` 的硬编码 `match`） | 改为清单驱动；编译期检查「基础库不得 import 特化/适配库」 | 诊断更早 |
 | **CI** | `tests/std_library_tiers.rs` | ✅ 已落地：登记完整性、命名空间唯一性、字段合法性（决策字段拒 / 提示字段警告+degraded）、依赖方向（官方↔官方严查）、适配库版本矩阵、索引发布严格性 | 保持 |
 
 CI 门禁当前能判定的部分（全部可机器判定）：
@@ -322,7 +322,7 @@ CI 门禁当前能判定的部分（全部可机器判定）：
 
 ## 7. 本文后续演进项（非伪自举）
 
-- **模块解析清单驱动化**：模块解析仍是 `src/lib.rs::resolve_std_module` 的硬编码 `match`；
+- **模块解析清单驱动化**：模块解析仍是 `src/common/source.rs::resolve_std_module` 的硬编码 `match`；
   清单目前只被 CI 门禁读取，后续可收敛为清单驱动校验。
 - **包管理器接入承诺元数据**：`mora.lock` 仍是 `name = "url"`；`kind` / `stability` / 版本矩阵
   待接入锁文件。

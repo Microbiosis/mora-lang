@@ -31,7 +31,7 @@ use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, Tra
 ///
 /// 查找顺序（见 [`load_module_source`]）：
 /// 1. 本表（调用方显式提供，用于 bundle 预编译、LSP 内存文档与测试）；
-/// 2. 内嵌 std 模块（[`crate::resolve_std_module`]）；
+/// 2. 内嵌 std 模块（[`crate::common::source::resolve_std_module`]）；
 /// 3. 文件系统（路径按 import 串原样读取）。
 pub type VirtualModules = HashMap<String, String>;
 
@@ -443,7 +443,7 @@ pub(crate) fn load_module_source(
     if let Some(source) = virtual_modules.and_then(|modules| modules.get(path)) {
         return Ok(source.clone());
     }
-    if let Some(std_source) = crate::resolve_std_module(path) {
+    if let Some(std_source) = crate::common::source::resolve_std_module(path) {
         return Ok(std_source.to_string());
     }
     std::fs::read_to_string(path).map_err(crate::error::MoraError::from)

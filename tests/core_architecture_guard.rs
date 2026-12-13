@@ -519,7 +519,7 @@ fn logical_layer_of_target(reference: &DependencyReference) -> Option<&'static s
     let second = reference.segments.get(1).map(String::as_str).unwrap_or("");
     let third = reference.segments.get(2).map(String::as_str).unwrap_or("");
     match first.as_str() {
-        "$crate_root" | "VERSION" | "resolve_std_module" => Some("app"),
+        "$crate_root" => Some("app"),
         "cli" | "migrate" => Some("app"),
         "common" => Some("common"),
         "error" => Some("error"),
@@ -1507,7 +1507,7 @@ fn synthetic_layer_file(layer: &str) -> &'static str {
 
 fn synthetic_target_path(layer: &str) -> String {
     match layer {
-        "app" => "crate::VERSION".to_string(),
+        "app" => "crate::cli::probe".to_string(),
         "macro" => "crate::typeck::macros::probe".to_string(),
         "mir/lower" => "crate::mir::control::lower::probe".to_string(),
         _ => format!("crate::{layer}::probe"),
@@ -1642,6 +1642,42 @@ fn dependency_scanner_rejects_forbidden_edges_with_exact_locations() {
         assert_eq!(hits[0].path, rel);
         assert_eq!(hits[0].count, 1);
         assert_eq!(hits[0].sample, format!("{rel}:1: {}", text.trim_end()));
+    }
+}
+
+#[test]
+fn version_and_std_source_contracts_live_only_in_common() {
+    let mut root_dependencies = Vec::new();
+    for file in src_files()
+        .into_iter()
+        .filter(|file| file.rel.starts_with("src/typeck/") || file.rel.starts_with("src/lsp/"))
+    {
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            let first = reference.segments.first().map(String::as_str);
+            if first == Some("$crate_root")
+                || matches!(first, Some("VERSION" | "resolve_std_module"))
+            {
+                root_dependencies.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        root_dependencies.is_empty(),
+        "version and std source contracts must not create crate-root dependencies: {root_dependencies:?}"
+    );
+
+    let lib = read_text("src/lib.rs");
+    for forbidden in [
+        "pub const VERSION",
+        "pub fn resolve_std_module",
+        "pub use crate::common::version",
+        "pub use crate::common::source::resolve_std_module",
+    ] {
+        assert!(
+            !lib.contains(forbidden),
+            "crate root must not retain or re-export moved contracts: {forbidden}"
+        );
     }
 }
 

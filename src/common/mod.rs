@@ -24,6 +24,7 @@ pub mod sync;
 pub mod sys;
 pub mod trait_info;
 pub mod types;
+pub mod version;
 
 pub use dtype::{
     DType, Device, ScalarBinaryOut, ScalarValue, bf16_bits_to_f64, f16_bits_to_f64,

@@ -5,15 +5,6 @@
 //! 暴露 syntax / hir / mir / typeck / runtime / value / flow / lsp / cli 等模块，
 //! 让 CLI binary（`src/main.rs`）和 LSP server binary（`src/bin/lsp.rs`）共享。
 
-/// v0.51: 版本号叙事的单一真相源。
-///
-/// 编译期从 build.rs 注入的 `MORAGIT_VERSION` env 读取 (来自 `Cargo.toml`
-/// 的 `version` 字段)。`env!` 在编译期展开, 零运行时开销。
-///
-/// 改 `Cargo.toml` 的 version 后, 下次 `cargo build` 自动重 build.rs,
-/// 所有引用 `mora::VERSION` 或 `env!("MORAGIT_VERSION")` 的位置同步更新。
-pub const VERSION: &str = env!("MORAGIT_VERSION");
-
 // v0.104.6 D475: 测试用临时目录/文件 —— **本仓唯一的临时文件创建入口**
 // （`tests/test_tempdir_hygiene.rs` 守卫：别处直接调 `temp_dir()` 即判失败）
 pub mod test_support;
@@ -35,33 +26,3 @@ pub mod runtime;
 pub mod syntax;
 pub mod typeck;
 pub mod value;
-
-/// Resolve embedded pure-Mora standard library module source by canonical specifier
-/// (e.g. `"std/net/http"`, `"std/net/tls"`, `"std/mcp"`, `"std/math/bigint"`,
-/// `"std/testing"`, `"std/nn/safetensors"`, `"std/nn/gguf"`).
-pub fn resolve_std_module(spec: &str) -> Option<&'static str> {
-    let norm = spec.trim().replace('\\', "/");
-    match norm.as_str() {
-        "std/net/http" | "std/net/http.mora" => Some(include_str!("../std/net/http.mora")),
-        "std/net/tls" | "std/net/tls.mora" => Some(include_str!("../std/net/tls.mora")),
-        "std/mcp" | "std/mcp.mora" => Some(include_str!("../std/mcp.mora")),
-        "std/math/bigint" | "std/math/bigint.mora" => Some(include_str!("../std/math/bigint.mora")),
-        "std/testing" | "std/testing.mora" => Some(include_str!("../std/testing.mora")),
-        "std/nn/safetensors" | "std/nn/safetensors.mora" => {
-            Some(include_str!("../std/nn/safetensors.mora"))
-        }
-        "std/nn/gguf" | "std/nn/gguf.mora" => Some(include_str!("../std/nn/gguf.mora")),
-        "std/nn/layers" | "std/nn/layers.mora" => Some(include_str!("../std/nn/layers.mora")),
-        "std/nn/optim" | "std/nn/optim.mora" => Some(include_str!("../std/nn/optim.mora")),
-        "std/nn/tokenizer" | "std/nn/tokenizer.mora" => {
-            Some(include_str!("../std/nn/tokenizer.mora"))
-        }
-        "std/nn/serving" | "std/nn/serving.mora" => Some(include_str!("../std/nn/serving.mora")),
-        "std/trace" | "std/trace.mora" => Some(include_str!("../std/trace.mora")),
-        "std/proc" | "std/proc.mora" => Some(include_str!("../std/proc.mora")),
-        "std/json" | "std/json.mora" => Some(include_str!("../std/json.mora")),
-        "std/os" | "std/os.mora" => Some(include_str!("../std/os.mora")),
-        "std/io" | "std/io.mora" => Some(include_str!("../std/io.mora")),
-        _ => None,
-    }
-}

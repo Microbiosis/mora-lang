@@ -178,7 +178,7 @@ impl ModuleSourceProvider for CompileTimeSourceProvider {
                 module.text.clone(),
             ));
         }
-        if let Some(source) = crate::resolve_std_module(&canonical) {
+        if let Some(source) = crate::common::source::resolve_std_module(&canonical) {
             return Ok(self.resolved(
                 format!("std:{canonical}"),
                 canonical,

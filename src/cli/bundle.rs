@@ -38,7 +38,7 @@ fn encode_opt_level(opt: Option<OptLevel>) -> u8 {
 
 /// 解析一个 import 路径为源码：内嵌 std → cwd 相对路径 → 入口文件所在目录相对路径。
 fn load_import_source(path: &str, base_dir: Option<&Path>) -> MoraResult<String> {
-    if let Some(std_src) = crate::resolve_std_module(path) {
+    if let Some(std_src) = crate::common::source::resolve_std_module(path) {
         return Ok(std_src.to_string());
     }
     let direct = Path::new(path);

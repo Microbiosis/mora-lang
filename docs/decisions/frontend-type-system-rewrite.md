@@ -2,6 +2,8 @@
 
 **Date**: 2026-12-04
 
+**Clarified**: 2026-12-13（D1–D5 依赖白名单收敛）
+
 **Version**: v0.x 前端/类型系统 cutover
 
 **Status**: Accepted
@@ -30,7 +32,7 @@
 | 文档 / 条款 | 修订内容 |
 |---|---|
 | `docs/mora-spec.md`（语言语义正本） | 按本 ADR 重写冲突条款：语法 v2、效果行文法与命名空间、数值 Result、ModuleGraph、运行期仅消费预编译 `ControlProgram`、卫生宏、结构化诊断、lowering 结论消费与 v7；删除 `eval` 与运行期代码数据语义，不得只补实现说明而保留旧语义 |
-| `docs/core-kernel-contract.md` 文档头、§1/§1.1、§2–§6、§10–§11 | 目标管线增加 ModuleGraph 与编译期宏；`TypeckResults` 唯一 home 改为 `src/common/`；`lower_typed` 改为消费中立类型结论；依赖方向移除 `common → error`；删除 `SourceCompiler`、`eval` 与未预编译模块依赖路径，runtime 唯一入口为预编译 `ControlProgram` v7；阶段映射与 R5 相位退役写入契约头/§1.1；守卫与锁死签名同步迁移 |
+| `docs/core-kernel-contract.md` 文档头、§1/§1.1、§2–§6、§10–§11 | 目标管线增加 ModuleGraph 与编译期宏；`TypeckResults` 唯一 home 改为 `src/common/`；`lower_typed` 改为消费中立类型结论；依赖方向按本 ADR §3.1 完整白名单迁移（移除 `common → error`，显式登记 app/pipeline/runtime 边）；删除 `SourceCompiler`、`eval` 与未预编译模块依赖路径，runtime 唯一入口为预编译 `ControlProgram` v7；阶段映射与 R5 相位退役写入契约头/§1.1；守卫与锁死签名按本 ADR §4.2 中立错误契约同步迁移 |
 | `docs/decisions/library-declaration-only.md` §3 第 2、4 条 | 保留“库模块顶层声明化、违规编译期拒绝、模块体不执行”的实质政策；把 `import`/`export`/`task main` 的判定迁移到 `mod`/`use`/`pub`/`fn main`，纳入 ModuleGraph；删除 `SourceCompileMode::Import` 动态导入路径 |
 | `docs/decisions/strong-typing-policy.md` §2.2 第 7 项、§6 第 5 项 | `dict<K,V>` 不再整体保留未知方法运行期豁免：静态键集合已知时按静态方法/键解析，未知成员编译期拒绝；动态键集合保留显式动态分派 |
 | `docs/decisions/strong-typing-policy.md` §3.3 | 明确该条只约束隐式数值提升；显式 `as` 的静态类型与错误通道由本 ADR §6.4 定义 |
@@ -112,17 +114,28 @@ CST 增量重解析
 
 ### 3.1 依赖方向
 
-- `common`：纯数据与中立契约，不依赖 `error`、`typeck`、`value`、`runtime`。
-- `syntax`：只依赖 `common`。
-- `hir`：依赖 `syntax`、`common`。
-- `macro`：依赖 `hir`、`common`。
-- `typeck`：依赖 `hir`、`common`，不依赖 `value`、`runtime`。
-- `mir/lower`：依赖 `hir`、`common`、`mir`，不依赖 `typeck` 求解器 crate。
-- `lsp`：依赖 `syntax`、`hir`、`typeck` 的只读分析 API，不依赖 `runtime`、`value`。
-- `pipeline`：唯一编排入口。
-- `runtime`：只消费 `ControlProgram`。
+下表是**完整的逻辑层白名单**，不是示例。`A → B` 仅当 B 出现在 A 的“允许依赖”列中才合法；每行显式包含同层依赖。未知逻辑层、未列出的逻辑边以及生产代码到 `test_support` 的依赖一律 fail closed，不得用当前实现反向扩展白名单。
+
+| 逻辑层 | 生产文件映射 | 允许依赖 | 边界 |
+|---|---|---|---|
+| `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/migrate/**`、`src/bin/**`（含 `src/bin/lsp.rs`） | `app`、`common`、`error`、`lsp`、`pipeline`、`runtime`、`syntax` | 进程与 CLI 的 composition root：编排 pipeline、runtime、LSP 与 CLI 关注点；`fmt`/迁移器可直接消费 `syntax`。不得直接依赖 `hir`、`macro`、`typeck`、`mir`、`mir/lower`、`value` 或 `flow`；生产代码不得依赖 `test_support` |
+| `common` | `src/common/**` | `common` | 纯数据与中立契约，不依赖任何其它逻辑层 |
+| `error` | `src/error.rs` | `error`、`common` | `MoraError`/`MoraResult` 仅是运行期、I/O、任务与 CLI 边界错误契约；不承载编译器领域错误 |
+| `syntax` | `src/syntax/**` | `syntax`、`common` | 只依赖中立 source/诊断契约 |
+| `hir` | `src/hir/**` | `hir`、`syntax`、`common` | 拥有 HIR 身份与所有权树，不依赖 typeck、MIR 或 runtime |
+| `macro` | `src/typeck/macros/**` | `macro`、`hir`、`common` | 编译期卫生宏展开只消费 owned HIR 与中立契约 |
+| `typeck` | `src/typeck/**`（排除 `src/typeck/macros/**`） | `typeck`、`hir`、`common` | 生产中立类型结论；不依赖 `error`、`value`、`flow`、`mir` 或 `runtime` |
+| `mir` | `src/mir/**`（排除 `src/mir/control/lower/**`） | `mir`、`common` | 非 lower MIR，包括 control IR、优化与 codec；可依赖 `common` 的中立 IR/builtin 契约，不依赖 `hir`、`typeck`、`error`、`value`、`flow` 或 `runtime` |
+| `mir/lower` | `src/mir/control/lower/**` | `mir/lower`、`hir`、`common`、`mir` | 只消费 `TypedHirProgram` 与 `common` 结论；不依赖 typeck 求解器、`error`、`value`、`flow` 或 `runtime` |
+| `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`common` | `typeck` 仅可通过只读分析 API 消费；`common` 仅限中立 `Diagnostic`、JSON、source、version 与 builtin metadata 契约。禁止 `lsp → runtime/value/flow/error` |
+| `pipeline` | `src/pipeline.rs` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` | 唯一编译编排入口；不依赖 `app`、`lsp`、`runtime`、`error`、`value` 或 `flow` |
+| `runtime` | `src/runtime/**`、`src/value.rs`、`src/value/**`、`src/flow.rs`、`src/flow/**` | `runtime`、`common`、`error`、`mir` | `runtime → common` 与 `runtime → error` 是允许的支持边；`runtime → mir` 仅限 `mir::control` 的预编译 `ControlProgram` 与中立元数据，不含 `mir/lower`。禁止 `runtime → syntax/hir/typeck`。`value` 与 `flow` 是 runtime 内部物理模块，不是独立逻辑层；其公共 Rust 路径可迁入 runtime 而不产生新逻辑层 |
+
+`src/test_support.rs`、`tests.rs`、`test.rs` 与 `#[cfg(test)]` 代码属于测试支撑，不映射为生产逻辑层；守卫必须拒绝任何生产文件到 `test_support` 的边。`src/lib.rs` 仅承担 crate-root 模块装配，归入 `app`；`pub mod` 声明本身不构成依赖边，且不得借此引入额外生产依赖。
 
 **精确边界**：`TypeckResults` 作为中立数据契约位于 `common`；`typeck` 是生产者，`mir/lower` 消费 `common` 中的结论数据。`mir/lower` 不导入 `crate::typeck`，但必须消费类型结论，不得回退到动态名字猜测或静默降级。
+
+**守卫证明范围**：常驻守卫证明上述逻辑层 DAG 无环，并强制 runtime 与前端之间、pipeline 与运行期之间以及生产代码与 `test_support` 之间的显式边界。它不把 `value`、`flow`、`vm`、scheduler 等 runtime 内部物理模块当作独立逻辑层，也不宣称 runtime 模块级 DAG 已证明。未来若要强制 runtime 模块级无环，必须先 Accepted runtime 子层契约与完整邻接表，再扩展守卫；不得从当前 runtime 依赖反推子层白名单。
 
 ## 4. 中立核心契约
 
@@ -139,8 +152,23 @@ CST 增量重解析
 - v2 中立位置类型 `SourceSpan` 保留 `SourceId` 与字节区间，并通过 `SourceText` 映射到行/列，支持跨文件 primary/secondary labels；旧 point-only `Span` 仅限 cutover 前 legacy 管线，不得进入新的中立诊断契约。
 - `Diagnostic` 包含稳定 `code`、severity、message、labels、notes、suggestions。
 - CLI 与 LSP 共用同一诊断模型，不再用字符串拼接作为跨模块契约。
-- `MoraError` 继续承载运行期、I/O、任务与序列化错误；编译期诊断使用 `common::Diagnostic`。`error` 依赖 `common`，不再形成 `common ↔ error` 循环。
+- `MoraError` 继续承载运行期、I/O、任务与 CLI 边界错误；编译期诊断使用 `common::Diagnostic`。`error` 依赖 `common`，不再形成 `common ↔ error` 循环。
 - 内部 `Unknown` 与 `Type::Error` 不得泄漏到用户类型注解、公共签名或 LSP 展示层。
+
+**中立编译器错误契约**：编译器各领域拥有不依赖 `error` 的错误类型：`HirLowerError`、`ModuleParseError`、`TypeError`、`LoweringError`、`VerifyError`、`CodecError` 与 `PipelineError`。它们保留结构化 `Diagnostic`/`SourceSpan`，但不得包含 `MoraError`，也不得通过 `error` 重导出。`PipelineError` 只聚合模块、HIR、类型与 lowering/verify 领域错误；`LoweringError` 可聚合 `VerifyError`，`CodecError` 可聚合 `VerifyError`。`compile_source` 及其 diagnostics 变体统一返回 `PipelineError`，不得保留返回 `MoraResult` 的并行编译入口。
+
+相关锁死签名为：
+
+```rust
+pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> Result<CompiledProgram, PipelineError>;
+pub fn check_source(source: &str, modules: Option<&VirtualModules>) -> Result<(TypedHirProgram, usize), PipelineError>;
+pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> Result<ControlProgram, LoweringError>;
+pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError>;
+pub(crate) fn encode_package(pkg: &CompiledPackage) -> Result<Vec<u8>, CodecError>;
+pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError>;
+```
+
+`MoraError` 仍是运行期、I/O、任务与 CLI 边界错误；只有 `app` composition root 可把上述中立领域错误显式投影为 `MoraError`、CLI 输出与退出码。投影实现不得放回 `error` 或编译器层，也不得引入兼容 re-export、旧签名别名或双轨错误 API。
 
 ### 4.3 类型结论
 
@@ -307,14 +335,16 @@ let callback: fn(int) -> int io
 - CST 增量重解析；HIR 与类型检查全量确定性重建。
 - 生产入口 fail-closed；LSP 使用独立 partial 分析模式。
 - LSP 只读 `AnalysisSnapshot` 与 `Diagnostic`，请求期不重新解析/推断。
-- LSP 不依赖 runtime/value；补全、hover、跳转、引用、重命名、语义高亮消费中立分析 API。
+- LSP 可依赖 `common` 的中立 `Diagnostic`、JSON、source、version 与 builtin metadata 契约；补全、hover、跳转、引用、重命名、语义高亮消费中立分析 API。
+- LSP 禁止依赖 `runtime`、`value`、`flow` 与 `error`；不得通过 re-export 绕过该边界。
 - 重命名改为作用域感知，坐标统一到唯一位置转换入口。
 
 ## 10. Lowering 与字节码
 
-- `lower_typed` 消费 `TypedHirProgram` 与 `common` 中的结构化 `TypeckResults`。
+- `lower_typed` 消费 `TypedHirProgram` 与 `common` 中的结构化 `TypeckResults`，失败返回 `LoweringError`。
 - 数值转换、方法解析、Tensor 形状/设备、效果行、宏展开来源必须由结论驱动。
 - 不允许 lowering 通过字符串名字猜测、动态回退或静默降级掩盖类型结论缺失。
+- MIR 结构校验 `verify_program` 返回 `VerifyError`；`MORABC02` 的 `encode_package`/`decode_package` 返回 `CodecError`，不得使用 `MoraResult`。
 - `MORABC02` 升为 v7；旧版本在解码前明确拒绝，不保留旧解码分支。
 - 新字节码载荷记录必要的类型/方法/转换计划，运行期仍只执行 `ControlProgram`。
 - `let mut` 降低为可变局部槽；重新赋值使用 `StoreLocal`，不重新绑定符号身份。Perceus/FBIP 仅在旧值已死且唯一所有权时复用存储，不得破坏别名或控制流合并。
@@ -362,6 +392,7 @@ let callback: fn(int) -> int io
 | `compile_repl_chunk`、`compile_eval_source` | 删除 | 无替代入口 |
 | `Value::Code` | 删除变体与显示/序列化分支 | 仅保留编译期宏模板表示 |
 | `preserve_globals_at_exit` | 删除字段、codec 载荷与 liveness/opt 分支 | 无替代开关 |
+| `compile_source`、`check_source`、`lower_typed`、`verify_program`、`encode_package`/`decode_package` | 错误通道从 `MoraResult` 或含 `MoraError` 的聚合错误统一改为 §4.2 中立领域错误 | 调用方直接匹配领域错误；仅在 `app` composition root 投影为 `MoraError`/CLI 输出；不保留旧签名、re-export 或双轨错误 API |
 
 ## 13. 规范级完成不变量
 
@@ -373,7 +404,7 @@ let callback: fn(int) -> int io
 - `ALLOW` 保持为空；不得为 R0–R5 登记临时豁免或兼容分支。
 - `CUTOVER_COMPLETE = true` 表示既有 C2d 结构收口基线，不表示本重写进度；R0–R5 进度只记录在 Descriptive 迁移计划。
 - 本重写的完成判据是 §13 不变量与迁移计划 A1–A12。
-- R5 必须在单一变更集内完成新栈接线、旧路径删除、守卫翻转、字节码 v7 与相位机制退役；`CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 一并删除，依赖方向、无 `SourceCompiler`、v7 拒绝旧版等永久结构断言折叠为 `core_architecture_guard` 的常驻断言。
+- R5 必须在单一变更集内完成新栈接线、旧路径删除、守卫翻转、字节码 v7 与相位机制退役；`CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 一并删除，§3.1 完整逻辑层白名单、无 `SourceCompiler`、v7 拒绝旧版等永久结构断言折叠为 `core_architecture_guard` 的常驻断言。
 
 1. 所有静态可判定错误在编译期拒绝，不得以运行期兜底或隐式降级掩盖。
 2. `TypeckResults` 位于 `common`，由 `typeck` 生产、`mir/lower` 强制消费；结论缺失必须 fail closed。
@@ -384,6 +415,9 @@ let callback: fn(int) -> int io
 7. 旧 lexer、parser、typeck、formatter 与运行期宏在 cutover 时删除，不保留双轨生产入口。
 8. `SourceCompiler`、`eval`/REPL 动态源码编译、运行期 `quote`/`read`/`quasiquote` 与未预编译模块依赖全部删除；REPL CLI 与 helper 不保留。
 9. `Value::Code` 与 `preserve_globals_at_exit` 全部删除，不保留无生产者数据表示或死开关。
+10. 所有生产 Rust 文件必须映射到 §3.1 的唯一逻辑层；未知逻辑层、未列出的逻辑边与生产代码到 `test_support` 的依赖全部 fail closed，逻辑层 DAG 必须无环。
+11. 编译器、MIR 与 codec 公共入口统一返回 §4.2 中立领域错误；`MoraError` 仅在运行期/I/O/CLI 边界使用，领域错误到 `MoraError` 的投影只发生在 `app`，不得保留兼容 re-export 或双轨错误 API。
+12. `value`/`flow` 始终是 runtime 内部物理模块；在 runtime 子层契约与完整邻接表被 Accepted 前，守卫只证明 §3.1 逻辑层无环与显式 runtime 边界，不得宣称 runtime 模块级 DAG 已证明。
 
 ## 14. 与既有计划的关系
 
@@ -413,7 +447,7 @@ let callback: fn(int) -> int io
 
 - [x] `docs/mora-spec.md`：同步语法 v2、效果行文法、数值 Result、ModuleGraph、卫生宏、诊断与 v7；删除 `eval` 与运行期代码数据语义。
 - [x] `docs/mora-spec.md` §1.1、§11.7、§14 与 `docs/influences.md`：移除运行期同像性设计目标，编译期卫生宏单独立项。
-- [x] `docs/core-kernel-contract.md`：更新管线、锁死签名、依赖方向、`TypeckResults` home、字节码与删除清单；删除 `SourceCompiler` 与未预编译模块依赖路径；写入 R0–R5 子阶段映射，并在 R5 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制。
+- [x] `docs/core-kernel-contract.md`：按本 ADR §3.1 完整白名单与 §4.2 中立错误签名更新管线、锁死签名、依赖方向、`TypeckResults` home、字节码与删除清单；删除 `SourceCompiler` 与未预编译模块依赖路径；写入 R0–R5 子阶段映射，并在 R5 删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制。
 - [x] `docs/decisions/macro-expansion-phase.md`：标记为 Superseded by `ADR-frontend-type-system-rewrite`，移除运行期宏作为现行契约的表述。
 - [x] `docs/decisions/strong-typing-policy.md`：修订 dict 未知方法豁免与显式 `as` 条款。
 - [x] `docs/decisions/library-declaration-only.md`：保留声明化政策，迁移 `mod`/`use`/`pub`/`fn main` 判定并纳入 ModuleGraph。
@@ -440,7 +474,7 @@ let callback: fn(int) -> int io
 - [x] `tests/unit_stmt_regfile.rs`：移除 `ControlProgram` 构造中的 `preserve_globals_at_exit` 字段。
 - [x] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
 - [ ] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。
-- [ ] `tests/core_architecture_guard.rs`：更新依赖禁止边、API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；R5 在同一变更集内删除 phase 常量/ALLOW/完成判据，并改写为常驻结构断言。
+- [ ] `tests/core_architecture_guard.rs`：以 §3.1 完整逻辑层白名单替换依赖禁止边，覆盖 `crate::`/`mora::`、生产文件 total mapping、未知层、未列边、逻辑环与生产 `test_support` 依赖；同步 §4.2 API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；R5 在同一变更集内删除 phase 常量/ALLOW/完成判据，并改写为常驻结构断言。
 - [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。
 - [x] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
 - [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1 登记测试删除/迁移，断言登记数等于基线差值且原因非空。

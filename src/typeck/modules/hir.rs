@@ -26,6 +26,8 @@ use crate::typeck::solver::{
     EffectSignature, FnParamSpec, HMInference, ImplMethodTypeSig, TraitMethodTypeSig, TraitTypeDef,
 };
 
+use super::error::ModuleError;
+
 /// HIR 侧 import 符号预扫描：递归收集 root 顶层 import 的导出符号。
 ///
 /// 与 witness 侧 [`crate::typeck::imports::collect_imported_symbols_with_modules`]
@@ -73,11 +75,11 @@ struct HirProducer;
 impl ModuleProducer for HirProducer {
     type Module = HirProgram;
 
-    fn parse(&self, source: &str) -> crate::error::MoraResult<HirProgram> {
+    fn parse(&self, source: &str) -> Result<HirProgram, ModuleError> {
         let mut ids = NodeIdGen::new();
         // 翻译缺口意味着符号表不可信：按解析失败上报，交由核心统一报错。
         parse_hir(source, &mut ids).map_err(|errors| {
-            crate::error::MoraError::Parse(
+            ModuleError::Parse(
                 errors
                     .into_iter()
                     .map(|error| error.to_string())
@@ -995,14 +997,40 @@ mod tests {
 
     #[test]
     fn hir_import_read_failure_is_reported() {
-        let program = parse_hir_root("mod \"missing_module_xyz.mora\"\n");
+        let path = "missing_module_xyz.mora";
+        let program = parse_hir_root(&format!("mod \"{path}\"\n"));
         let (symbols, errors) = collect_imported_symbols_hir(&program, None);
+        let io_detail = std::fs::read_to_string(path)
+            .expect_err("missing module must fail")
+            .to_string();
         assert!(symbols.env_bindings.is_empty());
         assert_eq!(errors.len(), 1);
-        assert!(
-            errors[0].message.contains("failed to read"),
-            "缺失模块应报读取失败: {}",
-            errors[0].message
+        assert_eq!(
+            errors[0].message,
+            format!("import error: failed to read {path}: {io_detail}")
+        );
+    }
+
+    #[test]
+    fn hir_import_parse_failure_preserves_exact_diagnostic() {
+        let path = "broken_module.mora";
+        let source = "let value =\n";
+        let mut ids = NodeIdGen::new();
+        let parse_errors = parse_hir(source, &mut ids)
+            .err()
+            .expect("invalid source must fail");
+        let parse_detail = parse_errors
+            .iter()
+            .map(|error| error.to_string())
+            .collect::<Vec<_>>()
+            .join("; ");
+        let (symbols, errors) = collect_hir(&format!("mod \"{path}\"\n"), &[(path, source)]);
+
+        assert!(symbols.env_bindings.is_empty());
+        assert_eq!(errors.len(), 1);
+        assert_eq!(
+            errors[0].message,
+            format!("import error: failed to parse {path}: parse error: {parse_detail}")
         );
     }
 }

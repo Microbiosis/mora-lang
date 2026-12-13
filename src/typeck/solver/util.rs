@@ -8,12 +8,21 @@
 //! 两者只依赖 `crate::common::types::Type`（与 `Span`），不持有 HM 状态，因此留在
 //! HM 内部子模块而非 Foundation（`typeck/mod.rs`）—— 保持 `typeck` →
 //! `typeck::solver` 的单向依赖。
-//!
-//! 错误统一归类为 [`MoraError::Typeck`]（`Result<(), MoraError>`）。
+
+use std::fmt;
 
 use crate::common::Span;
 use crate::common::types::Type;
-use crate::error::MoraError;
+
+/// Typechecker-local union validation failure.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UnionCheckError(String);
+
+impl fmt::Display for UnionCheckError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "typeck error: {}", self.0)
+    }
+}
 
 /// v0.75.86: Union 双向 check helper —— 为双向定型 check 模式服务。
 ///
@@ -43,13 +52,11 @@ use crate::error::MoraError;
 /// 实际未实现；Debug 覆盖所有 variant 字段）。
 /// 调用方可自行包装为 [`crate::common::type_error::TypeError`]（行号/列号由调用方注入）。
 ///
-/// v0.75.98: 返回类型从 `Result<(), String>` 改为 `Result<(), MoraError>`——
-/// MoraError 统一计划首次落地（typeck 路径）。错误归类为 [`MoraError::Typeck`]。
-pub fn check_union(actual: &Type, expected: &Type) -> Result<(), MoraError> {
+pub fn check_union(actual: &Type, expected: &Type) -> Result<(), UnionCheckError> {
     let Type::Union(members) = expected else {
         // 设计错误：调用方应在 dispatch 之前 match expected 是 Union。
         // 返回描述性错误而非 panic——上层 match 错误会自己 panic。
-        return Err(MoraError::Typeck(format!(
+        return Err(UnionCheckError(format!(
             "check_union misuse: expected must be Union, got {:?}",
             expected
         )));
@@ -64,7 +71,7 @@ pub fn check_union(actual: &Type, expected: &Type) -> Result<(), MoraError> {
             return Ok(());
         }
     }
-    Err(MoraError::Typeck(format!(
+    Err(UnionCheckError(format!(
         "expected subtype of `{:?}`, got `{:?}`",
         members[0], actual,
     )))
@@ -149,11 +156,11 @@ mod tests {
     #[test]
     fn check_union_no_member_matches_returns_err_msg() {
         let union_ty = Type::Union(vec![Type::Int, Type::String]);
-        let err = check_union(&Type::Float, &union_ty).unwrap_err();
-        // v0.75.98: MoraError 替代 String——通过 Display 检查子串
-        let msg = err.to_string();
-        assert!(msg.contains("expected subtype of"));
-        assert!(msg.contains("got"));
+        let err: UnionCheckError = check_union(&Type::Float, &union_ty).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "typeck error: expected subtype of `Int`, got `Float`"
+        );
     }
 
     #[test]
@@ -161,14 +168,19 @@ mod tests {
         let union_ty = Type::Union(vec![Type::Int, Type::String]);
         let err = check_union(&Type::Float, &union_ty).unwrap_err();
         // 第一个 failing member 是 Int（Float subtype Float OK 但 Float <: Int 失败）
-        assert!(err.to_string().contains("Int"));
+        assert_eq!(
+            err.to_string(),
+            "typeck error: expected subtype of `Int`, got `Float`"
+        );
     }
 
     #[test]
     fn check_union_misuse_returns_err_when_expected_not_union() {
-        let err = check_union(&Type::Int, &Type::Int).unwrap_err();
-        // v0.75.98: 通过 Display 检查 misuse 字符串
-        assert!(err.to_string().contains("check_union misuse"));
+        let err: UnionCheckError = check_union(&Type::Int, &Type::Int).unwrap_err();
+        assert_eq!(
+            err.to_string(),
+            "typeck error: check_union misuse: expected must be Union, got Int"
+        );
     }
 
     // ─── join_types 测试 ───

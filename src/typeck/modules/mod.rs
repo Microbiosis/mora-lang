@@ -27,6 +27,8 @@ use crate::hir::HirProgram;
 use crate::hir::typed::ImportedModuleInfo;
 use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, TraitTypeDef};
 
+use self::error::ModuleError;
+
 /// 编译期虚拟模块表：`import` 路径到源码的显式映射。
 ///
 /// 查找顺序（见 [`load_module_source`]）：
@@ -35,6 +37,8 @@ use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, Tra
 /// 3. 文件系统（路径按 import 串原样读取）。
 pub type VirtualModules = HashMap<String, String>;
 
+/// Typechecker-local module source and parse errors.
+mod error;
 /// Compile-time module graph validation and deterministic export projection.
 pub mod graph;
 /// HIR producer：parse_hir -> Vec<ModuleDecl> 与 lowering 元信息投影。
@@ -292,7 +296,7 @@ pub(crate) trait ModuleProducer {
     type Module;
 
     /// 把源码解析成模块 AST；失败返回统一错误（核心统一包成 import 诊断）。
-    fn parse(&self, source: &str) -> crate::error::MoraResult<Self::Module>;
+    fn parse(&self, source: &str) -> Result<Self::Module, ModuleError>;
 
     /// 模块的顶层 import 路径（保持出现顺序）。
     fn import_paths(&self, module: &Self::Module) -> Vec<String>;
@@ -439,14 +443,14 @@ fn collect_imported_symbols_cached<P: ModuleProducer>(
 pub(crate) fn load_module_source(
     path: &str,
     virtual_modules: Option<&VirtualModules>,
-) -> crate::error::MoraResult<String> {
+) -> Result<String, ModuleError> {
     if let Some(source) = virtual_modules.and_then(|modules| modules.get(path)) {
         return Ok(source.clone());
     }
     if let Some(std_source) = crate::common::source::resolve_std_module(path) {
         return Ok(std_source.to_string());
     }
-    std::fs::read_to_string(path).map_err(crate::error::MoraError::from)
+    std::fs::read_to_string(path).map_err(ModuleError::Io)
 }
 
 /// 共享核心：把中性声明投影成 ImportedModuleSymbols。

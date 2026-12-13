@@ -221,6 +221,10 @@
       "class": "Contract",
       "note": "Unit contract tests for typeck/model/hint.rs."
     },
+    "src/typeck/modules/error.rs": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 3b regressions for typeck-local module I/O and parse error formatting."
+    },
     "src/typeck/modules/hir.rs": {
       "class": "Contract",
       "note": "Unit contract tests for typeck/modules/hir.rs."
@@ -1492,6 +1496,22 @@
     }
   },
   "overrides": {
+    "src/typeck/modules/hir.rs::hir_import_read_failure_is_reported": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 3b pins the exact unprefixed filesystem detail in import read diagnostics."
+    },
+    "src/typeck/modules/hir.rs::hir_import_parse_failure_preserves_exact_diagnostic": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 3b pins the exact import parse diagnostic while replacing the shared error API."
+    },
+    "src/typeck/solver/util.rs::check_union_no_member_matches_returns_err_msg": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 3b pins the exact no-member union diagnostic while replacing the shared error API."
+    },
+    "src/typeck/solver/util.rs::check_union_misuse_returns_err_when_expected_not_union": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 3b pins the exact union misuse diagnostic while replacing the shared error API."
+    },
     "tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax": {
       "class": "Regression",
       "note": "R5-2 Fix Round 2 regresses mora build constructing root CST/HIR during import collection before ModuleGraph cycle validation."

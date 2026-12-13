@@ -91,6 +91,7 @@ use crate::common::results::{
     CastConclusion, CastKind, MethodOwner, MethodResolution as ResultMethodResolution,
     MethodReturnKey, TraitResolution,
 };
+use crate::common::type_error::TypeError;
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{DeviceType, DimExpr, GenericParamKind, ShapeType, Type, TypeVarId};
@@ -102,7 +103,6 @@ use crate::hir::{
     HirProgram, HirSelectArm, HirSliceAxis, HirSpawnTarget, HirStmt, HirStmtKind, HirUnpackBinding,
     NodeIdRef,
 };
-use crate::typeck::TypeError;
 use crate::typeck::kernel::KernelArgExpectation;
 use crate::typeck::modules::ImportedModuleSymbols;
 use crate::typeck::rules::tensor as tensor_rules;

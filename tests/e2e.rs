@@ -111,7 +111,7 @@ fn e2e_loop_bodies_are_typechecked() {
         let (_, ws) = mora::test_support::pipeline::compile_and_opt(src, None).expect("compile");
         mora::test_support::pipeline::errors_of(&ws)
             .iter()
-            .map(mora::typeck::format_error)
+            .map(mora::common::type_error::format_error)
             .collect()
     };
     // 未定义变量在 for 体内必须报错
@@ -646,7 +646,7 @@ fn builtin_module_objects_pass_typeck() {
             "模块对象 {} 不应在 typeck 报错: {:?}",
             name,
             errs.iter()
-                .map(mora::typeck::format_error)
+                .map(mora::common::type_error::format_error)
                 .collect::<Vec<_>>()
         );
     }
@@ -743,7 +743,7 @@ fn e2e_if_then_block_and_single_stmt_forms() {
         E2eResult::TypeErrors(errs) => panic!(
             "type errors: {:?}\n---\n{src}",
             errs.iter()
-                .map(mora::typeck::format_error)
+                .map(mora::common::type_error::format_error)
                 .collect::<Vec<_>>()
         ),
     };

@@ -18,6 +18,7 @@ use super::providers::position::LspPositionIndex;
 use super::transport;
 use crate::common::json::{JsonParser as Parser, JsonValue as Value};
 use crate::common::lock::lock_or_recover;
+use crate::common::type_error::TypeError;
 
 pub struct Server {
     docs: Mutex<CachedDocumentTree>,
@@ -706,7 +707,7 @@ fn has_compact_position_suffix(message: &str) -> bool {
 
 /// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按 UTF-16 列给）。
 fn type_error_diagnostic(
-    error: &crate::typeck::TypeError,
+    error: &TypeError,
     text: &str,
     positions: &LspPositionIndex,
 ) -> Diagnostic {

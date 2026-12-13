@@ -74,7 +74,10 @@ fn run(source: &str) -> mora::value::Value {
         .unwrap_or_else(|e| panic!("compile failed: {e}\n{source}"));
     let errors = mora::test_support::pipeline::errors_of(&witnesses);
     if !errors.is_empty() {
-        let rendered: Vec<String> = errors.iter().map(mora::typeck::format_error).collect();
+        let rendered: Vec<String> = errors
+            .iter()
+            .map(mora::common::type_error::format_error)
+            .collect();
         panic!("typecheck failed:\n{}\n---\n{source}", rendered.join("\n"));
     }
     let program = Arc::new(program);

@@ -22,6 +22,7 @@ use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
+use crate::common::type_error::{TypeError, format_error};
 use crate::error::{MoraError, MoraResult};
 use crate::hir::program::HirProgram;
 use crate::hir::typed::TypedHirProgram;
@@ -29,7 +30,6 @@ use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::mir::control::lower::lower_typed;
 use crate::mir::control::{ControlProgram, OptLevel, optimize_program, verify_program};
 use crate::syntax::green::GreenNode;
-use crate::typeck::TypeError;
 use crate::typeck::elaborate;
 use crate::typeck::modules::VirtualModules;
 use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
@@ -123,7 +123,7 @@ impl std::fmt::Display for PipelineError {
             PipelineError::Typeck(errors) => {
                 let text = errors
                     .iter()
-                    .map(crate::typeck::format_error)
+                    .map(format_error)
                     .collect::<Vec<_>>()
                     .join("\n");
                 write!(f, "{text}")

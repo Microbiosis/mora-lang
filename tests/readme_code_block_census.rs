@@ -47,7 +47,7 @@ fn d117_census_of_readme_mora_blocks() {
             Ok((_prog, witnesses)) => {
                 let type_errors = mora::test_support::pipeline::errors_of(&witnesses);
                 if !type_errors.is_empty() {
-                    let msg = mora::typeck::format_error(&type_errors[0]);
+                    let msg = mora::common::type_error::format_error(&type_errors[0]);
                     bad.push(format!("README 行 {line} 类型检查失败: {msg}"));
                 }
             }

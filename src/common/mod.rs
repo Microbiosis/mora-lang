@@ -23,6 +23,7 @@ pub mod span;
 pub mod sync;
 pub mod sys;
 pub mod trait_info;
+pub mod type_error;
 pub mod types;
 pub mod version;
 

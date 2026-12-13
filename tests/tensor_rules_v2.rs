@@ -26,7 +26,7 @@ fn elaborate(source: &str) -> TypedHirProgram {
     elaborate_program(parse(source), None).expect("tensor fixture must elaborate")
 }
 
-fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
+fn messages(errors: &[mora::common::type_error::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()
 }
 

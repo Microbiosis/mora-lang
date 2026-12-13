@@ -12,12 +12,12 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::common::type_error::TypeError;
 use crate::common::types::EffectRow;
 use crate::common::types::TypeHint;
 use crate::common::types::{EnumTypeDef, StructFieldTypeDef, StructTypeDef, Type};
 use crate::hir::typed::{ImportedModuleInfo, ImportedStructMeta};
 use crate::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
-use crate::typeck::TypeError;
 use crate::typeck::modules::{
     ImportedModuleSymbols, ModuleDecl, ModuleDeclKind, ModuleProducer, VirtualModules,
     collect_imported_symbols_with_infos_via,

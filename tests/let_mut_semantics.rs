@@ -5,7 +5,7 @@ use std::sync::Arc;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::test_support::pipeline;
 
-fn type_errors(source: &str) -> Vec<mora::typeck::TypeError> {
+fn type_errors(source: &str) -> Vec<mora::common::type_error::TypeError> {
     let (_program, errors) = pipeline::compile(source).expect("compile mutability probe");
     errors
 }

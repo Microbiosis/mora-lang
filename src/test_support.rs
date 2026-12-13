@@ -401,12 +401,12 @@ impl Drop for TempFile {
 /// - 旧类型检查器返回诊断列表；这里用
 ///   [`pipeline::errors_of`] 投影（诊断在第一次 `compile` 时已算好，不重复推断）。
 pub mod pipeline {
+    use crate::common::type_error::TypeError;
     use crate::error::{MoraError, MoraResult};
     use crate::mir::control::{
         BasicBlock, BlockId, ControlFunction, ControlProgram, ControlTerminator, FnId,
         FunctionKind, KillMask, OptLevel, SymbolTable,
     };
-    use crate::typeck::TypeError;
 
     /// 契约一致的空程序：入口函数存在，且是一个直接 `return nil` 的合法 CFG。
     ///

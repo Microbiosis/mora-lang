@@ -13,10 +13,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+use crate::common::type_error::format_error;
 use crate::mir::control::{ControlProgram, FnId, OptLevel};
 use crate::runtime::scheduler::{TaskContext, TaskScheduler};
 use crate::runtime::vm::{execute_program, list_zero_arg_test_tasks, run_task_by_id};
-use crate::typeck::format_error;
 
 const SKIP_DIRS: &[&str] = &[
     ".git",

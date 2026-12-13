@@ -7,7 +7,7 @@
 //! - unify：约束与替换（Constraint / SpannedConstraint / Substitution / solve_spanned）
 //! - generalize：let 泛化与自由变量收集
 //! - env：词法类型环境
-//! - error：内部诊断（对外经 error::to_external 转 typeck::TypeError）
+//! - error：内部诊断（对外经 error::to_external 转 common::type_error::TypeError）
 //! - row：效果行多态（FreshVars / unify_row / bind_row / rename_row / apply_row）
 //! - omega：符号维度代数
 

@@ -4,7 +4,7 @@
 //! variants surfaces diagnostics in the shape consumed by CLI `--check`
 //! and the LSP server.
 
-use mora::typeck::TypeError;
+use mora::common::type_error::TypeError;
 
 fn typecheck(src: &str) -> Vec<TypeError> {
     let (_func, witnesses) =

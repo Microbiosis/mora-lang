@@ -17,8 +17,8 @@
 
 #![allow(dead_code)]
 
+use mora::common::type_error::{TypeError, format_error};
 use mora::runtime::vm::{execute_program, run_main_task};
-use mora::typeck::{TypeError, format_error};
 use mora::value::Value;
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex};

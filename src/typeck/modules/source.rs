@@ -12,7 +12,7 @@ use std::sync::Mutex;
 
 use crate::common::ids::{ModuleId, SourceId};
 use crate::common::source::{SourceProvider, SourceText};
-use crate::typeck::TypeError;
+use crate::common::type_error::TypeError;
 
 use super::VirtualModules;
 

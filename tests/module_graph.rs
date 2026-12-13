@@ -24,7 +24,7 @@ fn virtual_modules(entries: &[(&str, &str)]) -> VirtualModules {
         .collect()
 }
 
-fn error_text(errors: &[mora::typeck::TypeError]) -> String {
+fn error_text(errors: &[mora::common::type_error::TypeError]) -> String {
     errors
         .iter()
         .map(|error| error.message.as_str())

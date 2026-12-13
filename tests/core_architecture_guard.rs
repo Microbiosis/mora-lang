@@ -1682,6 +1682,35 @@ fn version_and_std_source_contracts_live_only_in_common() {
 }
 
 #[test]
+fn public_type_errors_live_only_in_common() {
+    let common = read_text("src/common/type_error.rs");
+    assert!(common.contains("pub struct TypeError {"));
+    assert!(common.contains("pub fn format_error("));
+
+    let typeck = read_text("src/typeck/mod.rs");
+    for forbidden in [
+        "pub struct TypeError {",
+        "pub fn format_error(",
+        "pub use crate::common::type_error",
+    ] {
+        assert!(
+            !typeck.contains(forbidden),
+            "typeck must not retain or re-export public type errors: {forbidden}"
+        );
+    }
+
+    let error = read_text("src/error.rs");
+    assert!(
+        !error.contains("crate::typeck"),
+        "error must not depend on typeck"
+    );
+    assert!(error.contains("crate::common::type_error"));
+
+    let solver = read_text("src/typeck/solver/error.rs");
+    assert!(solver.contains("pub enum TypeError {"));
+}
+
+#[test]
 fn lsp_builtin_metadata_does_not_depend_on_flow() {
     let mut violations = Vec::new();
     for file in src_files()

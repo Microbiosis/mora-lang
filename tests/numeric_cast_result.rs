@@ -5,6 +5,7 @@ use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
 use mora::common::results::{CastConclusion, CastKind, MethodOwner, TraitDispatchSurface};
+use mora::common::type_error::TypeError;
 use mora::common::types::Type;
 use mora::common::{CastPlan, DType, ScalarValue};
 use mora::error::MoraError;
@@ -14,7 +15,6 @@ use mora::hir::{
 use mora::mir::control::{OptLevel, lower_typed, verify_program};
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
-use mora::typeck::TypeError;
 use mora::value::Value;
 
 fn parse(source: &str) -> HirProgram {

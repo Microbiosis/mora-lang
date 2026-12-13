@@ -313,11 +313,11 @@ fn format_location(f: &mut std::fmt::Formatter<'_>, span: &Option<Span>) -> std:
 
 impl std::error::Error for TypeError {}
 
-/// 内部 HM 错误 → 对外 `typeck::TypeError`（CLI 诊断 / LSP diagnostics 的公共形状）。
+/// 内部 HM 错误 → 对外 `common::type_error::TypeError`（CLI 诊断 / LSP diagnostics 的公共形状）。
 ///
 /// 每个变体的结构化字段映射到最有用的 expected/actual 对；WithHint 递归后再补 hint。
-pub fn to_external(err: TypeError) -> crate::typeck::TypeError {
-    use crate::typeck::TypeError as ExternalError;
+pub fn to_external(err: TypeError) -> crate::common::type_error::TypeError {
+    use crate::common::type_error::TypeError as ExternalError;
     if let TypeError::WithHint { inner, hint } = err {
         let mut external = to_external(*inner);
         external.hint = Some(hint);

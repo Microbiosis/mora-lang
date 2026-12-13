@@ -33,7 +33,7 @@
 //! —— 若只放宽形参而仍返回 `Dict(k, v)`，存进去的 `Any` 与声明的 `v`
 //! 会对不上，`e["b"]` 又会被按 `v` 复查而报错（实测会这样）。
 
-use mora::typeck::format_error;
+use mora::common::type_error::format_error;
 
 fn diagnostics(src: &str) -> Vec<String> {
     let (_f, wits) = mora::test_support::pipeline::compile_and_opt(src, None).expect("应能编译");

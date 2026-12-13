@@ -14,11 +14,11 @@ use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SourceId;
+use crate::common::type_error::TypeError;
 use crate::hir::program::HirProgram;
 use crate::hir::{NodeIdGen, parse_hir_from_cst};
 use crate::lsp::analysis::AnalysisSnapshot;
 use crate::syntax::green::GreenNode;
-use crate::typeck::TypeError;
 use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use crate::typeck::modules::source::{CompileTimeSourceProvider, root_module_id};
 

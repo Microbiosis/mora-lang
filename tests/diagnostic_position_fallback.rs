@@ -29,7 +29,7 @@
 //!
 //! 分界就是**「当场检查」还是「入队后统一求解」**。
 
-use mora::typeck::format_error;
+use mora::common::type_error::format_error;
 
 /// 编译 + typeck，返回渲染后的诊断文本（走真实的 `format_error`）。
 fn diagnostics(src: &str) -> Vec<String> {

@@ -11,10 +11,10 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
 
+use crate::common::type_error::format_error;
 use crate::mir::control::OptLevel;
 use crate::runtime::profiler::{format_chrome_trace_json, global_handle};
 use crate::runtime::vm::{execute_program, run_main_task};
-use crate::typeck::format_error;
 
 fn print_profile_usage() {
     println!("Usage: mora profile <file.mora> [--out <trace.json>] [--summary] [--opt=<0|1|2>]");

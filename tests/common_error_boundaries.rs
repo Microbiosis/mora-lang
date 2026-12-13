@@ -1,8 +1,13 @@
 //! Contract tests for neutral common-domain errors and their MoraError projections.
 
 use mora::common::BinaryOp;
+use mora::common::Span;
+use mora::common::diagnostic::{Diagnostic, Label, Severity, Suggestion};
 use mora::common::dtype::{DType, DTypeError, Device, ScalarError, ScalarValue};
+use mora::common::ids::SourceId;
 use mora::common::kernel_ir::{KernelExpr, KernelIrError, KernelProgram, KernelStmt};
+use mora::common::span::SourceSpan;
+use mora::common::type_error::{TypeError, format_error};
 use mora::error::MoraError;
 use mora::flow::{eval_binary, eval_unary_neg_fbip};
 use mora::value::Value;
@@ -158,4 +163,164 @@ fn projections_preserve_runtime_error_behavior() {
         projected.message(),
         "ctx: cannot negate unsigned integer scalar of dtype 'u8'"
     );
+}
+
+#[test]
+fn public_type_error_constructors_preserve_fields_and_spans() {
+    let plain = TypeError::new(7, "plain message");
+    assert_eq!(plain.line, 7);
+    assert_eq!(plain.column, 0);
+    assert_eq!(plain.message, "plain message");
+    assert_eq!(plain.expected, None);
+    assert_eq!(plain.actual, None);
+    assert_eq!(plain.hint, None);
+    assert_eq!(plain.diagnostic, None);
+
+    let spanned = TypeError::from_span(&Span::new(8, 9), "spanned message");
+    assert_eq!((spanned.line, spanned.column), (8, 9));
+    assert_eq!(spanned.message, "spanned message");
+
+    let detailed = TypeError::from_span_with_detail(
+        &Span::new(10, 11),
+        "span detail",
+        "expected span",
+        "actual span",
+        "span hint",
+    );
+    assert_eq!((detailed.line, detailed.column), (10, 11));
+    assert_eq!(detailed.message, "span detail");
+    assert_eq!(detailed.expected.as_deref(), Some("expected span"));
+    assert_eq!(detailed.actual.as_deref(), Some("actual span"));
+    assert_eq!(detailed.hint.as_deref(), Some("span hint"));
+
+    let detailed = TypeError::with_detail(
+        12,
+        "line detail",
+        "expected line",
+        "actual line",
+        "line hint",
+    );
+    assert_eq!((detailed.line, detailed.column), (12, 0));
+    assert_eq!(detailed.message, "line detail");
+    assert_eq!(detailed.expected.as_deref(), Some("expected line"));
+    assert_eq!(detailed.actual.as_deref(), Some("actual line"));
+    assert_eq!(detailed.hint.as_deref(), Some("line hint"));
+
+    let hinted = detailed.with_hint("replacement hint");
+    assert_eq!(hinted.hint.as_deref(), Some("replacement hint"));
+}
+
+#[test]
+fn public_type_error_formatting_preserves_legacy_diagnostics() {
+    assert_eq!(
+        format_error(&TypeError::new(0, "unknown position")),
+        "Type error (位置未跟踪): unknown position"
+    );
+    assert_eq!(
+        format_error(&TypeError::new(3, "line only")),
+        "Type error at line 3: line only"
+    );
+    assert_eq!(
+        format_error(&TypeError::from_span(&Span::new(4, 5), "spanned")),
+        "Type error at line 4:5: spanned"
+    );
+    assert_eq!(
+        format_error(&TypeError::with_detail(
+            6,
+            "mismatch",
+            "int",
+            "string",
+            "check the annotation",
+        )),
+        "Type error at line 6: mismatch\n  expected: int\n  actual:   string\n  hint:     check the annotation"
+    );
+}
+
+fn structured_type_error() -> (TypeError, Diagnostic) {
+    let source_id = SourceId::new(7);
+    let diagnostic = Diagnostic {
+        code: "E9999".to_string(),
+        severity: Severity::Error,
+        message: "structured message".to_string(),
+        span: SourceSpan::new(source_id, 10, 15),
+        labels: vec![
+            Label::primary(SourceSpan::new(source_id, 10, 12), "primary label"),
+            Label::secondary(SourceSpan::new(source_id, 13, 15), "secondary label"),
+        ],
+        notes: vec!["structured note".to_string()],
+        suggestions: vec![Suggestion::new(
+            SourceSpan::new(source_id, 10, 15),
+            "replacement",
+            "structured suggestion",
+        )],
+    };
+    let error = TypeError {
+        line: 0,
+        column: 0,
+        message: "legacy message".to_string(),
+        expected: None,
+        actual: None,
+        hint: None,
+        diagnostic: Some(diagnostic.clone()),
+    };
+    (error, diagnostic)
+}
+
+#[test]
+fn public_type_error_formatting_preserves_structured_diagnostics() {
+    let (error, _) = structured_type_error();
+    assert_eq!(
+        format_error(&error),
+        "E9999: structured message\n  primary 7 at 10..12: primary label\n  secondary 7 at 13..15: secondary label\n  note: structured note\n  suggestion 7 at 10..15: structured suggestion"
+    );
+}
+
+#[test]
+fn public_type_error_mora_projection_preserves_variants_spans_and_diagnostics() {
+    let legacy = TypeError::from_span_with_detail(
+        &Span::new(4, 5),
+        "legacy mismatch",
+        "int",
+        "string",
+        "legacy hint",
+    );
+    let projected = MoraError::from(legacy.clone());
+    assert_eq!(projected.kind_name(), "typeck");
+    assert_eq!(projected.span(), Some(Span::new(4, 5)));
+    assert_eq!(projected.message(), format_error(&legacy));
+    assert_eq!(
+        projected.to_string(),
+        format!("typeck error: {}", format_error(&legacy))
+    );
+    assert!(matches!(
+        projected,
+        MoraError::Spanned { ref source, .. }
+            if matches!(source.as_ref(), MoraError::Typeck(_))
+    ));
+
+    let unspanned = MoraError::from(TypeError::new(0, "unknown position"));
+    assert_eq!(unspanned.span(), None);
+    assert!(matches!(unspanned, MoraError::Typeck(_)));
+
+    let (structured, diagnostic) = structured_type_error();
+    let projected = MoraError::from(structured.clone());
+    assert_eq!(projected.span(), None);
+    assert_eq!(projected.diagnostics(), &[diagnostic]);
+    assert_eq!(projected.message(), format_error(&structured));
+    assert!(matches!(projected, MoraError::TypeckDiagnostics { .. }));
+
+    let first = TypeError::from_span(&Span::new(8, 9), "first");
+    let (second, diagnostic) = structured_type_error();
+    let projected = MoraError::from_type_errors(&[first.clone(), second.clone()]);
+    assert_eq!(projected.span(), Some(Span::new(8, 9)));
+    assert_eq!(projected.diagnostics(), &[diagnostic]);
+    assert_eq!(
+        projected.message(),
+        format!("{}\n{}", format_error(&first), format_error(&second))
+    );
+    assert!(matches!(
+        projected,
+        MoraError::Spanned { ref source, .. }
+            if matches!(source.as_ref(), MoraError::TypeckDiagnostics { .. })
+    ));
 }

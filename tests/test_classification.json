@@ -387,7 +387,7 @@
     },
     "tests/common_error_boundaries.rs": {
       "class": "Contract",
-      "note": "Contract tests for neutral dtype, scalar, device, and kernel IR errors plus exact MoraError projection categories and messages."
+      "note": "Contract tests for neutral dtype, scalar, device, kernel IR, and public frontend type errors plus exact formatting, spans, structured diagnostics, and MoraError projections."
     },
     "tests/comparison_matrix.rs": {
       "class": "Contract",
@@ -1876,6 +1876,26 @@
     "tests/core_architecture_guard.rs::lsp_builtin_metadata_does_not_depend_on_flow": {
       "class": "Regression",
       "note": "Dependency Increment 2b regression preventing LSP builtin metadata from depending on runtime-layer flow."
+    },
+    "tests/common_error_boundaries.rs::public_type_error_constructors_preserve_fields_and_spans": {
+      "class": "Contract",
+      "note": "Dependency Increment 3a contract preserving public TypeError constructor fields and legacy span behavior in common."
+    },
+    "tests/common_error_boundaries.rs::public_type_error_formatting_preserves_legacy_diagnostics": {
+      "class": "Contract",
+      "note": "Dependency Increment 3a contract preserving exact legacy TypeError diagnostic formatting in common."
+    },
+    "tests/common_error_boundaries.rs::public_type_error_formatting_preserves_structured_diagnostics": {
+      "class": "Contract",
+      "note": "Dependency Increment 3a contract preserving exact structured diagnostic labels, notes, and suggestions in common."
+    },
+    "tests/common_error_boundaries.rs::public_type_error_mora_projection_preserves_variants_spans_and_diagnostics": {
+      "class": "Contract",
+      "note": "Dependency Increment 3a contract preserving MoraError variants, spans, messages, and structured diagnostics after the common migration."
+    },
+    "tests/core_architecture_guard.rs::public_type_errors_live_only_in_common": {
+      "class": "Contract",
+      "note": "Dependency Increment 3a architecture contract: public TypeError and format_error live only in common, error does not depend on typeck, and solver-internal TypeError remains distinct."
     },
     "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
       "class": "Contract",

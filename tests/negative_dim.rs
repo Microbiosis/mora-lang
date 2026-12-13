@@ -7,7 +7,7 @@ use mora::typeck::rules::tensor::{
     CallArg, StaticValue, tensor_assoc_type, tensor_assoc_violation,
 };
 
-fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
+fn messages(errors: &[mora::common::type_error::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()
 }
 

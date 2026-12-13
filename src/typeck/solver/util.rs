@@ -19,7 +19,7 @@ use crate::error::MoraError;
 ///
 /// 复用 [`Type::subtype_of`] 的 Union arm（保守方向：任一成员 subtype 即 OK），
 /// 不引入新规则。当 check 失败时，收集**第一个失败成员**的 expected/actual
-/// 配对作为 [`crate::typeck::TypeError`]，供 LSP `publishDiagnostics` 结构化输出。
+/// 配对作为 [`crate::common::type_error::TypeError`]，供 LSP `publishDiagnostics` 结构化输出。
 ///
 /// 与 [`Type::compatible_with`] 的语义差异：
 ///   - `compatible_with(Union(m), T)`: 任一 m compatible T
@@ -41,7 +41,7 @@ use crate::error::MoraError;
 /// 错误字符串格式：`"expected subtype of <member>, got <actual>"`，
 /// 内部用 [`Type`] 的 `Debug` 输出（v0.13 Display impl 仅是设计目标，
 /// 实际未实现；Debug 覆盖所有 variant 字段）。
-/// 调用方可自行包装为 [`crate::typeck::TypeError`]（行号/列号由调用方注入）。
+/// 调用方可自行包装为 [`crate::common::type_error::TypeError`]（行号/列号由调用方注入）。
 ///
 /// v0.75.98: 返回类型从 `Result<(), String>` 改为 `Result<(), MoraError>`——
 /// MoraError 统一计划首次落地（typeck 路径）。错误归类为 [`MoraError::Typeck`]。

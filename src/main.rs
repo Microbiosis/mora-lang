@@ -5,7 +5,7 @@ use std::env;
 use std::path::Path;
 use std::process;
 
-use mora::typeck::format_error;
+use mora::common::type_error::format_error;
 
 /// 编译与优化管线入口位于 `mora::cli::compile_and_opt`；
 /// 本文件提供 run_file / run_check 与 CLI dispatch。

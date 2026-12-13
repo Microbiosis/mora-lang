@@ -30,7 +30,7 @@
 //!
 //! 比「只比 line」保守 —— 同一行内**不同**类型对的冲突仍各自保留。
 
-use mora::typeck::format_error;
+use mora::common::type_error::format_error;
 
 fn diagnostics(src: &str) -> Vec<String> {
     let (_f, wits) = mora::test_support::pipeline::compile_and_opt(src, None).expect("应能编译");

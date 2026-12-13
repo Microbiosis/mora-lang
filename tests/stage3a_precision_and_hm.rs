@@ -10,7 +10,7 @@ use mora::runtime::vm::execute_program;
 use mora::value::Value;
 use std::sync::Arc;
 
-fn typeck_errors(src: &str) -> Result<Vec<mora::typeck::TypeError>, String> {
+fn typeck_errors(src: &str) -> Result<Vec<mora::common::type_error::TypeError>, String> {
     let (_prog, witnesses) =
         mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
     Ok(mora::test_support::pipeline::errors_of(&witnesses))

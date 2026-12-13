@@ -22,7 +22,7 @@ use mora::lsp::server::DocumentState;
 use mora::runtime::vm::execute_program;
 use mora::value::Value;
 use mora::value::tensor::{AlignedByteBuffer, Tensor};
-fn typeck_errors(src: &str) -> Result<Vec<mora::typeck::TypeError>, String> {
+fn typeck_errors(src: &str) -> Result<Vec<mora::common::type_error::TypeError>, String> {
     let (_prog, witnesses) =
         mora::test_support::pipeline::compile(src).map_err(|e| format!("COMPILE: {e}"))?;
     Ok(mora::test_support::pipeline::errors_of(&witnesses))
@@ -44,7 +44,7 @@ fn assert_typecheck_fails(src: &str, needle: &str) {
     );
     let combined = errs
         .iter()
-        .map(mora::typeck::format_error)
+        .map(mora::common::type_error::format_error)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(

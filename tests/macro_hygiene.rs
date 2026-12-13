@@ -24,7 +24,9 @@ fn expand(source: &str) -> HirProgram {
     .expect("fixture must expand")
 }
 
-fn check(source: &str) -> Result<mora::hir::TypedHirProgram, Vec<mora::typeck::TypeError>> {
+fn check(
+    source: &str,
+) -> Result<mora::hir::TypedHirProgram, Vec<mora::common::type_error::TypeError>> {
     elaborate(expand(source), None)
 }
 
@@ -394,7 +396,7 @@ fn macro_diagnostics_keep_structure_and_traceability_in_production_boundaries() 
         diagnostic.notes.iter().any(|note| note.contains("outer")),
         "{diagnostic:?}"
     );
-    let rendered = mora::typeck::format_error(&errors[0]);
+    let rendered = mora::common::type_error::format_error(&errors[0]);
     assert!(rendered.contains("E3201"), "{rendered}");
     assert!(rendered.contains("macro definition"), "{rendered}");
     assert!(rendered.contains("outer"), "{rendered}");

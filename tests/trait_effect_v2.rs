@@ -22,7 +22,7 @@ fn infer(source: &str) -> (HirProgram, HirInferOutput) {
     (program, output)
 }
 
-fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
+fn messages(errors: &[mora::common::type_error::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()
 }
 

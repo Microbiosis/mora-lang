@@ -25,7 +25,7 @@
 
 /// 一条诊断的「消息 + 位置」。
 ///
-/// ⚠ 对外的 `typeck::TypeError` 是**结构体**（无 `Display`）；CLI 的
+/// ⚠ 对外的 `common::type_error::TypeError` 是**结构体**（无 `Display`）；CLI 的
 /// `format_error` 才会渲染成 `Type error at line L:C: <message>`。
 /// 故这里取字段，**不**拼字符串 —— 拼了就把判据绑死在渲染格式上。
 fn typeck_errors(src: &str) -> Vec<(String, usize, usize)> {

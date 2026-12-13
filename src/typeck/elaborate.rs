@@ -19,6 +19,7 @@ use crate::common::results::{
     ConstantConclusion, ConstantValue, ExportKind, MacroProvenance, ModuleExportConclusion,
     TensorWitness,
 };
+use crate::common::type_error::TypeError;
 use crate::common::types::Type;
 use crate::common::types::TypeHint;
 use crate::hir::program::HirProgram;
@@ -26,7 +27,6 @@ use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has_recovery_type};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdGen, NodeIdRef};
-use crate::typeck::TypeError;
 use crate::typeck::hir_hm;
 use crate::typeck::macros::{expand_macros, expand_macros_with_imports, expand_prepared_program};
 use crate::typeck::modules::graph::ModuleGraph;

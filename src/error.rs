@@ -10,6 +10,7 @@ use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::dtype::{DTypeError, ScalarError};
 use crate::common::kernel_ir::KernelIrError;
+use crate::common::type_error::{TypeError, format_error};
 
 /// Unified error type across Mora compilation, typechecking, VM, concurrency, and async I/O layers.
 ///
@@ -75,9 +76,9 @@ impl MoraError {
         }
     }
 
-    /// Convert a structured [`crate::typeck::TypeError`] into a spanned [`MoraError`].
-    pub fn from_type_error(err: &crate::typeck::TypeError) -> Self {
-        let formatted = crate::typeck::format_error(err);
+    /// Convert a structured [`TypeError`] into a spanned [`MoraError`].
+    pub fn from_type_error(err: &TypeError) -> Self {
+        let formatted = format_error(err);
         let base = if let Some(diagnostic) = &err.diagnostic {
             Self::TypeckDiagnostics {
                 message: formatted,
@@ -93,17 +94,13 @@ impl MoraError {
         }
     }
 
-    /// Aggregate a slice of [`crate::typeck::TypeError`] diagnostics into a single [`MoraError`],
+    /// Aggregate a slice of [`TypeError`] diagnostics into a single [`MoraError`],
     /// preserving the first diagnostic's [`Span`].
-    pub fn from_type_errors(errs: &[crate::typeck::TypeError]) -> Self {
+    pub fn from_type_errors(errs: &[TypeError]) -> Self {
         if errs.len() == 1 {
             return Self::from_type_error(&errs[0]);
         }
-        let joined = errs
-            .iter()
-            .map(crate::typeck::format_error)
-            .collect::<Vec<_>>()
-            .join("\n");
+        let joined = errs.iter().map(format_error).collect::<Vec<_>>().join("\n");
         let diagnostics = errs
             .iter()
             .filter_map(|error| error.diagnostic.clone())
@@ -236,8 +233,8 @@ impl fmt::Display for MoraError {
     }
 }
 
-impl From<crate::typeck::TypeError> for MoraError {
-    fn from(err: crate::typeck::TypeError) -> Self {
+impl From<TypeError> for MoraError {
+    fn from(err: TypeError) -> Self {
         Self::from_type_error(&err)
     }
 }

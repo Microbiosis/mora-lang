@@ -27,7 +27,7 @@ fn compile_check_and_run(src: &str) -> Result<Value, String> {
     if !errs.is_empty() {
         let formatted = errs
             .iter()
-            .map(mora::typeck::format_error)
+            .map(mora::common::type_error::format_error)
             .collect::<Vec<_>>()
             .join("\n");
         return Err(format!("typeck:\n{formatted}"));

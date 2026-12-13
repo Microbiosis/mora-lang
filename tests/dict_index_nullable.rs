@@ -28,7 +28,7 @@ fn let_value_type(output: &HirInferOutput, program: &HirProgram, index: usize) -
         .expect("let value must have a type conclusion")
 }
 
-fn messages(errors: &[mora::typeck::TypeError]) -> Vec<String> {
+fn messages(errors: &[mora::common::type_error::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()
 }
 

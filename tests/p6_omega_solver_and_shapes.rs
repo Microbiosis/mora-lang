@@ -15,8 +15,8 @@
 
 use std::sync::Arc;
 
+use mora::common::type_error::TypeError;
 use mora::runtime::vm;
-use mora::typeck::TypeError;
 use mora::value::Value;
 
 fn typecheck_errors(src: &str) -> Vec<TypeError> {

@@ -36,7 +36,7 @@ fn assert_typecheck_fails(src: &str, needle: &str) {
     );
     let msg = errs
         .iter()
-        .map(mora::typeck::format_error)
+        .map(mora::common::type_error::format_error)
         .collect::<Vec<_>>()
         .join("\n");
     assert!(

@@ -10,13 +10,13 @@ use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::{ModuleId, SourceId};
 use crate::common::source::SourceText;
 use crate::common::span::SourceSpan;
+use crate::common::type_error::TypeError;
 use crate::hir::clone::{CloneCtx, clone_stmt};
 use crate::hir::typed::ImportedModuleInfo;
 use crate::hir::{
     HirProgram, HirStmt, HirStmtKind, MacroScopeTable, NodeIdGen, parse_hir_from_cst,
     parse_hir_with_source_id,
 };
-use crate::typeck::TypeError;
 use crate::typeck::macros::expand_prepared_program;
 use crate::typeck::macros::prepare_macros_with_imports;
 use crate::typeck::macros::template::MacroTemplate;

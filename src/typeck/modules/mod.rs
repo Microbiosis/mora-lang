@@ -20,11 +20,11 @@ use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 
 use crate::common::nominal_registry::NominalRegistry;
+use crate::common::type_error::TypeError;
 use crate::common::types::EffectRow;
 use crate::common::types::{EnumTypeDef, StructTypeDef, Type, TypeVarId};
 use crate::hir::HirProgram;
 use crate::hir::typed::ImportedModuleInfo;
-use crate::typeck::TypeError;
 use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, TraitTypeDef};
 
 /// 编译期虚拟模块表：`import` 路径到源码的显式映射。

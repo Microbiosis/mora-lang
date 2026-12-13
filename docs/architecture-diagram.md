@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `d90e2132f92e143f8e38e16029e0855ccb93ba5f`（R5-2 Fix Round 1 基线）
+> **Last verified commit**: `b1ce454ecfb05ab369a319345ed91bbd8648e100`（R5-2 Fix Round 2 基线）
 >
-> **Verified by**: R5-2 Fix Round 1 核心管线源码走查与结构守卫；串行全量套件 303 个 result blocks / 2,685 passed / 0 failed / 2 ignored，日志见 `target/r5-2-fix-round-1-all-targets.log`；静态门禁与旗舰示例见 `task-R5-2-report.md`
+> **Verified by**: R5-2 Fix Round 2 聚焦与全量验证；串行全量套件 303 个 result blocks / 2,686 passed / 0 failed / 2 ignored，日志见 `target/r5-2-fix-round-2-all-targets.log`；静态门禁与旗舰示例见 `task-R5-2-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述提交 `d90e213` 之上的 R5-2 Fix Round 1 实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。版本化历史与路线图不在本文档维护。
+本文档描述提交 `b1ce454` 之上的 R5-2 Fix Round 2 实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macros → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`src/value.rs` 与 `src/flow.rs` 是永久运行期值/操作层，不属于旧前端。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -218,7 +218,7 @@ flowchart LR
     VM_EXEC --> EXT["Value::External(Arc<dyn HostObject>)\n(宿主扩展动态分派 / JSON 投影)"]
 ```
 
-- **当前实现**：`pipeline::compile_source` 先由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 通过 `syntax::discover_module_imports` 发现顶层 `mod`/`use`、完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块；返回后再由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出。随后走 `typeck::macros` → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
+- **当前实现**：`mora build` 先由 `cli::bundle::collect_import_sources` 通过 `syntax::discover_module_imports` 词法预收集传递 import 源码，再进入 `pipeline::compile_source`；后者由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块。图解析返回后才由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出，随后走 `typeck::macros` → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定 pipeline 与 bundle 生产入口的该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
 - **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v7；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
 - **尚未进入当前管线**：trait `out` 参数与编译期 `einsum` 仍属路线图，不得当作已实现能力。
 - **已知边界**：LSP 使用独立 partial 分析快照，不进入生产 lowering；trait `out` 与 `einsum` 尚未实现。当前管线没有源码编译回退或类型结论静默降级路径，但 §1.1 的 R5 目标依赖收敛与相位机制退役仍未完成。
@@ -238,14 +238,14 @@ flowchart LR
 
 | 阶段 | 生产入口 / 实现 | 主要验证 |
 |---|---|---|
-| ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs)、[syntax/imports.rs](../src/syntax/imports.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` |
+| ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs)、[syntax/imports.rs](../src/syntax/imports.rs)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir`、`tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax` |
 | CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs)、[syntax/literal.rs](../src/syntax/literal.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs`、`tests/cutover_v2.rs` |
 | HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[typeck/macros](../src/typeck/macros) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs` |
 | 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[common/results.rs](../src/common/results.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |
 | Control SSA lowering | [mir/control/lower/mod.rs](../src/mir/control/lower/mod.rs) | `tests/lowering_new_path.rs`、`tests/lowering_typed_results.rs` |
 | 优化与校验 | [mir/control/opt.rs](../src/mir/control/opt.rs)、[mir/control/ir](../src/mir/control/ir) | `tests/opt_*`、`tests/ssa_*` |
 | VM 执行 | [runtime/vm/mod.rs](../src/runtime/vm/mod.rs) | `tests/runtime_precompiled_only.rs`、`tests/w2_*`、`tests/w4_*`、`tests/p6_*` |
-| 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`、codec v7 单测 |
+| 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`（含词法收集先于根解析回归）、codec v7 单测 |
 | LSP | [lsp/server.rs](../src/lsp/server.rs)、[lsp/document.rs](../src/lsp/document.rs) | `tests/lsp_*`、`tests/cst_lsp_incremental.rs` |
 
 版本化历史与未来路线图分别由 `CHANGELOG.md`（历史细节见 [`archive/changelog/README.md`](archive/changelog/README.md)）与 [p6_v0113_master_plan.md](p6_v0113_master_plan.md) 承载；它们不是当前架构的 Normative 来源。

@@ -403,7 +403,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for core architecture, including the structural ModuleGraph-before-root-CST/HIR production order guard."
+      "note": "Contract tests for core architecture, including the structural ModuleGraph-before-root-CST/HIR production order guard for pipeline and bundle entrypoints."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",
@@ -1464,6 +1464,10 @@
     }
   },
   "overrides": {
+    "tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax": {
+      "class": "Regression",
+      "note": "R5-2 Fix Round 2 regresses mora build constructing root CST/HIR during import collection before ModuleGraph cycle validation."
+    },
     "tests/mora_syntax_forms.rs::d139_table_is_not_vacuous": {
       "class": "Contract",
       "note": "Guard proving the transitional syntax characterization table retains both accepted and rejected samples."

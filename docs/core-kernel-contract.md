@@ -25,9 +25,10 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
   存在且仅存在一条执行路径（设备算子经 TensorComputeDag / KernelProgram 下沉硬件后端）。
 - 前端正交建树：ModuleGraph（src/typeck/modules/）-> CST（src/syntax/）-> HIR（src/hir/）-> Typeck 结论
   （src/common/results.rs，由 src/typeck/ 生产）各自所有权树或不可变 Arc 红绿树，禁裸 u32 Arena、
-  禁把编译期树不变量降级为运行期校验。ModuleGraph 先用同一 v2 lexer 的顶层 `mod`/`use`
-  投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 必须在 `ModuleGraph::resolve` 返回后构造，
-  并由 `ModuleGraph::bind_root_program` 校验词法发现与 HIR import 投影一致。
+  禁把编译期树不变量降级为运行期校验。ModuleGraph 与 `mora build` 的 bundle 收集都先用同一 v2
+  lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；根 CST/HIR 必须在
+  `ModuleGraph::resolve` 返回后构造，并由 `ModuleGraph::bind_root_program` 校验词法发现与 HIR
+  import 投影一致。bundle 收集阶段不得调用根 CST/HIR 解析。
 - 运行期只消费预编译 ControlProgram 与模块表，不读取或编译源码；所有 mod/use 依赖在编译期闭合。
 - 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
 - 结构收口（C2d）已完成：语言类型数据模型迁 src/common/types/，TypeckResults 迁入 src/common/results.rs，

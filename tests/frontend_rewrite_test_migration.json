@@ -4050,6 +4050,13 @@
       "reason": "R5-2 Fix Round 1 keeps bare use paths consistent between lexical discovery and the single HIR import projection.",
       "related_item": "Task R5-2 Fix Round 1",
       "added_kind": "regression_test"
+    },
+    {
+      "test_name": "tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax",
+      "category": "added",
+      "reason": "R5-2 Fix Round 2 regresses mora build collecting imports through root CST/HIR parsing before ModuleGraph cycle validation.",
+      "related_item": "Task R5-2 Fix Round 2",
+      "added_kind": "regression_test"
     }
   ]
 }

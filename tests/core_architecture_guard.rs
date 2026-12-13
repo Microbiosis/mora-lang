@@ -1554,6 +1554,38 @@ fn production_module_graph_precedes_root_cst_hir() {
         );
     }
 
+    let bundle = read_text("src/cli/bundle.rs");
+    let collector = braced_item_body(&bundle, "fn collect_import_sources(")
+        .unwrap_or_else(|| panic!("bundle import collector missing"));
+    assert!(
+        collector.contains("crate::syntax::discover_module_imports(source)"),
+        "bundle collection must use lexical module discovery"
+    );
+    for root_parse in [
+        "pipeline::import_paths(",
+        "parse_source_to_hir(",
+        "parse_green_with_source_id(",
+        "parse_hir_from_cst(",
+        "parse_hir_with_source_id(",
+    ] {
+        assert!(
+            !collector.contains(root_parse),
+            "bundle collection must not construct root CST/HIR before ModuleGraph resolution: {root_parse}"
+        );
+    }
+    let package = braced_item_body(&bundle, "pub(crate) fn compile_package(")
+        .unwrap_or_else(|| panic!("bundle compile_package entrypoint missing"));
+    let collect = package
+        .find("collect_import_sources(")
+        .unwrap_or_else(|| panic!("compile_package must collect import sources"));
+    let compile = package
+        .find("crate::pipeline::compile_source(")
+        .unwrap_or_else(|| panic!("compile_package must compile through the production pipeline"));
+    assert!(
+        collect < compile,
+        "mora build must collect lexical import sources before root compilation"
+    );
+
     let graph = read_text("src/typeck/modules/graph.rs");
     assert!(
         !graph.contains("root_hir: &HirProgram"),

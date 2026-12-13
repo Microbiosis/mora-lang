@@ -56,14 +56,15 @@ fn load_import_source(path: &str, base_dir: Option<&Path>) -> MoraResult<String>
     )))
 }
 
-/// 深度优先收集 import 闭包的源码（虚拟模块表 = 路径 -> 源码）。
+/// 使用同一 v2 lexer 的顶层 `mod`/`use` 投影，深度优先收集 import 闭包源码。
+/// 该阶段只发现模块，不构造根 CST/HIR；完整语法与模块校验仍由生产管线负责。
 fn collect_import_sources(
     source: &str,
     base_dir: Option<&Path>,
     visited: &mut HashSet<String>,
     out_modules: &mut VirtualModules,
 ) -> MoraResult<()> {
-    for path in crate::pipeline::import_paths(source).map_err(|error| error.into_mora())? {
+    for path in crate::syntax::discover_module_imports(source) {
         if !visited.insert(path.clone()) {
             continue;
         }

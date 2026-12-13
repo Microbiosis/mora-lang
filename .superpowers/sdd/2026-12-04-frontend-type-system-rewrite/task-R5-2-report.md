@@ -285,3 +285,107 @@ log: target/r5-2-fix-round-1-example-ai-dag.log
 1. The predecessor lane's original RED artifact remains unavailable; `target/r5-2-fix-round-1-red.log` is the actual Fix Round 1 RED evidence.
 2. R5-3 phase-mechanism retirement and the remaining ADR dependency-convergence edges are not implemented by this fix.
 3. No production, runtime, focused-test, full-suite, static-gate, or flagship-example failure remains in the Fix Round 1 scope.
+
+## Fix Round 2 — Bundle lexical discovery before root parsing
+
+**Status: DONE_WITH_CONCERNS.** The remaining `mora build` production-order violation is fixed and all required verification is green. The concerns are unchanged and outside this fix: the predecessor lane's original RED artifact is unavailable, and R5-3/dependency convergence remains separate work.
+
+Base commit: `b1ce454ecfb05ab369a319345ed91bbd8648e100`.
+
+### Implementation
+
+- Replaced `cli::bundle::collect_import_sources`'s `pipeline::import_paths` call with `syntax::discover_module_imports`. Bundle collection now performs deterministic depth-first lexical discovery over the shared v2 lexer and never constructs root CST/HIR.
+- Removed the now-unused `pipeline::import_paths` / `top_import_paths` root-parsing helper, eliminating the production API that could reintroduce the violation.
+- Kept `compile_package` ordered as lexical source collection → `pipeline::compile_source`; ModuleGraph still owns closure, imported-module CST/HIR validation, visibility/export checks, cycle detection, deterministic ordering, and fail-closed diagnostics.
+- Extended `tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` to cover the bundle collector and `compile_package` entrypoint. It rejects root CST/HIR parsing in bundle collection and requires lexical collection before production compilation.
+- Added `tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax`, proving a ModuleGraph cycle diagnostic wins over invalid root syntax and that no executable is emitted.
+
+### A10 and classification
+
+```text
+baseline_passed = 2173
+removed         = 34
+added           = 547
+new_passed      = 2173 - 34 + 547 = 2686
+ledger entries  = 585
+```
+
+`tests/frontend_rewrite_test_migration.{json,rs}` registers the Fix Round 2 regression and expects exactly 2,686 passed tests. `tests/test_classification.json` classifies the new test as Regression and records that the structural guard covers pipeline and bundle production entrypoints.
+
+### Verification
+
+RED evidence:
+
+```text
+log: target/r5-2-fix-round-2-red-guard.log
+structural guard: FAILED as expected (bundle collection must use lexical module discovery)
+
+log: target/r5-2-fix-round-2-red-bundle.log
+bundle regression: FAILED as expected (root Unexpected character won before ModuleGraph cycle validation)
+```
+
+Focused suites:
+
+```text
+cargo test -j 1 --no-fail-fast \
+  --test w4_mora_build_single_binary --test p6_bytes_and_byte_scan \
+  --test pipeline_e2e --test pipeline_conformance --test pipeline_equivalence \
+  --test module_graph --test cutover_v2 --test core_architecture_guard \
+  --test runtime_precompiled_only --test bytecode_v7 \
+  --test frontend_rewrite_test_migration --test test_classification \
+  --test doc_link_hygiene
+PASS: 13 result blocks / 103 passed / 0 failed / 0 ignored
+log: target/r5-2-fix-round-2-focused.log
+```
+
+Static gates:
+
+```text
+cargo fmt --all -- --check
+PASS; log: target/r5-2-fix-round-2-fmt.log
+
+cargo clippy --all-targets --all-features -- -D warnings
+PASS; log: target/r5-2-fix-round-2-clippy.log
+
+git diff --check
+PASS; log: target/r5-2-fix-round-2-diff-check.log
+```
+
+Full serialized suite:
+
+```text
+cargo test --all-targets -j 1 --no-fail-fast
+exit code: 0
+result blocks: 303
+passed: 2686
+failed: 0
+ignored: 2
+measured: 0
+filtered: 0
+log: target/r5-2-fix-round-2-all-targets.log
+```
+
+Flagship examples:
+
+```text
+cargo run --bin mora -- examples/llm_train_and_serve_e2e.mora
+PASS: E2E LLM Train-Serialize-Serve PASS
+log: target/r5-2-fix-round-2-example-llm.log
+
+cargo run --bin mora -- examples/ai_compute_dag_and_autograd.mora
+PASS: device discovery, grad/jvp/HVP, fused DAG, flash attention, and KV-cache paging completed
+log: target/r5-2-fix-round-2-example-ai-dag.log
+```
+
+### Documentation updates
+
+- `docs/architecture-diagram.md`: records bundle lexical pre-collection before root compilation, the broadened production-entrypoint guard, the new regression, and the 2,686-test verified baseline.
+- `docs/core-kernel-contract.md`: requires bundle collection to use lexical discovery and forbids root CST/HIR parsing in that phase.
+- `CHANGELOG.md`: records the bundle collection order fix and broadened guard.
+- A10/classification ledgers: updated for the new Regression test and 2,686 expected passed tests.
+
+### Fix Round 2 concerns
+
+1. The predecessor lane's original RED artifact remains unavailable; the Fix Round 2 RED logs above are the actual evidence for this round.
+2. R5-3 phase-mechanism retirement and the remaining ADR dependency-convergence edges are not implemented by this fix.
+3. No production, runtime, focused-test, full-suite, static-gate, or flagship-example failure remains in the Fix Round 2 scope.

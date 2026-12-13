@@ -276,24 +276,6 @@ fn parse_source_to_hir_with_cst(
     Ok(hir)
 }
 
-/// 解析源码并返回顶层 import 路径（`mora build` 收集 import 闭包用；不做类型检查）。
-pub fn import_paths(source: &str) -> Result<Vec<String>, PipelineError> {
-    let hir = parse_source_to_hir(source)?;
-    Ok(top_import_paths(&hir))
-}
-
-/// 入口 HIR 的顶层 import 路径（保持出现顺序）。
-fn top_import_paths(hir: &HirProgram) -> Vec<String> {
-    use crate::hir::HirStmtKind;
-    hir.stmts
-        .iter()
-        .filter_map(|stmt| match &stmt.kind {
-            HirStmtKind::Module(path) | HirStmtKind::Use(path) => Some(path.clone()),
-            _ => None,
-        })
-        .collect()
-}
-
 /// Resolve the complete import closure before root CST/HIR construction.
 fn resolve_module_graph(
     source: &str,

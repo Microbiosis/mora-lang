@@ -233,3 +233,32 @@ fn w4_mora_build_rejects_type_errors_and_emits_no_binary() {
         "mora build must not emit executable when typecheck fails"
     );
 }
+
+#[test]
+fn w4_mora_build_resolves_import_cycles_before_invalid_root_syntax() {
+    let mora_bin = env!("CARGO_BIN_EXE_mora");
+    let dir = TempDir::new("w4_build_graph_before_root");
+    std::fs::write(dir.join("a.mora"), "mod \"b.mora\"\n").expect("write a");
+    std::fs::write(dir.join("b.mora"), "mod \"a.mora\"\n").expect("write b");
+    let entry = dir.join("main.mora");
+    std::fs::write(&entry, "mod \"a.mora\"\nlet bad: int = $\n").expect("write main");
+    let output = dir.join(if cfg!(windows) { "bad.exe" } else { "bad" });
+
+    let result = Command::new(mora_bin)
+        .current_dir(dir.path())
+        .args(["build", "main.mora", "-o"])
+        .arg(&output)
+        .output()
+        .expect("run mora build with cyclic imports and invalid root syntax");
+    assert!(!result.status.success(), "mora build must fail closed");
+    let stderr = String::from_utf8_lossy(&result.stderr);
+    assert!(
+        stderr.contains("module cycle"),
+        "ModuleGraph cycle validation must precede root CST/HIR parsing: {stderr}"
+    );
+    assert!(
+        !stderr.contains("Unexpected character"),
+        "bundle collection must not parse the root before ModuleGraph resolution: {stderr}"
+    );
+    assert!(!output.exists(), "failed build must not emit an executable");
+}

@@ -3,14 +3,15 @@
 //! 一是解码语义（进制、后缀、转义、位宽越界），二是全仓扫过所有字面量 token。
 
 use mora::common::{DType, Literal, Span};
-use mora::hir::parse_literal;
+use mora::hir::error::HirParseError;
+use mora::hir::{NodeIdGen, parse_hir, parse_literal};
 use mora::syntax::{SyntaxKind, parse_green, tokenize};
 
 fn span() -> Span {
     Span::new(1, 0)
 }
 
-fn decode(kind: SyntaxKind, text: &str) -> Result<Literal, mora::error::MoraError> {
+fn decode(kind: SyntaxKind, text: &str) -> Result<Literal, HirParseError> {
     parse_literal(kind, text, span())
 }
 
@@ -152,4 +153,45 @@ fn invalid_literals_surface_lexer_diagnostics() {
             "{text} 的诊断应含 {needle:?}，实得: {error}"
         );
     }
+}
+
+#[test]
+fn invalid_literal_error_preserves_decoder_text_and_parse_prefix() {
+    let cases = [
+        (
+            SyntaxKind::TypedIntLit,
+            "1i7",
+            "Unknown numeric suffix 'i7' in literal: 1i7",
+        ),
+        (
+            SyntaxKind::TypedIntLit,
+            "999i8",
+            "Invalid integer literal: 999i8",
+        ),
+        (
+            SyntaxKind::CharLit,
+            "'\\q'",
+            "Unsupported char escape '\\q'",
+        ),
+    ];
+    for (kind, text, message) in cases {
+        let error = decode(kind, text).expect_err("invalid literal must fail");
+        assert_eq!(error.message(), message);
+        assert_eq!(error.to_string(), format!("parse error: {message}"));
+    }
+}
+
+#[test]
+fn hir_literal_lowering_preserves_decoder_message_and_position() {
+    let mut ids = NodeIdGen::new();
+    let errors = match parse_hir("let x = 999i8\n", &mut ids) {
+        Ok(_) => panic!("invalid literal must fail HIR lowering"),
+        Err(errors) => errors,
+    };
+    assert_eq!(errors.len(), 1);
+    assert_eq!(errors[0].message, "Invalid integer literal: 999i8");
+    assert_eq!(
+        errors[0].to_string(),
+        "Invalid integer literal: 999i8 at 1:9"
+    );
 }

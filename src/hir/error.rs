@@ -63,3 +63,34 @@ impl fmt::Display for HirLowerError {
 }
 
 impl std::error::Error for HirLowerError {}
+
+/// HIR-local parse or kernel lowering error.
+///
+/// The bare decoder/kernel message remains available through [`Self::message`];
+/// [`Display`](std::fmt::Display) preserves the historical parse-error prefix for
+/// callers that render the error directly.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct HirParseError {
+    message: String,
+}
+
+impl HirParseError {
+    pub(crate) fn new(message: impl Into<String>) -> Self {
+        Self {
+            message: message.into(),
+        }
+    }
+
+    /// Return the decoder or kernel message without the parse-error prefix.
+    pub fn message(&self) -> &str {
+        &self.message
+    }
+}
+
+impl fmt::Display for HirParseError {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "parse error: {}", self.message)
+    }
+}
+
+impl std::error::Error for HirParseError {}

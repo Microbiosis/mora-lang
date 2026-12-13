@@ -73,6 +73,10 @@
       "class": "Contract",
       "note": "Unit contract tests for process-wide owned HIR node identity allocation."
     },
+    "src/hir/kernel.rs": {
+      "class": "Contract",
+      "note": "Contract tests for HIR-local GPU kernel lowering errors and exact parse-error display text."
+    },
     "src/hir/lower/mod.rs": {
       "class": "Contract",
       "note": "Unit contract tests for hir/lower/mod.rs."
@@ -659,7 +663,7 @@
     },
     "tests/hir_literal_syntax.rs": {
       "class": "Contract",
-      "note": "Contract tests for hir_literal_syntax."
+      "note": "Contract tests for literal decoding and exact HIR-local parse-error diagnostic preservation."
     },
     "tests/hir_lower.rs": {
       "class": "Contract",

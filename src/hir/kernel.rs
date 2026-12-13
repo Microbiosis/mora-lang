@@ -15,7 +15,7 @@ use crate::common::kernel_ir::{
     KernelStmt, KernelUnaryOp, SharedSiteId,
 };
 use crate::common::{BinaryOp, DType, Literal};
-use crate::error::{MoraError, MoraResult};
+use crate::hir::error::HirParseError;
 use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirPlace, HirStmt, HirStmtKind};
 
 struct KernelLowerCtx {
@@ -63,7 +63,7 @@ impl KernelLowerCtx {
         id
     }
 
-    fn lower_block(&mut self, stmts: &[HirStmt]) -> MoraResult<Vec<KernelStmt>> {
+    fn lower_block(&mut self, stmts: &[HirStmt]) -> Result<Vec<KernelStmt>, HirParseError> {
         let mut out = Vec::new();
         for stmt in stmts {
             self.lower_stmt(stmt, &mut out)?;
@@ -71,7 +71,11 @@ impl KernelLowerCtx {
         Ok(out)
     }
 
-    fn lower_stmt(&mut self, stmt: &HirStmt, out: &mut Vec<KernelStmt>) -> MoraResult<()> {
+    fn lower_stmt(
+        &mut self,
+        stmt: &HirStmt,
+        out: &mut Vec<KernelStmt>,
+    ) -> Result<(), HirParseError> {
         match &stmt.kind {
             HirStmtKind::Block(items) => {
                 for item in items {
@@ -87,7 +91,7 @@ impl KernelLowerCtx {
                 ..
             } => {
                 let Some(value) = value else {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': local '{}' has no initializer",
                         self.kernel_name, name
                     )));
@@ -101,7 +105,7 @@ impl KernelLowerCtx {
                 if let Some(exp) = expected
                     && exp != ty
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': local '{}' annotated as {} but initialized with {}",
                         self.kernel_name,
                         name,
@@ -125,20 +129,20 @@ impl KernelLowerCtx {
             HirStmtKind::Assign { target, value } => match target {
                 HirPlace::Local(target) => {
                     let Some(&target_ty) = self.locals.get(target) else {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': cannot assign to undeclared local '{}' (parameters are read-only; declare with 'let mut')",
                             self.kernel_name, target
                         )));
                     };
                     if !self.mutable_locals.contains(target) {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': cannot assign to immutable local '{}'; declare it with 'let mut'",
                             self.kernel_name, target
                         )));
                     }
                     let expr = self.lower_expr(value, Some(target_ty))?;
                     if expr.ty() != target_ty {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': cannot assign {} to local '{}' of type {}",
                             self.kernel_name,
                             expr.ty().canonical_name(),
@@ -154,7 +158,7 @@ impl KernelLowerCtx {
                 }
                 HirPlace::Index { object, index } => {
                     let HirPlace::Local(buf_name) = object.as_ref() else {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': store target must be a buffer parameter or shared array name",
                             self.kernel_name
                         )));
@@ -169,7 +173,7 @@ impl KernelLowerCtx {
                     } else if let Some(&(shared_idx, elem_ty)) = self.shared_arrays.get(buf_name) {
                         StoreTarget::Shared(shared_idx, elem_ty)
                     } else {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': '{}' is not a buffer parameter or shared array",
                             self.kernel_name, buf_name
                         )));
@@ -179,7 +183,7 @@ impl KernelLowerCtx {
                     };
                     let idx_expr = self.lower_expr(index, Some(KernelScalarType::I32))?;
                     if idx_expr.ty() != KernelScalarType::I32 {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': buffer index into '{}' must be i32, got {}",
                             self.kernel_name,
                             buf_name,
@@ -188,7 +192,7 @@ impl KernelLowerCtx {
                     }
                     let val_expr = self.lower_expr(value, Some(elem_ty))?;
                     if val_expr.ty() != elem_ty {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': buffer '{}' expects {} elements, got {}",
                             self.kernel_name,
                             buf_name,
@@ -211,7 +215,7 @@ impl KernelLowerCtx {
                     }
                     Ok(())
                 }
-                HirPlace::Field { .. } => Err(MoraError::Parse(format!(
+                HirPlace::Field { .. } => Err(HirParseError::new(format!(
                     "kernel '{}': field assignment is not supported in GPU kernels",
                     self.kernel_name
                 ))),
@@ -220,14 +224,14 @@ impl KernelLowerCtx {
                 cond, body, label, ..
             } => {
                 if label.is_some() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': labeled loops are not supported in GPU kernels",
                         self.kernel_name
                     )));
                 }
                 let cond_expr = self.lower_expr(cond, Some(KernelScalarType::Bool))?;
                 if cond_expr.ty() != KernelScalarType::Bool {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': 'while' condition must be bool, got {}",
                         self.kernel_name,
                         cond_expr.ty().canonical_name()
@@ -251,7 +255,7 @@ impl KernelLowerCtx {
                 ..
             } => {
                 if label.is_some() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': labeled loops are not supported in GPU kernels",
                         self.kernel_name
                     )));
@@ -279,7 +283,7 @@ impl KernelLowerCtx {
                         }
                     }
                     _ => {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': 'for' loops inside GPU kernels must iterate over range(stop) or range(start, stop)",
                             self.kernel_name
                         )));
@@ -288,7 +292,7 @@ impl KernelLowerCtx {
                 if start_expr.ty() != KernelScalarType::I32
                     || stop_expr.ty() != KernelScalarType::I32
                 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': range bounds in 'for' loop must be i32",
                         self.kernel_name
                     )));
@@ -338,7 +342,7 @@ impl KernelLowerCtx {
                     named_args,
                 } if n == "sync_threads" => {
                     if !args.is_empty() || !named_args.is_empty() {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': sync_threads() takes 0 arguments",
                             self.kernel_name
                         )));
@@ -353,7 +357,7 @@ impl KernelLowerCtx {
                 } => {
                     let cond_expr = self.lower_expr(cond, Some(KernelScalarType::Bool))?;
                     if cond_expr.ty() != KernelScalarType::Bool {
-                        return Err(MoraError::Parse(format!(
+                        return Err(HirParseError::new(format!(
                             "kernel '{}': 'if' condition must be bool, got {}",
                             self.kernel_name,
                             cond_expr.ty().canonical_name()
@@ -375,13 +379,13 @@ impl KernelLowerCtx {
                     });
                     Ok(())
                 }
-                _ => Err(MoraError::Parse(format!(
+                _ => Err(HirParseError::new(format!(
                     "kernel '{}': unsupported statement form in GPU kernel body ({:?})",
                     self.kernel_name,
                     std::mem::discriminant(&expr.kind)
                 ))),
             },
-            other => Err(MoraError::Parse(format!(
+            other => Err(HirParseError::new(format!(
                 "kernel '{}': unsupported statement form in GPU kernel body ({:?})",
                 self.kernel_name,
                 std::mem::discriminant(other)
@@ -393,7 +397,7 @@ impl KernelLowerCtx {
         &self,
         expr: &HirExpr,
         expected: Option<KernelScalarType>,
-    ) -> MoraResult<KernelExpr> {
+    ) -> Result<KernelExpr, HirParseError> {
         match &expr.kind {
             HirExprKind::Literal(lit) => match lit {
                 Literal::Int(n, _) | Literal::TypedInt(n, _, _) => {
@@ -409,7 +413,7 @@ impl KernelLowerCtx {
                 Literal::TypedFloat(v, DType::F32, _) => Ok(KernelExpr::ConstF32(*v as f32)),
                 Literal::TypedFloat(v, _, _) => Ok(KernelExpr::ConstF64(*v)),
                 Literal::Bool(b, _) => Ok(KernelExpr::ConstBool(*b)),
-                other => Err(MoraError::Parse(format!(
+                other => Err(HirParseError::new(format!(
                     "kernel '{}': unsupported literal '{other:?}' in GPU kernel",
                     self.kernel_name
                 ))),
@@ -422,12 +426,12 @@ impl KernelLowerCtx {
                     return Ok(KernelExpr::Param(idx, ty));
                 }
                 if self.buf_params.contains_key(name) || self.shared_arrays.contains_key(name) {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': buffer/shared array '{}' must be indexed as '{}[idx]'",
                         self.kernel_name, name, name
                     )));
                 }
-                Err(MoraError::Parse(format!(
+                Err(HirParseError::new(format!(
                     "kernel '{}': undefined variable '{}' in GPU kernel",
                     self.kernel_name, name
                 )))
@@ -436,7 +440,7 @@ impl KernelLowerCtx {
                 let l = self.lower_expr(left, Some(KernelScalarType::Bool))?;
                 let r = self.lower_expr(right, Some(KernelScalarType::Bool))?;
                 if l.ty() != KernelScalarType::Bool || r.ty() != KernelScalarType::Bool {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': 'or' requires bool operands",
                         self.kernel_name
                     )));
@@ -452,7 +456,7 @@ impl KernelLowerCtx {
                 let l = self.lower_expr(left, Some(KernelScalarType::Bool))?;
                 let r = self.lower_expr(right, Some(KernelScalarType::Bool))?;
                 if l.ty() != KernelScalarType::Bool || r.ty() != KernelScalarType::Bool {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': 'and' requires bool operands",
                         self.kernel_name
                     )));
@@ -470,14 +474,14 @@ impl KernelLowerCtx {
             HirExprKind::Index { object, index } => {
                 // HIR 里 obj[idx] 是独立 Index 表达式（旧前端编码为 "[]" 调用）。
                 let HirExprKind::Variable(buf_name) = &object.kind else {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': index target must be a buffer parameter or shared array",
                         self.kernel_name
                     )));
                 };
                 let idx_expr = self.lower_expr(index, Some(KernelScalarType::I32))?;
                 if idx_expr.ty() != KernelScalarType::I32 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': buffer index into '{}' must be i32, got {}",
                         self.kernel_name,
                         buf_name,
@@ -498,7 +502,7 @@ impl KernelLowerCtx {
                         elem_ty,
                     })
                 } else {
-                    Err(MoraError::Parse(format!(
+                    Err(HirParseError::new(format!(
                         "kernel '{}': '{}' is not a buffer parameter or shared array",
                         self.kernel_name, buf_name
                     )))
@@ -510,7 +514,7 @@ impl KernelLowerCtx {
                 named_args,
             } => {
                 if !named_args.is_empty() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': keyword arguments are not supported inside GPU kernels",
                         self.kernel_name
                     )));
@@ -520,7 +524,7 @@ impl KernelLowerCtx {
                         let inner = self.lower_expr(&args[0], expected)?;
                         let ty = inner.ty();
                         if ty == KernelScalarType::Bool {
-                            return Err(MoraError::Parse(format!(
+                            return Err(HirParseError::new(format!(
                                 "kernel '{}': unary '-' cannot negate bool",
                                 self.kernel_name
                             )));
@@ -534,7 +538,7 @@ impl KernelLowerCtx {
                     HirCallee::Builtin(HirBuiltinOp::Not) if args.len() == 1 => {
                         let inner = self.lower_expr(&args[0], Some(KernelScalarType::Bool))?;
                         if inner.ty() != KernelScalarType::Bool {
-                            return Err(MoraError::Parse(format!(
+                            return Err(HirParseError::new(format!(
                                 "kernel '{}': unary '!' / 'not' requires bool operand",
                                 self.kernel_name
                             )));
@@ -548,7 +552,7 @@ impl KernelLowerCtx {
                     HirCallee::Name(n) | HirCallee::Var(n) => {
                         self.lower_intrinsic_call(n, args, expected)
                     }
-                    _ => Err(MoraError::Parse(format!(
+                    _ => Err(HirParseError::new(format!(
                         "kernel '{}': dynamic function calls are not allowed inside GPU kernels",
                         self.kernel_name
                     ))),
@@ -561,7 +565,7 @@ impl KernelLowerCtx {
                 named_args,
             } => {
                 if !named_args.is_empty() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': keyword arguments are not supported inside GPU kernels",
                         self.kernel_name
                     )));
@@ -569,12 +573,12 @@ impl KernelLowerCtx {
                 if matches!(&receiver.kind, HirExprKind::Variable(m) if m == "math") {
                     return self.lower_intrinsic_call(method, args, expected);
                 }
-                Err(MoraError::Parse(format!(
+                Err(HirParseError::new(format!(
                     "kernel '{}': unsupported method call '.{}' in GPU kernel",
                     self.kernel_name, method
                 )))
             }
-            other => Err(MoraError::Parse(format!(
+            other => Err(HirParseError::new(format!(
                 "kernel '{}': unsupported expression in GPU kernel ({:?})",
                 self.kernel_name,
                 std::mem::discriminant(other)
@@ -587,7 +591,7 @@ impl KernelLowerCtx {
         name: &str,
         args: &[HirExpr],
         expected: Option<KernelScalarType>,
-    ) -> MoraResult<KernelExpr> {
+    ) -> Result<KernelExpr, HirParseError> {
         match name {
             "global_id" | "global_id_x" if args.is_empty() => Ok(KernelExpr::GlobalId),
             "global_id_y" if args.is_empty() => Ok(KernelExpr::GlobalIdY),
@@ -607,7 +611,7 @@ impl KernelLowerCtx {
             "exp" | "sqrt" | "tanh" if args.len() == 1 => {
                 let inner = self.lower_expr(&args[0], expected)?;
                 if !inner.ty().is_float() {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': '{name}(x)' requires f32 or f64 argument, got {}",
                         self.kernel_name,
                         inner.ty().canonical_name()
@@ -630,7 +634,7 @@ impl KernelLowerCtx {
                 let inner = self.lower_expr(&args[0], expected)?;
                 let ty = inner.ty();
                 if ty == KernelScalarType::Bool {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': 'abs(x)' requires numeric argument",
                         self.kernel_name
                     )));
@@ -646,7 +650,7 @@ impl KernelLowerCtx {
                 if inner.ty() == KernelScalarType::F32 {
                     Ok(inner)
                 } else if inner.ty() == KernelScalarType::Bool {
-                    Err(MoraError::Parse(format!(
+                    Err(HirParseError::new(format!(
                         "kernel '{}': cannot cast bool to f32",
                         self.kernel_name
                     )))
@@ -663,7 +667,7 @@ impl KernelLowerCtx {
                 if inner.ty() == KernelScalarType::F64 {
                     Ok(inner)
                 } else if inner.ty() == KernelScalarType::Bool {
-                    Err(MoraError::Parse(format!(
+                    Err(HirParseError::new(format!(
                         "kernel '{}': cannot cast bool to f64",
                         self.kernel_name
                     )))
@@ -680,7 +684,7 @@ impl KernelLowerCtx {
                 if inner.ty() == KernelScalarType::I32 {
                     Ok(inner)
                 } else if inner.ty() == KernelScalarType::Bool {
-                    Err(MoraError::Parse(format!(
+                    Err(HirParseError::new(format!(
                         "kernel '{}': cannot cast bool to i32",
                         self.kernel_name
                     )))
@@ -695,7 +699,7 @@ impl KernelLowerCtx {
             "max" | "min" if args.len() == 2 => {
                 let (l, r) = self.lower_matched_pair(&args[0], &args[1], expected)?;
                 if l.ty() == KernelScalarType::Bool {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': '{name}' requires numeric operands",
                         self.kernel_name
                     )));
@@ -712,7 +716,7 @@ impl KernelLowerCtx {
                     ty,
                 })
             }
-            other => Err(MoraError::Parse(format!(
+            other => Err(HirParseError::new(format!(
                 "kernel '{}': unknown GPU kernel intrinsic '{other}' (arity {})",
                 self.kernel_name,
                 args.len()
@@ -725,7 +729,7 @@ impl KernelLowerCtx {
         left: &HirExpr,
         right: &HirExpr,
         expected: Option<KernelScalarType>,
-    ) -> MoraResult<(KernelExpr, KernelExpr)> {
+    ) -> Result<(KernelExpr, KernelExpr), HirParseError> {
         let left_is_untyped_float = matches!(left.kind, HirExprKind::Literal(Literal::Float(_, _)));
         let right_is_untyped_float =
             matches!(right.kind, HirExprKind::Literal(Literal::Float(_, _)));
@@ -734,7 +738,7 @@ impl KernelLowerCtx {
             let r = self.lower_expr(right, expected)?;
             let l = self.lower_expr(left, Some(r.ty()))?;
             if l.ty() != r.ty() {
-                return Err(MoraError::Parse(format!(
+                return Err(HirParseError::new(format!(
                     "kernel '{}': operand type mismatch ({} vs {})",
                     self.kernel_name,
                     l.ty().canonical_name(),
@@ -751,7 +755,7 @@ impl KernelLowerCtx {
         };
         let r = self.lower_expr(right, r_expected)?;
         if l.ty() != r.ty() {
-            return Err(MoraError::Parse(format!(
+            return Err(HirParseError::new(format!(
                 "kernel '{}': operand type mismatch ({} vs {})",
                 self.kernel_name,
                 l.ty().canonical_name(),
@@ -767,7 +771,7 @@ impl KernelLowerCtx {
         op: BinaryOp,
         right: &HirExpr,
         expected: Option<KernelScalarType>,
-    ) -> MoraResult<KernelExpr> {
+    ) -> Result<KernelExpr, HirParseError> {
         let arith_hint = match op {
             BinaryOp::Add | BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod => {
                 expected
@@ -788,7 +792,7 @@ impl KernelLowerCtx {
             BinaryOp::Div => (KernelBinOp::Div, operand_ty),
             BinaryOp::Mod => {
                 if operand_ty != KernelScalarType::I32 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': '%' remainder requires i32 operands, got {}",
                         self.kernel_name,
                         operand_ty.canonical_name()
@@ -802,7 +806,7 @@ impl KernelLowerCtx {
             | BinaryOp::Shl
             | BinaryOp::Shr => {
                 if operand_ty != KernelScalarType::I32 {
-                    return Err(MoraError::Parse(format!(
+                    return Err(HirParseError::new(format!(
                         "kernel '{}': bitwise operator '{op:?}' requires i32 operands, got {}",
                         self.kernel_name,
                         operand_ty.canonical_name()
@@ -825,7 +829,7 @@ impl KernelLowerCtx {
             BinaryOp::Equal => (KernelBinOp::Eq, KernelScalarType::Bool),
             BinaryOp::NotEqual => (KernelBinOp::Ne, KernelScalarType::Bool),
             other => {
-                return Err(MoraError::Parse(format!(
+                return Err(HirParseError::new(format!(
                     "kernel '{}': operator '{other:?}' is not supported inside GPU kernels",
                     self.kernel_name
                 )));
@@ -843,7 +847,7 @@ impl KernelLowerCtx {
                 | KernelBinOp::Ge
         ) && operand_ty == KernelScalarType::Bool
         {
-            return Err(MoraError::Parse(format!(
+            return Err(HirParseError::new(format!(
                 "kernel '{}': operator '{op:?}' requires numeric operands",
                 self.kernel_name
             )));
@@ -861,7 +865,7 @@ fn hint_to_kernel_scalar(
     ty: &crate::common::types::Type,
     kernel_name: &str,
     local_name: &str,
-) -> MoraResult<KernelScalarType> {
+) -> Result<KernelScalarType, HirParseError> {
     match ty {
         crate::common::types::Type::Int | crate::common::types::Type::Scalar(DType::I32) => {
             Ok(KernelScalarType::I32)
@@ -869,7 +873,7 @@ fn hint_to_kernel_scalar(
         crate::common::types::Type::Scalar(DType::F32) => Ok(KernelScalarType::F32),
         crate::common::types::Type::Float => Ok(KernelScalarType::F64),
         crate::common::types::Type::Bool => Ok(KernelScalarType::Bool),
-        other => Err(MoraError::Parse(format!(
+        other => Err(HirParseError::new(format!(
             "kernel '{kernel_name}': local '{local_name}' type '{}' is not supported in GPU kernels (expected i32, f32, f64, or bool)",
             other.name()
         ))),
@@ -885,7 +889,7 @@ pub(crate) fn lower_hir_kernel(
     params: &[KernelParam],
     shared: &[KernelSharedArray],
     body: &[HirStmt],
-) -> MoraResult<KernelProgram> {
+) -> Result<KernelProgram, HirParseError> {
     let mut ctx = KernelLowerCtx::new(name, params, shared);
     let stmts = ctx.lower_block(body)?;
     Ok(KernelProgram {
@@ -894,4 +898,61 @@ pub(crate) fn lower_hir_kernel(
         shared: shared.to_vec(),
         body: stmts,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::hir::{NodeIdGen, parse_hir};
+
+    fn assert_kernel_error(source: &str, expected: &str) {
+        let mut ids = NodeIdGen::new();
+        let program = parse_hir(source, &mut ids).expect("kernel source must lower to HIR");
+        let HirStmtKind::KernelDef {
+            name,
+            params,
+            shared,
+            body,
+        } = &program.stmts[0].kind
+        else {
+            panic!("expected one kernel definition");
+        };
+        let error = lower_hir_kernel(name, params, shared, body)
+            .expect_err("invalid kernel body must fail lowering");
+        assert!(
+            std::any::type_name_of_val(&error).contains("hir::error::HirParseError"),
+            "kernel lowering must return the HIR-local error: {error:?}"
+        );
+        assert_eq!(error.message(), expected);
+        assert_eq!(error.to_string(), format!("parse error: {expected}"));
+    }
+
+    #[test]
+    fn kernel_errors_remain_hir_local_and_preserve_display_text() {
+        let cases = [
+            (
+                "kernel k() { let x = missing }",
+                "kernel 'k': undefined variable 'missing' in GPU kernel",
+            ),
+            (
+                "kernel k() { let x: string = \"s\" }",
+                "kernel 'k': local 'x' type 'string' is not supported in GPU kernels (expected i32, f32, f64, or bool)",
+            ),
+            (
+                "kernel k() { sync_threads(1) }",
+                "kernel 'k': sync_threads() takes 0 arguments",
+            ),
+            (
+                "kernel k() { let x = true + false }",
+                "kernel 'k': operator 'Add' requires numeric operands",
+            ),
+            (
+                "kernel k(out: buf<f32>) { out[true] = 1.0 }",
+                "kernel 'k': buffer index into 'out' must be i32, got bool",
+            ),
+        ];
+        for (source, expected) in cases {
+            assert_kernel_error(source, expected);
+        }
+    }
 }

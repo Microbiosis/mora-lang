@@ -72,7 +72,10 @@ pub fn builtin_or_module_type(name: &str) -> Option<Type> {
     if name == "random" {
         return Some(Type::RandomModule);
     }
-    if crate::flow::is_builtin_object(name) {
+    if crate::common::builtins::MODULE_OBJECTS
+        .iter()
+        .any(|(module, _)| *module == name)
+    {
         return Some(Type::BuiltinModule(name.to_string()));
     }
     let mut fresh = 0u32;

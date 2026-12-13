@@ -1646,6 +1646,28 @@ fn dependency_scanner_rejects_forbidden_edges_with_exact_locations() {
 }
 
 #[test]
+fn lsp_builtin_metadata_does_not_depend_on_flow() {
+    let mut violations = Vec::new();
+    for file in src_files()
+        .into_iter()
+        .filter(|file| file.rel.starts_with("src/lsp/"))
+    {
+        let code = production_code(&file.text);
+        for reference in dependency_references(&code) {
+            if reference.segments.first().map(String::as_str) == Some("flow")
+                && reference.segments.get(1).map(String::as_str) == Some("is_builtin_object")
+            {
+                violations.push(dependency_sample(&file.rel, &file.text, reference.offset));
+            }
+        }
+    }
+    assert!(
+        violations.is_empty(),
+        "LSP builtin metadata must query common::builtins directly: {violations:?}"
+    );
+}
+
+#[test]
 #[ignore = "whitelist enforcement is deferred until dependency convergence increments 2-9; run with --ignored for the current audit"]
 fn dependency_allowlist_edges_are_clean() {
     let hits = dependency_allowlist_hits(&src_files());

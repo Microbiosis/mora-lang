@@ -808,7 +808,9 @@ impl<'a> SymbolBuilder<'a> {
                     {
                         "builtin"
                     } else if reference.name == "random"
-                        || crate::flow::is_builtin_object(&reference.name)
+                        || crate::common::builtins::MODULE_OBJECTS
+                            .iter()
+                            .any(|(module, _)| *module == reference.name)
                     {
                         "module"
                     } else {

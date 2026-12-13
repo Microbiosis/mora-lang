@@ -274,3 +274,59 @@ fn snapshot_diagnostics_keep_structured_macro_provenance() {
             .any(|note| note.contains("expansion backtrace"))
     );
 }
+
+#[test]
+fn builtin_module_completion_uses_common_metadata() {
+    let docs = docs("let value = 1\n");
+    let completion = completion_v3(&docs, &params(0, 0));
+    let JsonValue::Array(items) = completion else {
+        panic!("completion must return an array");
+    };
+    for (name, _) in mora::common::builtins::MODULE_OBJECTS {
+        let item = items
+            .iter()
+            .find(|item| item.get("label").and_then(JsonValue::as_str) == Some(*name))
+            .unwrap_or_else(|| panic!("completion lost builtin module {name}"));
+        assert_eq!(item.get("kind"), Some(&JsonValue::Number(9.0)), "{name}");
+        assert_eq!(
+            item.get("detail").and_then(JsonValue::as_str),
+            Some("module"),
+            "{name}"
+        );
+    }
+}
+
+#[test]
+fn builtin_module_references_and_hover_use_common_metadata() {
+    for (name, _) in mora::common::builtins::MODULE_OBJECTS {
+        let source = format!("let value = {name}\n");
+        let docs = docs(&source);
+        let document = docs.get(URI).expect("builtin module document");
+        let reference = document
+            .tree
+            .snapshot
+            .references
+            .iter()
+            .find(|reference| reference.name == *name)
+            .unwrap_or_else(|| panic!("snapshot lost builtin module reference {name}"));
+        assert_eq!(reference.symbol_id, None, "{name}");
+        assert_eq!(reference.range.start, 12, "{name}");
+        assert_eq!(reference.range.end, 12 + name.len(), "{name}");
+        assert!(
+            positions(&references_v3(&docs, &params(0, 12))).is_empty(),
+            "builtin module {name} must not resolve to a lexical symbol"
+        );
+
+        let hover = hover_v3(&docs, &params(0, 12)).expect("builtin module hover");
+        let hover = format!("{hover:?}");
+        let expected = if *name == "random" {
+            "random".to_string()
+        } else {
+            format!("module<{name}>")
+        };
+        assert!(
+            hover.contains(&expected),
+            "{name} hover lost {expected}: {hover}"
+        );
+    }
+}

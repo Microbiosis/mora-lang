@@ -1845,6 +1845,18 @@
       "class": "Regression",
       "note": "Dependency whitelist Increment 1 independent-review regression: ALLOW detection is token-aware and does not reject DEPENDENCY_ALLOWLIST, longer identifiers, comments, or literals."
     },
+    "tests/lsp_no_reparse.rs::builtin_module_completion_uses_common_metadata": {
+      "class": "Regression",
+      "note": "Dependency Increment 2b regression preserving LSP module completion from common builtin metadata."
+    },
+    "tests/lsp_no_reparse.rs::builtin_module_references_and_hover_use_common_metadata": {
+      "class": "Regression",
+      "note": "Dependency Increment 2b regression preserving unresolved builtin-module references and HIR-tree hover types from common builtin metadata."
+    },
+    "tests/core_architecture_guard.rs::lsp_builtin_metadata_does_not_depend_on_flow": {
+      "class": "Regression",
+      "note": "Dependency Increment 2b regression preventing LSP builtin metadata from depending on runtime-layer flow."
+    },
     "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
       "class": "Contract",
       "note": "Accepted ADR dependency whitelist contract; ignored until convergence increments 2-9 land, then remove the ignore and require zero aggregated violations."

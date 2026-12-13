@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `39e6ecfb442e0a891f77b5da66e14b65dc10e254`（R5-3 最终验收代码基线；R5-4 验收文档随后的提交不改写该代码验证戳）
+**Last verified commit**: `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`（R5-4 最终验收的代码基线；其后的授权历史清理记账与文档提交不改写代码）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -142,7 +142,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 **同一变更集的文本与产物断言**
 
 - [x] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
-- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证代码基线 `39e6ecf`；R5-4 文档提交本身不冒充新的代码验证点。
+- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向最终代码基线 `8ac9357`；其后的授权历史清理记账与文档提交不冒充新的代码验证点。
 - [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5-1/R5-2/R5-3 同步；Step 0 跳过后未强制改写为单一提交。
 
 ## 4. 验收矩阵
@@ -168,28 +168,28 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 
 ### 4.2 R5-4 最终验收证据（控制器模板 A1–A12）
 
-R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Final Review Fix Round 1 从 `988770eb3d7ce1f27e2403ecd08e592eb002cf6b` 复验，最新日志保留在 `target/final-review-fix-round-1-*`；修复提交哈希由实施者在提交后单独返回，本文不嵌入自引用哈希。
+R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Final Review Fix Round 1 从 `988770eb3d7ce1f27e2403ecd08e592eb002cf6b` 复验，修复后的最终代码基线为 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`；授权历史清理后的最终全量复验日志为 `target/history-cleanup-all-targets.log`，修复提交哈希由实施者在提交后单独返回，本文不嵌入自引用哈希。
 
 | ID | 最终判据 | 状态 | 证据路径 / 结果 |
 |---|---|---|---|
 | A1 | 最终树结构与 frontend v2 依赖边 | PASS | `target/final-review-fix-round-1-focused.log`：`core_architecture_guard` 11/11，禁止边命中 0、旧栈台账 0/12、生产 ModuleGraph 先于根 CST/HIR；新增词法扫描回归证明 fully-qualified `crate::typeck` 会被检出，且注释/字符串不会误报。`src/mir/control/lower/**` 的 `crate::typeck` 引用为 0。完整 ADR 依赖白名单收敛范围仍按 §8 concerns 限定。 |
 | A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`defect_probe_gates` 17 passed / 1 ignored helper；70/70 matched（46 contract/regression 执行、23 characterization 中 15 执行/8 static、1 known-defect static），platform-skipped 0。 |
 | A3 | 类型结论被消费，篡改 fail closed | PASS | `target/final-review-fix-round-1-focused.log`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
-| A4 | Any/Unknown/Error census 与边界政策 | PASS | `target/final-review-fix-round-1-focused.log`：`any_policy` 15/15；`hir_type_syntax` 5/5 见 `target/final-review-fix-round-1-all-targets.log`。仅修正代码移动导致的 ledger 行号漂移，基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
+| A4 | Any/Unknown/Error census 与边界政策 | PASS | `target/final-review-fix-round-1-focused.log`：`any_policy` 15/15；`hir_type_syntax` 5/5 见 `target/history-cleanup-all-targets.log`。仅修正代码移动导致的 ledger 行号漂移，基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
 | A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 5/5、`lsp_no_reparse` 10/10。 |
 | A6 | 编译期卫生宏与预编译运行期 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
 | A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`module_graph` 25/25、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
 | A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`bytecode_v7` 2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
 | A9 | 性能基线比较 | PASS | `target/r5-4-performance-summary.md`；clean release 47.957s/1,562,578,944 bytes（首次，工具 exit 0）与 49.121s/1,836,085,248 bytes（direct Process，exit 0）；post-release 全量 333.566s，均低于计划阈值。 |
-| A10 | 测试迁移 manifest 算术与分类 | PASS | `target/final-review-fix-round-1-focused.log`：`frontend_rewrite_test_migration` 7/7、`test_classification` 4/4；`2173 - 34 + 548 = 2687`，ledger 587 条；`target/final-review-fix-round-1-all-targets.log` 303 blocks / 2687 passed / 0 failed / 2 ignored。 |
+| A10 | 测试迁移 manifest 算术与分类 | PASS | `target/final-review-fix-round-1-focused.log`：`frontend_rewrite_test_migration` 7/7、`test_classification` 4/4；`2173 - 34 + 548 = 2687`，ledger 587 条；`target/history-cleanup-all-targets.log` 303 blocks / 2687 passed / 0 failed / 2 ignored。 |
 | A11 | 构建/运行性能测量 | PASS | `target/r5-4-performance-summary.md` 与四个 `target/r5-4-example-*.measure.log`；release、post-release suite 和四个示例均 exit 0。 |
-| A12 | 文档与架构门禁 | PASS | `target/final-review-fix-round-1-focused.log`：`core_architecture_guard` 11/11、`doc_link_hygiene` 1/1、`agent_context_authority` 4/4，合计 16 passed / 0 failed；`target/final-review-fix-round-1-all-targets.log` 全量复验。 |
+| A12 | 文档与架构门禁 | PASS | `target/history-cleanup-focused-guards.log`：`core_architecture_guard` 11/11、`doc_link_hygiene` 1/1、`agent_context_authority` 4/4，合计 16 passed / 0 failed；`target/history-cleanup-all-targets.log` 全量复验。 |
 
 附加验收证据：
 
-- 全量串行套件：`target/final-review-fix-round-1-all-targets.log`；303 result blocks / 2687 passed / 0 failed / 2 ignored / 0 measured / 0 filtered。
-- fmt：`target/final-review-fix-round-1-fmt.log`，exit 0。
-- Clippy：`target/final-review-fix-round-1-clippy.log`，exit 0。
+- 全量串行套件：`target/history-cleanup-all-targets.log`；303 result blocks / 2687 passed / 0 failed / 2 ignored / 0 measured / 0 filtered。
+- fmt：`target/history-cleanup-fmt.log`，exit 0。
+- Clippy：`target/history-cleanup-clippy.log`，exit 0。
 - `cargo check --all-targets`：`target/final-review-fix-round-1-check.log`，exit 0。
 - release build：`target/r5-4-release-build-clean.measure.log`，exit 0。
 - 四个旗舰示例：见 §4.4。
@@ -286,7 +286,7 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
 - R5：已完成；`MORABC02` v7、单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
-- R5-4：A1–A12 全部有证据；Final Review Fix Round 1 全量串行套件 303 blocks / 2687 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority 门禁、release build、性能阈值与四个旗舰示例均通过。
+- R5-4：A1–A12 全部有证据；授权历史清理后全量串行套件 303 blocks / 2687 passed / 0 failed / 2 ignored（`target/history-cleanup-all-targets.log`）；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority 门禁、release build、性能阈值与四个旗舰示例均通过。
 - Final Review Fix Round 1：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立身份/tensor/builtin-signature 证据由 `common` 提供；永久依赖守卫改为词法扫描全部真实 `crate::` 路径，并新增两条 Contract 回归。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
 - Git 提交：R5-1 `e5a7aa4`、R5-2 `cdb4ac9`、R5-3 `01475ee` 及其验收记账提交保持独立。R5-4 Step 0 交互式 rebase 因未获授权而跳过，该步骤未发生历史改写。分支此前存在一次 R4-3 amend：`a2c59e8876c1adb19288c202637042e83d4baf85` 被 `5e0825295b68da2d1e02c2da7e953db67f2d6b49` 替换；ledger/briefs 中未找到该 amend 的授权记录。Final Review Fix Round 1 未执行任何历史改写。

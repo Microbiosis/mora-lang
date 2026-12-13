@@ -119,14 +119,14 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 
 `error` 的唯一允许依赖是 `common`（ADR §4.2），且 `common ↔ error` 不得形成循环。`flow`、`value` 等当前实现模块不在目标白名单中；尤其不得新增 `hir → error`、`typeck → error/flow`、`mir/lower → error` 或 `lsp → error/flow`。
 
-常驻守卫扫描 `src/` 下的 `use crate::` 依赖边，并对以下禁止边严格断言命中数为 0：
+常驻守卫先遮蔽注释与字符串字面量，再扫描 `src/` 下的全部真实 `crate::` 路径（包括分组导入与全限定表达式），并对以下禁止边严格断言命中数为 0：
 `typeck -> mir::control`、`mir -> typeck/parser_v3`、`runtime -> syntax/hir/typeck/parser_v3`、
 `hir -> typeck`、`syntax -> hir/typeck/mir/runtime/lsp/cli`、`common -> syntax/hir/typeck/mir/runtime/lsp/cli`。
 上述禁止边是白名单的显式重申，不是完整枚举；未列出边同样不得引入。
 
-完整白名单仍是规范目标。当前生产代码中 `common → error`、`error ↔ typeck`、`mir → typeck`、
+完整白名单仍是规范目标。当前生产代码中 `common → error`、`error ↔ typeck`、
 `mir/control/lower → value`、`lsp → runtime/value` 以及 runtime/value/flow 循环等尚未收敛的边记录在
-[architecture-diagram.md](architecture-diagram.md) §1.1；它们不属于本守卫已锁定的 `use crate::` 矩阵，
+[architecture-diagram.md](architecture-diagram.md) §1.1；它们不属于本守卫已锁定的禁止边矩阵，
 不得因守卫通过而宣称完整依赖收敛已完成。
 
 消除记录：数据模型（Type / ShapeType / DeviceType / TypeVarId / DimExpr / DimOp / EffectRow /
@@ -317,7 +317,7 @@ tests/compile_differential.rs。
 | runtime/value 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
-| 依赖禁止边 | 第 4 节锁定的 `use crate::` 禁止边全部为 0；完整白名单差距见 architecture-diagram.md §1.1 |
+| 依赖禁止边 | 第 4 节锁定的真实 `crate::` 禁止边全部为 0；完整白名单差距见 architecture-diagram.md §1.1 |
 | 旧栈符号/路径 | 符号 4 类严格 0；路径 12/12 不存在；迁移期门禁 9/9 不存在 |
 
 ## 11. 常驻结构判据

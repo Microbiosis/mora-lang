@@ -228,6 +228,17 @@ impl BuiltinFnId {
         }
     }
 
+    /// Return the canonical runtime builtin kind for this compile-time identifier.
+    pub fn builtin_kind(self) -> BuiltinKind {
+        match self {
+            Self::Print => BuiltinKind::Print,
+            Self::Range => BuiltinKind::Range,
+            Self::Len => BuiltinKind::Len,
+            Self::Tail => BuiltinKind::Tail,
+            _ => BuiltinKind::FreeFn(self.name()),
+        }
+    }
+
     /// Return the canonical source name for this built-in function.
     pub fn name(self) -> &'static str {
         match self {

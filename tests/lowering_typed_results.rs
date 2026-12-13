@@ -13,7 +13,8 @@ use mora::hir::{
     HirStmt, HirStmtKind, HirStructField, HirTraitMethod, MacroScopeSet, NodeIdGen,
     TypedHirProgram,
 };
-use mora::mir::control::{ControlInst, OptLevel, lower_typed, verify_program};
+use mora::mir::control::lower::lower_typed;
+use mora::mir::control::{ControlInst, OptLevel, verify_program};
 use mora::runtime::vm::execute_program;
 use mora::typeck::elaborate::elaborate;
 

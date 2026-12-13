@@ -21,7 +21,8 @@ use std::path::{Path, PathBuf};
 use mora::hir::node::HirExprKind;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{HirStmtKind, NodeIdGen, expression_nodes, parse_hir};
-use mora::mir::control::{FunctionKind, lower_typed, verify_program};
+use mora::mir::control::lower::lower_typed;
+use mora::mir::control::{FunctionKind, verify_program};
 use mora::syntax::parse_green;
 use mora::typeck::hir_hm::infer_program;
 

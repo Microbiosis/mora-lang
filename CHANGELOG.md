@@ -7,7 +7,7 @@ All notable changes to Mora will be documented in this file.
 ### 依赖白名单收敛：宏层、领域错误与 runtime 值层收口
 
 - **宏层拆分**：中立模板数据迁入 `hir::macros`，展开/hygiene 算法迁入顶层 `r#macro`；pipeline 与 LSP 显式编排，`typeck → macro` 边删除。
-- **MIR 本地错误**：新增 `VerifyError`、`CodecError`、`LoweringError`，`lower_typed` / `verify_program` / codec 不再返回或包含 `MoraError`；`ControlConst` 的 runtime 物化迁入 `runtime::value::const_materialize`，优化器常量折叠改用中立数值契约，并在 Int/Float 无法精确混算时保留运行期错误而非折叠为 `false`。
+- **MIR 本地错误**：新增 `VerifyError`、`CodecError`、`LoweringError`，`lower_typed` / `verify_program` / codec 不再返回或包含 `MoraError`；`ControlConst` 的 runtime 物化迁入 `runtime::value::const_materialize`，优化器常量折叠改用中立数值契约；显式 dtype `Scalar` 与运行期分发保持一致，同 dtype 算术、比较与位运算可折叠，dtype 不匹配、溢出、除零等运行期错误保持未折叠。
 - **LSP 本地错误**：新增 `LspProtocolError`，JSON-RPC 与 provider 错误不再依赖全局 `error`。
 - **不兼容 Rust 路径迁移**：`mora::value` → `mora::runtime::value`，`mora::flow` → `mora::runtime::value_ops`，`mora::migrate` → `mora::pipeline::migrate`，`mora::typeck::macros` → `mora::r#macro`；不保留兼容 re-export。
 - **Composition root 收敛**：CLI/main 统一经 pipeline facade 编译、格式化、迁移与 bundle 编解码，生产 `test_support` 依赖为 0；`compile_source` 统一返回中立 `PipelineError`。

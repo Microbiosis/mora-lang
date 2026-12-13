@@ -388,7 +388,7 @@ SourceProvider + ModuleGraph (编译期依赖闭合)
   → Compile-time Hygienic Macro Expansion (fresh NodeId + ExpansionTable)
   → Bidirectional HM + Omega + Trait/Module rules + 5 项 AI-Native 检查
   → TypedHirProgram + common::TypeckResults + structured Diagnostic
-  → mir::control::lower_typed (结论驱动，缺失即 fail closed)
+  → mir::control::lower::lower_typed (结论驱动，缺失即 fail closed)
   → ControlProgram SSA IR + verify_program
   → optimize_program (OptLevel 0/1/2 + Perceus FBIP 末次使用复用)
   → MORABC02 v7 codec / bundle

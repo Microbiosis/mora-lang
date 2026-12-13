@@ -19,7 +19,6 @@ pub use ir::{
     LocalSlot, ParallelSegment, PatternTarget, Purity, SymId, SymbolTable, UnaryOp, UpvalueDesc,
     UpvalueSlot, VReg, verify_program,
 };
-pub use lower::lower_typed;
 pub use opt::{OptLevel, optimize_program, perceus_ownership_pass};
 
 #[cfg(test)]

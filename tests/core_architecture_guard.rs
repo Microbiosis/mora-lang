@@ -894,20 +894,22 @@ fn dependency_references(code: &str) -> Vec<DependencyReference> {
         };
 
         let path_start = skip_whitespace(bytes, index + prefix.len());
-        if bytes.get(path_start) == Some(&b'{') {
-            collect_group_references(bytes, path_start, &mut references);
-            index = path_start + 1;
+        let (segments, first_segment, path_end) = parse_path_segments(code, path_start);
+        let group_start = skip_whitespace(bytes, path_end);
+        if bytes.get(group_start) == Some(&b'{') {
+            let group_end =
+                collect_group_references(bytes, group_start, &segments, &mut references);
+            index = group_end.max(index + prefix.len());
             continue;
         }
 
-        let (segments, first_segment) = parse_path_segments(code, path_start);
         if !segments.is_empty() {
             references.push(DependencyReference {
                 segments,
                 offset: first_segment,
             });
         }
-        index = path_start.max(index + prefix.len());
+        index = path_end.max(index + prefix.len());
     }
     references
 }
@@ -915,8 +917,9 @@ fn dependency_references(code: &str) -> Vec<DependencyReference> {
 fn collect_group_references(
     bytes: &[u8],
     brace_start: usize,
+    prefix: &[String],
     references: &mut Vec<DependencyReference>,
-) {
+) -> usize {
     let mut cursor = brace_start + 1;
     let mut brace_depth = 1usize;
     let mut paren_depth = 0usize;
@@ -928,8 +931,8 @@ fn collect_group_references(
             b'}' => {
                 brace_depth -= 1;
                 if brace_depth == 0 {
-                    collect_member_reference(bytes, member_start, cursor, references);
-                    break;
+                    collect_member_reference(bytes, member_start, cursor, prefix, references);
+                    return cursor + 1;
                 }
             }
             b'(' => paren_depth += 1,
@@ -937,19 +940,21 @@ fn collect_group_references(
             b'[' => bracket_depth += 1,
             b']' => bracket_depth = bracket_depth.saturating_sub(1),
             b',' if brace_depth == 1 && paren_depth == 0 && bracket_depth == 0 => {
-                collect_member_reference(bytes, member_start, cursor, references);
+                collect_member_reference(bytes, member_start, cursor, prefix, references);
                 member_start = cursor + 1;
             }
             _ => {}
         }
         cursor += 1;
     }
+    bytes.len()
 }
 
 fn collect_member_reference(
     bytes: &[u8],
     member_start: usize,
     member_end: usize,
+    prefix: &[String],
     references: &mut Vec<DependencyReference>,
 ) {
     let mut start = member_start;
@@ -963,38 +968,39 @@ fn collect_member_reference(
     if bytes[start..member_end].starts_with(b"self")
         && (start + 4 == member_end || !is_ident_byte(bytes[start + 4]))
     {
-        let mut cursor = start + 4;
-        cursor = skip_whitespace(bytes, cursor);
+        let cursor = skip_whitespace(bytes, start + 4);
         if bytes.get(cursor..cursor + 2) == Some(b"::") {
-            cursor = skip_whitespace(bytes, cursor + 2);
-            let code = std::str::from_utf8(&bytes[..member_end]).expect("UTF-8");
-            let (segments, first_segment) = parse_path_segments(code, cursor);
-            if !segments.is_empty() {
-                references.push(DependencyReference {
-                    segments,
-                    offset: first_segment,
-                });
-            }
+            start = skip_whitespace(bytes, cursor + 2);
         } else {
+            let segments = if prefix.is_empty() {
+                vec!["$crate_root".to_string()]
+            } else {
+                prefix.to_vec()
+            };
             references.push(DependencyReference {
-                segments: vec!["$crate_root".to_string()],
-                offset: start,
+                segments,
+                offset: member_start,
             });
+            return;
         }
-        return;
     }
 
     let code = std::str::from_utf8(&bytes[..member_end]).expect("UTF-8");
-    let (segments, first_segment) = parse_path_segments(code, start);
-    if !segments.is_empty() {
+    let (segments, first_segment, path_end) = parse_path_segments(code, start);
+    let mut full_path = prefix.to_vec();
+    full_path.extend(segments);
+    let group_start = skip_whitespace(bytes, path_end);
+    if bytes.get(group_start) == Some(&b'{') && group_start < member_end {
+        collect_group_references(bytes, group_start, &full_path, references);
+    } else if !full_path.is_empty() {
         references.push(DependencyReference {
-            segments,
+            segments: full_path,
             offset: first_segment,
         });
     }
 }
 
-fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize) {
+fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize, usize) {
     let bytes = code.as_bytes();
     let mut segments = Vec::new();
     let mut first_segment = cursor;
@@ -1023,7 +1029,7 @@ fn parse_path_segments(code: &str, mut cursor: usize) -> (Vec<String>, usize) {
         }
         cursor = skip_whitespace(bytes, cursor + 2);
     }
-    (segments, first_segment)
+    (segments, first_segment, cursor)
 }
 
 fn skip_whitespace(bytes: &[u8], mut cursor: usize) -> usize {
@@ -1365,6 +1371,36 @@ fn dependency_scanner_parses_grouped_multiline_imports() {
 }
 
 #[test]
+fn dependency_scanner_expands_prefix_qualified_and_nested_groups() {
+    let imports = [
+        "use crate::mir::control::{ir::ControlProgram, lower::lower_typed};",
+        "use crate::mir::{control::lower::lower_typed};",
+        "use crate::{mir::{control::lower::lower_typed}};",
+    ];
+    for (source, rel) in [
+        ("runtime", "src/runtime/probe.rs"),
+        ("mir", "src/mir/probe.rs"),
+    ] {
+        for import in imports {
+            let text = format!("{import}\n");
+            let hits = dependency_allowlist_hits(&[SourceFile {
+                rel: rel.to_string(),
+                text: text.clone(),
+            }]);
+            let expected_rules: BTreeSet<String> =
+                [format!("{source}->mir/lower")].into_iter().collect();
+            let actual_rules: BTreeSet<String> = hits.iter().map(|hit| hit.rule.clone()).collect();
+            assert_eq!(actual_rules, expected_rules, "{source}: {import}: {hits:?}");
+            for hit in hits {
+                assert_eq!(hit.path, rel);
+                assert_eq!(hit.count, 1);
+                assert_eq!(hit.sample, format!("{rel}:1: {import}"));
+            }
+        }
+    }
+}
+
+#[test]
 fn dependency_scanner_masks_all_non_code_literals() {
     let files = vec![SourceFile {
         rel: "src/mir/control/lower/regression.rs".to_string(),
@@ -1656,6 +1692,20 @@ fn value_and_flow_have_no_top_level_compatibility_paths() {
         assert!(
             !lib.contains(declaration),
             "crate root must not retain a value/flow compatibility facade: {declaration}"
+        );
+    }
+}
+
+#[test]
+fn control_module_has_no_lower_typed_reexport() {
+    let control = read_text("src/mir/control/mod.rs");
+    for declaration in [
+        "pub use lower::lower_typed;",
+        "pub use crate::mir::control::lower::lower_typed;",
+    ] {
+        assert!(
+            !control.contains(declaration),
+            "mir/control must not expose a mir/lower compatibility facade: {declaration}"
         );
     }
 }

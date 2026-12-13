@@ -9,7 +9,8 @@ use mora::hir::{
     HirChildRef, HirExprKind, HirProgram, HirStmtKind, NodeIdGen, expression_count,
     expression_nodes, parse_hir,
 };
-use mora::mir::control::{OptLevel, lower_typed, verify_program};
+use mora::mir::control::lower::lower_typed;
+use mora::mir::control::{OptLevel, verify_program};
 use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::test_support::pipeline::{runtime, type_errors};

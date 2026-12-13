@@ -16,7 +16,6 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet, VecDeque};
 
-use crate::common::builtins::BuiltinKind;
 use crate::common::numeric::{float, guard, int};
 use crate::common::{BinaryOp, ScalarBinaryOut, ScalarValue};
 
@@ -153,6 +152,24 @@ fn const_is_truthy(c: &ControlConst) -> bool {
 }
 
 fn fold_binary(left: &ControlConst, op: &BinaryOp, right: &ControlConst) -> Option<ControlConst> {
+    if matches!(left, ControlConst::Scalar(_)) || matches!(right, ControlConst::Scalar(_)) {
+        return match (left, op, right) {
+            (ControlConst::String(a), BinaryOp::Add, _) => {
+                Some(ControlConst::String(format!("{a}{}", display_const(right))))
+            }
+            (_, BinaryOp::Add, ControlConst::String(b)) => {
+                Some(ControlConst::String(format!("{}{b}", display_const(left))))
+            }
+            (ControlConst::Scalar(a), _, ControlConst::Scalar(b)) => {
+                scalar_binary_result(*a, *b, op)
+            }
+            (lhs, BinaryOp::Equal, rhs) => Some(ControlConst::Bool(const_values_equal(lhs, rhs))),
+            (lhs, BinaryOp::NotEqual, rhs) => {
+                Some(ControlConst::Bool(!const_values_equal(lhs, rhs)))
+            }
+            _ => None,
+        };
+    }
     match op {
         BinaryOp::Add => fold_add(left, right),
         BinaryOp::Sub | BinaryOp::Mul | BinaryOp::Div | BinaryOp::Mod | BinaryOp::Pow => {
@@ -171,20 +188,6 @@ fn fold_binary(left: &ControlConst, op: &BinaryOp, right: &ControlConst) -> Opti
 }
 
 fn fold_add(left: &ControlConst, right: &ControlConst) -> Option<ControlConst> {
-    if matches!(left, ControlConst::Scalar(_)) || matches!(right, ControlConst::Scalar(_)) {
-        match (left, right) {
-            (ControlConst::String(a), _) => {
-                return Some(ControlConst::String(format!("{a}{}", display_const(right))));
-            }
-            (_, ControlConst::String(b)) => {
-                return Some(ControlConst::String(format!("{}{b}", display_const(left))));
-            }
-            (ControlConst::Scalar(a), ControlConst::Scalar(b)) => {
-                return scalar_binary_result(*a, *b, &BinaryOp::Add);
-            }
-            _ => return None,
-        }
-    }
     match (left, right) {
         (
             ControlConst::Int(_) | ControlConst::Float(_),
@@ -314,16 +317,6 @@ fn const_values_equal(left: &ControlConst, right: &ControlConst) -> bool {
     }
 }
 
-fn builtin_kind(id: BuiltinFnId) -> BuiltinKind {
-    match id {
-        BuiltinFnId::Print => BuiltinKind::Print,
-        BuiltinFnId::Range => BuiltinKind::Range,
-        BuiltinFnId::Len => BuiltinKind::Len,
-        BuiltinFnId::Tail => BuiltinKind::Tail,
-        _ => BuiltinKind::FreeFn(id.name()),
-    }
-}
-
 fn display_const(value: &ControlConst) -> String {
     match value {
         ControlConst::Nil => "nil".to_string(),
@@ -359,7 +352,7 @@ fn display_const(value: &ControlConst) -> String {
             out
         }
         ControlConst::Char(value) => value.to_string(),
-        ControlConst::BuiltinFn(id) => format!("<builtin {}>", builtin_kind(*id)),
+        ControlConst::BuiltinFn(id) => format!("<builtin {}>", id.builtin_kind()),
         ControlConst::BuiltinModule(kind) => format!("<builtin {kind}>"),
         ControlConst::MissingArg => "<missing_arg>".to_string(),
     }

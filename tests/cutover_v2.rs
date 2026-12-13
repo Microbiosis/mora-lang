@@ -3,7 +3,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use mora::mir::control::{OptLevel, lower_typed};
+use mora::mir::control::OptLevel;
+use mora::mir::control::lower::lower_typed;
 use mora::pipeline::compile_source;
 use mora::runtime::CoreRuntime;
 use mora::runtime::vm::execute_program;

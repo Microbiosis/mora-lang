@@ -6,7 +6,8 @@ use mora::common::results::TensorLoweringOperation;
 use mora::common::types::{DeviceType, DimExpr, ShapeType, Type};
 use mora::common::{BinaryOp, DType, Device};
 use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, NodeIdRef, TypedHirProgram, parse_hir};
-use mora::mir::control::{lower_typed, verify_program};
+use mora::mir::control::lower::lower_typed;
+use mora::mir::control::verify_program;
 use mora::typeck::elaborate::elaborate as elaborate_program;
 use mora::typeck::hir_hm::{HirInferOutput, infer_program};
 

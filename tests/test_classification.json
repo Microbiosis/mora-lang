@@ -435,7 +435,7 @@
     },
     "tests/core_architecture_guard.rs": {
       "class": "Contract",
-      "note": "Contract tests for permanent core architecture invariants: full-file crate::/mora:: dependency scanning with literal and test-only masking, complete logical-layer whitelist auditing, unknown-layer and cycle rejection, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
+      "note": "Contract tests for permanent core architecture invariants: full-file crate::/mora:: dependency scanning with literal and test-only masking, recursive prefix-qualified and nested import-group expansion, complete logical-layer whitelist auditing, unknown-layer and cycle rejection, neutral TypeckResults production and lowering consumption, compile-time macro single path, precompiled-only runtime, bytecode v7, old-stack deletion, no lower_typed compatibility re-export, no dynamic source compilation, and ModuleGraph-before-root-CST/HIR production order."
     },
     "tests/cutover_v2.rs": {
       "class": "Contract",
@@ -936,7 +936,7 @@
     },
     "tests/mir_constant_folding_contract.rs": {
       "class": "Contract",
-      "note": "Contract tests proving neutral MIR constant folding matches runtime evaluation and preserves overflow, division, lossy mixed-comparison errors, builtin, string, bytes, char, numeric-tower, and bitwise semantics."
+      "note": "Contract tests proving neutral MIR constant folding matches runtime evaluation across numeric-tower and same-dtype scalar arithmetic, comparison, and bitwise operations while preserving dtype-mismatch, overflow, division-by-zero, modulo-by-zero, builtin, string, bytes, and char semantics."
     },
     "tests/mir_dyntrait.rs": {
       "class": "Contract",
@@ -1952,6 +1952,14 @@
     "tests/core_architecture_guard.rs::typeck_has_no_syntax_dependency": {
       "class": "Contract",
       "note": "Dependency Increment 4b architecture contract: typeck has no syntax-layer dependency, including test-only items."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_expands_prefix_qualified_and_nested_groups": {
+      "class": "Regression",
+      "note": "ACP dependency-convergence review regression: prefix-qualified and nested brace imports must retain every outer path segment so runtime->mir/lower and mir->mir/lower edges are rejected."
+    },
+    "tests/core_architecture_guard.rs::control_module_has_no_lower_typed_reexport": {
+      "class": "Regression",
+      "note": "ACP dependency-convergence review regression: mir/control must not re-export mir/lower::lower_typed through a compatibility facade."
     },
     "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
       "class": "Contract",

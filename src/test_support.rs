@@ -670,8 +670,8 @@ pub mod pipeline {
             )
         })?;
         let typed = super::elaborate_lenient(hir)?;
-        let mut control = crate::mir::control::lower_typed(&typed, typed.results()).map_err(
-            |error| match error {
+        let mut control = crate::mir::control::lower::lower_typed(&typed, typed.results())
+            .map_err(|error| match error {
                 crate::mir::control::error::LoweringError::Parse(message) => {
                     MoraError::Parse(message)
                 }
@@ -681,8 +681,7 @@ pub mod pipeline {
                 crate::mir::control::error::LoweringError::Other(message) => {
                     MoraError::Other(message)
                 }
-            },
-        )?;
+            })?;
         crate::mir::control::optimize_program(&mut control, opt);
         crate::mir::control::verify_program(&control)
             .map_err(|error| MoraError::Parse(error.message().to_string()))?;

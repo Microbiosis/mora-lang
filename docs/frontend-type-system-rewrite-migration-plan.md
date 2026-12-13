@@ -173,7 +173,7 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 
 | ID | 最终判据 | 状态 | 证据路径 / 结果 |
 |---|---|---|---|
-| A1 | 最终树结构与 frontend v2 依赖边 | PASS | 2026-12-14 依赖收敛复验：`dependency_allowlist_edges_are_clean` 报告 0 aggregated violations / 0 references；未列生产边、未知层、生产 `test_support` 边与逻辑环均为 0；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR。词法扫描回归覆盖 fully-qualified、grouped、raw identifier、注释/字符串与 test-only 排除。 |
+| A1 | 最终树结构与 frontend v2 依赖边 | PASS | 2026-12-14 依赖收敛复验：`dependency_allowlist_edges_are_clean` 报告 0 aggregated violations / 0 references；未列生产边、未知层、生产 `test_support` 边与逻辑环均为 0；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR。词法扫描回归覆盖 fully-qualified、grouped、prefix-qualified/nested brace group、raw identifier、注释/字符串与 test-only 排除；`mir/control` 不保留 `lower_typed` re-export。日志：`target/dependency-convergence-whitelist-resume.log`、`target/dependency-convergence-focused-guards-resume.log`、`target/dependency-convergence-all-targets-resume.log`。 |
 | A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`defect_probe_gates` 17 passed / 1 ignored helper；70/70 matched（46 contract/regression 执行、23 characterization 中 15 执行/8 static、1 known-defect static），platform-skipped 0。 |
 | A3 | 类型结论被消费，篡改 fail closed | PASS | `target/final-review-fix-round-1-focused.log`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
 | A4 | Any/Unknown/Error census 与边界政策 | PASS | `target/final-review-fix-round-1-focused.log`：`any_policy` 15/15；`hir_type_syntax` 5/5 见 `target/history-cleanup-all-targets.log`。仅修正代码移动导致的 ledger 行号漂移，基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |

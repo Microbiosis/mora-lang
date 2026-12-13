@@ -1,7 +1,6 @@
 //! Runtime materialization adapter for neutral Control SSA constants.
 
-use crate::common::builtins::BuiltinKind;
-use crate::mir::control::{BuiltinFnId, ControlConst};
+use crate::mir::control::ControlConst;
 
 use super::Value;
 
@@ -16,18 +15,8 @@ pub fn control_const_to_value(constant: &ControlConst) -> Value {
         ControlConst::String(value) => Value::String(value.clone()),
         ControlConst::Bytes(value) => Value::Bytes(super::bytes::Bytes::from_slice(value)),
         ControlConst::Char(value) => Value::Char(*value),
-        ControlConst::BuiltinFn(id) => Value::Builtin(builtin_kind(*id)),
+        ControlConst::BuiltinFn(id) => Value::Builtin(id.builtin_kind()),
         ControlConst::BuiltinModule(kind) => Value::Builtin(*kind),
         ControlConst::MissingArg => Value::MissingArg,
-    }
-}
-
-fn builtin_kind(id: BuiltinFnId) -> BuiltinKind {
-    match id {
-        BuiltinFnId::Print => BuiltinKind::Print,
-        BuiltinFnId::Range => BuiltinKind::Range,
-        BuiltinFnId::Len => BuiltinKind::Len,
-        BuiltinFnId::Tail => BuiltinKind::Tail,
-        _ => BuiltinKind::FreeFn(id.name()),
     }
 }

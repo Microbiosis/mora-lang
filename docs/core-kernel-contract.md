@@ -310,8 +310,11 @@ tests/compile_differential.rs。
 
 ## 10. 性能与门禁基线
 
-当前规范门禁以 R5-3 实跑记录为准：完整日志保存在 `target/r5-3-all-targets.log`，汇总写入
-`.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-3-report.md`。本节不把某一次测试数量
+当前规范门禁以 2026-12-14 依赖收敛与 ACP review 修复复验为准：完整日志保存在
+`target/dependency-convergence-check-resume.log`、`target/dependency-convergence-focused-guards-resume.log`、
+`target/dependency-convergence-whitelist-resume.log`、`target/dependency-convergence-fmt-resume.log`、
+`target/dependency-convergence-clippy-resume.log` 与 `target/dependency-convergence-all-targets-resume.log`；
+汇总见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/acp-review-fix-brief.md` 与实施报告。本节不把某一次测试数量
 冻结为语言契约；数量必须与日志和 A10 迁移台账一致。
 
 | 指标 | 判据 |
@@ -328,7 +331,7 @@ tests/compile_differential.rs。
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
 | 完整依赖白名单 | 未列生产边、未知层、生产 test_support 边与逻辑环全部为 0 |
-| 旧栈符号/路径 | 符号 4 类严格 0；路径 12/12 不存在；迁移期门禁 9/9 不存在 |
+| 旧栈符号/路径 | 符号 4 类严格 0；路径 16/16 不存在；迁移期门禁 9/9 不存在 |
 
 ## 11. 常驻结构判据
 

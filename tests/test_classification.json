@@ -1781,6 +1781,14 @@
       "class": "Contract",
       "note": "Dependency whitelist Increment 1 contract: both crate:: and mora:: production paths are scanned with exact rule, path, count, and line diagnostics."
     },
+    "tests/core_architecture_guard.rs::dependency_scanner_detects_absolute_crate_and_mora_paths": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 1 independent-review regression: valid ::crate:: and ::mora:: absolute paths are scanned with exact rule, path, count, and line diagnostics."
+    },
+    "tests/core_architecture_guard.rs::dependency_scanner_rejects_identifier_qualified_crate_and_mora_prefixes": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 1 independent-review regression: foo::crate:: and foo::mora:: remain excluded from crate-root dependency scanning."
+    },
     "tests/core_architecture_guard.rs::dependency_scanner_parses_grouped_multiline_imports": {
       "class": "Contract",
       "note": "Dependency whitelist Increment 1 contract: grouped and multiline crate::/mora:: import trees are parsed across the full masked file."
@@ -1820,6 +1828,14 @@
     "tests/core_architecture_guard.rs::dependency_scanner_rejects_forbidden_edges_with_exact_locations": {
       "class": "Contract",
       "note": "Dependency whitelist Increment 1 contract: representative forbidden edges report exact rule, path, count, and source line."
+    },
+    "tests/core_architecture_guard.rs::retired_allow_declarations_are_detected_across_whitespace_and_comments": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 1 independent-review regression: retired ALLOW declarations are detected across whitespace and comments for both const and static."
+    },
+    "tests/core_architecture_guard.rs::retired_allow_detection_requires_an_exact_declaration_identifier": {
+      "class": "Regression",
+      "note": "Dependency whitelist Increment 1 independent-review regression: ALLOW detection is token-aware and does not reject DEPENDENCY_ALLOWLIST, longer identifiers, comments, or literals."
     },
     "tests/core_architecture_guard.rs::dependency_allowlist_edges_are_clean": {
       "class": "Contract",

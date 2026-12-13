@@ -540,6 +540,13 @@ fn is_ident_byte(byte: u8) -> bool {
     byte.is_ascii_alphanumeric() || byte == b'_'
 }
 
+fn is_absolute_path_introducer(bytes: &[u8], index: usize) -> bool {
+    index >= 2
+        && bytes[index - 2] == b':'
+        && bytes[index - 1] == b':'
+        && (index == 2 || (!is_ident_byte(bytes[index - 3]) && bytes[index - 3] != b':'))
+}
+
 /// Mask comments and literals while preserving byte offsets and line numbers.
 ///
 /// The dependency guard must inspect every real `crate::` path, including fully
@@ -887,7 +894,8 @@ fn dependency_references(code: &str) -> Vec<DependencyReference> {
             .find(|prefix| {
                 bytes.get(index..index + prefix.len()) == Some(*prefix)
                     && (index == 0
-                        || (!is_ident_byte(bytes[index - 1]) && bytes[index - 1] != b':'))
+                        || (!is_ident_byte(bytes[index - 1]) && bytes[index - 1] != b':')
+                        || is_absolute_path_introducer(bytes, index))
             })
         else {
             index += 1;
@@ -1328,6 +1336,43 @@ fn dependency_scanner_detects_crate_and_mora_paths() {
         hits[0].sample,
         "src/mir/control/lower/regression.rs:2: crate::typeck::first();"
     );
+}
+
+#[test]
+fn dependency_scanner_detects_absolute_crate_and_mora_paths() {
+    for path in ["::crate::typeck::first();", "::mora::typeck::second();"] {
+        let rel = "src/mir/control/lower/regression.rs";
+        let text = format!("fn probe() {{\n    {path}\n}}\n");
+        let hits = dependency_hits(&[SourceFile {
+            rel: rel.to_string(),
+            text,
+        }]);
+        assert_eq!(hits.len(), 1, "{path}: {hits:?}");
+        assert_eq!(hits[0].rule, "mir->typeck");
+        assert_eq!(hits[0].path, rel);
+        assert_eq!(hits[0].count, 1);
+        assert_eq!(hits[0].sample, format!("{rel}:2: {path}"));
+    }
+}
+
+#[test]
+fn dependency_scanner_rejects_identifier_qualified_crate_and_mora_prefixes() {
+    for path in [
+        "foo::crate::typeck::first();",
+        "foo::mora::typeck::second();",
+    ] {
+        let text = format!("fn probe() {{\n    {path}\n}}\n");
+        let references = dependency_references(&production_code(&text));
+        assert!(references.is_empty(), "{path}: {references:?}");
+        assert!(
+            dependency_hits(&[SourceFile {
+                rel: "src/mir/control/lower/regression.rs".to_string(),
+                text,
+            }])
+            .is_empty(),
+            "{path}"
+        );
+    }
 }
 
 #[test]
@@ -2336,6 +2381,69 @@ fn bytecode_version_matches_codec() {
     );
 }
 
+fn contains_retired_allow_declaration(source: &str) -> bool {
+    let code = mask_non_code(source);
+    let bytes = code.as_bytes();
+    let mut index = 0usize;
+    while index < bytes.len() {
+        if !is_ident_byte(bytes[index]) {
+            index += 1;
+            continue;
+        }
+
+        let start = index;
+        while index < bytes.len() && is_ident_byte(bytes[index]) {
+            index += 1;
+        }
+        if !matches!(&code[start..index], "const" | "static") {
+            continue;
+        }
+
+        let name_start = skip_whitespace(bytes, index);
+        let mut name_end = name_start;
+        while name_end < bytes.len() && is_ident_byte(bytes[name_end]) {
+            name_end += 1;
+        }
+        if &code[name_start..name_end] == "ALLOW" {
+            return true;
+        }
+    }
+    false
+}
+
+#[test]
+fn retired_allow_declarations_are_detected_across_whitespace_and_comments() {
+    for source in [
+        "const\nALLOW: bool = true;",
+        "const/* retired */ALLOW: bool = true;",
+        "static\nALLOW: bool = true;",
+        "static/* retired */ALLOW: bool = true;",
+    ] {
+        assert!(
+            contains_retired_allow_declaration(source),
+            "missed retired allow declaration: {source:?}"
+        );
+    }
+}
+
+#[test]
+fn retired_allow_detection_requires_an_exact_declaration_identifier() {
+    for source in [
+        "const DEPENDENCY_ALLOWLIST: &[(&str, &[&str])] = &[];",
+        "static DEPENDENCY_ALLOWLIST: &[(&str, &[&str])] = &[];",
+        "const ALLOWED: bool = true;",
+        "static ALLOWED: bool = true;",
+        "// const ALLOW: bool = true;",
+        "/* static ALLOW: bool = true; */",
+        "const TEXT: &str = \"const ALLOW\";",
+    ] {
+        assert!(
+            !contains_retired_allow_declaration(source),
+            "false retired allow declaration: {source:?}"
+        );
+    }
+}
+
 #[test]
 fn frontend_v2_structural_invariants_hold_without_phase_state() {
     let guard = read_text("tests/core_architecture_guard.rs");
@@ -2344,8 +2452,6 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
         for forbidden in [
             concat!("CURRENT", "_PHASE"),
             concat!("CUTOVER", "_COMPLETE"),
-            concat!("const ", "ALLOW"),
-            concat!("static ", "ALLOW"),
             concat!("struct ", "Allow"),
             concat!("allow", "_for"),
             concat!("allow", "_phase_error"),
@@ -2355,6 +2461,10 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
                 "retired phase scaffolding remains: {forbidden}"
             );
         }
+        assert!(
+            !contains_retired_allow_declaration(source),
+            "retired allow declaration remains"
+        );
     }
 
     let files = src_files();

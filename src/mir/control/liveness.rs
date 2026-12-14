@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use super::ir::{
     BlockId, BuiltinFnId, CalleeTarget, CaptureSource, CompiledPattern, ControlFunction,
     ControlInst, ControlSelectArm, ControlTerminator, FunctionKind, GlobalKind, GlobalSlot,
-    KillMask, LocalSlot, ParallelSegment, PatternTarget, SymId, SymbolTable, VReg,
+    KillMask, LocalSlot, ParallelSegment, PatternTarget, SymbolId, SymbolTable, VReg,
 };
 
 /// Collect the local slots a compiled pattern binds (or reads) in.
@@ -581,7 +581,7 @@ pub(crate) fn is_projecting_method(m: &str) -> bool {
 fn impl_slot_borrows(
     all_funcs: &[ControlFunction],
     symbols: &SymbolTable,
-    method: SymId,
+    method: SymbolId,
     arg_len: usize,
     slot_idx: usize,
     matrix: Option<&[Vec<bool>]>,
@@ -625,7 +625,7 @@ fn impl_slot_borrows(
 pub(crate) fn method_receiver_borrows(
     all_funcs: &[ControlFunction],
     symbols: &SymbolTable,
-    method: SymId,
+    method: SymbolId,
     arg_len: usize,
     matrix: Option<&[Vec<bool>]>,
 ) -> bool {
@@ -643,7 +643,7 @@ pub(crate) fn method_receiver_borrows(
 pub(crate) fn method_arg_borrows(
     all_funcs: &[ControlFunction],
     symbols: &SymbolTable,
-    method: SymId,
+    method: SymbolId,
     arg_len: usize,
     arg_index: usize,
     matrix: Option<&[Vec<bool>]>,

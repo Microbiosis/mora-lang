@@ -12,10 +12,11 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::PathBuf;
 
+use crate::common::results::MethodReturnKey;
 use crate::common::type_error::TypeError;
-use crate::common::types::EffectRow;
-use crate::common::types::TypeHint;
-use crate::common::types::{EnumTypeDef, StructFieldTypeDef, StructTypeDef, Type};
+use crate::common::types::{
+    EffectRow, EnumTypeDef, StructFieldTypeDef, StructTypeDef, Type, TypeHint, TypeVarId,
+};
 use crate::hir::typed::{ImportedModuleInfo, ImportedStructMeta};
 use crate::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
 use crate::typeck::modules::{
@@ -309,38 +310,23 @@ fn project_module(
         }
     }
 
-    // 3) HIR HM 不登记 kernel / macro 绑定：显式补齐，避免导入方引用时报未绑定。
+    // 3) HIR HM 不登记 kernel 绑定：显式补齐，避免导入方引用时报未绑定。
+    //    compile-time `MacroDef` 模板保存在 `ModuleGraph::macro_templates`，
+    //    在类型检查前展开，不投影为运行期值绑定。
     for (exported, stmt) in &top {
-        match &stmt.kind {
-            HirStmtKind::KernelDef { name, params, .. } => {
-                // kernel 形参种类由 HIR lowering 完整保留，签名按与 witness 侧
-                // 相同的口径投影成 `GpuKernel(Some(形参种类表))`。
-                if seen.insert(name.clone()) {
-                    let signature = params.iter().map(|param| param.ty).collect();
-                    decls.push(ModuleDecl {
-                        exported: *exported,
-                        name: name.clone(),
-                        kind: ModuleDeclKind::Value {
-                            ty: Type::GpuKernel(Some(signature)),
-                        },
-                    });
-                }
+        if let HirStmtKind::KernelDef { name, params, .. } = &stmt.kind {
+            // kernel 形参种类由 HIR lowering 完整保留，签名按与 witness 侧
+            // 相同的口径投影成 `GpuKernel(Some(形参种类表))`。
+            if seen.insert(name.clone()) {
+                let signature = params.iter().map(|param| param.ty).collect();
+                decls.push(ModuleDecl {
+                    exported: *exported,
+                    name: name.clone(),
+                    kind: ModuleDeclKind::Value {
+                        ty: Type::GpuKernel(Some(signature)),
+                    },
+                });
             }
-            HirStmtKind::MacroDef { name, params, .. } => {
-                // 宏形参只有名字（HIR `MacroDef.params: Vec<String>`）：形参个数
-                // 与调用点实参个数校验要保留，形参类型与宏体返回类型不在 HIR HM
-                // 的推断面内，因此每一层参数与最终结果都投影成 `any`。
-                if seen.insert(name.clone()) {
-                    let param_types = vec![Type::Any; params.len()];
-                    let ty = Type::curried_arrow(&param_types, Type::Any, &EffectRow::Empty);
-                    decls.push(ModuleDecl {
-                        exported: *exported,
-                        name: name.clone(),
-                        kind: ModuleDeclKind::Value { ty },
-                    });
-                }
-            }
-            _ => {}
         }
     }
 
@@ -363,6 +349,8 @@ fn project_module(
     let mut raw_structs: Vec<(bool, StructTypeDef)> = Vec::new();
     let mut raw_enums: Vec<(bool, EnumTypeDef)> = Vec::new();
     let mut raw_traits: Vec<(bool, TraitTypeDef)> = Vec::new();
+    let mut unannotated_trait_params: HashSet<(String, String, usize)> = HashSet::new();
+    let mut unannotated_trait_returns: HashSet<(String, String)> = HashSet::new();
     for (exported, stmt) in &top {
         match &stmt.kind {
             HirStmtKind::StructDef {
@@ -427,52 +415,107 @@ fn project_module(
                 parents,
                 methods,
             } => {
+                let mut projected_methods = Vec::with_capacity(methods.len());
+                for method in methods {
+                    let mut method_type_params = method.type_params.clone();
+                    let mut used_vars: HashSet<String> = type_params
+                        .iter()
+                        .chain(method_type_params.iter())
+                        .cloned()
+                        .collect();
+                    let mut params = Vec::new();
+                    for (param_index, param) in method
+                        .params
+                        .iter()
+                        .skip(usize::from(method.has_self))
+                        .enumerate()
+                    {
+                        let ty = match &param.type_hint {
+                            Some(hint) => hint.to_type().clone(),
+                            None => {
+                                if *exported {
+                                    errors.push(TypeError::new(
+                                        stmt.span.span.line + 1,
+                                        format!(
+                                            "public trait method `{name}::{}` parameter `{}` requires an explicit type annotation",
+                                            method.name, param.name
+                                        ),
+                                    ));
+                                }
+                                unannotated_trait_params.insert((
+                                    name.clone(),
+                                    method.name.clone(),
+                                    param_index,
+                                ));
+                                let rigid = allocate_rigid_param(
+                                    &mut used_vars,
+                                    &format!("_param_{param_index}"),
+                                );
+                                method_type_params.push(rigid.clone());
+                                Type::TypeVar(TypeVarId::Rigid(rigid))
+                            }
+                        };
+                        params.push((param.name.clone(), ty, param.default.is_some()));
+                    }
+                    let trait_ret_key = MethodReturnKey {
+                        target: name.clone(),
+                        method: method.name.clone(),
+                        trait_name: Some(name.clone()),
+                        impl_key: format!("trait:{name}"),
+                    };
+                    let return_type = if let Some(hint) = &method.return_type {
+                        hint.to_type().clone()
+                    } else if let Some(checked) = inferred
+                        .results
+                        .method_return_type(&trait_ret_key)
+                        .filter(|ty| !has_recovery_type(ty))
+                    {
+                        strip_and_register_forall(
+                            super::sanitize(checked),
+                            &mut used_vars,
+                            &mut method_type_params,
+                        )
+                    } else {
+                        if *exported {
+                            errors.push(TypeError::new(
+                                stmt.span.span.line + 1,
+                                format!(
+                                    "public trait method `{name}::{}` requires an explicit return type annotation",
+                                    method.name
+                                ),
+                            ));
+                        }
+                        unannotated_trait_returns.insert((name.clone(), method.name.clone()));
+                        let rigid = allocate_rigid_param(&mut used_vars, "_ret");
+                        method_type_params.push(rigid.clone());
+                        Type::TypeVar(TypeVarId::Rigid(rigid))
+                    };
+                    projected_methods.push(TraitMethodTypeSig {
+                        name: method.name.clone(),
+                        type_params: method_type_params,
+                        params,
+                        return_type,
+                        has_self: method.has_self,
+                        has_default: method.default_body.is_some(),
+                        effect_row: inferred
+                            .results
+                            .method_effect_row(
+                                &crate::typeck::rules::traits::MethodEffectKey::trait_default(
+                                    name,
+                                    &method.name,
+                                ),
+                            )
+                            .cloned()
+                            .or_else(|| method.effect_annotation.clone()),
+                    });
+                }
                 raw_traits.push((
                     *exported,
                     TraitTypeDef {
                         name: name.clone(),
                         type_params: type_params.clone(),
                         parents: parents.clone(),
-                        methods: methods
-                            .iter()
-                            .map(|method| TraitMethodTypeSig {
-                                name: method.name.clone(),
-                                type_params: method.type_params.clone(),
-                                params: method
-                                    .params
-                                    .iter()
-                                    .skip(usize::from(method.has_self))
-                                    .map(|param| {
-                                        (
-                                            param.name.clone(),
-                                            param
-                                                .type_hint
-                                                .as_ref()
-                                                .map(|hint| hint.to_type().clone())
-                                                .unwrap_or(Type::Any),
-                                            param.default.is_some(),
-                                        )
-                                    })
-                                    .collect(),
-                                return_type: method
-                                    .return_type
-                                    .as_ref()
-                                    .map(|hint| hint.to_type().clone())
-                                    .unwrap_or(Type::Any),
-                                has_self: method.has_self,
-                                has_default: method.default_body.is_some(),
-                                effect_row: inferred
-                                    .results
-                                    .method_effect_row(
-                                        &crate::typeck::rules::traits::MethodEffectKey::trait_default(
-                                            name,
-                                            &method.name,
-                                        ),
-                                    )
-                                    .cloned()
-                                    .or_else(|| method.effect_annotation.clone()),
-                            })
-                            .collect(),
+                        methods: projected_methods,
                     },
                 ));
             }
@@ -518,6 +561,7 @@ fn project_module(
             kind: ModuleDeclKind::Enum { def },
         });
     }
+    let mut resolved_traits: HashMap<String, TraitTypeDef> = HashMap::new();
     for (exported, mut def) in raw_traits {
         for method in &mut def.methods {
             for (_, ty, _) in &mut method.params {
@@ -525,6 +569,7 @@ fn project_module(
             }
             method.return_type = resolver.resolve_type_aliases(&method.return_type);
         }
+        resolved_traits.insert(def.name.clone(), def.clone());
         decls.push(ModuleDecl {
             exported,
             name: def.name.clone(),
@@ -550,6 +595,18 @@ fn project_module(
             continue;
         };
         let self_type = resolver.resolve_impl_target_type(target_type, target_generics);
+        let target_key = method_return_target_key(&self_type, target_type);
+        let impl_visible = *exported
+            || exported_flags
+                .get(target_type.as_str())
+                .copied()
+                .unwrap_or(false)
+            || trait_name.as_ref().is_some_and(|trait_name| {
+                exported_flags
+                    .get(trait_name.as_str())
+                    .copied()
+                    .unwrap_or(false)
+            });
         let target_type_params = resolver
             .struct_defs
             .get(target_type)
@@ -591,33 +648,114 @@ fn project_module(
             target_generics,
             &binders,
         );
+        let trait_def = trait_name.as_ref().and_then(|trait_name| {
+            resolved_traits
+                .get(trait_name)
+                .or_else(|| nested.trait_defs.get(trait_name))
+        });
         let mut signatures = Vec::with_capacity(methods.len());
         for method in methods {
-            let mut params = Vec::with_capacity(method.params.len());
-            for param in method.params.iter().skip(usize::from(method.has_self)) {
-                let raw = param
-                    .type_hint
-                    .as_ref()
-                    .map(|hint| resolver.resolve_type_aliases(hint.to_type()))
-                    .unwrap_or(Type::Any);
-                params.push((
-                    param.name.clone(),
-                    HMInference::substitute_self_type(&raw, &self_type),
-                    param.default.is_some(),
-                ));
-            }
-            let return_raw = method
-                .return_type
-                .as_ref()
-                .map(|hint| resolver.resolve_type_aliases(hint.to_type()))
-                .unwrap_or(Type::Any);
-            let return_type = HMInference::substitute_self_type(&return_raw, &self_type);
+            let trait_method_sig = trait_def.and_then(|def| {
+                def.methods
+                    .iter()
+                    .find(|candidate| candidate.name == method.name)
+            });
             let mut all_type_params = type_params.clone();
             for type_param in &method.type_params {
                 if !all_type_params.contains(type_param) {
                     all_type_params.push(type_param.clone());
                 }
             }
+            let mut used_vars: HashSet<String> = target_type_params
+                .iter()
+                .chain(all_type_params.iter())
+                .cloned()
+                .collect();
+            let mut params = Vec::with_capacity(method.params.len());
+            for (param_index, param) in method
+                .params
+                .iter()
+                .skip(usize::from(method.has_self))
+                .enumerate()
+            {
+                let inherited_param = trait_name.as_ref().and_then(|trait_name| {
+                    if unannotated_trait_params.contains(&(
+                        trait_name.clone(),
+                        method.name.clone(),
+                        param_index,
+                    )) {
+                        return None;
+                    }
+                    trait_method_sig
+                        .and_then(|sig| sig.params.get(param_index))
+                        .map(|(_, ty, _)| resolver.resolve_type_aliases(ty))
+                });
+                let raw = if let Some(hint) = &param.type_hint {
+                    resolver.resolve_type_aliases(hint.to_type())
+                } else if let Some(inherited) = inherited_param {
+                    inherited
+                } else {
+                    if impl_visible {
+                        errors.push(TypeError::new(
+                            stmt.span.span.line + 1,
+                            format!(
+                                "public impl method `{target_type}::{}` parameter `{}` requires an explicit type annotation",
+                                method.name, param.name
+                            ),
+                        ));
+                    }
+                    let rigid =
+                        allocate_rigid_param(&mut used_vars, &format!("_param_{param_index}"));
+                    all_type_params.push(rigid.clone());
+                    Type::TypeVar(TypeVarId::Rigid(rigid))
+                };
+                params.push((
+                    param.name.clone(),
+                    HMInference::substitute_self_type(&raw, &self_type),
+                    param.default.is_some(),
+                ));
+            }
+            let impl_ret_key = MethodReturnKey {
+                target: target_key.clone(),
+                method: method.name.clone(),
+                trait_name: trait_name.clone(),
+                impl_key: impl_identity.clone(),
+            };
+            let inherited_return = trait_name.as_ref().and_then(|trait_name| {
+                if unannotated_trait_returns.contains(&(trait_name.clone(), method.name.clone())) {
+                    return None;
+                }
+                trait_method_sig.map(|sig| resolver.resolve_type_aliases(&sig.return_type))
+            });
+            let return_raw = if let Some(hint) = &method.return_type {
+                resolver.resolve_type_aliases(hint.to_type())
+            } else if let Some(checked) = inferred
+                .results
+                .method_return_type(&impl_ret_key)
+                .filter(|ty| !has_recovery_type(ty))
+            {
+                strip_and_register_forall(
+                    super::sanitize(checked),
+                    &mut used_vars,
+                    &mut all_type_params,
+                )
+            } else if let Some(inherited) = inherited_return {
+                inherited
+            } else {
+                if impl_visible {
+                    errors.push(TypeError::new(
+                        stmt.span.span.line + 1,
+                        format!(
+                            "public impl method `{target_type}::{}` requires an explicit return type annotation",
+                            method.name
+                        ),
+                    ));
+                }
+                let rigid = allocate_rigid_param(&mut used_vars, "_ret");
+                all_type_params.push(rigid.clone());
+                Type::TypeVar(TypeVarId::Rigid(rigid))
+            };
+            let return_type = HMInference::substitute_self_type(&return_raw, &self_type);
             signatures.push(ImplMethodTypeSig {
                 name: method.name.clone(),
                 type_params: all_type_params,
@@ -736,7 +874,7 @@ fn project_module(
                         result: result
                             .as_ref()
                             .map(|hint| hint.to_type().clone())
-                            .unwrap_or(Type::Any),
+                            .unwrap_or(Type::Nil),
                     },
                 },
             });
@@ -744,6 +882,99 @@ fn project_module(
     }
 
     decls
+}
+
+fn allocate_rigid_param(used: &mut HashSet<String>, base: &str) -> String {
+    if used.insert(base.to_string()) {
+        return base.to_string();
+    }
+    let mut index = 0usize;
+    loop {
+        let candidate = format!("{base}_{index}");
+        if used.insert(candidate.clone()) {
+            return candidate;
+        }
+        index += 1;
+    }
+}
+
+fn strip_and_register_forall(
+    ty: Type,
+    used: &mut HashSet<String>,
+    type_params: &mut Vec<String>,
+) -> Type {
+    match ty {
+        Type::ForAll(vars, inner) => {
+            for var in vars {
+                if let TypeVarId::Rigid(name) = var
+                    && used.insert(name.clone())
+                {
+                    type_params.push(name);
+                }
+            }
+            *inner
+        }
+        other => other,
+    }
+}
+
+fn has_recovery_type(ty: &Type) -> bool {
+    match ty {
+        Type::Unknown | Type::Error => true,
+        Type::List(inner)
+        | Type::Channel(inner)
+        | Type::TaskHandle(inner)
+        | Type::ForAll(_, inner) => has_recovery_type(inner),
+        Type::Dict(key, value) | Type::Result_(key, value) | Type::Cons(key, value) => {
+            has_recovery_type(key) || has_recovery_type(value)
+        }
+        Type::Arrow(input, output, _) => has_recovery_type(input) || has_recovery_type(output),
+        Type::Tuple(items) => items.iter().any(|item| has_recovery_type(item)),
+        Type::Union(items) => items.iter().any(has_recovery_type),
+        Type::Concrete {
+            generics, traits, ..
+        } => generics.iter().any(has_recovery_type) || traits.iter().any(has_recovery_type),
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            generics.iter().any(has_recovery_type)
+        }
+        Type::Tensor { dtype, .. } => has_recovery_type(dtype),
+        _ => false,
+    }
+}
+
+fn method_return_target_key(self_type: &Type, fallback: &str) -> String {
+    match self_type {
+        Type::Concrete { name, .. } | Type::Trait { name, .. } => name.clone(),
+        Type::TraitObject { trait_name, .. } => trait_name.clone(),
+        Type::Int => "int".to_string(),
+        Type::Float => "float".to_string(),
+        Type::Scalar(dtype) => dtype.canonical_type_name().to_string(),
+        Type::String => "string".to_string(),
+        Type::Bytes => "bytes".to_string(),
+        Type::Char => "char".to_string(),
+        Type::Bool => "bool".to_string(),
+        Type::Nil => "nil".to_string(),
+        Type::List(_) => "list".to_string(),
+        Type::Dict(_, _) => "dict".to_string(),
+        Type::Tensor { .. } => "Tensor".to_string(),
+        Type::DynTensor => "DynTensor".to_string(),
+        Type::Channel(_) => "channel".to_string(),
+        Type::TaskHandle(_) => "task_handle".to_string(),
+        Type::Context => "context".to_string(),
+        Type::TcpListener => "tcp_listener".to_string(),
+        Type::TcpStream => "tcp_stream".to_string(),
+        Type::TlsListener => "tls_listener".to_string(),
+        Type::TlsStream => "tls_stream".to_string(),
+        Type::ComputeDag => "compute_dag".to_string(),
+        Type::KVAllocator => "kv_allocator".to_string(),
+        Type::MemoryPool => "memory_pool".to_string(),
+        Type::ProcessGroup => "process_group".to_string(),
+        Type::TraceProfiler => "trace_profiler".to_string(),
+        Type::CheckedPath => "checked_path".to_string(),
+        Type::GpuKernel(_) => "gpu_kernel".to_string(),
+        ty if crate::common::numeric_cast::is_numeric_scalar_receiver(ty) => "number".to_string(),
+        _ => fallback.to_string(),
+    }
 }
 
 #[cfg(test)]
@@ -928,21 +1159,6 @@ mod tests {
         );
     }
 
-    /// 柯里化箭头的层数 = 被投影出来的形参个数（零参箭头是单位域，不计层）。
-    fn arrow_param_count(ty: &Type) -> usize {
-        let mut count = 0;
-        let mut current = ty;
-        while let Type::Arrow(input, output, _) = current {
-            // 零参可调用量用空元组作域：它是唯一一层「非形参」箭头。
-            if matches!(&**input, Type::Tuple(items) if items.is_empty()) {
-                break;
-            }
-            count += 1;
-            current = output;
-        }
-        count
-    }
-
     #[test]
     fn hir_exported_kernel_projects_typed_signature() {
         let module = "pub kernel saxpy(a: f32, x: buf<f32>, out: buf<f32>, n: i32) {\n}\nkernel private_k(a: f64) {\n}\n";
@@ -966,31 +1182,20 @@ mod tests {
     }
 
     #[test]
-    fn hir_exported_macro_projects_param_arity() {
+    fn hir_exported_macro_is_not_projected_as_runtime_any_value() {
         let module =
             "pub macro add(a, b) {\na + b\n}\npub macro ping() {\n42\n}\nmacro hidden(x) {\nx\n}\n";
         let (symbols, errors) = collect_hir("mod \"mod_a.mora\"\n", &[("mod_a.mora", module)]);
         assert!(errors.is_empty(), "{errors:?}");
-        let add = binding_type(&symbols, "add").expect("pub macro 必须可见");
         assert_eq!(
-            arrow_param_count(add),
-            2,
-            "宏形参个数必须保留在投影类型里，实际 {add:?}"
+            binding_type(&symbols, "add"),
+            None,
+            "编译期宏模板不得投影为运行期动态值绑定"
         );
-        // 形参类型与宏体返回类型不在 HIR HM 的推断面内：逐层投影成 any。
-        let mut current = add;
-        while let Type::Arrow(input, output, _) = current {
-            assert_eq!(**input, Type::Any);
-            current = output;
-        }
-        assert_eq!(*current, Type::Any);
-        // 零参宏仍投影成箭头（单位域），不塌缩成裸结果类型。
-        let ping = binding_type(&symbols, "ping").expect("零参 export macro 必须可见");
-        assert!(
-            matches!(ping, Type::Arrow(domain, output, _)
-                if matches!(&**domain, Type::Tuple(items) if items.is_empty())
-                    && **output == Type::Any),
-            "零参宏应投影成 () -> any 的箭头，实际 {ping:?}"
+        assert_eq!(
+            binding_type(&symbols, "ping"),
+            None,
+            "零参编译期宏模板不得投影为运行期动态值绑定"
         );
         assert_eq!(binding_type(&symbols, "hidden"), None, "未导出宏不得泄漏");
     }

@@ -4948,10 +4948,12 @@ pub fn resolve_dyn_call_named(
     }
 
     if let Some((prog, globals)) = active_globals {
-        for (idx, meta) in prog.globals.iter().enumerate() {
-            if meta.name == name {
-                let val = globals[idx].lock().0.clone();
-                return dispatch_named_callable(name, val, args, named_args, core);
+        if let Some(target_sym) = prog.symbols.lookup(name) {
+            for (idx, meta) in prog.globals.iter().enumerate() {
+                if meta.name_sym == target_sym {
+                    let val = globals[idx].lock().0.clone();
+                    return dispatch_named_callable(name, val, args, named_args, core);
+                }
             }
         }
         if let Some(val) = globals.get_import(name) {

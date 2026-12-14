@@ -20,7 +20,7 @@ use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BasicBlock, BlockId, BuiltinFnId, CaptureSource, ControlConst, ControlFunction, ControlInst,
     ControlTerminator, FnId, FunctionKind, GlobalKind, GlobalMeta, GlobalSlot, KillMask, LocalSlot,
-    SymId, SymbolTable, UpvalueDesc, UpvalueSlot, VReg,
+    SymbolId, SymbolTable, UpvalueDesc, UpvalueSlot, VReg,
 };
 
 use super::exports::ExportBindings;
@@ -68,7 +68,7 @@ impl<'a> ProgramLowerer<'a> {
     pub(super) fn new(results: &'a TypeckResults) -> Self {
         Self {
             results,
-            symbols: SymbolTable::new(),
+            symbols: results.symbols().clone(),
             functions: Vec::new(),
             globals: Vec::new(),
             global_by_name: HashMap::new(),
@@ -630,7 +630,7 @@ impl<'a> ProgramLowerer<'a> {
         }
     }
 
-    pub(super) fn intern(&mut self, name: &str) -> SymId {
+    pub(super) fn intern(&mut self, name: &str) -> SymbolId {
         self.symbols.intern(name)
     }
 
@@ -667,7 +667,7 @@ impl<'a> ProgramLowerer<'a> {
         let slot = GlobalSlot(self.globals.len() as u16);
         self.globals.push(GlobalMeta {
             sym,
-            name: name.to_string(),
+            name_sym: sym,
             exported: false,
             kind,
         });
@@ -783,18 +783,23 @@ impl<'a> ProgramLowerer<'a> {
             }
             HirStmtKind::Public { names, decl } => {
                 self.pre_scan_stmt(decl, in_loop);
-                for public in names {
-                    let internal = self.exports.internal_name(public);
+                let export_syms = self.exports.public_export_symbols(
+                    self.results,
+                    stmt.id(),
+                    names,
+                    &mut self.symbols,
+                );
+                for sym in export_syms {
+                    let internal = self.exports.internal_name(self.symbols.resolve(sym));
                     let slot = self
                         .global_by_name
                         .get(&internal)
                         .copied()
                         .unwrap_or_else(|| self.alloc_global(&internal, GlobalKind::Var));
-                    let sym = self.intern(public);
                     let meta = &mut self.globals[slot.0 as usize];
                     meta.sym = sym;
                     meta.exported = true;
-                    meta.name = public.clone();
+                    meta.name_sym = sym;
                 }
             }
             HirStmtKind::Block(items) => {
@@ -903,15 +908,15 @@ pub(super) enum VarBinding {
 pub(super) struct FuncScope {
     pub(super) fn_id: FnId,
     pub(super) kind: FunctionKind,
-    pub(super) name_sym: Option<SymId>,
-    pub(super) param_syms: Vec<SymId>,
+    pub(super) name_sym: Option<SymbolId>,
+    pub(super) param_syms: Vec<SymbolId>,
     pub(super) param_has_default: Vec<bool>,
     pub(super) blocks: Vec<BasicBlock>,
     pub(super) cur_bb: BlockId,
     pub(super) next_reg: u32,
     /// 词法局部符号作用域：scope 0 放函数形参与顶层 let，更高层放块内 for/match 绑定。
     pub(super) local_scopes: Vec<HashMap<String, LocalSlot>>,
-    pub(super) local_names: Vec<SymId>,
+    pub(super) local_names: Vec<SymbolId>,
     pub(super) shared_locals: Vec<bool>,
     /// 已被更早闭包捕获的局部槽：直线重 let 时新建影子槽，不破坏先前不可变捕获。
     pub(super) captured_local_slots: HashSet<LocalSlot>,
@@ -937,7 +942,7 @@ impl FuncScope {
     pub(super) fn new(
         fn_id: FnId,
         kind: FunctionKind,
-        name_sym: Option<SymId>,
+        name_sym: Option<SymbolId>,
         params: &[String],
         prog: &mut ProgramLowerer<'_>,
     ) -> Self {
@@ -989,7 +994,7 @@ impl FuncScope {
         r
     }
 
-    fn alloc_local_slot(&mut self, sym: SymId) -> LocalSlot {
+    fn alloc_local_slot(&mut self, sym: SymbolId) -> LocalSlot {
         let slot = LocalSlot(self.local_names.len() as u16);
         self.local_names.push(sym);
         self.shared_locals.push(false);

@@ -898,3 +898,107 @@ fn diamond_macro_visibility_traversal_is_bounded() {
     worker.join().expect("diamond graph worker must not panic");
     assert_eq!(module_count, LEVELS + 1);
 }
+
+#[test]
+fn module_projection_preserves_polymorphism_and_rejects_unannotated_public_contracts() {
+    use mora::common::types::{Type, TypeVarId};
+    use mora::hir::{NodeIdGen, parse_hir};
+    use mora::typeck::modules::hir::collect_imported_symbols_hir;
+
+    // 1. Unbound metavariables in exported polymorphic bindings are generalized to ForAll
+    //    rigid type variables instead of degraded to dynamic `any`.
+    let poly_modules = virtual_modules(&[
+        ("poly", "pub fn id(x) {\n  return x\n}\n"),
+        ("eff", "effect Ping()\n"),
+        (
+            "inferred_impl",
+            "pub struct Counter {\n  value: int\n}\nimpl Counter {\n  fn get(self) {\n    return self.value\n  }\n}\n",
+        ),
+    ]);
+    let mut ids = NodeIdGen::new();
+    let root = parse_hir(
+        "mod \"poly\"\nmod \"eff\"\nmod \"inferred_impl\"\n",
+        &mut ids,
+    )
+    .expect("parse root");
+    let (symbols, errors) = collect_imported_symbols_hir(&root, Some(&poly_modules));
+    assert!(errors.is_empty(), "{errors:?}");
+
+    let id_ty = symbols
+        .env_bindings
+        .iter()
+        .find_map(|(name, ty)| (name == "id").then_some(ty))
+        .expect("exported id must be projected");
+    assert!(
+        matches!(
+            id_ty,
+            Type::ForAll(vars, inner)
+                if vars.len() == 1
+                    && matches!(&vars[0], TypeVarId::Rigid(_))
+                    && matches!(
+                        inner.as_ref(),
+                        Type::Arrow(param, ret, _)
+                            if matches!(param.as_ref(), Type::TypeVar(TypeVarId::Rigid(_)))
+                                && param == ret
+                    )
+        ),
+        "exported polymorphic identity must stay generalized, got {id_ty:?}"
+    );
+
+    let mut ok_ids = NodeIdGen::new();
+    let ok_root = parse_hir(
+        "let a: int = id(42)\nlet b: string = id(\"ok\")\n",
+        &mut ok_ids,
+    )
+    .expect("parse polymorphic call root");
+    let ok_out = mora::typeck::hir_hm::infer_program_with_imported(&ok_root, &symbols);
+    assert!(
+        ok_out.errors.is_empty(),
+        "polymorphic imported id must instantiate at distinct types: {:?}",
+        ok_out.errors
+    );
+
+    let mut bad_ids = NodeIdGen::new();
+    let bad_root = parse_hir("let bad: string = id(42)\n", &mut bad_ids).expect("parse bad root");
+    let bad_out = mora::typeck::hir_hm::infer_program_with_imported(&bad_root, &symbols);
+    assert!(
+        !bad_out.errors.is_empty(),
+        "generalized imported id must reject mismatched assignment"
+    );
+
+    // 2. Omitted EffectSig result projects to Type::Nil, never Type::Any.
+    let ping = symbols
+        .effect_signatures
+        .iter()
+        .find_map(|(name, sig)| (name == "Ping").then_some(sig))
+        .expect("effect Ping must be projected");
+    assert_eq!(ping.result, Type::Nil);
+
+    // 3. Impl method omitting return annotation projects its checked body return type.
+    let counter_get = symbols
+        .inherent_impls
+        .iter()
+        .find_map(|(key, sig)| (key.target_type == "Counter" && key.method == "get").then_some(sig))
+        .expect("Counter::get must be projected");
+    assert_eq!(counter_get.return_type, Type::Int);
+
+    // 4. Unannotated public trait contracts emit explicit diagnostics and never invent Type::Any.
+    let bad_trait_modules =
+        virtual_modules(&[("bad_trait", "pub trait Unannotated {\n  fn f(self, x)\n}\n")]);
+    let mut ids2 = NodeIdGen::new();
+    let root2 = parse_hir("mod \"bad_trait\"\n", &mut ids2).expect("parse root2");
+    let (bad_symbols, bad_errors) = collect_imported_symbols_hir(&root2, Some(&bad_trait_modules));
+    let combined = error_text(&bad_errors);
+    assert!(
+        combined.contains("requires an explicit type annotation")
+            && combined.contains("requires an explicit return type annotation"),
+        "expected explicit annotation diagnostics for unannotated pub trait, got: {bad_errors:?}"
+    );
+    let f_sig = &bad_symbols
+        .trait_defs
+        .get("Unannotated")
+        .expect("Unannotated trait projected")
+        .methods[0];
+    assert_ne!(f_sig.params[0].1, Type::Any);
+    assert_ne!(f_sig.return_type, Type::Any);
+}

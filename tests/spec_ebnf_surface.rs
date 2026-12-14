@@ -241,7 +241,7 @@ fn declaration_statements_work_at_top_level() {
 #[test]
 fn trait_machinery_exists_on_the_runtime_side() {
     use mora::common::trait_info::{TraitInfo, TraitMethodSig};
-    use mora::mir::control::{ControlInst, SymId, VReg};
+    use mora::mir::control::{ControlInst, SymbolId, VReg};
 
     let mut core = mora::test_support::pipeline::runtime();
     core.register_trait(
@@ -262,7 +262,7 @@ fn trait_machinery_exists_on_the_runtime_side() {
     let _dyn_inst = ControlInst::MakeDynTrait {
         dst: VReg(1),
         src: VReg(0),
-        trait_name: SymId(0),
+        trait_name: SymbolId::new(0),
         generics: Vec::new(),
     };
 }

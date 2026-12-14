@@ -71,12 +71,12 @@ pub(super) fn compile_pattern(
         HirPattern::Dict { required, rest } => CompiledPattern::Dict {
             required: required
                 .iter()
-                .map(|(k, p)| (k.clone(), compile_pattern(stack, prog, p)))
+                .map(|(k, p)| (prog.intern(k), compile_pattern(stack, prog, p)))
                 .collect(),
             rest: *rest,
         },
         HirPattern::TypeAscription { name, pattern } => CompiledPattern::TypeAscription {
-            ty_name: name.clone(),
+            ty_sym: prog.intern(name),
             inner: Box::new(compile_pattern(stack, prog, pattern)),
         },
         HirPattern::Variant {
@@ -84,18 +84,18 @@ pub(super) fn compile_pattern(
             variant,
             fields,
         } => CompiledPattern::Variant {
-            enum_name: enum_name.clone(),
-            variant: variant.clone(),
+            enum_sym: enum_name.as_deref().map(|n| prog.intern(n)),
+            variant_sym: prog.intern(variant),
             fields: fields
                 .iter()
                 .map(|p| compile_pattern(stack, prog, p))
                 .collect(),
         },
         HirPattern::Struct { name, fields, rest } => CompiledPattern::Struct {
-            name: name.clone(),
+            name_sym: prog.intern(name),
             fields: fields
                 .iter()
-                .map(|(k, p)| (k.clone(), compile_pattern(stack, prog, p)))
+                .map(|(k, p)| (prog.intern(k), compile_pattern(stack, prog, p)))
                 .collect(),
             rest: *rest,
         },

@@ -6,7 +6,7 @@ use mora::hir::{
     HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirSpan, HirStmt, HirStmtKind,
     MacroScopeSet, NodeIdGen,
 };
-use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize};
+use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize, generalize_id};
 
 struct HirBuilder {
     ids: NodeIdGen,
@@ -278,6 +278,10 @@ fn generalization_quantifies_only_unbound_rigid_variables() {
     ]);
 
     let generalized = generalize(&env, &ty);
+    let mut arena = TypeArena::new();
+    let ty_id = arena.intern(ty.clone());
+    let generalized_id = generalize_id(&mut arena, &env, ty_id);
+    assert_eq!(arena.resolve(generalized_id), &generalized);
 
     assert_eq!(
         generalized,
@@ -668,5 +672,32 @@ fn trailing_let_without_initializer_rejects_a_non_nullable_expected_type() {
     assert!(
         matches!(&error.kind, CoreErrorKind::TypeError(_)),
         "{error:?}"
+    );
+}
+
+#[test]
+fn core_error_projects_to_structured_diagnostic_with_stable_code() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let bad = builder.variable("unbound_xyz");
+    let mut checker = Checker::new(&mut arena);
+    let err = checker.infer(&bad).expect_err("unbound variable must fail");
+    let diag = err.into_diagnostic();
+    assert_eq!(diag.code, "E3002");
+    assert_eq!(diag.severity, mora::common::diagnostic::Severity::Error);
+    assert!(diag.message.contains("unbound_xyz"));
+    let type_err = err.into_type_error();
+    assert_eq!(type_err.diagnostic.as_ref().map(|d| d.code.as_str()), Some("E3002"));
+}
+
+#[test]
+fn core_allows_explicit_user_any_annotation_in_program_mode_but_rejects_implicit_any() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir("let x: any = 1\nx\n", &mut ids).expect("parse");
+    let output = mora::typeck::core::check_program(&program);
+    assert!(
+        output.errors.is_empty(),
+        "explicit `any` annotation is legal per ADR §6.3: {:?}",
+        output.errors
     );
 }

@@ -3,8 +3,7 @@
 use crate::common::Span;
 use crate::common::types::{Type, TypeId};
 use crate::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
-use crate::typeck::hir_hm::literal_type;
-
+use super::type_util::literal_type;
 use super::{BranchSide, Checker, CoreError};
 
 impl Checker<'_> {
@@ -18,7 +17,7 @@ impl Checker<'_> {
     pub fn check(&mut self, expr: &HirExpr, expected: TypeId) -> Result<TypeId, CoreError> {
         let expected_ty = self.arena.resolve(expected).clone();
         let expected_ty = self.import_foreign_type(&expected_ty);
-        Self::validate_success_type(&expected_ty, expr.span.span)?;
+        self.validate_success_type(&expected_ty, expr.span.span)?;
         let checked = self.check_expr(expr, &expected_ty)?;
         self.intern_success(checked, expr.span.span)
     }
@@ -53,6 +52,10 @@ impl Checker<'_> {
         self.expr_depth += 1;
         let result = self.check_expr_inner(expr, expected);
         self.expr_depth -= 1;
+        if let Ok(ref ty) = result {
+            let id = self.arena.intern(ty.clone());
+            self.record_expr(expr.id(), id);
+        }
         result
     }
 

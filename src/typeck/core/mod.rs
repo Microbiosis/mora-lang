@@ -4,37 +4,100 @@
 //! [`crate::common::types::TypeArena`] for stable conclusions, and delegates
 //! unification, substitution, instantiation, and HM metavariable generalization
 //! to the existing solver. Unsupported HIR is rejected instead of receiving an
-//! `Any`, `Unknown`, or `Error` conclusion.
+//! implicit dynamic, `Unknown`, or `Error` conclusion.
 
+pub(crate) mod branch;
 mod check;
+pub(crate) mod diagnostics;
 mod env;
 mod generalize;
 mod infer;
 #[cfg(test)]
 mod tests;
+pub(crate) mod type_util;
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::fmt;
 
 use crate::common::Span;
+use crate::common::diagnostic::Diagnostic;
+use crate::common::ids::{SymbolId, SymbolTable};
+use crate::common::results::MethodEffectKey;
+use crate::common::span::SourceSpan;
+use crate::common::type_error::TypeError;
 use crate::common::types::{
-    DeviceType, DimExpr, EffectRow, ShapeType, Type, TypeArena, TypeId, TypeVarId,
+    DeviceType, DimExpr, EffectRow, EffectRowId, ShapeType, Type, TypeArena, TypeId, TypeVarId,
 };
-use crate::typeck::hir_hm::{
-    collect_eq_nil_vars, collect_non_nil_vars, stmt_assigns_var, strip_nil_from_union,
-};
+use crate::hir::results::TypeckResults;
+use crate::hir::{HirProgram, NodeIdRef};
+use crate::typeck::modules::ImportedModuleInfo;
 use crate::typeck::solver::HMInference;
 use crate::typeck::solver::error::TypeError as SolverTypeError;
 use crate::typeck::solver::unify::{Constraint, SpannedConstraint, solve_spanned};
 
+use branch::{collect_eq_nil_vars, collect_non_nil_vars, stmt_assigns_var, strip_nil_from_union};
+
 pub use env::Env;
-pub use generalize::generalize;
+pub use generalize::{generalize, generalize_id};
+
+/// Interned output of whole-program bidirectional type checking.
+#[derive(Debug)]
+pub struct CoreCheckOutput {
+    pub results: TypeckResults,
+    pub errors: Vec<TypeError>,
+    pub diagnostics: Vec<Diagnostic>,
+    pub top_bindings: Vec<(SymbolId, TypeId)>,
+    pub fn_effect_rows: HashMap<SymbolId, EffectRowId>,
+    pub method_effect_rows: HashMap<MethodEffectKey, EffectRowId>,
+    pub method_dispatch_rows: HashMap<(String, String), EffectRowId>,
+    pub imported_infos: Vec<ImportedModuleInfo>,
+    pub known_named_types: HashSet<String>,
+}
+
+/// Check a whole [`HirProgram`] in program mode (explicit user `any` annotations
+/// allowed per ADR §6.3, multi-error accumulation with internal recovery).
+pub fn check_program(program: &HirProgram) -> CoreCheckOutput {
+    let mut arena = TypeArena::new();
+    let mut checker = Checker::new_program(&mut arena);
+    checker.run_program_body(program);
+    let symbols = SymbolTable::new();
+    let recorded_exprs = std::mem::take(&mut checker.recorded_exprs);
+    let recorded_bindings = std::mem::take(&mut checker.recorded_bindings);
+    let errors = std::mem::take(&mut checker.errors);
+    let diagnostics = std::mem::take(&mut checker.diagnostics);
+    let subst = checker.inference.subst.clone();
+    drop(checker);
+
+    let mut results = TypeckResults::with_arena(arena, symbols);
+    let mut subst = subst;
+    for (id, raw_id) in recorded_exprs {
+        let resolved = subst.apply_id(results.arena_mut(), raw_id);
+        let _ = results.insert_expr_type_id(id, resolved);
+    }
+    for (id, raw_id) in recorded_bindings {
+        let resolved = subst.apply_id(results.arena_mut(), raw_id);
+        let _ = results.insert_binding_id(id, resolved);
+    }
+    CoreCheckOutput {
+        results,
+        errors,
+        diagnostics,
+        top_bindings: Vec::new(),
+        fn_effect_rows: HashMap::new(),
+        method_effect_rows: HashMap::new(),
+        method_dispatch_rows: HashMap::new(),
+        imported_infos: Vec::new(),
+        known_named_types: HashSet::new(),
+    }
+}
 
 /// A fail-closed error produced by the bidirectional core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreError {
     pub span: Span,
+    pub source_span: Option<SourceSpan>,
     pub kind: CoreErrorKind,
+    code: &'static str,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,51 +108,58 @@ pub enum CoreErrorKind {
     MalformedHir(String),
     /// A well-formed core construct failed a type rule.
     TypeError(String),
-    /// `Type::Any` reached a boundary where the core must not accept it.
-    ///
-    /// Mora's surface syntax has an explicit `any` annotation
-    /// (`hir::type_syntax` lowers `any` to `Type::Any`), and the solver treats
-    /// `Any` as universally compatible. Accepting it here would silently disable
-    /// checking and let `Any` escape as an inferred conclusion, so this core
-    /// rejects it with an explicit diagnostic instead. A later task must add an
-    /// owned rule for `any` (for example an explicit dynamic boundary) rather
-    /// than letting it flow through the checked rules.
+    /// Dynamic `any` reached a boundary where strict checking must reject it.
     AnyNotAllowed(String),
 }
 
 impl CoreError {
-    fn unsupported_expr(span: Span, detail: impl Into<String>) -> Self {
+    pub(super) fn unsupported_expr(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,
+            source_span: None,
             kind: CoreErrorKind::UnsupportedHir(detail.into()),
+            code: "E3004",
         }
     }
 
-    fn unsupported_stmt(span: Span, detail: impl Into<String>) -> Self {
+    pub(super) fn unsupported_stmt(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,
+            source_span: None,
             kind: CoreErrorKind::UnsupportedHir(detail.into()),
+            code: "E3004",
         }
     }
 
-    fn malformed(span: Span, detail: impl Into<String>) -> Self {
+    pub(super) fn malformed(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,
+            source_span: None,
             kind: CoreErrorKind::MalformedHir(detail.into()),
+            code: "E3004",
         }
     }
 
-    fn any_not_allowed(span: Span, detail: impl Into<String>) -> Self {
+    pub(super) fn any_not_allowed(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,
+            source_span: None,
             kind: CoreErrorKind::AnyNotAllowed(detail.into()),
+            code: "E3005",
         }
     }
 
-    fn type_error(error: SolverTypeError, fallback_span: Span) -> Self {
+    pub(super) fn type_error(error: SolverTypeError, fallback_span: Span) -> Self {
+        let code = match &error {
+            SolverTypeError::UnboundVariable { .. } => "E3002",
+            SolverTypeError::ArityMismatch { .. } | SolverTypeError::NotAClosure { .. } => "E3003",
+            _ => "E3001",
+        };
         Self {
             span: fallback_span,
+            source_span: None,
             kind: CoreErrorKind::TypeError(error.to_string()),
+            code,
         }
     }
 }
@@ -130,14 +200,34 @@ pub struct Checker<'arena> {
     expr_depth: usize,
     /// Caller-supplied `Meta` ids mapped onto checker-internal metavariables.
     foreign_metas: HashMap<TypeVarId, TypeVarId>,
+    /// ADR §6.3: user-written explicit `any` annotations are permitted in
+    /// whole-program mode (`check_program*`), while strict unit mode
+    /// (`Checker::new`) rejects dynamic `any` fail-closed.
+    allow_explicit_any: bool,
+    /// Whole-program recovery mode: accumulate diagnostics and continue with
+    /// internal recovery poison so multi-error checking and LSP snapshots work.
+    recovery_mode: bool,
+    recorded_exprs: Vec<(NodeIdRef, TypeId)>,
+    recorded_bindings: Vec<(NodeIdRef, TypeId)>,
+    errors: Vec<TypeError>,
+    diagnostics: Vec<Diagnostic>,
 }
 
 impl<'arena> Checker<'arena> {
     pub fn new(arena: &'arena mut TypeArena) -> Self {
-        Self::with_env(arena, Env::new())
+        Self::with_env(arena, Env::new(), false, false)
     }
 
-    fn with_env(arena: &'arena mut TypeArena, env: Env) -> Self {
+    pub(super) fn new_program(arena: &'arena mut TypeArena) -> Self {
+        Self::with_env(arena, Env::new(), true, true)
+    }
+
+    fn with_env(
+        arena: &'arena mut TypeArena,
+        env: Env,
+        allow_explicit_any: bool,
+        recovery_mode: bool,
+    ) -> Self {
         Self {
             arena,
             inference: HMInference::new(),
@@ -146,6 +236,12 @@ impl<'arena> Checker<'arena> {
             return_targets: Vec::new(),
             expr_depth: 0,
             foreign_metas: HashMap::new(),
+            allow_explicit_any,
+            recovery_mode,
+            recorded_exprs: Vec::new(),
+            recorded_bindings: Vec::new(),
+            errors: Vec::new(),
+            diagnostics: Vec::new(),
         }
     }
 
@@ -160,6 +256,32 @@ impl<'arena> Checker<'arena> {
     pub fn define(&mut self, name: String, ty: Type) {
         let imported = self.import_foreign_type(&ty);
         self.env.define(name, imported);
+    }
+
+    pub(super) fn record_expr(&mut self, id: NodeIdRef, ty: TypeId) {
+        self.recorded_exprs.push((id, ty));
+    }
+
+    pub(super) fn record_binding(&mut self, id: NodeIdRef, ty: TypeId) {
+        self.recorded_bindings.push((id, ty));
+    }
+
+    pub(super) fn push_error(&mut self, error: CoreError) {
+        let diag = error.into_diagnostic();
+        let type_err = error.into_type_error();
+        self.diagnostics.push(diag);
+        self.errors.push(type_err);
+    }
+
+    pub(super) fn run_program_body(&mut self, program: &HirProgram) {
+        if let Err(err) = self.predeclare_program(program) {
+            self.push_error(err);
+        }
+        for stmt in &program.stmts {
+            if let Err(err) = self.infer_stmt(stmt) {
+                self.push_error(err);
+            }
+        }
     }
 
     /// Rename caller-supplied metavariables onto checker-internal ids.
@@ -334,8 +456,8 @@ impl<'arena> Checker<'arena> {
         sup: Type,
         span: Span,
     ) -> Result<(), CoreError> {
-        Self::validate_success_type(&sub, span)?;
-        Self::validate_success_type(&sup, span)?;
+        self.validate_success_type(&sub, span)?;
+        self.validate_success_type(&sup, span)?;
         let constraint = SpannedConstraint::new(
             Constraint::Subtype {
                 sub: Box::new(sub),
@@ -354,8 +476,8 @@ impl<'arena> Checker<'arena> {
         right: Type,
         span: Span,
     ) -> Result<(), CoreError> {
-        Self::validate_success_type(&left, span)?;
-        Self::validate_success_type(&right, span)?;
+        self.validate_success_type(&left, span)?;
+        self.validate_success_type(&right, span)?;
         let constraint =
             SpannedConstraint::new(Constraint::Eq(Box::new(left), Box::new(right)), span);
         self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
@@ -371,8 +493,8 @@ impl<'arena> Checker<'arena> {
         allow_string: bool,
         span: Span,
     ) -> Result<(), CoreError> {
-        Self::validate_success_type(&left, span)?;
-        Self::validate_success_type(&right, span)?;
+        self.validate_success_type(&left, span)?;
+        self.validate_success_type(&right, span)?;
         let constraint = SpannedConstraint::new(
             Constraint::Numeric(crate::typeck::solver::unify::BinaryConstraint {
                 left: Box::new(left),
@@ -393,63 +515,88 @@ impl<'arena> Checker<'arena> {
         span: Span,
     ) -> Result<Type, CoreError> {
         let ty = self.import_foreign_type(hint.to_type());
-        Self::validate_success_type(&ty, span)?;
+        self.validate_success_type(&ty, span)?;
         Ok(ty)
     }
 
-    pub(super) fn validate_success_type(ty: &Type, span: Span) -> Result<(), CoreError> {
+    pub(super) fn validate_success_type(&self, ty: &Type, span: Span) -> Result<(), CoreError> {
+        if self.recovery_mode && matches!(ty, Type::Unknown | Type::Error) {
+            return Ok(());
+        }
+        self.validate_type_inner(ty, span)
+    }
+
+    fn validate_type_inner(&self, ty: &Type, span: Span) -> Result<(), CoreError> {
         match ty {
-            Type::Unknown | Type::Error => Err(CoreError::malformed(
-                span,
-                format!(
-                    "recovery type `{}` cannot be a successful conclusion",
-                    ty.name()
-                ),
-            )),
-            Type::Any => Err(CoreError::any_not_allowed(
-                span,
-                "`any` cannot be a checked conclusion: the solver treats it as universally \
-                 compatible, so accepting it would silently disable checking",
-            )),
-            Type::Union(members) if members.is_empty() => Err(CoreError::malformed(
-                span,
-                "empty union is an implicit any and cannot be a successful conclusion",
-            )),
+            Type::Unknown | Type::Error => {
+                if self.recovery_mode {
+                    Ok(())
+                } else {
+                    Err(CoreError::malformed(
+                        span,
+                        format!(
+                            "recovery type `{}` cannot be a successful conclusion",
+                            ty.name()
+                        ),
+                    ))
+                }
+            }
+            Type::Any => {
+                if self.allow_explicit_any {
+                    Ok(())
+                } else {
+                    Err(CoreError::any_not_allowed(
+                        span,
+                        "`any` cannot be a checked conclusion: the solver treats it as universally \
+                         compatible, so accepting it would silently disable checking",
+                    ))
+                }
+            }
+            Type::Union(members) if members.is_empty() => {
+                if self.allow_explicit_any {
+                    Ok(())
+                } else {
+                    Err(CoreError::malformed(
+                        span,
+                        "empty union is an implicit any and cannot be a successful conclusion",
+                    ))
+                }
+            }
             Type::List(element) | Type::Channel(element) | Type::TaskHandle(element) => {
-                Self::validate_success_type(element, span)
+                self.validate_type_inner(element, span)
             }
             Type::Dict(key, value) => {
-                Self::validate_success_type(key, span)?;
-                Self::validate_success_type(value, span)
+                self.validate_type_inner(key, span)?;
+                self.validate_type_inner(value, span)
             }
             Type::Result_(ok, err) => {
-                Self::validate_success_type(ok, span)?;
-                Self::validate_success_type(err, span)
+                self.validate_type_inner(ok, span)?;
+                self.validate_type_inner(err, span)
             }
             Type::Tuple(elements) => {
                 for element in elements {
-                    Self::validate_success_type(element, span)?;
+                    self.validate_type_inner(element, span)?;
                 }
                 Ok(())
             }
             Type::Union(members) => {
                 for member in members {
-                    Self::validate_success_type(member, span)?;
+                    self.validate_type_inner(member, span)?;
                 }
                 Ok(())
             }
             Type::Cons(head, tail) => {
-                Self::validate_success_type(head, span)?;
-                Self::validate_success_type(tail, span)
+                self.validate_type_inner(head, span)?;
+                self.validate_type_inner(tail, span)
             }
             Type::Arrow(input, output, _) => {
-                Self::validate_success_type(input, span)?;
-                Self::validate_success_type(output, span)
+                self.validate_type_inner(input, span)?;
+                self.validate_type_inner(output, span)
             }
-            Type::ForAll(_, inner) => Self::validate_success_type(inner, span),
+            Type::ForAll(_, inner) => self.validate_type_inner(inner, span),
             Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
                 for generic in generics {
-                    Self::validate_success_type(generic, span)?;
+                    self.validate_type_inner(generic, span)?;
                 }
                 Ok(())
             }
@@ -457,14 +604,14 @@ impl<'arena> Checker<'arena> {
                 generics, traits, ..
             } => {
                 for generic in generics {
-                    Self::validate_success_type(generic, span)?;
+                    self.validate_type_inner(generic, span)?;
                 }
                 for trait_ty in traits {
-                    Self::validate_success_type(trait_ty, span)?;
+                    self.validate_type_inner(trait_ty, span)?;
                 }
                 Ok(())
             }
-            Type::Tensor { dtype, .. } => Self::validate_success_type(dtype, span),
+            Type::Tensor { dtype, .. } => self.validate_type_inner(dtype, span),
             _ => Ok(()),
         }
     }
@@ -472,7 +619,8 @@ impl<'arena> Checker<'arena> {
     pub(super) fn intern_success(&mut self, ty: Type, span: Span) -> Result<TypeId, CoreError> {
         let raw_id = self.arena.intern(ty);
         let resolved_id = self.inference.subst.apply_id(self.arena, raw_id);
-        Self::validate_success_type(self.arena.resolve(resolved_id), span)?;
+        let resolved = self.arena.resolve(resolved_id).clone();
+        self.validate_success_type(&resolved, span)?;
         Ok(resolved_id)
     }
 

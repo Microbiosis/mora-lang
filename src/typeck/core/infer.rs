@@ -3,16 +3,14 @@
 use crate::common::types::{EffectRow, GenericParamKind, Type, TypeId, TypeVarId};
 use crate::common::{BinaryOp, Span};
 use crate::hir::{HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirStmt, HirStmtKind};
-use crate::typeck::hir_hm::{
-    BranchJoin, EqualityRule, decide_branch_join, decide_equality, is_generalizable_value,
-    join_branch_with_nil, literal_type,
-};
 use crate::typeck::solver::error::TypeError as SolverTypeError;
 use crate::typeck::solver::unify::{
     BinaryConstraint, Constraint, SpannedConstraint, solve_spanned,
 };
 
+use super::branch::{BranchJoin, EqualityRule, decide_branch_join, decide_equality, join_branch_with_nil};
 use super::generalize::generalize_scheme;
+use super::type_util::{is_generalizable_value, literal_type};
 use super::{BranchSide, Checker, CoreError, FnSignature};
 
 impl Checker<'_> {
@@ -36,6 +34,10 @@ impl Checker<'_> {
         self.expr_depth += 1;
         let result = self.infer_expr_inner(expr);
         self.expr_depth -= 1;
+        if let Ok(ref ty) = result {
+            let id = self.arena.intern(ty.clone());
+            self.record_expr(expr.id(), id);
+        }
         result
     }
 
@@ -169,8 +171,8 @@ impl Checker<'_> {
         let right_ty = self.infer_expr(right)?;
         let right_ty = self.apply(&right_ty);
         // 操作数必须先过成功边界：`any` 会让数值/相等约束静默通过。
-        Self::validate_success_type(&left_ty, left.span.span)?;
-        Self::validate_success_type(&right_ty, right.span.span)?;
+        self.validate_success_type(&left_ty, left.span.span)?;
+        self.validate_success_type(&right_ty, right.span.span)?;
         match op {
             BinaryOp::Equal | BinaryOp::NotEqual => self.infer_equality(left_ty, right_ty, span),
             BinaryOp::Greater | BinaryOp::Less | BinaryOp::GreaterEqual | BinaryOp::LessEqual => {
@@ -468,6 +470,8 @@ impl Checker<'_> {
         } else {
             resolved_binding
         };
+        let binding_id = self.arena.intern(scheme.clone());
+        self.record_binding(stmt.id(), binding_id);
         self.env.define(name.clone(), scheme);
         if let Some(expected) = expected {
             self.constrain_subtype(value_ty.clone(), expected.clone(), stmt.span.span)?;

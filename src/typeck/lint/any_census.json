@@ -60,6 +60,346 @@
   },
   "entries": [
     {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
+      "line": 14,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
+      "line": 25,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"left\".to_string(), Type::Any),",
+      "line": 59,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "assert_eq intentionally compares arbitrary values through an explicit dynamic contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"right\".to_string(), Type::Any),",
+      "line": 60,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "assert_eq intentionally compares arbitrary values through an explicit dynamic contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
+      "line": 70,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Variadic print intentionally accepts every printable value through an explicit dynamic contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "line": 111,
+      "constructor": "any_tensor",
+      "snippet": "Type::any_tensor(),",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Builtin len accepts the explicit unconstrained tensor input boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
+      "line": 120,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "str intentionally stringifies every value through an explicit dynamic contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
+      "line": 147,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "bool intentionally converts every value through an explicit dynamic contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Channel(Box::new(Type::Any)),",
+      "line": 193,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 233,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "line": 251,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"data\".to_string(), Type::Any),",
+      "line": 272,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "line": 287,
+      "constructor": "any_tensor",
+      "snippet": "Type::any_tensor(),",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Tensor builtin explicitly returns the argument-dependent dynamic tensor contract.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 294,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 308,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 322,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"primals\".to_string(), Type::Any),",
+      "line": 323,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"tangents\".to_string(), Type::Any),",
+      "line": 324,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::List(Box::new(Type::Any)),",
+      "line": 326,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 333,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"input\".to_string(), Type::Any),",
+      "line": 334,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"f\".to_string(), Type::Any),",
+      "line": 343,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"params\".to_string(), Type::Any),",
+      "line": 344,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "vec![(\"value\".to_string(), Type::Any)],",
+      "line": 424,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
+      "line": 425,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "vec![(\"error\".to_string(), Type::Any)],",
+      "line": 431,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
+      "line": 432,
+      "count": 2,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "vec![(\"f\".to_string(), Type::Any)],",
+      "line": 438,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::String)),",
+      "line": 439,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"math\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 445,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"stats\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 446,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "(\"linalg\".to_string(), Signature::new(vec![], Type::Any)),",
+      "line": 447,
+      "count": 1,
+      "classification": "rule_gap",
+      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "Ret::Any => Type::Any,",
+      "line": 480,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
+      "baseline": true
+    },
+    {
+      "path": "src/common/builtins/tables.rs",
+      "constructor": "type_any",
+      "snippet": "params.push((format!(\"a{i}\"), Type::Any));",
+      "line": 523,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
+      "baseline": true
+    },
+    {
       "path": "src/common/numeric_cast.rs",
       "constructor": "type_any",
       "snippet": "target.map(Type::from_dtype).unwrap_or(Type::Any)",
@@ -263,7 +603,7 @@
       "path": "src/typeck/builtin_methods/tensor.rs",
       "line": 8,
       "constructor": "any_tensor",
-      "snippet": "//!   （其中 `reshape`/`transpose`/`to*` 用 `Type::any_tensor()`，`to_bytes` 用",
+      "snippet": "//!   \uff08\u5176\u4e2d `reshape`/`transpose`/`to*` \u7528 `Type::any_tensor()`\uff0c`to_bytes` \u7528",
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Documentation describes the intentional dynamic tensor signature boundary.",
@@ -272,7 +612,7 @@
     {
       "path": "src/typeck/builtin_methods/tensor.rs",
       "constructor": "device_any",
-      "snippet": "//! `DeviceType::Any`/`Type::Any` 标记。HM 在调用点做的校验（`transpose` 的秩、",
+      "snippet": "//! `DeviceType::Any`/`Type::Any` \u6807\u8bb0\u3002HM \u5728\u8c03\u7528\u70b9\u505a\u7684\u6821\u9a8c\uff08`transpose` \u7684\u79e9\u3001",
       "line": 14,
       "count": 1,
       "classification": "rule_gap",
@@ -282,7 +622,7 @@
     {
       "path": "src/typeck/builtin_methods/tensor.rs",
       "constructor": "type_any",
-      "snippet": "//! `DeviceType::Any`/`Type::Any` 标记。HM 在调用点做的校验（`transpose` 的秩、",
+      "snippet": "//! `DeviceType::Any`/`Type::Any` \u6807\u8bb0\u3002HM \u5728\u8c03\u7528\u70b9\u505a\u7684\u6821\u9a8c\uff08`transpose` \u7684\u79e9\u3001",
       "line": 14,
       "count": 1,
       "classification": "rule_gap",
@@ -312,7 +652,7 @@
     {
       "path": "src/typeck/builtin_methods/tensor.rs",
       "constructor": "type_any",
-      "snippet": "// 结果 dtype 由实参决定：按 HM 非静态 dtype 实参时的 Type::Any 回落给出。",
+      "snippet": "// \u7ed3\u679c dtype \u7531\u5b9e\u53c2\u51b3\u5b9a\uff1a\u6309 HM \u975e\u9759\u6001 dtype \u5b9e\u53c2\u65f6\u7684 Type::Any \u56de\u843d\u7ed9\u51fa\u3002",
       "line": 162,
       "count": 1,
       "classification": "rule_gap",
@@ -332,7 +672,7 @@
     {
       "path": "src/typeck/builtin_methods/tensor.rs",
       "constructor": "device_any",
-      "snippet": "// 结果 device 由实参决定：按 HM 设备实参无法静态确定时的 DeviceType::Any 回落给出。",
+      "snippet": "// \u7ed3\u679c device \u7531\u5b9e\u53c2\u51b3\u5b9a\uff1a\u6309 HM \u8bbe\u5907\u5b9e\u53c2\u65e0\u6cd5\u9759\u6001\u786e\u5b9a\u65f6\u7684 DeviceType::Any \u56de\u843d\u7ed9\u51fa\u3002",
       "line": 168,
       "count": 1,
       "classification": "rule_gap",
@@ -522,32 +862,82 @@
     {
       "path": "src/typeck/core/mod.rs",
       "constructor": "type_any",
-      "snippet": "/// `Type::Any` reached a boundary where the core must not accept it.",
-      "line": 48,
+      "snippet": "Type::Any => {",
+      "line": 544,
       "count": 1,
       "classification": "explicit_contract",
-      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
+      "reason": "Existential unpack explicitly recognizes a wildcard dynamic dtype.",
       "baseline": false
     },
     {
-      "path": "src/typeck/core/mod.rs",
+      "path": "src/typeck/core/type_util.rs",
       "constructor": "type_any",
-      "snippet": "/// (`hir::type_syntax` lowers `any` to `Type::Any`), and the solver treats",
-      "line": 51,
+      "snippet": "is_meta(ty) || matches!(ty, Type::Any) || is_unknown_like(ty)",
+      "line": 46,
       "count": 1,
       "classification": "explicit_contract",
-      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
-      "baseline": false
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
     },
     {
-      "path": "src/typeck/core/mod.rs",
+      "path": "src/typeck/core/type_util.rs",
       "constructor": "type_any",
-      "snippet": "Type::Any => Err(CoreError::any_not_allowed(",
-      "line": 409,
+      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) | Type::DynTensor => true,",
+      "line": 87,
       "count": 1,
       "classification": "explicit_contract",
-      "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
-      "baseline": false
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/type_util.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) => true,",
+      "line": 91,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/type_util.rs",
+      "constructor": "type_any",
+      "snippet": "let open_tail = matches!(current, Type::TypeVar(_) | Type::Any | Type::Error);",
+      "line": 287,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/type_util.rs",
+      "constructor": "device_any",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "line": 490,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/type_util.rs",
+      "constructor": "type_any",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "line": 490,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
+    },
+    {
+      "path": "src/typeck/core/type_util.rs",
+      "constructor": "type_any",
+      "snippet": "(Type::Any, other) | (other, Type::Any) => Some(other.clone()),",
+      "line": 511,
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
+      "baseline": true
     },
     {
       "path": "src/typeck/ext_methods/concurrency.rs",
@@ -603,7 +993,7 @@
       "path": "src/typeck/ext_methods/resource.rs",
       "line": 7,
       "constructor": "any_tensor",
-      "snippet": "//! 返回张量一律是 `Type::any_tensor()`（dtype/形状/设备由实参或先前计算决定，",
+      "snippet": "//! \u8fd4\u56de\u5f20\u91cf\u4e00\u5f8b\u662f `Type::any_tensor()`\uff08dtype/\u5f62\u72b6/\u8bbe\u5907\u7531\u5b9e\u53c2\u6216\u5148\u524d\u8ba1\u7b97\u51b3\u5b9a\uff0c",
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Documentation describes the intentional dynamic tensor signature boundary.",
@@ -673,7 +1063,7 @@
       "path": "src/typeck/ext_methods/runtime.rs",
       "line": 7,
       "constructor": "any_tensor",
-      "snippet": "//! `ProcessGroup` 的集合通信返回张量（`Type::any_tensor()`）；`all_reduce_async`",
+      "snippet": "//! `ProcessGroup` \u7684\u96c6\u5408\u901a\u4fe1\u8fd4\u56de\u5f20\u91cf\uff08`Type::any_tensor()`\uff09\uff1b`all_reduce_async`",
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Documentation describes the intentional dynamic tensor signature boundary.",
@@ -938,26 +1328,6 @@
       "classification": "explicit_contract",
       "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
       "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/effect_row.rs",
-      "constructor": "type_any",
-      "snippet": "if matches!(ty, Type::Any | Type::Unknown | Type::Error) {",
-      "line": 16,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Guard explicitly recognizes dynamic any as an open operand.",
-      "baseline": false
-    },
-    {
-      "path": "src/typeck/hir_hm/effect_row.rs",
-      "constructor": "type_any",
-      "snippet": "return Some(Type::TaskHandle(Box::new(Type::Any)));",
-      "line": 718,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A container signature erases its element or value type to dynamic any.",
-      "baseline": false
     },
     {
       "path": "src/typeck/hir_hm/env.rs",
@@ -1580,76 +1950,6 @@
       "baseline": false
     },
     {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "is_meta(ty) || matches!(ty, Type::Any) || is_unknown_like(ty)",
-      "line": 40,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) | Type::DynTensor => true,",
-      "line": 81,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Float | Type::Any | Type::Error | Type::TypeVar(_) => true,",
-      "line": 85,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "let open_tail = matches!(current, Type::TypeVar(_) | Type::Any | Type::Error);",
-      "line": 284,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "device_any",
-      "snippet": "Some(Type::Any) => DeviceType::Any,",
-      "line": 487,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "Some(Type::Any) => DeviceType::Any,",
-      "line": 487,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/hir_hm/type_util.rs",
-      "constructor": "type_any",
-      "snippet": "(Type::Any, other) | (other, Type::Any) => Some(other.clone()),",
-      "line": 508,
-      "count": 2,
-      "classification": "explicit_contract",
-      "reason": "Predicate or diagnostic explicitly recognizes dynamic any as an open boundary.",
-      "baseline": true
-    },
-    {
       "path": "src/typeck/methods/mod.rs",
       "constructor": "type_any",
       "snippet": "return_type: Type::Any,",
@@ -2137,346 +2437,6 @@
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Fail-closed signature predicate explicitly rejects dynamic or unknown results.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
-      "line": 14,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "params: vec![(\"f\".to_string(), Type::Any)],",
-      "line": 25,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"left\".to_string(), Type::Any),",
-      "line": 59,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "assert_eq intentionally compares arbitrary values through an explicit dynamic contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"right\".to_string(), Type::Any),",
-      "line": 60,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "assert_eq intentionally compares arbitrary values through an explicit dynamic contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
-      "line": 70,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Variadic print intentionally accepts every printable value through an explicit dynamic contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "line": 111,
-      "constructor": "any_tensor",
-      "snippet": "Type::any_tensor(),",
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Builtin len accepts the explicit unconstrained tensor input boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
-      "line": 120,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "str intentionally stringifies every value through an explicit dynamic contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
-      "line": 147,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "bool intentionally converts every value through an explicit dynamic contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Channel(Box::new(Type::Any)),",
-      "line": 193,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 233,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
-      "line": 251,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"data\".to_string(), Type::Any),",
-      "line": 272,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "line": 287,
-      "constructor": "any_tensor",
-      "snippet": "Type::any_tensor(),",
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Tensor builtin explicitly returns the argument-dependent dynamic tensor contract.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 294,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 308,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 322,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"primals\".to_string(), Type::Any),",
-      "line": 323,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"tangents\".to_string(), Type::Any),",
-      "line": 324,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::List(Box::new(Type::Any)),",
-      "line": 326,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 333,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"input\".to_string(), Type::Any),",
-      "line": 334,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"f\".to_string(), Type::Any),",
-      "line": 343,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"params\".to_string(), Type::Any),",
-      "line": 344,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "vec![(\"value\".to_string(), Type::Any)],",
-      "line": 424,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
-      "line": 425,
-      "count": 2,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "vec![(\"error\".to_string(), Type::Any)],",
-      "line": 431,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),",
-      "line": 432,
-      "count": 2,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "vec![(\"f\".to_string(), Type::Any)],",
-      "line": 438,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Result_(Box::new(Type::Any), Box::new(Type::String)),",
-      "line": 439,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"math\".to_string(), Signature::new(vec![], Type::Any)),",
-      "line": 445,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"stats\".to_string(), Signature::new(vec![], Type::Any)),",
-      "line": 446,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "(\"linalg\".to_string(), Signature::new(vec![], Type::Any)),",
-      "line": 447,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Builtin signature table uses a broad dynamic placeholder where precision is missing.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "Ret::Any => Type::Any,",
-      "line": 480,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
-      "baseline": true
-    },
-    {
-      "path": "src/common/builtins/tables.rs",
-      "constructor": "type_any",
-      "snippet": "params.push((format!(\"a{i}\"), Type::Any));",
-      "line": 523,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Registry explicitly constructs dynamic return tags or variadic parameter slots.",
       "baseline": true
     },
     {
@@ -3462,7 +3422,7 @@
     {
       "path": "src/typeck/trait_methods/mod.rs",
       "constructor": "type_any",
-      "snippet": "//! - 源码未写返回类型时登记为 `Type::Any`，与 HM 侧",
+      "snippet": "//! - \u6e90\u7801\u672a\u5199\u8fd4\u56de\u7c7b\u578b\u65f6\u767b\u8bb0\u4e3a `Type::Any`\uff0c\u4e0e HM \u4fa7",
       "line": 9,
       "count": 1,
       "classification": "rule_gap",
@@ -3472,7 +3432,7 @@
     {
       "path": "src/typeck/trait_methods/mod.rs",
       "constructor": "type_any",
-      "snippet": "//!   `unwrap_or(Type::Any)`）一致。",
+      "snippet": "//!   `unwrap_or(Type::Any)`\uff09\u4e00\u81f4\u3002",
       "line": 11,
       "count": 1,
       "classification": "rule_gap",

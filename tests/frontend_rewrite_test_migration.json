@@ -5633,6 +5633,20 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-3 adds contract coverage verifying Substitution::apply_id caching and invalidation, interned ShapeId/DeviceId/EffectRowId solver mappings, HMInference owned TypeArena and SymbolTable, and SymbolId/TypeId TypeEnv.",
       "related_item": "Phase 6 P6-3 / ADR §4.1, §6.2"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_error_projects_to_structured_diagnostic_with_stable_code",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-4 adds contract coverage verifying CoreError projects to a structured Diagnostic and TypeError with stable code E3002.",
+      "related_item": "Phase 6 P6-4 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_allows_explicit_user_any_annotation_in_program_mode_but_rejects_implicit_any",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-4 adds contract coverage verifying whole-program core::check_program accepts explicit user-written `any` annotations per ADR §6.3.",
+      "related_item": "Phase 6 P6-4 / ADR §6.3"
     }
   ]
 }

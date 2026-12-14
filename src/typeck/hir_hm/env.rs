@@ -98,7 +98,7 @@ impl Inferencer {
                         key.clone(),
                     ))?
                     .clone();
-                Some(effect_row::EffectImplMethod {
+                Some(crate::typeck::rules::effects::EffectImplMethod {
                     key: key.clone(),
                     receiver_ty: signature.receiver_ty.clone(),
                     row,
@@ -589,5 +589,130 @@ impl Inferencer {
             nominal_names: &self.nominal_names,
             receivers: &self.effect_receiver_tables,
         }
+    }
+
+    /// 当前词法环境里可用于效果行接收者解析的绑定类型。
+    pub(crate) fn effect_locals(&self) -> Vec<(String, Type)> {
+        let mut locals: HashMap<String, Type> = HashMap::new();
+        for scope in &self.scopes {
+            for (name, binding) in scope {
+                let ty = self.hm.subst.apply(&binding.ty);
+                if is_open_operand(&ty) && !is_meta(&ty) {
+                    locals.remove(name);
+                } else {
+                    locals.insert(name.clone(), ty);
+                }
+            }
+        }
+        locals.into_iter().collect()
+    }
+
+    pub(crate) fn compute_effect_rows(&mut self, program: &HirProgram) {
+        self.effect_receiver_tables = collect_effect_receiver_tables(program);
+        let analysis = precompute_fn_effect_rows(
+            program,
+            &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
+            &self.trait_parents,
+            &self.effect_receiver_tables,
+            &self.imported_impl_records,
+        );
+        self.effect_rows = analysis.fn_rows;
+        self.method_effect_rows = analysis.method_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
+        self.expr_effect_rows = analysis.expr_rows;
+    }
+
+    pub(crate) fn refresh_effect_rows(&mut self, program: &HirProgram) {
+        self.effect_receiver_tables.expr_types = self
+            .recorded_exprs
+            .iter()
+            .map(|(id, ty)| (*id, self.hm.subst.apply(ty)))
+            .collect();
+        self.effect_receiver_tables.binding_types = self
+            .recorded_bindings
+            .iter()
+            .map(|(id, ty)| (*id, self.hm.subst.apply(ty)))
+            .collect();
+        let analysis = precompute_fn_effect_rows(
+            program,
+            &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
+            &self.trait_parents,
+            &self.effect_receiver_tables,
+            &self.imported_impl_records,
+        );
+        self.effect_rows = analysis.fn_rows;
+        self.method_effect_rows = analysis.method_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
+        self.expr_effect_rows = analysis.expr_rows;
+        self.errors.extend(analysis.errors);
+        for def in collect_effect_defs(program) {
+            let Some(row) = self.effect_rows.get(def.name).cloned() else {
+                continue;
+            };
+            if let Some(signature) = self.fn_signatures.get_mut(def.name) {
+                signature.effect_row = row.clone();
+            }
+            if let Some(binding) = self
+                .scopes
+                .first_mut()
+                .and_then(|scope| scope.get_mut(def.name))
+                && let Some(updated) =
+                    replace_arrow_effect_rows(&binding.ty, &row, def.params.len().max(1))
+            {
+                binding.ty = updated;
+            }
+        }
+    }
+
+    pub(crate) fn check_program_effect_boundary(&mut self, program: &HirProgram) {
+        let mut errors: Vec<TypeError> = Vec::new();
+        {
+            let tables = self.row_tables();
+            let mut locals: HashMap<String, Type> = HashMap::new();
+            for stmt in &program.stmts {
+                let target = top_level_decl(stmt);
+                let implicit: Vec<(String, Type)> = locals
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.clone()))
+                    .collect();
+                let mut ambient: HashSet<String> = HashSet::new();
+                let row = effect_row_only(target, &mut ambient, &tables, &implicit);
+                if let HirStmtKind::Let { name, .. } = &target.kind {
+                    match let_binding_type(target, &locals, &tables) {
+                        Some(ty) => {
+                            locals.insert(name.clone(), ty);
+                        }
+                        None => {
+                            locals.remove(name);
+                        }
+                    }
+                }
+                let offending = row
+                    .labels()
+                    .into_iter()
+                    .find(|label| !crate::common::types::ambient::is_ambient_label(label))
+                    .map(|label| label.to_string());
+                let Some(label) = offending else {
+                    continue;
+                };
+                errors.push(to_external(externalize_hm_error(
+                    HmTypeError::EffectRowMismatch {
+                        expected: "no unhandled effects — wrap in a matching `handle` block"
+                            .to_string(),
+                        got: format!("{{ {label} }}"),
+                        span: Some(stmt.span.span),
+                    },
+                )));
+            }
+        }
+        self.errors.extend(errors);
     }
 }

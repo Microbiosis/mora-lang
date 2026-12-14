@@ -1,8 +1,8 @@
-//! Effect-row domain rules shared by inference, imports, and the bidirectional core.
+//! Pure effect-row algebra, canonicalization, and type/effect namespace checks.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
-use crate::common::types::EffectRow;
+use crate::common::types::{EffectRow, Type};
 use crate::hir::{HirProgram, HirStmtKind};
 
 /// Union two rows as unordered label sets while retaining a single open tail.
@@ -30,6 +30,18 @@ pub(crate) fn union(left: &EffectRow, right: &EffectRow) -> EffectRow {
         .into_iter()
         .rev()
         .fold(tail, |rest, label| EffectRow::Cons(label, Box::new(rest)))
+}
+
+/// Alias for [`union`] used across effect fixed-point and checker paths.
+pub(crate) fn union_effect_rows(left: &EffectRow, right: &EffectRow) -> EffectRow {
+    union(left, right)
+}
+
+/// Construct a singleton effect row containing a single label.
+pub(crate) fn label_row(label: &str) -> EffectRow {
+    let mut row = EffectRow::Empty;
+    row.extend(label);
+    row
 }
 
 /// Compute the residual row after a handler absorbs `handled` labels.
@@ -148,6 +160,55 @@ pub(crate) fn is_open(row: &EffectRow) -> bool {
         EffectRow::Empty => false,
         EffectRow::Var(_) => true,
         EffectRow::Cons(_, tail) => is_open(tail),
+    }
+}
+
+/// Merge an effect row into a table entry by unioning with any existing row.
+pub(super) fn merge_row_into<K: std::hash::Hash + Eq>(
+    table: &mut HashMap<K, EffectRow>,
+    key: K,
+    row: EffectRow,
+) {
+    let merged = match table.get(&key) {
+        Some(previous) => union_effect_rows(previous, &row),
+        None => row,
+    };
+    table.insert(key, merged);
+}
+
+/// Merge a dispatch row into the observable `(receiver, method)` table.
+pub(super) fn merge_dispatch_row(
+    rows: &mut HashMap<(String, String), EffectRow>,
+    key: (String, String),
+    row: &EffectRow,
+) {
+    let merged = match rows.get(&key) {
+        Some(previous) => union_effect_rows(previous, row),
+        None => row.clone(),
+    };
+    rows.insert(key, merged);
+}
+
+/// Replace the effect row on the first `layers` curried arrows of a function
+/// scheme while leaving any returned function's own effect row intact.
+pub(crate) fn replace_arrow_effect_rows(
+    ty: &Type,
+    row: &EffectRow,
+    layers: usize,
+) -> Option<Type> {
+    match ty {
+        Type::ForAll(vars, inner) => replace_arrow_effect_rows(inner, row, layers)
+            .map(|inner| Type::ForAll(vars.clone(), Box::new(inner))),
+        Type::Arrow(input, output, _) if layers > 0 => {
+            let output = if layers == 1 {
+                (**output).clone()
+            } else {
+                replace_arrow_effect_rows(output, row, layers - 1)
+                    .unwrap_or_else(|| (**output).clone())
+            };
+            Some(Type::Arrow(input.clone(), Box::new(output), row.clone()))
+        }
+        _ => None,
     }
 }
 

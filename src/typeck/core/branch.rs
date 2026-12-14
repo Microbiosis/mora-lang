@@ -1,8 +1,6 @@
 //! 分支规则单一事实源：`if` 的 nil 收窄、分支类型合并与 `==` / `!=` 判定。
 //!
-//! 这些规则原本是 `expr/mod.rs` 的私有函数，只有 `hir_hm` 一条前端在用；
-//! 双向核心（`crate::typeck::core`）必须与它同口径，否则 `if x != nil { x }`
-//! 会在两套规则下得到不同结论。规则因此上移到本模块，两条前端共用同一份实现。
+//! 本模块集中放双向核心与效果/类型规则共用的纯分支判定函数。
 
 use crate::common::types::Type;
 use crate::common::{BinaryOp, Literal};
@@ -109,7 +107,7 @@ pub(crate) enum BranchJoin {
     ConstrainElseToThen,
 }
 
-/// 两个分支结论的合并判定（`hir_hm` 与 `core` 共用）。
+/// 两个分支结论的合并判定。
 pub(crate) fn decide_branch_join(then_ty: &Type, else_ty: &Type) -> BranchJoin {
     if matches!(
         (then_ty, else_ty),
@@ -144,7 +142,7 @@ pub(crate) enum EqualityRule {
     Incompatible,
 }
 
-/// `==` / `!=` 的权威判定（`hir_hm` 与 `core` 共用）。
+/// `==` / `!=` 的权威判定。
 pub(crate) fn decide_equality(left: &Type, right: &Type) -> EqualityRule {
     if matches!(left, Type::Scalar(_)) || matches!(right, Type::Scalar(_)) {
         return EqualityRule::Numeric;

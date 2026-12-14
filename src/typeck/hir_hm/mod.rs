@@ -364,7 +364,7 @@ struct Inferencer {
     /// impl/trait 契约诊断，避免把导出声明误当成本模块定义。
     imported_method_effect_rows: HashMap<crate::typeck::rules::traits::MethodEffectKey, EffectRow>,
     /// 导入 impl 方法的完整身份与接收者形状，供效果行按实例分派。
-    imported_effect_methods: Vec<effect_row::EffectImplMethod>,
+    imported_effect_methods: Vec<crate::typeck::rules::effects::EffectImplMethod>,
     /// 可见的导入 impl 声明；与本模块 impl 一起参与 coherence 检查。
     imported_impl_records: Vec<crate::typeck::rules::traits::ImplRecord>,
     /// 本模块与导入的完整 trait impl 身份，供默认效果行按实例投影。
@@ -388,7 +388,7 @@ struct Inferencer {
     /// trait 默认方法 → 效果行（键 (trait 名, 方法名)）；收尾时并入中立结论表。
     trait_default_effect_rows: HashMap<(String, String), EffectRow>,
     /// 最终身份感知的方法效果行，供边界检查与结论行走复用。
-    effect_impl_methods: Vec<effect_row::EffectImplMethod>,
+    effect_impl_methods: Vec<crate::typeck::rules::effects::EffectImplMethod>,
     /// 方法分派结论：(接收者类型键小写, 方法名小写) → 行并集。
     method_dispatch_rows: RefCell<HashMap<(String, String), EffectRow>>,
     /// 程序内名义类型名（识别 `let 绑定 = 构造(...)` 的接收者类型）。
@@ -439,9 +439,7 @@ struct Inferencer {
 }
 
 mod api;
-mod branch;
 mod diagnostics;
-mod effect_row;
 mod env;
 mod expr;
 mod method_dispatch;
@@ -451,12 +449,11 @@ mod signature;
 mod stmt;
 #[cfg(test)]
 mod tests;
-mod type_util;
 
-pub(crate) use branch::*;
-pub(crate) use diagnostics::externalize_hm_error;
-pub(crate) use effect_row::*;
-pub(crate) use type_util::*;
+pub(crate) use crate::typeck::core::branch::*;
+pub(crate) use crate::typeck::core::diagnostics::{external_span, externalize_hm_error};
+pub(crate) use crate::typeck::core::type_util::*;
+pub(crate) use crate::typeck::rules::effects::*;
 
 pub use api::{
     HirInferOutput, infer_module, infer_program, infer_program_with_imported,

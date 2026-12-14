@@ -15,7 +15,7 @@ mod nominal;
 mod shape;
 mod type_def;
 
-pub use arena::{TypeArena, TypeId};
+pub use arena::{DeviceId, EffectRowId, NominalId, ShapeId, TypeArena, TypeId};
 pub use device::DeviceType;
 pub use effect::{EffectRow, ambient};
 pub use hint::TypeHint;

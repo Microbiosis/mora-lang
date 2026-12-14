@@ -300,3 +300,30 @@ fn diagnostics_map_cross_file_label_and_suggestion_ranges() {
         })
     );
 }
+
+#[test]
+fn symbol_table_interns_deterministically_and_roundtrips() {
+    let mut table = mora::common::ids::SymbolTable::new();
+    assert!(table.is_empty());
+    assert_eq!(table.len(), 0);
+
+    let a = table.intern("alpha");
+    let b = table.intern("beta");
+    let a2 = table.intern("alpha");
+    assert_eq!(a, a2);
+    assert_ne!(a, b);
+    assert_eq!(a.get(), 0);
+    assert_eq!(b.get(), 1);
+    assert_eq!(table.len(), 2);
+    assert!(!table.is_empty());
+    assert_eq!(table.lookup("beta"), Some(b));
+    assert_eq!(table.lookup("missing"), None);
+    assert_eq!(table.resolve(a), "alpha");
+    assert_eq!(table.resolve(b), "beta");
+    assert_eq!(table.resolve(SymbolId::new(999)), "<unknown>");
+
+    let rebuilt = mora::common::ids::SymbolTable::from_names(table.as_slice().to_vec());
+    assert_eq!(rebuilt, table);
+    assert_eq!(rebuilt.lookup("alpha"), Some(a));
+    assert_eq!(rebuilt.resolve(b), "beta");
+}

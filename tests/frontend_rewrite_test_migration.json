@@ -5605,6 +5605,20 @@
       "added_kind": "regression_test",
       "reason": "Suspicion audit verifies mora --check emits non-blocking L3001 reachability warnings on stderr while exiting 0.",
       "related_item": "ADR §6.4 / Suspicion audit D2"
+    },
+    {
+      "test_name": "tests/common_contracts.rs::symbol_table_interns_deterministically_and_roundtrips",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-1 adds contract coverage for neutral common::ids::SymbolTable deterministic interning, lookup, resolve, and from_names roundtrip.",
+      "related_item": "Phase 6 P6-1 / ADR §4.1"
+    },
+    {
+      "test_name": "tests/type_arena.rs::type_arena_interns_shapes_devices_effect_rows_and_nominals",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-1 adds contract coverage for TypeArena sub-component ID interning (ShapeId, DeviceId, EffectRowId, NominalId) and TypeId::get per OD-4 Option A.",
+      "related_item": "Phase 6 P6-1 / ADR §6.2"
     }
   ]
 }

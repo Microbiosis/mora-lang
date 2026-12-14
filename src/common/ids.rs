@@ -1,5 +1,7 @@
 //! Neutral identities shared by frontend producers and consumers.
 
+use std::collections::HashMap;
+
 /// Identifies a source text independently of its module or backing storage.
 ///
 /// Manually constructed IDs share the allocator's numeric space. Callers that mix
@@ -78,6 +80,71 @@ impl SymbolId {
 
     pub fn get(self) -> u32 {
         self.0
+    }
+}
+
+/// Deterministic neutral string interner mapping symbol names to compact [`SymbolId`]s.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SymbolTable {
+    names: Vec<String>,
+    index: HashMap<String, SymbolId>,
+}
+
+impl SymbolTable {
+    /// Creates an empty symbol table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Interns `name` and returns its canonical first-insertion [`SymbolId`].
+    pub fn intern(&mut self, name: &str) -> SymbolId {
+        if let Some(&id) = self.index.get(name) {
+            return id;
+        }
+        let raw = u32::try_from(self.names.len()).expect("symbol table exceeded u32 ID capacity");
+        let id = SymbolId::new(raw);
+        let owned = name.to_string();
+        self.names.push(owned.clone());
+        self.index.insert(owned, id);
+        id
+    }
+
+    /// Looks up the canonical [`SymbolId`] for `name` without mutating the table.
+    pub fn lookup(&self, name: &str) -> Option<SymbolId> {
+        self.index.get(name).copied()
+    }
+
+    /// Resolves a [`SymbolId`] back to its interned name, returning `"<unknown>"` if out of range.
+    pub fn resolve(&self, id: SymbolId) -> &str {
+        self.names
+            .get(id.0 as usize)
+            .map(String::as_str)
+            .unwrap_or("<unknown>")
+    }
+
+    /// Returns the number of interned symbols.
+    pub fn len(&self) -> usize {
+        self.names.len()
+    }
+
+    /// Returns whether no symbols have been interned.
+    pub fn is_empty(&self) -> bool {
+        self.names.is_empty()
+    }
+
+    /// Borrows the ordered slice of interned symbol names for deterministic serialization.
+    pub fn as_slice(&self) -> &[String] {
+        &self.names
+    }
+
+    /// Reconstructs a [`SymbolTable`] preserving exact [`SymbolId`] ordering from serialized names.
+    pub fn from_names(names: Vec<String>) -> Self {
+        let mut index = HashMap::with_capacity(names.len());
+        for (i, name) in names.iter().enumerate() {
+            let raw = u32::try_from(i).expect("symbol table exceeded u32 ID capacity");
+            index.entry(name.clone()).or_insert(SymbolId::new(raw));
+        }
+        Self { names, index }
     }
 }
 

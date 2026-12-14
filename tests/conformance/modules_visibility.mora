@@ -1,7 +1,5 @@
 // 范式 9：模块与可见性。
-// 覆盖：import 声明、export 包裹的声明、私有声明、跨声明引用。
-// 边界：HIR import 预扫描（collect_imported_symbols_hir）只投影 export 声明；
-// 跨模块可见性由 tests/frontend_gaps.rs 与 hir_hm 的 import 测试覆盖。
+// 覆盖：mod 声明、pub 导出声明、私有声明、跨声明引用。
 
 mod "std/io"
 
@@ -22,4 +20,4 @@ pub let version: string = "w0"
 
 let p = Point(x = 1, y = 2)
 let sum = private_helper(p)
-[sum, origin(), version]
+[str(sum), str(origin().x), str(origin().y), version]

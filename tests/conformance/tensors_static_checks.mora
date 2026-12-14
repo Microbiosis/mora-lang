@@ -14,4 +14,4 @@ let total = (a * a).sum()
 let devs: list<string> = Tensor ::devices()
 let info: dict<string, string> = Tensor ::device_info("cpu")
 let dt = a.dtype()
-[b, c, scaled, row, total, devs.len(), info.get("compute_capability"), dt]
+[str(b.shape()), str(c.shape()), str(scaled.shape()), str(row), str(total), str(devs.len() > 0), str(info.get("compute_capability")), dt]

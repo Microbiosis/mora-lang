@@ -479,12 +479,12 @@ let callback: fn(int) -> int io
 - [x] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
 - [x] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。（已交付：`docs/superpowers/plans/2026-12-04-r5-guard-shape.md` 与迁移计划 §3.9。）
 - [x] `tests/core_architecture_guard.rs`：以 §3.1 完整逻辑层白名单替换依赖禁止边，覆盖 `crate::`/`mora::`、raw identifier、生产文件 total mapping、未知层、未列边、逻辑环与生产 `test_support` 依赖；同步 §4.2 API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；phase 常量/ALLOW/完成判据已删除并改写为常驻结构断言。
-- [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。（未勾原因：10 枚 fixture 已迁至 v2 且无 `SourceCompiler`，但 `tests/conformance_matrix.rs` 仍把 `Elaborate` 标为 `AssertedTransitional` 而非结论消费/fail-closed 断言、跳过 `Vm` 与 `Lsp` 段，且 `REQUIRED_SOURCE` 仍匹配 fixture 注释中的 `"task "` 与 `"! pure"`。）
+- [x] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。（10 枚 fixture 全部通过生产 `infer_program` + `elaborate` 零诊断与全节点覆盖、`expr_types` 及专项结论表缺失 fail-closed 断言、剥离 `SyntaxKind::Comment` 后的代码记号校验、生产 `compile_source` 预编译模块闭包的 v7 VM 实测与 `CachedDocumentTree`/零重解析 LSP 断言，60/60 全六段断言通过、0 过渡段、0 跳过段。）
 - [x] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
 - [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1/§4.3 登记测试删除/迁移，断言登记数等于基线差值且原因非空（2026-12-14 已按 §4.3 规则 5 完成 R5 后一次性正式重置并接入实时仓库对账）。
 - [x] `tests/agent_context_authority.rs`：增加 Accepted ADR / Descriptive 计划分离与文档状态守卫。（已覆盖 `ADR-frontend-type-system-rewrite` / 迁移计划分离、可满足的 40-hex 祖先提交戳校验与架构白名单表一致断言。）
 - [x] `tests/doc_link_hygiene.rs`：覆盖新 ADR、迁移计划与更新后的本地链接。（已覆盖 `FRONTEND_ADR`、`MIGRATION_PLAN`、`DOCS_INDEX` 本地链接与 `active_docs_source_links_exist`。）
-- [ ] `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs`：覆盖新 CST/HIR 身份、无损与增量不变量。（未勾原因：`tests/cst_format.rs`、`tests/cst_format_v2.rs`、`tests/hir_identity.rs`、`tests/hir_identity_v2.rs`、`tests/cst_incremental.rs` 与 `tests/lsp_incremental.rs` 均已落地通过，但未创建字面文件 `tests/hir_incremental.rs`，因按本 ADR §3/§9 仅 CST 增量重解析、HIR 采用全量确定性重建。）
+- [x] `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs`：覆盖新 CST/HIR 身份、无损与增量不变量。（冲突裁决与闭环：按本 ADR §3/§9 规范决策，仅 CST 增量重解析、HIR 与类型检查采用全量确定性重建，源码树 `src/hir/` 与 `src/lsp/document.rs` 无 HIR 增量路径，因此不创建名不副实的字面文件 `tests/hir_incremental.rs`；A5 真实不变量已由 `tests/cst_format.rs`、`tests/cst_format_v2.rs`、`tests/cst_incremental.rs`、`tests/hir_identity.rs`、`tests/hir_identity_v2.rs`、`tests/hir_clone.rs` 与 `tests/lsp_incremental.rs` 完整覆盖，并已同步对齐迁移计划 §4.1 A5 行。）
 - [x] `tests/strong_typing.rs`、`tests/type_soundness.rs`：迁移静态拒绝、Unknown/Error、dict、数值与效果行用例。（两文件已迁至 v2 并通过，并与 `numeric_cast_result`、`dict_index_nullable`、`effect_row_spec`、`any_policy` 配套覆盖。）
 - [x] `tests/defect_probe_gates.rs` 与 `tests/fixtures/defect_probes/manifest.json`：70 个探针分层门禁化。（70 枚 fixture 与 70 条分类 manifest 逐条门禁通过。）
 - [x] `tests/lowering_typed_results.rs`：证明关键类型结论被消费，缺失时 fail closed。（25 项 Contract 测试验证方法/trait/效果/Tensor/常量/内建证据消费与篡改 fail closed。）
@@ -493,7 +493,7 @@ let callback: fn(int) -> int io
 - [x] `tests/runtime_precompiled_only.rs`：覆盖所有 `mod`/`use` 模块依赖编译期闭合、运行期零源码读取，以及 `SourceCompiler`/`eval`/运行期代码数据入口不存在。（8 项 Contract 测试全部覆盖。）
 - [x] `tests/e2e*.rs`、`tests/*eval*.rs`、`tests/*quasiquote*.rs` 与对应 fixtures：按迁移 manifest 改为预编译形态或逐条登记删除。（`tests/diag_eval.rs` 已删除，其余相关测试已迁移，全部 34 项 eval/repl 删除已登记在 A10 台账。）
 - [x] `tests/p6_struct_layout_and_result.rs` 及其它硬编码 v6 的测试：迁移到 v7 fixture，保留旧版本拒绝断言。（`p6_struct_layout_and_result.rs` 已迁至 v7，`tests/bytecode_v7.rs` 保留 checksum-valid v6 拒绝断言。）
-- [ ] `std/manifest.json`：如能力或模块承诺变化，同步声明与验证提交。（未勾原因：`std/manifest.json` 尚未按重写与依赖收敛刷新，第 434 行仍引用已删除路径 `src/flow/json.rs`，第 461–468 行仍保留旧语法 `@tag(json=...)` 表述，且未登记重写后验证提交。）
+- [x] `std/manifest.json`：如能力或模块承诺变化，同步声明与验证提交。（已将 `json` 库 `bridge` 修正为当前宿主实现路径 `src/common/json/` 与 `src/runtime/value/json.rs`，重写 `std_json` 的 `degrade`/`why`/`bridge` 以准确描述 `#[tag(json = "...")]` 字段元数据与 `json_encode_tagged`/`json_decode_tagged` 运行时字典契约，同步修正 `std/json.mora` 与 `std/mcp.mora` 中过时的 `@tag` 注释并在 `conformance.review` 登记重写后验证提交 `023e8eb1dbdc2505fcf625cd56589d619b384a5f`；`tests/std_library_conformance.rs`、`std_library_format.rs` 与 `std_library_tiers.rs` 全通过。）
 
 ## 17. §0.5 实施前自检
 

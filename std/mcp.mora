@@ -89,7 +89,7 @@ pub fn mora_type_to_json_schema(mora_ty: string) -> dict<string, any> {
   return out
 }
 
-// Convert a nominal Mora struct's `MyStruct::schema()` metadata (including `@tag(json=..., desc=..., optional=...)`
+// Convert a nominal Mora struct's `MyStruct::schema()` metadata (including `#[tag(json = "...", desc = "...", optional = "...")]`
 // and default field flags) into a standard MCP JSON Schema object.
 pub fn schema_from_struct(struct_schema: dict<string, any>) -> dict<string, any> {
   let sname = struct_schema.get("name")

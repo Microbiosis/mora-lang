@@ -1932,6 +1932,13 @@
       "related_item": "ADR-frontend-type-system-rewrite §3.1 (912b265)"
     },
     {
+      "test_name": "tests/conformance_matrix.rs::required_source_matching_ignores_comments",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "ADR §16.2 conformance matrix closure verifies comment tokens are excluded from REQUIRED_SOURCE structural checks.",
+      "related_item": "ADR-frontend-type-system-rewrite §16.2"
+    },
+    {
       "test_name": "tests/control_quasiquote_and_match.rs::d366_runtime_quasiquote_is_rejected",
       "category": "added",
       "added_kind": "regression_test",

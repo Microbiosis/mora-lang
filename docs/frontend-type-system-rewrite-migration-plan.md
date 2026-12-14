@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `df7569d4e69c4bf444e65461e5a08285b452a9ba`（2026-12-14 在 `main` 上完成依赖白名单收敛、可靠示例峰值内存测量、预合并记录恢复与计划一致性复验；本文不嵌入自引用提交哈希）
+**Last verified commit**: `023e8eb1dbdc2505fcf625cd56589d619b384a5f`（2026-12-14 在 `main` 上完成依赖白名单收敛、计划一致性修复与 ADR §16.2 剩余三项闭环；本文不嵌入自引用提交哈希）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -158,7 +158,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 | A2 | 静态错误编译期拒绝 | `tests/defect_probe_gates.rs`、`tests/strong_typing.rs`、`tests/type_soundness.rs` | 所有 `expect=compile_error` 探针 exit 2；`expect=runtime_error` exit 1；`expect=success` exit 0 | 任一静态探针 exit 0/1，或动态探针被错误地静态拒绝 |
 | A3 | 类型结论被 lowering 消费 | `tests/core_architecture_guard.rs`、`tests/lowering_typed_results.rs` | `mir/lower` 中 `crate::typeck` 引用为 0；每类关键结论至少一个生产者与一个消费者；删除/篡改结论时 lowering fail closed | 出现零消费结论表、动态名字回退、静默降级或结论缺失仍生成 `ControlProgram` |
 | A4 | `any`/`Unknown`/`Type::Error` 边界 | `tests/any_policy.rs`、`src/**` census | 干净 commit `31f481402081e9bfb46c610f456c04255259ebce` 上 `Type::Any` 基线 301 处 / 46 文件（排除 5 个 `*tests.rs` 后 267 处 / 41 文件）全部有显式契约/缺口修复分类；隐式 Any 插入点为 0；公共签名与 LSP 快照中 Unknown/Error 为 0 | 任一未审计 Any、隐式降级点、公开 Unknown/Error 或模块密度 lint 失效 |
-| A5 | CST/HIR 不变量 | `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs` | 全语料 lossless roundtrip 与 fmt 幂等；NodeId 全局唯一；HIR 不实现 Clone；增量重解析只重建受影响 CST 节点 | 任一 token 丢失、fmt 二次输出不同、NodeId 重复或未变更节点被重建 |
+| A5 | CST/HIR 不变量 | `tests/cst_format.rs`、`tests/cst_incremental.rs`、`tests/hir_identity.rs`、`tests/hir_clone.rs`、`tests/lsp_incremental.rs`（注：按 Accepted ADR §3/§9 仅 CST 增量重解析、HIR 采用全量确定性重建，原设计文件名 `tests/hir_incremental.rs` 已对齐至上述实存测试交付物） | 全语料 lossless roundtrip 与 fmt 幂等；NodeId 全局唯一；HIR 不实现 Clone；增量重解析只重建受影响 CST 节点 | 任一 token 丢失、fmt 二次输出不同、NodeId 重复或未变更节点被重建 |
 | A6 | 编译期卫生宏与无运行期代码数据 | `tests/macro_hygiene.rs`、`tests/core_architecture_guard.rs`、`tests/runtime_precompiled_only.rs` | 运行期宏、`macroexpand`、`eval`、`quote`/`read`/`quasiquote` 与 `Value::Code` 入口为 0；gensym/作用域/双位置 backtrace/递归上限测试通过 | 保留运行期宏或代码数据路径、展开位置错误、NodeId 碰撞或递归展开无上限 |
 | A7 | ModuleGraph 与预编译运行期 | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/runtime_precompiled_only.rs` | 所有 `mod`/`use` 模块依赖在编译期闭合；循环依赖、可见性、导出签名、库顶层声明化均在编译期拒绝；私有顶层 `let`/`let mut`、非 `pub` 顶层常量与 `fn main` 均拒绝；运行期源码读取次数为 0；`SourceCompiler`、`eval`、REPL、未预编译模块依赖与 `preserve_globals_at_exit` 入口/字段不存在 | 模块循环到运行期才发现、运行期重新读源码、出现动态编译/REPL 入口、死开关、私有顶层绑定或库模块体执行 |
 | A8 | 字节码 v7 | `tests/bytecode_v7.rs` | v7 encode/decode/verify/execute 对拍通过；v6 fixture 在解码前以稳定错误码拒绝 | 接受 v6、保留旧解码分支或 v7 往返不一致 |
@@ -182,13 +182,13 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 | A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `cargo test --test module_graph --test library_module_rules --test runtime_precompiled_only`：`module_graph` 27/27、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
 | A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `cargo test --test bytecode_v7`：2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
 | A9 | 性能基线比较 | PASS | 可通过 `cargo build --release --bin mora`、`scripts/measure_example_memory.ps1` 与 `cargo test --all-targets -j 1 --no-fail-fast` 按需复现；2026-12-14 release build 41.95s（阈值 ≤60.506s），历史上 R5-4 干净 release 47.957s/1,562,578,944 bytes 与 49.121s/1,836,085,248 bytes、post-release 全量 333.566s（阈值 ≤517.108s）均低于计划阈值；详见 §4.4。 |
-| A10 | 测试迁移 manifest 算术与分类 | PASS | `cargo test --test frontend_rewrite_test_migration --test test_classification`：`frontend_rewrite_test_migration` 8/8、`test_classification` 4/4；2026-12-14 按 §4.3 规则 5 完成 R5 后一次性正式重置：`2173 - 34 + 643 = 2782`（ledger 800 条，覆盖 20 `eval_removed`、14 `repl_removed`、92 `migrated_to_new_frontend`、31 `semantic_change_replacement`、643 `added`，并直接针对实时源码树与基线 `31f4814` 执行规则 4 集合对账）；全量串行套件 311 result blocks / 2782 passed / 0 failed / 2 ignored。 |
+| A10 | 测试迁移 manifest 算术与分类 | PASS | `cargo test --test frontend_rewrite_test_migration --test test_classification`：`frontend_rewrite_test_migration` 8/8、`test_classification` 4/4；2026-12-14 按 §4.3 规则 5 完成 R5 后一次性正式重置并随 `conformance_matrix` 守卫同步更新：`2173 - 34 + 644 = 2783`（ledger 801 条，覆盖 20 `eval_removed`、14 `repl_removed`、92 `migrated_to_new_frontend`、31 `semantic_change_replacement`、644 `added`，并直接针对实时源码树与基线 `31f4814` 执行规则 4 集合对账）；全量串行套件 311 result blocks / 2783 passed / 0 failed / 2 ignored。 |
 | A11 | 构建/运行性能测量 | PASS | 可通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure_example_memory.ps1` 按需复现；2026-12-14 在 `df7569d` 上重测通过，release 构建与四个旗舰示例均 exit 0 且 PeakWorkingSet64 非零，详见 §4.4。 |
 | A12 | 文档与架构门禁 | PASS | `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority`：`core_architecture_guard` 42/42、`doc_link_hygiene` 2/2、`agent_context_authority` 6/6，合计 50 passed / 0 failed（连同 `test_classification` 4/4、`frontend_rewrite_test_migration` 8/8、`any_policy` 15/15 共 77 passed / 0 failed）。 |
 
 附加验收证据（均可通过以下已提交命令按需复现）：
 
-- 全量串行套件：`cargo test --all-targets -j 1 --no-fail-fast` — 311 result blocks / 2782 passed / 0 failed / 2 ignored / 0 measured / 0 filtered，exit 0。
+- 全量串行套件：`cargo test --all-targets -j 1 --no-fail-fast` — 311 result blocks / 2783 passed / 0 failed / 2 ignored / 0 measured / 0 filtered，exit 0。
 - 格式门禁：`cargo fmt --all -- --check` — exit 0。
 - 静态检查：`cargo clippy --all-targets --all-features -- -D warnings` — exit 0。
 - 编译检查：`cargo check --all-targets` — exit 0。
@@ -227,10 +227,10 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 - **重置前数字（`8ac9357` 冻结）**：总条目 587（`eval_removed` 20、`repl_removed` 14、`migrated_to_new_frontend` 0、`semantic_change_replacement` 5、`added` 548）；`EXPECTED_NEW_PASSED = 2687`（`2173 - 34 + 548`）。
 - **重置后数字（Git 对账 `31f4814..HEAD` + 本次计划一致性修复新增 3 项守卫测试）**：
   - Git 基线 `31f481402081e9bfb46c610f456c04255259ebce` 非 ignored `#[test]`：2176（Windows 可运行 2173 + `#[cfg(unix)]` 3；另 1 条 `#[ignore]`）。
-  - 当前树非 ignored `#[test]`：2785（Windows 可运行 2782 + `#[cfg(unix)]` 3；另 2 条 `#[ignore]`）。
+  - 当前树非 ignored `#[test]`：2786（Windows 可运行 2783 + `#[cfg(unix)]` 3；另 2 条 `#[ignore]`）。
   - 基线消失 ID 共 157 条：`eval_removed` 20 + `repl_removed` 14 + `migrated_to_new_frontend` 92（1-to-1 文件/模块迁移）+ `semantic_change_replacement` 31（1-to-1 语义/语法/v7/守卫替换）。
-  - 当前新增 ID 共 766 条：92 条对应 `migrated_to_new_frontend.replacement` + 31 条对应 `semantic_change_replacement.replacement` + `added` 643 条（含 `df7569d` 上 640 条与本次一致性修复新增 3 条守卫测试）。
-  - 总条目 **800**（20 + 14 + 92 + 31 + 643）；算术轧平：`2173 - 34 + 643 = 2782`（跨平台非 ignored `2176 - 34 + 643 = 2785`）。
+  - 当前新增 ID 共 767 条：92 条对应 `migrated_to_new_frontend.replacement` + 31 条对应 `semantic_change_replacement.replacement` + `added` 644 条（含 `df7569d` 上 640 条、计划一致性修复新增 3 条守卫测试及 `conformance_matrix` 注释剥离守卫新增 1 条）。
+  - 总条目 **801**（20 + 14 + 92 + 31 + 644）；算术轧平：`2173 - 34 + 644 = 2783`（跨平台非 ignored `2176 - 34 + 644 = 2786`）。
 
 ### 4.4 性能与四个旗舰示例实测
 
@@ -245,7 +245,7 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 | 测量 | 结果 | 复现命令 |
 |---|---|---|
 | release 构建（`scripts/measure_example_memory.ps1` 内置构建） | exit 0；41.9545467s（≤60.506s 阈值）；cargo 进程 PeakWorkingSet64 11,816,960 bytes（注：历史 R5-4 干净冷构含 rustc 子树实测为 47.957s / 1,562,578,944 bytes 与 49.121s / 1,836,085,248 bytes，均 ≤3,521,970,176 bytes） | `cargo build --release --bin mora` |
-| 全量串行套件 | 311 result blocks / 2782 passed / 0 failed / 2 ignored；exit 0（历史 R5-4 post-release 333.566s ≤517.108s） | `cargo test --all-targets -j 1 --no-fail-fast` |
+| 全量串行套件 | 311 result blocks / 2783 passed / 0 failed / 2 ignored；exit 0（历史 R5-4 post-release 333.566s ≤517.108s） | `cargo test --all-targets -j 1 --no-fail-fast` |
 | LLM train/serve（direct Process） | exit 0；1.1938386s；PeakWorkingSet64 24,158,208 bytes（23.039 MiB）；`E2E LLM Train-Serialize-Serve PASS` | `scripts/measure_example_memory.ps1` |
 | AI compute DAG/autograd（direct Process） | exit 0；1.2173254s；PeakWorkingSet64 185,528,320 bytes（176.934 MiB）；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV CoW paging 完成 | `scripts/measure_example_memory.ps1` |
 | Cloud HTTP/HTTPS/MCP（direct Process） | exit 0；0.3383112s；PeakWorkingSet64 15,728,640 bytes（15.000 MiB）；并发、loopback HTTP、MCP tools/call 与 resources/read 完成，3 requests served cleanly | `scripts/measure_example_memory.ps1` |
@@ -307,8 +307,8 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
 - R5：已完成；`MORABC02` v7、单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
-- R5-4 与 2026-12-14 计划一致性复验：A1–A12 全部通过并可按需复现；当前串行全量套件 311 result blocks / 2782 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy 聚焦守卫（77 passed / 0 failed）、release build 与 `scripts/measure_example_memory.ps1` 四个旗舰示例均通过。
+- R5-4 与 2026-12-14 计划一致性复验：A1–A12 全部通过并可按需复现；当前串行全量套件 311 result blocks / 2783 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy/conformance/stdlib 聚焦守卫、release build 与 `scripts/measure_example_memory.ps1` 四个旗舰示例均通过。
 - Final Review Fix Round 1 与依赖收敛（`8ac9357`..`df7569d`）：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立数据/错误/JSON/numeric/builtin/version 契约迁入 `common`；宏层拆分至 `src/hir/macros/` 与 `src/macro/`；`value`/`flow` 折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`；永久白名单守卫达到 0 违规。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
 - Git 提交与偏离记录：R5 未按原 Step 0 交互式 rebase 压成单一提交，而是作为有序提交序列落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 及后续依赖收敛/内存测量/预合并记录恢复 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不改写，偏离已登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)。此前分支上出现过一次未授权 R4-3 amend（`a2c59e8` 被 `5e08252` 替换），已于 2026-12-13 经授权历史清理提交 `9c3764e` 移除——当前 `main` 上 `a2c59e8` 是 `HEAD` 的祖先而 `5e08252` 不再位于分支历史中。
-- Concerns：依赖收敛与 A10/authority 计划一致性阻塞项均已关闭。剩余已知边界与 ADR §16.2 三项未勾条目详见 [ADR §16.2](decisions/frontend-type-system-rewrite.md#162-守卫与测试) 与 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/plan-conformance-fix-report.md`（LSP partial 分析、尚未实现的 trait `out` / `einsum`、守卫不证明 runtime 模块级 DAG、`tests/conformance_matrix.rs` 过渡段、无字面 `tests/hir_incremental.rs`、`std/manifest.json` 待刷新）。
+- Concerns：依赖收敛、A10/authority 计划一致性与 ADR §16.2 全部 26/26 项检查清单（含 `std/manifest.json` 刷新、`tests/conformance_matrix.rs` 六段实测与 `tests/hir_incremental.rs` vs ADR §9 裁决）均已关闭。仅余架构层面已登记的非阻塞边界（LSP partial 分析、尚未实现的 trait `out` / `einsum`、守卫不证明 runtime 模块级 DAG，详见 `docs/architecture-diagram.md`）。

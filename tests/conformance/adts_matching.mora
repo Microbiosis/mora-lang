@@ -37,4 +37,4 @@ let label = match c.port {
   9000 -> "nine"
   _ -> "other"
 }
-[area(Shape ::Circle(2.0)), area(Shape ::Rect(3.0, 4.0)), unwrap_or(Maybe ::Just(41), 0), unwrap_or(Maybe ::Nothing, 7), label, c.host]
+[str(area(Shape ::Circle(2.0))), str(area(Shape ::Rect(3.0, 4.0))), str(unwrap_or(Maybe ::Just(41), 0)), str(unwrap_or(Maybe ::Nothing, 7)), label, c.host]

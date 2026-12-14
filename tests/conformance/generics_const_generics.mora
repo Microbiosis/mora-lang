@@ -32,4 +32,4 @@ let layer: Linear<4, 3> = Linear(w, b)
 let x = Tensor ::from_list([[1.0, 2.0, 3.0, 4.0], [0.0, 1.0, 0.0, 2.0]], "f32")
 let y: Tensor<f32, [2, 3], cpu> = layer.forward(x)
 let p = Pair ::Pair(1, "one")
-[first_of([10, 20]), layer.dims(), p, y]
+[str(first_of([10, 20])), str(layer.dims()), str(p), str(y.shape())]

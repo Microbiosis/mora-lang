@@ -1,7 +1,6 @@
 // 范式 5：代数效应（effect / perform / handle / 效果行注解）。
-// 覆盖：effect 签名、perform 结果类型、handle 的 body/handler、`! pure` 注解、
+// 覆盖：effect 签名、perform 结果类型、handle 的 body/handler、`pure` 与用户效果行注解、
 // 无签名的宽松 handler 遍历。
-// W0 边界：多 shot resume 的续延语义由 runtime 测试覆盖，矩阵只校验前端树与类型结论。
 
 effect Ask(string): string
 effect Log(string): nil
@@ -10,11 +9,11 @@ fn pure_add(a: int, b: int) -> int pure {
   return a + b
 }
 
-fn ask_name() -> string {
+fn ask_name() -> string Ask {
   return perform Ask("name")
 }
 
-fn log_and_ask(label: string) -> string {
+fn log_and_ask(label: string) -> string Log, Ask {
   perform Log(label)
   return ask_name()
 }
@@ -28,15 +27,25 @@ let handled = handle Ask {
 
 let aborted = handle Log {
   perform Log("x")
-  7
+  "normal"
 } {
   "caught"
 }
 
+let composed = handle Ask {
+  handle Log {
+    log_and_ask("lbl")
+  } {
+    resume(nil)
+  }
+} {
+  resume("mora")
+}
+
 let loose = handle Mystery {
-  perform Mystery()
+  perform Mystery("echo")
 } {
   __arg0
 }
 
-[handled, aborted, log_and_ask("lbl"), pure_add(2, 3), loose]
+[handled, aborted, composed, str(pure_add(2, 3)), str(loose)]

@@ -963,8 +963,11 @@ fn lower_spawn(
                 .results
                 .trait_resolution(spawn.id())
                 .map(|tr| tr.method)
-                .or_else(|| prog.results.method_resolution(spawn.id()).map(|mr| mr.method))
-            {
+                .or_else(|| {
+                    prog.results
+                        .method_resolution(spawn.id())
+                        .map(|mr| mr.method)
+                }) {
                 Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
                 _ => prog.intern(method),
             };
@@ -1008,8 +1011,11 @@ fn lower_spawn(
                     .results
                     .trait_resolution(spawn.id())
                     .map(|tr| tr.method)
-                    .or_else(|| prog.results.method_resolution(spawn.id()).map(|mr| mr.method))
-                {
+                    .or_else(|| {
+                        prog.results
+                            .method_resolution(spawn.id())
+                            .map(|mr| mr.method)
+                    }) {
                     Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
                     _ => prog.intern(method),
                 };

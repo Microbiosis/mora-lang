@@ -98,7 +98,8 @@ pub(crate) fn list_zero_arg_bench_tasks(prog: &ControlProgram) -> Vec<(String, F
         .filter_map(|meta| match meta.kind {
             GlobalKind::Task(fn_id) if prog.func(fn_id).params.is_empty() => {
                 let name = prog.symbols.resolve(meta.name_sym);
-                name.starts_with("bench_").then(|| (name.to_string(), fn_id))
+                name.starts_with("bench_")
+                    .then(|| (name.to_string(), fn_id))
             }
             _ => None,
         })

@@ -110,8 +110,16 @@ result
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "38");
 
     for (version, fixture, rel_path) in [
-        (6u16, V6_FIXTURE, "tests/fixtures/r2_3_ssa_equivalence_v6.morac"),
-        (7u16, V7_FIXTURE, "tests/fixtures/r5_ssa_equivalence_v7.morac"),
+        (
+            6u16,
+            V6_FIXTURE,
+            "tests/fixtures/r2_3_ssa_equivalence_v6.morac",
+        ),
+        (
+            7u16,
+            V7_FIXTURE,
+            "tests/fixtures/r5_ssa_equivalence_v7.morac",
+        ),
     ] {
         let body_end = fixture.len() - 8;
         assert_eq!(&fixture[..8], b"MORABC02");
@@ -126,7 +134,9 @@ result
         assert!(!rejected.status.success(), "v{version} must not execute");
         let stderr = String::from_utf8_lossy(&rejected.stderr);
         assert!(
-            stderr.contains(&format!("unsupported bytecode version {version} (expected 8)")),
+            stderr.contains(&format!(
+                "unsupported bytecode version {version} (expected 8)"
+            )),
             "v{version} must fail at the version gate before payload decoding: {stderr}"
         );
         assert!(!stderr.contains("checksum mismatch"), "{stderr}");

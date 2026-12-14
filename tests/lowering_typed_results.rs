@@ -1550,8 +1550,8 @@ impl Counter {
 let c = Counter(val = 41)
 let out = c.inc()
 "#;
-    let compiled = mora::pipeline::compile_source(src, None, mora::pipeline::OptLevel::None)
-        .expect("compile");
+    let compiled =
+        mora::pipeline::compile_source(src, None, mora::pipeline::OptLevel::None).expect("compile");
     let typeck_syms = compiled.typed_hir.results().symbols();
     let control_syms = &compiled.control.symbols;
     for name in ["Counter", "val", "inc", "c", "out"] {

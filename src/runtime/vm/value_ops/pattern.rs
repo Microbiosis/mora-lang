@@ -218,7 +218,12 @@ fn match_value(
     pattern: &CompiledPattern,
     symbols: &SymbolTable,
 ) -> Option<Vec<(PatternTarget, Value)>> {
-    let mut ctx = Ctx(symbols, Bindings::Check { has_bindings: false });
+    let mut ctx = Ctx(
+        symbols,
+        Bindings::Check {
+            has_bindings: false,
+        },
+    );
     if !visit(Subject::Shared(subject.value()), 0, pattern, &mut ctx) {
         return None;
     }

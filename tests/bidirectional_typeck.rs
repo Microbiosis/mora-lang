@@ -701,3 +701,28 @@ fn core_allows_explicit_user_any_annotation_in_program_mode_but_rejects_implicit
         output.errors
     );
 }
+
+#[test]
+fn core_prescan_rejects_duplicate_nominals_and_cyclic_supertraits() {
+    let mut ids = NodeIdGen::new();
+    let dup =
+        mora::hir::parse_hir("struct Point { x: int }\nenum Point { A }\n", &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&dup);
+    assert!(
+        !out.errors.is_empty(),
+        "duplicate struct/enum name must be rejected"
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let cyc = mora::hir::parse_hir(
+        "trait A : B { fn f(self) -> int }\ntrait B : A { fn g(self) -> int }\n",
+        &mut ids2,
+    )
+    .expect("parse");
+    let out2 = mora::typeck::core::check_program(&cyc);
+    assert!(
+        out2.errors.iter().any(|e| e.message.contains("cyclic")),
+        "cyclic supertraits must be rejected: {:?}",
+        out2.errors
+    );
+}

@@ -5647,6 +5647,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-4 adds contract coverage verifying whole-program core::check_program accepts explicit user-written `any` annotations per ADR §6.3.",
       "related_item": "Phase 6 P6-4 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_prescan_rejects_duplicate_nominals_and_cyclic_supertraits",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-5 adds contract coverage verifying core declaration prescanning rejects duplicate nominal declarations and cyclic supertrait hierarchies.",
+      "related_item": "Phase 6 P6-5 / ADR §6.2"
     }
   ]
 }

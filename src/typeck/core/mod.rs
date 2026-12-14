@@ -12,30 +12,45 @@ pub(crate) mod diagnostics;
 mod env;
 mod generalize;
 mod infer;
+mod prescan;
+mod signature;
 #[cfg(test)]
 mod tests;
 pub(crate) mod type_util;
 
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::fmt;
+use std::sync::Arc;
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::{SymbolId, SymbolTable};
-use crate::common::results::MethodEffectKey;
+use crate::common::results::{
+    CastKind, MethodEffectKey, MethodMember, MethodOwner, MethodReturnKey, TraitDispatchSurface,
+};
 use crate::common::span::SourceSpan;
 use crate::common::type_error::TypeError;
 use crate::common::types::{
-    DeviceType, DimExpr, EffectRow, EffectRowId, ShapeType, Type, TypeArena, TypeId, TypeVarId,
+    DeviceType, DimExpr, EffectRow, EffectRowId, GenericParamKind, ShapeType, Type, TypeArena,
+    TypeId, TypeVarId,
 };
 use crate::hir::results::TypeckResults;
-use crate::hir::{HirProgram, NodeIdRef};
+use crate::hir::{HirProgram, HirStmtKind, NodeIdRef};
 use crate::typeck::modules::ImportedModuleInfo;
-use crate::typeck::solver::HMInference;
-use crate::typeck::solver::error::TypeError as SolverTypeError;
+use crate::typeck::rules::effects::{
+    EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
+    collect_effect_receiver_tables, effect_row_only, let_binding_type, precompute_fn_effect_rows,
+    replace_arrow_effect_rows, top_level_decl,
+};
+use crate::typeck::rules::traits::ImplRecord;
+use crate::typeck::solver::error::{TypeError as SolverTypeError, to_external};
 use crate::typeck::solver::unify::{Constraint, SpannedConstraint, solve_spanned};
+use crate::typeck::solver::{EffectSignature, FnParamSpec, HMInference};
+use crate::typeck::trait_methods::TraitMethodTable;
 
 use branch::{collect_eq_nil_vars, collect_non_nil_vars, stmt_assigns_var, strip_nil_from_union};
+use diagnostics::externalize_hm_error;
 
 pub use env::Env;
 pub use generalize::{generalize, generalize_id};
@@ -60,16 +75,15 @@ pub fn check_program(program: &HirProgram) -> CoreCheckOutput {
     let mut arena = TypeArena::new();
     let mut checker = Checker::new_program(&mut arena);
     checker.run_program_body(program);
-    let symbols = SymbolTable::new();
+    let symbols = checker.env.symbols().clone();
     let recorded_exprs = std::mem::take(&mut checker.recorded_exprs);
     let recorded_bindings = std::mem::take(&mut checker.recorded_bindings);
     let errors = std::mem::take(&mut checker.errors);
     let diagnostics = std::mem::take(&mut checker.diagnostics);
-    let subst = checker.inference.subst.clone();
+    let mut subst = checker.inference.subst.clone();
     drop(checker);
 
     let mut results = TypeckResults::with_arena(arena, symbols);
-    let mut subst = subst;
     for (id, raw_id) in recorded_exprs {
         let resolved = subst.apply_id(results.arena_mut(), raw_id);
         let _ = results.insert_expr_type_id(id, resolved);
@@ -176,11 +190,90 @@ impl fmt::Display for CoreError {
 
 impl std::error::Error for CoreError {}
 
+/// Direct-call contract for a `FnDef` name.
 #[derive(Debug, Clone)]
-struct FnSignature {
-    params: Vec<Type>,
-    ret: Type,
-    effect_row: EffectRow,
+pub(super) struct Callable {
+    pub(super) arity: usize,
+    pub(super) required: usize,
+    pub(super) checked_params: Vec<bool>,
+    pub(super) checked_return: bool,
+}
+
+/// Two-stage polymorphic signature for a `FnDef`.
+#[derive(Debug, Clone)]
+pub(super) struct FnSignature {
+    pub(super) params: Vec<Type>,
+    pub(super) ret: Type,
+    pub(super) type_params: Vec<String>,
+    pub(super) param_kinds: Vec<(String, GenericParamKind)>,
+    pub(super) effect_row: EffectRow,
+    pub(super) callable: Callable,
+}
+
+/// Nominal `struct` field layout.
+#[derive(Debug, Default, Clone)]
+pub(super) struct StructLayout {
+    pub(super) type_params: Vec<String>,
+    pub(super) const_params: Vec<String>,
+    pub(super) param_kinds: Vec<(String, GenericParamKind)>,
+    pub(super) fields: HashMap<String, Type>,
+    pub(super) field_order: Vec<String>,
+    pub(super) defaulted_fields: HashSet<String>,
+    pub(super) defaults_known: bool,
+}
+
+/// Nominal `enum` variant layout.
+#[derive(Debug, Default, Clone)]
+pub(super) struct EnumLayout {
+    pub(super) type_params: Vec<String>,
+    pub(super) const_params: Vec<String>,
+    pub(super) param_kinds: Vec<(String, GenericParamKind)>,
+    pub(super) variants: Vec<(String, Vec<Type>)>,
+}
+
+/// Registered impl/trait method signature (polymorphic work & dispatch types; zero implicit `any`).
+#[derive(Debug, Clone, PartialEq)]
+pub(super) struct MethodSignature {
+    pub(super) name: String,
+    pub(super) trait_name: Option<String>,
+    pub(super) target_key: String,
+    pub(super) impl_key: String,
+    pub(super) method_effect_key: Option<MethodEffectKey>,
+    pub(super) receiver_ty: Type,
+    pub(super) target_type_params: Vec<String>,
+    pub(super) method_type_params: Vec<String>,
+    pub(super) params: Vec<Type>,
+    pub(super) param_names: Vec<String>,
+    pub(super) ret: Type,
+    pub(super) has_self: bool,
+    pub(super) work_params: Vec<Type>,
+    pub(super) work_ret: Type,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingMethodResolution {
+    pub(super) receiver: Type,
+    pub(super) method: String,
+    pub(super) owner: MethodOwner,
+    pub(super) member: MethodMember,
+    pub(super) method_effect_key: Option<MethodEffectKey>,
+    pub(super) has_builtin_signature: bool,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingTraitResolution {
+    pub(super) receiver: Type,
+    pub(super) trait_name: String,
+    pub(super) method: String,
+    pub(super) surface: TraitDispatchSurface,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct PendingCastConclusion {
+    pub(super) source: Type,
+    pub(super) target: Type,
+    pub(super) kind: CastKind,
+    pub(super) plan: Option<crate::common::CastPlan>,
 }
 
 /// Which side of an `if` a branch belongs to.
@@ -193,24 +286,75 @@ pub(super) enum BranchSide {
 /// Stateful bidirectional checker for one compilation unit.
 pub struct Checker<'arena> {
     arena: &'arena mut TypeArena,
-    inference: HMInference,
-    env: Env,
-    functions: HashMap<String, FnSignature>,
-    return_targets: Vec<Type>,
-    expr_depth: usize,
+    pub(super) inference: HMInference,
+    pub(super) env: Env,
+    pub(super) fn_signatures: HashMap<String, FnSignature>,
+    pub(super) struct_layouts: HashMap<String, StructLayout>,
+    pub(super) enum_layouts: HashMap<String, EnumLayout>,
+    pub(super) kernel_programs: HashMap<String, Arc<crate::common::kernel_ir::KernelProgram>>,
+    pub(super) effect_signatures: HashMap<String, EffectSignature>,
+    pub(super) callable_decls: HashSet<String>,
+    pub(super) builtin_value_names: HashSet<String>,
+    pub(super) return_targets: Vec<Type>,
+    pub(super) expr_depth: usize,
+    pub(super) depth_error_reported: bool,
     /// Caller-supplied `Meta` ids mapped onto checker-internal metavariables.
     foreign_metas: HashMap<TypeVarId, TypeVarId>,
     /// ADR §6.3: user-written explicit `any` annotations are permitted in
     /// whole-program mode (`check_program*`), while strict unit mode
     /// (`Checker::new`) rejects dynamic `any` fail-closed.
-    allow_explicit_any: bool,
+    pub(super) allow_explicit_any: bool,
     /// Whole-program recovery mode: accumulate diagnostics and continue with
     /// internal recovery poison so multi-error checking and LSP snapshots work.
-    recovery_mode: bool,
-    recorded_exprs: Vec<(NodeIdRef, TypeId)>,
-    recorded_bindings: Vec<(NodeIdRef, TypeId)>,
-    errors: Vec<TypeError>,
-    diagnostics: Vec<Diagnostic>,
+    pub(super) recovery_mode: bool,
+    pub(super) recorded_exprs: Vec<(NodeIdRef, TypeId)>,
+    pub(super) recorded_bindings: Vec<(NodeIdRef, TypeId)>,
+    pub(super) recorded_fn_returns: Vec<(String, Type)>,
+    pub(super) recorded_method_returns: Vec<(MethodReturnKey, Type)>,
+    pub(super) recorded_method_resolutions: Vec<(NodeIdRef, PendingMethodResolution)>,
+    pub(super) recorded_trait_resolutions: Vec<(NodeIdRef, PendingTraitResolution)>,
+    pub(super) recorded_kernels: Vec<(NodeIdRef, Arc<crate::common::kernel_ir::KernelProgram>)>,
+    pub(super) recorded_casts: Vec<(NodeIdRef, PendingCastConclusion)>,
+    pub(super) expr_effect_rows: HashMap<NodeIdRef, EffectRow>,
+    pub(super) top_level_names: Vec<String>,
+    pub(super) effect_rows: HashMap<String, EffectRow>,
+    pub(super) imported_effect_rows: HashMap<String, EffectRow>,
+    pub(super) imported_method_effect_rows: HashMap<MethodEffectKey, EffectRow>,
+    pub(super) imported_effect_methods: Vec<EffectImplMethod>,
+    pub(super) imported_impl_records: Vec<ImplRecord>,
+    pub(super) visible_impl_records: Vec<ImplRecord>,
+    pub(super) inherent_methods: Vec<MethodSignature>,
+    pub(super) trait_impl_methods: Vec<MethodSignature>,
+    pub(super) trait_method_sigs: Vec<MethodSignature>,
+    pub(super) impl_trait_pairs: Vec<(String, String)>,
+    pub(super) trait_table: TraitMethodTable,
+    pub(super) trait_parents: HashMap<String, Vec<String>>,
+    pub(super) method_effect_rows: HashMap<MethodEffectKey, EffectRow>,
+    pub(super) trait_default_effect_rows: HashMap<(String, String), EffectRow>,
+    pub(super) effect_impl_methods: Vec<EffectImplMethod>,
+    pub(super) method_dispatch_rows: RefCell<HashMap<(String, String), EffectRow>>,
+    pub(super) nominal_names: HashSet<String>,
+    pub(super) effect_receiver_tables: EffectReceiverTables,
+    pub(super) active_const_params: HashSet<String>,
+    pub(super) grad_tracked_tensors: HashSet<String>,
+    pub(super) view_aliased_tensors: HashSet<String>,
+    pub(super) aliased_source_tensors: HashSet<String>,
+    pub(super) fn_param_specs: HashMap<String, FnParamSpec>,
+    pub(super) active_fn_mut_stack: Vec<(Vec<String>, HashSet<usize>)>,
+    pub(super) fn_mutates_tensor_params: HashMap<String, HashSet<usize>>,
+    pub(super) no_grad_depth: usize,
+    pub(super) handler_arg_suppression: usize,
+    pub(super) pool_byte_quotas: HashMap<String, usize>,
+    pub(super) pending_numerics: Vec<SpannedConstraint>,
+    pub(super) unpack_counter: u32,
+    pub(super) active_dtype_witnesses: HashMap<String, Type>,
+    pub(super) active_device_witnesses: HashMap<String, DeviceType>,
+    pub(super) active_dim_aliases: HashMap<String, String>,
+    pub(super) outer_const_params: HashSet<String>,
+    pub(super) active_unpack_skolems: Vec<HashSet<String>>,
+    pub(super) active_dtype_vars: HashSet<String>,
+    pub(super) errors: Vec<TypeError>,
+    pub(super) diagnostics: Vec<Diagnostic>,
 }
 
 impl<'arena> Checker<'arena> {
@@ -228,21 +372,86 @@ impl<'arena> Checker<'arena> {
         allow_explicit_any: bool,
         recovery_mode: bool,
     ) -> Self {
-        Self {
+        let mut checker = Self {
             arena,
             inference: HMInference::new(),
             env,
-            functions: HashMap::new(),
+            fn_signatures: HashMap::new(),
+            struct_layouts: HashMap::new(),
+            enum_layouts: HashMap::new(),
+            kernel_programs: HashMap::new(),
+            effect_signatures: HashMap::new(),
+            callable_decls: HashSet::new(),
+            builtin_value_names: HashSet::new(),
             return_targets: Vec::new(),
             expr_depth: 0,
+            depth_error_reported: false,
             foreign_metas: HashMap::new(),
             allow_explicit_any,
             recovery_mode,
             recorded_exprs: Vec::new(),
             recorded_bindings: Vec::new(),
+            recorded_fn_returns: Vec::new(),
+            recorded_method_returns: Vec::new(),
+            recorded_method_resolutions: Vec::new(),
+            recorded_trait_resolutions: Vec::new(),
+            recorded_kernels: Vec::new(),
+            recorded_casts: Vec::new(),
+            expr_effect_rows: HashMap::new(),
+            top_level_names: Vec::new(),
+            effect_rows: HashMap::new(),
+            imported_effect_rows: HashMap::new(),
+            imported_method_effect_rows: HashMap::new(),
+            imported_effect_methods: Vec::new(),
+            imported_impl_records: Vec::new(),
+            visible_impl_records: Vec::new(),
+            inherent_methods: Vec::new(),
+            trait_impl_methods: Vec::new(),
+            trait_method_sigs: Vec::new(),
+            impl_trait_pairs: Vec::new(),
+            trait_table: TraitMethodTable::new(),
+            trait_parents: HashMap::new(),
+            method_effect_rows: HashMap::new(),
+            trait_default_effect_rows: HashMap::new(),
+            effect_impl_methods: Vec::new(),
+            method_dispatch_rows: RefCell::new(HashMap::new()),
+            nominal_names: HashSet::new(),
+            effect_receiver_tables: EffectReceiverTables::default(),
+            active_const_params: HashSet::new(),
+            grad_tracked_tensors: HashSet::new(),
+            view_aliased_tensors: HashSet::new(),
+            aliased_source_tensors: HashSet::new(),
+            fn_param_specs: HashMap::new(),
+            active_fn_mut_stack: Vec::new(),
+            fn_mutates_tensor_params: HashMap::new(),
+            no_grad_depth: 0,
+            handler_arg_suppression: 0,
+            pool_byte_quotas: HashMap::new(),
+            pending_numerics: Vec::new(),
+            unpack_counter: 0,
+            active_dtype_witnesses: HashMap::new(),
+            active_device_witnesses: HashMap::new(),
+            active_dim_aliases: HashMap::new(),
+            outer_const_params: HashSet::new(),
+            active_unpack_skolems: Vec::new(),
+            active_dtype_vars: HashSet::new(),
             errors: Vec::new(),
             diagnostics: Vec::new(),
-        }
+        };
+        checker.enum_layouts.insert(
+            "CastError".to_string(),
+            EnumLayout {
+                type_params: Vec::new(),
+                const_params: Vec::new(),
+                param_kinds: Vec::new(),
+                variants: vec![
+                    ("NotRepresentable".to_string(), Vec::new()),
+                    ("Overflow".to_string(), Vec::new()),
+                    ("NonFinite".to_string(), Vec::new()),
+                ],
+            },
+        );
+        checker
     }
 
     pub fn resolve(&self, id: TypeId) -> &Type {
@@ -262,6 +471,12 @@ impl<'arena> Checker<'arena> {
         self.recorded_exprs.push((id, ty));
     }
 
+    pub(super) fn record_expr_ty(&mut self, id: NodeIdRef, ty: Type) -> Type {
+        let ty_id = self.arena.intern(ty.clone());
+        self.record_expr(id, ty_id);
+        ty
+    }
+
     pub(super) fn record_binding(&mut self, id: NodeIdRef, ty: TypeId) {
         self.recorded_bindings.push((id, ty));
     }
@@ -273,25 +488,213 @@ impl<'arena> Checker<'arena> {
         self.errors.push(type_err);
     }
 
-    pub(super) fn run_program_body(&mut self, program: &HirProgram) {
-        if let Err(err) = self.predeclare_program(program) {
-            self.push_error(err);
+    pub(super) fn push_hm_error(&mut self, error: SolverTypeError) {
+        if self.handler_arg_suppression > 0 {
+            if let SolverTypeError::UnboundVariable { name, .. } = &error
+                && name.starts_with("__arg")
+            {
+                return;
+            }
+            if let SolverTypeError::UnificationFailure { expected, .. } = &error
+                && expected == "known operand types"
+            {
+                return;
+            }
         }
-        for stmt in &program.stmts {
-            if let Err(err) = self.infer_stmt(stmt) {
-                self.push_error(err);
+        self.errors.push(to_external(externalize_hm_error(error)));
+    }
+
+    pub(super) fn fail_or_recover(
+        &mut self,
+        error: SolverTypeError,
+        fallback_span: Span,
+        recovery: Type,
+    ) -> Result<Type, CoreError> {
+        if self.recovery_mode {
+            self.push_hm_error(error);
+            Ok(recovery)
+        } else {
+            Err(CoreError::type_error(error, fallback_span))
+        }
+    }
+
+    pub(super) fn bind_current(
+        &mut self,
+        name: String,
+        ty: Type,
+        mutable: bool,
+        callable: Option<Callable>,
+    ) {
+        if self.env.scope_depth() == 1 {
+            self.builtin_value_names.remove(&name);
+        }
+        self.env.define_binding(name, ty, mutable, callable);
+    }
+
+    pub(super) fn bind_base(
+        &mut self,
+        name: String,
+        ty: Type,
+        mutable: bool,
+        callable: Option<Callable>,
+    ) {
+        self.builtin_value_names.remove(&name);
+        self.env.define_base(name, ty, mutable, callable);
+    }
+
+    pub(super) fn is_builtin_value_binding(&self, name: &str) -> bool {
+        self.builtin_value_names.contains(name) && self.env.is_root_only(name)
+    }
+
+    pub(super) fn row_tables(&self) -> RowTables<'_> {
+        RowTables {
+            fn_rows: &self.effect_rows,
+            impl_methods: &self.effect_impl_methods,
+            trait_defaults: &self.trait_default_effect_rows,
+            impl_records: &self.visible_impl_records,
+            trait_parents: &self.trait_parents,
+            dispatch_rows: &self.method_dispatch_rows,
+            nominal_names: &self.nominal_names,
+            receivers: &self.effect_receiver_tables,
+        }
+    }
+
+    pub(super) fn effect_locals(&self) -> Vec<(String, Type)> {
+        self.env.visible_bindings(&|ty| self.apply(ty))
+    }
+
+    pub(super) fn compute_effect_rows(&mut self, program: &HirProgram) {
+        self.effect_receiver_tables = collect_effect_receiver_tables(program);
+        let analysis = precompute_fn_effect_rows(
+            program,
+            &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
+            &self.trait_parents,
+            &self.effect_receiver_tables,
+            &self.imported_impl_records,
+        );
+        self.effect_rows = analysis.fn_rows;
+        self.method_effect_rows = analysis.method_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
+        self.expr_effect_rows = analysis.expr_rows;
+    }
+
+    pub(super) fn refresh_effect_rows(&mut self, program: &HirProgram) {
+        self.effect_receiver_tables.expr_types = self
+            .recorded_exprs
+            .iter()
+            .map(|(id, ty_id)| (*id, self.apply(self.arena.resolve(*ty_id))))
+            .collect();
+        self.effect_receiver_tables.binding_types = self
+            .recorded_bindings
+            .iter()
+            .map(|(id, ty_id)| (*id, self.apply(self.arena.resolve(*ty_id))))
+            .collect();
+        let analysis = precompute_fn_effect_rows(
+            program,
+            &self.imported_effect_rows,
+            &self.imported_method_effect_rows,
+            &self.imported_effect_methods,
+            &self.trait_parents,
+            &self.effect_receiver_tables,
+            &self.imported_impl_records,
+        );
+        self.effect_rows = analysis.fn_rows;
+        self.method_effect_rows = analysis.method_rows;
+        self.trait_default_effect_rows = analysis.trait_default_rows;
+        self.effect_impl_methods = analysis.impl_methods;
+        self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
+        self.expr_effect_rows = analysis.expr_rows;
+        self.errors.extend(analysis.errors);
+        for def in collect_effect_defs(program) {
+            let Some(row) = self.effect_rows.get(def.name).cloned() else {
+                continue;
+            };
+            if let Some(signature) = self.fn_signatures.get_mut(def.name) {
+                signature.effect_row = row.clone();
+            }
+            if let Some(existing) = self.env.lookup_root(def.name).cloned()
+                && let Some(updated) =
+                    replace_arrow_effect_rows(&existing, &row, def.params.len().max(1))
+            {
+                self.env.update_root_type(def.name, updated);
             }
         }
     }
 
+    pub(super) fn check_program_effect_boundary(&mut self, program: &HirProgram) {
+        let mut errors: Vec<TypeError> = Vec::new();
+        {
+            let tables = self.row_tables();
+            let mut locals: HashMap<String, Type> = HashMap::new();
+            for stmt in &program.stmts {
+                let target = top_level_decl(stmt);
+                let implicit: Vec<(String, Type)> = locals
+                    .iter()
+                    .map(|(name, ty)| (name.clone(), ty.clone()))
+                    .collect();
+                let mut ambient: HashSet<String> = HashSet::new();
+                let row = effect_row_only(target, &mut ambient, &tables, &implicit);
+                if let HirStmtKind::Let { name, .. } = &target.kind {
+                    match let_binding_type(target, &locals, &tables) {
+                        Some(ty) => {
+                            locals.insert(name.clone(), ty);
+                        }
+                        None => {
+                            locals.remove(name);
+                        }
+                    }
+                }
+                let offending = row
+                    .labels()
+                    .into_iter()
+                    .find(|label| !crate::common::types::ambient::is_ambient_label(label))
+                    .map(|label| label.to_string());
+                let Some(label) = offending else {
+                    continue;
+                };
+                errors.push(to_external(externalize_hm_error(
+                    SolverTypeError::EffectRowMismatch {
+                        expected: "no unhandled effects — wrap in a matching `handle` block"
+                            .to_string(),
+                        got: format!("{{ {label} }}"),
+                        span: Some(stmt.span.span),
+                    },
+                )));
+            }
+        }
+        self.errors.extend(errors);
+    }
+
+    pub(super) fn run_program_body(&mut self, program: &HirProgram) {
+        self.prescan_program(program);
+        for stmt in &program.stmts {
+            let target = top_level_decl(stmt);
+            if matches!(
+                target.kind,
+                HirStmtKind::StructDef { .. }
+                    | HirStmtKind::EnumDef { .. }
+                    | HirStmtKind::TraitDef { .. }
+                    | HirStmtKind::ImplDef { .. }
+                    | HirStmtKind::TypeAlias { .. }
+                    | HirStmtKind::EffectSig { .. }
+            ) {
+                continue;
+            }
+            if let Err(err) = self.infer_stmt(stmt) {
+                self.push_error(err);
+            }
+        }
+        self.flush_numerics();
+        self.refresh_effect_rows(program);
+        self.check_impl_trait_effect_contracts();
+        self.check_program_effect_boundary(program);
+    }
+
     /// Rename caller-supplied metavariables onto checker-internal ids.
-    ///
-    /// Internal fresh metavariables are minted from the same `Meta(0..)` space
-    /// that callers can write by hand, so an unimported `Meta(n)` could alias an
-    /// unrelated internal variable and let a caller constraint solve it. Every
-    /// foreign id is therefore replaced by a fresh internal id on entry. The
-    /// mapping is stable for the checker's lifetime, so types that share a
-    /// foreign id keep sharing one internal variable.
     pub(super) fn import_foreign_type(&mut self, ty: &Type) -> Type {
         match ty {
             Type::TypeVar(id) => Type::TypeVar(self.import_meta(id)),
@@ -514,7 +917,8 @@ impl<'arena> Checker<'arena> {
         hint: &crate::common::types::TypeHint,
         span: Span,
     ) -> Result<Type, CoreError> {
-        let ty = self.import_foreign_type(hint.to_type());
+        let resolved = self.inference.resolve_type_aliases(hint.to_type());
+        let ty = self.import_foreign_type(&resolved);
         self.validate_success_type(&ty, span)?;
         Ok(ty)
     }
@@ -625,20 +1029,12 @@ impl<'arena> Checker<'arena> {
     }
 
     /// Free type variables of the environment as currently known.
-    ///
-    /// Bindings are read through `apply`, so a substitution that renames or
-    /// solves an environment variable is reflected here. This is the single
-    /// environment free-variable computation shared by public generalization and
-    /// the internal scheme rule.
     pub(super) fn env_free_vars_excluding(&self, excluded: Option<&str>) -> Vec<TypeVarId> {
         self.env
             .free_variables_with(excluded, &|binding: &Type| self.apply(binding))
     }
 
     /// Flow-sensitive `nil` narrowing bindings for one `if` branch.
-    ///
-    /// `x != nil` narrows `x` in the then branch and `x == nil` narrows it in
-    /// the else branch; a branch that assigns the variable is left un-narrowed.
     pub(super) fn narrowed_bindings(
         &mut self,
         cond: &crate::hir::HirExpr,

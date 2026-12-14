@@ -11,7 +11,7 @@ use crate::typeck::solver::unify::{
 use super::branch::{BranchJoin, EqualityRule, decide_branch_join, decide_equality, join_branch_with_nil};
 use super::generalize::generalize_scheme;
 use super::type_util::{is_generalizable_value, literal_type};
-use super::{BranchSide, Checker, CoreError, FnSignature};
+use super::{BranchSide, Callable, Checker, CoreError, FnSignature};
 
 impl Checker<'_> {
     /// Infer an expression and return its structural arena identity.
@@ -520,7 +520,7 @@ impl Checker<'_> {
                 "function preparation requires a function definition",
             ));
         };
-        if self.functions.contains_key(name) {
+        if self.fn_signatures.contains_key(name) {
             return Err(CoreError::malformed(
                 stmt.span.span,
                 format!("duplicate function definition `{name}`"),
@@ -542,30 +542,41 @@ impl Checker<'_> {
             ));
         }
         let mut param_types = Vec::with_capacity(params.len());
+        let mut checked_params = Vec::with_capacity(params.len());
         for param in params {
-            let ty = match &param.type_hint {
-                Some(hint) => self.annotation_type(hint, stmt.span.span)?,
-                None => self.fresh_meta(),
+            let (ty, checked) = match &param.type_hint {
+                Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
+                None => (self.fresh_meta(), false),
             };
             param_types.push(ty);
+            checked_params.push(checked);
         }
-        let ret = match return_type {
-            Some(hint) => self.annotation_type(hint, stmt.span.span)?,
-            None => self.fresh_meta(),
+        let (ret, checked_return) = match return_type {
+            Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
+            None => (self.fresh_meta(), false),
         };
         let effect_row = crate::typeck::rules::effects::normalize(
             &effect_annotation.clone().unwrap_or(EffectRow::Empty),
         );
         let provisional = Type::curried_arrow(&param_types, ret.clone(), &effect_row);
-        self.functions.insert(
+        let callable = Callable {
+            arity: params.len(),
+            required: params.len(),
+            checked_params,
+            checked_return,
+        };
+        self.fn_signatures.insert(
             name.clone(),
             FnSignature {
                 params: param_types,
                 ret,
+                type_params: Vec::new(),
+                param_kinds: param_kinds.clone(),
                 effect_row,
+                callable: callable.clone(),
             },
         );
-        self.env.define(name.clone(), provisional);
+        self.bind_base(name.clone(), provisional, false, Some(callable));
         Ok(())
     }
 
@@ -579,11 +590,11 @@ impl Checker<'_> {
                 "function inference requires a function definition",
             ));
         };
-        if !self.functions.contains_key(name) {
+        if !self.fn_signatures.contains_key(name) {
             self.prepare_fn_def(stmt)?;
         }
         let signature = self
-            .functions
+            .fn_signatures
             .get(name)
             .cloned()
             .expect("prepared function signature must exist");

@@ -3,8 +3,9 @@
 //! 以及本表与 `dispatch` 签名表在已登记项上的一致性。
 
 use super::{ext_method_type, known_modules, module_method_type};
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeVarId};
 use crate::typeck::methods;
+use crate::typeck::solver::HMInference;
 
 fn result(ok: Type, err: Type) -> Type {
     Type::Result_(Box::new(ok), Box::new(err))
@@ -31,7 +32,7 @@ fn union_nil(ty: Type) -> Type {
 }
 
 fn ext(receiver: &Type, method: &str) -> Option<Type> {
-    ext_method_type(receiver, method)
+    ext_method_type(receiver, method, &mut HMInference::new())
 }
 
 fn modm(module: &str, method: &str) -> Option<Type> {
@@ -98,8 +99,8 @@ fn context_methods() {
     assert_eq!(ext(&Type::Context, "is_cancelled"), Some(Type::Bool));
     assert_eq!(
         ext(&Type::Context, "spawn"),
-        Some(task_handle(Type::Any)),
-        "Context.spawn 的签名投影是 task_handle<any>"
+        Some(task_handle(Type::TypeVar(TypeVarId::Meta(0)))),
+        "Context.spawn 的签名投影是新鲜结果类型变量的 task_handle<T>"
     );
 }
 
@@ -705,12 +706,13 @@ fn container_table_matches_dispatch_signatures() {
         for &method in *methods {
             let ours = ext(receiver, method);
             assert!(ours.is_some(), "{receiver:?}.{method} 应已登记");
-            let dispatched = methods::method_return_type(receiver, method);
+            let knocked = methods::method_return_type(receiver, method);
             // 接线后 dispatch 可能把该接收者的分支移交给本表；
             // 已移交（dispatch 不再给出具体类型）时跳过比对。
-            if matches!(dispatched, Type::Unknown) {
+            if matches!(knocked, Type::Unknown) {
                 continue;
             }
+            let dispatched = HMInference::new().instantiate_if_forall(&knocked);
             assert_eq!(
                 ours,
                 Some(dispatched),

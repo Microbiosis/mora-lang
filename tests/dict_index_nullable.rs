@@ -181,7 +181,11 @@ fn dict_index_and_get_share_the_nullable_read_rule() {
     let dict = Type::Dict(Box::new(Type::String), Box::new(Type::Int));
     let expected = Type::Union(vec![Type::Int, Type::Nil]);
     assert_eq!(
-        mora::typeck::builtin_methods::builtin_method_type(&dict, "get"),
+        mora::typeck::builtin_methods::builtin_method_type(
+            &dict,
+            "get",
+            &mut mora::typeck::solver::HMInference::new()
+        ),
         Some(expected.clone())
     );
     assert_eq!(
@@ -192,7 +196,11 @@ fn dict_index_and_get_share_the_nullable_read_rule() {
     );
     let dynamic = Type::Dict(Box::new(Type::String), Box::new(Type::Any));
     assert_eq!(
-        mora::typeck::builtin_methods::builtin_method_type(&dynamic, "get"),
+        mora::typeck::builtin_methods::builtin_method_type(
+            &dynamic,
+            "get",
+            &mut mora::typeck::solver::HMInference::new()
+        ),
         Some(Type::Any)
     );
     assert_eq!(

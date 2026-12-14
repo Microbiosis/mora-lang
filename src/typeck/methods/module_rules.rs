@@ -15,6 +15,7 @@ use crate::common::Span;
 use crate::common::types::{DeviceType, ShapeType, Type};
 use crate::typeck::rules::tensor as tensor_rules;
 use crate::typeck::rules::tensor::MethodOutcome;
+use crate::typeck::solver::HMInference;
 use crate::typeck::solver::error::TypeError;
 
 /// 类型保持族：`Int` 进 `Int` 出、`Float` 进 `Float` 出（数值塔过近似）。
@@ -33,6 +34,7 @@ pub(crate) fn module_method_rule(
     method: &str,
     arg_types: &[Type],
     span: Span,
+    hm: &mut HMInference,
 ) -> Option<MethodOutcome> {
     // math 类型保持族对普通数值同样成立（旧 HM 在方法签名路径之前短路）。
     if module == "math"
@@ -52,7 +54,7 @@ pub(crate) fn module_method_rule(
     }
     match module {
         "math" => math_rule(method, arg_types, span),
-        "linalg" if has_tensor => linalg_rule(method, arg_types, span),
+        "linalg" if has_tensor => linalg_rule(method, arg_types, span, hm),
         "stats" if has_tensor => stats_rule(method, arg_types, span),
         _ => None,
     }
@@ -132,7 +134,12 @@ fn math_rule(method: &str, arg_types: &[Type], span: Span) -> Option<MethodOutco
 }
 
 /// linalg：Tensor 上的线性代数规则（matmul/dot 复用 `@` 的缩并规则）。
-fn linalg_rule(method: &str, arg_types: &[Type], span: Span) -> Option<MethodOutcome> {
+fn linalg_rule(
+    method: &str,
+    arg_types: &[Type],
+    span: Span,
+    hm: &mut HMInference,
+) -> Option<MethodOutcome> {
     match method {
         "matmul" | "dot" => {
             if arg_types.len() != 2 {
@@ -171,6 +178,7 @@ fn linalg_rule(method: &str, arg_types: &[Type], span: Span) -> Option<MethodOut
                 "transpose",
                 &[],
                 span,
+                hm,
             ))
         }
         "norm" => {

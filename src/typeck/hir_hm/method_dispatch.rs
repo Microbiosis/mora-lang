@@ -203,7 +203,7 @@ impl Inferencer {
         args: &[MethodArg],
         span: Span,
     ) -> Option<Type> {
-        let outcome = tensor_rules::tensor_method_rule(receiver, method, args, span);
+        let outcome = tensor_rules::tensor_method_rule(receiver, method, args, span, &mut self.hm);
         self.apply_method_outcome(outcome, span)
     }
 
@@ -735,9 +735,13 @@ impl Inferencer {
         // random 模块的 ambient 效果契约（未知方法 / 元数 / 返回类型）。
         match &resolved_receiver {
             Type::BuiltinModule(module) => {
-                if let Some(outcome) =
-                    crate::typeck::methods::module_method_rule(module, method, &arg_types, span)
-                    && let Some(result) = self.apply_method_outcome(outcome, span)
+                if let Some(outcome) = crate::typeck::methods::module_method_rule(
+                    module,
+                    method,
+                    &arg_types,
+                    span,
+                    &mut self.hm,
+                ) && let Some(result) = self.apply_method_outcome(outcome, span)
                 {
                     self.recorded_method_resolutions.push((
                         call_id,
@@ -850,7 +854,8 @@ impl Inferencer {
                             if let Some(spec) =
                                 crate::typeck::methods::method_call_spec(&resolved_receiver, method)
                             {
-                                let spec_ret = self.hm.subst.apply(&spec.return_type);
+                                let instantiated = self.hm.instantiate_if_forall(&spec.return_type);
+                                let spec_ret = self.hm.subst.apply(&instantiated);
                                 if !is_unknown_like(&spec_ret) {
                                     return spec_ret;
                                 }
@@ -1209,11 +1214,15 @@ impl Inferencer {
             let Some(param) = spec.params.get(index) else {
                 continue;
             };
-            if matches!(param, Type::Any) || is_unknown_like(arg_ty) || !is_covered_type(param) {
+            let instantiated = self.hm.instantiate_if_forall(param);
+            if matches!(param, Type::Any)
+                || is_unknown_like(arg_ty)
+                || !is_covered_type(&instantiated)
+            {
                 continue;
             }
             let arg_span = arg_spans.get(index).copied().unwrap_or(span);
-            let _ = self.constrain_subtype(arg_ty.clone(), param.clone(), arg_span, None);
+            let _ = self.constrain_subtype(arg_ty.clone(), instantiated, arg_span, None);
         }
         false
     }
@@ -1282,7 +1291,11 @@ impl Inferencer {
     /// 顺序与 HIR 检查器既有口径一致：固有 impl → trait impl → trait 声明方法表
     /// → 纯函数 trait 表 → builtin → 模块命名空间 → ext → net。每一步都是查询，
     /// 未命中继续往后；全链未命中返回 None（调用方按 Unknown 收口）。
-    pub(crate) fn resolve_method(&self, receiver: &Type, method: &str) -> Option<MethodResolution> {
+    pub(crate) fn resolve_method(
+        &mut self,
+        receiver: &Type,
+        method: &str,
+    ) -> Option<MethodResolution> {
         // 显式 any 接收者上的方法：旧 HM 按动态值处理（结果 unknown/open），
         // 不报错。`dict<string, any>.get(...)` 这类 `any | nil` 并集落到同一条路径。
         if matches!(receiver, Type::Any) {
@@ -1487,7 +1500,9 @@ impl Inferencer {
         if let Some(ret) = self.trait_table.resolve_for_receiver(receiver, method) {
             return Some(MethodResolution::External(ret));
         }
-        if let Some(ret) = crate::typeck::builtin_methods::builtin_method_type(receiver, method) {
+        if let Some(ret) =
+            crate::typeck::builtin_methods::builtin_method_type(receiver, method, &mut self.hm)
+        {
             return Some(MethodResolution::External(ret));
         }
         let module = match receiver {
@@ -1500,7 +1515,9 @@ impl Inferencer {
         {
             return Some(MethodResolution::External(ret));
         }
-        if let Some(ret) = crate::typeck::ext_methods::ext_method_type(receiver, method) {
+        if let Some(ret) =
+            crate::typeck::ext_methods::ext_method_type(receiver, method, &mut self.hm)
+        {
             return Some(MethodResolution::External(ret));
         }
         crate::typeck::net_methods::net_method_type(receiver, method)

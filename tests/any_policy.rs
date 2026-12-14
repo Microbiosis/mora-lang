@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 341);
-    assert_eq!(census.file_counts.len(), 48);
+    assert_eq!(census.occurrences.len(), 302);
+    assert_eq!(census.file_counts.len(), 45);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 341);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 341);
-    assert_eq!(census.file_counts.len(), 48);
+    assert_eq!(census.occurrences.len(), 302);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 302);
+    assert_eq!(census.file_counts.len(), 45);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 341);
+    assert_eq!(counts.values().sum::<usize>(), 302);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -523,12 +523,12 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1518,
+            1551,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1337, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1366, "return Type::Any;"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1338, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1367, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
         (
             "src/typeck/hir_hm/expr/unpack.rs",
@@ -542,7 +542,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1537,
+            1570,
             "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
         ),
         (
@@ -578,6 +578,32 @@ fn groups_g2_and_g3_have_zero_rule_gaps() {
     assert!(
         remaining.is_empty(),
         "G2/G3 rule gaps must be 0, remaining: {remaining:?}"
+    );
+}
+
+#[test]
+fn group_g4_tensor_container_and_concurrency_have_zero_rule_gaps() {
+    let census = repository_census();
+    let forbidden_paths = [
+        "src/typeck/builtin_methods/tensor.rs",
+        "src/typeck/builtin_methods/dict.rs",
+        "src/typeck/builtin_methods/list.rs",
+        "src/typeck/ext_methods/concurrency.rs",
+        "src/typeck/tensor_rules/assoc.rs",
+        "src/typeck/tensor_rules/container.rs",
+        "src/typeck/tensor_rules/method.rs",
+    ];
+    let remaining: Vec<_> = census
+        .occurrences
+        .iter()
+        .filter(|occ| {
+            occ.classification == Some(AnyClassification::RuleGap)
+                && forbidden_paths.contains(&occ.path.as_str())
+        })
+        .collect();
+    assert!(
+        remaining.is_empty(),
+        "G4 rule gaps must be 0, remaining: {remaining:?}"
     );
 }
 

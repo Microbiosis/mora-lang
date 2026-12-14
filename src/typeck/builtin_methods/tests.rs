@@ -4,6 +4,7 @@
 use super::{builtin_method_names, builtin_method_type};
 use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
 use crate::common::{DType, Device};
+use crate::typeck::solver::HMInference;
 
 fn list(elem: Type) -> Type {
     Type::List(Box::new(elem))
@@ -30,7 +31,7 @@ fn cpu_ranked_tensor(dtype: Type) -> Type {
 }
 
 fn method(receiver: &Type, name: &str) -> Option<Type> {
-    builtin_method_type(receiver, name)
+    builtin_method_type(receiver, name, &mut HMInference::new())
 }
 
 #[test]
@@ -171,7 +172,7 @@ fn list_methods_build_nested_types() {
     assert_eq!(method(&ints, "window"), Some(list(list(Type::Int))));
     assert_eq!(method(&ints, "batch"), Some(list(list(Type::Int))));
     assert_eq!(method(&ints, "transpose"), Some(list(list(Type::Int))));
-    assert_eq!(method(&ints, "flatten"), Some(list(Type::Any)));
+    assert_eq!(method(&ints, "flatten"), Some(list(Type::Int)));
     assert_eq!(method(&ints, "shape"), Some(list(Type::Int)));
     let nested = list(list(Type::String));
     assert_eq!(method(&nested, "get"), Some(list(Type::String)));
@@ -219,7 +220,13 @@ fn dict_methods_use_key_and_value_types() {
         method(&d, "get"),
         Some(Type::Union(vec![Type::Int, Type::Nil]))
     );
-    assert_eq!(method(&d, "set"), Some(dict(Type::String, Type::Any)));
+    assert_eq!(
+        method(&d, "set"),
+        Some(dict(
+            Type::String,
+            Type::Union(vec![Type::Int, Type::TypeVar(TypeVarId::Meta(0))])
+        ))
+    );
     assert_eq!(method(&d, "remove"), Some(dict(Type::String, Type::Int)));
     assert_eq!(method(&d, "keys"), Some(list(Type::String)));
     assert_eq!(method(&d, "values"), Some(list(Type::Int)));
@@ -331,7 +338,7 @@ fn tensor_reductions_follow_dtype() {
 #[test]
 fn tensor_conversion_methods() {
     let x = cpu_ranked_tensor(Type::Float);
-    assert_eq!(method(&x, "to_list"), Some(list(Type::Any)));
+    assert_eq!(method(&x, "to_list"), Some(list(list(Type::Float))));
     assert_eq!(method(&x, "to_bytes"), Some(Type::Bytes));
     assert_eq!(method(&x, "to_utf8"), Some(Type::String));
 }
@@ -344,20 +351,32 @@ fn tensor_argument_dependent_methods_use_conservative_fallback() {
     let unranked = tensor(Type::Float, ShapeType::Unranked(None), cpu.clone());
     assert_eq!(method(&x, "reshape"), Some(unranked.clone()));
     assert_eq!(method(&x, "transpose"), Some(unranked));
-    // dtype 由实参决定：形状/device 保留，dtype 退化为 any。
+    // dtype 由实参决定：形状/device 保留，dtype 铸造新鲜推断元变量。
     assert_eq!(
         method(&x, "to_dtype"),
-        Some(tensor(Type::Any, ranked_shape(), cpu.clone()))
+        Some(tensor(
+            Type::TypeVar(TypeVarId::Meta(0)),
+            ranked_shape(),
+            cpu.clone()
+        ))
     );
-    // device 由实参决定：dtype/形状保留，device 退化为 any。
+    // device 由实参决定：dtype/形状保留，device 铸造新鲜推断变量。
     assert_eq!(
         method(&x, "to_device"),
-        Some(tensor(Type::Float, ranked_shape(), DeviceType::Any))
+        Some(tensor(
+            Type::Float,
+            ranked_shape(),
+            DeviceType::Var(TypeVarId::Meta(0))
+        ))
     );
-    // to 同时可能改写 dtype 与 device。
+    // to 同时可能改写 dtype 与 device：两者各自铸造新鲜推断变量。
     assert_eq!(
         method(&x, "to"),
-        Some(tensor(Type::Any, ranked_shape(), DeviceType::Any))
+        Some(tensor(
+            Type::TypeVar(TypeVarId::Meta(0)),
+            ranked_shape(),
+            DeviceType::Var(TypeVarId::Meta(1))
+        ))
     );
 }
 
@@ -508,11 +527,14 @@ fn registered_types_match_hm_dispatch_table() {
     ];
     for receiver in &receivers {
         for name in builtin_method_names(receiver) {
-            let ours = builtin_method_type(receiver, name).expect("名字表里的方法必须可解析");
+            let ours = builtin_method_type(receiver, name, &mut HMInference::new())
+                .expect("名字表里的方法必须可解析");
             if arg_dependent.contains(&name) && matches!(receiver, Type::Tensor { .. }) {
                 continue;
             }
-            let hm = crate::typeck::methods::method_return_type(receiver, name);
+            let mut dispatch_hm = HMInference::new();
+            let hm = dispatch_hm
+                .instantiate_if_forall(&crate::typeck::methods::method_return_type(receiver, name));
             assert_eq!(
                 ours,
                 hm,
@@ -875,7 +897,12 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
             if matches!(receiver, Type::Tensor { .. }) && ARG_DEPENDENT_TENSOR.contains(&name) {
                 continue;
             }
-            let dispatched = crate::typeck::methods::method_return_type(receiver, name);
+            let dispatched = {
+                let mut dispatch_hm = HMInference::new();
+                dispatch_hm.instantiate_if_forall(&crate::typeck::methods::method_return_type(
+                    receiver, name,
+                ))
+            };
             if matches!(dispatched, Type::Unknown) {
                 continue;
             }

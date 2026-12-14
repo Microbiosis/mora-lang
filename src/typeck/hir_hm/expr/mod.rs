@@ -1030,7 +1030,8 @@ impl Inferencer {
             self.push_hm_error(violation.into_type_error(_span));
             return Some(Type::Unknown);
         }
-        let Some(ty) = tensor_rules::tensor_assoc_type(name, &positional, &named) else {
+        let Some(ty) = tensor_rules::tensor_assoc_type(name, &positional, &named, &mut self.hm)
+        else {
             // 规则不接单（动态尺寸的 eye/arange、cat 的列表主路径等）：实参里的
             // 尺寸/形状不是静态值，规则层无法判定；给保守结果且不在类型层报错。
             return Some(match name {

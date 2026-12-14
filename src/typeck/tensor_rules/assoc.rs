@@ -25,6 +25,7 @@
 
 use crate::common::types::{DeviceType, DimExpr, ShapeType, Type};
 use crate::common::{DType, Device};
+use crate::typeck::solver::HMInference;
 
 /// 调用点可直接读出的静态字面量。
 #[derive(Debug, Clone, PartialEq)]
@@ -234,6 +235,7 @@ pub fn tensor_assoc_type(
     name: &str,
     positional: &[CallArg],
     named: &[(String, CallArg)],
+    hm: &mut HMInference,
 ) -> Option<Type> {
     match name {
         "devices" => {
@@ -246,9 +248,9 @@ pub fn tensor_assoc_type(
         "device_info" => device_info(named),
         // eye/arange 的位置实参有「第二/后续实参是 dtype 还是数值」的形态判定，
         // 与命名实参路径不同，按 HM 的两条实现分别处理。
-        "eye" if named.is_empty() => eye_positional(positional),
-        "arange" if named.is_empty() => arange_positional(positional),
-        "arange" => arange_named(positional, named),
+        "eye" if named.is_empty() => eye_positional(positional, hm),
+        "arange" if named.is_empty() => arange_positional(positional, hm),
+        "arange" => arange_named(positional, named, hm),
         _ => {
             if !is_known_tensor_assoc(name) {
                 return None;
@@ -258,10 +260,10 @@ pub fn tensor_assoc_type(
                     return None;
                 }
                 let slots: Vec<Option<&CallArg>> = positional.iter().map(Some).collect();
-                constructor_slots(name, &slots)
+                constructor_slots(name, &slots, hm)
             } else {
                 let slots = normalize_args(name, positional, named)?;
-                constructor_slots(name, &slots)
+                constructor_slots(name, &slots, hm)
             }
         }
     }
@@ -366,8 +368,9 @@ fn dtype_arg(arg: Option<&CallArg>) -> Result<Option<Type>, ()> {
 
 /// device 实参的静态结论：`None` 表示字面量非法（HM 会报错）。
 ///
-/// 未给出或显式 `nil` 时是 `cpu`；给出非字面量实参时优先使用见证溯源，否则 HM 用 `Any` 占位。
-fn device_arg(arg: Option<&CallArg>) -> Option<DeviceType> {
+/// 未给出或显式 `nil` 时是 `cpu`；给出非字面量实参时优先使用见证溯源，
+/// 否则通过 `hm` 铸造新的 device 推断变量，让后续约束把它收窄到真实设备。
+fn device_arg(arg: Option<&CallArg>, hm: &mut HMInference) -> Option<DeviceType> {
     let Some(arg) = arg else {
         return Some(DeviceType::Concrete(Device::Cpu));
     };
@@ -377,7 +380,25 @@ fn device_arg(arg: Option<&CallArg>) -> Option<DeviceType> {
     match &arg.value {
         Some(StaticValue::Nil) => Some(DeviceType::Concrete(Device::Cpu)),
         Some(StaticValue::String(name)) => Device::parse(name).ok().map(DeviceType::Concrete),
-        _ => Some(DeviceType::Any),
+        _ => Some(DeviceType::Var(hm.fresh_type_var_id())),
+    }
+}
+
+/// dtype 实参是否是「给出了但无法静态读取」的值（区别于未给出/显式 `nil`）。
+///
+/// 前者需要铸造新的 dtype 推断元变量，后者才使用构造器的静态默认 dtype。
+fn dtype_arg_is_dynamic(arg: Option<&CallArg>) -> bool {
+    let Some(arg) = arg else {
+        return false;
+    };
+    if arg.dtype_override.is_some() {
+        return false;
+    }
+    match &arg.value {
+        None => true,
+        Some(StaticValue::Nil) => false,
+        Some(StaticValue::String(_)) => false,
+        Some(_) => true,
     }
 }
 
@@ -514,7 +535,7 @@ fn dtype_from_type(ty: &Type) -> Type {
 }
 
 /// 按参数槽计算的构造器结果（位置实参路径与命名实参路径的公共部分）。
-fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
+fn constructor_slots(name: &str, slots: &[Option<&CallArg>], hm: &mut HMInference) -> Option<Type> {
     let shape_slot = match name {
         "zeros" | "ones" | "randn" | "rand" | "full" => Some(0),
         "from_bytes" => Some(1),
@@ -532,17 +553,25 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
             if super::dim::shape_violation(&shape).is_some() {
                 return None;
             }
-            let explicit = dtype_arg(slot(slots, 1)).ok()?;
-            let device = device_arg(slot(slots, 2))?;
-            let dtype = explicit
-                .or(leaf)
-                .unwrap_or_else(|| dtype_from_type(&data.ty));
+            let explicit_arg = slot(slots, 1);
+            let explicit = dtype_arg(explicit_arg).ok()?;
+            let device = device_arg(slot(slots, 2), hm)?;
+            let dtype = match explicit {
+                Some(dtype) => dtype,
+                None if dtype_arg_is_dynamic(explicit_arg) => hm.fresh_type_var(),
+                None => leaf.unwrap_or_else(|| dtype_from_type(&data.ty)),
+            };
             Some(tensor(dtype, shape, device))
         }
         "zeros" | "ones" => {
             let shape = shape_arg(slot(slots, 0));
-            let dtype = dtype_arg(slot(slots, 1)).ok()?.unwrap_or(Type::Float);
-            let device = device_arg(slot(slots, 2))?;
+            let dtype_slot = slot(slots, 1);
+            let dtype = match dtype_arg(dtype_slot).ok()? {
+                Some(dtype) => dtype,
+                None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+                None => Type::Float,
+            };
+            let device = device_arg(slot(slots, 2), hm)?;
             Some(tensor(dtype, shape, device))
         }
         "zeros_like" | "ones_like" => {
@@ -578,12 +607,17 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
         }
         "randn" | "rand" => {
             let shape = shape_arg(slot(slots, 0));
-            let dtype = dtype_arg(slot(slots, 1)).ok()?.unwrap_or(Type::Float);
+            let dtype_slot = slot(slots, 1);
+            let dtype = match dtype_arg(dtype_slot).ok()? {
+                Some(dtype) => dtype,
+                None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+                None => Type::Float,
+            };
             // randn/rand 只接受浮点 dtype（HM 在静态 dtype 非浮点时直接报错）。
             if dtype.as_dtype().is_some_and(|dtype| !dtype.is_float()) {
                 return None;
             }
-            let device = device_arg(slot(slots, 2))?;
+            let device = device_arg(slot(slots, 2), hm)?;
             Some(tensor(dtype, shape, device))
         }
         "full" => {
@@ -594,8 +628,13 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
                 Type::Scalar(dtype) => Type::Scalar(*dtype),
                 _ => Type::Float,
             };
-            let dtype = dtype_arg(slot(slots, 2)).ok()?.unwrap_or(default_dtype);
-            let device = device_arg(slot(slots, 3))?;
+            let dtype_slot = slot(slots, 2);
+            let dtype = match dtype_arg(dtype_slot).ok()? {
+                Some(dtype) => dtype,
+                None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+                None => default_dtype,
+            };
+            let device = device_arg(slot(slots, 3), hm)?;
             Some(tensor(dtype, shape, device))
         }
         "from_bytes" => {
@@ -607,10 +646,13 @@ fn constructor_slots(name: &str, slots: &[Option<&CallArg>]) -> Option<Type> {
                 return None;
             }
             let shape = shape_arg(slot(slots, 1));
-            // HM 对 from_bytes 的 dtype 回落是 Any（字节缓冲的 dtype 由调用方保证），
-            // 与其它构造器的 float 默认值不同。
-            let dtype = dtype_arg(slot(slots, 2)).ok()?.unwrap_or(Type::Any);
-            let device = device_arg(slot(slots, 3))?;
+            // 字节缓冲的 dtype 由调用方保证：非静态实参（或省略）铸造新的 dtype
+            // 推断元变量，与其它构造器的 float 默认值不同。
+            let dtype = match dtype_arg(slot(slots, 2)).ok()? {
+                Some(dtype) => dtype,
+                None => hm.fresh_type_var(),
+            };
+            let device = device_arg(slot(slots, 3), hm)?;
             Some(tensor(dtype, shape, device))
         }
         // from_utf8 的结果形状是「新推断维度变量」（字节长度未知），纯规则不接单。
@@ -634,12 +676,15 @@ fn cat_fallback_type(list_ty: &Type) -> Option<Type> {
         Type::Any | Type::Error | Type::TypeVar(_) => return Some(Type::any_tensor()),
         _ => return None,
     };
-    Some(match elem {
-        Type::Tensor { dtype, device, .. } => {
-            tensor((**dtype).clone(), ShapeType::Unranked(None), device.clone())
-        }
-        _ => Type::any_tensor(),
-    })
+    match elem {
+        Type::Tensor { dtype, device, .. } => Some(tensor(
+            (**dtype).clone(),
+            ShapeType::Unranked(None),
+            device.clone(),
+        )),
+        Type::DynTensor => Some(Type::DynTensor),
+        _ => None,
+    }
 }
 
 /// `Tensor::eye` 的位置实参布局：`n`、可选 `m`、dtype 槽位。
@@ -666,7 +711,7 @@ fn eye_positional_layout(positional: &[CallArg]) -> Option<(Option<i64>, Option<
 }
 
 /// `Tensor::eye` 的位置实参路径（HM 允许第二个位置实参是 dtype）。
-fn eye_positional(positional: &[CallArg]) -> Option<Type> {
+fn eye_positional(positional: &[CallArg], hm: &mut HMInference) -> Option<Type> {
     let (n, m, offset) = eye_positional_layout(positional)?;
     let (Some(n), Some(m)) = (n, m) else {
         // 尺寸是动态的：HM 用新推断维度变量占位，纯规则不接单。
@@ -675,10 +720,13 @@ fn eye_positional(positional: &[CallArg]) -> Option<Type> {
     if n < 1 || m < 1 {
         return None;
     }
-    let dtype = dtype_arg(positional.get(offset))
-        .ok()?
-        .unwrap_or(Type::Float);
-    let device = device_arg(positional.get(offset + 1))?;
+    let dtype_slot = positional.get(offset);
+    let dtype = match dtype_arg(dtype_slot).ok()? {
+        Some(dtype) => dtype,
+        None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+        None => Type::Float,
+    };
+    let device = device_arg(positional.get(offset + 1), hm)?;
     let shape = ShapeType::Ranked(vec![DimExpr::Known(n as usize), DimExpr::Known(m as usize)]);
     Some(tensor(dtype, shape, device))
 }
@@ -819,7 +867,7 @@ fn arange_length_from_slots(slots: &[Option<&CallArg>]) -> ArangeLength {
 }
 
 /// `Tensor::arange` 的位置实参路径（前 1~3 个数值实参决定长度）。
-fn arange_positional(positional: &[CallArg]) -> Option<Type> {
+fn arange_positional(positional: &[CallArg], hm: &mut HMInference) -> Option<Type> {
     if !(1..=6).contains(&positional.len()) {
         return None;
     }
@@ -831,10 +879,13 @@ fn arange_positional(positional: &[CallArg]) -> Option<Type> {
         .iter()
         .all(|arg| matches!(arg.ty, Type::Int));
     let default_dtype = if all_int { Type::Int } else { Type::Float };
-    let dtype = dtype_arg(positional.get(numeric))
-        .ok()?
-        .unwrap_or(default_dtype);
-    let device = device_arg(positional.get(numeric + 1))?;
+    let dtype_slot = positional.get(numeric);
+    let dtype = match dtype_arg(dtype_slot).ok()? {
+        Some(dtype) => dtype,
+        None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+        None => default_dtype,
+    };
+    let device = device_arg(positional.get(numeric + 1), hm)?;
     Some(tensor(
         dtype,
         ShapeType::Ranked(vec![DimExpr::Known(len)]),
@@ -842,7 +893,11 @@ fn arange_positional(positional: &[CallArg]) -> Option<Type> {
     ))
 }
 
-fn arange_named(positional: &[CallArg], named: &[(String, CallArg)]) -> Option<Type> {
+fn arange_named(
+    positional: &[CallArg],
+    named: &[(String, CallArg)],
+    hm: &mut HMInference,
+) -> Option<Type> {
     if !(1..=6).contains(&(positional.len() + named.len())) {
         return None;
     }
@@ -855,8 +910,13 @@ fn arange_named(positional: &[CallArg], named: &[(String, CallArg)]) -> Option<T
         .flatten()
         .all(|arg| matches!(arg.ty, Type::Int));
     let default_dtype = if all_int { Type::Int } else { Type::Float };
-    let dtype = dtype_arg(slot(&slots, 3)).ok()?.unwrap_or(default_dtype);
-    let device = device_arg(slot(&slots, 4))?;
+    let dtype_slot = slot(&slots, 3);
+    let dtype = match dtype_arg(dtype_slot).ok()? {
+        Some(dtype) => dtype,
+        None if dtype_arg_is_dynamic(dtype_slot) => hm.fresh_type_var(),
+        None => default_dtype,
+    };
+    let device = device_arg(slot(&slots, 4), hm)?;
     Some(tensor(
         dtype,
         ShapeType::Ranked(vec![DimExpr::Known(len)]),

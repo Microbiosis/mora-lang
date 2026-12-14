@@ -358,7 +358,10 @@ mod tests {
         let mut table = TraitMethodTable::new();
         table.register_trait("Named", vec![("label".to_string(), None)]);
         assert_eq!(table.method_names("Named"), vec!["label"]);
-        assert_eq!(table.resolve_for_receiver(&dyn_trait("Named"), "label"), None);
+        assert_eq!(
+            table.resolve_for_receiver(&dyn_trait("Named"), "label"),
+            None
+        );
         assert_eq!(table.trait_method("Named", "label"), None);
     }
 }

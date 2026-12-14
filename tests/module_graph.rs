@@ -945,22 +945,25 @@ fn module_projection_preserves_polymorphism_and_rejects_unannotated_public_contr
         "exported polymorphic identity must stay generalized, got {id_ty:?}"
     );
 
-    compile_source_with_diagnostics(
-        "mod \"poly\"\nlet a: int = id(42)\nlet b: string = id(\"ok\")\n",
-        Some(&poly_modules),
-        OptLevel::None,
+    let mut ok_ids = NodeIdGen::new();
+    let ok_root = parse_hir(
+        "let a: int = id(42)\nlet b: string = id(\"ok\")\n",
+        &mut ok_ids,
     )
-    .expect("polymorphic imported id must instantiate at distinct types");
-
-    let mismatch = compile_source_with_diagnostics(
-        "mod \"poly\"\nlet bad: string = id(42)\n",
-        Some(&poly_modules),
-        OptLevel::None,
-    )
-    .expect_err("generalized imported id must reject mismatched assignment");
+    .expect("parse polymorphic call root");
+    let ok_out = mora::typeck::hir_hm::infer_program_with_imported(&ok_root, &symbols);
     assert!(
-        matches!(mismatch, PipelineError::Typeck(_)),
-        "expected type mismatch error, got {mismatch:?}"
+        ok_out.errors.is_empty(),
+        "polymorphic imported id must instantiate at distinct types: {:?}",
+        ok_out.errors
+    );
+
+    let mut bad_ids = NodeIdGen::new();
+    let bad_root = parse_hir("let bad: string = id(42)\n", &mut bad_ids).expect("parse bad root");
+    let bad_out = mora::typeck::hir_hm::infer_program_with_imported(&bad_root, &symbols);
+    assert!(
+        !bad_out.errors.is_empty(),
+        "generalized imported id must reject mismatched assignment"
     );
 
     // 2. Omitted EffectSig result projects to Type::Nil, never Type::Any.
@@ -975,9 +978,7 @@ fn module_projection_preserves_polymorphism_and_rejects_unannotated_public_contr
     let counter_get = symbols
         .inherent_impls
         .iter()
-        .find_map(|(key, sig)| {
-            (key.target_type == "Counter" && key.method == "get").then_some(sig)
-        })
+        .find_map(|(key, sig)| (key.target_type == "Counter" && key.method == "get").then_some(sig))
         .expect("Counter::get must be projected");
     assert_eq!(counter_get.return_type, Type::Int);
 

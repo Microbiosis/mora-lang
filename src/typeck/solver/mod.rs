@@ -601,12 +601,11 @@ impl HMInference {
             "trace_profiler" | "traceprofiler" => Type::TraceProfiler,
             "checked_path" | "checkedpath" => Type::CheckedPath,
             "gpu_kernel" | "gpukernel" => Type::GpuKernel(None),
-            "list" => Type::List(Box::new(
-                gen_tys
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| Type::TypeVar(TypeVarId::Rigid("_elem".to_string()))),
-            )),
+            "list" => {
+                Type::List(Box::new(gen_tys.into_iter().next().unwrap_or_else(|| {
+                    Type::TypeVar(TypeVarId::Rigid("_elem".to_string()))
+                })))
+            }
             "dict" => {
                 let mut it = gen_tys.into_iter();
                 let k = it.next().unwrap_or(Type::String);
@@ -615,12 +614,11 @@ impl HMInference {
                     .unwrap_or_else(|| Type::TypeVar(TypeVarId::Rigid("_val".to_string())));
                 Type::Dict(Box::new(k), Box::new(v))
             }
-            "channel" => Type::Channel(Box::new(
-                gen_tys
-                    .into_iter()
-                    .next()
-                    .unwrap_or_else(|| Type::TypeVar(TypeVarId::Rigid("_elem".to_string()))),
-            )),
+            "channel" => {
+                Type::Channel(Box::new(gen_tys.into_iter().next().unwrap_or_else(|| {
+                    Type::TypeVar(TypeVarId::Rigid("_elem".to_string()))
+                })))
+            }
             "task_handle" | "taskhandle" => Type::TaskHandle(Box::new(
                 gen_tys
                     .into_iter()

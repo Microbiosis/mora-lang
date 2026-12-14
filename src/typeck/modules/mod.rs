@@ -781,9 +781,7 @@ impl MetaGeneralizer {
                 Box::new(self.rewrite(o)),
                 sanitize_row(row),
             ),
-            Type::Union(members) => {
-                Type::Union(members.iter().map(|m| self.rewrite(m)).collect())
-            }
+            Type::Union(members) => Type::Union(members.iter().map(|m| self.rewrite(m)).collect()),
             Type::Concrete {
                 name,
                 generics,

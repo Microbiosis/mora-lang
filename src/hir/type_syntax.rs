@@ -150,7 +150,11 @@ pub(crate) fn parse_type_ast_tokens(
         } else {
             "type syntax contains a recovery value".to_string()
         };
-        return Err(TypeSyntaxError { code, message, span });
+        return Err(TypeSyntaxError {
+            code,
+            message,
+            span,
+        });
     }
     Ok(TypeAst { text, span, ty })
 }

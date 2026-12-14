@@ -61,7 +61,7 @@
   "entries": [
     {
       "path": "src/hir/type_syntax.rs",
-      "line": 584,
+      "line": 588,
       "constructor": "any_tensor",
       "snippet": "\"tensor\" => Type::any_tensor(),",
       "count": 1,
@@ -73,7 +73,7 @@
       "path": "src/hir/type_syntax.rs",
       "constructor": "type_any",
       "snippet": "\"any\" => Type::Any,",
-      "line": 586,
+      "line": 590,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Source-level any syntax deliberately lowers to the explicit dynamic type.",
@@ -83,7 +83,7 @@
       "path": "src/hir/type_syntax.rs",
       "constructor": "device_any",
       "snippet": "\"_\" | \"any\" => DeviceType::Any,",
-      "line": 746,
+      "line": 750,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Source-level any device syntax deliberately lowers to DeviceType::Any.",
@@ -2651,7 +2651,7 @@
     },
     {
       "path": "src/typeck/solver/mod.rs",
-      "line": 630,
+      "line": 628,
       "constructor": "any_tensor",
       "snippet": "\"tensor\" => Type::any_tensor(),",
       "count": 1,

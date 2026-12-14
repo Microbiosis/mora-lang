@@ -547,7 +547,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/hir/type_syntax.rs",
-            746,
+            750,
             "\"_\" | \"any\" => DeviceType::Any,",
         ),
     ] {

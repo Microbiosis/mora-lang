@@ -1236,7 +1236,7 @@ fn structurally_overlapping_generic_impls_are_rejected_across_modules() {
 
 #[test]
 fn trait_method_table_distinguishes_omitted_and_explicit_any_returns_and_container_impls_stay_polymorphic()
-{
+ {
     use mora::typeck::trait_methods::TraitMethodTable;
 
     // 1. TraitMethodTable distinguishes omitted return types (None) from explicit `-> any`.

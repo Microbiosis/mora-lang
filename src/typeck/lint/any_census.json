@@ -800,13 +800,43 @@
       "baseline": true
     },
     {
+      "path": "src/typeck/core/infer.rs",
+      "constructor": "type_any",
+      "snippet": "Type::Any",
+      "line": 330,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Predicate explicitly recognizes dynamic any as an open field receiver.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/infer.rs",
+      "constructor": "type_any",
+      "snippet": "if matches!(resolved, Type::Any) {",
+      "line": 350,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Guard explicitly routes a dynamic any field receiver through the open-receiver branch.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/infer.rs",
+      "constructor": "type_any",
+      "snippet": "return Ok(Type::Any);",
+      "line": 351,
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Field selection on an explicit dynamic any receiver yields dynamic any by contract.",
+      "baseline": false
+    },
+    {
       "path": "src/typeck/core/mod.rs",
       "constructor": "type_any",
       "snippet": "Type::Any => {",
-      "line": 544,
+      "line": 1075,
       "count": 1,
       "classification": "explicit_contract",
-      "reason": "Existential unpack explicitly recognizes a wildcard dynamic dtype.",
+      "reason": "Boundary validation admits explicit any only under the ADR 6.3 allow_explicit_any contract.",
       "baseline": false
     },
     {

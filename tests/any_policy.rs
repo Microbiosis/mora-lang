@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 337);
-    assert_eq!(census.file_counts.len(), 47);
+    assert_eq!(census.occurrences.len(), 340);
+    assert_eq!(census.file_counts.len(), 48);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 337);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 337);
-    assert_eq!(census.file_counts.len(), 47);
+    assert_eq!(census.occurrences.len(), 340);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 340);
+    assert_eq!(census.file_counts.len(), 48);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 337);
+    assert_eq!(counts.values().sum::<usize>(), 340);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(

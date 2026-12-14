@@ -796,6 +796,15 @@ pub(crate) fn diagnostics_from_tree(tree: &DocumentTree, text: &str) -> Vec<Diag
     out
 }
 
+fn lsp_severity(severity: crate::common::diagnostic::Severity) -> u8 {
+    match severity {
+        crate::common::diagnostic::Severity::Error => 1,
+        crate::common::diagnostic::Severity::Warning => 2,
+        crate::common::diagnostic::Severity::Information => 3,
+        crate::common::diagnostic::Severity::Hint => 4,
+    }
+}
+
 fn source_diagnostic(
     diagnostic: &crate::common::diagnostic::Diagnostic,
     source_id: crate::common::ids::SourceId,
@@ -833,7 +842,7 @@ fn source_diagnostic(
         column: start_position.1,
         end_line: end_position.0,
         end_column: end_position.1,
-        severity: 1,
+        severity: lsp_severity(diagnostic.severity),
         message,
         source: source.to_string(),
         structured: Some(diagnostic.clone()),

@@ -253,6 +253,7 @@ const LOCKED_SIGNATURES: &[&str] = &[
     "pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> Result<ControlProgram, LoweringError>;",
     "pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }",
     "pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> Result<CompiledProgram, PipelineError>;",
+    "pub fn check_source(source: &str, modules: Option<&VirtualModules>) -> Result<(TypedHirProgram, usize), PipelineError>;",
     "pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError>;",
     "pub(crate) fn encode_package(pkg: &CompiledPackage) -> Result<Vec<u8>, CodecError>;",
     "pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError>;",
@@ -322,6 +323,11 @@ const LOCKED_APIS: &[LockedApi] = &[
         name: "compile_source",
         target_file: "src/pipeline.rs",
         code_probe: "pub fn compile_source(",
+    },
+    LockedApi {
+        name: "check_source",
+        target_file: "src/pipeline.rs",
+        code_probe: "pub fn check_source(",
     },
 ];
 
@@ -2538,12 +2544,13 @@ fn locked_signatures_and_apis_match_doc() {
     }
     println!("锁死签名: 文档已收录 {} 条", LOCKED_SIGNATURES.len());
 
-    // API 表：源码探针与契约状态必须一致。
+    // API 表：在指定目标文件的生产代码（遮蔽注释、字符串与测试项）中校验探针与契约状态。
     for api in LOCKED_APIS {
-        if !code_contains(api.code_probe) {
+        let target_code = production_code(&read_text(api.target_file));
+        if !target_code.contains(api.code_probe) {
             problems.push(format!(
-                "API {} 的源码探针未命中: {}",
-                api.name, api.code_probe
+                "API {} 的源码探针未命中目标文件 {}: {}",
+                api.name, api.target_file, api.code_probe
             ));
         }
         if !doc.contains(&format!("已定稿：{}", api.name)) {
@@ -2577,8 +2584,8 @@ fn locked_signatures_and_apis_match_doc() {
     println!("缺口清单: FIXME/未实现项登记 0 条，未勾选判据 0 条");
 
     // R3-3: macros expand once over owned HIR before typechecking/lowering.
-    if !code_contains("pub fn expand_macros(") {
-        problems.push("src/ 缺少真实的 expand_macros 实现".to_string());
+    if !production_code(&read_text("src/macro/expand.rs")).contains("pub fn expand_macros(") {
+        problems.push("src/macro/expand.rs 缺少真实的 expand_macros 生产实现".to_string());
     }
     for forbidden in [
         "Value::Macro",
@@ -2839,7 +2846,7 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
     assert!(lower.contains("ProgramLowerer::new(results)"));
     assert!(!lower.contains("use crate::typeck"));
 
-    assert!(code_contains("pub fn expand_macros("));
+    assert!(production_code(&read_text("src/macro/expand.rs")).contains("pub fn expand_macros("));
     for forbidden in [
         "Value::Macro",
         "FunctionKind::Macro",

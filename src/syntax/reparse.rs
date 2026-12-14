@@ -36,24 +36,6 @@ pub fn incremental_reparse(
     incremental_reparse_with(old, old_src, new_src, edit_start, edit_end, lexer::tokenize)
 }
 
-/// 以 v2 词法契约增量重解析；仅供格式化器等前端工具使用。
-pub(crate) fn incremental_reparse_v2(
-    old: &Arc<GreenNode>,
-    old_src: &str,
-    new_src: &str,
-    edit_start: usize,
-    edit_end: usize,
-) -> Reparse {
-    incremental_reparse_with(
-        old,
-        old_src,
-        new_src,
-        edit_start,
-        edit_end,
-        lexer::tokenize_v2,
-    )
-}
-
 fn incremental_reparse_with<F>(
     old: &Arc<GreenNode>,
     old_src: &str,

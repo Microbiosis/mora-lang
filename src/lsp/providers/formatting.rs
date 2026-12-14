@@ -1,4 +1,4 @@
-//! LSP formatting provider: consumes the formatter-specific cached v2 CST.
+//! LSP formatting provider: consumes the cached v2 CST shared with HIR/diagnostics.
 
 use std::collections::{BTreeMap, HashMap};
 
@@ -21,7 +21,7 @@ pub fn formatting(docs: &HashMap<String, DocumentState>, params: &Value, range: 
     let text = &document.text;
 
     if !range {
-        let formatted = crate::syntax::format::format_cst(&document.tree.formatter_cst);
+        let formatted = crate::syntax::format::format_cst(&document.tree.cst);
         return single_edit(text, ByteRange::new(0, text.len()), formatted);
     }
 
@@ -43,12 +43,9 @@ pub fn formatting(docs: &HashMap<String, DocumentState>, params: &Value, range: 
     } else {
         (end_byte, start_byte)
     };
-    let Some((start, end, replacement)) = crate::syntax::format::format_range_cst(
-        &document.tree.formatter_cst,
-        text,
-        start_byte,
-        end_byte,
-    ) else {
+    let Some((start, end, replacement)) =
+        crate::syntax::format::format_range_cst(&document.tree.cst, text, start_byte, end_byte)
+    else {
         return Value::Array(Vec::new());
     };
     single_edit(text, ByteRange::new(start, end), replacement)

@@ -120,7 +120,7 @@ fn did_change_reuses_unchanged_cst_subtrees_and_formatter_cache() {
     let before = cache.module(A).expect("module A");
     let old_keep = before
         .tree
-        .formatter_cst
+        .cst
         .children()
         .iter()
         .find_map(|child| match child {
@@ -138,7 +138,7 @@ fn did_change_reuses_unchanged_cst_subtrees_and_formatter_cache() {
     let after = cache.module(A).expect("module A");
     let new_keep = after
         .tree
-        .formatter_cst
+        .cst
         .children()
         .iter()
         .find_map(|child| match child {
@@ -155,7 +155,7 @@ fn did_change_reuses_unchanged_cst_subtrees_and_formatter_cache() {
         old_formatter_builds + 1
     );
     assert_eq!(
-        mora::syntax::format::format_cst(&after.tree.formatter_cst),
+        mora::syntax::format::format_cst(&after.tree.cst),
         "let x = - -3\nlet keep = 2\n"
     );
 }
@@ -247,4 +247,61 @@ fn multiline_parameter_symbols_are_exact_and_deterministic_across_rebuild() {
             )
         );
     }
+}
+
+#[test]
+fn partial_analysis_preserves_valid_bindings_and_hover_alongside_type_errors() {
+    let source = "let ok = 42\nlet bad: int = \"oops\"\nok\n";
+    let cache = CachedDocumentTree::open(A, source);
+    let state = cache.module(A).expect("module A");
+    let snapshot = &state.tree.snapshot;
+
+    assert!(
+        snapshot
+            .diagnostics
+            .iter()
+            .any(|diagnostic| diagnostic.source == "mora-typeck" && diagnostic.severity == 1),
+        "type error must be published in LSP snapshot diagnostics: {:?}",
+        snapshot.diagnostics
+    );
+    assert!(
+        snapshot
+            .types
+            .bindings()
+            .iter()
+            .any(|binding| binding.name == "ok" && binding.ty.name() == "int"),
+        "valid binding must survive in partial LSP analysis snapshot: {:?}",
+        snapshot.types.bindings()
+    );
+    assert!(
+        snapshot.types.entries().iter().all(|entry| {
+            let name = entry.ty.name();
+            name != "unknown" && name != "error"
+        }),
+        "partial LSP snapshot must never expose recovery types"
+    );
+
+    let docs = HashMap::from([(A.to_string(), DocumentState::for_test(A, source))]);
+    let hover = hover_v3(&docs, &params(A, 0, 4)).expect("hover on valid binding");
+    let hover_text = format!("{hover:?}");
+    assert!(
+        hover_text.contains("ok") && hover_text.contains("int"),
+        "hover on valid binding must remain available despite sibling type error: {hover_text}"
+    );
+}
+
+#[test]
+fn warning_diagnostics_keep_lsp_warning_severity() {
+    let source = "fn convert(x: float) -> int {\n  return x.to_int()\n}\nconvert(1.9)\n";
+    let cache = CachedDocumentTree::open(A, source);
+    let diagnostics = &cache.module(A).expect("module A").tree.snapshot.diagnostics;
+    let l3001 = diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("L3001"))
+        .unwrap_or_else(|| panic!("expected L3001 warning in LSP diagnostics: {diagnostics:?}"));
+    assert_eq!(
+        l3001.severity, 2,
+        "L3001 non-blocking lint must map to LSP Warning severity (2), got {}",
+        l3001.severity
+    );
 }

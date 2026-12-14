@@ -1,6 +1,6 @@
 //! LSP 各 method 的 Provider 实现（统一消费 lsp::analysis::AnalysisSnapshot）。
 //!
-//! 每个 Provider 只读缓存快照；格式化额外读取 formatter-specific v2 CST。
+//! 每个 Provider 只读缓存快照；格式化直接复用同一棵缓存 v2 CST。
 //! 请求期不重新解析、不重新推断 —— 构建发生在 didOpen / didChange。
 
 mod completion;

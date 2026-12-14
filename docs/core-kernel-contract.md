@@ -34,7 +34,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
 | 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/hir/macros/、src/macro/；pipeline/LSP 编排 | 已定稿：模板数据归 HIR，展开/hygiene 算法归顶层 macro 层；宏不重新解析 CST |
-| 4 | elaborate（双向类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed，LSP 使用独立 partial 快照 |
+| 4 | elaborate（类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/hir_hm/、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed（经 `hir_hm`），LSP 使用独立 partial 快照（`analyze_for_lsp` / `analyze_graph_module_for_lsp`）；`typeck::core` 双向核心与 `TypeArena`/`TypeId` 尚未接入生产入口 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
 | 6 | SSA 验证、优化与 v7 编解码 | ControlProgram -> ControlProgram -> MORABC02 v7 | src/mir/control/{ir,opt,codec}/ | 已落地：旧版本在载荷解码前拒绝，不保留旧解码分支 |
 | 7 | VM 执行 | 预编译 ControlProgram + 预编译模块表 -> Value | src/runtime/vm/{engine,builtins,continuation}.rs | 已落地：O(1) 尾调用 + 多发定界续延；运行期零源码读取/编译 |
@@ -63,6 +63,7 @@ pub fn elaborate_for_lsp(hir: &HirProgram, modules: Option<&VirtualModules>) -> 
 pub fn lower_typed(typed: &TypedHirProgram, results: &TypeckResults) -> Result<ControlProgram, LoweringError>;
 pub struct CompiledProgram { pub typed_hir: TypedHirProgram, pub control: ControlProgram, pub modules: Vec<(String, CompiledModule)> }
 pub fn compile_source(source: &str, modules: Option<&VirtualModules>, opt: OptLevel) -> Result<CompiledProgram, PipelineError>;
+pub fn check_source(source: &str, modules: Option<&VirtualModules>) -> Result<(TypedHirProgram, usize), PipelineError>;
 pub fn verify_program(prog: &ControlProgram) -> Result<(), VerifyError>;
 pub(crate) fn encode_package(pkg: &CompiledPackage) -> Result<Vec<u8>, CodecError>;
 pub(crate) fn decode_package(data: &[u8]) -> Result<CompiledPackage, CodecError>;
@@ -99,6 +100,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致；显式消费 TypeckResults） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
 | compile_source | src/pipeline.rs | 已定稿：compile_source 返回中立 PipelineError（语法/类型/lowering/verify） |
+| check_source | src/pipeline.rs | 已定稿：check_source 返回 Result<(TypedHirProgram, usize), PipelineError>（语法/类型） |
 | ModuleGraph | src/typeck/modules/graph.rs | 已定稿：resolve 在根 CST/HIR 前完成词法发现与依赖闭合，bind_root_program 校验根 import 投影并绑定导出；稳定拓扑序与导出签名 |
 | Diagnostic | src/common/diagnostic.rs | 已定稿：CLI/LSP 共用的结构化诊断模型 |
 | execute_program / run_main_task | src/runtime/vm/mod.rs | 已定稿：只接受预编译 ControlProgram 与预编译模块表 |
@@ -137,6 +139,8 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 3. 逻辑层 DAG 必须无环；
 4. `app` 不得直接依赖 `hir`、`macro`、`mir`、`mir/lower`、`syntax` 或 `typeck`；
 5. `typeck` 不得依赖 `macro`，`mir` / `mir/lower` / `lsp` 不得依赖 `error`，`mir` 不得依赖 `runtime`。
+
+**守卫证明边界（ADR §3.1 / §13.1 不变量 12）**：常驻守卫只证明上述 12 个逻辑层的 DAG 无环与显式 runtime 边界，不把 `value`/`value_ops`/`vm`/`scheduler` 等 runtime 内部物理模块当作独立逻辑层，也不宣称 runtime 模块级 DAG 已证明。
 
 数据模型、TypeckResults、omega 与 kernel bounds 已迁入 `common`；宏模板数据迁入
 `src/hir/macros/`，展开算法迁入 `src/macro/`；MIR 验证、字节码与 lowering 使用本地

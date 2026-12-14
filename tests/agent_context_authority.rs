@@ -225,3 +225,44 @@ fn authority_paths_exist() {
         assert!(root.join(relative).is_file(), "missing {relative}");
     }
 }
+
+#[test]
+fn migration_plan_a1_to_a12_deliverable_files_exist() {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR"));
+    let section = MIGRATION_PLAN
+        .split("### 4.1 ")
+        .nth(1)
+        .and_then(|rest| rest.split("### 4.2 ").next())
+        .expect("migration plan §4.1 A1-A12 table");
+
+    let mut checked = 0usize;
+    let mut missing = Vec::new();
+    for line in section.lines() {
+        let trimmed = line.trim();
+        if !trimmed.starts_with("| A") {
+            continue;
+        }
+        let columns: Vec<&str> = trimmed.split('|').collect();
+        let entry_cell = columns
+            .get(3)
+            .unwrap_or_else(|| panic!("malformed A1-A12 row: {line}"));
+        let base_cell = entry_cell.split("（注：").next().unwrap_or(entry_cell);
+        for (index, segment) in base_cell.split('`').enumerate() {
+            if index % 2 == 1 && segment.starts_with("tests/") && !segment.contains('*') {
+                checked += 1;
+                if !root.join(segment).is_file() {
+                    missing.push(segment.to_string());
+                }
+            }
+        }
+    }
+
+    assert!(
+        checked >= 15,
+        "expected §4.1 deliverable scan to inspect at least 15 test files, checked {checked}"
+    );
+    assert!(
+        missing.is_empty(),
+        "migration plan §4.1 cites missing test deliverable files: {missing:?}"
+    );
+}

@@ -1125,3 +1125,34 @@ out
         cli_outputs[0]
     );
 }
+
+#[test]
+fn cli_check_emits_non_blocking_l3001_warning_and_exits_zero() {
+    let directory = TempDir::new("r2_4_cli_l3001");
+    let source_path = directory.path().join("warn.mora");
+    std::fs::write(
+        &source_path,
+        "fn convert(x: float) -> int {\n  return x.to_int()\n}\nconvert(1.9)\n",
+    )
+    .expect("write L3001 fixture");
+
+    let check = Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg("--check")
+        .arg(&source_path)
+        .output()
+        .expect("run mora --check");
+    let stdout = String::from_utf8_lossy(&check.stdout);
+    let stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(
+        check.status.success(),
+        "L3001 must not block compilation\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stderr.contains("warning[L3001]"),
+        "mora --check must emit L3001 warning on stderr\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+    assert!(
+        stdout.contains("No type errors found."),
+        "mora --check must still report success on stdout\nstdout:\n{stdout}\nstderr:\n{stderr}"
+    );
+}

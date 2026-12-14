@@ -5577,6 +5577,34 @@
       "added_kind": "regression_test",
       "reason": "R5-2 Fix Round 2 regresses mora build collecting imports through root CST/HIR parsing before ModuleGraph cycle validation.",
       "related_item": "Task R5-2 Fix Round 2"
+    },
+    {
+      "test_name": "tests/agent_context_authority.rs::migration_plan_a1_to_a12_deliverable_files_exist",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "Suspicion audit guards migration plan §4.1 A1-A12 so every cited test deliverable path exists in the repository.",
+      "related_item": "Suspicion audit D1"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::partial_analysis_preserves_valid_bindings_and_hover_alongside_type_errors",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Suspicion audit adds contract coverage proving LSP partial type analysis preserves valid bindings and hover alongside type errors without leaking recovery types.",
+      "related_item": "ADR §9 / Suspicion audit Item 1"
+    },
+    {
+      "test_name": "tests/lsp_incremental.rs::warning_diagnostics_keep_lsp_warning_severity",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "Suspicion audit regresses LSP source_diagnostic hardcoding Error severity (1) for non-blocking L3001 Warning diagnostics.",
+      "related_item": "ADR §6.4 / §9 / Suspicion audit D2"
+    },
+    {
+      "test_name": "tests/numeric_cast_result.rs::cli_check_emits_non_blocking_l3001_warning_and_exits_zero",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "Suspicion audit verifies mora --check emits non-blocking L3001 reachability warnings on stderr while exiting 0.",
+      "related_item": "ADR §6.4 / Suspicion audit D2"
     }
   ]
 }

@@ -202,6 +202,41 @@ fn print_banner() {
     eprintln!();
 }
 
+fn emit_non_blocking_diagnostics(
+    path: &str,
+    source: &str,
+    diagnostics: &[mora::common::diagnostic::Diagnostic],
+) {
+    for diagnostic in diagnostics {
+        let label = match diagnostic.severity {
+            mora::common::diagnostic::Severity::Error => continue,
+            mora::common::diagnostic::Severity::Warning => "warning",
+            mora::common::diagnostic::Severity::Information => "info",
+            mora::common::diagnostic::Severity::Hint => "hint",
+        };
+        let (line, column) = diagnostic_line_column(source, diagnostic.span.start());
+        eprintln!(
+            "{path}:{line}:{column}: {label}[{}]: {}",
+            diagnostic.code, diagnostic.message
+        );
+    }
+}
+
+fn diagnostic_line_column(source: &str, offset: usize) -> (usize, usize) {
+    let bound = offset.min(source.len());
+    let mut line = 1usize;
+    let mut column = 1usize;
+    for ch in source[..bound].chars() {
+        if ch == '\n' {
+            line += 1;
+            column = 1;
+        } else {
+            column += 1;
+        }
+    }
+    (line, column)
+}
+
 fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
     // v0.104: I/O 失败以可读错误 + 退出码 1 报告（此前 `expect` panic ——
     // 路径不存在/无权限/是目录时打印 Rust panic 与回溯，退出码 101，
@@ -245,6 +280,7 @@ fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
             process::exit(2);
         }
     };
+    emit_non_blocking_diagnostics(path, &source, compiled.typed_hir.program().diagnostics());
 
     let (entry, modules) = compiled.into_runtime_parts();
     let mut core = mora::runtime::CoreRuntime::default().with_precompiled_modules(modules);
@@ -276,7 +312,8 @@ fn run_check(path: &str) {
     };
 
     match mora::pipeline::check_source(&source, None) {
-        Ok((_typed, expressions)) => {
+        Ok((typed, expressions)) => {
+            emit_non_blocking_diagnostics(path, &source, typed.program().diagnostics());
             println!("No type errors found. ({} expressions)", expressions);
         }
         Err(mora::pipeline::PipelineError::Typeck(type_errors)) => {

@@ -14,7 +14,7 @@ use crate::hir::{
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlSelectArm,
-    ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId, UnaryOp, VReg,
+    ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymbolId, UnaryOp, VReg,
 };
 
 use super::function_kind::expr_function_kind;
@@ -73,12 +73,13 @@ fn lower_expr_chain(
         EmitPipe,
         EmitModuleCall {
             kind: BuiltinKind,
-            method: &'a str,
+            method: SymbolId,
             arg_count: usize,
             named_keys: Vec<&'a str>,
         },
         EmitMethodCall {
             method: &'a str,
+            method_sym: Option<SymbolId>,
             arg_count: usize,
             named_keys: Vec<&'a str>,
             receiver_ty: Option<Type>,
@@ -133,6 +134,11 @@ fn lower_expr_chain(
         let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
         let field_syntax = matches!(call.kind, HirExprKind::Field { .. });
         let resolution = prog.results.method_resolution(call.id());
+        let resolved_method_sym = prog
+            .results
+            .trait_resolution(call.id())
+            .map(|tr| tr.method)
+            .or_else(|| resolution.map(|resolved| resolved.method));
         if !field_syntax
             && let Some(Type::BuiltinModule(module)) =
                 resolution.map(|resolved| prog.results.resolve_type(resolved.receiver))
@@ -143,9 +149,10 @@ fn lower_expr_chain(
                     call.id().get()
                 ))
             })?;
+            let method_sym = resolved_method_sym.unwrap_or_else(|| prog.intern(method));
             tasks.push(ChainTask::EmitModuleCall {
                 kind,
-                method,
+                method: method_sym,
                 arg_count: args.len(),
                 named_keys,
             });
@@ -158,6 +165,7 @@ fn lower_expr_chain(
         } else {
             tasks.push(ChainTask::EmitMethodCall {
                 method,
+                method_sym: resolved_method_sym,
                 arg_count: args.len(),
                 named_keys,
                 receiver_ty: resolution
@@ -311,7 +319,7 @@ fn lower_expr_chain(
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
-                let named_args: Vec<(SymId, VReg)> = named_keys
+                let named_args: Vec<(SymbolId, VReg)> = named_keys
                     .into_iter()
                     .zip(named_vals)
                     .map(|(k, r)| (prog.intern(k), r))
@@ -319,11 +327,10 @@ fn lower_expr_chain(
                 let start = vals.len() - arg_count;
                 let arg_regs: Vec<VReg> = vals.drain(start..).collect();
                 let dst = stack.current_mut().alloc_reg();
-                let method_sym = prog.intern(method);
                 stack.current_mut().emit(ControlInst::ModuleCall {
                     dst,
                     module: kind,
-                    method: method_sym,
+                    method,
                     args: arg_regs,
                     named_args,
                 });
@@ -331,6 +338,7 @@ fn lower_expr_chain(
             }
             ChainTask::EmitMethodCall {
                 method,
+                method_sym,
                 arg_count,
                 named_keys,
                 receiver_ty,
@@ -342,7 +350,7 @@ fn lower_expr_chain(
                 let method = tensor_method.as_deref().unwrap_or(method);
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
-                let mut named_args: Vec<(SymId, VReg)> = named_keys
+                let mut named_args: Vec<(SymbolId, VReg)> = named_keys
                     .into_iter()
                     .zip(named_vals)
                     .map(|(k, r)| (prog.intern(k), r))
@@ -360,7 +368,10 @@ fn lower_expr_chain(
                     &mut named_args,
                 );
                 let method = numeric_method_name(numeric_plan, method);
-                let method_sym = prog.intern(method);
+                let method_sym = match method_sym {
+                    Some(sym) if prog.symbols.resolve(sym) == method => sym,
+                    _ => prog.intern(method),
+                };
                 let resolved_struct = match receiver_ty {
                     Some(Type::Concrete { name, .. }) => Some(name),
                     _ => None,
@@ -845,7 +856,7 @@ fn lower_expr_single(
 }
 
 /// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
-fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymId> {
+fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymbolId> {
     match &key.kind {
         HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),
         HirExprKind::Variable(name) => Ok(prog.intern(name)),
@@ -948,9 +959,21 @@ fn lower_spawn(
                     FlowState::Terminated => return Ok(FlowState::Terminated),
                 }
             }
+            let method_sym = match prog
+                .results
+                .trait_resolution(spawn.id())
+                .map(|tr| tr.method)
+                .or_else(|| {
+                    prog.results
+                        .method_resolution(spawn.id())
+                        .map(|mr| mr.method)
+                }) {
+                Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
+                _ => prog.intern(method),
+            };
             ControlSpawnTarget::MethodCall {
                 receiver: recv_reg,
-                method: prog.intern(method),
+                method: method_sym,
                 args: arg_regs,
                 named_args: named_regs,
             }
@@ -984,9 +1007,21 @@ fn lower_spawn(
                         FlowState::Terminated => return Ok(FlowState::Terminated),
                     }
                 }
+                let method_sym = match prog
+                    .results
+                    .trait_resolution(spawn.id())
+                    .map(|tr| tr.method)
+                    .or_else(|| {
+                        prog.results
+                            .method_resolution(spawn.id())
+                            .map(|mr| mr.method)
+                    }) {
+                    Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
+                    _ => prog.intern(method),
+                };
                 ControlSpawnTarget::MethodCall {
                     receiver: recv_reg,
-                    method: prog.intern(method),
+                    method: method_sym,
                     args: arg_regs,
                     named_args: named_regs,
                 }
@@ -1132,7 +1167,7 @@ fn normalize_numeric_conversion_args(
     numeric_plan: Option<crate::common::CastPlan>,
     builtin_numeric_conversion: bool,
     arg_regs: &mut Vec<VReg>,
-    named_args: &mut Vec<(SymId, VReg)>,
+    named_args: &mut Vec<(SymbolId, VReg)>,
 ) {
     if let Some(crate::common::CastPlan::ToDType {
         target: Some(target),
@@ -1222,8 +1257,17 @@ fn lower_call(
             &mut arg_regs,
             &mut named_regs,
         );
+        let resolved_sym = prog
+            .results
+            .trait_resolution(call.id())
+            .map(|tr| tr.method)
+            .unwrap_or(resolution.method);
         let method = numeric_method_name(numeric_plan, method);
-        let method_sym = prog.intern(method);
+        let method_sym = if prog.symbols.resolve(resolved_sym) == method {
+            resolved_sym
+        } else {
+            prog.intern(method)
+        };
         if let Type::BuiltinModule(module) = receiver_ty {
             let kind = module_object_by_name(module).ok_or_else(|| {
                 LoweringError::Other(format!(
@@ -1303,7 +1347,7 @@ fn lower_call(
     // 显式泛型/const 构造调用 Linear<4, 3>(w, b) 或 Linear<4, 3>::new(w, b)。
     if let HirCallee::GenericName { name, type_args } = callee {
         let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
-        let mut const_args: Vec<(SymId, i64)> = Vec::new();
+        let mut const_args: Vec<(SymbolId, i64)> = Vec::new();
         if let Some((ordered_params, const_params)) = prog.struct_const_meta.get(base_type).cloned()
         {
             // 形参按声明头顺序排列（支持 `dtype` / `device` / `const` 任意交错）：
@@ -1326,7 +1370,7 @@ fn lower_call(
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             }
         }
-        let mut named_regs: Vec<(SymId, VReg)> = Vec::with_capacity(named_args.len());
+        let mut named_regs: Vec<(SymbolId, VReg)> = Vec::with_capacity(named_args.len());
         for (k, v) in named_args {
             match lower_expr(stack, prog, v, false)? {
                 FlowState::Active(r) => named_regs.push((prog.intern(k), r)),

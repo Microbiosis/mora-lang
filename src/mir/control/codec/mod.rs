@@ -18,16 +18,17 @@ use crate::mir::control::ir::{ControlProgram, verify_program};
 pub(crate) const BYTECODE_MAGIC: &[u8; 8] = b"MORABC02";
 /// Binary wire format version.
 ///
-/// `7` serializes the lowered [`ControlProgram`] only. It removes the global-preservation
-/// policy and local-name metadata, making the layout incompatible with v6. Older artifacts
-/// are rejected by the version gate and must be rebuilt from source.
+/// `8` serializes the lowered [`ControlProgram`] with interned `SymbolId`s everywhere,
+/// including [`GlobalMeta::name_sym`] and [`CompiledPattern`] symbol identities (OD-2 Option A).
+/// Older artifacts (v6/v7 and earlier) are rejected by the version gate before payload decode
+/// and must be rebuilt from source.
 ///
 /// Type-checking conclusions have no post-decode consumer: lowering has already materialized
 /// their runtime effects in this program (resolved callees and field slots, cast operations,
 /// effect/handler CFGs, ownership annotations, and compiled kernels). Re-serializing the
 /// source-keyed `TypeckResults` tables would therefore add unused payload, not preserve a
 /// required plan.
-pub const BYTECODE_VERSION: u16 = 7;
+pub const BYTECODE_VERSION: u16 = 8;
 
 const MAX_COLLECTION_LEN: usize = 1_000_000;
 const MAX_STR_LEN: usize = 64 * 1024 * 1024;

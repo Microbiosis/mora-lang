@@ -1,7 +1,7 @@
 # Mora 核心内核契约
 
 本文件是核心内核的规范契约，也是 tests/core_architecture_guard.rs 的文本依据。它约束编译期
-ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 ControlProgram v7 -> 堆帧状态机 VM）
+ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 ControlProgram v8 -> 堆帧状态机 VM）
 的边界：谁拥有数据、谁能依赖谁、公开签名是什么、规模预算多大，以及哪些旧实现和动态代码路径必须保持删除。
 
 守卫只表达常驻结构不变量：完整逻辑层白名单外的生产依赖、未知层、生产 test_support 边与逻辑环必须为 0，
@@ -13,7 +13,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 
 ## 1. 契约地位与不变量
 
-- 唯一执行管线：所有 Mora 程序最终只经过预编译 ControlProgram v7 SSA IR 交给 runtime::vm::execute_program；
+- 唯一执行管线：所有 Mora 程序最终只经过预编译 ControlProgram v8 SSA IR 交给 runtime::vm::execute_program；
   存在且仅存在一条执行路径（设备算子经 TensorComputeDag / KernelProgram 下沉硬件后端）。
 - 前端正交建树：ModuleGraph（src/typeck/modules/）-> CST（src/syntax/）-> HIR（src/hir/）-> 编译期宏展开
   （src/macro/，模板数据在 src/hir/macros/）-> Typeck 结论（src/common/results.rs，由 src/typeck/ 生产）
@@ -36,12 +36,12 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/hir/macros/、src/macro/；pipeline/LSP 编排 | 已定稿：模板数据归 HIR，展开/hygiene 算法归顶层 macro 层；宏不重新解析 CST |
 | 4 | elaborate（类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/hir_hm/、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed（经 `hir_hm`），LSP 使用独立 partial 快照（`analyze_for_lsp` / `analyze_graph_module_for_lsp`）；`typeck::core` 双向核心与 `TypeArena`/`TypeId` 尚未接入生产入口 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
-| 6 | SSA 验证、优化与 v7 编解码 | ControlProgram -> ControlProgram -> MORABC02 v7 | src/mir/control/{ir,opt,codec}/ | 已落地：旧版本在载荷解码前拒绝，不保留旧解码分支 |
+| 6 | SSA 验证、优化与 v8 编解码 | ControlProgram -> ControlProgram -> MORABC02 v8 | src/mir/control/{ir,opt,codec}/ | 已落地：旧版本（含 v6/v7）在载荷解码前拒绝，不保留旧解码分支 |
 | 7 | VM 执行 | 预编译 ControlProgram + 预编译模块表 -> Value | src/runtime/vm/{engine,builtins,continuation}.rs | 已落地：O(1) 尾调用 + 多发定界续延；运行期零源码读取/编译 |
 
 正交 Tree 3（不占执行管线段）：KernelProgram 值语义树 + SharedBoundsProofs -> GPU 后端
 （PTX / SPIR-V / MSL / CPU），owner 为 src/common/kernel_ir.rs + src/runtime/gpu/（已落地，
-SharedSiteId 值语义、MORABC02 v7）；共享内存边界证明算法在 src/common/kernel_bounds.rs，
+SharedSiteId 值语义、MORABC02 v8）；共享内存边界证明算法在 src/common/kernel_bounds.rs，
 omega 线性算术求解器在 src/common/omega.rs（中立层，typeck 与 runtime 共同消费）。
 
 范式矩阵（tests/conformance_matrix.rs）按对外可观测的六段断言：ModuleGraph/CST（段 1-2）、HIR/宏（段 3）、
@@ -265,8 +265,8 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 | `compile_repl_chunk`、`compile_eval_source`、REPL 入口与 helper | 无替代入口；源码编译仅发生在构建/运行前的 pipeline |
 | 运行期 `eval`、`quote` / `read` / `quasiquote` builtin 与 `Value::Code` | 仅保留 owned-HIR 编译期卫生宏模板 |
 | 未预编译模块依赖回退与运行期源码读取 | ModuleGraph 编译期闭合；缺失预编译模块在运行期 fail closed |
-| `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支 | 脚本/AOT 的全局所有权统一由 v7 生命周期规则处理 |
-| MORABC02 v6 及更旧解码分支 | v7 版本门禁；旧产物在载荷解码前明确拒绝并需重建 |
+| `preserve_globals_at_exit` 字段、codec 载荷与 liveness/opt 分支 | 脚本/AOT 的全局所有权统一由 v8 生命周期规则处理 |
+| MORABC02 v6 / v7 及更旧解码分支 | v8 版本门禁；v6/v7 旧产物在载荷解码前明确拒绝并需重建 |
 | 旧 `src/lexer.rs`、`src/parser.rs`、`src/formatter.rs`、`src/runtime/macros.rs` 与 `src/cli/repl.rs` | 单一 `src/syntax/` v2 前端；迁移器仅使用 `src/syntax/` 的 lossless lexer 与同一 CST 解析器 |
 | 顶层 `src/value.rs`、`src/value/`、`src/flow.rs`、`src/flow/` | 仅保留 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，不得保留兼容 re-export |
 
@@ -323,7 +323,7 @@ tests/compile_differential.rs。
 | guard 自身 | `core_architecture_guard` 全绿；常驻结构断言全部通过；契约缺口条目 0 |
 | parse_hir 签名 | 已定稿：Result<HirProgram, Vec<HirLowerError>>；不保留 tuple 兼容 helper |
 | 宏展开阶段 | owned-HIR 编译期卫生宏单轨；运行期宏与语言级运行期宏展开入口为 0 |
-| 字节码 | codec 与守卫中的 BYTECODE_VERSION 均为 7；v6 fixture 在载荷解码前拒绝 |
+| 字节码 | codec 与守卫中的 BYTECODE_VERSION 均为 8；v6 与 v7 fixture 在载荷解码前拒绝 |
 | 值层形状代数 | runtime 独立职责（ADR docs/decisions/runtime-value-shape.md）；值层函数唯一 home 断言通过 |
 | 核心四组超大文件 | 0 个（预算 2000 有效行/文件） |
 | runtime 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
@@ -348,7 +348,7 @@ tests/compile_differential.rs。
    调用点/定义点帧与递归上限均有契约测试，运行期宏符号与 `macroexpand` 为 0。
 8. ModuleGraph 在编译期闭合全部 mod/use 依赖；运行期只消费预编译 ControlProgram 与预编译模块表，
    缺失模块 fail closed，源码读取与动态编译入口为 0。
-9. MORABC02 v7 同步到 codec 与守卫；旧版本在载荷解码前拒绝，不保留旧解码分支。
+9. MORABC02 v8 同步到 codec 与守卫；旧版本（含 v6/v7）在载荷解码前拒绝，不保留旧解码分支。
 10. 值层形状代数与类型层符号代数保持两套表示、两个入口；值层函数唯一 home 为
     src/runtime/compute_dag.rs，类型层入口只在 src/typeck/tensor_rules/，runtime 不 import typeck。
 11. 第 9 节全部验证命令退出码为 0；测试数量与 A10 迁移台账及完整日志一致。

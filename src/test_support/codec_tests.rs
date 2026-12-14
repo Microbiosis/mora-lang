@@ -86,7 +86,7 @@ run_all(7)
     };
     let encoded = encode_package(&pkg).expect("encode MORABC02");
     assert!(is_bytecode_bytes(&encoded));
-    assert_eq!(&encoded[8..10], &7u16.to_le_bytes(), "expected v7 header");
+    assert_eq!(&encoded[8..10], &8u16.to_le_bytes(), "expected v8 header");
     // Decoded program must verify and execute identically without re-parsing!
     let decoded = decode_package(&encoded).expect("decode MORABC02");
     assert_eq!(decoded.opt_level, 2);
@@ -147,6 +147,19 @@ fn stale_bytecode_version_is_rejected_before_any_decode() {
             "serialization error: corrupt MORABC02 bytecode: unsupported bytecode version 6 (expected {BYTECODE_VERSION})"
         ),
         "old v6 must be rejected by the version gate, not checksum or payload decoding"
+    );
+
+    let old_v7 = include_bytes!("../../tests/fixtures/r5_ssa_equivalence_v7.morac");
+    assert_eq!(&old_v7[..8], BYTECODE_MAGIC.as_slice());
+    assert_eq!(u16::from_le_bytes([old_v7[8], old_v7[9]]), 7);
+
+    let err_v7 = decode_package(old_v7).expect_err("old v7 bytecode must be rejected");
+    assert_eq!(
+        err_v7.to_string(),
+        format!(
+            "serialization error: corrupt MORABC02 bytecode: unsupported bytecode version 7 (expected {BYTECODE_VERSION})"
+        ),
+        "old v7 must be rejected by the version gate, not checksum or payload decoding"
     );
 }
 

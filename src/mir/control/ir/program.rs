@@ -21,9 +21,9 @@ pub struct BasicBlock {
 #[derive(Debug, Clone)]
 pub struct ControlFunction {
     pub id: FnId,
-    pub name: Option<SymId>,
+    pub name: Option<SymbolId>,
     pub kind: FunctionKind,
-    pub params: Vec<SymId>,
+    pub params: Vec<SymbolId>,
     /// Wave 3 Stage 3C: `param_has_default[i] == true` when parameter `i` has a default initializer
     /// lowered into the entry prologue via `IsMissingArg`.
     pub param_has_default: Vec<bool>,

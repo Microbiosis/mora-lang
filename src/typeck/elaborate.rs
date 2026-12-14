@@ -290,6 +290,9 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                                 .collect(),
                         };
                         let sym = results.symbols_mut().intern(name);
+                        for field in fields {
+                            let _ = results.symbols_mut().intern(&field.name);
+                        }
                         let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.struct_defs.insert(
                             name.clone(),
@@ -324,12 +327,42 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                                 .collect(),
                         };
                         let sym = results.symbols_mut().intern(name);
+                        for variant in variants {
+                            let _ = results.symbols_mut().intern(&variant.name);
+                        }
                         let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.enum_defs.insert(
                             name.clone(),
                             "<local>".to_string(),
                             definition,
                         );
+                    }
+                    HirStmtKind::Let { name, .. }
+                    | HirStmtKind::TypeAlias { name, .. }
+                    | HirStmtKind::KernelDef { name, .. }
+                    | HirStmtKind::EffectSig { name, .. }
+                    | HirStmtKind::Worker { name, .. } => {
+                        let _ = results.symbols_mut().intern(name);
+                    }
+                    HirStmtKind::Loop { var, .. } => {
+                        let _ = results.symbols_mut().intern(var);
+                    }
+                    HirStmtKind::FnDef { name, params, .. } => {
+                        let _ = results.symbols_mut().intern(name);
+                        for param in params {
+                            let _ = results.symbols_mut().intern(&param.name);
+                        }
+                    }
+                    HirStmtKind::TraitDef { name, methods, .. } => {
+                        let _ = results.symbols_mut().intern(name);
+                        for method in methods {
+                            let _ = results.symbols_mut().intern(&method.name);
+                        }
+                    }
+                    HirStmtKind::ImplDef { methods, .. } => {
+                        for method in methods {
+                            let _ = results.symbols_mut().intern(&method.name);
+                        }
                     }
                     HirStmtKind::Public { names, decl } => {
                         let interned_names = names

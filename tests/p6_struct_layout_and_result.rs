@@ -466,8 +466,8 @@ res
     let wire = std::fs::read(&morac_path).expect("read .morac wire bytes");
     assert_eq!(&wire[..8], b"MORABC02", "expected MORABC02 header");
     let ver = u16::from_le_bytes([wire[8], wire[9]]);
-    assert_eq!(BYTECODE_VERSION, 7, "codec version must remain v7");
-    assert_eq!(ver, BYTECODE_VERSION, "expected MORABC02 version 7");
+    assert_eq!(BYTECODE_VERSION, 8, "codec version must remain v8");
+    assert_eq!(ver, BYTECODE_VERSION, "expected MORABC02 version 8");
 
     std::fs::remove_file(&src_path).expect("remove source to prove zero-source execution");
 

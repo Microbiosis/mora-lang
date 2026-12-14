@@ -379,9 +379,10 @@ impl<'a> VmEngine<'a> {
                     for (idx, meta) in child_program.globals.iter().enumerate() {
                         let guard = child_globals[idx].lock();
                         if guard.1 {
-                            exports.push((meta.name.clone(), guard.0.clone()));
-                            let symbol_name = child_program.symbols.resolve(meta.sym);
-                            if symbol_name != meta.name {
+                            let primary_name = child_program.symbols.resolve(meta.name_sym);
+                            exports.push((primary_name.to_string(), guard.0.clone()));
+                            if meta.sym != meta.name_sym {
+                                let symbol_name = child_program.symbols.resolve(meta.sym);
                                 exports.push((symbol_name.to_string(), guard.0.clone()));
                             }
                         }
@@ -1089,9 +1090,11 @@ impl<'a> VmEngine<'a> {
             CallFrame::Script(sf) => Some(sf),
             _ => None,
         }) {
-            for (idx, meta) in caller.program.globals.iter().enumerate() {
-                if meta.name == name {
-                    return Some(caller.globals[idx].lock().0.clone());
+            if let Some(target_sym) = caller.program.symbols.lookup(name) {
+                for (idx, meta) in caller.program.globals.iter().enumerate() {
+                    if meta.name_sym == target_sym {
+                        return Some(caller.globals[idx].lock().0.clone());
+                    }
                 }
             }
             if let Some(v) = caller.globals.get_import(name) {
@@ -1229,7 +1232,7 @@ impl<'a> VmEngine<'a> {
         &mut self,
         pf: &mut ParallelFrame,
         workers: &[(
-            crate::mir::control::SymId,
+            crate::mir::control::SymbolId,
             FnId,
             Vec<crate::mir::control::CaptureSource>,
         )],
@@ -1317,7 +1320,7 @@ impl<'a> VmEngine<'a> {
                 if w_val != base_globals_vals[slot].0 {
                     let strat = strategies
                         .as_ref()
-                        .and_then(|s| s.get(&meta.name))
+                        .and_then(|s| s.get(pf.program.symbols.resolve(meta.name_sym)))
                         .unwrap_or(&MergeStrategy::LastWriteWins);
                     let mut guard = pf.globals[slot].lock();
                     guard.0 = Value::merge(guard.0.clone(), w_val, strat);
@@ -2874,6 +2877,7 @@ impl<'a> VmEngine<'a> {
                 let bindings = match_pattern_slot(
                     &mut frame.regs[val.0 as usize],
                     &pattern,
+                    &frame.program.symbols,
                     can_move && dead_on_taken_arm,
                 );
                 if kill(0) && !(can_move && dead_on_taken_arm && bindings.is_some()) {

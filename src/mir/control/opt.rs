@@ -72,7 +72,7 @@ impl Default for OptLevel {
 use super::ir::{
     BasicBlock, BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlFunction, ControlInst,
     ControlProgram, ControlTerminator, FunctionKind, GlobalSlot, KillMask, LocalSlot, Purity,
-    SymId, SymbolTable, UnaryOp, VReg, verify_program,
+    SymbolId, SymbolTable, UnaryOp, VReg, verify_program,
 };
 
 /// Optimize every function in `prog` at the requested [`OptLevel`], and run the P6-1 Perceus /
@@ -1545,7 +1545,7 @@ fn coalesce_struct_projection_loads(
                 continue;
             }
 
-            let mut ordered_projs: Vec<(usize, SymId)> = Vec::new();
+            let mut ordered_projs: Vec<(usize, SymbolId)> = Vec::new();
             for (_, _, projections) in &group {
                 for &p in projections {
                     if let ControlInst::ProjectField { field, .. } = &block.insts[p] {
@@ -1554,7 +1554,7 @@ fn coalesce_struct_projection_loads(
                 }
             }
             ordered_projs.sort_unstable_by_key(|&(p, _)| p);
-            let mut distinct: Vec<SymId> = ordered_projs.iter().map(|&(_, s)| s).collect();
+            let mut distinct: Vec<SymbolId> = ordered_projs.iter().map(|&(_, s)| s).collect();
             distinct.sort_unstable();
             distinct.dedup();
             if distinct.len() != ordered_projs.len() {

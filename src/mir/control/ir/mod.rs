@@ -1,7 +1,7 @@
 //! v0.110.0: Canonical explicit-CFG Control SSA IR（ControlProgram / ControlFunction）。
 //!
 //! 本目录按职责拆分为三个文件（纯移动，行为不变）：
-//! - `mod.rs`：符号/存储索引类型（SymId / VReg / LocalSlot / ...）、BuiltinFnId、
+//! - `mod.rs`：符号/存储索引类型（SymbolId / VReg / LocalSlot / ...）、BuiltinFnId、
 //!   指令共用的辅助枚举（Purity / ControlConst / CalleeTarget / CompiledPattern / ...）；
 //! - `inst.rs`：指令与控制终结符（ControlInst / ControlTerminator / KillMask）；
 //! - `program.rs`：函数/程序结构与 CFG 验证（BasicBlock / ControlFunction /
@@ -11,19 +11,16 @@
 //! - Explicit BasicBlock + structured ControlTerminator: no linear pc jump patching,
 //!   no fragile Phi edge reconstruction.
 //! - Compile-time symbol & storage resolution: locals -> LocalSlot, closed-over vars ->
-//!   UpvalueSlot, module-top declarations -> GlobalSlot, dynamic globals -> SymId.
+//!   UpvalueSlot, module-top declarations -> GlobalSlot, dynamic globals -> SymbolId.
 //! - Explicit Purity classification so optimization passes (DCE / GVN / LICM) never
 //!   reorder or hoist trapping, effectful, or mutable-storage operations.
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
 use crate::common::builtins::BuiltinKind;
+pub use crate::common::ids::{SymbolId, SymbolTable};
 use crate::common::{BinaryOp, ScalarValue};
 use crate::mir::control::error::{VerifyError, VerifyResult};
-
-/// Interned identifier index within a [`ControlProgram`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
-pub struct SymId(pub u32);
 
 /// Index of a [`BasicBlock`] inside a [`ControlFunction`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -48,64 +45,6 @@ pub struct UpvalueSlot(pub u16);
 /// Module-level statically declared global slot index.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct GlobalSlot(pub u16);
-
-/// String interner mapping symbol names to compact copyable [`SymId`]s.
-#[derive(Debug, Clone, Default)]
-pub struct SymbolTable {
-    names: Vec<String>,
-    index: HashMap<String, SymId>,
-}
-
-impl SymbolTable {
-    /// Create an empty symbol table.
-    pub fn new() -> Self {
-        Self::default()
-    }
-
-    /// Intern `name` and return its canonical [`SymId`].
-    pub fn intern(&mut self, name: &str) -> SymId {
-        if let Some(&id) = self.index.get(name) {
-            return id;
-        }
-        let id = SymId(self.names.len() as u32);
-        let owned = name.to_string();
-        self.names.push(owned.clone());
-        self.index.insert(owned, id);
-        id
-    }
-
-    /// Resolve a [`SymId`] back to its string slice.
-    pub fn resolve(&self, id: SymId) -> &str {
-        self.names
-            .get(id.0 as usize)
-            .map(String::as_str)
-            .unwrap_or("<unknown>")
-    }
-
-    /// Number of interned symbols.
-    pub fn len(&self) -> usize {
-        self.names.len()
-    }
-
-    /// Return whether no symbols have been interned.
-    pub fn is_empty(&self) -> bool {
-        self.names.is_empty()
-    }
-
-    /// Borrow the ordered slice of interned symbol names for deterministic binary serialization.
-    pub(crate) fn as_slice(&self) -> &[String] {
-        &self.names
-    }
-
-    /// Reconstruct a [`SymbolTable`] preserving exact [`SymId`] ordering from serialized names.
-    pub(crate) fn from_names(names: Vec<String>) -> Self {
-        let mut index = HashMap::with_capacity(names.len());
-        for (i, name) in names.iter().enumerate() {
-            index.insert(name.clone(), SymId(i as u32));
-        }
-        Self { names, index }
-    }
-}
 
 /// Exhaustive compile-time IDs for Mora's built-in free functions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
@@ -367,7 +306,7 @@ pub enum CaptureSource {
 /// Descriptor for one captured upvalue slot in a [`ControlFunction`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct UpvalueDesc {
-    pub sym: SymId,
+    pub sym: SymbolId,
     pub source: CaptureSource,
     /// When true, outer local uses an interior-mutable `UpvalueCell` shared across capture boundaries.
     pub shared: bool,
@@ -388,8 +327,8 @@ pub enum GlobalKind {
 /// Metadata entry for one module-level [`GlobalSlot`].
 #[derive(Debug, Clone)]
 pub struct GlobalMeta {
-    pub sym: SymId,
-    pub name: String,
+    pub sym: SymbolId,
+    pub name_sym: SymbolId,
     pub exported: bool,
     pub kind: GlobalKind,
 }
@@ -404,7 +343,7 @@ pub enum CalleeTarget {
     /// Indirect call through a value register (closure, continuation, task value, compose/curry).
     Value(VReg),
     /// Dynamic symbol fallback for imported names or `Trait::new("...")`.
-    DynGlobal(SymId),
+    DynGlobal(SymbolId),
 }
 
 /// Structured binding destination for a compiled pattern.
@@ -412,7 +351,7 @@ pub enum CalleeTarget {
 pub enum PatternTarget {
     Local(LocalSlot),
     Global(GlobalSlot),
-    Dyn(SymId),
+    Dyn(SymbolId),
     Discard,
 }
 
@@ -439,23 +378,23 @@ pub enum CompiledPattern {
         tail: Box<CompiledPattern>,
     },
     Dict {
-        required: Vec<(String, CompiledPattern)>,
+        required: Vec<(SymbolId, CompiledPattern)>,
         rest: bool,
     },
     TypeAscription {
-        ty_name: String,
+        ty_sym: SymbolId,
         inner: Box<CompiledPattern>,
     },
     /// Wave 3 Stage 3C: Enum variant pattern (`Enum::Variant(p1, p2)`).
     Variant {
-        enum_name: Option<String>,
-        variant: String,
+        enum_sym: Option<SymbolId>,
+        variant_sym: SymbolId,
         fields: Vec<CompiledPattern>,
     },
     /// Wave 3 Stage 3C: Nominal struct destructuring pattern (`Point { x: a, .. }`).
     Struct {
-        name: String,
-        fields: Vec<(String, CompiledPattern)>,
+        name_sym: SymbolId,
+        fields: Vec<(SymbolId, CompiledPattern)>,
         rest: bool,
     },
 }
@@ -476,7 +415,7 @@ pub enum ControlSliceAxis {
 /// Wave 3 Stage 3C: Compiled struct field descriptor in `ControlInst::RegisterStruct`.
 #[derive(Debug, Clone)]
 pub struct ControlStructField {
-    pub name: SymId,
+    pub name: SymbolId,
     pub type_name: String,
     pub default_fn: Option<FnId>,
     pub tags: Vec<(String, String)>,
@@ -485,8 +424,8 @@ pub struct ControlStructField {
 /// Wave 3 Stage 3C: Compiled trait method descriptor in `ControlInst::RegisterTrait`.
 #[derive(Debug, Clone)]
 pub struct ControlTraitMethod {
-    pub name: SymId,
-    pub params: Vec<(SymId, Option<String>)>,
+    pub name: SymbolId,
+    pub params: Vec<(SymbolId, Option<String>)>,
     pub return_type: Option<String>,
     pub has_self: bool,
     pub default_fn: Option<FnId>,
@@ -495,7 +434,7 @@ pub struct ControlTraitMethod {
 /// Wave 3 Stage 3C: Compiled impl method descriptor in `ControlInst::RegisterImpl`.
 #[derive(Debug, Clone)]
 pub struct ControlImplMethod {
-    pub name: SymId,
+    pub name: SymbolId,
     pub fn_id: FnId,
     pub has_self: bool,
 }
@@ -504,7 +443,7 @@ pub struct ControlImplMethod {
 #[derive(Debug, Clone)]
 pub enum ParallelSegment {
     /// Batch of concurrent `worker` bodies executed in declaration order for deterministic merge.
-    WorkerBatch(Vec<(SymId, FnId, Vec<CaptureSource>)>),
+    WorkerBatch(Vec<(SymbolId, FnId, Vec<CaptureSource>)>),
     /// Non-worker statement segment run sequentially on the caller scope.
     Sequential(FnId, Vec<CaptureSource>),
 }
@@ -515,13 +454,13 @@ pub enum ControlSpawnTarget {
     Call {
         target: CalleeTarget,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     MethodCall {
         receiver: VReg,
-        method: SymId,
+        method: SymbolId,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     Callable(VReg),
 }

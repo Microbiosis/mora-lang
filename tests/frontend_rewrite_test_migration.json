@@ -1645,11 +1645,11 @@
       "related_item": "Task R5-1"
     },
     {
-      "test_name": "tests/bytecode_v7.rs::v7_roundtrips_and_v6_is_rejected_before_decode",
+      "test_name": "tests/bytecode_v7.rs::v8_roundtrips_and_v6_v7_are_rejected_before_decode",
       "category": "added",
       "added_kind": "new_coverage",
-      "reason": "R5-1 verifies checksummed v7 zero-source execution and checksum-valid v6 rejection at the version gate before payload decoding.",
-      "related_item": "Task R5-1"
+      "reason": "Phase 6 P6-14 (OD-2 Option A, superseding R5-1 v7 check) verifies checksummed v8 zero-source execution with SymbolId GlobalMeta/CompiledPattern and checksum-valid v6/v7 rejection at the version gate before payload decoding.",
+      "related_item": "Phase 6 P6-14 / ADR §4.1, §10, §13.1 #6"
     },
     {
       "test_name": "tests/common_builtins.rs::builtin_kind_lookup_preserves_free_names_module_prefixes_and_display",
@@ -5633,6 +5633,27 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-3 adds contract coverage verifying Substitution::apply_id caching and invalidation, interned ShapeId/DeviceId/EffectRowId solver mappings, HMInference owned TypeArena and SymbolTable, and SymbolId/TypeId TypeEnv.",
       "related_item": "Phase 6 P6-3 / ADR §4.1, §6.2"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::symbol_id_and_symbol_table_have_single_home_in_common_ids",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-12 guards that duplicate SymId is deleted across src/ and SymbolTable has a single home in src/common/ids.rs.",
+      "related_item": "Phase 6 P6-12 / ADR §4.1"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::lowering_preserves_typeck_symbol_ids_into_control_program",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-13 verifies ProgramLowerer seeds ControlProgram::symbols from TypeckResults::symbols so SymbolIds remain identical across typeck and lowering.",
+      "related_item": "Phase 6 P6-13 / ADR §4.1"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::ir_global_meta_and_compiled_pattern_use_symbol_id_not_raw_strings",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-14 guards that GlobalMeta and CompiledPattern store SymbolId rather than raw String symbol names.",
+      "related_item": "Phase 6 P6-14 / ADR §4.1"
     }
   ]
 }

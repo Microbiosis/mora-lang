@@ -204,9 +204,14 @@ fn d386_pub_fn_census_scale_is_stable() {
     // by `tests/typeck_results_contract.rs`; wiring also consumes 5 P6-1 `TypeArena` methods in
     // `src/`, reducing zero-ref in `src/` from 46 to 41 (within [20, 60]). Measured census: 820;
     // upper bound moves tightly from 810 to 825.
+    // Phase 6 P6-10 adds 3 audited module-aware core entry points
+    // (`check_program_with_modules`, `check_program_with_imported`, `check_module`) required
+    // by ADR §6.1 and §2.2, all wired in production by the P6-11 cutover in
+    // `src/typeck/elaborate.rs` and `src/typeck/modules/hir.rs`. Measured census: 826;
+    // upper bound moves tightly from 825 to 830.
     assert!(
-        (250..=825).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 825] —— 源码树结构变了？",
+        (250..=830).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 830] —— 源码树结构变了？",
         c.len()
     );
 }

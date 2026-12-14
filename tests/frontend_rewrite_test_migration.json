@@ -5759,6 +5759,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-9 verifies that a Skolem introduced by unpack cannot escape its body and that the full statement checker covers let-mut, assignment, while, and return over parsed HIR.",
       "related_item": "Phase 6 P6-9 / ADR §6.1"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_checks_all_ten_conformance_fixtures_with_populated_interned_results",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-10 verifies that the module-aware core entry point checks all ten conformance fixtures with zero errors and populated interned result tables.",
+      "related_item": "Phase 6 P6-10 / ADR §6.1"
     }
   ]
 }

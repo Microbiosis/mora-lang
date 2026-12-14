@@ -156,10 +156,6 @@ impl Checker<'_> {
             HirExprKind::Binary { left, op, right } => {
                 self.infer_binary(left, *op, right, expr.span.span)
             }
-            _ => Err(CoreError::unsupported_expr(
-                expr.span.span,
-                "expression variant is not supported by the bidirectional core",
-            )),
         }
     }
 

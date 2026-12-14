@@ -204,10 +204,6 @@ impl Checker<'_> {
             | HirExprKind::Unpack { .. }
             | HirExprKind::Pipe { .. }
             | HirExprKind::Quasiquote { .. } => self.check_via_infer(expr, &expected_resolved),
-            _ => Err(CoreError::unsupported_expr(
-                expr.span.span,
-                "expression variant is not supported by the bidirectional core",
-            )),
         }
     }
 

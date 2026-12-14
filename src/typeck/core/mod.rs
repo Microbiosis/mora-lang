@@ -14,6 +14,7 @@ mod check;
 mod control;
 pub(crate) mod diagnostics;
 mod env;
+mod finish;
 mod generalize;
 mod infer;
 pub(crate) mod method_dispatch;
@@ -47,6 +48,7 @@ use crate::common::types::{
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::ImportedModuleInfo;
 use crate::hir::{HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdRef};
+use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 use crate::typeck::rules::effects::{
     EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
     collect_effect_receiver_tables, effect_row_only, let_binding_type, precompute_fn_effect_rows,
@@ -127,37 +129,88 @@ pub struct CoreCheckOutput {
 /// Check a whole [`HirProgram`] in program mode (explicit user `any` annotations
 /// allowed per ADR §6.3, multi-error accumulation with internal recovery).
 pub fn check_program(program: &HirProgram) -> CoreCheckOutput {
-    let mut arena = TypeArena::new();
-    let mut checker = Checker::new_program(&mut arena);
-    checker.run_program_body(program);
-    let symbols = checker.env.symbols().clone();
-    let recorded_exprs = std::mem::take(&mut checker.recorded_exprs);
-    let recorded_bindings = std::mem::take(&mut checker.recorded_bindings);
-    let errors = std::mem::take(&mut checker.errors);
-    let diagnostics = std::mem::take(&mut checker.diagnostics);
-    let mut subst = checker.inference.subst.clone();
-    drop(checker);
+    check_program_with_imported(program, &ImportedModuleSymbols::default())
+}
 
-    let mut results = TypeckResults::with_arena(arena, symbols);
-    for (id, raw_id) in recorded_exprs {
-        let resolved = subst.apply_id(results.arena_mut(), raw_id);
-        let _ = results.insert_expr_type_id(id, resolved);
+/// Check a whole program together with a virtual module table (tests and bundles).
+pub fn check_program_with_modules(
+    program: &HirProgram,
+    virtual_modules: Option<&VirtualModules>,
+) -> CoreCheckOutput {
+    let (imported, infos, import_errors) =
+        crate::typeck::modules::hir::collect_imported_symbols_hir_with_infos(
+            program,
+            virtual_modules,
+        );
+    let mut output = check_program_with_imported(program, &imported);
+    output.imported_infos = infos;
+    if !import_errors.is_empty() {
+        // Import diagnostics precede root-program diagnostics, matching the pipeline's
+        // error ordering.
+        let mut errors = import_errors;
+        errors.append(&mut output.errors);
+        output.errors = errors;
     }
-    for (id, raw_id) in recorded_bindings {
-        let resolved = subst.apply_id(results.arena_mut(), raw_id);
-        let _ = results.insert_binding_id(id, resolved);
-    }
-    CoreCheckOutput {
-        results,
-        errors,
-        diagnostics,
-        top_bindings: Vec::new(),
-        fn_effect_rows: HashMap::new(),
-        method_effect_rows: HashMap::new(),
-        method_dispatch_rows: HashMap::new(),
-        imported_infos: Vec::new(),
-        known_named_types: HashSet::new(),
-    }
+    output
+}
+
+/// Check a whole program against an already resolved import symbol table.
+pub fn check_program_with_imported(
+    program: &HirProgram,
+    imported: &ImportedModuleSymbols,
+) -> CoreCheckOutput {
+    let mut output = run_inference(program, imported);
+    output.known_named_types = crate::typeck::modules::collect_known_named_types(program, imported);
+    output
+}
+
+/// Check one imported module body against its resolved import symbol table.
+pub fn check_module(program: &HirProgram, imported: &ImportedModuleSymbols) -> CoreCheckOutput {
+    run_inference(program, imported)
+}
+
+/// The single inference run behind every checker entry point.
+fn run_inference(program: &HirProgram, imported: &ImportedModuleSymbols) -> CoreCheckOutput {
+    let (local_types, local_effects) =
+        crate::typeck::rules::effects::program_type_and_effect_names(program);
+    let imported_types = imported
+        .struct_defs
+        .iter()
+        .map(|(name, _)| name.clone())
+        .chain(imported.enum_defs.iter().map(|(name, _)| name.clone()))
+        .chain(imported.trait_defs.keys().cloned())
+        .chain(imported.type_alias_names.iter().cloned())
+        .collect::<Vec<_>>();
+    let imported_effects = imported
+        .effect_signatures
+        .iter()
+        .map(|(name, _)| name.clone())
+        .collect::<Vec<_>>();
+    let collisions = crate::typeck::rules::effects::visible_name_collisions(
+        &local_types,
+        &local_effects,
+        &imported_types,
+        &imported_effects,
+    );
+
+    let mut arena = TypeArena::new();
+    let mut checker = Checker::with_imports(&mut arena, imported);
+    checker.run_program_body(program);
+    let state = checker.into_finish_state();
+    let mut output = finish::build_output(arena, state);
+    output.errors.splice(
+        0..0,
+        collisions
+            .into_iter()
+            .map(|name| TypeError::new(0, format!("effect/type name collision for `{name}`"))),
+    );
+    output
+        .diagnostics
+        .extend(crate::typeck::rules::numeric::lint_untrusted_conversions(
+            program,
+            &output.results,
+        ));
+    output
 }
 
 /// A fail-closed error produced by the bidirectional core.
@@ -182,15 +235,6 @@ pub enum CoreErrorKind {
 }
 
 impl CoreError {
-    pub(super) fn unsupported_expr(span: Span, detail: impl Into<String>) -> Self {
-        Self {
-            span,
-            source_span: None,
-            kind: CoreErrorKind::UnsupportedHir(detail.into()),
-            code: "E3004",
-        }
-    }
-
     pub(super) fn unsupported_stmt(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,

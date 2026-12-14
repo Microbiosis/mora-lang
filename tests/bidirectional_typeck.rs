@@ -866,3 +866,42 @@ let total: int = sum_to(5)
     let stmt_out = mora::typeck::core::check_program(&stmt_prog);
     assert!(stmt_out.errors.is_empty(), "errors: {:?}", stmt_out.errors);
 }
+
+#[test]
+fn core_checks_all_ten_conformance_fixtures_with_populated_interned_results() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/conformance");
+    let mut fixtures: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read tests/conformance")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "mora"))
+        .collect();
+    fixtures.sort();
+    assert_eq!(fixtures.len(), 10, "expected 10 conformance fixtures");
+
+    for path in fixtures {
+        let src = std::fs::read_to_string(&path).expect("read fixture");
+        let mut ids = NodeIdGen::new();
+        let hir = mora::hir::parse_hir(&src, &mut ids)
+            .unwrap_or_else(|e| panic!("parse {}: {:?}", path.display(), e));
+        let expanded = mora::r#macro::expand_macros(hir, &mut ids)
+            .unwrap_or_else(|e| panic!("macro {}: {:?}", path.display(), e));
+        let out = mora::typeck::core::check_program_with_modules(&expanded, None);
+        assert!(
+            out.errors.is_empty(),
+            "core errors on {}: {:?}",
+            path.display(),
+            out.errors
+        );
+        assert!(
+            !out.results.arena().is_empty(),
+            "arena must be populated for {}",
+            path.display()
+        );
+        assert!(
+            !out.results.symbols().is_empty(),
+            "symbol table must be populated for {}",
+            path.display()
+        );
+    }
+}

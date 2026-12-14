@@ -310,12 +310,7 @@ tests/compile_differential.rs。
 
 ## 10. 性能与门禁基线
 
-当前规范门禁以 2026-12-14 依赖收敛与 ACP review 修复复验为准：完整日志保存在
-`target/dependency-convergence-check-resume.log`、`target/dependency-convergence-focused-guards-resume.log`、
-`target/dependency-convergence-whitelist-resume.log`、`target/dependency-convergence-fmt-resume.log`、
-`target/dependency-convergence-clippy-resume.log` 与 `target/dependency-convergence-all-targets-resume.log`；
-汇总见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/acp-review-fix-brief.md` 与实施报告。本节不把某一次测试数量
-冻结为语言契约；数量必须与日志和 A10 迁移台账一致。
+当前规范门禁可通过第 9 节与本仓库已提交命令在任意干净工作树上按需复现（`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets -j 1 --no-fail-fast`、`scripts/measure_example_memory.ps1` 与各聚焦守卫）；历史上位于 `.gitignore` 的 `target/` 下的构建日志已由授权构建清理脚本移除，不再作为仓库内持久文件引用。当前集成进度与实测汇总见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/integration-progress.md` 与 `plan-conformance-fix-report.md`。本节不把某一次测试数量冻结为语言契约；数量必须与实时复验结果及 A10 迁移台账一致。
 
 | 指标 | 判据 |
 |---|---|

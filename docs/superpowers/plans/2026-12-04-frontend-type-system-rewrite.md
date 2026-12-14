@@ -40,8 +40,8 @@
 | `src/hir/**` | Owned HIR, identity, spans, type syntax, walk and typed program |
 | `src/typeck/core/**` | Bidirectional `check`/`infer`, HM generalization, environments |
 | `src/typeck/rules/{numeric,tensor,effects,traits,builtins}.rs` | Domain-owned type rules |
-| `src/typeck/modules/{graph,source,rules}.rs` | Compile-time ModuleGraph and library rules |
-| `src/typeck/macros/{template,expand,hygiene}.rs` | Compile-time hygienic macro expansion |
+| `src/typeck/modules/{graph,source,library_rules}.rs` | Compile-time ModuleGraph and library rules |
+| `src/hir/macros/template.rs`, `src/macro/{expand,hygiene}.rs` | Compile-time hygienic macro templates (HIR) and expansion/hygiene algorithms (`macro` layer) |
 | `src/mir/control/lower/**` | Lowers only from `TypedHirProgram` plus `common::TypeckResults` |
 | `src/lsp/analysis.rs`, `src/lsp/document.rs` | Read-only analysis snapshots and incremental CST updates |
 | `tests/defect_probe_gates.rs`, `tests/fixtures/defect_probes/manifest.json` | 70-probe layered gate |

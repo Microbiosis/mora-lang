@@ -408,6 +408,7 @@ let callback: fn(int) -> int io
 - `CUTOVER_COMPLETE = true` 表示既有 C2d 结构收口基线，不表示本重写进度；R0–R5 进度只记录在 Descriptive 迁移计划。
 - 本重写的完成判据是 §13 不变量与迁移计划 A1–A12。
 - R5 必须在单一变更集内完成新栈接线、旧路径删除、守卫翻转、字节码 v7 与相位机制退役；`CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 一并删除，§3.1 完整逻辑层白名单、无 `SourceCompiler`、v7 拒绝旧版等永久结构断言折叠为 `core_architecture_guard` 的常驻断言。
+  - **已登记执行偏离（2026-12-14）**：实际实施中 R5-4 Step 0 的交互式 rebase 未获授权，因此 R5 切面与后续收敛作为多个有序提交落入 `main`——切面提交 `e5a7aa4`（R5-1 v7）、`cdb4ac9`/`1cd8abe`/`83f7083`（R5-2 单次生产切换）、`01475ee`（R5-3 相位退役），以及其后完成的依赖白名单收敛与收口提交 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`。由于这些提交已进入已发布的 `main` 历史，按仓库不可改写已发布历史原则保留多提交轨迹，不回溯压平；下述 §13.1 全部 12 项永久结构不变量在当前 `main` 上已完整成立并由常驻守卫强制执行。
 
 1. 所有静态可判定错误在编译期拒绝，不得以运行期兜底或隐式降级掩盖。
 2. `TypeckResults` 位于 `common`，由 `typeck` 生产、`mir/lower` 强制消费；结论缺失必须 fail closed。
@@ -476,23 +477,23 @@ let callback: fn(int) -> int io
 - [x] `tests/p6_perceus_fbip_reuse.rs`：删除 `chunk.preserve_globals_at_exit` / `!script.preserve_globals_at_exit` 断言并迁移到新所有权语义。
 - [x] `tests/unit_stmt_regfile.rs`：移除 `ControlProgram` 构造中的 `preserve_globals_at_exit` 字段。
 - [x] `src/test_support.rs`：更新 `placeholder_control`，不再构造该字段。
-- [ ] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。
+- [x] R0 交付迁移计划 §3.9 的 R5 守卫形态预演清单，明确删除、保留与新增断言。（已交付：`docs/superpowers/plans/2026-12-04-r5-guard-shape.md` 与迁移计划 §3.9。）
 - [x] `tests/core_architecture_guard.rs`：以 §3.1 完整逻辑层白名单替换依赖禁止边，覆盖 `crate::`/`mora::`、raw identifier、生产文件 total mapping、未知层、未列边、逻辑环与生产 `test_support` 依赖；同步 §4.2 API 签名、`TypeckResults` home、宏单轨、v7 与旧栈删除断言；phase 常量/ALLOW/完成判据已删除并改写为常驻结构断言。
-- [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。
+- [ ] `tests/conformance_matrix.rs` 与 `tests/conformance/*.mora`：迁移 10 个范式到新语法，删除 `SourceCompiler` 注入并改为预编译模块，增加结论消费断言。（未勾原因：10 枚 fixture 已迁至 v2 且无 `SourceCompiler`，但 `tests/conformance_matrix.rs` 仍把 `Elaborate` 标为 `AssertedTransitional` 而非结论消费/fail-closed 断言、跳过 `Vm` 与 `Lsp` 段，且 `REQUIRED_SOURCE` 仍匹配 fixture 注释中的 `"task "` 与 `"! pure"`。）
 - [x] `tests/test_classification.json`：登记新测试并重新分类受契约变更影响的旧测试。
-- [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1 登记测试删除/迁移，断言登记数等于基线差值且原因非空。
-- [ ] `tests/agent_context_authority.rs`：增加 Accepted ADR / Descriptive 计划分离与文档状态守卫。
-- [ ] `tests/doc_link_hygiene.rs`：覆盖新 ADR、迁移计划与更新后的本地链接。
-- [ ] `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs`：覆盖新 CST/HIR 身份、无损与增量不变量。
-- [ ] `tests/strong_typing.rs`、`tests/type_soundness.rs`：迁移静态拒绝、Unknown/Error、dict、数值与效果行用例。
-- [ ] `tests/defect_probe_gates.rs` 与 `tests/fixtures/defect_probes/manifest.json`：70 个探针分层门禁化。
-- [ ] `tests/lowering_typed_results.rs`：证明关键类型结论被消费，缺失时 fail closed。
-- [ ] `tests/macro_hygiene.rs`、`tests/module_graph.rs`、`tests/bytecode_v7.rs`、`tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs`：新增对应契约测试。
-- [ ] `tests/library_module_rules.rs`：增加库模块 HIR 顶层节点白名单断言；允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。
-- [ ] `tests/runtime_precompiled_only.rs`：覆盖所有 `mod`/`use` 模块依赖编译期闭合、运行期零源码读取，以及 `SourceCompiler`/`eval`/运行期代码数据入口不存在。
-- [ ] `tests/e2e*.rs`、`tests/*eval*.rs`、`tests/*quasiquote*.rs` 与对应 fixtures：按迁移 manifest 改为预编译形态或逐条登记删除。
-- [ ] `tests/p6_struct_layout_and_result.rs` 及其它硬编码 v6 的测试：迁移到 v7 fixture，保留旧版本拒绝断言。
-- [ ] `std/manifest.json`：如能力或模块承诺变化，同步声明与验证提交。
+- [x] `tests/frontend_rewrite_test_migration.json` 与 A10 守卫：按迁移计划 §4.1/§4.3 登记测试删除/迁移，断言登记数等于基线差值且原因非空（2026-12-14 已按 §4.3 规则 5 完成 R5 后一次性正式重置并接入实时仓库对账）。
+- [x] `tests/agent_context_authority.rs`：增加 Accepted ADR / Descriptive 计划分离与文档状态守卫。（已覆盖 `ADR-frontend-type-system-rewrite` / 迁移计划分离、可满足的 40-hex 祖先提交戳校验与架构白名单表一致断言。）
+- [x] `tests/doc_link_hygiene.rs`：覆盖新 ADR、迁移计划与更新后的本地链接。（已覆盖 `FRONTEND_ADR`、`MIGRATION_PLAN`、`DOCS_INDEX` 本地链接与 `active_docs_source_links_exist`。）
+- [ ] `tests/cst_format.rs`、`tests/hir_identity.rs`、`tests/hir_incremental.rs`：覆盖新 CST/HIR 身份、无损与增量不变量。（未勾原因：`tests/cst_format.rs`、`tests/cst_format_v2.rs`、`tests/hir_identity.rs`、`tests/hir_identity_v2.rs`、`tests/cst_incremental.rs` 与 `tests/lsp_incremental.rs` 均已落地通过，但未创建字面文件 `tests/hir_incremental.rs`，因按本 ADR §3/§9 仅 CST 增量重解析、HIR 采用全量确定性重建。）
+- [x] `tests/strong_typing.rs`、`tests/type_soundness.rs`：迁移静态拒绝、Unknown/Error、dict、数值与效果行用例。（两文件已迁至 v2 并通过，并与 `numeric_cast_result`、`dict_index_nullable`、`effect_row_spec`、`any_policy` 配套覆盖。）
+- [x] `tests/defect_probe_gates.rs` 与 `tests/fixtures/defect_probes/manifest.json`：70 个探针分层门禁化。（70 枚 fixture 与 70 条分类 manifest 逐条门禁通过。）
+- [x] `tests/lowering_typed_results.rs`：证明关键类型结论被消费，缺失时 fail closed。（25 项 Contract 测试验证方法/trait/效果/Tensor/常量/内建证据消费与篡改 fail closed。）
+- [x] `tests/macro_hygiene.rs`、`tests/module_graph.rs`、`tests/bytecode_v7.rs`、`tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs`：新增对应契约测试。（5 个测试文件均已落地分类并通过。）
+- [x] `tests/library_module_rules.rs`：增加库模块 HIR 顶层节点白名单断言；允许私有/`pub` 声明与 `pub` 编译期常量，拒绝私有 `let`/`let mut`、非 `pub` 常量与 `fn main`。（11 项 Contract 测试全部覆盖。）
+- [x] `tests/runtime_precompiled_only.rs`：覆盖所有 `mod`/`use` 模块依赖编译期闭合、运行期零源码读取，以及 `SourceCompiler`/`eval`/运行期代码数据入口不存在。（8 项 Contract 测试全部覆盖。）
+- [x] `tests/e2e*.rs`、`tests/*eval*.rs`、`tests/*quasiquote*.rs` 与对应 fixtures：按迁移 manifest 改为预编译形态或逐条登记删除。（`tests/diag_eval.rs` 已删除，其余相关测试已迁移，全部 34 项 eval/repl 删除已登记在 A10 台账。）
+- [x] `tests/p6_struct_layout_and_result.rs` 及其它硬编码 v6 的测试：迁移到 v7 fixture，保留旧版本拒绝断言。（`p6_struct_layout_and_result.rs` 已迁至 v7，`tests/bytecode_v7.rs` 保留 checksum-valid v6 拒绝断言。）
+- [ ] `std/manifest.json`：如能力或模块承诺变化，同步声明与验证提交。（未勾原因：`std/manifest.json` 尚未按重写与依赖收敛刷新，第 434 行仍引用已删除路径 `src/flow/json.rs`，第 461–468 行仍保留旧语法 `@tag(json=...)` 表述，且未登记重写后验证提交。）
 
 ## 17. §0.5 实施前自检
 

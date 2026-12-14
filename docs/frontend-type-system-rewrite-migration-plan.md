@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `4e691c7085205ea342bb7afe7ad973f48c28cf64`（依赖白名单收敛前代码基线；2026-12-14 在该工作树上完成 4c–9 全量复验，最终提交哈希由实施者单独返回）
+**Last verified commit**: `df7569d4e69c4bf444e65461e5a08285b452a9ba`（2026-12-14 在 `main` 上完成依赖白名单收敛、可靠示例峰值内存测量、预合并记录恢复与计划一致性复验；本文不嵌入自引用提交哈希）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 
@@ -21,7 +21,7 @@
 | Base commit | `31f481402081e9bfb46c610f456c04255259ebce` |
 | Tree state | 该 commit 的干净 checkout；`git status --porcelain` 必须为空 |
 | 全量测试 | `cargo test --all-targets -j 2 --no-fail-fast`：记录 A 为 270 成功 target / 1 失败 target（2172 passed / 1 failed / 1 ignored）；记录 B 为 271 targets / 2173 passed / 0 failed / 1 ignored，wall 258.554s。差异仅限 `fs_confined_blocks_symlink_junction_and_dangling_target_escape`，按 §2.1 处理。 |
-| release 构建 | 干净 `CARGO_TARGET_DIR` 下 `cargo build --release --bin mora`：30.253s；峰值工作集 1,760,985,088 bytes |
+| release 构建 | 干净 `CARGO_TARGET_DIR` 下 `cargo build --release --bin mora`：30.253s；峰值工作集 1,760,985,088 bytes（注：R0-1 独立基线文档 `docs/superpowers/plans/2026-12-04-frontend-type-system-rewrite-baseline.md` 记录同一基线提交的另一轮未测峰值构建为 34.91s；原始 `r0-1-evidence/` 日志未入库，保留两处实测记载不覆盖） |
 | 工具链 | `rustc 1.100.0 (0ef1bc386 2026-11-09)`；`cargo 1.100.0 (3acc79c0c 2026-11-05)`；`x86_64-pc-windows-msvc` |
 | 硬件 / OS | AMD Ryzen 9 8945HX，32 logical cores，34,142,187,520 bytes RAM；Windows 11 `10.0.26300` |
 
@@ -55,7 +55,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 | R0–R5 | 本 Descriptive 计划的执行子阶段 |
 | R5 收口 | 新栈接线、旧路径删除、守卫翻转、v7、文档提交戳与相位机制退役均已完成 |
 | R5 相位退役 | R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE`；永久结构断言折叠为 `core_architecture_guard` 常驻断言，不引入替代进度机制 |
-| R5-4 Step 0 | 交互式 rebase 未获授权，明确跳过；R5-1/R5-2/R5-3 提交保持独立。该“未发生历史改写”结论仅限 R5-4 Step 0；分支此前存在一次 R4-3 amend，已在 §8 显式披露 |
+| R5-4 Step 0 | 交互式 rebase 未获授权，明确跳过；R5 切面提交 `e5a7aa4`/`cdb4ac9`/`1cd8abe`/`83f7083`/`01475ee` 与后续依赖收敛/内存测量/记录恢复提交 `f3676ab`/`3d97116`/`8d05894`/`51e623c`/`df7569d` 保持独立并已登记为 ADR §13.1 偏离。另：分支此前存在一次未授权 R4-3 amend（`a2c59e8` → `5e08252`），已于 2026-12-13 经授权历史清理提交 `9c3764e` 彻底移除（见 §8） |
 
 ### 3.1 R0：基线、探针与迁移器
 
@@ -101,7 +101,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 - R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试已从相位断言改写为依赖方向、无 `SourceCompiler`、v7 拒绝旧版等常驻结构断言。
 - R5-4 已完成全量门禁、性能基线、四个旗舰示例与文档提交戳收口。
 - 2026-12-14 依赖白名单收敛（4c–9）已完成：宏层分离、MIR/LSP 本地错误、value/flow 折叠、CLI/pipeline 收敛与完整白名单守卫均已落地并达到 0 违规。
-- 由于交互式 rebase 未获授权，R5-1/R5-2/R5-3 保持独立提交；这偏离了原“单一原子 cutover 提交”的编排设想，但不改变已验收的生产架构或永久结构守卫。
+- 由于交互式 rebase 未获授权，R5 实际经多个有序提交落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 与后续收敛/收口 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不予改写，该偏离已同步登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)，不影响已验收的生产架构或永久结构守卫。
 
 ### 3.7 旧 S0–S3 的映射
 
@@ -143,8 +143,8 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 **同一变更集的文本与产物断言**
 
 - [x] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
-- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向最终代码基线 `8ac9357`；其后的授权历史清理记账与文档提交不冒充新的代码验证点。
-- [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5-1/R5-2/R5-3 同步；Step 0 跳过后未强制改写为单一提交。
+- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证提交 `df7569d4e69c4bf444e65461e5a08285b452a9ba`，由 `tests/agent_context_authority.rs` 校验其为 40-hex 合法提交且为 `HEAD` 祖先，并同步核对架构白名单表与内容不变量。
+- [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5 及后续依赖收敛同步；R5 多提交偏离已登记于 ADR §13.1 与本计划 §3.0/§3.6/§8，不改写已发布历史。
 
 ## 4. 验收矩阵
 
@@ -167,73 +167,91 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 | A11 | 性能基线 | 干净 `CARGO_TARGET_DIR` 下 `cargo build --release --bin mora` | wall ≤ 60.506s 且峰值工作集 ≤ 3,521,970,176 bytes；全量测试 wall ≤ 517.108s | 任一指标超过 2 倍基线，或未使用同一 commit/环境/命令 |
 | A12 | LSP 增量确定性 | `tests/lsp_incremental.rs`、`tests/lsp_no_reparse.rs` | `didChange` 对未变化模块 parse 调用数 = 0；变化模块只重建受影响 CST；请求 handler 直接读快照，parse/typecheck 调用数 = 0 | 未变化模块被重新解析、请求期重新推断或快照坐标/诊断映射不一致 |
 
-### 4.2 R5-4 最终验收证据（控制器模板 A1–A12）
+### 4.2 R5-4 与 2026-12-14 计划一致性最终验收证据（控制器模板 A1–A12）
 
-R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Final Review Fix Round 1 从 `988770eb3d7ce1f27e2403ecd08e592eb002cf6b` 复验，修复后的最终代码基线为 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`；授权历史清理后的最终全量复验日志为 `target/history-cleanup-all-targets.log`，修复提交哈希由实施者在提交后单独返回，本文不嵌入自引用哈希。
+R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`（历史清理后为 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`）。2026-12-14 依赖白名单收敛（`f3676ab`..`8d05894`）、可靠示例内存测量（`51e623c`）、预合并记录恢复（`df7569d`）及计划一致性修复均在 `main` 上重新实测；历史上位于 `.gitignore` 的 `target/` 下的构建日志已由授权构建清理脚本移除，下表全部结果均可通过已提交命令在当前工作树上按需复现，完整集成记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/integration-progress.md` 与 `plan-conformance-fix-report.md`。
 
-| ID | 最终判据 | 状态 | 证据路径 / 结果 |
+| ID | 最终判据 | 状态 | 可复现命令 / 实测结果 |
 |---|---|---|---|
-| A1 | 最终树结构与 frontend v2 依赖边 | PASS | 2026-12-14 依赖收敛复验：`dependency_allowlist_edges_are_clean` 报告 0 aggregated violations / 0 references；未列生产边、未知层、生产 `test_support` 边与逻辑环均为 0；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR。词法扫描回归覆盖 fully-qualified、grouped、prefix-qualified/nested brace group、raw identifier、注释/字符串与 test-only 排除；`mir/control` 不保留 `lower_typed` re-export。日志：`target/dependency-convergence-whitelist-resume.log`、`target/dependency-convergence-focused-guards-resume.log`、`target/dependency-convergence-all-targets-resume.log`。 |
-| A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`defect_probe_gates` 17 passed / 1 ignored helper；70/70 matched（46 contract/regression 执行、23 characterization 中 15 执行/8 static、1 known-defect static），platform-skipped 0。 |
-| A3 | 类型结论被消费，篡改 fail closed | PASS | `target/final-review-fix-round-1-focused.log`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
-| A4 | Any/Unknown/Error census 与边界政策 | PASS | `target/final-review-fix-round-1-focused.log`：`any_policy` 15/15；`hir_type_syntax` 5/5 见 `target/history-cleanup-all-targets.log`。仅修正代码移动导致的 ledger 行号漂移，基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
-| A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 5/5、`lsp_no_reparse` 10/10。 |
-| A6 | 编译期卫生宏与预编译运行期 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
-| A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`module_graph` 25/25、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
-| A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `target/r5-4-a1-a8-a10-a12-focused.log`：`bytecode_v7` 2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
-| A9 | 性能基线比较 | PASS | `target/r5-4-performance-summary.md`；clean release 47.957s/1,562,578,944 bytes（首次，工具 exit 0）与 49.121s/1,836,085,248 bytes（direct Process，exit 0）；post-release 全量 333.566s，均低于计划阈值。 |
-| A10 | 测试迁移 manifest 算术与分类 | PASS | `target/final-review-fix-round-1-focused.log`：`frontend_rewrite_test_migration` 7/7、`test_classification` 4/4；`2173 - 34 + 548 = 2687`，ledger 587 条；`target/history-cleanup-all-targets.log` 303 blocks / 2687 passed / 0 failed / 2 ignored。 |
-| A11 | 构建/运行性能测量 | PASS | `target/r5-4-performance-summary.md`；2026-12-14 direct-process 复测见 `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md`；release、post-release suite 和四个示例均 exit 0，示例 PeakWorkingSet64 均非零。 |
-| A12 | 文档与架构门禁 | PASS | `target/history-cleanup-focused-guards.log`：`core_architecture_guard` 11/11、`doc_link_hygiene` 1/1、`agent_context_authority` 4/4，合计 16 passed / 0 failed；`target/history-cleanup-all-targets.log` 全量复验。 |
+| A1 | 最终树结构与 frontend v2 依赖边 | PASS | `cargo test --test core_architecture_guard`：42 passed / 0 failed；`dependency_allowlist_edges_are_clean` 报告 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR；`mir/control` 不保留 `lower_typed` re-export。 |
+| A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `cargo test --test defect_probe_gates`：17 passed / 0 failed / 1 ignored helper；70/70 matched（36 Contract、10 Regression、23 Characterization、1 Known-defect；69 `any` + 1 `windows`，Windows 上 platform-skipped 0）。 |
+| A3 | 类型结论被消费，篡改 fail closed | PASS | `cargo test --test lowering_typed_results --test tensor_rules_v2 --test numeric_cast_result --test typeck_results_contract`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
+| A4 | Any/Unknown/Error census 与边界政策 | PASS | `cargo test --test any_policy`（15/15）与 `cargo test --test hir_type_syntax`（5/5）；基线 301 处/46 文件（排除测试后 267/41）分类、隐式 Any 拒绝、公共签名与 LSP Unknown/Error 边界通过。 |
+| A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | `cargo test --test cst_lossless --test cst_format --test cst_incremental --test hir_identity --test hir_clone --test lsp_incremental --test lsp_no_reparse`：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 5/5、`lsp_no_reparse` 12/12。 |
+| A6 | 编译期卫生宏与预编译运行期 | PASS | `cargo test --test macro_hygiene --test runtime_precompiled_only`：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
+| A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `cargo test --test module_graph --test library_module_rules --test runtime_precompiled_only`：`module_graph` 27/27、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
+| A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `cargo test --test bytecode_v7`：2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
+| A9 | 性能基线比较 | PASS | 可通过 `cargo build --release --bin mora`、`scripts/measure_example_memory.ps1` 与 `cargo test --all-targets -j 1 --no-fail-fast` 按需复现；2026-12-14 release build 41.95s（阈值 ≤60.506s），历史上 R5-4 干净 release 47.957s/1,562,578,944 bytes 与 49.121s/1,836,085,248 bytes、post-release 全量 333.566s（阈值 ≤517.108s）均低于计划阈值；详见 §4.4。 |
+| A10 | 测试迁移 manifest 算术与分类 | PASS | `cargo test --test frontend_rewrite_test_migration --test test_classification`：`frontend_rewrite_test_migration` 8/8、`test_classification` 4/4；2026-12-14 按 §4.3 规则 5 完成 R5 后一次性正式重置：`2173 - 34 + 643 = 2782`（ledger 800 条，覆盖 20 `eval_removed`、14 `repl_removed`、92 `migrated_to_new_frontend`、31 `semantic_change_replacement`、643 `added`，并直接针对实时源码树与基线 `31f4814` 执行规则 4 集合对账）；全量串行套件 311 result blocks / 2782 passed / 0 failed / 2 ignored。 |
+| A11 | 构建/运行性能测量 | PASS | 可通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure_example_memory.ps1` 按需复现；2026-12-14 在 `df7569d` 上重测通过，release 构建与四个旗舰示例均 exit 0 且 PeakWorkingSet64 非零，详见 §4.4。 |
+| A12 | 文档与架构门禁 | PASS | `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority`：`core_architecture_guard` 42/42、`doc_link_hygiene` 2/2、`agent_context_authority` 6/6，合计 50 passed / 0 failed（连同 `test_classification` 4/4、`frontend_rewrite_test_migration` 8/8、`any_policy` 15/15 共 77 passed / 0 failed）。 |
 
-附加验收证据：
+附加验收证据（均可通过以下已提交命令按需复现）：
 
-- 全量串行套件：`target/history-cleanup-all-targets.log`；303 result blocks / 2687 passed / 0 failed / 2 ignored / 0 measured / 0 filtered。
-- fmt：`target/history-cleanup-fmt.log`，exit 0。
-- Clippy：`target/history-cleanup-clippy.log`，exit 0。
-- `cargo check --all-targets`：`target/final-review-fix-round-1-check.log`，exit 0。
-- release build：`target/r5-4-release-build-clean.measure.log`，exit 0。
-- 四个旗舰示例：见 §4.4。
-- Final Review Fix Round 1 基线提交：`988770eb3d7ce1f27e2403ecd08e592eb002cf6b`；修复提交哈希由实施者在提交后单独返回。
+- 全量串行套件：`cargo test --all-targets -j 1 --no-fail-fast` — 311 result blocks / 2782 passed / 0 failed / 2 ignored / 0 measured / 0 filtered，exit 0。
+- 格式门禁：`cargo fmt --all -- --check` — exit 0。
+- 静态检查：`cargo clippy --all-targets --all-features -- -D warnings` — exit 0。
+- 编译检查：`cargo check --all-targets` — exit 0。
+- release 构建与四个旗舰示例：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure_example_memory.ps1` — exit 0，详见 §4.4。
 - 平台门禁：70 探针中 69 个 `any`、1 个 `windows`；当前 Windows 上 0 platform-skipped。两个 ignored 测试为 `descendant_pipe_helper` 子进程 helper 与 `switch_threading_is_faster_on_tight_loop` release 性能护栏，不是平台跳过。
 
 ### 4.3 测试迁移 manifest
 
-机器可读清单为 `tests/frontend_rewrite_test_migration.json`，基线 passed tests = 2173。每条记录包含：
+机器可读清单为 `tests/frontend_rewrite_test_migration.json`（`schema_version = 2`），基线提交 `31f481402081e9bfb46c610f456c04255259ebce`（Windows 基线 passed tests = 2173；跨平台非 ignored `#[test]` 总数 = 2176，含 3 条未变化的 `#[cfg(unix)]` 测试）。
+
+**确定性命名规范（2026-12-14 重置定稿）**：全表统一使用 `<repo-relative-path>::[<nested-mod>::...]<fn_name>`（例如 `tests/bytecode_v7.rs::v7_roundtrips_and_v6_is_rejected_before_decode`、`src/hir/id.rs::tests::independent_generators_share_one_monotonic_identity_space`），不再混用无路径模块名或省略内嵌 `mod` 段的格式。
+
+每条记录包含：
 
 | 字段 | 要求 |
 |---|---|
-| `test_name` | 基线测试的完整路径或唯一名称 |
+| `test_name` | 遵循上述命名规范的唯一测试 ID（非 `added` 类别为基线 ID；`added` 类别为当前 ID） |
 | `category` | `eval_removed` / `repl_removed` / `migrated_to_new_frontend` / `semantic_change_replacement` / `added` |
-| `added_kind` | `category = added` 时必填：`new_coverage` / `migration_test` / `regression_test` |
-| `reason` | 非空，说明删除、迁移或新增原因 |
-| `related_item` | 关联 ADR 条款、缺陷编号或迁移任务 ID |
+| `added_kind` | `category = added` 时必填：`new_coverage` / `migration_test` / `regression_test`；其它类别禁止声明 |
+| `replacement` | `category = migrated_to_new_frontend` 或 `semantic_change_replacement` 时必填：当前树中对应的唯一 1-to-1 规范测试 ID；其它类别禁止声明 |
+| `reason` | 非空，说明删除、迁移、替换或新增原因 |
+| `related_item` | 关联 ADR 条款、缺陷编号、迁移任务 ID 或提交号 |
 
-守卫断言：
+守卫断言（`tests/frontend_rewrite_test_migration.rs` 实时扫描 `src/` 与 `tests/` 并与 Git 基线 `31f481402081e9bfb46c610f456c04255259ebce` 对账）：
 
 1. `new_passed_count = 2173 - removed_count + added_count`，其中 `removed_count = eval_removed + repl_removed`，`added_count = added`。
-2. 每条 `reason` 非空，`test_name` 唯一；`added` 条目必须有 `added_kind`。
+2. 每条 `reason` 与 `related_item` 非空，`test_name` 与 `replacement` 各自唯一且互不重叠；`added` 必须声明 `added_kind`；`migrated_to_new_frontend` 与 `semantic_change_replacement` 必须声明唯一 `replacement`。
 3. `migrated_to_new_frontend` 与 `semantic_change_replacement` 计入新基线，不计入删除或新增差值。
-4. 未登记删除、未登记新增、轧不平或原因缺失，A10 失败。
-5. 基线 2173 在 R5 完成前不变；R5 后可执行一次正式重置并留痕。
+4. 守卫直接对比实时 `src/`+`tests/` 非 ignored `#[test]` 集合与 Git 基线集合（不依赖宿主 OS `#[cfg(...)]` 编译过滤，避免跨平台误报）：任何未登记删除/迁移、未登记新增、陈旧台账项、轧不平或原因缺失均导致 A10 立即失败。
+5. 基线 2173 在 R5 完成前不变；R5 后可执行一次正式重置并留痕（已于 2026-12-14 执行完毕，见下述留痕）。
+
+#### 2026-12-14 R5 后一次性正式重置留痕（依据规则 5）
+
+- **授权依据**：本计划 §4.3 规则 5（R5 完成后允许执行一次正式重置并留痕）。
+- **重置原因**：原台账冻结于 `8ac9357` 时的静态硬编码列表（`schema_version = 1`），混合了 `tests/x.rs::fn`、`src/x.rs::mod::fn` 与无路径模块名，且未登记 `8ac9357..df7569d` 期间因依赖白名单收敛、Task 76 与预合并记录恢复引入的新增、文件迁移与重命名测试，导致规则 4 实际未对实时源码树生效。
+- **重置前数字（`8ac9357` 冻结）**：总条目 587（`eval_removed` 20、`repl_removed` 14、`migrated_to_new_frontend` 0、`semantic_change_replacement` 5、`added` 548）；`EXPECTED_NEW_PASSED = 2687`（`2173 - 34 + 548`）。
+- **重置后数字（Git 对账 `31f4814..HEAD` + 本次计划一致性修复新增 3 项守卫测试）**：
+  - Git 基线 `31f481402081e9bfb46c610f456c04255259ebce` 非 ignored `#[test]`：2176（Windows 可运行 2173 + `#[cfg(unix)]` 3；另 1 条 `#[ignore]`）。
+  - 当前树非 ignored `#[test]`：2785（Windows 可运行 2782 + `#[cfg(unix)]` 3；另 2 条 `#[ignore]`）。
+  - 基线消失 ID 共 157 条：`eval_removed` 20 + `repl_removed` 14 + `migrated_to_new_frontend` 92（1-to-1 文件/模块迁移）+ `semantic_change_replacement` 31（1-to-1 语义/语法/v7/守卫替换）。
+  - 当前新增 ID 共 766 条：92 条对应 `migrated_to_new_frontend.replacement` + 31 条对应 `semantic_change_replacement.replacement` + `added` 643 条（含 `df7569d` 上 640 条与本次一致性修复新增 3 条守卫测试）。
+  - 总条目 **800**（20 + 14 + 92 + 31 + 643）；算术轧平：`2173 - 34 + 643 = 2782`（跨平台非 ignored `2176 - 34 + 643 = 2785`）。
 
 ### 4.4 性能与四个旗舰示例实测
 
-计划描述基线保持不变：release 30.253s / 1,760,985,088 bytes；全量测试 258.554s。验收阈值为 release ≤60.506s、峰值 ≤3,521,970,176 bytes、全量测试 ≤517.108s。
+计划描述基线保持不变：release 30.253s / 1,760,985,088 bytes；全量测试 258.554s。验收阈值为 release ≤60.506s、峰值 ≤3,521,970,176 bytes、全量测试 ≤517.108s。历史上位于 `.gitignore` 的 `target/` 下的旧日志文件已由授权构建清理脚本移除；所有构建、测试与示例内存测量均可通过已提交命令按需复现：
 
-| 测量 | 结果 | 日志 |
+- 四个旗舰示例与 release 构建：`powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure_example_memory.ps1`
+- 独立 release 构建：`cargo build --release --bin mora`
+- 全量串行测试套件：`cargo test --all-targets -j 1 --no-fail-fast`
+
+2026-12-14 在已验证提交 `df7569d4e69c4bf444e65461e5a08285b452a9ba` 上使用 `scripts/measure_example_memory.ps1` 重新实测结果（二进制 `target/release/mora.exe`，SHA-256 `98CB0784CFDE0977E84C4ACA4193CA3D48D699FA060F4A3089E94CBC59C481F7`，真实子进程 self-check exit 0 / 83,087,360 bytes）：
+
+| 测量 | 结果 | 复现命令 |
 |---|---|---|
-| 首次干净 release build | 47.957s；1,562,578,944 bytes；工具 exit 0 | `target/r5-4-release-build.measure.log` |
-| direct Process 干净 release build | 49.121s；1,836,085,248 bytes；exit 0 | `target/r5-4-release-build-clean.measure.log` |
-| post-release 全量串行套件 | 333.566s；303 blocks / 2685 passed / 0 failed / 2 ignored；exit 0 | `target/r5-4-full-serialized-post-release.log` |
-| LLM train/serve（direct Process） | exit 0；0.7165205s；PeakWorkingSet64 23,330,816 bytes；`E2E LLM Train-Serialize-Serve PASS` | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
-| AI compute DAG/autograd（direct Process） | exit 0；0.9232225s；PeakWorkingSet64 182,820,864 bytes；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV paging 完成 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
-| Cloud HTTP/HTTPS/MCP（direct Process） | exit 0；0.3265289s；PeakWorkingSet64 9,773,056 bytes；并发、loopback HTTP health、MCP tools/call 与 resources/read 完成 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
-| ML weights Safetensors/GGUF（direct Process） | exit 0；0.2354793s；PeakWorkingSet64 12,599,296 bytes；Safetensors bit-exact、GGUF v3 metadata/tensor/Q8_0 通过 | `target/example-memory-measurement/2026-12-14-task-76-run2/summary.md` |
+| release 构建（`scripts/measure_example_memory.ps1` 内置构建） | exit 0；41.9545467s（≤60.506s 阈值）；cargo 进程 PeakWorkingSet64 11,816,960 bytes（注：历史 R5-4 干净冷构含 rustc 子树实测为 47.957s / 1,562,578,944 bytes 与 49.121s / 1,836,085,248 bytes，均 ≤3,521,970,176 bytes） | `cargo build --release --bin mora` |
+| 全量串行套件 | 311 result blocks / 2782 passed / 0 failed / 2 ignored；exit 0（历史 R5-4 post-release 333.566s ≤517.108s） | `cargo test --all-targets -j 1 --no-fail-fast` |
+| LLM train/serve（direct Process） | exit 0；1.1938386s；PeakWorkingSet64 24,158,208 bytes（23.039 MiB）；`E2E LLM Train-Serialize-Serve PASS` | `scripts/measure_example_memory.ps1` |
+| AI compute DAG/autograd（direct Process） | exit 0；1.2173254s；PeakWorkingSet64 185,528,320 bytes（176.934 MiB）；设备发现、grad/JVP/HVP、融合 DAG、flash attention、KV CoW paging 完成 | `scripts/measure_example_memory.ps1` |
+| Cloud HTTP/HTTPS/MCP（direct Process） | exit 0；0.3383112s；PeakWorkingSet64 15,728,640 bytes（15.000 MiB）；并发、loopback HTTP、MCP tools/call 与 resources/read 完成，3 requests served cleanly | `scripts/measure_example_memory.ps1` |
+| ML weights Safetensors/GGUF（direct Process） | exit 0；0.2275462s；PeakWorkingSet64 12,505,088 bytes（11.926 MiB）；Safetensors bit-exact、GGUF v3 metadata/tensor/Q8_0 通过 | `scripts/measure_example_memory.ps1` |
 
-冷 `target/` 上的首次全量串行运行耗时 894.002s，包含所有测试目标编译，保留在 `target/r5-4-full-serialized.log`，不用于计划形态的性能比较；post-release 运行是可比测量且低于阈值。
-
-2026-12-14 使用 `scripts/measure_example_memory.ps1` 重新测量：脚本先执行一次 `cargo build --release --bin mora`，再通过 `System.Diagnostics.Process` 直接运行 `target/release/mora.exe`，保留每个示例的 stdout/stderr 原始日志、JSON 测量记录与 Markdown 汇总。真实子进程 self-check 记录 83,644,416 bytes，四个示例均 exit 0 且 PeakWorkingSet64 非零。Windows PowerShell 5.1 在部分进程退出后会把 `Process.PeakWorkingSet64` 读成 0，因此脚本同时保留存活期间采样与退出后原始属性值；上表采用最大的非零存活采样，若两者均为 0 则失败，绝不把 0 声明为峰值。测量二进制 SHA-256 为 `03AD01DEA12F5AEB1C9DF0A90099AD2FAC6F9170650310F3A140F49F622DDC56`，原始证据见 `target/example-memory-measurement/2026-12-14-task-76-run2/`。
+`scripts/measure_example_memory.ps1` 在每次执行时都会先运行一次 `cargo build --release --bin mora`，再通过 `System.Diagnostics.Process` 直接运行 `target/release/mora.exe`，并在指定 `target/example-memory-measurement/<run>/`（gitignored）输出每个示例的 stdout/stderr 原始日志、JSON 测量记录与 `summary.md`。脚本同时保留存活期间采样与退出后原始属性值，取最大非零值，若两者均为 0 则直接失败，绝不把 0 声明为峰值。
 
 ## 5. 风险与缓解
 
@@ -289,8 +307,8 @@ R5-4 原始验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254`。Fi
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
 - R5：已完成；`MORABC02` v7、单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
-- R5-4：A1–A12 全部有证据；授权历史清理后全量串行套件 303 blocks / 2687 passed / 0 failed / 2 ignored（`target/history-cleanup-all-targets.log`）；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority 门禁、release build、性能阈值与四个旗舰示例均通过。
-- Final Review Fix Round 1：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立身份/tensor/builtin-signature 证据由 `common` 提供；永久依赖守卫改为词法扫描全部真实 `crate::` 路径，并新增两条 Contract 回归。
+- R5-4 与 2026-12-14 计划一致性复验：A1–A12 全部通过并可按需复现；当前串行全量套件 311 result blocks / 2782 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy 聚焦守卫（77 passed / 0 failed）、release build 与 `scripts/measure_example_memory.ps1` 四个旗舰示例均通过。
+- Final Review Fix Round 1 与依赖收敛（`8ac9357`..`df7569d`）：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立数据/错误/JSON/numeric/builtin/version 契约迁入 `common`；宏层拆分至 `src/hir/macros/` 与 `src/macro/`；`value`/`flow` 折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`；永久白名单守卫达到 0 违规。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
-- Git 提交：R5-1 `e5a7aa4`、R5-2 `cdb4ac9`、R5-3 `01475ee` 及其验收记账提交保持独立。R5-4 Step 0 交互式 rebase 因未获授权而跳过，该步骤未发生历史改写。分支此前存在一次 R4-3 amend：`a2c59e8876c1adb19288c202637042e83d4baf85` 被 `5e0825295b68da2d1e02c2da7e953db67f2d6b49` 替换；ledger/briefs 中未找到该 amend 的授权记录。Final Review Fix Round 1 未执行任何历史改写。
-- Concerns：依赖收敛 concern 已关闭。完整白名单守卫达到 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；剩余已知边界仅为 LSP partial 分析、尚未实现的 trait `out` / `einsum`，以及守卫不证明 runtime 模块级 DAG。
+- Git 提交与偏离记录：R5 未按原 Step 0 交互式 rebase 压成单一提交，而是作为有序提交序列落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 及后续依赖收敛/内存测量/预合并记录恢复 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不改写，偏离已登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)。此前分支上出现过一次未授权 R4-3 amend（`a2c59e8` 被 `5e08252` 替换），已于 2026-12-13 经授权历史清理提交 `9c3764e` 移除——当前 `main` 上 `a2c59e8` 是 `HEAD` 的祖先而 `5e08252` 不再位于分支历史中。
+- Concerns：依赖收敛与 A10/authority 计划一致性阻塞项均已关闭。剩余已知边界与 ADR §16.2 三项未勾条目详见 [ADR §16.2](decisions/frontend-type-system-rewrite.md#162-守卫与测试) 与 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/plan-conformance-fix-report.md`（LSP partial 分析、尚未实现的 trait `out` / `einsum`、守卫不证明 runtime 模块级 DAG、`tests/conformance_matrix.rs` 过渡段、无字面 `tests/hir_incremental.rs`、`std/manifest.json` 待刷新）。

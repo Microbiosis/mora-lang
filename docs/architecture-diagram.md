@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `51e623c6d0096a463a83a76dd9e7aa0087b3b05b`
+> **Last verified commit**: `df7569d4e69c4bf444e65461e5a08285b452a9ba`
 >
-> **Verified by**: 2026-12-14 依赖白名单收敛与 ACP review 修复验证：`cargo check --all-targets`、聚焦契约、完整白名单审计、架构/文档/authority/分类守卫、fmt、Clippy 与串行全量套件；最终结果见本文件 §四与实施报告
+> **Verified by**: 2026-12-14 `main` 全量计划一致性复验：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings`、聚焦守卫（`core_architecture_guard`、`agent_context_authority`、`doc_link_hygiene`、`test_classification`、`frontend_rewrite_test_migration`、`any_policy`）、串行全量套件（`cargo test --all-targets -j 1 --no-fail-fast`）与 `scripts/measure_example_memory.ps1`；结果见本文件 §四与 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/integration-progress.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述代码基线提交 `f3676ab` 上完成依赖白名单收敛并修复 ACP review 四项阻塞问题后的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
+本文档描述已验证提交 `df7569d4e69c4bf444e65461e5a08285b452a9ba`（完成依赖白名单收敛、ACP review 修复、可靠示例内存测量与预合并工作区记录恢复）上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -87,7 +87,6 @@ flowchart TD
     COMMON_LAYER --> TYPECK
     TYPECK --> IR_OPT
     IR_OPT --> VM
-    TYPECK --> VM
     VM --> AI_RUNTIME
     VM --> RUNTIME
     VM --> BUILTINS_VALUE
@@ -240,7 +239,7 @@ flowchart LR
 | VM 执行 | [runtime/vm/mod.rs](../src/runtime/vm/mod.rs) | `tests/runtime_precompiled_only.rs`、`tests/w2_*`、`tests/w4_*`、`tests/p6_*` |
 | 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`（含词法收集先于根解析回归）、codec v7 单测 |
 | LSP | [lsp/server.rs](../src/lsp/server.rs)、[lsp/document.rs](../src/lsp/document.rs) | `tests/lsp_*`、`tests/cst_lsp_incremental.rs` |
-| R5-4 最终验收与清理后复验 | 代码基线 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90` | A1–A12 与四示例见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md`；全量复验日志 `target/history-cleanup-all-targets.log` |
-| 2026-12-14 依赖收敛与 ACP review 修复复验 | 基线 `f3676ab06b5e2e806c5cc502b55d0d6e05933583` + 本工作树修复 | `tests/mir_constant_folding_contract.rs`、`tests/core_architecture_guard.rs` 与文档/authority/分类守卫；白名单 `target/dependency-convergence-whitelist-resume.log`（0 aggregated / 0 references）、聚焦守卫 `target/dependency-convergence-focused-guards-resume.log`、check `target/dependency-convergence-check-resume.log`、fmt `target/dependency-convergence-fmt-resume.log`、Clippy `target/dependency-convergence-clippy-resume.log`、串行全量 `target/dependency-convergence-all-targets-resume.log`、diff `target/dependency-convergence-diff-check-resume.log` |
+| R5-4 最终验收与历史清理复验 | 代码基线 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`（清理记录 `9c3764e`） | 历史阶段报告见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md` 与 `history-cleanup-record.md`；当时位于被忽略的 `target/` 下的构建日志已由授权构建清理脚本移除 |
+| 2026-12-14 依赖收敛与计划一致性复验 | 已验证代码提交 `df7569d4e69c4bf444e65461e5a08285b452a9ba`（覆盖 `f3676ab`..`df7569d`） | 汇总见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/integration-progress.md` 与 `plan-conformance-fix-report.md`；所有数值可通过已提交命令按需复现：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets -j 1 --no-fail-fast`、`scripts/measure_example_memory.ps1` 与各聚焦守卫 |
 
 版本化历史与未来路线图分别由 `CHANGELOG.md`（历史细节见 [`archive/changelog/README.md`](archive/changelog/README.md)）与 [p6_v0113_master_plan.md](p6_v0113_master_plan.md) 承载；它们不是当前架构的 Normative 来源。

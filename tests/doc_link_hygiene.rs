@@ -10,6 +10,7 @@ const README: &str = include_str!("../README.md");
 const ARCHITECTURE: &str = include_str!("../docs/architecture-diagram.md");
 const DOCS_INDEX: &str = include_str!("../docs/README.md");
 const FRONTEND_ADR: &str = include_str!("../docs/decisions/frontend-type-system-rewrite.md");
+const MIGRATION_PLAN: &str = include_str!("../docs/frontend-type-system-rewrite-migration-plan.md");
 const MACRO_ADR: &str = include_str!("../docs/decisions/macro-expansion-phase.md");
 const STRONG_TYPING_ADR: &str = include_str!("../docs/decisions/strong-typing-policy.md");
 
@@ -286,6 +287,10 @@ fn docs_do_not_advertise_removed_runtime_features() {
         (
             "docs/decisions/frontend-type-system-rewrite.md",
             FRONTEND_ADR,
+        ),
+        (
+            "docs/frontend-type-system-rewrite-migration-plan.md",
+            MIGRATION_PLAN,
         ),
         ("docs/decisions/macro-expansion-phase.md", MACRO_ADR),
         ("docs/decisions/strong-typing-policy.md", STRONG_TYPING_ADR),

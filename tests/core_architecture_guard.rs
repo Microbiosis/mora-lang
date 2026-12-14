@@ -2909,3 +2909,19 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
         );
     }
 }
+
+#[test]
+fn symbol_id_and_symbol_table_have_single_home_in_common_ids() {
+    let files = src_files();
+    for file in &files {
+        assert_eq!(
+            file.count_lines_with("SymId"),
+            0,
+            "duplicate SymId remains in {}",
+            file.rel
+        );
+    }
+    let defs = definition_lines_containing(&files, "pub struct SymbolTable");
+    assert_eq!(defs.len(), 1, "expected 1 SymbolTable definition: {defs:?}");
+    assert_eq!(defs[0].0, "src/common/ids.rs");
+}

@@ -98,8 +98,8 @@ impl ByteWriter {
         Ok(())
     }
 
-    pub(super) fn write_sym(&mut self, id: SymId) {
-        self.write_var_u32(id.0);
+    pub(super) fn write_sym(&mut self, id: SymbolId) {
+        self.write_var_u32(id.get());
     }
 
     pub(super) fn write_block(&mut self, id: BlockId) {
@@ -134,7 +134,7 @@ impl ByteWriter {
         Ok(())
     }
 
-    pub(super) fn write_named_regs(&mut self, named: &[(SymId, VReg)]) -> CodecResult<()> {
+    pub(super) fn write_named_regs(&mut self, named: &[(SymbolId, VReg)]) -> CodecResult<()> {
         self.write_len(named.len())?;
         for &(sym, r) in named {
             self.write_sym(sym);

@@ -136,8 +136,8 @@ impl<'a> ByteReader<'a> {
         }
     }
 
-    pub(super) fn read_sym(&mut self) -> CodecResult<SymId> {
-        Ok(SymId(self.read_var_u32()?))
+    pub(super) fn read_sym(&mut self) -> CodecResult<SymbolId> {
+        Ok(SymbolId::new(self.read_var_u32()?))
     }
 
     pub(super) fn read_block(&mut self) -> CodecResult<BlockId> {
@@ -179,7 +179,7 @@ impl<'a> ByteReader<'a> {
         Ok(out)
     }
 
-    pub(super) fn read_named_regs(&mut self) -> CodecResult<Vec<(SymId, VReg)>> {
+    pub(super) fn read_named_regs(&mut self) -> CodecResult<Vec<(SymbolId, VReg)>> {
         let n = self.read_len(MAX_COLLECTION_LEN)?;
         let mut out = Vec::with_capacity(n);
         for _ in 0..n {

@@ -1229,7 +1229,7 @@ impl<'a> VmEngine<'a> {
         &mut self,
         pf: &mut ParallelFrame,
         workers: &[(
-            crate::mir::control::SymId,
+            crate::mir::control::SymbolId,
             FnId,
             Vec<crate::mir::control::CaptureSource>,
         )],

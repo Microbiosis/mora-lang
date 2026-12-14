@@ -10,7 +10,7 @@ pub enum ControlInst {
     Unary(VReg, UnaryOp, VReg),
     Binary(VReg, VReg, BinaryOp, VReg),
     ListLit(VReg, Vec<VReg>),
-    DictLit(VReg, Vec<(SymId, VReg)>),
+    DictLit(VReg, Vec<(SymbolId, VReg)>),
     MakeClosure {
         dst: VReg,
         fn_id: FnId,
@@ -19,7 +19,7 @@ pub enum ControlInst {
     MakeDynTrait {
         dst: VReg,
         src: VReg,
-        trait_name: SymId,
+        trait_name: SymbolId,
         generics: Vec<String>,
     },
 
@@ -48,11 +48,11 @@ pub enum ControlInst {
     /// post-dominating `StoreGlobal`, transferring ownership into `dst`.
     MoveGlobal(VReg, GlobalSlot),
     StoreGlobal(GlobalSlot, VReg),
-    LoadDyn(VReg, SymId),
-    DefineDyn(SymId, VReg, bool),
-    AssignDyn(SymId, VReg),
+    LoadDyn(VReg, SymbolId),
+    DefineDyn(SymbolId, VReg, bool),
+    AssignDyn(SymbolId, VReg),
     ExportGlobal(GlobalSlot),
-    ExportDyn(SymId),
+    ExportDyn(SymbolId),
 
     // Fallible / call / runtime operations
     Index(VReg, VReg, VReg),
@@ -69,35 +69,35 @@ pub enum ControlInst {
         dst: VReg,
         target: CalleeTarget,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     /// P4-1A: Nominal generic constructor/associated call with explicit const-generic integer args (`Linear<4, 3>(w, b)`).
     CallGeneric {
         dst: VReg,
         target: CalleeTarget,
-        const_args: Vec<(SymId, i64)>,
+        const_args: Vec<(SymbolId, i64)>,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     /// P4-1A: Read a compile-time const-generic integer bound on a `StructInstance` receiver (`self`).
     GetConstGeneric {
         dst: VReg,
         src: VReg,
-        name: SymId,
+        name: SymbolId,
     },
     ModuleCall {
         dst: VReg,
         module: BuiltinKind,
-        method: SymId,
+        method: SymbolId,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     MethodCall {
         dst: VReg,
         receiver: VReg,
-        method: SymId,
+        method: SymbolId,
         args: Vec<VReg>,
-        named_args: Vec<(SymId, VReg)>,
+        named_args: Vec<(SymbolId, VReg)>,
     },
     /// P6-1 / Foundation #2 Perceus/FBIP: Compile-time statically resolved nominal struct field
     /// projection. Carries the declaration `slot` index when statically resolved so VM execution
@@ -106,7 +106,7 @@ pub enum ControlInst {
     ProjectField {
         dst: VReg,
         receiver: VReg,
-        field: SymId,
+        field: SymbolId,
         slot: Option<u32>,
     },
     Pipe {
@@ -123,7 +123,7 @@ pub enum ControlInst {
     // Structured runtime constructs & top-level declarations
     Handle {
         dst: VReg,
-        effect: SymId,
+        effect: SymbolId,
         body_fn: FnId,
         body_captures: Vec<CaptureSource>,
         handler_fn: FnId,
@@ -169,7 +169,7 @@ pub enum ControlInst {
         path: String,
     },
     EvalAssert {
-        name: SymId,
+        name: SymbolId,
         given: VReg,
         expects: Vec<VReg>,
         tolerance: Option<f64>,
@@ -179,49 +179,49 @@ pub enum ControlInst {
     Commit,
     Rollback,
     RegisterTypeAlias {
-        name: SymId,
+        name: SymbolId,
         target: String,
         dst: Option<GlobalSlot>,
     },
     RegisterEnum {
-        name: SymId,
-        type_params: Vec<SymId>,
-        const_params: Vec<SymId>,
-        const_shape_bindings: Vec<(SymId, SymId, usize, usize)>,
-        variants: Vec<(SymId, Vec<String>)>,
+        name: SymbolId,
+        type_params: Vec<SymbolId>,
+        const_params: Vec<SymbolId>,
+        const_shape_bindings: Vec<(SymbolId, SymbolId, usize, usize)>,
+        variants: Vec<(SymbolId, Vec<String>)>,
         dst: Option<GlobalSlot>,
     },
     RegisterStruct {
-        name: SymId,
-        type_params: Vec<SymId>,
-        const_params: Vec<SymId>,
-        const_shape_bindings: Vec<(SymId, usize, usize)>,
+        name: SymbolId,
+        type_params: Vec<SymbolId>,
+        const_params: Vec<SymbolId>,
+        const_shape_bindings: Vec<(SymbolId, usize, usize)>,
         fields: Vec<ControlStructField>,
         dst: Option<GlobalSlot>,
     },
     RegisterTrait {
-        name: SymId,
-        type_params: Vec<SymId>,
-        parents: Vec<SymId>,
+        name: SymbolId,
+        type_params: Vec<SymbolId>,
+        parents: Vec<SymbolId>,
         methods: Vec<ControlTraitMethod>,
         dst: Option<GlobalSlot>,
     },
     RegisterImpl {
-        trait_name: Option<SymId>,
+        trait_name: Option<SymbolId>,
         trait_generics: Vec<String>,
-        target_type: SymId,
+        target_type: SymbolId,
         target_generics: Vec<String>,
         methods: Vec<ControlImplMethod>,
     },
     RegisterTask {
-        name: SymId,
-        params: Vec<SymId>,
+        name: SymbolId,
+        params: Vec<SymbolId>,
         fn_id: FnId,
         dst: Option<GlobalSlot>,
     },
     /// P4-1B: Register a compiled first-class GPU `kernel` value in global/lexical scope.
     RegisterKernel {
-        name: SymId,
+        name: SymbolId,
         program: Box<crate::common::kernel_ir::KernelProgram>,
         dst: Option<GlobalSlot>,
     },
@@ -781,7 +781,7 @@ pub enum ControlTerminator {
     /// Delimited algebraic effect yield: unwinds frames to nearest matching handler, captures
     /// continuation resuming at `resume_bb(reply)`, and invokes handler.
     Perform {
-        effect: SymId,
+        effect: SymbolId,
         args: Vec<VReg>,
         resume_bb: BlockId,
     },

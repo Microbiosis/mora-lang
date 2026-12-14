@@ -9,7 +9,7 @@ use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
-    ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymId, VReg,
+    ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymbolId, VReg,
 };
 
 use super::function_kind::stmt_function_kind;
@@ -1027,7 +1027,7 @@ fn lower_parallel(
 
     let mut segments: Vec<ParallelSegment> = Vec::new();
     let mut pending_workers: Vec<(
-        SymId,
+        SymbolId,
         crate::mir::control::ir::FnId,
         Vec<crate::mir::control::ir::CaptureSource>,
     )> = Vec::new();

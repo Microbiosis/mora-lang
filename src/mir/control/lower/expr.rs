@@ -14,7 +14,7 @@ use crate::hir::{
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, BuiltinFnId, CalleeTarget, ControlConst, ControlInst, ControlSelectArm,
-    ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymId, UnaryOp, VReg,
+    ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymbolId, UnaryOp, VReg,
 };
 
 use super::function_kind::expr_function_kind;
@@ -311,7 +311,7 @@ fn lower_expr_chain(
             } => {
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
-                let named_args: Vec<(SymId, VReg)> = named_keys
+                let named_args: Vec<(SymbolId, VReg)> = named_keys
                     .into_iter()
                     .zip(named_vals)
                     .map(|(k, r)| (prog.intern(k), r))
@@ -342,7 +342,7 @@ fn lower_expr_chain(
                 let method = tensor_method.as_deref().unwrap_or(method);
                 let named_start = vals.len() - named_keys.len();
                 let named_vals: Vec<VReg> = vals.drain(named_start..).collect();
-                let mut named_args: Vec<(SymId, VReg)> = named_keys
+                let mut named_args: Vec<(SymbolId, VReg)> = named_keys
                     .into_iter()
                     .zip(named_vals)
                     .map(|(k, r)| (prog.intern(k), r))
@@ -845,7 +845,7 @@ fn lower_expr_single(
 }
 
 /// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
-fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymId> {
+fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymbolId> {
     match &key.kind {
         HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),
         HirExprKind::Variable(name) => Ok(prog.intern(name)),
@@ -1132,7 +1132,7 @@ fn normalize_numeric_conversion_args(
     numeric_plan: Option<crate::common::CastPlan>,
     builtin_numeric_conversion: bool,
     arg_regs: &mut Vec<VReg>,
-    named_args: &mut Vec<(SymId, VReg)>,
+    named_args: &mut Vec<(SymbolId, VReg)>,
 ) {
     if let Some(crate::common::CastPlan::ToDType {
         target: Some(target),
@@ -1303,7 +1303,7 @@ fn lower_call(
     // 显式泛型/const 构造调用 Linear<4, 3>(w, b) 或 Linear<4, 3>::new(w, b)。
     if let HirCallee::GenericName { name, type_args } = callee {
         let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
-        let mut const_args: Vec<(SymId, i64)> = Vec::new();
+        let mut const_args: Vec<(SymbolId, i64)> = Vec::new();
         if let Some((ordered_params, const_params)) = prog.struct_const_meta.get(base_type).cloned()
         {
             // 形参按声明头顺序排列（支持 `dtype` / `device` / `const` 任意交错）：
@@ -1326,7 +1326,7 @@ fn lower_call(
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             }
         }
-        let mut named_regs: Vec<(SymId, VReg)> = Vec::with_capacity(named_args.len());
+        let mut named_regs: Vec<(SymbolId, VReg)> = Vec::with_capacity(named_args.len());
         for (k, v) in named_args {
             match lower_expr(stack, prog, v, false)? {
                 FlowState::Active(r) => named_regs.push((prog.intern(k), r)),

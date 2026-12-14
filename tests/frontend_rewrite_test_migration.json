@@ -5633,6 +5633,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-3 adds contract coverage verifying Substitution::apply_id caching and invalidation, interned ShapeId/DeviceId/EffectRowId solver mappings, HMInference owned TypeArena and SymbolTable, and SymbolId/TypeId TypeEnv.",
       "related_item": "Phase 6 P6-3 / ADR §4.1, §6.2"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::symbol_id_and_symbol_table_have_single_home_in_common_ids",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-12 guards that duplicate SymId is deleted across src/ and SymbolTable has a single home in src/common/ids.rs.",
+      "related_item": "Phase 6 P6-12 / ADR §4.1"
     }
   ]
 }

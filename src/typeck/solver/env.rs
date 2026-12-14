@@ -4,15 +4,16 @@
 
 use std::collections::HashMap;
 
-use crate::common::types::{Type, TypeVarId};
+use crate::common::ids::{SymbolId, SymbolTable};
+use crate::common::types::{Type, TypeArena, TypeId, TypeVarId};
 
-///  Type environment: maps variable names to their types (including polymorphic types)
+/// Type environment: maps interned [`SymbolId`] variable identities to interned [`TypeId`]s.
 #[derive(Debug, Clone)]
 pub struct TypeEnv {
-    /// Binding map: name → type (could be ∀-quantified)
-    bindings: HashMap<String, Type>,
+    /// Binding map: `SymbolId -> TypeId` (could be ∀-quantified in the owning [`TypeArena`]).
+    bindings: HashMap<SymbolId, TypeId>,
 
-    /// Current level for scoping (higher in nested scopes)
+    /// Current level for scoping (higher in nested scopes).
     depth: usize,
 }
 
@@ -25,34 +26,66 @@ impl TypeEnv {
         }
     }
 
-    /// Add a binding to the environment
-    pub fn add(&mut self, name: String, ty: Type) {
-        self.bindings.insert(name, ty);
+    /// Add a binding to the environment, interning `name` into `symbols` and `ty` into `arena`.
+    pub fn add(
+        &mut self,
+        symbols: &mut SymbolTable,
+        arena: &mut TypeArena,
+        name: String,
+        ty: Type,
+    ) {
+        let sym = symbols.intern(&name);
+        let ty_id = arena.intern(ty);
+        self.bindings.insert(sym, ty_id);
     }
 
     /// Get the type of a variable by name
-    pub fn get(&self, name: &str) -> Option<&Type> {
-        self.bindings.get(name)
+    pub fn get<'a>(
+        &self,
+        symbols: &SymbolTable,
+        arena: &'a TypeArena,
+        name: &str,
+    ) -> Option<&'a Type> {
+        let sym = symbols.lookup(name)?;
+        let &ty_id = self.bindings.get(&sym)?;
+        Some(arena.resolve(ty_id))
+    }
+
+    /// Look up the interned [`TypeId`] bound to `sym`.
+    pub(crate) fn get_id(&self, sym: SymbolId) -> Option<TypeId> {
+        self.bindings.get(&sym).copied()
     }
 
     /// v0.75.18: 导出全部绑定（跨模块 import 符号表合并用）。
-    pub fn all_bindings(&self) -> Vec<(String, Type)> {
+    pub fn all_bindings(&self, symbols: &SymbolTable, arena: &TypeArena) -> Vec<(String, Type)> {
         self.bindings
             .iter()
-            .map(|(k, v)| (k.clone(), v.clone()))
+            .map(|(&sym, &ty_id)| {
+                (
+                    symbols.resolve(sym).to_string(),
+                    arena.resolve(ty_id).clone(),
+                )
+            })
             .collect()
     }
 
+    /// Iterate over all interned `(SymbolId, TypeId)` pairs without cloning names or types.
+    pub(crate) fn all_binding_ids(&self) -> impl Iterator<Item = (SymbolId, TypeId)> + '_ {
+        self.bindings.iter().map(|(&sym, &ty_id)| (sym, ty_id))
+    }
+
     /// Check if a variable is bound
-    pub fn contains(&self, name: &str) -> bool {
-        self.bindings.contains_key(name)
+    pub fn contains(&self, symbols: &SymbolTable, name: &str) -> bool {
+        symbols
+            .lookup(name)
+            .is_some_and(|sym| self.bindings.contains_key(&sym))
     }
 
     /// Return free variables in the current environment
-    pub fn free_variables(&self) -> Vec<TypeVarId> {
+    pub fn free_variables(&self, arena: &TypeArena) -> Vec<TypeVarId> {
         let mut free_vars = Vec::new();
-        for ty in self.bindings.values() {
-            free_vars.extend(collect_type_vars(ty));
+        for &ty_id in self.bindings.values() {
+            free_vars.extend(collect_type_vars(arena.resolve(ty_id)));
         }
         free_vars.sort();
         free_vars.dedup();
@@ -151,27 +184,35 @@ mod tests {
 
     #[test]
     fn test_basic_add_get() {
+        let mut symbols = SymbolTable::new();
+        let mut arena = TypeArena::new();
         let mut env = TypeEnv::new();
-        env.add("x".to_string(), Type::Int);
-        env.add("y".to_string(), Type::String);
+        env.add(&mut symbols, &mut arena, "x".to_string(), Type::Int);
+        env.add(&mut symbols, &mut arena, "y".to_string(), Type::String);
 
-        assert_eq!(env.get("x"), Some(&Type::Int));
-        assert_eq!(env.get("y"), Some(&Type::String));
-        assert_eq!(env.get("z"), None);
+        assert_eq!(env.get(&symbols, &arena, "x"), Some(&Type::Int));
+        assert_eq!(env.get(&symbols, &arena, "y"), Some(&Type::String));
+        assert_eq!(env.get(&symbols, &arena, "z"), None);
+        assert!(env.contains(&symbols, "x"));
+        assert!(!env.contains(&symbols, "z"));
+        assert_eq!(env.all_bindings(&symbols, &arena).len(), 2);
     }
 
     #[test]
     fn test_free_variables_empty() {
+        let arena = TypeArena::new();
         let env = TypeEnv::new();
-        assert!(env.free_variables().is_empty());
+        assert!(env.free_variables(&arena).is_empty());
     }
 
     #[test]
     fn test_free_variables_with_typevars() {
+        let mut symbols = SymbolTable::new();
+        let mut arena = TypeArena::new();
         let mut env = TypeEnv::new();
-        env.add("f".to_string(), Type::Closure);
+        env.add(&mut symbols, &mut arena, "f".to_string(), Type::Closure);
 
-        let vars = env.free_variables();
+        let vars = env.free_variables(&arena);
         assert!(vars.is_empty());
     }
 }

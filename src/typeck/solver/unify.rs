@@ -4,46 +4,118 @@
 //! Core of HM inference: finds most general unifier (MGU) for two types.
 
 use std::collections::{HashMap, HashSet};
+use std::sync::Arc;
 
 use super::error::TypeError;
 use crate::common::Span;
 use crate::common::omega::DimConstraints;
-use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
+use crate::common::types::{
+    DeviceId, DeviceType, DimExpr, EffectRowId, ShapeId, ShapeType, Type, TypeArena, TypeId,
+    TypeVarId,
+};
 
 /// Substitution mapping inference meta-variables, effect row variables, and tensor shape/device variables.
 #[derive(Debug, Clone)]
 pub struct Substitution {
-    mapping: HashMap<TypeVarId, Type>,
-    row_mapping: HashMap<String, crate::common::types::EffectRow>,
+    /// Arena interning types, shapes, devices, and effect rows stored inside this substitution.
+    arena: Arc<TypeArena>,
+    mapping: HashMap<TypeVarId, TypeId>,
+    row_mapping: HashMap<String, EffectRowId>,
     dim_mapping: HashMap<u32, DimExpr>,
-    shape_mapping: HashMap<TypeVarId, ShapeType>,
-    device_mapping: HashMap<TypeVarId, DeviceType>,
+    shape_mapping: HashMap<TypeVarId, ShapeId>,
+    device_mapping: HashMap<TypeVarId, DeviceId>,
     /// 累积的维度约束集：维度合一在整组约束上判定（避免只看单个方程而误拒合法泛型程序）。
     dim_constraints: DimConstraints,
+    /// Monotonic mutation generation bumped on every binding update.
+    revision: u64,
+    /// Generation at which `apply_cache` entries were populated.
+    apply_cache_revision: u64,
+    /// Generation-stamped memo cache for [`Self::apply_id`] within a single caller [`TypeArena`].
+    apply_cache: HashMap<TypeId, TypeId>,
 }
 
 impl Substitution {
     pub fn new() -> Self {
         Self {
+            arena: Arc::new(TypeArena::new()),
             mapping: HashMap::new(),
             row_mapping: HashMap::new(),
             dim_mapping: HashMap::new(),
             shape_mapping: HashMap::new(),
             device_mapping: HashMap::new(),
             dim_constraints: DimConstraints::new(),
+            revision: 0,
+            apply_cache_revision: 0,
+            apply_cache: HashMap::new(),
         }
     }
 
+    fn clone_without_cache(&self) -> Self {
+        Self {
+            arena: Arc::clone(&self.arena),
+            mapping: self.mapping.clone(),
+            row_mapping: self.row_mapping.clone(),
+            dim_mapping: self.dim_mapping.clone(),
+            shape_mapping: self.shape_mapping.clone(),
+            device_mapping: self.device_mapping.clone(),
+            dim_constraints: self.dim_constraints.clone(),
+            revision: self.revision,
+            apply_cache_revision: self.revision,
+            apply_cache: HashMap::new(),
+        }
+    }
+
+    fn invalidate_cache(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.apply_cache.clear();
+        self.apply_cache_revision = self.revision;
+    }
+
+    fn bind(&mut self, var: TypeVarId, ty: Type) {
+        let ty_id = Arc::make_mut(&mut self.arena).intern(ty);
+        self.mapping.insert(var, ty_id);
+        self.invalidate_cache();
+    }
+
+    fn bind_if_absent(&mut self, var: TypeVarId, ty: Type) {
+        if !self.mapping.contains_key(&var) {
+            let ty_id = Arc::make_mut(&mut self.arena).intern(ty);
+            self.mapping.insert(var, ty_id);
+            self.invalidate_cache();
+        }
+    }
+
+    fn bind_dim(&mut self, id: u32, dim: DimExpr) {
+        self.dim_mapping.insert(id, dim);
+        self.invalidate_cache();
+    }
+
+    fn bind_shape(&mut self, var: TypeVarId, shape: ShapeType) {
+        let shape_id = Arc::make_mut(&mut self.arena).intern_shape(shape);
+        self.shape_mapping.insert(var, shape_id);
+        self.invalidate_cache();
+    }
+
+    fn bind_device(&mut self, var: TypeVarId, device: DeviceType) {
+        let dev_id = Arc::make_mut(&mut self.arena).intern_device(device);
+        self.device_mapping.insert(var, dev_id);
+        self.invalidate_cache();
+    }
+
     pub fn lookup(&self, id: &TypeVarId) -> Option<&Type> {
-        self.mapping.get(id)
+        self.mapping.get(id).map(|&ty_id| self.arena.resolve(ty_id))
     }
 
     pub fn lookup_row(&self, name: &str) -> Option<&crate::common::types::EffectRow> {
-        self.row_mapping.get(name)
+        self.row_mapping
+            .get(name)
+            .map(|&row_id| self.arena.resolve_effect_row(row_id))
     }
 
     pub fn bind_row(&mut self, name: String, row: crate::common::types::EffectRow) {
-        self.row_mapping.insert(name, row);
+        let row_id = Arc::make_mut(&mut self.arena).intern_effect_row(row);
+        self.row_mapping.insert(name, row_id);
+        self.invalidate_cache();
     }
 
     pub fn apply_dim(&self, dim: &DimExpr) -> DimExpr {
@@ -72,10 +144,11 @@ impl Substitution {
                 ShapeType::Ranked(dims.iter().map(|d| self.apply_dim(d)).collect())
             }
             ShapeType::Unranked(Some(var)) => {
-                if let Some(resolved) = self.shape_mapping.get(var)
-                    && resolved != shape
-                {
-                    return self.apply_shape(resolved);
+                if let Some(&shape_id) = self.shape_mapping.get(var) {
+                    let resolved = self.arena.resolve_shape(shape_id);
+                    if resolved != shape {
+                        return self.apply_shape(resolved);
+                    }
                 }
                 shape.clone()
             }
@@ -86,10 +159,11 @@ impl Substitution {
     pub fn apply_device(&self, device: &DeviceType) -> DeviceType {
         match device {
             DeviceType::Var(var) => {
-                if let Some(resolved) = self.device_mapping.get(var)
-                    && resolved != device
-                {
-                    return self.apply_device(resolved);
+                if let Some(&dev_id) = self.device_mapping.get(var) {
+                    let resolved = self.arena.resolve_device(dev_id);
+                    if resolved != device {
+                        return self.apply_device(resolved);
+                    }
                 }
                 device.clone()
             }
@@ -102,12 +176,29 @@ impl Substitution {
         self.apply_with_bound(ty, &HashSet::new())
     }
 
+    /// Apply substitution to an interned [`TypeId`] using a generation-stamped memo cache.
+    ///
+    /// Callers must pass a consistent [`TypeArena`] for a given [`Substitution`] instance.
+    pub fn apply_id(&mut self, arena: &mut TypeArena, id: TypeId) -> TypeId {
+        if self.apply_cache_revision != self.revision {
+            self.apply_cache.clear();
+            self.apply_cache_revision = self.revision;
+        }
+        if let Some(&cached) = self.apply_cache.get(&id) {
+            return cached;
+        }
+        let resolved = self.apply(arena.resolve(id));
+        let resolved_id = arena.intern(resolved);
+        self.apply_cache.insert(id, resolved_id);
+        resolved_id
+    }
+
     fn apply_with_bound(&self, ty: &Type, bound: &HashSet<TypeVarId>) -> Type {
         match ty {
             Type::TypeVar(id) => {
                 if !bound.contains(id) {
-                    if let Some(resolved) = self.mapping.get(id) {
-                        return self.apply_with_bound(resolved, bound);
+                    if let Some(&resolved_id) = self.mapping.get(id) {
+                        return self.apply_with_bound(self.arena.resolve(resolved_id), bound);
                     }
                     if let TypeVarId::Meta(dim_id) = id
                         && let Some(resolved_dim) = self.dim_mapping.get(dim_id)
@@ -120,8 +211,8 @@ impl Substitution {
                             DimExpr::Var(_) | DimExpr::BinOp(..) => {}
                         }
                     }
-                    if let Some(resolved_dev) = self.device_mapping.get(id) {
-                        match self.apply_device(resolved_dev) {
+                    if let Some(&dev_id) = self.device_mapping.get(id) {
+                        match self.apply_device(self.arena.resolve_device(dev_id)) {
                             DeviceType::Concrete(dev) => return Type::Device(dev),
                             DeviceType::Var(v) => return Type::TypeVar(v),
                             DeviceType::Any => return Type::Any,
@@ -244,9 +335,7 @@ impl Substitution {
             });
         }
 
-        let mut new_mapping = self.mapping.clone();
-        let mut new_dims = self.dim_mapping.clone();
-        let mut new_devices = self.device_mapping.clone();
+        let mut next = self.clone_without_cache();
         // 维度域是 ℤ≥1（运行期 `checked_numel` 拒收 0 维：`Tensor shape dimensions must be
         // positive (> 0)`）→ 常量 0 不能作为维度记进 dim_mapping（否则「注解写成 [0]」的
         // 0 维会原样落进替换表）。负数同理。注意 `TypeVarId::Meta` 是类型层与维度层**共享**
@@ -255,55 +344,42 @@ impl Substitution {
         if let (TypeVarId::Meta(dim_id), Type::ConstInt(n)) = (&var, &ty)
             && *n >= 1
         {
-            new_dims.insert(*dim_id, DimExpr::Known(*n as usize));
+            next.bind_dim(*dim_id, DimExpr::Known(*n as usize));
         }
         if let Type::Device(dev) = &ty {
-            new_devices.insert(var.clone(), DeviceType::Concrete(dev.clone()));
+            next.bind_device(var.clone(), DeviceType::Concrete(dev.clone()));
         }
-        new_mapping.insert(var, ty);
-        Ok(Self {
-            mapping: new_mapping,
-            row_mapping: self.row_mapping.clone(),
-            dim_mapping: new_dims,
-            shape_mapping: self.shape_mapping.clone(),
-            device_mapping: new_devices,
-            dim_constraints: self.dim_constraints.clone(),
-        })
+        next.bind(var, ty);
+        Ok(next)
     }
 
     pub fn compose(&self, other: &Self) -> Self {
-        let mut new_mapping = self.mapping.clone();
-        for (var, ty) in &other.mapping {
-            let applied_ty = self.apply(ty);
-            new_mapping.insert(var.clone(), applied_ty);
+        let mut next = self.clone_without_cache();
+        next.revision = self.revision.max(other.revision);
+        for (var, &ty_id) in &other.mapping {
+            let applied_ty = self.apply(other.arena.resolve(ty_id));
+            next.bind(var.clone(), applied_ty);
         }
-        let mut new_rows = self.row_mapping.clone();
-        for (k, v) in &other.row_mapping {
-            new_rows.insert(k.clone(), crate::typeck::solver::row::apply_row(v, self));
+        for (k, &row_id) in &other.row_mapping {
+            let applied_row =
+                crate::typeck::solver::row::apply_row(other.arena.resolve_effect_row(row_id), self);
+            next.bind_row(k.clone(), applied_row);
         }
-        let mut new_dims = self.dim_mapping.clone();
         for (k, v) in &other.dim_mapping {
-            new_dims.insert(*k, self.apply_dim(v));
+            next.bind_dim(*k, self.apply_dim(v));
         }
-        let mut new_shapes = self.shape_mapping.clone();
-        for (k, v) in &other.shape_mapping {
-            new_shapes.insert(k.clone(), self.apply_shape(v));
+        for (k, &shape_id) in &other.shape_mapping {
+            let applied_shape = self.apply_shape(other.arena.resolve_shape(shape_id));
+            next.bind_shape(k.clone(), applied_shape);
         }
-        let mut new_devices = self.device_mapping.clone();
-        for (k, v) in &other.device_mapping {
-            new_devices.insert(k.clone(), self.apply_device(v));
+        for (k, &dev_id) in &other.device_mapping {
+            let applied_dev = self.apply_device(other.arena.resolve_device(dev_id));
+            next.bind_device(k.clone(), applied_dev);
         }
         // 维度约束集取并集：两边知道的关系合起来才是完整的约束。
-        let mut new_constraints = self.dim_constraints.clone();
-        new_constraints.merge(&other.dim_constraints);
-        Self {
-            mapping: new_mapping,
-            row_mapping: new_rows,
-            dim_mapping: new_dims,
-            shape_mapping: new_shapes,
-            device_mapping: new_devices,
-            dim_constraints: new_constraints,
-        }
+        next.dim_constraints.merge(&other.dim_constraints);
+        next.invalidate_cache();
+        next
     }
 }
 
@@ -660,12 +736,9 @@ fn unify_dim_at(
                     });
                 }
             }
-            subst.dim_mapping.insert(*id, other.clone());
+            subst.bind_dim(*id, other.clone());
             if let DimExpr::Known(n) = other {
-                subst
-                    .mapping
-                    .entry(TypeVarId::Meta(*id))
-                    .or_insert(Type::ConstInt(*n as i64));
+                subst.bind_if_absent(TypeVarId::Meta(*id), Type::ConstInt(*n as i64));
             }
             Ok(())
         }
@@ -682,12 +755,9 @@ fn unify_dim_at(
                         });
                     }
                     let canon = solved.simplify();
-                    subst.dim_mapping.insert(id, canon.clone());
+                    subst.bind_dim(id, canon.clone());
                     if let DimExpr::Known(n) = canon {
-                        subst
-                            .mapping
-                            .entry(TypeVarId::Meta(id))
-                            .or_insert(Type::ConstInt(n as i64));
+                        subst.bind_if_absent(TypeVarId::Meta(id), Type::ConstInt(n as i64));
                     }
                     return Ok(());
                 }
@@ -763,7 +833,7 @@ fn unify_shape_at(
         (ShapeType::Unranked(Some(v1)), ShapeType::Unranked(Some(v2))) if v1 == v2 => Ok(()),
         (ShapeType::Unranked(Some(v @ TypeVarId::Meta(_))), other)
         | (other, ShapeType::Unranked(Some(v @ TypeVarId::Meta(_)))) => {
-            subst.shape_mapping.insert(v.clone(), other.clone());
+            subst.bind_shape(v.clone(), other.clone());
             Ok(())
         }
         (ShapeType::Ranked(dims1), ShapeType::Ranked(dims2)) if dims1.len() == dims2.len() => {
@@ -796,12 +866,9 @@ fn unify_device_at(
         (DeviceType::Var(v1), DeviceType::Var(v2)) if v1 == v2 => Ok(()),
         (DeviceType::Var(v @ TypeVarId::Meta(_)), other)
         | (other, DeviceType::Var(v @ TypeVarId::Meta(_))) => {
-            subst.device_mapping.insert(v.clone(), other.clone());
+            subst.bind_device(v.clone(), other.clone());
             if let DeviceType::Concrete(dev) = other {
-                subst
-                    .mapping
-                    .entry(v.clone())
-                    .or_insert(Type::Device(dev.clone()));
+                subst.bind_if_absent(v.clone(), Type::Device(dev.clone()));
             }
             Ok(())
         }
@@ -1305,8 +1372,7 @@ fn occurs_in_subst(s: &Substitution, var: &TypeVarId, ty: &Type) -> bool {
             if &id == var {
                 true
             } else {
-                s.mapping
-                    .get(&id)
+                s.lookup(&id)
                     .is_some_and(|next| occurs_in_subst(s, var, next))
             }
         }
@@ -1367,7 +1433,7 @@ mod tests {
     fn test_unify_type_var() {
         let subst = Substitution::new();
         let result = unify(&tv(0), &Type::Int, &subst).unwrap();
-        assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::Int));
+        assert_eq!(result.lookup(&tvid(0)), Some(&Type::Int));
     }
 
     #[test]
@@ -1376,7 +1442,7 @@ mod tests {
         // `dim_mapping` —— 否则「注解写成 [0]」的 0 维会原样落进替换表，形状与运行期不符。
         let subst = Substitution::new();
         let result = unify(&tv(0), &Type::ConstInt(0), &subst).unwrap();
-        assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::ConstInt(0)));
+        assert_eq!(result.lookup(&tvid(0)), Some(&Type::ConstInt(0)));
         assert_eq!(
             result.apply_dim(&DimExpr::Var(0)),
             DimExpr::Var(0),
@@ -1393,7 +1459,7 @@ mod tests {
         let t1 = Type::List(Box::new(tv(0)));
         let t2 = Type::List(Box::new(Type::Int));
         let result = unify(&t1, &t2, &subst).unwrap();
-        assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::Int));
+        assert_eq!(result.lookup(&tvid(0)), Some(&Type::Int));
     }
 
     #[test]
@@ -1455,7 +1521,7 @@ mod tests {
         assert!(unify(&rigid("T"), &Type::Int, &subst).is_err());
         // A meta var may unify with a rigid var, not the inverse:
         let res = unify(&tv(0), &rigid("T"), &subst).unwrap();
-        assert_eq!(res.mapping.get(&tvid(0)), Some(&rigid("T")));
+        assert_eq!(res.lookup(&tvid(0)), Some(&rigid("T")));
     }
 
     #[test]
@@ -1593,8 +1659,8 @@ mod tests {
             crate::common::types::EffectRow::Empty,
         );
         let result = unify(&a, &b, &subst).unwrap();
-        assert_eq!(result.mapping.get(&tvid(0)), Some(&Type::Int));
-        assert_eq!(result.mapping.get(&tvid(1)), Some(&Type::String));
+        assert_eq!(result.lookup(&tvid(0)), Some(&Type::Int));
+        assert_eq!(result.lookup(&tvid(1)), Some(&Type::String));
     }
 
     #[test]

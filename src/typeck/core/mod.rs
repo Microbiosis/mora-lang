@@ -470,9 +470,10 @@ impl<'arena> Checker<'arena> {
     }
 
     pub(super) fn intern_success(&mut self, ty: Type, span: Span) -> Result<TypeId, CoreError> {
-        let resolved = self.apply(&ty);
-        Self::validate_success_type(&resolved, span)?;
-        Ok(self.arena.intern(resolved))
+        let raw_id = self.arena.intern(ty);
+        let resolved_id = self.inference.subst.apply_id(self.arena, raw_id);
+        Self::validate_success_type(self.arena.resolve(resolved_id), span)?;
+        Ok(resolved_id)
     }
 
     /// Free type variables of the environment as currently known.

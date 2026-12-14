@@ -1,21 +1,27 @@
 //! Lexical type environments for the bidirectional core.
 
-use crate::common::types::{Type, TypeVarId};
+use crate::common::ids::SymbolTable;
+use crate::common::types::{Type, TypeArena, TypeVarId};
 use crate::typeck::solver::env::{TypeEnv, collect_type_vars};
 
 /// A stack of lexical type scopes.
 ///
-/// Each scope reuses the solver's [`TypeEnv`] binding and free-variable model;
-/// the stack adds the removal semantics that the solver's depth-only environment
+/// Each scope reuses the solver's [`TypeEnv`] (`HashMap<SymbolId, TypeId>`)
+/// binding model against a shared [`SymbolTable`] and [`TypeArena`]; the stack
+/// adds the removal semantics that the solver's depth-only environment
 /// intentionally does not provide.
 #[derive(Debug, Clone)]
 pub struct Env {
+    symbols: SymbolTable,
+    arena: TypeArena,
     scopes: Vec<TypeEnv>,
 }
 
 impl Env {
     pub fn new() -> Self {
         Self {
+            symbols: SymbolTable::new(),
+            arena: TypeArena::new(),
             scopes: vec![TypeEnv::new()],
         }
     }
@@ -34,11 +40,17 @@ impl Env {
         self.scopes
             .last_mut()
             .expect("type environment always has a root scope")
-            .add(name, ty);
+            .add(&mut self.symbols, &mut self.arena, name, ty);
     }
 
     pub(super) fn lookup(&self, name: &str) -> Option<&Type> {
-        self.scopes.iter().rev().find_map(|scope| scope.get(name))
+        let sym = self.symbols.lookup(name)?;
+        let ty_id = self
+            .scopes
+            .iter()
+            .rev()
+            .find_map(|scope| scope.get_id(sym))?;
+        Some(self.arena.resolve(ty_id))
     }
 
     /// Free type variables of every visible binding.
@@ -53,20 +65,19 @@ impl Env {
         excluded: Option<&str>,
         apply: &dyn Fn(&Type) -> Type,
     ) -> Vec<TypeVarId> {
+        let excluded_sym = excluded.and_then(|name| self.symbols.lookup(name));
         let mut vars = Vec::new();
-        for (name, ty) in self.all_bindings() {
-            if excluded.is_some_and(|excluded| excluded == name.as_str()) {
-                continue;
+        for scope in &self.scopes {
+            for (sym, ty_id) in scope.all_binding_ids() {
+                if excluded_sym == Some(sym) {
+                    continue;
+                }
+                vars.extend(collect_type_vars(&apply(self.arena.resolve(ty_id))));
             }
-            vars.extend(collect_type_vars(&apply(&ty)));
         }
         vars.sort();
         vars.dedup();
         vars
-    }
-
-    pub(super) fn all_bindings(&self) -> Vec<(String, Type)> {
-        self.scopes.iter().flat_map(TypeEnv::all_bindings).collect()
     }
 }
 

@@ -37,53 +37,6 @@ pub mod solver;
 pub(crate) mod tensor_rules;
 pub mod trait_methods;
 
-use std::collections::HashMap;
-
-use crate::common::types::Type;
-
-// ===================================================================
-// 符号表
-// ===================================================================
-
-/// 多 scope 嵌套的变量类型表
-#[derive(Debug, Clone, Default)]
-pub struct SymbolTable {
-    scopes: Vec<HashMap<String, Type>>,
-}
-
-impl SymbolTable {
-    pub fn new() -> Self {
-        Self {
-            scopes: vec![HashMap::new()],
-        }
-    }
-
-    pub fn push_scope(&mut self) {
-        self.scopes.push(HashMap::new());
-    }
-
-    pub fn pop_scope(&mut self) {
-        self.scopes.pop();
-    }
-
-    /// 当前 scope 定义变量
-    pub fn define(&mut self, name: String, ty: Type) {
-        if let Some(scope) = self.scopes.last_mut() {
-            scope.insert(name, ty);
-        }
-    }
-
-    /// 沿作用域链查找；找不到返回空 Union（`any` 占位）
-    pub fn lookup(&self, name: &str) -> Type {
-        for scope in self.scopes.iter().rev() {
-            if let Some(t) = scope.get(name) {
-                return t.clone();
-            }
-        }
-        Type::Union(vec![])
-    }
-}
-
 // ===================================================================
 // 类型检查入口
 // ===================================================================

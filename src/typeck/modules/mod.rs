@@ -191,7 +191,8 @@ impl ImportedModuleSymbols {
 
     pub fn apply_to_hm(&self, hm: &mut crate::typeck::solver::HMInference) {
         for (name, ty) in &self.env_bindings {
-            hm.env.add(name.clone(), ty.clone());
+            hm.env
+                .add(&mut hm.symbols, &mut hm.arena, name.clone(), ty.clone());
         }
         for (label, sig) in &self.effect_signatures {
             hm.effect_signatures.insert(label.clone(), sig.clone());

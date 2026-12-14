@@ -5626,6 +5626,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-2 adds contract coverage verifying TypeckResults interns TypeId, ShapeId, DeviceId, EffectRowId, and SymbolId in its owned TypeArena and SymbolTable.",
       "related_item": "Phase 6 P6-2 / ADR §4.1, §6.2"
+    },
+    {
+      "test_name": "tests/type_arena.rs::solver_substitution_applies_and_caches_interned_type_ids",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-3 adds contract coverage verifying Substitution::apply_id caching and invalidation, interned ShapeId/DeviceId/EffectRowId solver mappings, HMInference owned TypeArena and SymbolTable, and SymbolId/TypeId TypeEnv.",
+      "related_item": "Phase 6 P6-3 / ADR §4.1, §6.2"
     }
   ]
 }

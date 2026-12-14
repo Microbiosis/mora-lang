@@ -14,7 +14,8 @@
 use std::collections::{HashMap, HashSet};
 
 use crate::common::Span;
-use crate::common::types::{EnumTypeDef, StructTypeDef, Type, TypeVarId};
+use crate::common::ids::SymbolTable;
+use crate::common::types::{EnumTypeDef, StructTypeDef, Type, TypeArena, TypeId, TypeVarId};
 
 pub mod env;
 pub mod error;
@@ -116,6 +117,8 @@ pub struct FnParamSpec {
 #[derive(Default)]
 pub struct HMInference {
     pub env: TypeEnv,
+    pub arena: TypeArena,
+    pub symbols: SymbolTable,
     pub fresh_counter: u32,
     pub constraints: Vec<SpannedConstraint>,
     /// Persistent unification substitution accumulated across solves.
@@ -154,9 +157,16 @@ impl HMInference {
         id
     }
 
+    /// Mint a fresh HM meta-variable and intern it into [`Self::arena`].
+    pub fn fresh_type_var_id_interned(&mut self) -> TypeId {
+        let id = self.fresh_type_var_id();
+        self.arena.intern(Type::TypeVar(id))
+    }
+
     /// Mint a fresh `Type::TypeVar`.
     pub fn fresh_type_var(&mut self) -> Type {
-        Type::TypeVar(self.fresh_type_var_id())
+        let id = self.fresh_type_var_id_interned();
+        self.arena.resolve(id).clone()
     }
     /// Instantiate `∀α₁...αₙ. τ` into fresh variables, returning the type and var map.
     pub fn instantiate_type_with_mapping(

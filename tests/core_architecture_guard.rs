@@ -16,7 +16,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 /// MORABC02 wire version; checked against the codec's public constant below.
-const BYTECODE_VERSION: u16 = 7;
+const BYTECODE_VERSION: u16 = 8;
 
 /// 契约文档路径（相对仓库根）。
 const CONTRACT_DOC: &str = "docs/core-kernel-contract.md";
@@ -2706,7 +2706,7 @@ fn production_module_graph_precedes_root_cst_hir() {
 
 #[test]
 fn bytecode_version_matches_codec() {
-    assert_eq!(BYTECODE_VERSION, 7);
+    assert_eq!(BYTECODE_VERSION, 8);
     assert_eq!(
         BYTECODE_VERSION,
         mora::mir::control::codec::BYTECODE_VERSION,
@@ -2812,7 +2812,7 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
             .join("\n")
     );
 
-    assert_eq!(BYTECODE_VERSION, 7);
+    assert_eq!(BYTECODE_VERSION, 8);
     assert_eq!(
         BYTECODE_VERSION,
         mora::mir::control::codec::BYTECODE_VERSION
@@ -2820,9 +2820,10 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
     let codec = read_text("src/mir/control/codec/mod.rs");
     assert!(codec.contains("if version != BYTECODE_VERSION"));
     assert!(repo_path("tests/fixtures/r2_3_ssa_equivalence_v6.morac").is_file());
+    assert!(repo_path("tests/fixtures/r5_ssa_equivalence_v7.morac").is_file());
     assert!(
         read_text("tests/bytecode_v7.rs")
-            .contains("fn v7_roundtrips_and_v6_is_rejected_before_decode")
+            .contains("fn v8_roundtrips_and_v6_v7_are_rejected_before_decode")
     );
 
     let common_results = read_text("src/common/results.rs");
@@ -2924,4 +2925,43 @@ fn symbol_id_and_symbol_table_have_single_home_in_common_ids() {
     let defs = definition_lines_containing(&files, "pub struct SymbolTable");
     assert_eq!(defs.len(), 1, "expected 1 SymbolTable definition: {defs:?}");
     assert_eq!(defs[0].0, "src/common/ids.rs");
+}
+
+#[test]
+fn ir_global_meta_and_compiled_pattern_use_symbol_id_not_raw_strings() {
+    let ir_mod = read_text("src/mir/control/ir/mod.rs");
+    let global_meta = braced_item_body(&ir_mod, "pub struct GlobalMeta")
+        .expect("pub struct GlobalMeta definition");
+    assert!(
+        !global_meta.contains("String"),
+        "GlobalMeta must not carry raw String symbol names:\n{global_meta}"
+    );
+    assert!(
+        global_meta.contains("pub name_sym: SymbolId"),
+        "GlobalMeta must identify its name via SymbolId:\n{global_meta}"
+    );
+    let compiled_pat = braced_item_body(&ir_mod, "pub enum CompiledPattern")
+        .expect("pub enum CompiledPattern definition");
+    let bad_lines: Vec<&str> = compiled_pat
+        .lines()
+        .map(|line| code_before_comment(line).trim())
+        .filter(|line| line.contains("String") && *line != "String(String),")
+        .collect();
+    assert!(
+        bad_lines.is_empty(),
+        "CompiledPattern must carry SymbolId for symbol names, not String (only literal String(String) allowed): {bad_lines:?}"
+    );
+    for marker in [
+        "required: Vec<(SymbolId, CompiledPattern)>",
+        "ty_sym: SymbolId",
+        "enum_sym: Option<SymbolId>",
+        "variant_sym: SymbolId",
+        "name_sym: SymbolId",
+        "fields: Vec<(SymbolId, CompiledPattern)>",
+    ] {
+        assert!(
+            compiled_pat.contains(marker),
+            "CompiledPattern missing interned SymbolId field `{marker}`"
+        );
+    }
 }

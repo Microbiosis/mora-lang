@@ -667,7 +667,7 @@ impl<'a> ProgramLowerer<'a> {
         let slot = GlobalSlot(self.globals.len() as u16);
         self.globals.push(GlobalMeta {
             sym,
-            name: name.to_string(),
+            name_sym: sym,
             exported: false,
             kind,
         });
@@ -790,8 +790,7 @@ impl<'a> ProgramLowerer<'a> {
                     &mut self.symbols,
                 );
                 for sym in export_syms {
-                    let public = self.symbols.resolve(sym).to_string();
-                    let internal = self.exports.internal_name(&public);
+                    let internal = self.exports.internal_name(self.symbols.resolve(sym));
                     let slot = self
                         .global_by_name
                         .get(&internal)
@@ -800,7 +799,7 @@ impl<'a> ProgramLowerer<'a> {
                     let meta = &mut self.globals[slot.0 as usize];
                     meta.sym = sym;
                     meta.exported = true;
-                    meta.name = public;
+                    meta.name_sym = sym;
                 }
             }
             HirStmtKind::Block(items) => {

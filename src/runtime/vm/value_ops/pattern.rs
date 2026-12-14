@@ -1,7 +1,7 @@
 //! 模式先检查整个结构，成功后沿同一组投影收集绑定。只有独占的字段允许移动。
 use std::sync::Arc;
 
-use crate::mir::control::{CompiledPattern, PatternTarget};
+use crate::mir::control::{CompiledPattern, PatternTarget, SymbolId, SymbolTable};
 use crate::runtime::value::Value;
 use crate::runtime::value_ops::{dynamic_type_name, type_name};
 use crate::runtime::vm::RegSlot;
@@ -54,6 +54,7 @@ enum Bindings<'a> {
     Check { has_bindings: bool },
     Collect(&'a mut Vec<(PatternTarget, Value)>),
 }
+struct Ctx<'a>(&'a SymbolTable, Bindings<'a>);
 
 impl Subject<'_> {
     fn value(&self) -> &Value {
@@ -89,46 +90,33 @@ impl Subject<'_> {
         }
     }
 
-    fn visit_field(
-        &mut self,
-        field: Field<'_>,
-        pattern: &CompiledPattern,
-        bindings: &mut Bindings<'_>,
-    ) -> bool {
+    fn visit_field(&mut self, field: Field<'_>, pat: &CompiledPattern, ctx: &mut Ctx<'_>) -> bool {
         if let Self::Exclusive(value) = self
             && let Some(child) = field.exclusive(value)
         {
-            return visit(Subject::Exclusive(child), 0, pattern, bindings);
+            return visit(Subject::Exclusive(child), 0, pat, ctx);
         }
         field
             .read(self.value())
-            .is_some_and(|child| visit(Subject::Shared(child), 0, pattern, bindings))
+            .is_some_and(|child| visit(Subject::Shared(child), 0, pat, ctx))
     }
 
-    fn visit_named(
-        &mut self,
-        fields: &[(String, CompiledPattern)],
-        bindings: &mut Bindings<'_>,
-    ) -> bool {
-        // 同一字段可在模式中出现多次。前面的投影仍有别名，最后一次才可消费它。
+    fn visit_named(&mut self, fields: &[(SymbolId, CompiledPattern)], ctx: &mut Ctx<'_>) -> bool {
         let last_use = if matches!(self, Self::Exclusive(_)) && fields.len() > 1 {
             fields
                 .iter()
                 .enumerate()
-                .map(|(i, (key, _))| (key.as_str(), i))
+                .map(|(i, (key, _))| (*key, i))
                 .collect::<std::collections::HashMap<_, _>>()
         } else {
             Default::default()
         };
         fields.iter().enumerate().all(|(index, (key, pattern))| {
-            let field = Field::Named(key);
-            if last_use
-                .get(key.as_str())
-                .is_some_and(|&last| last != index)
-            {
-                Subject::Shared(self.value()).visit_field(field, pattern, bindings)
+            let field = Field::Named(ctx.0.resolve(*key));
+            if last_use.get(key).is_some_and(|&last| last != index) {
+                Subject::Shared(self.value()).visit_field(field, pattern, ctx)
             } else {
-                self.visit_field(field, pattern, bindings)
+                self.visit_field(field, pattern, ctx)
             }
         })
     }
@@ -138,13 +126,13 @@ fn visit(
     mut subject: Subject<'_>,
     start: usize,
     pattern: &CompiledPattern,
-    bindings: &mut Bindings<'_>,
+    ctx: &mut Ctx<'_>,
 ) -> bool {
     use CompiledPattern as P;
     match pattern {
         P::Wildcard | P::Bind(PatternTarget::Discard) => true,
         P::Bind(target) => {
-            match bindings {
+            match &mut ctx.1 {
                 Bindings::Check { has_bindings } => *has_bindings = true,
                 Bindings::Collect(out) => out.push((*target, subject.capture(start))),
             }
@@ -173,50 +161,54 @@ fn visit(
             elements
                 .iter()
                 .enumerate()
-                .all(|(i, pat)| subject.visit_field(Field::List(start + i), pat, bindings))
-                && rest.is_none_or(|pat| visit(subject, start + elements.len(), pat, bindings))
+                .all(|(i, pat)| subject.visit_field(Field::List(start + i), pat, ctx))
+                && rest.is_none_or(|pat| visit(subject, start + elements.len(), pat, ctx))
         }
         P::ListCons { head, tail } => match subject.value() {
             Value::Cons { .. } => {
-                subject.visit_field(Field::Car, head, bindings)
-                    && subject.visit_field(Field::Cdr, tail, bindings)
+                subject.visit_field(Field::Car, head, ctx)
+                    && subject.visit_field(Field::Cdr, tail, ctx)
             }
             Value::List(list) if start < list.len() => {
-                subject.visit_field(Field::List(start), head, bindings)
-                    && visit(subject, start + 1, tail, bindings)
+                subject.visit_field(Field::List(start), head, ctx)
+                    && visit(subject, start + 1, tail, ctx)
             }
             _ => false,
         },
         P::Dict { required, rest } => {
             matches!(subject.value(), Value::Dict(map) if *rest || map.len() == required.len())
-                && subject.visit_named(required, bindings)
+                && subject.visit_named(required, ctx)
         }
-        P::TypeAscription { ty_name, inner } => {
+        P::TypeAscription { ty_sym, inner } => {
             let value = subject.value();
-            let matches_type = match ty_name.as_str() {
+            let matches_type = match ctx.0.resolve(*ty_sym) {
                 "number" => matches!(value, Value::Int(_) | Value::Float(_)),
                 "dynamic" | "any" => true,
                 other => type_name(value) == other || dynamic_type_name(value) == other,
             };
-            matches_type && visit(subject, start, inner, bindings)
+            matches_type && visit(subject, start, inner, ctx)
         }
         P::Variant {
-            enum_name,
-            variant,
+            enum_sym,
+            variant_sym,
             fields,
         } => {
-            matches!(subject.value(), Value::EnumVariant { enum_name: actual_enum, variant: actual_variant, payload, .. }
-                if enum_name.as_ref().is_none_or(|name| name == actual_enum)
-                    && variant == actual_variant && fields.len() == payload.len())
+            matches!(subject.value(), Value::EnumVariant { enum_name: ae, variant: av, payload, .. }
+                if enum_sym.is_none_or(|s| ctx.0.resolve(s) == ae)
+                    && ctx.0.resolve(*variant_sym) == av && fields.len() == payload.len())
                 && fields
                     .iter()
                     .enumerate()
-                    .all(|(i, pat)| subject.visit_field(Field::Payload(i), pat, bindings))
+                    .all(|(i, pat)| subject.visit_field(Field::Payload(i), pat, ctx))
         }
-        P::Struct { name, fields, rest } => {
+        P::Struct {
+            name_sym,
+            fields,
+            rest,
+        } => {
             matches!(subject.value(), Value::StructInstance { def, fields: values, .. }
-                if &def.name == name && (*rest || fields.len() == values.live_len()))
-                && subject.visit_named(fields, bindings)
+                if def.name == ctx.0.resolve(*name_sym) && (*rest || fields.len() == values.live_len()))
+                && subject.visit_named(fields, ctx)
         }
     }
 }
@@ -224,16 +216,16 @@ fn visit(
 fn match_value(
     subject: Subject<'_>,
     pattern: &CompiledPattern,
+    symbols: &SymbolTable,
 ) -> Option<Vec<(PatternTarget, Value)>> {
-    let mut check = Bindings::Check {
-        has_bindings: false,
-    };
-    if !visit(Subject::Shared(subject.value()), 0, pattern, &mut check) {
+    let mut ctx = Ctx(symbols, Bindings::Check { has_bindings: false });
+    if !visit(Subject::Shared(subject.value()), 0, pattern, &mut ctx) {
         return None;
     }
     let mut out = Vec::new();
-    if matches!(check, Bindings::Check { has_bindings: true }) {
-        let matched = visit(subject, 0, pattern, &mut Bindings::Collect(&mut out));
+    if matches!(ctx.1, Bindings::Check { has_bindings: true }) {
+        let mut collect = Ctx(symbols, Bindings::Collect(&mut out));
+        let matched = visit(subject, 0, pattern, &mut collect);
         debug_assert!(matched, "提取绑定时模式结构必须与检查时一致");
     }
     Some(out)
@@ -243,25 +235,27 @@ fn match_value(
 pub fn match_pattern(
     value: &Value,
     pattern: &CompiledPattern,
+    symbols: &SymbolTable,
 ) -> Option<Vec<(PatternTarget, Value)>> {
-    match_value(Subject::Shared(value), pattern)
+    match_value(Subject::Shared(value), pattern, symbols)
 }
 
 /// 寄存器最后使用时，仍需逐层验证共享所有权才能移动绑定。失败时保留原值。
 pub(crate) fn match_pattern_slot(
     slot: &mut RegSlot,
     pattern: &CompiledPattern,
+    symbols: &SymbolTable,
     consume: bool,
 ) -> Option<Vec<(PatternTarget, Value)>> {
     let bindings = if consume
         && let RegSlot::Heap(shared) = slot
         && let Some(value) = Arc::get_mut(shared)
     {
-        match_value(Subject::Exclusive(value), pattern)
+        match_value(Subject::Exclusive(value), pattern, symbols)
     } else if let Some(value) = slot.as_heap() {
-        match_pattern(value, pattern)
+        match_pattern(value, pattern, symbols)
     } else {
-        match_pattern(&slot.to_value(), pattern)
+        match_pattern(&slot.to_value(), pattern, symbols)
     };
     if consume && bindings.is_some() {
         *slot = RegSlot::Nil;

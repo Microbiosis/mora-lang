@@ -1,4 +1,4 @@
-//! Contract tests for the MORABC02 v7 wire format and its version gate.
+//! Contract tests for the MORABC02 v8 wire format and its version gate.
 
 use std::path::Path;
 use std::process::Command;
@@ -6,6 +6,7 @@ use std::process::Command;
 use mora::test_support::TempDir;
 
 const V6_FIXTURE: &[u8] = include_bytes!("fixtures/r2_3_ssa_equivalence_v6.morac");
+const V7_FIXTURE: &[u8] = include_bytes!("fixtures/r5_ssa_equivalence_v7.morac");
 
 fn fnv1a_64(bytes: &[u8]) -> u64 {
     let mut hash = 0xcbf29ce484222325u64;
@@ -52,14 +53,14 @@ fn run_bytecode(path: &Path) -> std::process::Output {
 }
 
 #[test]
-fn v7_roundtrips_and_v6_is_rejected_before_decode() {
+fn v8_roundtrips_and_v6_v7_are_rejected_before_decode() {
     let guard = include_str!("core_architecture_guard.rs");
     assert!(
-        guard.contains("const BYTECODE_VERSION: u16 = 7;"),
+        guard.contains("const BYTECODE_VERSION: u16 = 8;"),
         "the architecture guard must pin the same bytecode version as the codec"
     );
 
-    let directory = TempDir::new("bytecode_v7_roundtrip");
+    let directory = TempDir::new("bytecode_v8_roundtrip");
     let source_path = directory.path().join("program.mora");
     let bytecode_path = directory.path().join("program.morac");
     let bytes = build_bytecode(
@@ -69,56 +70,72 @@ struct Pair {
   right: string
 }
 
+enum Choice {
+  Some(int)
+  None
+}
+
 fn read_pair(p: Pair) -> int {
-  return p.left + p.right.byte_len()
+  let base = match p {
+    Pair { left: l, right: r } -> l + r.byte_len()
+  }
+  let bonus = match Choice::Some(2) {
+    Choice::Some(v) -> v
+    Choice::None -> 0
+  }
+  return base + bonus
 }
 
 let n = int(2.0)
-let result = read_pair(Pair(left = 30 + n, right = "twelve"))
+let result = read_pair(Pair(left = 28 + n, right = "twelve"))
 print(result)
 result
 "#,
         &directory,
     );
     assert_eq!(&bytes[..8], b"MORABC02");
-    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 7);
+    assert_eq!(u16::from_le_bytes([bytes[8], bytes[9]]), 8);
     assert_eq!(
         u64::from_le_bytes(bytes[bytes.len() - 8..].try_into().expect("checksum")),
         fnv1a_64(&bytes[..bytes.len() - 8]),
-        "the complete v7 payload must be checksummed"
+        "the complete v8 payload must be checksummed"
     );
     std::fs::remove_file(source_path).expect("remove source before execution");
     let output = run_bytecode(&bytecode_path);
     assert!(
         output.status.success(),
-        "decoded v7 execution failed:\n{}",
+        "decoded v8 execution failed:\n{}",
         String::from_utf8_lossy(&output.stderr)
     );
     assert_eq!(String::from_utf8_lossy(&output.stdout).trim(), "38");
 
-    let body_end = V6_FIXTURE.len() - 8;
-    assert_eq!(&V6_FIXTURE[..8], b"MORABC02");
-    assert_eq!(u16::from_le_bytes([V6_FIXTURE[8], V6_FIXTURE[9]]), 6);
-    assert_eq!(
-        u64::from_le_bytes(V6_FIXTURE[body_end..].try_into().expect("v6 checksum")),
-        fnv1a_64(&V6_FIXTURE[..body_end]),
-        "the rejection test must use a checksum-valid v6 artifact"
-    );
-    let fixture_path =
-        Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures/r2_3_ssa_equivalence_v6.morac");
-    let rejected = run_bytecode(&fixture_path);
-    assert!(!rejected.status.success(), "v6 must not execute");
-    let stderr = String::from_utf8_lossy(&rejected.stderr);
-    assert!(
-        stderr.contains("unsupported bytecode version 6 (expected 7)"),
-        "v6 must fail at the version gate before payload decoding: {stderr}"
-    );
-    assert!(!stderr.contains("checksum mismatch"), "{stderr}");
+    for (version, fixture, rel_path) in [
+        (6u16, V6_FIXTURE, "tests/fixtures/r2_3_ssa_equivalence_v6.morac"),
+        (7u16, V7_FIXTURE, "tests/fixtures/r5_ssa_equivalence_v7.morac"),
+    ] {
+        let body_end = fixture.len() - 8;
+        assert_eq!(&fixture[..8], b"MORABC02");
+        assert_eq!(u16::from_le_bytes([fixture[8], fixture[9]]), version);
+        assert_eq!(
+            u64::from_le_bytes(fixture[body_end..].try_into().expect("fixture checksum")),
+            fnv1a_64(&fixture[..body_end]),
+            "the rejection test must use a checksum-valid v{version} artifact"
+        );
+        let fixture_path = Path::new(env!("CARGO_MANIFEST_DIR")).join(rel_path);
+        let rejected = run_bytecode(&fixture_path);
+        assert!(!rejected.status.success(), "v{version} must not execute");
+        let stderr = String::from_utf8_lossy(&rejected.stderr);
+        assert!(
+            stderr.contains(&format!("unsupported bytecode version {version} (expected 8)")),
+            "v{version} must fail at the version gate before payload decoding: {stderr}"
+        );
+        assert!(!stderr.contains("checksum mismatch"), "{stderr}");
+    }
 }
 
 #[test]
 fn v7_checksum_valid_layout_corruption_is_rejected() {
-    let directory = TempDir::new("bytecode_v7_layout");
+    let directory = TempDir::new("bytecode_v8_layout");
     let bytes = build_bytecode("let x = 1 + 2\nx\n", &directory);
     let body = &bytes[..bytes.len() - 8];
 
@@ -129,7 +146,7 @@ fn v7_checksum_valid_layout_corruption_is_rejected() {
     assert!(!truncated.status.success());
     assert!(
         String::from_utf8_lossy(&truncated.stderr).contains("unexpected EOF"),
-        "truncated v7 payload must fail structural decoding: {}",
+        "truncated v8 payload must fail structural decoding: {}",
         String::from_utf8_lossy(&truncated.stderr)
     );
 
@@ -142,7 +159,7 @@ fn v7_checksum_valid_layout_corruption_is_rejected() {
     assert!(!trailing.status.success());
     assert!(
         String::from_utf8_lossy(&trailing.stderr).contains("trailing 1 unread bytes"),
-        "v7 must consume the exact payload layout: {}",
+        "v8 must consume the exact payload layout: {}",
         String::from_utf8_lossy(&trailing.stderr)
     );
 }

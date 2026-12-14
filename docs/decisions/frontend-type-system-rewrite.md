@@ -347,7 +347,7 @@ let callback: fn(int) -> int io
 - 数值转换、方法解析、Tensor 形状/设备、效果行、宏展开来源必须由结论驱动。
 - 不允许 lowering 通过字符串名字猜测、动态回退或静默降级掩盖类型结论缺失。
 - MIR 结构校验 `verify_program` 返回 `VerifyError`；`MORABC02` 的 `encode_package`/`decode_package` 返回 `CodecError`，不得使用 `MoraResult`。
-- `MORABC02` 升为 v7；旧版本在解码前明确拒绝，不保留旧解码分支。
+- `MORABC02` 升为 v8（经 Phase 6 OD-2 Option A 修订，继 v7 之后将 `GlobalMeta` 与 `CompiledPattern` 符号统一为 `SymbolId`）；旧版本（含 v6、v7）在解码前明确拒绝，不保留旧解码分支。
 - 新字节码载荷记录必要的类型/方法/转换计划，运行期仍只执行 `ControlProgram`。
 - `let mut` 降低为可变局部槽；重新赋值使用 `StoreLocal`，不重新绑定符号身份。Perceus/FBIP 仅在旧值已死且唯一所有权时复用存储，不得破坏别名或控制流合并。
 - `preserve_globals_at_exit` 随 `compile_eval_source`/REPL 一并删除：移除 `ControlProgram` 字段、codec 往返字段、liveness/opt 消费分支与相关测试，不保留无生产者开关。
@@ -415,7 +415,7 @@ let callback: fn(int) -> int io
 3. `any` 仅显式出现；`Unknown` 与 `Type::Error` 仅作内部恢复值，不得进入公共签名或 LSP。
 4. 编译期卫生宏是唯一宏语义，运行期宏与语言级 `macroexpand` 不得保留。
 5. 所有 `mod`/`use` 模块依赖 在编译期 ModuleGraph 闭合；运行期只消费预编译模块，源码读取次数为 0。
-6. `MORABC02` v7 拒绝旧版本，不保留兼容解码分支。
+6. `MORABC02` v8（经 Phase 6 OD-2 Option A 修订，由 v7 升级以消除 `GlobalMeta`/`CompiledPattern` 裸符号字符串）拒绝旧版本（含 v6/v7），不保留兼容解码分支。
 7. 旧 lexer、parser、typeck、formatter 与运行期宏在 cutover 时删除，不保留双轨生产入口。
 8. `SourceCompiler`、`eval`/REPL 动态源码编译、运行期 `quote`/`read`/`quasiquote` 与未预编译模块依赖全部删除；REPL CLI 与 helper 不保留。
 9. `Value::Code` 与 `preserve_globals_at_exit` 全部删除，不保留无生产者数据表示或死开关。

@@ -67,8 +67,8 @@ fn d420_ssa_output_never_uses_dot_tmp_env_names() {
         let global_offenders: Vec<&str> = out
             .globals
             .iter()
-            .filter(|g| g.name.starts_with(".tmp_"))
-            .map(|g| g.name.as_str())
+            .map(|g| out.symbols.resolve(g.name_sym))
+            .filter(|n| n.starts_with(".tmp_"))
             .collect();
         let local_offenders: Vec<&str> = (0..out.symbols.len())
             .map(|index| out.symbols.resolve(mora::mir::control::SymbolId::new(index as u32)))

@@ -58,7 +58,7 @@ impl ExportBindings {
                 } else {
                     meta.sym = sym;
                     meta.exported = true;
-                    meta.name = runtime.clone();
+                    meta.name_sym = sym;
                 }
                 slots.push(slot);
             }

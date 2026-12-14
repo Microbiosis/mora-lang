@@ -140,6 +140,14 @@ impl<'a> ByteReader<'a> {
         Ok(SymbolId::new(self.read_var_u32()?))
     }
 
+    pub(super) fn read_opt_sym(&mut self) -> CodecResult<Option<SymbolId>> {
+        match self.read_u8()? {
+            0 => Ok(None),
+            1 => Ok(Some(self.read_sym()?)),
+            other => Err(corrupt(format!("invalid opt SymbolId tag {other}"))),
+        }
+    }
+
     pub(super) fn read_block(&mut self) -> CodecResult<BlockId> {
         Ok(BlockId(self.read_var_u32()?))
     }
@@ -425,7 +433,7 @@ pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> CodecResult<
             let n = r.read_len(MAX_COLLECTION_LEN)?;
             let mut required = Vec::with_capacity(n);
             for _ in 0..n {
-                let k = r.read_str()?;
+                let k = r.read_sym()?;
                 let p = read_pattern(r, depth + 1)?;
                 required.push((k, p));
             }
@@ -433,34 +441,38 @@ pub(super) fn read_pattern(r: &mut ByteReader<'_>, depth: usize) -> CodecResult<
             CompiledPattern::Dict { required, rest }
         }
         13 => CompiledPattern::TypeAscription {
-            ty_name: r.read_str()?,
+            ty_sym: r.read_sym()?,
             inner: Box::new(read_pattern(r, depth + 1)?),
         },
         14 => {
-            let enum_name = r.read_opt_str()?;
-            let variant = r.read_str()?;
+            let enum_sym = r.read_opt_sym()?;
+            let variant_sym = r.read_sym()?;
             let n = r.read_len(MAX_COLLECTION_LEN)?;
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
                 fields.push(read_pattern(r, depth + 1)?);
             }
             CompiledPattern::Variant {
-                enum_name,
-                variant,
+                enum_sym,
+                variant_sym,
                 fields,
             }
         }
         15 => {
-            let name = r.read_str()?;
+            let name_sym = r.read_sym()?;
             let n = r.read_len(MAX_COLLECTION_LEN)?;
             let mut fields = Vec::with_capacity(n);
             for _ in 0..n {
-                let fname = r.read_str()?;
+                let fname = r.read_sym()?;
                 let fpat = read_pattern(r, depth + 1)?;
                 fields.push((fname, fpat));
             }
             let rest = r.read_bool()?;
-            CompiledPattern::Struct { name, fields, rest }
+            CompiledPattern::Struct {
+                name_sym,
+                fields,
+                rest,
+            }
         }
         16 => {
             let len = r.read_len(MAX_STR_LEN)?;
@@ -1021,8 +1033,8 @@ pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> CodecResult<Function
 }
 
 pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram> {
-    // V7 reconstructs exactly the fields written by write_program. There is no v6 branch:
-    // lowering materialized every runtime-relevant typed conclusion before encoding.
+    // V8 reconstructs exactly the fields written by write_program with interned SymbolIds.
+    // Older v6/v7 artifacts are rejected at the version gate before payload decode.
     // 1. Symbol table
     let n_syms = r.read_len(MAX_COLLECTION_LEN)?;
     let mut names = Vec::with_capacity(n_syms);
@@ -1039,7 +1051,7 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram
     let mut globals = Vec::with_capacity(n_globals);
     for _ in 0..n_globals {
         let sym = r.read_sym()?;
-        let name = r.read_str()?;
+        let name_sym = r.read_sym()?;
         let exported = r.read_bool()?;
         let kind = match r.read_u8()? {
             0 => GlobalKind::Var,
@@ -1053,7 +1065,7 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram
         };
         globals.push(GlobalMeta {
             sym,
-            name,
+            name_sym,
             exported,
             kind,
         });

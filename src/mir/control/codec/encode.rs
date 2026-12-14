@@ -102,6 +102,16 @@ impl ByteWriter {
         self.write_var_u32(id.get());
     }
 
+    pub(super) fn write_opt_sym(&mut self, id: Option<SymbolId>) {
+        match id {
+            None => self.write_u8(0),
+            Some(sym) => {
+                self.write_u8(1);
+                self.write_sym(sym);
+            }
+        }
+    }
+
     pub(super) fn write_block(&mut self, id: BlockId) {
         self.write_var_u32(id.0);
     }
@@ -474,35 +484,39 @@ pub(super) fn write_pattern(
             w.write_u8(12);
             w.write_len(required.len())?;
             for (k, vpat) in required {
-                w.write_str(k)?;
+                w.write_sym(*k);
                 write_pattern(w, vpat, depth + 1)?;
             }
             w.write_bool(*rest);
         }
-        CompiledPattern::TypeAscription { ty_name, inner } => {
+        CompiledPattern::TypeAscription { ty_sym, inner } => {
             w.write_u8(13);
-            w.write_str(ty_name)?;
+            w.write_sym(*ty_sym);
             write_pattern(w, inner, depth + 1)?;
         }
         CompiledPattern::Variant {
-            enum_name,
-            variant,
+            enum_sym,
+            variant_sym,
             fields,
         } => {
             w.write_u8(14);
-            w.write_opt_str(enum_name.as_deref())?;
-            w.write_str(variant)?;
+            w.write_opt_sym(*enum_sym);
+            w.write_sym(*variant_sym);
             w.write_len(fields.len())?;
             for f in fields {
                 write_pattern(w, f, depth + 1)?;
             }
         }
-        CompiledPattern::Struct { name, fields, rest } => {
+        CompiledPattern::Struct {
+            name_sym,
+            fields,
+            rest,
+        } => {
             w.write_u8(15);
-            w.write_str(name)?;
+            w.write_sym(*name_sym);
             w.write_len(fields.len())?;
             for (fname, fpat) in fields {
-                w.write_str(fname)?;
+                w.write_sym(*fname);
                 write_pattern(w, fpat, depth + 1)?;
             }
             w.write_bool(*rest);
@@ -1269,8 +1283,8 @@ pub(super) fn write_function_kind(w: &mut ByteWriter, kind: FunctionKind) {
 }
 
 pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> CodecResult<()> {
-    // V7 stores only the lowered plan. Every field below has a verifier/runtime consumer;
-    // source-keyed TypeckResults tables are compile-time inputs, not runtime artifacts.
+    // V8 stores only the lowered plan with interned SymbolId identities throughout.
+    // Source-keyed TypeckResults tables are compile-time inputs, not runtime artifacts.
     // 1. Symbol table
     let syms = prog.symbols.as_slice();
     w.write_len(syms.len())?;
@@ -1285,7 +1299,7 @@ pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> CodecR
     w.write_len(prog.globals.len())?;
     for g in &prog.globals {
         w.write_sym(g.sym);
-        w.write_str(&g.name)?;
+        w.write_sym(g.name_sym);
         w.write_bool(g.exported);
         match g.kind {
             GlobalKind::Var => w.write_u8(0),

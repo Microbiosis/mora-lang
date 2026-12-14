@@ -328,7 +328,7 @@ pub enum GlobalKind {
 #[derive(Debug, Clone)]
 pub struct GlobalMeta {
     pub sym: SymbolId,
-    pub name: String,
+    pub name_sym: SymbolId,
     pub exported: bool,
     pub kind: GlobalKind,
 }
@@ -378,23 +378,23 @@ pub enum CompiledPattern {
         tail: Box<CompiledPattern>,
     },
     Dict {
-        required: Vec<(String, CompiledPattern)>,
+        required: Vec<(SymbolId, CompiledPattern)>,
         rest: bool,
     },
     TypeAscription {
-        ty_name: String,
+        ty_sym: SymbolId,
         inner: Box<CompiledPattern>,
     },
     /// Wave 3 Stage 3C: Enum variant pattern (`Enum::Variant(p1, p2)`).
     Variant {
-        enum_name: Option<String>,
-        variant: String,
+        enum_sym: Option<SymbolId>,
+        variant_sym: SymbolId,
         fields: Vec<CompiledPattern>,
     },
     /// Wave 3 Stage 3C: Nominal struct destructuring pattern (`Point { x: a, .. }`).
     Struct {
-        name: String,
-        fields: Vec<(String, CompiledPattern)>,
+        name_sym: SymbolId,
+        fields: Vec<(SymbolId, CompiledPattern)>,
         rest: bool,
     },
 }

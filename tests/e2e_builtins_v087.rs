@@ -28,7 +28,7 @@ fn run_mora(source: &str) -> Result<Value, String> {
     prog_arc
         .globals
         .iter()
-        .position(|g| g.name == "__result")
+        .position(|g| prog_arc.symbols.resolve(g.name_sym) == "__result")
         .map(|i| globals[i].lock().0.clone())
         .ok_or_else(|| "result variable '__result' not found".to_string())
 }

@@ -63,8 +63,7 @@ pub fn run_main_task(
     let main_sym = prog.symbols.lookup("main");
     let main_fn_id = prog.globals.iter().find_map(|meta| match meta.kind {
         GlobalKind::Task(fn_id)
-            if (Some(meta.sym) == main_sym || meta.name == "main")
-                && prog.func(fn_id).params.is_empty() =>
+            if Some(meta.name_sym) == main_sym && prog.func(fn_id).params.is_empty() =>
         {
             Some(fn_id)
         }
@@ -83,10 +82,9 @@ pub(crate) fn list_zero_arg_test_tasks(prog: &ControlProgram) -> Vec<(String, Fn
     prog.globals
         .iter()
         .filter_map(|meta| match meta.kind {
-            GlobalKind::Task(fn_id)
-                if meta.name.starts_with("test_") && prog.func(fn_id).params.is_empty() =>
-            {
-                Some((meta.name.clone(), fn_id))
+            GlobalKind::Task(fn_id) if prog.func(fn_id).params.is_empty() => {
+                let name = prog.symbols.resolve(meta.name_sym);
+                name.starts_with("test_").then(|| (name.to_string(), fn_id))
             }
             _ => None,
         })
@@ -98,10 +96,9 @@ pub(crate) fn list_zero_arg_bench_tasks(prog: &ControlProgram) -> Vec<(String, F
     prog.globals
         .iter()
         .filter_map(|meta| match meta.kind {
-            GlobalKind::Task(fn_id)
-                if meta.name.starts_with("bench_") && prog.func(fn_id).params.is_empty() =>
-            {
-                Some((meta.name.clone(), fn_id))
+            GlobalKind::Task(fn_id) if prog.func(fn_id).params.is_empty() => {
+                let name = prog.symbols.resolve(meta.name_sym);
+                name.starts_with("bench_").then(|| (name.to_string(), fn_id))
             }
             _ => None,
         })

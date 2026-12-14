@@ -809,3 +809,26 @@ let ok: result<int, string> = Ok(n)
         "resolved call conclusions must be interned in the result arena"
     );
 }
+
+#[test]
+fn core_pushes_expected_arrow_into_unannotated_closure_and_checks_match_effects_and_spawn() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+effect Ask(): int
+fn apply_int(f: fn(int) -> int, x: int) -> int { f(x) }
+let doubled: int = apply_int(fn(n) { n + n }, 21)
+let matched: int | nil = match doubled {
+  42 => nil
+  other => other
+}
+let handled: int = handle Ask {
+  perform Ask()
+} {
+  resume(41)
+}
+let h: task_handle<int> = spawn apply_int(fn(x) { x }, 7)
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+}

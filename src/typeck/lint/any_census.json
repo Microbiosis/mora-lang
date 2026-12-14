@@ -803,7 +803,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "Type::Any",
-      "line": 385,
+      "line": 399,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Predicate explicitly recognizes dynamic any as an open field receiver.",
@@ -813,7 +813,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "if matches!(resolved, Type::Any) {",
-      "line": 405,
+      "line": 419,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Guard explicitly routes a dynamic any field receiver through the open-receiver branch.",
@@ -823,7 +823,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "return Ok(Type::Any);",
-      "line": 406,
+      "line": 420,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Field selection on an explicit dynamic any receiver yields dynamic any by contract.",
@@ -833,7 +833,7 @@
       "path": "src/typeck/core/mod.rs",
       "constructor": "type_any",
       "snippet": "Type::Any => {",
-      "line": 1160,
+      "line": 1197,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Boundary validation admits explicit any only under the ADR 6.3 allow_explicit_any contract.",
@@ -3251,7 +3251,7 @@
     },
     {
       "path": "src/typeck/core/call.rs",
-      "line": 721,
+      "line": 728,
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any))",
       "count": 1,
@@ -3437,6 +3437,56 @@
       "count": 1,
       "classification": "explicit_contract",
       "reason": "The single explicit-any receiver rule resolves unknown methods on a dynamic receiver to an external dynamic member.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/control.rs",
+      "line": 286,
+      "constructor": "type_any",
+      "snippet": "&& !matches!(other, Type::Any) =>",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Try propagation treats an explicit dynamic error channel as an open type instead of rejecting it.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/control.rs",
+      "line": 336,
+      "constructor": "type_any",
+      "snippet": "Type::Nil | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Try propagation recognizes the explicit dynamic payload as already propagating.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/control.rs",
+      "line": 367,
+      "constructor": "type_any",
+      "snippet": "&& !matches!(&applied, Type::Any | Type::Unknown | Type::TypeVar(_))",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Try rejects only statically covered non-result types; the explicit dynamic type stays an open boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/pattern.rs",
+      "line": 15,
+      "constructor": "type_any",
+      "snippet": ".filter(|ty| !is_unknown_like(ty) && !matches!(ty, Type::Any | Type::TypeVar(_)));",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Pattern payload propagation falls back to a fresh metavariable for the explicit dynamic type.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/pattern.rs",
+      "line": 72,
+      "constructor": "type_any",
+      "snippet": "let inner_ty = if !is_unknown_like(&ascribed) && !matches!(ascribed, Type::Any) {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A type-ascription pattern recognizes the explicit dynamic type as an open ascription.",
       "baseline": false
     }
   ]

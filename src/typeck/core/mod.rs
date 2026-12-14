@@ -11,11 +11,13 @@ mod call;
 mod call_builtin;
 mod call_generic;
 mod check;
+mod control;
 pub(crate) mod diagnostics;
 mod env;
 mod generalize;
 mod infer;
 pub(crate) mod method_dispatch;
+mod pattern;
 mod prelude;
 mod prescan;
 mod signature;
@@ -42,7 +44,7 @@ use crate::common::types::{
 };
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::ImportedModuleInfo;
-use crate::hir::{HirExpr, HirProgram, HirStmtKind, NodeIdRef};
+use crate::hir::{HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::rules::effects::{
     EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
     collect_effect_receiver_tables, effect_row_only, let_binding_type, precompute_fn_effect_rows,
@@ -592,6 +594,31 @@ impl<'arena> Checker<'arena> {
         }
     }
 
+    /// Infer a statement from a walking rule that reports through the checker.
+    pub(super) fn infer_stmt_or_recover(&mut self, stmt: &HirStmt) -> Type {
+        match self.infer_stmt(stmt) {
+            Ok(ty) => ty,
+            Err(error) => {
+                self.push_error(error);
+                Type::Unknown
+            }
+        }
+    }
+
+    /// Check an expression from a walking rule that reports through the checker.
+    ///
+    /// Mirror of [`Self::infer_or_recover`] for checking positions: the expectation
+    /// is pushed when possible and a failure is recorded without aborting the walk.
+    pub(super) fn check_or_recover(&mut self, expr: &HirExpr, expected: &Type) -> Type {
+        match self.check_expr(expr, expected) {
+            Ok(ty) => ty,
+            Err(error) => {
+                self.push_error(error);
+                Type::Unknown
+            }
+        }
+    }
+
     pub(super) fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
         self.recorded_exprs
             .iter()
@@ -739,6 +766,16 @@ impl<'arena> Checker<'arena> {
         self.builtin_value_names.remove(&name);
         self.env
             .define_base(name, binding.ty, binding.mutable, binding.callable);
+    }
+
+    /// Open a nested lexical scope.
+    pub(super) fn push_scope(&mut self) {
+        self.env.push_scope();
+    }
+
+    /// Close the innermost lexical scope.
+    pub(super) fn pop_scope(&mut self) {
+        self.env.pop_scope();
     }
 
     /// Look up a lexical binding.

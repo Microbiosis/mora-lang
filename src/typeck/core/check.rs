@@ -171,16 +171,22 @@ impl Checker<'_> {
                 Some(&expected_resolved),
                 expr.span.span,
             ),
-            HirExprKind::Closure { .. } => {
-                let actual = self.infer_expr(expr)?;
-                let actual = self.instantiate(&actual);
-                self.constrain_subtype_or_recover(
-                    actual,
-                    expected_resolved.clone(),
-                    expr.span.span,
-                    None,
-                )?;
-                Ok(self.apply(&expected_resolved))
+            HirExprKind::Closure {
+                type_params,
+                params,
+                body,
+            } => self.check_closure(
+                type_params,
+                params,
+                body,
+                Some(&expected_resolved),
+                expr.span.span,
+            ),
+            HirExprKind::Match { scrutinee, arms } => {
+                self.check_match(scrutinee, arms, Some(&expected_resolved), expr.span.span)
+            }
+            HirExprKind::Spawn { target } => {
+                self.check_spawn(expr.id(), target, Some(&expected_resolved), expr.span.span)
             }
             HirExprKind::Block(body) => self.check_stmt(body, &expected_resolved),
             HirExprKind::And { .. }
@@ -192,6 +198,9 @@ impl Checker<'_> {
             | HirExprKind::DynTrait { .. }
             | HirExprKind::NumericCast { .. }
             | HirExprKind::TensorSlice { .. }
+            | HirExprKind::Perform { .. }
+            | HirExprKind::Handle { .. }
+            | HirExprKind::Try { .. }
             | HirExprKind::Pipe { .. }
             | HirExprKind::Quasiquote { .. } => self.check_via_infer(expr, &expected_resolved),
             _ => Err(CoreError::unsupported_expr(

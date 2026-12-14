@@ -130,6 +130,20 @@ impl Checker<'_> {
                 body,
             } => self.infer_closure(type_params, params, body, expr.span.span),
             HirExprKind::Block(body) => self.infer_stmt(body),
+            HirExprKind::Match { scrutinee, arms } => {
+                self.check_match(scrutinee, arms, None, expr.span.span)
+            }
+            HirExprKind::Spawn { target } => {
+                Ok(self.infer_spawn(expr.id(), target, expr.span.span))
+            }
+            HirExprKind::Perform { effect, args } => Ok(self.infer_perform(effect, args)),
+            HirExprKind::Handle {
+                effect,
+                body,
+                handler,
+                k_param,
+            } => Ok(self.infer_handle(effect, body, handler, k_param, expr.span.span)),
+            HirExprKind::Try { expr: inner } => Ok(self.infer_try(inner, expr.span.span)),
             HirExprKind::And { left, right } | HirExprKind::Or { left, right } => {
                 self.infer_logic(left, right)
             }
@@ -706,7 +720,7 @@ impl Checker<'_> {
     }
 
     /// Infer one `if` branch under the condition's `nil` narrowing.
-    fn infer_branch(
+    pub(super) fn infer_branch(
         &mut self,
         cond: &HirExpr,
         branch: &HirStmt,
@@ -1541,7 +1555,7 @@ impl Checker<'_> {
 }
 
 impl Checker<'_> {
-    fn infer_closure(
+    pub(super) fn infer_closure(
         &mut self,
         _type_params: &[String],
         params: &[HirParam],

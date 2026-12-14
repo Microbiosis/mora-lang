@@ -574,16 +574,23 @@ impl Checker<'_> {
             return Type::Unknown;
         };
         for (index, arg) in args.iter().enumerate() {
-            let arg_ty = self.infer_or_recover(arg);
-            if !callable.checked_params.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            if is_unknown_like(&arg_ty) || !is_covered_type(&arg_ty) {
-                continue;
-            }
+            // An argument whose parameter type is statically annotated is checked
+            // against that parameter, which pushes expected arrow types into
+            // closures. Unannotated parameters still visit the argument (their
+            // type is inferred and constrained through the shared parameter meta).
+            let checked = callable.checked_params.get(index).copied().unwrap_or(false);
             let Some(param_ty) = param_types.get(index).cloned() else {
+                let _ = self.infer_or_recover(arg);
                 continue;
             };
+            if checked && !is_unknown_like(&param_ty) && is_covered_type(&param_ty) {
+                let _ = self.check_or_recover(arg, &param_ty);
+                continue;
+            }
+            let arg_ty = self.infer_or_recover(arg);
+            if !checked || is_unknown_like(&arg_ty) || !is_covered_type(&arg_ty) {
+                continue;
+            }
             self.constrain_subtype_hm(
                 arg_ty,
                 param_ty,

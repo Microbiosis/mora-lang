@@ -5745,6 +5745,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-7 verifies named arguments, default parameters, struct constructors, trait impl method dispatch, and the Ok enum constructor over real parsed HIR.",
       "related_item": "Phase 6 P6-7 / ADR §6.1"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_pushes_expected_arrow_into_unannotated_closure_and_checks_match_effects_and_spawn",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-8 verifies expected-arrow pushing into unannotated closure parameters, match checking with arms checked against the expected type, handle/perform effect checking, and spawn against task_handle<T>.",
+      "related_item": "Phase 6 P6-8 / ADR §6.1"
     }
   ]
 }

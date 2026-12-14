@@ -729,3 +729,45 @@ fn core_prescan_rejects_duplicate_nominals_and_cyclic_supertraits() {
         out2.errors
     );
 }
+
+#[test]
+fn core_checks_numeric_cast_dict_index_struct_field_and_pipe() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+struct Boxed { value: int }
+fn inc(n: int) -> int { n + 1 }
+fn read(b: Boxed) -> int { b.value }
+let d: dict<string, int> = {"k": 41}
+let maybe: int | nil = d["k"]
+let casted: result<int, CastError> = 1.9 as int
+let piped: int = 41 |> inc
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+    assert!(
+        !out.results.producer_census().is_empty(),
+        "checked conclusions must carry producer evidence"
+    );
+}
+
+#[test]
+fn core_rejects_non_int_list_subscript_and_mismatched_dict_key() {
+    let mut ids = NodeIdGen::new();
+    let list_src = "let xs: list<int> = [1, 2]\nlet bad = xs[\"one\"]\n";
+    let list_prog = mora::hir::parse_hir(list_src, &mut ids).expect("parse");
+    let list_out = mora::typeck::core::check_program(&list_prog);
+    assert!(
+        !list_out.errors.is_empty(),
+        "a string subscript on list<int> must be rejected"
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let dict_src = "let d: dict<string, int> = {\"k\": 1}\nlet bad = d[1]\n";
+    let dict_prog = mora::hir::parse_hir(dict_src, &mut ids2).expect("parse");
+    let dict_out = mora::typeck::core::check_program(&dict_prog);
+    assert!(
+        !dict_out.errors.is_empty(),
+        "an int subscript on dict<string, int> must be rejected"
+    );
+}

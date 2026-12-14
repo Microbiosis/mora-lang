@@ -23,6 +23,32 @@ fn int_list(ids: &mut NodeIdGen, value: i64) -> HirExpr {
 }
 
 #[test]
+fn field_access_records_inherent_member_evidence() {
+    use crate::common::results::{MethodMember, MethodOwner};
+    use crate::hir::NodeIdGen;
+
+    let mut ids = NodeIdGen::new();
+    let src = "struct Boxed { value: int }\nfn read(b: Boxed) -> int { b.value }\n";
+    let program = crate::hir::parse_hir(src, &mut ids).expect("parse");
+    let mut arena = TypeArena::new();
+    let mut checker = Checker::new_program(&mut arena);
+    checker.run_program_body(&program);
+    assert!(checker.errors.is_empty(), "errors: {:?}", checker.errors);
+    let field = checker
+        .recorded_method_resolutions
+        .iter()
+        .find(|(_, resolution)| resolution.member == MethodMember::Field)
+        .map(|(_, resolution)| resolution.clone())
+        .expect("field access must record member evidence");
+    assert_eq!(
+        field.owner,
+        MethodOwner::Inherent,
+        "a declared struct field is an inherent member"
+    );
+    assert_eq!(field.method, "value");
+}
+
+#[test]
 fn public_check_imports_preinterned_ids_even_after_internal_inference() {
     let foreign_list = Type::List(Box::new(Type::TypeVar(TypeVarId::Meta(0))));
     let mut arena = TypeArena::new();

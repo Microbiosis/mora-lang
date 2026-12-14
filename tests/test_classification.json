@@ -211,7 +211,7 @@
     },
     "src/typeck/core/tests.rs": {
       "class": "Contract",
-      "note": "Unit contract test proving public TypeId imports remain separate from checker-internal metavariable provenance."
+      "note": "Unit contract tests proving public TypeId imports stay separate from checker-internal metavariable provenance and that declared struct fields record inherent member evidence."
     },
     "src/typeck/ext_methods/tests.rs": {
       "class": "Contract",

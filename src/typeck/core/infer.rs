@@ -302,10 +302,47 @@ impl Checker<'_> {
         Ok(Type::Tuple(elements))
     }
 
+    /// `Index` under the container's subscript type.
+    ///
+    /// `list<T>[int] -> T`, `dict<K, V>[K] -> V | nil`, `string[int] -> char`,
+    /// `bytes[int] -> int`, `tuple[const_i] -> Ti`. The subscript operand is
+    /// checked against the container's index type instead of being inferred and
+    /// discarded, so a `float`/`string` subscript on a list is a static error and a
+    /// dict subscript must match the declared key type unless the key is the
+    /// explicit dynamic `any` boundary.
     fn infer_index(&mut self, object: &HirExpr, index: &HirExpr) -> Result<Type, CoreError> {
         let object_ty = self.infer_expr(object)?;
-        let _ = self.infer_expr(index)?;
+        let index_ty = self.infer_expr(index)?;
         let resolved = self.apply(&object_ty);
+        match &resolved {
+            Type::List(_) | Type::String | Type::Bytes => {
+                self.constrain_subtype_or_recover(
+                    index_ty,
+                    Type::Int,
+                    index.span.span,
+                    Some("下标必须是 int".to_string()),
+                )?;
+            }
+            Type::Tuple(_) => {
+                self.constrain_subtype_or_recover(
+                    index_ty,
+                    Type::Int,
+                    index.span.span,
+                    Some("元组下标必须是 int".to_string()),
+                )?;
+            }
+            Type::Dict(key, _) => {
+                if !crate::typeck::rules::builtins::dict_key_dispatch_is_dynamic(key) {
+                    self.constrain_subtype_or_recover(
+                        index_ty,
+                        (**key).clone(),
+                        index.span.span,
+                        Some("字典下标必须是键类型".to_string()),
+                    )?;
+                }
+            }
+            _ => {}
+        }
         Ok(match &resolved {
             Type::List(element) => (**element).clone(),
             Type::Dict(_, value) => crate::typeck::rules::builtins::dict_index_type(value),

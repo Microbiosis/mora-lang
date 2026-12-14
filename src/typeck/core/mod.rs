@@ -537,18 +537,31 @@ impl<'arena> Checker<'arena> {
         crate::typeck::solver::trait_chain_contains(&self.trait_parents, start, wanted)
     }
 
+    /// Record the field member selected for `receiver.field`.
+    ///
+    /// A field declared by a checked nominal struct is an inherent member; every
+    /// other receiver (builtin container, module object, explicit dynamic `any`)
+    /// has no declaration to point at and stays external. The distinction is
+    /// lowering evidence, so it must come from the same layout table the field
+    /// type came from.
     pub(super) fn record_field_resolution(
         &mut self,
         field_id: NodeIdRef,
         receiver: &Type,
         field: &str,
     ) {
+        let owner = match receiver {
+            Type::Concrete { name, .. } if self.struct_layouts.contains_key(name) => {
+                MethodOwner::Inherent
+            }
+            _ => MethodOwner::External,
+        };
         self.recorded_method_resolutions.push((
             field_id,
             PendingMethodResolution {
                 receiver: receiver.clone(),
                 method: field.to_string(),
-                owner: MethodOwner::External,
+                owner,
                 member: MethodMember::Field,
                 method_effect_key: None,
                 has_builtin_signature: false,

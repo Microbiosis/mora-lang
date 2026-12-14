@@ -5717,6 +5717,27 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-15 verifies TraitMethodTable separates omitted return types (None) from explicit dynamic returns, unparameterized container impl targets bind rigid variables instead of Type::Any, and runtime scalar to_dtype(var) produces a closed numeric union that rejects non-numeric assignments.",
       "related_item": "Phase 6 P6-15 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_checks_numeric_cast_dict_index_struct_field_and_pipe",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-6 verifies bidirectional checking of dict indexing, numeric casts, struct field access, and pipes over real parsed HIR.",
+      "related_item": "Phase 6 P6-6 / ADR §6.1"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_rejects_non_int_list_subscript_and_mismatched_dict_key",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-6 adds the subscript rule: list subscripts must be int and dict subscripts must match the declared key type.",
+      "related_item": "Phase 6 P6-6 / ADR §6.1"
+    },
+    {
+      "test_name": "src/typeck/core/tests.rs::field_access_records_inherent_member_evidence",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-6 records declared struct fields as inherent field member resolutions instead of external ones.",
+      "related_item": "Phase 6 P6-6 / ADR §6.1"
     }
   ]
 }

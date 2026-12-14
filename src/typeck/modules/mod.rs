@@ -21,8 +21,9 @@ use std::path::PathBuf;
 
 use crate::common::nominal_registry::NominalRegistry;
 use crate::common::type_error::TypeError;
-use crate::common::types::EffectRow;
-use crate::common::types::{EnumTypeDef, StructTypeDef, Type, TypeVarId};
+use crate::common::types::{
+    DeviceType, DimExpr, EffectRow, EnumTypeDef, ShapeType, StructTypeDef, Type, TypeVarId,
+};
 use crate::hir::HirProgram;
 use crate::hir::typed::ImportedModuleInfo;
 use crate::typeck::solver::{EffectSignature, FnParamSpec, ImplMethodTypeSig, TraitTypeDef};
@@ -670,21 +671,26 @@ pub(crate) fn report_symbol_collisions(out: &ImportedModuleSymbols, errors: &mut
 }
 
 /// Sanitize exported types across module boundaries: rigid type parameters
-/// and `ForAll` wrappers stay polymorphic, while unresolved meta variables
-/// degrade safely to `Any` (or `Closure` for naked closure identities).
+/// and `ForAll` wrappers stay polymorphic, and any unbound metavariables are
+/// generalized into deterministic quantified rigid variables rather than
+/// degraded to dynamic `any`.
 fn sanitize(ty: &Type) -> Type {
+    let mut generalizer = MetaGeneralizer::for_type(ty);
     match ty {
-        Type::TypeVar(TypeVarId::Rigid(_)) => ty.clone(),
-        Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,
         Type::ForAll(vars, inner) => match inner.as_ref() {
             Type::TypeVar(_) => Type::Closure,
             _ => {
-                let kept_vars: Vec<TypeVarId> = vars
+                let mut kept_vars: Vec<TypeVarId> = vars
                     .iter()
                     .filter(|v| matches!(v, TypeVarId::Rigid(_)))
                     .cloned()
                     .collect();
-                let clean_inner = sanitize_keeping(inner, &kept_vars);
+                let clean_inner = generalizer.rewrite(inner);
+                for var in generalizer.introduced {
+                    if !kept_vars.contains(&var) {
+                        kept_vars.push(var);
+                    }
+                }
                 if kept_vars.is_empty() {
                     clean_inner
                 } else {
@@ -692,20 +698,14 @@ fn sanitize(ty: &Type) -> Type {
                 }
             }
         },
-        Type::List(e) => Type::List(Box::new(sanitize(e))),
-        Type::Channel(e) => Type::Channel(Box::new(sanitize(e))),
-        Type::TaskHandle(e) => Type::TaskHandle(Box::new(sanitize(e))),
-        Type::Dict(k, v) => Type::Dict(Box::new(sanitize(k)), Box::new(sanitize(v))),
-        Type::Result_(ok, err) => Type::Result_(Box::new(sanitize(ok)), Box::new(sanitize(err))),
-        Type::Tuple(elems) => Type::Tuple(elems.iter().map(|e| Box::new(sanitize(e))).collect()),
-        Type::Cons(h, t) => Type::Cons(Box::new(sanitize(h)), Box::new(sanitize(t))),
-        Type::Arrow(i, o, row) => Type::Arrow(
-            Box::new(sanitize_param(i)),
-            Box::new(sanitize(o)),
-            sanitize_row(row),
-        ),
-        Type::Union(members) => Type::Union(members.iter().map(sanitize).collect()),
-        _ => ty.clone(),
+        _ => {
+            let clean = generalizer.rewrite(ty);
+            if generalizer.introduced.is_empty() {
+                clean
+            } else {
+                Type::ForAll(generalizer.introduced, Box::new(clean))
+            }
+        }
     }
 }
 
@@ -713,72 +713,213 @@ fn sanitize_row(row: &EffectRow) -> EffectRow {
     crate::typeck::rules::effects::normalize(row)
 }
 
-fn sanitize_param(ty: &Type) -> Type {
+struct MetaGeneralizer {
+    used_rigids: HashSet<String>,
+    meta_map: HashMap<u32, TypeVarId>,
+    introduced: Vec<TypeVarId>,
+    next_index: usize,
+}
+
+impl MetaGeneralizer {
+    fn for_type(ty: &Type) -> Self {
+        let mut used_rigids = HashSet::new();
+        collect_rigid_names(ty, &mut used_rigids);
+        Self {
+            used_rigids,
+            meta_map: HashMap::new(),
+            introduced: Vec::new(),
+            next_index: 0,
+        }
+    }
+
+    fn meta_to_rigid(&mut self, id: u32) -> TypeVarId {
+        if let Some(existing) = self.meta_map.get(&id) {
+            return existing.clone();
+        }
+        loop {
+            let name = format!("_m{}", self.next_index);
+            self.next_index += 1;
+            if self.used_rigids.insert(name.clone()) {
+                let rigid = TypeVarId::Rigid(name);
+                self.meta_map.insert(id, rigid.clone());
+                self.introduced.push(rigid.clone());
+                return rigid;
+            }
+        }
+    }
+
+    fn rewrite(&mut self, ty: &Type) -> Type {
+        match ty {
+            Type::TypeVar(TypeVarId::Rigid(_)) => ty.clone(),
+            Type::TypeVar(TypeVarId::Meta(id)) => Type::TypeVar(self.meta_to_rigid(*id)),
+            Type::ForAll(vars, inner) => {
+                let kept: Vec<TypeVarId> = vars
+                    .iter()
+                    .filter(|v| matches!(v, TypeVarId::Rigid(_)))
+                    .cloned()
+                    .collect();
+                let clean_inner = self.rewrite(inner);
+                if kept.is_empty() {
+                    clean_inner
+                } else {
+                    Type::ForAll(kept, Box::new(clean_inner))
+                }
+            }
+            Type::List(e) => Type::List(Box::new(self.rewrite(e))),
+            Type::Channel(e) => Type::Channel(Box::new(self.rewrite(e))),
+            Type::TaskHandle(e) => Type::TaskHandle(Box::new(self.rewrite(e))),
+            Type::Dict(k, v) => Type::Dict(Box::new(self.rewrite(k)), Box::new(self.rewrite(v))),
+            Type::Result_(ok, err) => {
+                Type::Result_(Box::new(self.rewrite(ok)), Box::new(self.rewrite(err)))
+            }
+            Type::Tuple(elems) => {
+                Type::Tuple(elems.iter().map(|e| Box::new(self.rewrite(e))).collect())
+            }
+            Type::Cons(h, t) => Type::Cons(Box::new(self.rewrite(h)), Box::new(self.rewrite(t))),
+            Type::Arrow(i, o, row) => Type::Arrow(
+                Box::new(self.rewrite(i)),
+                Box::new(self.rewrite(o)),
+                sanitize_row(row),
+            ),
+            Type::Union(members) => {
+                Type::Union(members.iter().map(|m| self.rewrite(m)).collect())
+            }
+            Type::Concrete {
+                name,
+                generics,
+                traits,
+            } => Type::Concrete {
+                name: name.clone(),
+                generics: generics.iter().map(|g| self.rewrite(g)).collect(),
+                traits: traits.iter().map(|t| self.rewrite(t)).collect(),
+            },
+            Type::Trait { name, generics } => Type::Trait {
+                name: name.clone(),
+                generics: generics.iter().map(|g| self.rewrite(g)).collect(),
+            },
+            Type::TraitObject {
+                trait_name,
+                generics,
+            } => Type::TraitObject {
+                trait_name: trait_name.clone(),
+                generics: generics.iter().map(|g| self.rewrite(g)).collect(),
+            },
+            Type::Tensor {
+                dtype,
+                shape,
+                device,
+            } => {
+                let new_dtype = Box::new(self.rewrite(dtype));
+                let new_shape = match shape {
+                    ShapeType::Unranked(Some(TypeVarId::Meta(id))) => {
+                        ShapeType::Unranked(Some(self.meta_to_rigid(*id)))
+                    }
+                    ShapeType::Unranked(other) => ShapeType::Unranked(other.clone()),
+                    ShapeType::Ranked(dims) => ShapeType::Ranked(
+                        dims.iter()
+                            .map(|dim| {
+                                dim.map_leaves(&mut |leaf| match leaf {
+                                    DimExpr::Var(id) => match self.meta_to_rigid(*id) {
+                                        TypeVarId::Rigid(name) => DimExpr::Symbolic(name),
+                                        TypeVarId::Meta(nid) => DimExpr::Var(nid),
+                                    },
+                                    other => other.clone(),
+                                })
+                            })
+                            .collect(),
+                    ),
+                };
+                let new_device = match device {
+                    DeviceType::Var(TypeVarId::Meta(id)) => {
+                        DeviceType::Var(self.meta_to_rigid(*id))
+                    }
+                    other => other.clone(),
+                };
+                Type::Tensor {
+                    dtype: new_dtype,
+                    shape: new_shape,
+                    device: new_device,
+                }
+            }
+            _ => ty.clone(),
+        }
+    }
+}
+
+fn collect_rigid_names(ty: &Type, out: &mut HashSet<String>) {
     match ty {
-        Type::Arrow(input, output, row) => Type::Arrow(
-            Box::new(sanitize_param(input)),
-            Box::new(sanitize_param(output)),
-            sanitize_row(row),
-        ),
+        Type::TypeVar(TypeVarId::Rigid(name)) => {
+            out.insert(name.clone());
+        }
+        Type::ForAll(vars, inner) => {
+            for var in vars {
+                if let TypeVarId::Rigid(name) = var {
+                    out.insert(name.clone());
+                }
+            }
+            collect_rigid_names(inner, out);
+        }
+        Type::List(e) | Type::Channel(e) | Type::TaskHandle(e) => collect_rigid_names(e, out),
+        Type::Dict(k, v) | Type::Result_(k, v) | Type::Cons(k, v) => {
+            collect_rigid_names(k, out);
+            collect_rigid_names(v, out);
+        }
+        Type::Arrow(i, o, _) => {
+            collect_rigid_names(i, out);
+            collect_rigid_names(o, out);
+        }
         Type::Tuple(elems) => {
-            Type::Tuple(elems.iter().map(|e| Box::new(sanitize_param(e))).collect())
+            for elem in elems {
+                collect_rigid_names(elem, out);
+            }
         }
-        _ => sanitize(ty),
-    }
-}
-
-fn sanitize_param_keeping(ty: &Type, kept: &[TypeVarId]) -> Type {
-    match ty {
-        Type::Arrow(input, output, row) => Type::Arrow(
-            Box::new(sanitize_param_keeping(input, kept)),
-            Box::new(sanitize_param_keeping(output, kept)),
-            sanitize_row(row),
-        ),
-        Type::Tuple(elems) => Type::Tuple(
-            elems
-                .iter()
-                .map(|e| Box::new(sanitize_param_keeping(e, kept)))
-                .collect(),
-        ),
-        _ => sanitize_keeping(ty, kept),
-    }
-}
-
-fn sanitize_keeping(ty: &Type, kept: &[TypeVarId]) -> Type {
-    match ty {
-        Type::TypeVar(id) if kept.contains(id) => ty.clone(),
-        Type::TypeVar(TypeVarId::Rigid(_)) => ty.clone(),
-        Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,
-        Type::List(e) => Type::List(Box::new(sanitize_keeping(e, kept))),
-        Type::Channel(e) => Type::Channel(Box::new(sanitize_keeping(e, kept))),
-        Type::TaskHandle(e) => Type::TaskHandle(Box::new(sanitize_keeping(e, kept))),
-        Type::Dict(k, v) => Type::Dict(
-            Box::new(sanitize_keeping(k, kept)),
-            Box::new(sanitize_keeping(v, kept)),
-        ),
-        Type::Result_(ok, err) => Type::Result_(
-            Box::new(sanitize_keeping(ok, kept)),
-            Box::new(sanitize_keeping(err, kept)),
-        ),
-        Type::Tuple(elems) => Type::Tuple(
-            elems
-                .iter()
-                .map(|e| Box::new(sanitize_keeping(e, kept)))
-                .collect(),
-        ),
-        Type::Cons(h, t) => Type::Cons(
-            Box::new(sanitize_keeping(h, kept)),
-            Box::new(sanitize_keeping(t, kept)),
-        ),
-        Type::Arrow(i, o, row) => Type::Arrow(
-            Box::new(sanitize_param_keeping(i, kept)),
-            Box::new(sanitize_keeping(o, kept)),
-            sanitize_row(row),
-        ),
         Type::Union(members) => {
-            Type::Union(members.iter().map(|m| sanitize_keeping(m, kept)).collect())
+            for member in members {
+                collect_rigid_names(member, out);
+            }
         }
-        _ => ty.clone(),
+        Type::Concrete {
+            generics, traits, ..
+        } => {
+            for g in generics {
+                collect_rigid_names(g, out);
+            }
+            for t in traits {
+                collect_rigid_names(t, out);
+            }
+        }
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            for g in generics {
+                collect_rigid_names(g, out);
+            }
+        }
+        Type::Tensor {
+            dtype,
+            shape,
+            device,
+        } => {
+            collect_rigid_names(dtype, out);
+            match shape {
+                ShapeType::Unranked(Some(TypeVarId::Rigid(name))) => {
+                    out.insert(name.clone());
+                }
+                ShapeType::Ranked(dims) => {
+                    for dim in dims {
+                        let _ = dim.map_leaves(&mut |leaf| {
+                            if let DimExpr::Symbolic(name) = leaf {
+                                out.insert(name.clone());
+                            }
+                            leaf.clone()
+                        });
+                    }
+                }
+                ShapeType::Unranked(_) => {}
+            }
+            if let DeviceType::Var(TypeVarId::Rigid(name)) = device {
+                out.insert(name.clone());
+            }
+        }
+        _ => {}
     }
 }
 

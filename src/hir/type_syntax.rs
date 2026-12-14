@@ -136,11 +136,13 @@ pub(crate) fn parse_type_ast_tokens(
         pos: 0,
         ctx,
         invalid: false,
+        code: "E2001",
         message: String::new(),
     };
     let ty = cursor.union_type();
     let consumed = cursor.pos == cursor.tokens.len();
     if cursor.invalid || !consumed || contains_recovery(&ty) {
+        let code = if cursor.invalid { cursor.code } else { "E2001" };
         let message = if cursor.invalid {
             cursor.message
         } else if !consumed {
@@ -148,11 +150,7 @@ pub(crate) fn parse_type_ast_tokens(
         } else {
             "type syntax contains a recovery value".to_string()
         };
-        return Err(TypeSyntaxError {
-            code: "E2001",
-            message,
-            span,
-        });
+        return Err(TypeSyntaxError { code, message, span });
     }
     Ok(TypeAst { text, span, ty })
 }
@@ -236,13 +234,19 @@ struct Cursor<'a, 'c> {
     pos: usize,
     ctx: &'c TypeCtx<'a>,
     invalid: bool,
+    code: &'static str,
     message: String,
 }
 
 impl<'a, 'c> Cursor<'a, 'c> {
     fn invalid(&mut self, message: impl Into<String>) {
+        self.invalid_with_code("E2001", message);
+    }
+
+    fn invalid_with_code(&mut self, code: &'static str, message: impl Into<String>) {
         if !self.invalid {
             self.invalid = true;
+            self.code = code;
             self.message = message.into();
         }
     }
@@ -570,8 +574,13 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "trace_profiler" | "traceprofiler" => Type::TraceProfiler,
             "checked_path" | "checkedpath" => Type::CheckedPath,
             "gpu_kernel" | "gpukernel" => Type::GpuKernel(None),
-            "channel" => Type::Channel(Box::new(Type::Any)),
-            "task_handle" | "taskhandle" => Type::TaskHandle(Box::new(Type::Any)),
+            "channel" | "task_handle" | "taskhandle" => {
+                self.invalid_with_code(
+                    "E2002",
+                    format!("'{name}' requires 1 generic type argument (e.g. '{name}<T>')"),
+                );
+                Type::Unknown
+            }
             "tensor" => Type::any_tensor(),
             "dyntensor" | "dyn_tensor" => Type::DynTensor,
             "any" => Type::Any,
@@ -726,11 +735,11 @@ impl<'a, 'c> Cursor<'a, 'c> {
             self.ident_text()
         } else {
             self.invalid("expected a tensor device");
-            return DeviceType::Any;
+            return DeviceType::Var(TypeVarId::Rigid("<error>".to_string()));
         };
         if is_recovery_name(&name) {
             self.invalid(format!("'{name}' is a recovery value, not a tensor device"));
-            return DeviceType::Any;
+            return DeviceType::Var(TypeVarId::Rigid("<error>".to_string()));
         }
         let lower = name.to_lowercase();
         match lower.as_str() {

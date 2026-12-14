@@ -84,8 +84,11 @@ pub fn builtin_or_module_type(name: &str) -> Option<Type> {
         Type::TypeVar(crate::common::types::TypeVarId::Meta(fresh))
     })?;
     if spec.variadic {
+        let param_ty = spec.params.into_iter().next().unwrap_or_else(|| {
+            Type::TypeVar(crate::common::types::TypeVarId::Rigid("T".to_string()))
+        });
         return Some(Type::Arrow(
-            Box::new(Type::Any),
+            Box::new(param_ty),
             Box::new(spec.return_type),
             crate::common::types::EffectRow::Empty,
         ));

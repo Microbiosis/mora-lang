@@ -1233,3 +1233,62 @@ fn structurally_overlapping_generic_impls_are_rejected_across_modules() {
         "cross-module structurally overlapping impls must conflict: {errors:?}"
     );
 }
+
+#[test]
+fn trait_method_table_distinguishes_omitted_and_explicit_any_returns_and_container_impls_stay_polymorphic()
+{
+    use mora::typeck::trait_methods::TraitMethodTable;
+
+    // 1. TraitMethodTable distinguishes omitted return types (None) from explicit `-> any`.
+    let mut table = TraitMethodTable::new();
+    table.register_trait(
+        "Named",
+        vec![
+            ("omitted".to_string(), None),
+            ("dynamic".to_string(), Some(Type::Any)),
+        ],
+    );
+    assert_eq!(table.method_names("Named"), vec!["omitted", "dynamic"]);
+    assert_eq!(table.trait_method("Named", "omitted"), None);
+    assert_eq!(table.trait_method("Named", "dynamic"), Some(&Type::Any));
+    let receiver = Type::TraitObject {
+        trait_name: "Named".to_string(),
+        generics: Vec::new(),
+    };
+    assert_eq!(table.resolve_for_receiver(&receiver, "omitted"), None);
+    assert_eq!(
+        table.resolve_for_receiver(&receiver, "dynamic"),
+        Some(Type::Any)
+    );
+
+    // 2. Unparameterized container impl targets bind rigid params instead of Type::Any
+    //    and dispatch cleanly on concrete list/dict values.
+    let container_impl_src = r#"
+trait Show {
+  fn describe(self) -> string
+}
+impl Show for list {
+  fn describe(self) -> string {
+    return "list"
+  }
+}
+impl Show for dict {
+  fn describe(self) -> string {
+    return "dict"
+  }
+}
+let a: string = [1, 2].describe()
+let b: string = {"k": 1}.describe()
+"#;
+    let (program, output) = infer(container_impl_src);
+    assert!(output.errors.is_empty(), "{:?}", output.errors);
+    assert_eq!(binding_type(&program, &output, "a"), Some(Type::String));
+    assert_eq!(binding_type(&program, &output, "b"), Some(Type::String));
+
+    // 3. Runtime scalar `.to_dtype(var)` returns a closed numeric scalar union, not Type::Any.
+    let (_, bad_cast) = infer("let dt = \"f16\"\nlet bad: string = 1.to_dtype(target=dt)\n");
+    assert!(
+        !bad_cast.errors.is_empty(),
+        "runtime scalar .to_dtype(var) must not degrade to Any and unify with string"
+    );
+}

@@ -132,8 +132,32 @@ pub(crate) fn result_type(plan: CastPlan) -> Type {
     }
 }
 
+/// Closed union of every numeric scalar type producible by runtime
+/// `.to_dtype(name)` / `.to(name)` conversions.
+pub(crate) fn numeric_scalar_union() -> Type {
+    Type::Union(vec![
+        Type::Int,
+        Type::Float,
+        Type::Scalar(DType::F32),
+        Type::Scalar(DType::F16),
+        Type::Scalar(DType::BF16),
+        Type::Scalar(DType::FP8E4M3),
+        Type::Scalar(DType::FP8E5M2),
+        Type::Scalar(DType::I32),
+        Type::Scalar(DType::I16),
+        Type::Scalar(DType::I8),
+        Type::Scalar(DType::I4),
+        Type::Scalar(DType::U64),
+        Type::Scalar(DType::U32),
+        Type::Scalar(DType::U16),
+        Type::Scalar(DType::U8),
+    ])
+}
+
 pub(crate) fn dtype_method_result(target: Option<DType>) -> Type {
-    target.map(Type::from_dtype).unwrap_or(Type::Any)
+    target
+        .map(Type::from_dtype)
+        .unwrap_or_else(numeric_scalar_union)
 }
 
 /// Validate that a conclusion and its plan describe the same conversion.

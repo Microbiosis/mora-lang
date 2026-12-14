@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 369);
-    assert_eq!(census.file_counts.len(), 53);
+    assert_eq!(census.occurrences.len(), 341);
+    assert_eq!(census.file_counts.len(), 48);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 369);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 369);
-    assert_eq!(census.file_counts.len(), 53);
+    assert_eq!(census.occurrences.len(), 341);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 341);
+    assert_eq!(census.file_counts.len(), 48);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 369);
+    assert_eq!(counts.values().sum::<usize>(), 341);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -547,32 +547,38 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/hir/type_syntax.rs",
-            737,
+            746,
             "\"_\" | \"any\" => DeviceType::Any,",
-        ),
-        (
-            "src/typeck/modules/hir.rs",
-            983,
-            "assert_eq!(**input, Type::Any);",
-        ),
-        (
-            "src/typeck/modules/hir.rs",
-            986,
-            "assert_eq!(*current, Type::Any);",
-        ),
-        (
-            "src/typeck/modules/hir.rs",
-            992,
-            "&& **output == Type::Any),",
-        ),
-        (
-            "src/typeck/trait_methods/mod.rs",
-            365,
-            "assert_eq!(table.trait_method(\"Named\", \"label\"), Some(&Type::Any));",
         ),
     ] {
         assert_explicit_contract(&census, path, line, snippet);
     }
+}
+
+#[test]
+fn groups_g2_and_g3_have_zero_rule_gaps() {
+    let census = repository_census();
+    let forbidden_paths = [
+        "src/hir/type_syntax.rs",
+        "src/typeck/solver/mod.rs",
+        "src/common/numeric_cast.rs",
+        "src/lsp/providers/hir_tree.rs",
+        "src/typeck/modules/hir.rs",
+        "src/typeck/modules/mod.rs",
+        "src/typeck/trait_methods/mod.rs",
+    ];
+    let remaining: Vec<_> = census
+        .occurrences
+        .iter()
+        .filter(|occ| {
+            occ.classification == Some(AnyClassification::RuleGap)
+                && forbidden_paths.contains(&occ.path.as_str())
+        })
+        .collect();
+    assert!(
+        remaining.is_empty(),
+        "G2/G3 rule gaps must be 0, remaining: {remaining:?}"
+    );
 }
 
 #[test]

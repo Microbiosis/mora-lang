@@ -30,7 +30,8 @@ use super::type_util::{
     literal_type, promote_numeric_rule, receiver_type_generics, substitute_type_params,
 };
 use super::{
-    BranchSide, Callable, Checker, CoreError, FnSignature, MethodSignature, PendingCastConclusion,
+    Binding, BranchSide, Callable, Checker, CoreError, FnSignature, MethodSignature,
+    PendingCastConclusion,
 };
 
 impl Checker<'_> {
@@ -105,7 +106,24 @@ impl Checker<'_> {
                 callee,
                 args,
                 named_args,
-            } => self.infer_call(callee, args, named_args, None, expr.span.span),
+            } => {
+                let ty = self.infer_direct_call(callee, args, named_args, expr.span.span);
+                self.record_call_cast(expr.id(), callee, args, &ty);
+                Ok(ty)
+            }
+            HirExprKind::MethodCall {
+                receiver,
+                method,
+                args,
+                named_args,
+            } => Ok(self.infer_method_call(
+                expr.id(),
+                receiver,
+                method,
+                args,
+                named_args,
+                expr.span.span,
+            )),
             HirExprKind::Closure {
                 type_params,
                 params,
@@ -1520,94 +1538,6 @@ impl Checker<'_> {
             Ok(Type::Unknown)
         }
     }
-
-    pub(super) fn infer_call(
-        &mut self,
-        callee: &HirCallee,
-        args: &[HirExpr],
-        named_args: &[(String, HirExpr)],
-        expected: Option<&Type>,
-        span: Span,
-    ) -> Result<Type, CoreError> {
-        self.check_call(callee, args, named_args, expected, span)
-    }
-
-    pub(super) fn check_call(
-        &mut self,
-        callee: &HirCallee,
-        args: &[HirExpr],
-        named_args: &[(String, HirExpr)],
-        expected: Option<&Type>,
-        span: Span,
-    ) -> Result<Type, CoreError> {
-        if !named_args.is_empty() {
-            return Err(CoreError::unsupported_expr(
-                span,
-                "named call arguments are not supported by the bidirectional core",
-            ));
-        }
-        let callee_ty = match callee {
-            HirCallee::Var(name) | HirCallee::Name(name) => self.lookup_type(name, span)?,
-            HirCallee::Evaluated(expr) => self.infer_expr(expr)?,
-            _ => {
-                return Err(CoreError::unsupported_expr(
-                    span,
-                    "callee variant is not supported by the bidirectional core",
-                ));
-            }
-        };
-        let mut current = self.ensure_callable(callee_ty, args.len(), span)?;
-        for arg in args {
-            current = self.apply(&current);
-            match current {
-                Type::Arrow(input, output, _) => {
-                    self.check_expr(arg, &input)?;
-                    current = *output;
-                }
-                other => {
-                    return Err(CoreError::type_error(
-                        SolverTypeError::NotAClosure {
-                            found: other.name(),
-                            span,
-                        },
-                        span,
-                    ));
-                }
-            }
-        }
-        let result = self.apply(&current);
-        if let Some(expected) = expected {
-            self.constrain_subtype_or_recover(result, expected.clone(), span, None)?;
-            Ok(self.apply(expected))
-        } else {
-            Ok(result)
-        }
-    }
-
-    fn ensure_callable(&mut self, ty: Type, arity: usize, span: Span) -> Result<Type, CoreError> {
-        let ty = self.apply(&ty);
-        match ty {
-            Type::Arrow(..) => Ok(ty),
-            Type::TypeVar(TypeVarId::Meta(_)) => {
-                let params = (0..arity).map(|_| self.fresh_meta()).collect::<Vec<_>>();
-                let ret = self.fresh_meta();
-                let arrow = Type::curried_arrow(&params, ret, &EffectRow::Empty);
-                self.constrain_eq(ty, arrow.clone(), span)?;
-                Ok(arrow)
-            }
-            Type::ForAll(..) => {
-                let instantiated = self.instantiate(&ty);
-                self.ensure_callable(instantiated, arity, span)
-            }
-            other => Err(CoreError::type_error(
-                SolverTypeError::NotAClosure {
-                    found: other.name(),
-                    span,
-                },
-                span,
-            )),
-        }
-    }
 }
 
 impl Checker<'_> {
@@ -1764,7 +1694,14 @@ impl Checker<'_> {
         };
         let binding_id = self.arena.intern(scheme.clone());
         self.record_binding(stmt.id(), binding_id);
-        self.bind_current(name.clone(), scheme, *mutable, None);
+        self.bind_current(
+            name.clone(),
+            Binding {
+                mutable: *mutable,
+                ty: scheme,
+                callable: None,
+            },
+        );
         if let Some(expected) = expected {
             self.constrain_subtype_or_recover(
                 value_ty.clone(),
@@ -1873,7 +1810,14 @@ impl Checker<'_> {
                 callable: callable.clone(),
             },
         );
-        self.bind_base(name.clone(), provisional, false, Some(callable));
+        self.bind_base(
+            name.clone(),
+            Binding {
+                mutable: false,
+                ty: provisional,
+                callable: Some(callable),
+            },
+        );
         Ok(())
     }
 

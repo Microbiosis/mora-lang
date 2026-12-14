@@ -188,6 +188,7 @@ impl Checker<'_> {
             | HirExprKind::Binary { .. }
             | HirExprKind::Index { .. }
             | HirExprKind::Field { .. }
+            | HirExprKind::MethodCall { .. }
             | HirExprKind::DynTrait { .. }
             | HirExprKind::NumericCast { .. }
             | HirExprKind::TensorSlice { .. }

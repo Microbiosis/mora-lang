@@ -803,7 +803,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "Type::Any",
-      "line": 330,
+      "line": 385,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Predicate explicitly recognizes dynamic any as an open field receiver.",
@@ -813,7 +813,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "if matches!(resolved, Type::Any) {",
-      "line": 350,
+      "line": 405,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Guard explicitly routes a dynamic any field receiver through the open-receiver branch.",
@@ -823,7 +823,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "return Ok(Type::Any);",
-      "line": 351,
+      "line": 406,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Field selection on an explicit dynamic any receiver yields dynamic any by contract.",
@@ -833,7 +833,7 @@
       "path": "src/typeck/core/mod.rs",
       "constructor": "type_any",
       "snippet": "Type::Any => {",
-      "line": 1075,
+      "line": 1160,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Boundary validation admits explicit any only under the ADR 6.3 allow_explicit_any contract.",
@@ -3227,6 +3227,216 @@
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Test pins explicit dynamic tensor semantics.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call.rs",
+      "line": 60,
+      "constructor": "type_any",
+      "snippet": "if matches!(param, Type::Any) || is_unknown_like(&arg_ty) {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A builtin signature parameter that declares the dynamic type is recognized as an explicit dynamic boundary instead of being checked.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call.rs",
+      "line": 275,
+      "constructor": "type_any",
+      "snippet": "Type::Int | Type::Float | Type::Any | Type::TypeVar(_) => arg_ty,",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Unary negation returns the operand unchanged for the explicit dynamic type: the boundary is preserved, not invented.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call.rs",
+      "line": 721,
+      "constructor": "type_any",
+      "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any))",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Reflection dictionaries (to_dict/schema) are valued dynamically at runtime by design.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_builtin.rs",
+      "line": 112,
+      "constructor": "type_any",
+      "snippet": "| Type::Any",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A tensor constructor integer argument accepts the explicit dynamic type as an unproven static value.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_builtin.rs",
+      "line": 120,
+      "constructor": "type_any",
+      "snippet": "Type::String | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A dtype argument accepts the explicit dynamic type because the dtype may be computed at runtime.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_builtin.rs",
+      "line": 127,
+      "constructor": "type_any",
+      "snippet": "Type::String | Type::Nil | Type::Any | Type::Unknown | Type::TypeVar(_)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A device argument accepts the explicit dynamic type because the device may be computed at runtime.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_builtin.rs",
+      "line": 279,
+      "constructor": "type_any",
+      "snippet": "| Type::Any",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A derivative target whose type is the explicit dynamic type has no static signature, so it stays an explicit dynamic boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 14,
+      "constructor": "type_any",
+      "snippet": "Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A dtype generic argument accepts the explicit dynamic type as an unproven DType.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 21,
+      "constructor": "type_any",
+      "snippet": "Type::Device(_) | Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A device generic argument accepts the explicit dynamic type as an unproven device.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 29,
+      "constructor": "type_any",
+      "snippet": "Type::TypeVar(_) | Type::Any | Type::Error | Type::Unknown",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A const generic argument accepts the explicit dynamic type as an unproven dimension value.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 197,
+      "constructor": "type_any",
+      "snippet": "| Type::Any",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "DynTensor::pack accepts the explicit dynamic type as an already-dynamic scrutinee.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 279,
+      "constructor": "type_any",
+      "snippet": "&& !matches!(dtype.as_ref(), Type::Any | Type::Unknown | Type::Error)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A dtype that is explicitly dynamic is left unresolved instead of being replaced by a concrete dtype.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 302,
+      "constructor": "device_any",
+      "snippet": "&& !matches!(device, DeviceType::Any)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A device that is explicitly dynamic is left unresolved instead of being replaced by a concrete device.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 663,
+      "constructor": "type_any",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The explicit dynamic device wildcard keeps its dynamic type spelling before being mapped to a dynamic device.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/call_generic.rs",
+      "line": 663,
+      "constructor": "device_any",
+      "snippet": "Some(Type::Any) => DeviceType::Any,",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The explicit dynamic device wildcard stays dynamic instead of being resolved to a concrete device.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 883,
+      "constructor": "type_any",
+      "snippet": "\"to_dict\" | \"schema\" => Type::Dict(Box::new(Type::String), Box::new(Type::Any)),",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "Reflection dictionaries (to_dict/schema) are valued dynamically at runtime by design.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 1056,
+      "constructor": "type_any",
+      "snippet": "if matches!(param, Type::Any) || is_unknown_like(arg_ty) || !is_covered_type(param) {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A registered method parameter that declares the dynamic type is recognized as an explicit dynamic boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 1127,
+      "constructor": "type_any",
+      "snippet": "if matches!(receiver, Type::Any) {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The single explicit-any receiver rule (ADR 6.3): a user-written dynamic receiver is recognized before dispatch.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 1128,
+      "constructor": "type_any",
+      "snippet": "return Some(DispatchResult::External(Type::Any));",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The single explicit-any receiver rule resolves to an external dynamic member instead of an invented check.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 1141,
+      "constructor": "type_any",
+      "snippet": "Type::Any | Type::Unknown | Type::Error => continue,",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "A method-name availability walk skips explicit dynamic members instead of treating them as checked contracts.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/method_dispatch.rs",
+      "line": 1182,
+      "constructor": "type_any",
+      "snippet": "return Some(DispatchResult::External(Type::Any));",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The single explicit-any receiver rule resolves unknown methods on a dynamic receiver to an external dynamic member.",
       "baseline": false
     }
   ]

@@ -14,7 +14,7 @@ use crate::typeck::solver::{EffectSignature, FnParamSpec};
 
 use super::diagnostics::externalize_hm_error;
 use super::type_util::concrete_type_name;
-use super::{Checker, EnumLayout, MethodSignature, StructLayout};
+use super::{Binding, Checker, EnumLayout, MethodSignature, StructLayout};
 
 impl<'arena> Checker<'arena> {
     /// Construct a whole-program checker pre-populated with imported module symbols.
@@ -66,7 +66,14 @@ impl<'arena> Checker<'arena> {
     pub(super) fn inject_imported(&mut self, imported: &ImportedModuleSymbols) {
         imported.apply_to_hm(&mut self.inference);
         for (name, ty) in &imported.env_bindings {
-            self.bind_base(name.clone(), ty.clone(), false, None);
+            self.bind_base(
+                name.clone(),
+                Binding {
+                    mutable: false,
+                    ty: ty.clone(),
+                    callable: None,
+                },
+            );
         }
     }
 
@@ -360,7 +367,14 @@ impl<'arena> Checker<'arena> {
                 }
                 _ => Type::Unknown,
             };
-            self.bind_base(name.clone(), ty, false, None);
+            self.bind_base(
+                name.clone(),
+                Binding {
+                    mutable: false,
+                    ty,
+                    callable: None,
+                },
+            );
             self.builtin_value_names.insert(name);
         }
     }
@@ -422,14 +436,28 @@ impl<'arena> Checker<'arena> {
                         continue;
                     }
                     let signature = params.iter().map(|param| param.ty).collect();
-                    self.bind_base(name.clone(), Type::GpuKernel(Some(signature)), false, None);
+                    self.bind_base(
+                        name.clone(),
+                        Binding {
+                            mutable: false,
+                            ty: Type::GpuKernel(Some(signature)),
+                            callable: None,
+                        },
+                    );
                 }
                 HirStmtKind::MacroDef { name, .. } => {
                     self.callable_decls.insert(name.clone());
                     if self.env.lookup(name).is_some() {
                         continue;
                     }
-                    self.bind_base(name.clone(), Type::Unknown, false, None);
+                    self.bind_base(
+                        name.clone(),
+                        Binding {
+                            mutable: false,
+                            ty: Type::Unknown,
+                            callable: None,
+                        },
+                    );
                 }
                 _ => {}
             }

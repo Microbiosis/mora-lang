@@ -7,11 +7,16 @@
 //! implicit dynamic, `Unknown`, or `Error` conclusion.
 
 pub(crate) mod branch;
+mod call;
+mod call_builtin;
+mod call_generic;
 mod check;
 pub(crate) mod diagnostics;
 mod env;
 mod generalize;
 mod infer;
+pub(crate) mod method_dispatch;
+mod prelude;
 mod prescan;
 mod signature;
 #[cfg(test)]
@@ -37,7 +42,7 @@ use crate::common::types::{
 };
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::ImportedModuleInfo;
-use crate::hir::{HirProgram, HirStmtKind, NodeIdRef};
+use crate::hir::{HirExpr, HirProgram, HirStmtKind, NodeIdRef};
 use crate::typeck::rules::effects::{
     EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
     collect_effect_receiver_tables, effect_row_only, let_binding_type, precompute_fn_effect_rows,
@@ -54,6 +59,52 @@ use diagnostics::externalize_hm_error;
 
 pub use env::Env;
 pub use generalize::{generalize, generalize_id};
+
+/// Every checker submodule reaches the shared rule vocabulary through this module,
+/// so the single owner of each rule stays obvious: type_util owns the type
+/// predicates, rules::effects owns effect-row derivation, and the solver error type
+/// has one name.
+pub(super) use self::type_util::*;
+pub(super) use crate::typeck::rules::effects::*;
+
+/// One lexical binding: its declared type, mutability, and direct-call contract.
+#[derive(Debug, Clone)]
+pub(super) struct Binding {
+    pub(super) mutable: bool,
+    pub(super) ty: Type,
+    pub(super) callable: Option<Callable>,
+}
+
+/// Which callable body produced a return-type constraint.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum CallableKind {
+    FnDef,
+    ImplMethod,
+    TraitDefaultMethod,
+    Closure,
+}
+
+impl CallableKind {
+    /// Diagnostic hint naming the body whose value must fit the return type.
+    pub(super) fn return_hint(self) -> &'static str {
+        match self {
+            Self::FnDef => "函数体的值类型必须与返回类型相容",
+            Self::ImplMethod => "方法体的值类型必须与返回类型相容",
+            Self::TraitDefaultMethod => "trait 默认方法体的值类型必须与返回类型相容",
+            Self::Closure => "闭包体的值类型必须与返回类型相容",
+        }
+    }
+}
+
+/// What the method dispatch chain resolved a receiver/method pair to.
+pub(super) enum DispatchResult {
+    /// A registered impl/trait method: the call-site signature can constrain arguments.
+    Registered(Box<MethodSignature>),
+    /// A pure method table (builtin / ext / net / trait): only the return type is known.
+    External(Type),
+    /// Several unrelated traits provide the method; the call must disambiguate.
+    Ambiguous(Vec<String>),
+}
 
 /// Interned output of whole-program bidirectional type checking.
 #[derive(Debug)]
@@ -525,6 +576,22 @@ impl<'arena> Checker<'arena> {
         Ok(self.constrain_subtype_hm(sub, sup, span, hint))
     }
 
+    /// Infer an expression from a walking rule that reports through the checker.
+    ///
+    /// The call-resolution, dispatch, and statement walks visit every child and
+    /// record a conclusion; an inference error must not abort that walk, so the
+    /// error is recorded and the child contributes the internal recovery poison.
+    /// Strict single-expression entry points never take this path.
+    pub(super) fn infer_or_recover(&mut self, expr: &HirExpr) -> Type {
+        match self.infer_expr(expr) {
+            Ok(ty) => ty,
+            Err(error) => {
+                self.push_error(error);
+                Type::Unknown
+            }
+        }
+    }
+
     pub(super) fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
         self.recorded_exprs
             .iter()
@@ -658,28 +725,33 @@ impl<'arena> Checker<'arena> {
         }
     }
 
-    pub(super) fn bind_current(
-        &mut self,
-        name: String,
-        ty: Type,
-        mutable: bool,
-        callable: Option<Callable>,
-    ) {
+    /// Bind a name in the innermost lexical scope.
+    pub(super) fn bind_current(&mut self, name: String, binding: Binding) {
         if self.env.scope_depth() == 1 {
             self.builtin_value_names.remove(&name);
         }
-        self.env.define_binding(name, ty, mutable, callable);
+        self.env
+            .define_binding(name, binding.ty, binding.mutable, binding.callable);
     }
 
-    pub(super) fn bind_base(
-        &mut self,
-        name: String,
-        ty: Type,
-        mutable: bool,
-        callable: Option<Callable>,
-    ) {
+    /// Bind a name in the root scope (declarations, imports, builtins).
+    pub(super) fn bind_base(&mut self, name: String, binding: Binding) {
         self.builtin_value_names.remove(&name);
-        self.env.define_base(name, ty, mutable, callable);
+        self.env
+            .define_base(name, binding.ty, binding.mutable, binding.callable);
+    }
+
+    /// Look up a lexical binding.
+    ///
+    /// The binding is cloned out of the environment: every recursive walk reads
+    /// bindings while it is still allowed to bind and constrain, so holding a
+    /// lexical borrow would not type-check.
+    pub(super) fn lookup(&self, name: &str) -> Option<Binding> {
+        self.env.lookup_binding(name).map(|(ty, meta)| Binding {
+            mutable: meta.mutable,
+            ty: ty.clone(),
+            callable: meta.callable,
+        })
     }
 
     pub(super) fn is_builtin_value_binding(&self, name: &str) -> bool {

@@ -330,9 +330,9 @@ fn infer_allocates_fresh_metavariables_for_empty_collections() {
 fn unsupported_hir_fails_closed() {
     let mut arena = TypeArena::new();
     let mut builder = HirBuilder::new();
-    let receiver = int_literal(&mut builder, 1);
+    let argument = int_literal(&mut builder, 1);
     let method_call = builder.expr(HirExprKind::MethodCall {
-        receiver: Box::new(receiver),
+        receiver: Box::new(argument),
         method: "unsupported".to_string(),
         args: Vec::new(),
         named_args: Vec::new(),
@@ -341,10 +341,26 @@ fn unsupported_hir_fails_closed() {
 
     let error = checker
         .infer(&method_call)
-        .expect_err("unsupported HIR must not invent a type");
+        .expect_err("an unknown method on a closed receiver must not invent a type");
 
     assert!(
-        matches!(&error.kind, CoreErrorKind::UnsupportedHir(_)),
+        matches!(&error.kind, CoreErrorKind::MalformedHir(_)),
+        "{error:?}"
+    );
+
+    let mut builder = HirBuilder::new();
+    let argument = int_literal(&mut builder, 1);
+    let receiverless = builder.expr(HirExprKind::Call {
+        callee: HirCallee::Method("Box".to_string(), "new".to_string()),
+        args: vec![argument],
+        named_args: Vec::new(),
+    });
+    let mut checker = Checker::new(&mut arena);
+    let error = checker
+        .infer(&receiverless)
+        .expect_err("a receiverless legacy callee target must fail closed");
+    assert!(
+        matches!(&error.kind, CoreErrorKind::MalformedHir(_)),
         "{error:?}"
     );
 }
@@ -769,5 +785,27 @@ fn core_rejects_non_int_list_subscript_and_mismatched_dict_key() {
     assert!(
         !dict_out.errors.is_empty(),
         "an int subscript on dict<string, int> must be rejected"
+    );
+}
+
+#[test]
+fn core_resolves_named_default_generic_and_trait_method_calls() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+trait Greet { fn hello(self) -> string }
+struct User { name: string }
+impl Greet for User { fn hello(self) -> string { self.name } }
+fn add(a: int, b: int = 10) -> int { a + b }
+let u = User(name = "mora")
+let s: string = u.hello()
+let n: int = add(b = 5, a = 3)
+let ok: result<int, string> = Ok(n)
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+    assert!(
+        !out.results.arena().is_empty(),
+        "resolved call conclusions must be interned in the result arena"
     );
 }

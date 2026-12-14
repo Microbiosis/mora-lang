@@ -16,7 +16,7 @@ use super::type_util::{
     is_covered_type, is_unknown_like, quantify_fn_scheme, receiver_target_key,
     substitute_type_params,
 };
-use super::{Callable, Checker, FnSignature, MethodSignature};
+use super::{Binding, Callable, Checker, FnSignature, MethodSignature};
 
 impl Checker<'_> {
     /// Stage 1: register a two-stage polymorphic `FnDef` signature.
@@ -89,7 +89,14 @@ impl Checker<'_> {
                 callable: callable.clone(),
             },
         );
-        self.bind_base(name.to_string(), scheme, false, Some(callable));
+        self.bind_base(
+            name.to_string(),
+            Binding {
+                mutable: false,
+                ty: scheme,
+                callable: Some(callable),
+            },
+        );
     }
 
     /// Register a `trait` declaration's method signatures with fresh metavariables
@@ -630,7 +637,14 @@ impl Checker<'_> {
         if !callable.checked_return && !is_unknown_like(&ret) && is_covered_type(&ret) {
             callable.checked_return = true;
         }
-        self.bind_base(name.to_string(), scheme.clone(), false, Some(callable));
+        self.bind_base(
+            name.to_string(),
+            Binding {
+                mutable: false,
+                ty: scheme.clone(),
+                callable: Some(callable),
+            },
+        );
         scheme
     }
 

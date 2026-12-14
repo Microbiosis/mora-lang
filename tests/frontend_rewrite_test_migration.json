@@ -1564,7 +1564,7 @@
       "test_name": "tests/bidirectional_typeck.rs::unsupported_hir_fails_closed",
       "category": "added",
       "added_kind": "new_coverage",
-      "reason": "R2-1 verifies unsupported real HIR returns an error instead of an invented type.",
+      "reason": "R2-1 verifies unsupported real HIR returns an error instead of an invented type; Phase 6 P6-7 restates it on an unknown method of a closed receiver and a receiverless legacy callee target now that method dispatch is implemented.",
       "related_item": "Task R2-1"
     },
     {
@@ -5738,6 +5738,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-6 records declared struct fields as inherent field member resolutions instead of external ones.",
       "related_item": "Phase 6 P6-6 / ADR §6.1"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_resolves_named_default_generic_and_trait_method_calls",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-7 verifies named arguments, default parameters, struct constructors, trait impl method dispatch, and the Ok enum constructor over real parsed HIR.",
+      "related_item": "Phase 6 P6-7 / ADR §6.1"
     }
   ]
 }

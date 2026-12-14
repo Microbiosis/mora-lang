@@ -38,4 +38,4 @@
 | 任务 | 内容 | 状态 |
 | :--- | :--- | :--- |
 | D1（`d1-close-gaps`） | `HirLowerError` + `parse_hir` 定稿（44 处调用迁移）、宏展开阶段 ADR、值层形状 ADR、契约缺口清零、守卫新增断言 | 已完成（b5ed3a4；2 条回归测试随最终提交） |
-| D2（`d2-strong-typing`） | 移除 imported-module 宽松模式、已知接收者未知方法报错、`is_covered_type` 收口、强类型负例、`strong-typing-policy.md` | 已完成：260 套件 / 2083 passed / 0 failed；17 条负例；6 项残余豁免有证据 |
+| D2（`d2-strong-typing`） | 移除 imported-module 宽松模式、已知接收者未知方法报错、`is_covered_type` 收口、强类型负例、`strong-typing-policy.md` | 已完成：272 个 target / 2174 passed / 0 failed / 1 ignored；17 条负例；6 项残余豁免有证据 |

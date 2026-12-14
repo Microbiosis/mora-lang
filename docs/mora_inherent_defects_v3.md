@@ -77,7 +77,7 @@
 | `TypeckResults` 侧表 | 10 张 | `src/hir/results.rs` |
 | 零生产者侧表 | **6 张** | 六个 `insert_*` 全仓只出现在 `src/hir/results.rs` |
 | `.results()` 外部调用点 | **0** | 唯一非文档调用点是 `tests/hir_typed.rs:54`；`src/hir/typed.rs` 内部直接消费侧表（见 §3.4） |
-| 探针 | 68 个 `.mora`（本轮新增 44 个 `v3_*` + 复核补 4 个 `v3_49`–`v3_52`） | `tests/fixtures/defect_probes/` |
+| 探针 | 70 个 `.mora`（本轮新增 44 个 `v3_*` + 复核补 4 个 `v3_49`–`v3_52` + 复核后补 2 个 `v3_53`–`v3_54`） | `tests/fixtures/defect_probes/` |
 
 ---
 
@@ -329,6 +329,47 @@ Self::Binary(_, _, op, _) => match op {
 
 限制：本条只覆盖实读的 CUDA PTX 发射路径（`emit_ptx` / `emit_ptx_for_block`，`:932` / `:938`）；SPIR-V 路径（`emit_spirv_words`，`:2375`）、后端 `launch_custom_kernel` 是否据 `byte_len` 另做检查、CPU 模拟器的边界检查实现细节，本轮均未读；本机无 GPU，未复现。
 
+### 3.16 `to_int()` 越界饱和，违反数值塔「不饱和」契约（A）
+
+`v3_53_to_int_saturation.mora`（HEAD 实跑）：
+
+| 表达式 | 结果 |
+|---|---|
+| `let big = 1e19` 后 `big.to_int()` | `9223372036854775807`（`i64::MAX`） |
+| `(1e19).to_int()`（常量） | `9223372036854775807` |
+| `(-1e19).to_int()`（常量） | `-9223372036854775808`（`i64::MIN`） |
+| `(2.5).to_int()` / `(-2.5).to_int()` | `2` / `-2`（截断向零） |
+
+exit 0；`--check` 输出 `No type errors found. (21 expressions)`（exit 0）——**常量操作数也不在编译期拒绝**。
+
+根因（B）：`src/runtime/builtins/numeric.rs:63-84` 的 `to_int` 分支对 `NaN` / `±inf` 显式报 `MoraError::Runtime("to_int: NaN/Inf cannot convert to int")`，其余直接 `Ok(Value::Int(*f as i64))` —— Rust `as` 语义是**截断向零 + 越界饱和**，越界既不报错也不回绕。
+
+规范冲突（B）：`docs/mora-spec.md` §3.6 写明「`Int` 的溢出**报运行时错误**（不 panic、不回绕、不饱和）」，且 `tests/int_overflow_semantics.rs`（D468）把 `Int` 算术钉成 checked i64。⇒ **同一个「装不下」在算术上报错、在 `to_int()` 上静默饱和**，违反 §3.6 的核心不变式「同一对操作数，不同运算，结果必须一致」。
+
+影响：`to_int()` 是 `ADR-strong-typing-policy` §2.2 登记的既有方法（`methods.rs:1473` 签名、`scalar.rs:64` 返回 `Type::Int`、`builtin_methods/tests.rs:660` 断言），任何依赖它做边界钳制的代码都拿到静默错值。
+
+修法方向：与 `as` 数值转换统一到**同一语义表**——可表示性检查 + 越界 / 非有限值报错 + 常量编译期拒绝；取整方向保持截断向零（依据 D19 / D468 的除 / 模 Contract，**不是**当前实现）。迁移面：`std/**`、`examples/**`、`tests/conformance/**` 中 `to_int()` 调用点为 **0**（已 grep），受影响的是 `tests/**` 的 Rust 断言与探针。
+
+### 3.17 `to_float()` 无可表示性检查，静默丢精度（A）
+
+`v3_54_to_float_precision.mora`（HEAD 实跑）：
+
+| 表达式 | 结果 | 判定 |
+|---|---|---|
+| `let a = 9007199254740993i` 后 `a.to_float()` | `9007199254740992.0` | 2^53+1 被舍成 2^53，**静默丢位** |
+| `(9223372036854775807i).to_float()` | `9223372036854775808.0` | 值改变且越出 i64 |
+| `(9007199254740994i).to_float()` | `9007199254740994.0` | 2^53+2 **可精确表示**（正确） |
+
+exit 0；`--check` 输出 `No type errors found. (13 expressions)`（exit 0）。
+
+根因（B）：`src/runtime/builtins/numeric.rs:57-61` 的 `to_float` 分支是 `Value::Int(n) => Ok(Value::Float(*n as f64))` —— 无任何可表示性判定。
+
+规范冲突（B）：`docs/mora-spec.md` §3.6「**装不下就报错，不静默降级**」：跨塔运算前做可表示性检查，`a + 1.0`（`a = 2^53+1`）必须报 Runtime error；形式化不变式是 `Int(i) ≺ Float(f) ⟺ i <_exact f`（「需 i 可被 f64 精确表示」）。⇒ `to_float()` 与跨塔运算给出**不同**结论，违反「同一对操作数，不同运算，结果必须一致」。
+
+注意（避免误判）：`2^53+2 = 9007199254740994` **可以**被 f64 精确表示，因此按形式化不变式它**必须允许**；规范正文举的 `\|i\| > 2^53` 是保守示例，与形式化不变式不等价。
+
+修法方向：与 `as` / `to_int` 统一到同一语义表：按「`i` 能否被 f64 精确表示」判定，不可表示则报错（常量编译期拒绝）。迁移面：`std/**`、`examples/**`、`tests/conformance/**` 中 `to_float()` 调用点为 **0**（已 grep）。
+
 ---
 
 ## 4. P2
@@ -527,6 +568,7 @@ Self::Binary(_, _, op, _) => match op {
 | **P1** | 每步指令克隆 / 续延整栈克隆 | §3.13 |
 | **P1** | JIT 缓存改结构键或命中后加结构校验，并补淘汰 / 上限（GEMM 键已是精确位编码，风险在无校验与无淘汰） | §3.14 |
 | **P1** | GPU 全局 buffer 索引补边界守卫或 fail-closed 证明（与 shared 路径对齐；本机无 GPU，仅静态定案） | §3.15 |
+| **P1** | `to_int()` / `to_float()` 与 `as` 统一到同一可表示性语义表（越界 / 非有限 / 不可精确表示一律报错；常量编译期拒绝） | §3.16 / §3.17 |
 | **P2** | 版本注释、架构图提交戳与新鲜度守卫、嵌套上限注释、库入口栈预算 | §4.1–§4.3 |
 | **P2** | 负维度、lambda 自递归、struct 字段写入、`fn` 声明、JSON 错误标签 | §4.5–§4.9 |
 | **P2** | rename 作用域与坐标单位、词法器收敛、分类清单模板注释与 Known-defect 通道 | §4.10–§4.12 |
@@ -536,9 +578,9 @@ Self::Binary(_, _, op, _) => match op {
 
 ---
 
-## 附 A：探针清单（本轮新增 44 个 `v3_*` + 复核补 4 个）
+## 附 A：探针清单（本轮新增 44 个 `v3_*` + 复核补 4 个 + 复核后补 2 个）
 
-探针是 `.mora` 数据文件，不构成 cargo 测试目标；目录内共 68 个 `.mora`：本轮新增 44 个 `v3_*`、复核补 4 个（`v3_49`–`v3_52`）、v2 时期沿用的 20 个 `p*`（`p1`–`p15`），后者本轮在 HEAD 上重跑的结果见 §5.1。
+探针是 `.mora` 数据文件，不构成 cargo 测试目标；目录内共 70 个 `.mora`：本轮新增 44 个 `v3_*`、复核补 4 个（`v3_49`–`v3_52`）、复核后补 2 个（`v3_53`–`v3_54`）、v2 时期沿用的 20 个 `p*`（`p1`–`p15`），后者本轮在 HEAD 上重跑的结果见 §5.1。
 
 | 探针 | 验证点 | HEAD 结果 |
 |---|---|---|
@@ -590,6 +632,8 @@ Self::Binary(_, _, op, _) => match op {
 | `v3_50_fmt_colon_roundtrip` | `p3_fmt` 的 fmt 输出能否重解析、语义是否保持 | 运行 `Color::Red`（exit 0）；`--check` 通过（exit 0） |
 | `v3_51_recursion_5k` | 5 千层非尾递归 | 1668 ms（净 181 ms，落在基线噪声内） |
 | `v3_52_recursion_80k` | 8 万层非尾递归 | 47572 ms（净 46085 ms） |
+| `v3_53_to_int_saturation` | `to_int()` 越界饱和 | `1e19 → 9223372036854775807`、`-1e19 → -9223372036854775808`；`2.5 → 2`；exit 0，`--check` 通过（21 expressions） |
+| `v3_54_to_float_precision` | `to_float()` 无可表示性检查 | `2^53+1 → 9007199254740992.0`（丢位）、`i64::MAX → 9223372036854775808.0`；`2^53+2` 正确；exit 0，`--check` 通过（13 expressions） |
 
 编号 `v3_25` / `v3_27` / `v3_29` / `v3_30` 空缺（本轮未产出）。
 

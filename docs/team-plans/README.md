@@ -24,7 +24,7 @@
 | P6 B5 前段（task-1…9） | 方法签名三表 + Tensor 规则单一事实源 + 缺陷缺口收口 | 方法表缺口 1,289 → 16；Tensor 规则只留一份 |
 | HIR/HM 迁移（task-10…21） | HIR 化推断构造族 1–6、效果行、import 环境、前端缺口 | hir_hm 覆盖 15,233/15,233，差分误报 0 |
 | 契约与切换（task-22…32） | 契约/守卫/范式矩阵、lower_typed、elaborate+pipeline、LSP 切换、旧栈彻底删除、结构收口 | 单一管线落地；旧栈 0 引用；259 套件 / 2060 passed / 0 failed |
-| 定稿与强类型（task-33、34） | parse_hir 定稿、宏展开阶段 ADR、值层形状 ADR、强类型口径收口 | 完成：260 套件 / 2083 passed / 0 failed；契约缺口 0 |
+| 定稿与强类型（task-33、34） | parse_hir 定稿、宏展开阶段 ADR、值层形状 ADR、强类型口径收口 | 完成：272 个 target / 2174 passed / 0 failed / 1 ignored；契约缺口 0 |
 
 ## 维护规则
 

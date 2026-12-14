@@ -507,7 +507,7 @@
     },
     "tests/doc_link_hygiene.rs": {
       "class": "Contract",
-      "note": "Guards normative documentation links, Accepted ADR status, and removal of obsolete runtime features from current docs."
+      "note": "Guards normative documentation links, Accepted ADR status, removal of obsolete runtime features, and existence of local source links in active docs while excluding archives."
     },
     "tests/dict_determinism.rs": {
       "class": "Regression",

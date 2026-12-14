@@ -1,10 +1,25 @@
 //! Contract guards for agent-context authority and documentation drift.
 
 use std::path::Path;
+use std::process::Command;
 
 const AGENTS: &str = include_str!("../AGENTS.md");
 const AUTHORITY_ADR: &str = include_str!("../docs/decisions/agent-context-authority.md");
 const ARCHITECTURE: &str = include_str!("../docs/architecture-diagram.md");
+
+fn git_head() -> Option<String> {
+    let output = Command::new("git")
+        .args(["rev-parse", "HEAD"])
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    String::from_utf8(output.stdout)
+        .ok()
+        .map(|text| text.trim().to_string())
+}
 
 #[test]
 fn agents_md_contains_stable_policy_not_versioned_history() {
@@ -45,7 +60,25 @@ fn architecture_document_is_descriptive_and_commit_stamped() {
     assert!(ARCHITECTURE.contains("**Status**: Descriptive"));
     assert!(ARCHITECTURE.contains("**Last verified commit**:"));
     assert!(ARCHITECTURE.contains("pipeline::compile_source"));
+    assert!(ARCHITECTURE.contains("运行期不读取源码"));
+    assert!(ARCHITECTURE.contains("MORABC02 v7"));
     assert!(ARCHITECTURE.contains("已知边界"));
+    let stamp = ARCHITECTURE
+        .lines()
+        .find_map(|line| line.strip_prefix("> **Last verified commit**: `"))
+        .and_then(|rest| rest.split('`').next())
+        .unwrap_or_default();
+    assert_eq!(
+        stamp.len(),
+        40,
+        "architecture commit stamp must be a full SHA"
+    );
+    if let Some(head) = git_head() {
+        assert_eq!(
+            stamp, head,
+            "architecture Last verified commit must match HEAD; update the stamp after verifying code"
+        );
+    }
     for stale in [
         "check_program_witnesses",
         "typeck::check_mir",
@@ -69,6 +102,7 @@ fn authority_paths_exist() {
         "docs/architecture-diagram.md",
         "tests/test_classification.json",
         "tests/test_classification.rs",
+        "tests/doc_link_hygiene.rs",
     ] {
         assert!(root.join(relative).is_file(), "missing {relative}");
     }

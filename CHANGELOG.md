@@ -144,16 +144,16 @@ All notable changes to Mora will be documented in this file.
   ① 不跟任何外部版本且「删掉它连程序都写不出来」→ 基础库；② 跟随外部规范或二进制格式
   （TLS→RFC 8446、X.509→RFC 5280、GGUF→容器格式、CUDA→驱动 ABI）→ 适配库；③ 都不是 → 特化库。
   顺序不能换：**JSON 按第二问落适配库**。`kind` 决定承诺上限与版本节奏、`stability` 记录当前状态，
-  两者正交；自举期间一律 `experimental`（含基础库）。
+  两者正交；v0.x 核心原语收敛期一律 `experimental`（含基础库），不设“去 Rust 化”限期例外。
 - **官方标准规范** `docs/std-library-spec.md`（`mora-stdlib-spec/1`）：39 条编号条款（必须/应当/可以），
   按三类作用域划（库级 / 纯 Mora 模块级 / 内建库级 = Rust 侧模块对象），每条标注「自动可检」或「需评审」；
   需评审条款由清单里的签署记录担保，**缺签署记录的库视为未符合规范**。偏离「必须」条款的唯一途径是
   登记例外（条款号 + 理由 + 到期时间）。
-- **清单 `std/manifest.json`**（唯一事实源，22 个官方库）：登记 `kind` / `stability` / `interface` /
+- **清单 `std/manifest.json`**（唯一事实源，23 个官方库）：登记 `kind` / `stability` / `interface` /
   `namespace` / `deps` / `bridge` / `platform` / `license` / `publish` / `conformance`；适配库另带版本矩阵
   （跟随什么 / 支持什么 / 拒绝什么 / 怎么降级）。依赖按「import 闭包 ∪ 内建库调用」登记。
 - **符合性检查器** `tests/std_library_conformance.rs`：逐库逐条判定并打印符合性表，任一库任一「必须」条款
-  不通过即门禁失败（22 库 × 39 条款 → 自动违规 0、需评审未签署 0）。配套门禁：
+  不通过即门禁失败（23 库 × 39 条款 → 自动违规 0、需评审未签署 0）。配套门禁：
   `tests/std_library_tiers.rs`（清单完整性 / 字段校验政策 / 依赖方向 / 官方库只依赖官方库）、
   `tests/std_library_module_rules.rs`（库模块顶层只允许声明与导出常量）、`tests/std_library_format.rs`
   （写法符合 `mora fmt`）。共用件在 `tests/common/stdlib.rs`。
@@ -166,7 +166,7 @@ All notable changes to Mora will be documented in this file.
 - **库的写法规范化**：`std/` 15 个 `.mora` 里原有 **14 个**不符合 `mora fmt` 规范，已统一格式化
   （**13 个文件 499 增 / 499 删，纯空白改动**，`git diff -w` 为空；Mora 的块结构由缩进决定，格式化器
   只改缩进量不改结构），并由格式门禁逐文件比对、指出第一处差异的行号。
-- **数字**：符合性 22 库 × 39 条款全绿；四道库门禁全绿；全量回归 **263 个 test target / 1530 passed /
+- **数字**：符合性 23 库 × 39 条款全绿；四道库门禁全绿；全量回归 **263 个 test target / 1530 passed /
   0 挂死 / 6 failed**（6 条全是本沙箱的环境限制：5 条为无 GPU 导致 vulkan:0 编译 SPIR-V 管线失败，
   1 条是 lib 目标内 2 个 aarch64 专有用例——`native_wx_jit_step_pos_and_sign_avx2_sse2_f64_f32_exact`
   断言「must be JIT-eligible on x86-64」但用例本身无 arch cfg、`row_norm_...` 的 Vulkan 管线编译）。

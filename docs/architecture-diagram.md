@@ -2,7 +2,7 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `f3676ab06b5e2e806c5cc502b55d0d6e05933583`（依赖白名单收敛基线；ACP review 修复在该工作树上完成全量复验，最终提交哈希由实施者单独返回）
+> **Last verified commit**: `51e623c6d0096a463a83a76dd9e7aa0087b3b05b`
 >
 > **Verified by**: 2026-12-14 依赖白名单收敛与 ACP review 修复验证：`cargo check --all-targets`、聚焦契约、完整白名单审计、架构/文档/authority/分类守卫、fmt、Clippy 与串行全量套件；最终结果见本文件 §四与实施报告
 >

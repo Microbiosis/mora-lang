@@ -2,6 +2,18 @@
 
 > **规则：每个主题只有一份事实源。** 本文件是 `docs/` 目录的总入口。历史文档统一放在 [`archive/`](archive/INDEX.md)，不参与规则判定。
 
+## 0. 项目定义（所有方案的方向锚点）
+
+Mora 是一门 **AI-native 静态/强类型语言**，首要服务对象是**大模型底层、计算图与算子、推理/训练以及资源动态调控**；同时提供 Go 式云原生并发、异步网络与编译期反射等正交原语。编译器与运行时核心**零协议耦合**，HTTP/MCP 等只是纯 Mora 标准库范例。
+
+由此推出不可漂移的方向约束：
+
+- 单一执行管线：所有程序最终降至 `ControlProgram` SSA IR，由堆帧状态机 VM 执行；设备算子下沉 `TensorComputeDag` / `KernelProgram`。
+- 正交前端树：无损 Red-Green CST、所有权 HIR、值语义 Kernel IR；不恢复树遍历解释器。
+- 静态健全性优先：能静态判定的错误必须编译期拒绝，禁止静默降级与兼容补丁桥。
+- 零外部 Cargo 依赖、Rust stable、edition 2024。
+- 宿主原语保留在 Rust；纯 Mora 只承载真正的高层语义组合，冻结伪自举。
+
 ## 1. 当前有效文档（写代码前优先查阅）
 
 | 文档 | 内容定位 | 状态 |
@@ -25,6 +37,7 @@
 ## 2. 门禁与测试（与文档断言一一对应）
 
 - `tests/core_architecture_guard.rs`：依赖方向矩阵、单一事实源、文件预算、删除清单计数、文档-代码签名一致。
+- `tests/doc_link_hygiene.rs`：活跃文档中的本地 `src/**` 链接必须存在；归档目录不参与。
 - `tests/conformance_matrix.rs` + `tests/conformance/*.mora`：10 个语言范式端到端一致（CST → HIR → 类型检查 → 降级 → VM → LSP）。
 - `tests/cst_lossless.rs` / `cst_parse.rs` / `cst_format.rs` / `cst_incremental.rs`：CST 无损、容错、格式化、增量。
 - `tests/hir_keyword_invariant.rs` / `hir_identity.rs` / `hir_clone.rs` / `hir_type_syntax.rs` / `hir_literal_syntax.rs` / `hir_lower.rs`：HIR 结构不变量。

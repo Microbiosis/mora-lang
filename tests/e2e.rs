@@ -620,9 +620,14 @@ fn e2e_export_private_symbol_not_visible() {
     let src = "mod \"tests/fixtures/mod_export.mora\"\nlet x = hidden";
     let witnesses = mora::test_support::pipeline::compile(src).expect("parse").1;
     let errs = mora::test_support::pipeline::errors_of(&witnesses);
+    // 断言诊断内容而不只是「有错」：模块本身违规（例如顶层出现可执行语句）也会让
+    // 「有错」成立，而本用例测的是「未 export 的符号不可见」。
     assert!(
-        !errs.is_empty(),
-        "未 export 的 hidden 必须在 typeck 阶段被拒，实际无错"
+        errs.iter().any(|error| error.message.contains("hidden")),
+        "未 export 的 hidden 必须在 typeck 阶段被拒（UnboundVariable），实际诊断：{:?}",
+        errs.iter()
+            .map(mora::common::type_error::format_error)
+            .collect::<Vec<_>>()
     );
 }
 

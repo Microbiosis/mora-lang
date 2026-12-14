@@ -2,11 +2,11 @@
 
 **Date**: 2026-10-20
 **Version**: 提案（未实施，v0.104.5 基线）
-**Status**: Proposed —— 等待作者裁决
+**Status**: Superseded（未实施；数值语义部分由 D468 与 `docs/mora-spec.md` §3.6 取代）
 
-> ⚠ **本文件不入仓**：`.gitignore:8` 排除了整个 `docs/`，
-> 故 `docs/decisions/` 下既有两份决策文档同样不在版本控制内。
-> 这是仓库既有惯例，本文件遵循之。
+**Decision ID**: ADR-circuit-numeric-contract
+
+> **Historical note**：本文件保留电路后端 Layer 0 的候选设计与反面证据。其“文件不入仓”前提已过期；当前数值语义以语言规范和 Accepted ADR 为准，不再把本文的 Q2 当作待决事项。
 
 ## 背景
 

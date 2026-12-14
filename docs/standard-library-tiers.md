@@ -1,8 +1,10 @@
 # 标准库体系：三层分类与承诺模型
 
-> 状态：草案（2026-11-29）。清单落地为 `std/manifest.json`，CI 门禁为
-> `tests/std_library_tiers.rs`。本文档解释**为什么这样分**、**当前仓库的真实状态**、
-> 以及**规则在哪里执行**。
+> **Status**: Normative（分层与承诺模型；标注为「现状快照」的段落仍为 Descriptive）
+>
+> **Last verified commit**: `31f4814`
+>
+> 清单落地为 `std/manifest.json`，CI 门禁为 `tests/std_library_tiers.rs`。本文档解释**为什么这样分**、**当前仓库的真实状态**、以及**规则在哪里执行**；规范条款以 [`std-library-spec.md`](std-library-spec.md) 为准。
 
 ---
 
@@ -57,7 +59,7 @@ RFC 8259 走，落适配库。
   `examples/` 是示例——其中部分夹具刻意写成边界样例（深度超限、类型错误等），
   不纳入格式门禁。
 
-> 现状：本次入库前，`std/` 15 个文件里有 **14 个**不符合规范（多为 4 空格缩进，
+> 现状快照（Descriptive）：本次入库前，`std/` 15 个文件里有 **14 个**不符合规范（多为 4 空格缩进，
 > 而规范是 2 空格）。已统一格式化：499 增 / 499 删，**纯空白改动**
 > （`git diff -w` 为空）——Mora 的块结构由缩进决定，格式化器只改缩进量、不改结构。
 
@@ -77,16 +79,19 @@ RFC 8259 走，落适配库。
 库的三条要求：**规范化**（写法以 `mora fmt` 为准）、**模块化**（模块归属唯一、
 跨库只走 `import`）、**声明化**（顶层只有声明与导出常量）。
 
-#### 现状与差距（实测）
+#### 现状与差距（现状快照，Descriptive）
 
-- 编译器目前对两类代码**一视同仁**：被 import 的模块，其顶层语句**会在 import 时执行**
-  （实测：库模块顶层的 `print` 出现在主程序语句之前）。后果是库的行为依赖导入顺序，
-  公开面也不是「声明」而是「声明 + 隐藏的初始化」。
-- 但**官方 std/ 15 个库全部合规**（顶层只有声明 + 导出常量）——编译器若强制这条规则，
-  **官方库零影响**。
-- 全仓 69 个 `.mora` 中 37 个顶层合规、32 个不合规；不合规的全部是 `examples/`（5）、
-  `tests/conformance/`（9）、`tests/fixtures/`（16）与根目录的 1 个旧脚本——它们是
-  **普通程序或测试输入**，本来就不该按库的规则要求。
+- 编译器**已强制**这条规则（`ADR-library-declaration-only`，2026-12-04）：被 `import` 的模块
+  若顶层出现可执行语句、私有顶层 `let`、非编译期常量的 `export let` 或入口 `task main`，
+  在**编译期**被拒，模块体不执行。判据单一事实源在 `src/typeck/modules/rules.rs`，三条
+  import 路径（类型检查的 import 符号收集、`pipeline::compile_imports` 递归预编译、运行期
+  `SourceCompileMode::Import` 注入闭包）共用。
+- 官方 `std/` 库全部合规，强制对官方库零影响；受影响的是**被 import 的测试夹具**：
+  `tests/fixtures/mod_export.mora` 与 `tests/fixtures/mod_a.mora` 的私有顶层 `let` 已改为
+  私有声明，`tests/w2_5_closure_and_safety.rs` 运行时构造的 `bad_mod.mora` 已改为导出的
+  编译期常量 + 类型注解不匹配（保留「导入模块里的类型错误必须被拒」）。
+- `examples/`、`tests/conformance/`、`tests/fixtures/` 里的顶层语句与根目录旧脚本都是
+  **普通程序或测试输入**（不是被 import 的模块），不受本规则约束。
 
 #### 执行点
 
@@ -95,9 +100,9 @@ RFC 8259 走，落适配库。
   - `tests/std_library_format.rs` —— §1.4 写法规范化；
   - `tests/std_library_module_rules.rs` —— 顶层声明化（库顶层只允许声明 / 导出常量）；
   - `tests/std_library_tiers.rs` —— 分层、字段校验政策、依赖方向、**官方库只依赖官方库**。
-- **编译器（下一步）**：被 import 的模块若含顶层可执行语句 → 编译期报错。
-  影响面只有测试夹具与示例（官方库零影响）；需要先决定夹具怎么改（改成普通程序，
-  或把顶层语句包进 `task main`）。
+- **编译器（已落地，2026-12-04）**：被 `import` 的模块若违反 S3.1 / S3.2 / S3.3 / S3.4 / S2.2
+  → 编译期报错，模块体不执行。判据单一事实源 `src/typeck/modules/rules.rs`；契约测试
+  `tests/library_module_rules.rs`；夹具迁移见上面的现状快照。
 
 ---
 
@@ -195,7 +200,7 @@ RFC 8259 走，落适配库。
 
 ---
 
-## 3. 当前仓库的真实状态
+## 3. 当前仓库的真实状态（现状快照，Descriptive）
 
 ### 3.1 分类结果
 
@@ -277,6 +282,8 @@ Mora 当前采用单一执行管线（`ControlProgram` SSA IR → Rust 堆帧状
 ---
 
 ## 5. 规则在哪里执行
+
+下表是**执行点现状快照**（Descriptive）：「现在 / 后续」描述当前落地情况，本身不是契约。
 
 | 层 | 位置 | 现在 | 后续 |
 |---|---|---|---|

@@ -2,6 +2,8 @@
 
 **Date**: 2026-12-02
 
+**Amended**: 2026-12-04（§2：等级表确立为唯一正本，新增规则 8、9，`AGENTS.md` 与 `docs/README.md` 改为引用本表；同日收录 `docs/std-library-spec.md` 与 `docs/standard-library-tiers.md` 为 Normative，新增规则 10，依据 `ADR-library-declaration-only`）
+
 **Status**: Accepted
 
 **Decision ID**: ADR-agent-context-authority
@@ -27,18 +29,25 @@
 
 | 等级 | 含义 | 示例 | 是否可作为行为契约 |
 |---|---|---|---|
-| **Normative** | 必须遵守的稳定政策或已接受决策 | `AGENTS.md`、Accepted ADR | 是 |
-| **Descriptive** | 当前实现、能力清单、架构图、审计报告 | `docs/architecture-diagram.md`、`std/manifest.json`、README | 否，必须核对代码与验证提交 |
+| **Normative** | 必须遵守的稳定政策、语言语义或已接受决策 | `AGENTS.md`、`docs/mora-spec.md`、`docs/core-kernel-contract.md`、`docs/std-library-spec.md`、`docs/standard-library-tiers.md`、Accepted ADR | 是 |
+| **Descriptive** | 当前实现、能力清单、架构图、审计报告、活跃计划 | `docs/architecture-diagram.md`、`std/manifest.json`、README、P6/缺陷整改计划 | 否，必须核对代码与验证提交 |
 | **Historical** | 已发生的历史、旧方案、归档资料 | `docs/archive/**`、CHANGELOG 旧条目 | 否 |
 | **Known-defect** | 已确认但尚未修复的错误行为 | 缺陷审计、Known-defect 测试 | 否，且不得作为保留错误的理由 |
 
 规则：
 
 1. `AGENTS.md` 只承载 Normative 内容，不登记当前实现状态、版本化历史或迁移路线。
-2. 当前架构状态写入 `docs/architecture-diagram.md`，必须带 `Status: Descriptive` 与 `Last verified commit`。
-3. 架构决策写入 `docs/decisions/`，状态遵循 `Proposed → Accepted → Superseded/Deprecated`。
-4. 审计报告只能作为证据与整改输入，不能直接提升为 Normative。
-5. 代码与测试是当前行为证据，不因“已经存在”或“测试通过”而自动成为契约。
+2. `docs/mora-spec.md` 是语言语义正本；`docs/core-kernel-contract.md` 是内核边界正本。二者不得记录过期实现现状。
+3. 当前架构状态写入 `docs/architecture-diagram.md`，必须带 `Status: Descriptive` 与 `Last verified commit`。
+4. 架构决策写入 `docs/decisions/`，状态遵循 `Proposed → Accepted → Superseded/Deprecated`；不再使用 `Active` 等模糊状态。
+5. 审计报告与整改计划只能作为证据和排期输入，不能直接提升为 Normative。
+6. 代码与测试是当前行为证据，不因“已经存在”或“测试通过”而自动成为契约。
+7. `docs/README.md` 只是索引，不单独创造规则；索引与正本冲突时以正本为准。
+8. 本表是规范等级的**唯一正本**：`AGENTS.md`、`docs/README.md` 与其它文档只能引用本表，不得复制等级清单或另立等级；文档头自述的 `Status` 必须与本表一致，冲突时以本表为准。
+9. 未在本表任何一行出现的文档为**未分级**，默认不得作为行为契约引用；需要契约地位时必须先由 ADR 修订本表显式收录。
+10. `docs/std-library-spec.md` 是官方库规范正本；`docs/standard-library-tiers.md` 是分层与承诺模型正本，其中标注为「现状快照」的段落仍按 Descriptive 处理，不随整篇升级为契约。
+
+已定级（2026-12-04）：`docs/std-library-spec.md` 与 `docs/standard-library-tiers.md` 收录进 Normative 行，依据 `ADR-library-declaration-only`（编译器对每个被 `import` 的模块在编译期强制 S3.1 / S3.2 / S3.3 / S3.4 / S2.2，违规模块的模块体不执行）。
 
 ## 3. 冲突处理协议
 

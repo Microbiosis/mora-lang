@@ -2,7 +2,9 @@
 
 **Date**: 2026-08-08
 **Version**: v0.76.01 草案
-**Status**: Active（采纳制，不强制）
+**Status**: Deprecated（AI 编排原语已移除；仅保留设计历史）
+
+**Decision ID**: ADR-llm-config-cascade
 **Source**: 借鉴 NVIDIA NeMo Labs-OO-Agents (NOOA) 5 级 cascade
 
 ## 背景

@@ -9,6 +9,8 @@
 | :--- | :--- | :--- | :--- |
 | `fp-impl-roadmap.md` | `docs/` | Wave 1–4 已落地，路线图不再是计划 | `../tree_architecture_design_plan.md`、`../p6_v0113_master_plan.md` |
 | `learning-plan.md` | `docs/` | 语言特性/架构演进蓝图，已被 P6 计划取代 | `../p6_v0113_master_plan.md` |
+| `tree-architecture-cutover-v4.md` | `docs/tree_architecture_design_plan.md` | Stage A/B/C 与 cutover 已完成，旧状态表和路径基线过期 | `../tree_architecture_design_plan.md` |
+| `p6-v0113-master-plan-2026-11-27.md` | `docs/p6_v0113_master_plan.md` | P6 设计基线早于 Stage A/B/C 与字节码 v6 | `../p6_v0113_master_plan.md` |
 | `LEARNING_REPORT_MINIMAL_CHANGE_PRINCIPLE.md` | `docs/` | 一次性最小修改原则学习报告 | `../../AGENTS.md` §0/§6 |
 | `lisp-absorption-audit.md` / `lisp-influences.md` / `lisp-inspiration-analysis.md` | `docs/` | 一次性的 Lisp 设计吸收分析 | `../influences.md` |
 | `paradigm-shift-to-functional.md` | `docs/` | 范式迁移历史阐述，已由架构标准取代 | `../../AGENTS.md` §1.2、`../tree_architecture_design_plan.md` |

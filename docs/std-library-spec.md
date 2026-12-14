@@ -1,9 +1,12 @@
 # 官方库编写标准规范
 
+> **Status**: Normative（收录于 `ADR-agent-context-authority` §2 等级表）
+>
 > 规范版本：`mora-stdlib-spec/1`（2026-11-30）。
 > 适用范围：本仓库的**官方库**（`std/` 下的全部库，及其在清单 `std/manifest.json` 中的登记）。
 > 配套：分层与承诺模型见 [`docs/standard-library-tiers.md`](standard-library-tiers.md)；
-> 符合性检查器为 `tests/std_library_conformance.rs`。
+> 符合性检查器为 `tests/std_library_conformance.rs`；编译器侧的强制见
+> `ADR-library-declaration-only` 与 `src/typeck/modules/rules.rs`。
 
 ## 0. 用语与两类代码
 
@@ -132,3 +135,8 @@
 `tests/std_library_conformance.rs` 逐库逐条判定并打印符合性表：
 **自动**条款由检查器实测；**需评审**条款检查清单里是否有对应签署记录。
 任一库任一「必须」条款不通过 → 门禁失败。
+
+**编译器侧的强制**（`ADR-library-declaration-only`）：S3.1 / S3.2 / S3.3 / S3.4 / S2.2
+对**每个被 `import` 的模块**在编译期强制——不只官方库。判据只有一份实现
+（`src/typeck/modules/rules.rs`），本检查器与编译器调用同一份；违规模块在编译期被拒，
+其模块体不执行。条款编号不变（S8.4）。

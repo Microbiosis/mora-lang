@@ -21,25 +21,25 @@
 | task-13 | HIR import 符号预扫描（单一事实源：提取前端中立的 import 收集核心） | completed |
 | task-14 | hir_hm 构造族 3：FnDef 体推断（两阶段签名 + Return 约束 + 重新泛化） | completed |
 | task-15 | 补前端缺口：EffectSig lowering、kernel/macro 形参、export trait/macro/kernel | completed |
-| task-16 | effect row 前置 + kernel shared + IndexAssign（CST/HIR 层） | in_progress |
-| task-17 | hir_imports 投影 kernel/macro 形参 + hir_check 覆盖新暴露表达式 | in_progress |
+| task-16 | effect row 前置 + kernel shared + IndexAssign（CST/HIR 层） | completed |
+| task-17 | hir_imports 投影 kernel/macro 形参 + hir_check 覆盖新暴露表达式 | completed |
 | task-18 | 收尾：effect_annotation/shared/IndexAssign 的 HIR lowering | completed |
 | task-19 | 族 5b：HIR 效果行推断（迁移 precompute_fn_effect_rows / tree_effect_row） | completed |
 | task-20 | 族 4：impl/trait 方法体 + 闭包体 + MethodCall 分派（复用纯函数表） | completed |
 | task-21 | 族 6：收口剩余未覆盖构造（Try/DynTrait/TensorSlice/Pipe/Quasiquote 及子树） | completed |
 | task-22 | W0：内核契约文档 + 架构守卫测试 + 范式矩阵骨架 + 状态表校准 | completed |
 | task-23 | C1：lower_typed（HIR→ControlProgram）——旧 lowering 的前端重入全部移除 | completed |
-| task-24 | C2：elaborate + pipeline + 生产入口切换 + 旧栈一次性删除 | pending |
-| task-25 | C1.5：HIR 前端缺口修复（assign 已修；复合模式/TensorSlice/Try/DynTrait/Pipe/Quasiquote/Worker/Transaction/Select） | in_progress |
+| task-24 | C2：elaborate + pipeline + 生产入口切换 + 旧栈一次性删除 | completed |
+| task-25 | C1.5：HIR 前端缺口修复（assign 已修；复合模式/TensorSlice/Try/DynTrait/Pipe/Quasiquote/Worker/Transaction/Select） | completed |
 | task-26 | C2a：elaborate + pipeline + 生产入口切换（同阶段第一步） | completed |
-| task-27 | C2b：LSP 切换 + 旧栈源码/测试彻底删除 + 守卫严格 0 | in_progress |
+| task-27 | C2b：LSP 切换 + 旧栈源码/测试彻底删除 + 守卫严格 0 | completed |
 | task-28 | C2c：把旧检查器静态检查语义迁入 hir_hm（132 个失败用例归零） | completed |
 | task-29 | C3a：CST/HIR 前端缺口修复（语句体闭包/select 臂/泛型闭包/花括号组合/迁移旧文件读取测试） | completed |
 | task-30 | C4：kernel 静态检查上移 + 导入模块推断/pipeline 语义收口 | completed |
 | task-31 | C5：最后 9 个红点收口（LSP hover 签名/omega 切片/randn dtype/stage3c 完整性诊断/proptest 装置/LSP 深递归） | completed |
 | task-32 | C2d：结构收口（数据模型迁 common + 拆分 4 个巨型文件 + 守卫 CUTOVER_COMPLETE） | completed |
-| task-33 | D1：清掉契约 3 个既有缺口（parse_hir 定稿 / 宏展开阶段决策 / 值层形状 ADR） | in_progress |
-| task-34 | D2：强类型收口（去掉迁移期宽松口径，静态拒绝已知类型上的错误） | in_progress |
+| task-33 | D1：清掉契约 3 个既有缺口（parse_hir 定稿 / 宏展开阶段决策 / 值层形状 ADR） | completed |
+| task-34 | D2：强类型收口（去掉迁移期宽松口径，静态拒绝已知类型上的错误） | completed |
 
 ## 1. 方法表与 Tensor 规则阶段（task-1…9）
 
@@ -66,14 +66,14 @@
 
 ## 4. 定稿与强类型阶段（task-33、34）
 
-- **D1（定稿，已完成）**：`parse_hir(source, ids) -> Result<HirProgram, Vec<HirLowerError>>` 定稿并迁移 44 处调用；宏展开阶段 ADR（当前运行期 macroexpand/模板替换，编译期卫生宏归 P6-5，不留假实现）；值层形状 ADR（与类型层非同源，守卫 scope 排除）；契约缺口清零。
+- **D1（定稿，已完成）**：`parse_hir(source, ids) -> Result<HirProgram, Vec<HirLowerError>>` 定稿并迁移 44 处调用；宏展开阶段 ADR（当前运行期宏调用，编译期卫生宏归 P6-5，不留假实现）；值层形状 ADR（与类型层非同源，守卫 scope 排除）；契约缺口清零。
 - **D2（强类型收口，已完成）**：移除导入模块宽松模式（模块体与根程序同严格口径，暴露的 std 错误逐条修源码）；静态已知接收者的未知方法必须报错；`is_covered_type` 仅作“可施加约束”判定、不得当跳过检查的逃逸口；“允许漏报”只保留给含 open operand 的表达式；新增强类型负例语料与 ADR `strong-typing-policy.md`。
 
 ## 4.1 阶段 4 结果
 
 - D1：`parse_hir` 定稿（`HirLowerError`、44 处调用迁移、不返回半成品程序）；两篇 ADR；契约 §11 十条判据全勾；守卫新增值层形状唯一性/宏假实现/缺口清零断言；提交 `b5ed3a4`。
 - D2：`imported_module` 宽松模式删除；已知接收者未知方法静态报错（含闭合方法集谓词与 6 项有证据的残余豁免）；`is_covered_type` 收口并堵住 `unknown` 注解逃逸；std 修复 2 处、补规则 6 组；`tests/strong_typing.rs` 17 条负例；ADR `strong-typing-policy.md`。
-- 最终门禁（合并树，串行）：**260 套件 / 2083 passed / 0 failed / 1 ignored**；guard 6/6；fmt/clippy 0；`允许漏报`、`imported_module` grep 均 0；旗舰 e2e PASS。
+- 最终门禁（2026-12-03 方案清洗后）：**272 个 target / 2174 passed / 0 failed / 1 ignored**；guard 6/6；fmt/clippy 0；`允许漏报`、`imported_module` grep 均 0；旗舰 e2e PASS。
 
 ## 5. 方案与结果的偏差记录（重要）
 

@@ -1,24 +1,20 @@
 # 架构决策记录（ADR）索引
 
-> 决策正文放在 `docs/decisions/` 下逐篇文件；本页只做索引与一句话结论。
+> 决策正文位于 [`../decisions/`](../decisions/)。状态统一为 `Proposed → Accepted → Superseded/Deprecated`；本页只做索引，不复制规则。
 
-## 本轮新增/相关 ADR
+| ADR | 状态 | 决策摘要 |
+|---|---|---|
+| [`agent-context-authority.md`](../decisions/agent-context-authority.md) | Accepted | 规范/描述/历史/已知缺陷分级；冲突必须显式报告；测试分类与文档漂移门禁 |
+| [`freeze-pseudo-bootstrapping.md`](../decisions/freeze-pseudo-bootstrapping.md) | Accepted | 冻结为去 Rust 化而重写宿主底层库的伪自举；宿主原语与纯 Mora 组合层永久分工 |
+| [`strong-typing-policy.md`](../decisions/strong-typing-policy.md) | Accepted | 静态已知类型不得隐式放宽；`any` 是显式动态逃逸；Unknown 只作内部恢复 |
+| [`macro-expansion-phase.md`](../decisions/macro-expansion-phase.md) | Accepted | 当前宏为运行期调用；编译期卫生宏整体列入 P6-5，不留假实现 |
+| [`runtime-value-shape.md`](../decisions/runtime-value-shape.md) | Accepted | 类型层符号形状与值层具体维度不同源；runtime 不依赖 typeck |
+| [`no-borrowed-constraints.md`](../decisions/no-borrowed-constraints.md) | Accepted | 外部项目流程不构成 Mora 硬约束；只遵循项目自身架构与工程原则 |
+| [`circuit-numeric-contract.md`](../decisions/circuit-numeric-contract.md) | Superseded | 电路后端数值契约候选；数值语义部分由 D468 与规范 §3.6 取代 |
+| [`llm-config-cascade.md`](../decisions/llm-config-cascade.md) | Deprecated | 对应 AI 编排原语已移除；仅保留设计历史 |
 
-| ADR | 决策 | 影响 |
-| :--- | :--- | :--- |
-| [`../decisions/macro-expansion-phase.md`](../decisions/macro-expansion-phase.md) | 宏展开阶段：当前保持运行期 `macroexpand` + 模板替换（规范 §11.2，无 hygiene）；编译期卫生宏展开列为 P6-5 计划项，不在本阶段实现，也不留假实现 | 删除契约中“未实现 `expand_hir_macros`”缺口；守卫断言 `src/hir` 内无假实现 |
-| [`../decisions/runtime-value-shape.md`](../decisions/runtime-value-shape.md) | 值层形状代数（`Vec<usize>`，执行期 broadcast/contract/matmul）与类型层形状代数（`DimExpr`/`ShapeType`，符号）**非同源**，各自唯一 home，不强行共享 | runtime 不依赖 typeck；守卫的 shape-algebra 规则 scope 排除 `runtime/`、`value/` |
-| [`../decisions/strong-typing-policy.md`](../decisions/strong-typing-policy.md) | **已决策（D2，2026-11-29）**：强类型口径：`any` 是显式动态逃逸；Unknown 只作内部恢复；“允许漏报”只保留给含 open operand（Any/Unknown/TypeVar）的表达式，静态已知类型必须静态拒绝 | 导入模块体同严格口径；已知接收者未知方法报错；负例语料扩充（D2） |
-| [`../decisions/no-borrowed-constraints.md`](../decisions/no-borrowed-constraints.md) | 既有：项目自治与不引入借用检查约束 | 保持 |
+## 契约对应
 
-## 契约中的对应章节
-
-| 主题 | 契约位置 |
-| :--- | :--- |
-| 唯一管线与锁死签名 | `docs/core-kernel-contract.md` §3.1–§3.2 |
-| 依赖方向矩阵 | 同上 §3.3 |
-| 单一事实源所有者 | 同上 §3.4 |
-| 范式一致性矩阵 | 同上 §3.5 |
-| 文件预算 | 同上 §3.6 |
-| 数据模型 home 与共享策略 | 同上 §5 |
-| 删除清单与完成判据 | 同上 §8、§11 |
+- 唯一管线、锁死签名、依赖方向、单一事实源、文件预算：[`../core-kernel-contract.md`](../core-kernel-contract.md)。
+- 当前实现与已知边界：[`../architecture-diagram.md`](../architecture-diagram.md)。
+- 活跃里程碑：[`../p6_v0113_master_plan.md`](../p6_v0113_master_plan.md)。

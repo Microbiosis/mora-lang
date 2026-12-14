@@ -8,6 +8,17 @@
 
 > **定位（v0.112.0）**：AI-native 静态类型语言，专为大模型底层、计算图与算子、大模型推理/训练与资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `#[tag(...)]` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（标准库自带的 `std/net/http`、`std/mcp` 仅为典型范例，编译器与运行时核心零协议耦合）。
 
+## Project definition
+
+Mora is an **AI-native statically and strongly typed language** for LLM internals, compute graphs and operators, inference/training, and dynamic resource orchestration. Go-style concurrency, async networking, and compile-time reflection are orthogonal system primitives—not the project's center of gravity.
+
+The direction is fixed by four architectural commitments:
+
+1. **One execution pipeline**: source → Red-Green CST → owned HIR → type elaboration → `ControlProgram` SSA IR → stackful VM. Device operators lower to `TensorComputeDag` / `KernelProgram`.
+2. **Static soundness first**: statically knowable errors are compile-time errors; no silent fallback, no compatibility shim, no second interpreter.
+3. **Zero external Cargo dependencies** and a zero-protocol-coupled compiler/runtime core.
+4. **Host primitives stay native**: pure Mora libraries provide high-level semantic composition, not pseudo-bootstrapping rewrites of OS, numeric, tensor, or byte-codec kernels.
+
 [Architecture](docs/architecture-diagram.md) · [CHANGELOG](CHANGELOG.md) · [Influences](docs/influences.md) · [Spec](docs/mora-spec.md)
 
 ## Highlights
@@ -215,13 +226,13 @@ See [editors/](editors/) for the six supported editors:
 
 Key modules under `src/`:
 
-- `lexer.rs` — tokenizer (`Int`/`Float` precision, numeric underscores, scientific notation, low-bitwidth suffixes, `**`, `@`, `!`)
-- `syntax/` + `hir/` — lossless Red-Green CST, owned HIR with sealed `NodeId`, structured diagnostics, and compile-time hygienic macro expansion
+- `syntax/` — lossless lexer, resilient Red-Green CST parser, incremental reparse, and canonical formatter
+- `hir/` — owned HIR with private `NodeId` identity, `HirSpan` provenance, macro scope tables, and `TypeckResults` side tables
+- `pipeline.rs` — the only production compilation entry: CST → HIR → elaborate → `lower_typed` → verify/optimize
 - `mir/control/` — single execution SSA IR (`ControlProgram`, `BasicBlock`, `ControlInst`, `ControlTerminator`), conclusion-driven lowering, verifier, Perceus FBIP ownership/liveness, optimizer (`OptLevel`), and deterministic `MORABC02` v7 LEB128 bytecode codec
 - `typeck/` — bidirectional Span-tracked Hindley-Milner solver, effect-row and tensor rules, compile-time `ModuleGraph`, and structured `common::TypeckResults` production
 - `runtime/` — 16-byte unboxed `RegSlot` / `CapturedFrames` M:N stackful VM (`vm/`), `CoreRuntime`, process-shared `EngineShared`, `TaskScheduler` / `MoraChannel` / `AsyncIoReactor` (`scheduler.rs`, `reactor.rs`), native OS TLS 1.2/1.3 (`tls/`), reverse/forward/higher-order autograd (`autograd.rs`, `autograd_higher_order.rs`), `TensorComputeDag` (`DagCostModel` + algebraic opt + fusion, `compute_dag.rs`), AVX2/NEON `simd_kernels.rs` + zero-dependency strict W^X x86-64 native JIT (`native_jit.rs`), zero-dependency hardware GPU drivers & custom `kernel` compiler (`gpu/{mod,cuda,vulkan,vulkan_spirv,metal,kernel_compiler}.rs`), PagedAttention `KVPageAllocator` (`kv_cache.rs`), 64B slab `MemoryPool` (`memory_pool.rs`), distributed `ProcessGroup` (`distributed.rs`), nanosecond `TraceProfiler` (`profiler.rs`), built-in domain/method handlers (`builtins/`), and `FsPolicy` / `CheckedPath` confinement (`fs.rs`)
-- `value/` & `value.rs` — `Value` (including `Scalar`, `Tensor`, `ComputeDag`, `GpuKernel`, `KVPageAllocator`, `MemoryPool`, `ProcessGroup`, `TraceProfiler`, `StructInstance`, `EnumVariant`, `DynTrait`, `Channel`, `TaskHandle`, `Context`, `TcpListener`, `TcpStream`, `TlsListener`, `TlsStream`, `Continuation`, `External(Arc<dyn HostObject>)`), 64-byte aligned packed `tensor.rs`, chunked persistent `list.rs`, lexical `Environment`, and `display.rs`
-- `flow/` & `flow.rs` — shared iterative RFC 8259 JSON parser/serializer and overflow-checked numeric tower
+- `runtime/value/` & `runtime/value_ops/` — runtime-internal `Value` shape, tensor/list/dict/bytes storage, JSON adapter, truthiness/equality, and overflow-checked numeric tower
 - `lsp/` — bounded stdio transport, JSON-RPC router, and HM-unified LSP providers
 - `cli/` — shared CLI compilation, canonical source formatter (`fmt.rs`, shared with `mora-lsp`), deterministic v2 migration tool (`migrate.rs`), native `TaskScheduler`-backed test runner (`test_runner.rs`), profiler (`profile.rs`), microbenchmark runner (`bench.rs`), zero-source `MORABC02` v7 single-binary bundler (`bundle.rs`), and path helpers
 - `std/` — pure-Mora standard libraries (`std/nn/{layers,optim,tokenizer,serving,safetensors,gguf}.mora`, `std/json.mora`, `std/math/bigint.mora`, `std/testing.mora`, `std/net/tls.mora`, `std/net/http.mora` with HTTPS/Router/Chunked/Keep-Alive/SSE + `open_sse_post`, `std/mcp.mora` with Tools/Resources/Prompts/`Struct::schema()`/HTTPS/Stdio, and `std/trace.mora` with `trace_http_middleware()` & Chrome Trace JSON)

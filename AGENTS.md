@@ -4,8 +4,9 @@
 
 ## Authority and conflict handling
 
-- **Normative**：本文件与 `docs/decisions/` 中状态为 `Accepted` 的 ADR。
-- **Descriptive**：`README.md`、`docs/architecture-diagram.md`、`std/manifest.json`、审计报告、 changelog 与代码注释。它们描述实现或历史，不自动构成语言契约。
+- **规范等级**：仓库内容的等级（Normative / Descriptive / Historical / Known-defect）以 [docs/decisions/agent-context-authority.md](docs/decisions/agent-context-authority.md) §2 的等级表为**唯一正本**；本文件与其它文档只引用该表，不复制等级清单、不另立等级。
+- **Normative**：本文件与 `docs/decisions/` 中状态为 `Accepted` 的 ADR（含其 §2 等级表）。
+- **Descriptive / Historical**：按上述等级表判定；它们描述实现或历史，不自动构成语言契约。
 - **Current behavior**：源码与测试是当前行为的证据，但不因“已经存在”或“测试通过”而自动成为正确语义。
 - **Known defect**：已登记的缺陷不是契约；Characterization 测试与 Known-defect 测试不得被用作拒绝修正的理由。
 - 当规范、文档、源码或测试相互冲突时，必须显式报告冲突，禁止静默选择一方并修改另一方来制造一致。
@@ -215,7 +216,7 @@
 
 ## Architecture references
 
-- 当前架构图与状态：[docs/architecture-diagram.md](docs/architecture-diagram.md)（Descriptive，使用前核对验证提交号）。
+- 当前架构图与状态：[docs/architecture-diagram.md](docs/architecture-diagram.md)（等级以 ADR §2 为准；使用前核对验证提交号）。
 - 源码树是当前文件与模块映射的事实来源。
 - 不要把当前文件清单、版本化历史或迁移状态复制进本文件。
 

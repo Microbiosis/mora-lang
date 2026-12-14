@@ -81,6 +81,70 @@ fn normalize_path(path: PathBuf) -> PathBuf {
     normalized
 }
 
+fn root() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).to_path_buf()
+}
+
+fn collect_markdown(dir: &Path, out: &mut Vec<PathBuf>) {
+    for entry in std::fs::read_dir(dir).expect("read docs directory") {
+        let path = entry.expect("read docs entry").path();
+        if path.is_dir() {
+            if path.file_name().is_some_and(|name| name == "archive") {
+                continue;
+            }
+            collect_markdown(&path, out);
+        } else if path.extension().is_some_and(|ext| ext == "md") {
+            out.push(path);
+        }
+    }
+}
+
+fn markdown_targets(text: &str) -> Vec<String> {
+    let bytes = text.as_bytes();
+    let mut targets = Vec::new();
+    let mut cursor = 0usize;
+    while cursor + 1 < bytes.len() {
+        if &bytes[cursor..cursor + 2] != b"](" {
+            cursor += 1;
+            continue;
+        }
+        let start = cursor + 2;
+        let mut end = start;
+        let mut depth = 1usize;
+        while end < bytes.len() && depth > 0 {
+            match bytes[end] {
+                b'(' => depth += 1,
+                b')' => depth -= 1,
+                _ => {}
+            }
+            if depth > 0 {
+                end += 1;
+            }
+        }
+        if depth != 0 {
+            break;
+        }
+        let raw = text[start..end].trim();
+        let target = raw.split_whitespace().next().unwrap_or_default();
+        targets.push(target.trim_matches('<').trim_matches('>').to_string());
+        cursor = end + 1;
+    }
+    targets
+}
+
+fn is_local_src_link(target: &str) -> bool {
+    if target.starts_with('#')
+        || target.starts_with("http://")
+        || target.starts_with("https://")
+        || target.starts_with("mailto:")
+        || target.starts_with("file:///")
+    {
+        return false;
+    }
+    let path = target.split('#').next().unwrap_or(target);
+    path == "src" || path.starts_with("src/") || path.contains("/src/")
+}
+
 #[test]
 fn docs_do_not_advertise_removed_runtime_features() {
     for (label, text) in [
@@ -228,4 +292,44 @@ fn docs_do_not_advertise_removed_runtime_features() {
     ] {
         assert_local_links_exist(relative, text);
     }
+}
+
+#[test]
+fn active_docs_source_links_exist() {
+    let root = root();
+    let docs = root.join("docs");
+    let mut files = Vec::new();
+    collect_markdown(&docs, &mut files);
+    files.sort();
+
+    let mut checked = 0usize;
+    let mut missing = Vec::new();
+    for file in files {
+        let text = std::fs::read_to_string(&file).expect("read markdown");
+        for target in markdown_targets(&text) {
+            if !is_local_src_link(&target) {
+                continue;
+            }
+            checked += 1;
+            let resolved = file
+                .parent()
+                .unwrap_or(&root)
+                .join(target.split('#').next().unwrap_or(&target));
+            if !resolved.exists() {
+                missing.push(format!(
+                    "{} -> {}",
+                    file.strip_prefix(&root).unwrap_or(&file).display(),
+                    target
+                ));
+            }
+        }
+    }
+
+    assert!(checked > 0, "doc link hygiene checked no source links");
+    assert!(
+        missing.is_empty(),
+        "active docs contain missing source links:\n{}",
+        missing.join("\n")
+    );
+    eprintln!("doc link hygiene: {checked} source links checked");
 }

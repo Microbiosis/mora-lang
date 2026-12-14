@@ -18,6 +18,7 @@ use std::collections::{BTreeMap, BTreeSet};
 
 use mora::hir::node::{HirExpr, HirExprKind, HirStmt};
 use mora::hir::{HirChildRef, NodeIdGen, children_of_expr, children_of_stmt, parse_hir};
+use mora::typeck::modules::library_rules::validate_library_module;
 
 mod common;
 use common::stdlib::*;
@@ -377,12 +378,17 @@ fn every_official_library_conforms_to_the_spec() {
                             let mut ids = NodeIdGen::new();
                             match parse_hir(src, &mut ids) {
                                 Ok(program) => {
-                                    for stmt in &program.stmts {
-                                        if !is_declaration(stmt) {
-                                            bad.push(format!(
-                                                "{m}:{} 非声明顶层项",
-                                                stmt.span.span.line + 1
-                                            ));
+                                    for diagnostic in validate_library_module(&program) {
+                                        if matches!(
+                                            diagnostic.code.as_str(),
+                                            "E3100" | "E3101" | "E3102"
+                                        ) {
+                                            let line = src[..diagnostic.span.start()]
+                                                .bytes()
+                                                .filter(|byte| *byte == b'\n')
+                                                .count()
+                                                + 1;
+                                            bad.push(format!("{m}:{line} {}", diagnostic.message));
                                         }
                                     }
                                 }
@@ -393,18 +399,32 @@ fn every_official_library_conforms_to_the_spec() {
                     }
                 }
                 "S3.3" => {
-                    let bad: Vec<String> = mora_modules
-                        .iter()
-                        .copied()
-                        .filter(|m| {
-                            sources
-                                .get(*m)
-                                .map(|s| s.contains("task main"))
-                                .unwrap_or(false)
-                        })
-                        .map(|m| m.to_string())
-                        .collect();
-                    (bad.is_empty(), bad.join(", "))
+                    // 入口语义按 HIR 判定（与编译器同一份判据），不用源码字符串匹配：
+                    // 注释里的 `task main`、嵌套函数里的 `main` 都不是入口声明。
+                    let mut bad = Vec::new();
+                    for m in &mora_modules {
+                        let Some(src) = sources.get(*m) else {
+                            bad.push(format!("{m}: 文件缺失"));
+                            continue;
+                        };
+                        let mut ids = NodeIdGen::new();
+                        match parse_hir(src, &mut ids) {
+                            Ok(program) => {
+                                for diagnostic in validate_library_module(&program) {
+                                    if diagnostic.code == "E3103" {
+                                        let line = src[..diagnostic.span.start()]
+                                            .bytes()
+                                            .filter(|byte| *byte == b'\n')
+                                            .count()
+                                            + 1;
+                                        bad.push(format!("{m}:{line} 定义了入口 main"));
+                                    }
+                                }
+                            }
+                            Err(errors) => bad.push(format!("{m}: 解析失败 {errors:?}")),
+                        }
+                    }
+                    (bad.is_empty(), bad.join("; "))
                 }
                 "S6.1" => {
                     let mut bad = Vec::new();

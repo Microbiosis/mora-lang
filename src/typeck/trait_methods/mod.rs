@@ -4,11 +4,10 @@
 //! 在方法调用处按接收者类型查询。
 //!
 //! 语义对齐 `src/typeck/hm/stage3c.rs` 与 `src/typeck/hm/mod.rs` 的 trait 方法处理：
-//! - 表里只登记**返回类型**；参数表、arity 与 effect row 属于调用方（HIR 的
-//!   `impl_methods` 签名）职责，不在本表重复存储。
-//! - 源码未写返回类型时登记为 `Type::Any`，与 HM 侧
-//!   `TraitMethodTypeSig.return_type`（`precompute_type_defs` 中
-//!   `unwrap_or(Type::Any)`）一致。
+//! - 表里只登记**可选返回类型**（`Option<Type>`）；参数表、arity 与 effect row
+//!   属于调用方（`impl_methods` 签名）职责，不在本表重复存储。
+//! - 源码未写返回类型时登记为 `None`，不再静默降级为动态类型；显式标注的返回类型
+//!   （含显式 `-> any` 契约）原样登记为 `Some(ty)`。
 //! - `self` 不计入方法参数：HM 通过 `skip(usize::from(has_self))` 去掉接收者，
 //!   本表根本没有参数列表，因此也不存在把 `self` 当成形参的路径。
 //! - 父 trait 继承链不在本表建模：`register_trait` 只收到单个 trait 自己的方法，
@@ -25,15 +24,15 @@ use crate::common::types::Type;
 /// `method_names` 的输出稳定（HashMap 迭代顺序不确定，不适合诊断）。
 #[derive(Debug, Default)]
 struct TraitMethods {
-    /// 方法名 → 返回类型。
-    returns: HashMap<String, Type>,
+    /// 方法名 → 可选返回类型（`None` 表示源码省略了返回注解）。
+    returns: HashMap<String, Option<Type>>,
     /// 方法名首次登记顺序。
     order: Vec<String>,
 }
 
 impl TraitMethods {
     /// 插入或覆盖一个方法：同名方法保留首次登记位置，返回类型后到覆盖。
-    fn insert(&mut self, name: String, ret: Type) {
+    fn insert(&mut self, name: String, ret: Option<Type>) {
         if !self.returns.contains_key(&name) {
             self.order.push(name.clone());
         }
@@ -41,7 +40,7 @@ impl TraitMethods {
     }
 
     fn get(&self, method: &str) -> Option<&Type> {
-        self.returns.get(method)
+        self.returns.get(method)?.as_ref()
     }
 
     fn names(&self) -> Vec<&str> {
@@ -65,7 +64,7 @@ impl TraitMethodTable {
     ///
     /// 合并规则：已有方法保持首次登记位置，同名方法只更新返回类型，新方法追加到
     /// 末尾；重复登记同一个 trait 不会增加 `trait_count`。
-    pub fn register_trait(&mut self, trait_name: &str, methods: Vec<(String, Type)>) {
+    pub fn register_trait(&mut self, trait_name: &str, methods: Vec<(String, Option<Type>)>) {
         let entry = self.traits.entry(trait_name.to_string()).or_default();
         for (name, ret) in methods {
             entry.insert(name, ret);
@@ -128,9 +127,9 @@ impl TraitMethodTable {
 mod tests {
     use super::*;
 
-    /// 构造一条方法登记项。
-    fn method(name: &str, ret: Type) -> (String, Type) {
-        (name.to_string(), ret)
+    /// 构造一条带显式返回类型的方法登记项。
+    fn method(name: &str, ret: Type) -> (String, Option<Type>) {
+        (name.to_string(), Some(ret))
     }
 
     /// 构造 `dyn Trait` 接收者。
@@ -293,7 +292,7 @@ mod tests {
             Type::String,
             Type::List(Box::new(Type::Int)),
             Type::Nil,
-            Type::Any,
+            Type::Bool,
         ] {
             assert_eq!(table.resolve_for_receiver(&receiver, "label"), None);
         }
@@ -355,13 +354,14 @@ mod tests {
     }
 
     #[test]
-    fn missing_return_type_is_registered_as_any() {
+    fn missing_return_type_is_registered_as_none() {
         let mut table = TraitMethodTable::new();
-        table.register_trait("Named", vec![method("label", Type::Any)]);
+        table.register_trait("Named", vec![("label".to_string(), None)]);
+        assert_eq!(table.method_names("Named"), vec!["label"]);
         assert_eq!(
             table.resolve_for_receiver(&dyn_trait("Named"), "label"),
-            Some(Type::Any)
+            None
         );
-        assert_eq!(table.trait_method("Named", "label"), Some(&Type::Any));
+        assert_eq!(table.trait_method("Named", "label"), None);
     }
 }

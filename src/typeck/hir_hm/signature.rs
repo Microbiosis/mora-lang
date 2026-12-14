@@ -109,7 +109,7 @@ impl Inferencer {
                 .map(|param| Type::TypeVar(TypeVarId::Rigid(param.clone())))
                 .collect(),
         };
-        let mut table_entries: Vec<(String, Type)> = Vec::with_capacity(methods.len());
+        let mut table_entries: Vec<(String, Option<Type>)> = Vec::with_capacity(methods.len());
         for method in methods {
             let skip = usize::from(method.has_self);
             let mut params = Vec::with_capacity(method.params.len().saturating_sub(skip));
@@ -140,7 +140,8 @@ impl Inferencer {
                 .as_ref()
                 .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
                 .unwrap_or_else(|| self.hm.fresh_type_var());
-            table_entries.push((method.name.clone(), dispatch_ret.clone()));
+            let table_ret = method.return_type.is_some().then(|| dispatch_ret.clone());
+            table_entries.push((method.name.clone(), table_ret));
             if method.return_type.is_some() {
                 self.recorded_method_returns.push((
                     MethodReturnKey {

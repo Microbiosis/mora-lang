@@ -5635,6 +5635,7 @@
       "related_item": "Phase 6 P6-3 / ADR §4.1, §6.2"
     },
     {
+
       "test_name": "tests/core_architecture_guard.rs::symbol_id_and_symbol_table_have_single_home_in_common_ids",
       "category": "added",
       "added_kind": "new_coverage",
@@ -5654,6 +5655,49 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-14 guards that GlobalMeta and CompiledPattern store SymbolId rather than raw String symbol names.",
       "related_item": "Phase 6 P6-14 / ADR §4.1"
+    },
+    {
+      "test_name": "src/typeck/modules/hir.rs::tests::hir_exported_macro_projects_param_arity",
+      "category": "semantic_change_replacement",
+      "replacement": "src/typeck/modules/hir.rs::tests::hir_exported_macro_is_not_projected_as_runtime_any_value",
+      "reason": "Phase 6 P6-15 removes legacy runtime fn(any)->any value projection for compile-time MacroDef templates (which live in ModuleGraph::macro_templates), closing G3 rule_gap entries in src/typeck/modules/hir.rs.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3, §13.1 #3"
+    },
+    {
+      "test_name": "src/typeck/trait_methods/mod.rs::tests::missing_return_type_is_registered_as_any",
+      "category": "semantic_change_replacement",
+      "replacement": "src/typeck/trait_methods/mod.rs::tests::missing_return_type_is_registered_as_none",
+      "reason": "Phase 6 P6-15 changes TraitMethodTable to store Option<Type> so omitted trait method return annotations record None rather than degrading to Type::Any, closing G3 rule_gap entries in src/typeck/trait_methods/mod.rs.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3, §13.1 #3"
+    },
+    {
+      "test_name": "tests/any_policy.rs::groups_g2_and_g3_have_zero_rule_gaps",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-15 permanently guards that all 7 G2/G3 files have zero rule_gap Any occurrences in the repository census.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3, §13.1 #3"
+    },
+    {
+      "test_name": "tests/hir_type_syntax.rs::bare_channel_and_task_handle_are_rejected_with_e2002_and_bad_device_never_yields_any",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-15 verifies bare channel/task_handle annotations emit structured E2002 diagnostics and malformed tensor devices fail closed without recovering to DeviceType::Any.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/module_graph.rs::module_projection_preserves_polymorphism_and_rejects_unannotated_public_contracts",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-15 verifies module export sanitization generalizes unbound metavariables into ForAll rigid vars, omitted EffectSig results project to Type::Nil, impl returns read checked conclusions, and unannotated public trait contracts emit explicit diagnostics without degrading to Type::Any.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/trait_effect_v2.rs::trait_method_table_distinguishes_omitted_and_explicit_any_returns_and_container_impls_stay_polymorphic",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-15 verifies TraitMethodTable separates omitted return types (None) from explicit dynamic returns, unparameterized container impl targets bind rigid variables instead of Type::Any, and runtime scalar to_dtype(var) produces a closed numeric union that rejects non-numeric assignments.",
+      "related_item": "Phase 6 P6-15 / ADR §6.3"
+
     }
   ]
 }

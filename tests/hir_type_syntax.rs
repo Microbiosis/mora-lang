@@ -285,3 +285,38 @@ fn every_repo_type_annotation_parses() {
     assert!(total >= 100, "类型注解数量异常偏少: {total}");
     assert_eq!(unknown, 0, "{total} 个注解中有 {unknown} 个解析为 Unknown");
 }
+
+#[test]
+fn bare_channel_and_task_handle_are_rejected_with_e2002_and_bad_device_never_yields_any() {
+    for bare in ["channel", "task_handle", "taskhandle", "TaskHandle"] {
+        let green = parse(&format!("let x: {bare} = 1\n"));
+        let node = first_type_ref(&green).expect("TypeRef");
+        let err = parse_type_ast(node, &TypeCtx::empty())
+            .expect_err("bare container type must be rejected");
+        assert_eq!(err.code, "E2002", "{bare}: {err:?}");
+        assert!(
+            err.message.contains("generic type argument"),
+            "{bare}: {err:?}"
+        );
+    }
+
+    for invalid_device in [
+        "Tensor<f32, [2], Unknown>",
+        "Tensor<f32, [2], Error>",
+        "Tensor<f32, [2], 123>",
+    ] {
+        let green = parse(&format!("let x: {invalid_device} = 1\n"));
+        let node = first_type_ref(&green).expect("TypeRef");
+        let err = parse_type_ast(node, &TypeCtx::empty())
+            .expect_err("invalid tensor device must fail closed");
+        assert_eq!(err.code, "E2001", "{invalid_device}: {err:?}");
+    }
+
+    assert!(matches!(
+        type_of("Tensor<f32, [2], any>"),
+        Type::Tensor {
+            device: DeviceType::Any,
+            ..
+        }
+    ));
+}

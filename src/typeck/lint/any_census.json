@@ -60,38 +60,8 @@
   },
   "entries": [
     {
-      "path": "src/common/numeric_cast.rs",
-      "constructor": "type_any",
-      "snippet": "target.map(Type::from_dtype).unwrap_or(Type::Any)",
-      "line": 136,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": false
-    },
-    {
       "path": "src/hir/type_syntax.rs",
-      "constructor": "type_any",
-      "snippet": "\"channel\" => Type::Channel(Box::new(Type::Any)),",
-      "line": 573,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
-      "baseline": true
-    },
-    {
-      "path": "src/hir/type_syntax.rs",
-      "constructor": "type_any",
-      "snippet": "\"task_handle\" | \"taskhandle\" => Type::TaskHandle(Box::new(Type::Any)),",
-      "line": 574,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A container signature erases its element or value type to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/hir/type_syntax.rs",
-      "line": 575,
+      "line": 588,
       "constructor": "any_tensor",
       "snippet": "\"tensor\" => Type::any_tensor(),",
       "count": 1,
@@ -103,7 +73,7 @@
       "path": "src/hir/type_syntax.rs",
       "constructor": "type_any",
       "snippet": "\"any\" => Type::Any,",
-      "line": 577,
+      "line": 590,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Source-level any syntax deliberately lowers to the explicit dynamic type.",
@@ -112,28 +82,8 @@
     {
       "path": "src/hir/type_syntax.rs",
       "constructor": "device_any",
-      "snippet": "return DeviceType::Any;",
-      "line": 729,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
-      "baseline": true
-    },
-    {
-      "path": "src/hir/type_syntax.rs",
-      "constructor": "device_any",
-      "snippet": "return DeviceType::Any;",
-      "line": 733,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
-      "baseline": false
-    },
-    {
-      "path": "src/hir/type_syntax.rs",
-      "constructor": "device_any",
       "snippet": "\"_\" | \"any\" => DeviceType::Any,",
-      "line": 737,
+      "line": 750,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Source-level any device syntax deliberately lowers to DeviceType::Any.",
@@ -178,16 +128,6 @@
       "classification": "explicit_contract",
       "reason": "Boundary code explicitly rejects dynamic or recovery conclusions from escaping.",
       "baseline": false
-    },
-    {
-      "path": "src/lsp/providers/hir_tree.rs",
-      "constructor": "type_any",
-      "snippet": "Box::new(Type::Any),",
-      "line": 88,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Reviewed legacy dynamic-any occurrence; a precise static contract remains open.",
-      "baseline": true
     },
     {
       "path": "src/mir/control/lower/state.rs",
@@ -1483,7 +1423,7 @@
       "path": "src/typeck/hir_hm/signature.rs",
       "constructor": "type_any",
       "snippet": ".unwrap_or(Type::Any),",
-      "line": 194,
+      "line": 195,
       "count": 1,
       "classification": "rule_gap",
       "reason": "A missing conclusion silently falls back to dynamic any.",
@@ -1493,7 +1433,7 @@
       "path": "src/typeck/hir_hm/signature.rs",
       "constructor": "type_any",
       "snippet": ".unwrap_or(Type::Any);",
-      "line": 203,
+      "line": 204,
       "count": 1,
       "classification": "rule_gap",
       "reason": "A missing conclusion silently falls back to dynamic any.",
@@ -1503,7 +1443,7 @@
       "path": "src/typeck/hir_hm/signature.rs",
       "constructor": "type_any",
       "snippet": "let dispatch_ty = declared.clone().unwrap_or(Type::Any);",
-      "line": 475,
+      "line": 476,
       "count": 1,
       "classification": "rule_gap",
       "reason": "A missing conclusion silently falls back to dynamic any.",
@@ -1513,7 +1453,7 @@
       "path": "src/typeck/hir_hm/signature.rs",
       "constructor": "type_any",
       "snippet": "let dispatch_ret = declared_ret.clone().unwrap_or(Type::Any);",
-      "line": 514,
+      "line": 515,
       "count": 1,
       "classification": "rule_gap",
       "reason": "A missing conclusion silently falls back to dynamic any.",
@@ -2620,126 +2560,6 @@
       "baseline": true
     },
     {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": "let param_types = vec![Type::Any; params.len()];",
-      "line": 334,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Module projection invents dynamic parameters or returns for missing signature data.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": "let ty = Type::curried_arrow(&param_types, Type::Any, &EffectRow::Empty);",
-      "line": 335,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "Module projection invents dynamic parameters or returns for missing signature data.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": ".unwrap_or(Type::Any),",
-      "line": 452,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": ".unwrap_or(Type::Any),",
-      "line": 461,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": ".unwrap_or(Type::Any);",
-      "line": 602,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": ".unwrap_or(Type::Any);",
-      "line": 613,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": ".unwrap_or(Type::Any),",
-      "line": 739,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": "assert_eq!(**input, Type::Any);",
-      "line": 983,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Test pins the explicit dynamic macro parameter projection.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": "assert_eq!(*current, Type::Any);",
-      "line": 986,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Test pins the explicit dynamic macro return projection.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/hir.rs",
-      "constructor": "type_any",
-      "snippet": "&& **output == Type::Any),",
-      "line": 992,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Test pins the explicit dynamic zero-argument macro projection.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/mod.rs",
-      "constructor": "type_any",
-      "snippet": "Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,",
-      "line": 678,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unresolved metavariable is erased to dynamic any at an export boundary.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/modules/mod.rs",
-      "constructor": "type_any",
-      "snippet": "Type::TypeVar(TypeVarId::Meta(_)) => Type::Any,",
-      "line": 751,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unresolved metavariable is erased to dynamic any at an export boundary.",
-      "baseline": true
-    },
-    {
       "path": "src/typeck/net_methods/tests.rs",
       "constructor": "type_any",
       "snippet": "Type::Any,",
@@ -2831,47 +2651,7 @@
     },
     {
       "path": "src/typeck/solver/mod.rs",
-      "constructor": "type_any",
-      "snippet": "\"list\" => Type::List(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any))),",
-      "line": 604,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/solver/mod.rs",
-      "constructor": "type_any",
-      "snippet": "let v = it.next().unwrap_or(Type::Any);",
-      "line": 608,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/solver/mod.rs",
-      "constructor": "type_any",
-      "snippet": "\"channel\" => Type::Channel(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any))),",
-      "line": 611,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/solver/mod.rs",
-      "constructor": "type_any",
-      "snippet": "Type::TaskHandle(Box::new(gen_tys.into_iter().next().unwrap_or(Type::Any)))",
-      "line": 613,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/solver/mod.rs",
-      "line": 615,
+      "line": 628,
       "constructor": "any_tensor",
       "snippet": "\"tensor\" => Type::any_tensor(),",
       "count": 1,
@@ -3458,66 +3238,6 @@
       "classification": "explicit_contract",
       "reason": "Test pins explicit dynamic tensor semantics.",
       "baseline": false
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "//! - 源码未写返回类型时登记为 `Type::Any`，与 HM 侧",
-      "line": 9,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unannotated signature position is projected as dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "//!   `unwrap_or(Type::Any)`）一致。",
-      "line": 11,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "A missing conclusion silently falls back to dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "Type::Any,",
-      "line": 296,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unannotated signature position is projected as dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "table.register_trait(\"Named\", vec![method(\"label\", Type::Any)]);",
-      "line": 360,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unannotated signature position is projected as dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "Some(Type::Any)",
-      "line": 363,
-      "count": 1,
-      "classification": "rule_gap",
-      "reason": "An unannotated signature position is projected as dynamic any.",
-      "baseline": true
-    },
-    {
-      "path": "src/typeck/trait_methods/mod.rs",
-      "constructor": "type_any",
-      "snippet": "assert_eq!(table.trait_method(\"Named\", \"label\"), Some(&Type::Any));",
-      "line": 365,
-      "count": 1,
-      "classification": "explicit_contract",
-      "reason": "Test pins explicit dynamic trait-method registration semantics.",
-      "baseline": true
     }
   ]
 }

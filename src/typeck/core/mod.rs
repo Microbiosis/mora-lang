@@ -25,7 +25,7 @@ use std::sync::Arc;
 
 use crate::common::Span;
 use crate::common::diagnostic::Diagnostic;
-use crate::common::ids::{SymbolId, SymbolTable};
+use crate::common::ids::SymbolId;
 use crate::common::results::{
     CastKind, MethodEffectKey, MethodMember, MethodOwner, MethodReturnKey, TraitDispatchSurface,
 };
@@ -36,8 +36,8 @@ use crate::common::types::{
     TypeId, TypeVarId,
 };
 use crate::hir::results::TypeckResults;
+use crate::hir::typed::ImportedModuleInfo;
 use crate::hir::{HirProgram, HirStmtKind, NodeIdRef};
-use crate::typeck::modules::ImportedModuleInfo;
 use crate::typeck::rules::effects::{
     EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
     collect_effect_receiver_tables, effect_row_only, let_binding_type, precompute_fn_effect_rows,
@@ -502,6 +502,133 @@ impl<'arena> Checker<'arena> {
             }
         }
         self.errors.push(to_external(externalize_hm_error(error)));
+    }
+
+    pub(super) fn constrain_subtype_or_recover(
+        &mut self,
+        sub: Type,
+        sup: Type,
+        span: Span,
+        hint: Option<String>,
+    ) -> Result<bool, CoreError> {
+        if !self.recovery_mode {
+            self.constrain_subtype(sub, sup, span)?;
+            return Ok(true);
+        }
+        if type_util::is_unknown_like(&sub)
+            || !type_util::is_covered_type(&sub)
+            || type_util::is_unknown_like(&sup)
+            || !type_util::is_covered_type(&sup)
+        {
+            return Ok(true);
+        }
+        Ok(self.constrain_subtype_hm(sub, sup, span, hint))
+    }
+
+    pub(super) fn lookup_recorded_expr_type(&self, id: NodeIdRef) -> Option<Type> {
+        self.recorded_exprs
+            .iter()
+            .rev()
+            .find(|(nid, _)| *nid == id)
+            .map(|(_, ty_id)| self.arena.resolve(*ty_id).clone())
+    }
+
+    pub(super) fn trait_chain_contains(&self, start: &str, wanted: &str) -> bool {
+        crate::typeck::solver::trait_chain_contains(&self.trait_parents, start, wanted)
+    }
+
+    pub(super) fn record_field_resolution(
+        &mut self,
+        field_id: NodeIdRef,
+        receiver: &Type,
+        field: &str,
+    ) {
+        self.recorded_method_resolutions.push((
+            field_id,
+            PendingMethodResolution {
+                receiver: receiver.clone(),
+                method: field.to_string(),
+                owner: MethodOwner::External,
+                member: MethodMember::Field,
+                method_effect_key: None,
+                has_builtin_signature: false,
+            },
+        ));
+    }
+
+    pub(super) fn record_dyn_trait_cast(
+        &mut self,
+        call_id: NodeIdRef,
+        inner: &crate::hir::HirExpr,
+        result: &Type,
+    ) {
+        let Some(source) = self.lookup_recorded_expr_type(inner.id()) else {
+            return;
+        };
+        self.recorded_casts.push((
+            call_id,
+            PendingCastConclusion {
+                source,
+                target: result.clone(),
+                kind: CastKind::DynTrait,
+                plan: None,
+            },
+        ));
+    }
+
+    pub(super) fn ordered_generic_mapping(
+        &self,
+        param_kinds: &[(String, GenericParamKind)],
+        type_params: &[String],
+        const_params: &[String],
+        explicit: &[Type],
+    ) -> HashMap<String, Type> {
+        if !param_kinds.is_empty() && !explicit.is_empty() {
+            let mut mapping = HashMap::with_capacity(param_kinds.len());
+            for ((pname, _), arg) in param_kinds.iter().zip(explicit.iter()) {
+                mapping.insert(pname.clone(), arg.clone());
+            }
+            return mapping;
+        }
+        self.generic_argument_mapping(type_params, const_params, explicit)
+    }
+
+    pub(super) fn generic_argument_mapping(
+        &self,
+        type_params: &[String],
+        const_params: &[String],
+        explicit: &[Type],
+    ) -> HashMap<String, Type> {
+        let mut mapping = HashMap::new();
+        if explicit.is_empty() {
+            return mapping;
+        }
+        if const_params.is_empty() {
+            for (param, arg) in type_params.iter().zip(explicit.iter()) {
+                mapping.insert(param.clone(), arg.clone());
+            }
+            return mapping;
+        }
+        if type_params.is_empty() {
+            for (param, arg) in const_params.iter().zip(explicit.iter()) {
+                mapping.insert(param.clone(), arg.clone());
+            }
+            return mapping;
+        }
+        let mut type_index = 0usize;
+        let mut const_index = 0usize;
+        for arg in explicit {
+            if matches!(arg, Type::ConstInt(_)) {
+                if let Some(param) = const_params.get(const_index) {
+                    mapping.insert(param.clone(), arg.clone());
+                    const_index += 1;
+                }
+            } else if let Some(param) = type_params.get(type_index) {
+                mapping.insert(param.clone(), arg.clone());
+                type_index += 1;
+            }
+        }
+        mapping
     }
 
     pub(super) fn fail_or_recover(

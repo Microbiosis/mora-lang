@@ -39,6 +39,11 @@ impl TypeEnv {
         self.bindings.insert(sym, ty_id);
     }
 
+    /// Bind an already-interned symbol to an already-interned type.
+    pub(crate) fn add_id(&mut self, sym: SymbolId, ty_id: TypeId) {
+        self.bindings.insert(sym, ty_id);
+    }
+
     /// Get the type of a variable by name
     pub fn get<'a>(
         &self,

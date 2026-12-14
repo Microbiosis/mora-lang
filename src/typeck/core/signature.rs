@@ -111,7 +111,7 @@ impl Checker<'_> {
                 .map(|param| Type::TypeVar(TypeVarId::Rigid(param.clone())))
                 .collect(),
         };
-        let mut table_entries: Vec<(String, Type)> = Vec::with_capacity(methods.len());
+        let mut table_entries: Vec<(String, Option<Type>)> = Vec::with_capacity(methods.len());
         let mut trait_methods: Vec<TraitMethodTypeSig> = Vec::with_capacity(methods.len());
         for method in methods {
             let skip = usize::from(method.has_self);
@@ -139,7 +139,10 @@ impl Checker<'_> {
                 HMInference::substitute_self_type(&resolved, &self_ty)
             });
             let work_ret = declared_ret.clone().unwrap_or_else(|| self.fresh_meta());
-            table_entries.push((method.name.clone(), work_ret.clone()));
+            table_entries.push((
+                method.name.clone(),
+                method.return_type.is_some().then(|| work_ret.clone()),
+            ));
             if let Some(ret) = &declared_ret {
                 self.recorded_method_returns.push((
                     MethodReturnKey {

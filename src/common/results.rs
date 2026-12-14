@@ -592,6 +592,10 @@ impl<K: Eq + Hash> TypeckResults<K> {
             .map(|previous| self.arena.resolve(previous).clone())
     }
 
+    pub(crate) fn insert_expr_type_id(&mut self, id: K, ty_id: TypeId) -> Option<TypeId> {
+        self.expr_types.insert(id, ty_id)
+    }
+
     pub fn expr_type_id(&self, id: K) -> Option<TypeId> {
         self.expr_types.get(&id).copied()
     }
@@ -605,6 +609,10 @@ impl<K: Eq + Hash> TypeckResults<K> {
         self.bindings
             .insert(id, ty_id)
             .map(|previous| self.arena.resolve(previous).clone())
+    }
+
+    pub(crate) fn insert_binding_id(&mut self, id: K, ty_id: TypeId) -> Option<TypeId> {
+        self.bindings.insert(id, ty_id)
     }
 
     pub fn binding_id(&self, id: K) -> Option<TypeId> {

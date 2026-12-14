@@ -107,7 +107,7 @@ use crate::typeck::kernel::KernelArgExpectation;
 use crate::typeck::modules::ImportedModuleSymbols;
 use crate::typeck::rules::tensor as tensor_rules;
 use crate::typeck::rules::tensor::{
-    MethodArg, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, StaticValue, TensorRule,
+    MethodArg, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, TensorRule,
 };
 use crate::typeck::solver::error::TypeError as HmTypeError;
 use crate::typeck::solver::error::to_external;
@@ -451,7 +451,7 @@ mod stmt;
 mod tests;
 
 pub(crate) use crate::typeck::core::branch::*;
-pub(crate) use crate::typeck::core::diagnostics::{external_span, externalize_hm_error};
+pub(crate) use crate::typeck::core::diagnostics::externalize_hm_error;
 pub(crate) use crate::typeck::core::type_util::*;
 pub(crate) use crate::typeck::rules::effects::*;
 

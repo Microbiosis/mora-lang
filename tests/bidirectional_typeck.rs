@@ -687,7 +687,10 @@ fn core_error_projects_to_structured_diagnostic_with_stable_code() {
     assert_eq!(diag.severity, mora::common::diagnostic::Severity::Error);
     assert!(diag.message.contains("unbound_xyz"));
     let type_err = err.into_type_error();
-    assert_eq!(type_err.diagnostic.as_ref().map(|d| d.code.as_str()), Some("E3002"));
+    assert_eq!(
+        type_err.diagnostic.as_ref().map(|d| d.code.as_str()),
+        Some("E3002")
+    );
 }
 
 #[test]
@@ -705,8 +708,8 @@ fn core_allows_explicit_user_any_annotation_in_program_mode_but_rejects_implicit
 #[test]
 fn core_prescan_rejects_duplicate_nominals_and_cyclic_supertraits() {
     let mut ids = NodeIdGen::new();
-    let dup =
-        mora::hir::parse_hir("struct Point { x: int }\nenum Point { A }\n", &mut ids).expect("parse");
+    let dup = mora::hir::parse_hir("struct Point { x: int }\nenum Point { A }\n", &mut ids)
+        .expect("parse");
     let out = mora::typeck::core::check_program(&dup);
     assert!(
         !out.errors.is_empty(),

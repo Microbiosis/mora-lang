@@ -191,11 +191,7 @@ pub(super) fn merge_dispatch_row(
 
 /// Replace the effect row on the first `layers` curried arrows of a function
 /// scheme while leaving any returned function's own effect row intact.
-pub(crate) fn replace_arrow_effect_rows(
-    ty: &Type,
-    row: &EffectRow,
-    layers: usize,
-) -> Option<Type> {
+pub(crate) fn replace_arrow_effect_rows(ty: &Type, row: &EffectRow, layers: usize) -> Option<Type> {
     match ty {
         Type::ForAll(vars, inner) => replace_arrow_effect_rows(inner, row, layers)
             .map(|inner| Type::ForAll(vars.clone(), Box::new(inner))),

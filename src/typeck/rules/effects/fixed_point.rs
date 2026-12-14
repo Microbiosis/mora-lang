@@ -7,7 +7,9 @@ use crate::common::Span;
 use crate::common::type_error::TypeError;
 use crate::common::types::{EffectRow, Type, TypeVarId};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
-use crate::hir::{HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirStmt, HirStmtKind, NodeIdRef};
+use crate::hir::{
+    HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirStmt, HirStmtKind, NodeIdRef,
+};
 use crate::typeck::core::diagnostics::externalize_hm_error;
 use crate::typeck::core::type_util::receiver_target_key;
 use crate::typeck::rules::traits::{ImplMethodKey, ImplRecord, MethodEffectKey};

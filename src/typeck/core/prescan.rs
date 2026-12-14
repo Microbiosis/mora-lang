@@ -47,7 +47,7 @@ impl<'arena> Checker<'arena> {
                 .effect_signatures
                 .insert(label.clone(), signature.clone());
         }
-        for (name, def) in &imported.enum_defs {
+        for (name, def) in imported.enum_defs.iter() {
             checker.enum_layouts.insert(
                 name.clone(),
                 EnumLayout {
@@ -71,7 +71,7 @@ impl<'arena> Checker<'arena> {
     }
 
     pub(super) fn inject_imported_nominals(&mut self, imported: &ImportedModuleSymbols) {
-        for (name, def) in &imported.struct_defs {
+        for (name, def) in imported.struct_defs.iter() {
             if self.struct_layouts.contains_key(name) {
                 continue;
             }

@@ -3,6 +3,7 @@
 use crate::common::Span;
 use crate::common::types::{Type, TypeId};
 use crate::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind};
+
 use super::type_util::literal_type;
 use super::{BranchSide, Checker, CoreError};
 
@@ -44,6 +45,22 @@ impl Checker<'_> {
         expected: &Type,
     ) -> Result<Type, CoreError> {
         if self.expr_depth >= crate::hir::MAX_EXPR_NESTING {
+            if self.recovery_mode {
+                if !self.depth_error_reported {
+                    self.depth_error_reported = true;
+                    self.push_hm_error(
+                        crate::typeck::solver::error::TypeError::UnificationFailure {
+                            expected: format!(
+                                "expression nesting <= {} (MAX_NESTING_DEPTH)",
+                                crate::hir::MAX_EXPR_NESTING
+                            ),
+                            got: "nesting too deep".to_string(),
+                            span: Some(expr.span.span),
+                        },
+                    );
+                }
+                return Ok(self.record_expr_ty(expr.id(), Type::Unknown));
+            }
             return Err(CoreError::malformed(
                 expr.span.span,
                 "expression nesting exceeds the HIR limit",
@@ -60,55 +77,60 @@ impl Checker<'_> {
     }
 
     fn check_expr_inner(&mut self, expr: &HirExpr, expected: &Type) -> Result<Type, CoreError> {
+        let expected_resolved = self.apply(expected);
         match &expr.kind {
             HirExprKind::Literal(literal) => {
-                self.constrain_subtype(literal_type(literal), expected.clone(), expr.span.span)?;
-                Ok(expected.clone())
+                self.constrain_subtype_or_recover(
+                    literal_type(literal),
+                    expected_resolved.clone(),
+                    expr.span.span,
+                    None,
+                )?;
+                Ok(self.apply(&expected_resolved))
             }
             HirExprKind::Variable(name) => {
-                let actual = self.lookup_type(name, expr.span.span)?;
-                self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                Ok(expected.clone())
+                let actual = self.infer_variable(name, expr.span.span)?;
+                self.constrain_subtype_or_recover(
+                    actual,
+                    expected_resolved.clone(),
+                    expr.span.span,
+                    None,
+                )?;
+                Ok(self.apply(&expected_resolved))
             }
-            HirExprKind::List(items) => match expected {
+            HirExprKind::List(items) => match &expected_resolved {
                 Type::List(element) => {
                     for item in items {
                         self.check_expr(item, element)?;
                     }
-                    Ok(expected.clone())
+                    Ok(self.apply(&expected_resolved))
                 }
-                _ => {
-                    let actual = self.infer_expr(expr)?;
-                    self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                    Ok(expected.clone())
-                }
+                _ => self.check_via_infer(expr, &expected_resolved),
             },
-            HirExprKind::Dict(entries) => match expected {
+            HirExprKind::Dict(entries) => match &expected_resolved {
                 Type::Dict(key, value) => {
+                    self.constrain_subtype_or_recover(
+                        Type::String,
+                        (**key).clone(),
+                        expr.span.span,
+                        None,
+                    )?;
                     for (entry_key, entry_value) in entries {
-                        self.check_expr(entry_key, key)?;
+                        self.record_dict_key(entry_key);
                         self.check_expr(entry_value, value)?;
                     }
-                    Ok(expected.clone())
+                    Ok(self.apply(&expected_resolved))
                 }
-                _ => {
-                    let actual = self.infer_expr(expr)?;
-                    self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                    Ok(expected.clone())
-                }
+                _ => self.check_via_infer(expr, &expected_resolved),
             },
-            HirExprKind::Tuple(items) => match expected {
+            HirExprKind::Tuple(items) => match &expected_resolved {
                 Type::Tuple(elements) if elements.len() == items.len() => {
                     for (item, element) in items.iter().zip(elements) {
                         self.check_expr(item, element)?;
                     }
-                    Ok(expected.clone())
+                    Ok(self.apply(&expected_resolved))
                 }
-                _ => {
-                    let actual = self.infer_expr(expr)?;
-                    self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                    Ok(expected.clone())
-                }
+                _ => self.check_via_infer(expr, &expected_resolved),
             },
             HirExprKind::If {
                 cond,
@@ -116,38 +138,77 @@ impl Checker<'_> {
                 else_branch,
             } => {
                 let cond_ty = self.infer_expr(cond)?;
-                self.constrain_subtype(cond_ty, Type::Bool, cond.span.span)?;
-                self.check_branch(cond, then_branch, BranchSide::Then, expected)?;
+                self.constrain_subtype_or_recover(
+                    cond_ty,
+                    Type::Bool,
+                    cond.span.span,
+                    Some("if 条件必须是 bool".to_string()),
+                )?;
+                self.check_branch(cond, then_branch, BranchSide::Then, &expected_resolved)?;
                 match else_branch {
                     Some(branch) => {
-                        self.check_branch(cond, branch, BranchSide::Else, expected)?;
+                        self.check_branch(cond, branch, BranchSide::Else, &expected_resolved)?;
                     }
-                    None => self.constrain_subtype(Type::Nil, expected.clone(), expr.span.span)?,
+                    None => {
+                        self.constrain_subtype_or_recover(
+                            Type::Nil,
+                            expected_resolved.clone(),
+                            expr.span.span,
+                            None,
+                        )?;
+                    }
                 }
-                Ok(expected.clone())
+                Ok(self.apply(&expected_resolved))
             }
             HirExprKind::Call {
                 callee,
                 args,
                 named_args,
-            } => self.check_call(callee, args, named_args, Some(expected), expr.span.span),
+            } => self.check_call(
+                callee,
+                args,
+                named_args,
+                Some(&expected_resolved),
+                expr.span.span,
+            ),
             HirExprKind::Closure { .. } => {
                 let actual = self.infer_expr(expr)?;
                 let actual = self.instantiate(&actual);
-                self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                Ok(expected.clone())
+                self.constrain_subtype_or_recover(
+                    actual,
+                    expected_resolved.clone(),
+                    expr.span.span,
+                    None,
+                )?;
+                Ok(self.apply(&expected_resolved))
             }
-            HirExprKind::Block(body) => self.check_stmt(body, expected),
-            HirExprKind::And { .. } | HirExprKind::Or { .. } | HirExprKind::Binary { .. } => {
-                let actual = self.infer_expr(expr)?;
-                self.constrain_subtype(actual, expected.clone(), expr.span.span)?;
-                Ok(expected.clone())
-            }
+            HirExprKind::Block(body) => self.check_stmt(body, &expected_resolved),
+            HirExprKind::And { .. }
+            | HirExprKind::Or { .. }
+            | HirExprKind::Binary { .. }
+            | HirExprKind::Index { .. }
+            | HirExprKind::Field { .. }
+            | HirExprKind::DynTrait { .. }
+            | HirExprKind::NumericCast { .. }
+            | HirExprKind::TensorSlice { .. }
+            | HirExprKind::Pipe { .. }
+            | HirExprKind::Quasiquote { .. } => self.check_via_infer(expr, &expected_resolved),
             _ => Err(CoreError::unsupported_expr(
                 expr.span.span,
                 "expression variant is not supported by the bidirectional core",
             )),
         }
+    }
+
+    pub(super) fn check_via_infer(
+        &mut self,
+        expr: &HirExpr,
+        expected: &Type,
+    ) -> Result<Type, CoreError> {
+        let actual = self.infer_expr_inner(expr)?;
+        let actual = self.instantiate(&actual);
+        self.constrain_subtype_or_recover(actual, expected.clone(), expr.span.span, None)?;
+        Ok(self.apply(expected))
     }
 
     /// Check one `if` branch under the condition's `nil` narrowing.
@@ -181,8 +242,13 @@ impl Checker<'_> {
                 self.env.push_scope();
                 let result = (|| {
                     if stmts.is_empty() {
-                        self.constrain_subtype(Type::Nil, expected.clone(), stmt.span.span)?;
-                        return Ok(expected.clone());
+                        self.constrain_subtype_or_recover(
+                            Type::Nil,
+                            expected.clone(),
+                            stmt.span.span,
+                            None,
+                        )?;
+                        return Ok(self.apply(expected));
                     }
                     for stmt in &stmts[..stmts.len() - 1] {
                         self.infer_stmt(stmt)?;
@@ -192,23 +258,20 @@ impl Checker<'_> {
                 self.env.pop_scope();
                 result
             }
-            // A `let` statement evaluates to its initializer value (or `nil` when
-            // there is no initializer), so the block value is that type — never
-            // the expected type by fiat. `infer_let` constrains it to `expected`.
             HirStmtKind::Let { .. } => self.infer_let(stmt, Some(expected)),
             HirStmtKind::Expr(expr) => self.check_expr(expr, expected),
             HirStmtKind::Public { decl, .. } => self.check_stmt(decl, expected),
             HirStmtKind::FnDef { .. } => {
                 let actual = self.infer_fn_def(stmt)?;
                 let actual = self.instantiate(&actual);
-                self.constrain_subtype(actual, expected.clone(), stmt.span.span)?;
-                Ok(expected.clone())
+                self.constrain_subtype_or_recover(actual, expected.clone(), stmt.span.span, None)?;
+                Ok(self.apply(expected))
             }
             _ => {
                 let actual = self.infer_stmt(stmt)?;
                 let actual = self.instantiate(&actual);
-                self.constrain_subtype(actual, expected.clone(), stmt.span.span)?;
-                Ok(expected.clone())
+                self.constrain_subtype_or_recover(actual, expected.clone(), stmt.span.span, None)?;
+                Ok(self.apply(expected))
             }
         }
     }

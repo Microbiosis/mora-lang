@@ -1535,3 +1535,32 @@ h.join()
         .expect("diamond-supertrait default spawn must run");
     assert_eq!(format!("{value:?}"), "Int(0)");
 }
+
+#[test]
+fn lowering_preserves_typeck_symbol_ids_into_control_program() {
+    let src = r#"
+struct Counter {
+  val: int
+}
+impl Counter {
+  fn inc(self) -> int {
+    return self.val + 1
+  }
+}
+let c = Counter(val = 41)
+let out = c.inc()
+"#;
+    let compiled = mora::pipeline::compile_source(src, None, mora::pipeline::OptLevel::None)
+        .expect("compile");
+    let typeck_syms = compiled.typed_hir.results().symbols();
+    let control_syms = &compiled.control.symbols;
+    for name in ["Counter", "val", "inc", "c", "out"] {
+        let tid = typeck_syms
+            .lookup(name)
+            .unwrap_or_else(|| panic!("typeck missing symbol {name}"));
+        let cid = control_syms
+            .lookup(name)
+            .unwrap_or_else(|| panic!("control program missing symbol {name}"));
+        assert_eq!(tid, cid, "SymbolId drifted across lowering for {name}");
+    }
+}

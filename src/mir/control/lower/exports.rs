@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
-use crate::hir::HirProgram;
-use crate::mir::control::ir::{GlobalMeta, GlobalSlot, SymbolTable};
+use crate::hir::{HirProgram, NodeIdRef, TypeckResults};
+use crate::mir::control::ir::{GlobalMeta, GlobalSlot, SymbolId, SymbolTable};
 
 #[derive(Default)]
 pub(super) struct ExportBindings {
@@ -24,6 +24,20 @@ impl ExportBindings {
             .get(public)
             .cloned()
             .unwrap_or_else(|| public.to_string())
+    }
+
+    pub(super) fn public_export_symbols(
+        &self,
+        results: &TypeckResults,
+        stmt_id: NodeIdRef,
+        fallback_names: &[String],
+        symbols: &mut SymbolTable,
+    ) -> Vec<SymbolId> {
+        if let Some(export) = results.module_export(stmt_id) {
+            export.names.clone()
+        } else {
+            fallback_names.iter().map(|n| symbols.intern(n)).collect()
+        }
     }
 
     pub(super) fn apply_closure_exports(

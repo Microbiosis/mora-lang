@@ -5640,6 +5640,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-12 guards that duplicate SymId is deleted across src/ and SymbolTable has a single home in src/common/ids.rs.",
       "related_item": "Phase 6 P6-12 / ADR §4.1"
+    },
+    {
+      "test_name": "tests/lowering_typed_results.rs::lowering_preserves_typeck_symbol_ids_into_control_program",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-13 verifies ProgramLowerer seeds ControlProgram::symbols from TypeckResults::symbols so SymbolIds remain identical across typeck and lowering.",
+      "related_item": "Phase 6 P6-13 / ADR §4.1"
     }
   ]
 }

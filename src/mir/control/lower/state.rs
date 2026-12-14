@@ -68,7 +68,7 @@ impl<'a> ProgramLowerer<'a> {
     pub(super) fn new(results: &'a TypeckResults) -> Self {
         Self {
             results,
-            symbols: SymbolTable::new(),
+            symbols: results.symbols().clone(),
             functions: Vec::new(),
             globals: Vec::new(),
             global_by_name: HashMap::new(),
@@ -783,18 +783,24 @@ impl<'a> ProgramLowerer<'a> {
             }
             HirStmtKind::Public { names, decl } => {
                 self.pre_scan_stmt(decl, in_loop);
-                for public in names {
-                    let internal = self.exports.internal_name(public);
+                let export_syms = self.exports.public_export_symbols(
+                    self.results,
+                    stmt.id(),
+                    names,
+                    &mut self.symbols,
+                );
+                for sym in export_syms {
+                    let public = self.symbols.resolve(sym).to_string();
+                    let internal = self.exports.internal_name(&public);
                     let slot = self
                         .global_by_name
                         .get(&internal)
                         .copied()
                         .unwrap_or_else(|| self.alloc_global(&internal, GlobalKind::Var));
-                    let sym = self.intern(public);
                     let meta = &mut self.globals[slot.0 as usize];
                     meta.sym = sym;
                     meta.exported = true;
-                    meta.name = public.clone();
+                    meta.name = public;
                 }
             }
             HirStmtKind::Block(items) => {

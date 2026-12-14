@@ -665,13 +665,19 @@ pub(super) fn lower_stmt(
 
         HirStmtKind::Public { names, decl } => {
             let outcome = lower_stmt(stack, prog, decl, false)?;
-            for n in names {
-                let internal = prog.exports.internal_name(n);
+            let export_syms = prog.exports.public_export_symbols(
+                prog.results,
+                stmt.id(),
+                names,
+                &mut prog.symbols,
+            );
+            for sym in export_syms {
+                let public = prog.symbols.resolve(sym);
+                let internal = prog.exports.internal_name(public);
                 if let Some(&slot) = prog.global_by_name.get(&internal) {
                     prog.globals[slot.0 as usize].exported = true;
                     stack.current_mut().emit(ControlInst::ExportGlobal(slot));
                 } else {
-                    let sym = prog.intern(n);
                     stack.current_mut().emit(ControlInst::ExportDyn(sym));
                 }
             }

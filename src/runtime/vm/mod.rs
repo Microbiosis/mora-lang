@@ -60,8 +60,12 @@ pub fn run_main_task(
     globals: ModuleGlobals,
     core: &mut CoreRuntime,
 ) -> MoraResult<Value> {
+    let main_sym = prog.symbols.lookup("main");
     let main_fn_id = prog.globals.iter().find_map(|meta| match meta.kind {
-        GlobalKind::Task(fn_id) if meta.name == "main" && prog.func(fn_id).params.is_empty() => {
+        GlobalKind::Task(fn_id)
+            if (Some(meta.sym) == main_sym || meta.name == "main")
+                && prog.func(fn_id).params.is_empty() =>
+        {
             Some(fn_id)
         }
         _ => None,

@@ -73,12 +73,13 @@ fn lower_expr_chain(
         EmitPipe,
         EmitModuleCall {
             kind: BuiltinKind,
-            method: &'a str,
+            method: SymbolId,
             arg_count: usize,
             named_keys: Vec<&'a str>,
         },
         EmitMethodCall {
             method: &'a str,
+            method_sym: Option<SymbolId>,
             arg_count: usize,
             named_keys: Vec<&'a str>,
             receiver_ty: Option<Type>,
@@ -133,6 +134,11 @@ fn lower_expr_chain(
         let named_keys: Vec<&str> = named_args.iter().map(|(k, _)| k.as_str()).collect();
         let field_syntax = matches!(call.kind, HirExprKind::Field { .. });
         let resolution = prog.results.method_resolution(call.id());
+        let resolved_method_sym = prog
+            .results
+            .trait_resolution(call.id())
+            .map(|tr| tr.method)
+            .or_else(|| resolution.map(|resolved| resolved.method));
         if !field_syntax
             && let Some(Type::BuiltinModule(module)) =
                 resolution.map(|resolved| prog.results.resolve_type(resolved.receiver))
@@ -143,9 +149,10 @@ fn lower_expr_chain(
                     call.id().get()
                 ))
             })?;
+            let method_sym = resolved_method_sym.unwrap_or_else(|| prog.intern(method));
             tasks.push(ChainTask::EmitModuleCall {
                 kind,
-                method,
+                method: method_sym,
                 arg_count: args.len(),
                 named_keys,
             });
@@ -158,6 +165,7 @@ fn lower_expr_chain(
         } else {
             tasks.push(ChainTask::EmitMethodCall {
                 method,
+                method_sym: resolved_method_sym,
                 arg_count: args.len(),
                 named_keys,
                 receiver_ty: resolution
@@ -319,11 +327,10 @@ fn lower_expr_chain(
                 let start = vals.len() - arg_count;
                 let arg_regs: Vec<VReg> = vals.drain(start..).collect();
                 let dst = stack.current_mut().alloc_reg();
-                let method_sym = prog.intern(method);
                 stack.current_mut().emit(ControlInst::ModuleCall {
                     dst,
                     module: kind,
-                    method: method_sym,
+                    method,
                     args: arg_regs,
                     named_args,
                 });
@@ -331,6 +338,7 @@ fn lower_expr_chain(
             }
             ChainTask::EmitMethodCall {
                 method,
+                method_sym,
                 arg_count,
                 named_keys,
                 receiver_ty,
@@ -360,7 +368,10 @@ fn lower_expr_chain(
                     &mut named_args,
                 );
                 let method = numeric_method_name(numeric_plan, method);
-                let method_sym = prog.intern(method);
+                let method_sym = match method_sym {
+                    Some(sym) if prog.symbols.resolve(sym) == method => sym,
+                    _ => prog.intern(method),
+                };
                 let resolved_struct = match receiver_ty {
                     Some(Type::Concrete { name, .. }) => Some(name),
                     _ => None,
@@ -948,9 +959,18 @@ fn lower_spawn(
                     FlowState::Terminated => return Ok(FlowState::Terminated),
                 }
             }
+            let method_sym = match prog
+                .results
+                .trait_resolution(spawn.id())
+                .map(|tr| tr.method)
+                .or_else(|| prog.results.method_resolution(spawn.id()).map(|mr| mr.method))
+            {
+                Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
+                _ => prog.intern(method),
+            };
             ControlSpawnTarget::MethodCall {
                 receiver: recv_reg,
-                method: prog.intern(method),
+                method: method_sym,
                 args: arg_regs,
                 named_args: named_regs,
             }
@@ -984,9 +1004,18 @@ fn lower_spawn(
                         FlowState::Terminated => return Ok(FlowState::Terminated),
                     }
                 }
+                let method_sym = match prog
+                    .results
+                    .trait_resolution(spawn.id())
+                    .map(|tr| tr.method)
+                    .or_else(|| prog.results.method_resolution(spawn.id()).map(|mr| mr.method))
+                {
+                    Some(sym) if prog.symbols.resolve(sym) == method.as_str() => sym,
+                    _ => prog.intern(method),
+                };
                 ControlSpawnTarget::MethodCall {
                     receiver: recv_reg,
-                    method: prog.intern(method),
+                    method: method_sym,
                     args: arg_regs,
                     named_args: named_regs,
                 }
@@ -1222,8 +1251,17 @@ fn lower_call(
             &mut arg_regs,
             &mut named_regs,
         );
+        let resolved_sym = prog
+            .results
+            .trait_resolution(call.id())
+            .map(|tr| tr.method)
+            .unwrap_or(resolution.method);
         let method = numeric_method_name(numeric_plan, method);
-        let method_sym = prog.intern(method);
+        let method_sym = if prog.symbols.resolve(resolved_sym) == method {
+            resolved_sym
+        } else {
+            prog.intern(method)
+        };
         if let Type::BuiltinModule(module) = receiver_ty {
             let kind = module_object_by_name(module).ok_or_else(|| {
                 LoweringError::Other(format!(

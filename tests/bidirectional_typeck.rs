@@ -832,3 +832,37 @@ let h: task_handle<int> = spawn apply_int(fn(x) { x }, 7)
     let out = mora::typeck::core::check_program(&program);
     assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
 }
+
+#[test]
+fn core_rejects_unpack_skolem_escape_and_checks_statements() {
+    let mut ids = NodeIdGen::new();
+    let escape_src = r#"
+let d = DynTensor::pack(Tensor::zeros([2, 3]))
+let leaked = unpack d as t: Tensor<D, [S], Dev> {
+  t
+}
+"#;
+    let escape_prog = mora::hir::parse_hir(escape_src, &mut ids).expect("parse");
+    let escape_out = mora::typeck::core::check_program(&escape_prog);
+    assert!(
+        !escape_out.errors.is_empty(),
+        "skolem type variable escaping unpack body must fail type checking"
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let stmt_src = r#"
+fn sum_to(n: int) -> int {
+    let mut acc = 0
+    let mut i = 0
+    while i < n {
+        acc = acc + i
+        i = i + 1
+    }
+    return acc
+}
+let total: int = sum_to(5)
+"#;
+    let stmt_prog = mora::hir::parse_hir(stmt_src, &mut ids2).expect("parse");
+    let stmt_out = mora::typeck::core::check_program(&stmt_prog);
+    assert!(stmt_out.errors.is_empty(), "errors: {:?}", stmt_out.errors);
+}

@@ -164,6 +164,23 @@ impl Env {
         locals.into_iter().collect()
     }
 
+    /// Every binding held in the outermost `depth` scopes.
+    ///
+    /// Used by `unpack` escape checking: a Skolem introduced inside the block
+    /// must not have unified with any variable that existed before it.
+    pub(super) fn bindings_in_outer_scopes(&self, depth: usize) -> Vec<(String, Type)> {
+        let mut bindings = Vec::new();
+        for scope in &self.scopes[..depth.min(self.scopes.len())] {
+            for (sym, ty_id) in scope.all_binding_ids() {
+                bindings.push((
+                    self.symbols.resolve(sym).to_string(),
+                    self.arena.resolve(ty_id).clone(),
+                ));
+            }
+        }
+        bindings
+    }
+
     pub(super) fn symbols(&self) -> &SymbolTable {
         &self.symbols
     }

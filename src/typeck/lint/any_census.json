@@ -803,7 +803,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "Type::Any",
-      "line": 399,
+      "line": 405,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Predicate explicitly recognizes dynamic any as an open field receiver.",
@@ -813,7 +813,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "if matches!(resolved, Type::Any) {",
-      "line": 419,
+      "line": 425,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Guard explicitly routes a dynamic any field receiver through the open-receiver branch.",
@@ -823,7 +823,7 @@
       "path": "src/typeck/core/infer.rs",
       "constructor": "type_any",
       "snippet": "return Ok(Type::Any);",
-      "line": 420,
+      "line": 426,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Field selection on an explicit dynamic any receiver yields dynamic any by contract.",
@@ -833,7 +833,7 @@
       "path": "src/typeck/core/mod.rs",
       "constructor": "type_any",
       "snippet": "Type::Any => {",
-      "line": 1197,
+      "line": 1199,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Boundary validation admits explicit any only under the ADR 6.3 allow_explicit_any contract.",
@@ -3487,6 +3487,36 @@
       "count": 1,
       "classification": "explicit_contract",
       "reason": "A type-ascription pattern recognizes the explicit dynamic type as an open ascription.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/unpack.rs",
+      "line": 120,
+      "constructor": "type_any",
+      "snippet": "| Type::Any",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "The unpack scrutinee predicate accepts the explicit dynamic type as an open scrutinee.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/unpack.rs",
+      "line": 155,
+      "constructor": "type_any",
+      "snippet": "Type::Any => {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "An unpack dtype of the explicit dynamic type mints a local Skolem instead of pinning a concrete dtype.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/core/unpack.rs",
+      "line": 213,
+      "constructor": "device_any",
+      "snippet": "DeviceType::Any => {",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "An unpack device of the explicit dynamic type mints a local Skolem instead of pinning a concrete device.",
       "baseline": false
     }
   ]

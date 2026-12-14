@@ -201,6 +201,7 @@ impl Checker<'_> {
             | HirExprKind::Perform { .. }
             | HirExprKind::Handle { .. }
             | HirExprKind::Try { .. }
+            | HirExprKind::Unpack { .. }
             | HirExprKind::Pipe { .. }
             | HirExprKind::Quasiquote { .. } => self.check_via_infer(expr, &expected_resolved),
             _ => Err(CoreError::unsupported_expr(

@@ -1,6 +1,7 @@
 //! Synthesis rules for real owned HIR expressions and statements.
 
 use std::collections::HashSet;
+use std::sync::Arc;
 
 use crate::common::results::CastKind;
 use crate::common::types::{
@@ -144,6 +145,11 @@ impl Checker<'_> {
                 k_param,
             } => Ok(self.infer_handle(effect, body, handler, k_param, expr.span.span)),
             HirExprKind::Try { expr: inner } => Ok(self.infer_try(inner, expr.span.span)),
+            HirExprKind::Unpack {
+                bindings,
+                body,
+                else_branch,
+            } => Ok(self.infer_unpack(bindings, body, else_branch.as_deref(), expr.span.span)),
             HirExprKind::And { left, right } | HirExprKind::Or { left, right } => {
                 self.infer_logic(left, right)
             }
@@ -1600,44 +1606,121 @@ impl Checker<'_> {
             HirStmtKind::Expr(expr) => self.infer_expr(expr),
             HirStmtKind::FnDef { .. } => self.infer_fn_def(stmt),
             HirStmtKind::Public { decl, .. } => self.infer_stmt(decl),
-            HirStmtKind::Return(value) => {
-                let target = self.return_targets.last().cloned().ok_or_else(|| {
-                    CoreError::unsupported_stmt(
-                        stmt.span.span,
-                        "return outside a callable body is not supported",
-                    )
-                })?;
-                match value {
-                    Some(expr) => {
-                        let value_ty = self.infer_expr(expr)?;
-                        self.constrain_subtype_or_recover(
-                            value_ty,
-                            target.clone(),
-                            expr.span.span,
-                            None,
-                        )?;
-                    }
-                    None => {
-                        self.constrain_subtype_or_recover(
-                            Type::Nil,
-                            target.clone(),
-                            stmt.span.span,
-                            None,
-                        )?;
-                    }
-                }
-                Ok(target)
-            }
-            HirStmtKind::Assign { target, value } => {
-                let target_ty = self.lookup_type(target.root_name(), stmt.span.span)?;
-                let value_ty = self.infer_expr(value)?;
-                self.constrain_subtype_or_recover(value_ty, target_ty, value.span.span, None)?;
+            HirStmtKind::Return(value) => Ok(self.infer_return(value.as_ref(), stmt.span.span)),
+            HirStmtKind::Assign { target, value } => Ok(self.infer_assign(target, value, stmt)),
+            HirStmtKind::ImplDef { .. } => Ok(self.infer_impl_def(stmt)),
+            HirStmtKind::TraitDef { .. } => Ok(self.infer_trait_def(stmt)),
+            HirStmtKind::While { cond, body, .. } => Ok(self.infer_while(cond, body)),
+            HirStmtKind::Loop {
+                var,
+                iterable,
+                body,
+                ..
+            } => Ok(self.infer_loop(var, iterable, body)),
+            HirStmtKind::StructDef { name, fields, .. } => {
+                self.check_struct_field_metadata(stmt.id(), name, fields, stmt.span.span);
                 Ok(Type::Nil)
             }
-            _ => Err(CoreError::unsupported_stmt(
-                stmt.span.span,
-                "statement variant is not supported by the bidirectional core",
-            )),
+            HirStmtKind::KernelDef {
+                name,
+                params,
+                shared,
+                body,
+            } => {
+                // Kernel bodies are owned by `typeck::kernel`: the scalar domain of a
+                // GPU kernel is not the language numeric tower, so the generic walk is
+                // deliberately not applied to the body.
+                let outcome = crate::typeck::kernel::check_kernel_def(
+                    name,
+                    params,
+                    shared,
+                    body,
+                    stmt.span.span,
+                );
+                if let Some(program) = outcome.program {
+                    let program = Arc::new(program);
+                    self.recorded_kernels
+                        .push((stmt.id(), Arc::clone(&program)));
+                    self.kernel_programs.insert(name.clone(), program);
+                }
+                for error in outcome.errors {
+                    self.push_hm_error(error);
+                }
+                Ok(Type::Nil)
+            }
+            HirStmtKind::MacroDef { params, body, .. } => {
+                // A macro body is a live expression: parameters are bound as fresh
+                // metavariables and the body is checked in normal mode so unbound
+                // names and type mismatches become diagnostics.
+                self.push_scope();
+                for param in params {
+                    let ty = self.fresh_meta();
+                    self.bind_current(
+                        param.clone(),
+                        Binding {
+                            mutable: false,
+                            ty,
+                            callable: None,
+                        },
+                    );
+                }
+                let macro_ret = self.fresh_meta();
+                self.return_targets.push(macro_ret);
+                let _ = self.infer_stmt_or_recover(body);
+                self.return_targets.pop();
+                self.pop_scope();
+                Ok(Type::Nil)
+            }
+            HirStmtKind::NoGrad { body } => {
+                self.no_grad_depth += 1;
+                let ty = self.infer_stmt(body);
+                self.no_grad_depth = self.no_grad_depth.saturating_sub(1);
+                ty
+            }
+            HirStmtKind::Defer { body } => {
+                let _ = self.infer_stmt_or_recover(body);
+                Ok(Type::Nil)
+            }
+            HirStmtKind::Parallel { body } | HirStmtKind::Worker { body, .. } => {
+                self.push_scope();
+                let worker_ret = self.fresh_meta();
+                self.return_targets.push(worker_ret);
+                let _ = self.infer_stmt_or_recover(body);
+                self.return_targets.pop();
+                self.pop_scope();
+                Ok(Type::Nil)
+            }
+            HirStmtKind::Transaction { body, compensation } => {
+                self.push_scope();
+                let tx_ret = self.fresh_meta();
+                self.return_targets.push(tx_ret);
+                let _ = self.infer_stmt_or_recover(body);
+                let _ = self.infer_stmt_or_recover(compensation);
+                self.return_targets.pop();
+                self.pop_scope();
+                Ok(Type::Nil)
+            }
+            HirStmtKind::Eval { given, expects, .. } => {
+                let _ = self.infer_or_recover(given);
+                for expected in expects {
+                    let _ = self.infer_or_recover(expected);
+                }
+                Ok(Type::Nil)
+            }
+            HirStmtKind::Aggregate { value, .. } => {
+                let _ = self.infer_or_recover(value);
+                Ok(Type::Nil)
+            }
+            HirStmtKind::Select { arms } => Ok(self.infer_select(arms)),
+            HirStmtKind::TypeAlias { .. }
+            | HirStmtKind::EnumDef { .. }
+            | HirStmtKind::Module(_)
+            | HirStmtKind::Use(_)
+            | HirStmtKind::EffectSig { .. }
+            | HirStmtKind::Commit
+            | HirStmtKind::Rollback
+            | HirStmtKind::Break { .. }
+            | HirStmtKind::Continue { .. } => Ok(Type::Nil),
         }
     }
 

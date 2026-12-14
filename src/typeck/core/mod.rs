@@ -21,9 +21,11 @@ mod pattern;
 mod prelude;
 mod prescan;
 mod signature;
+mod stmt;
 #[cfg(test)]
 mod tests;
 pub(crate) mod type_util;
+mod unpack;
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

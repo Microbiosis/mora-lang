@@ -146,7 +146,7 @@ impl TypedHirProgram {
         }
         let mut missing = Vec::new();
         for (id, span) in expression_nodes(&program) {
-            if results.expr_type(id).is_none() {
+            if results.expr_type_id(id).is_none() {
                 missing.push(MissingType { id, span });
             }
         }
@@ -183,7 +183,10 @@ impl TypedHirProgram {
     pub fn snapshot(&self) -> AnalysisSnapshot {
         let mut entries = Vec::new();
         for (id, span) in expression_nodes(&self.program) {
-            if let Some(ty) = self.results.expr_type(id)
+            if let Some(ty) = self
+                .results
+                .expr_type_id(id)
+                .map(|ty_id| self.results.resolve_type(ty_id))
                 && is_user_presentable(ty)
             {
                 entries.push(SnapshotEntry {
@@ -284,7 +287,9 @@ impl AnalysisSnapshot {
     pub fn from_results(program: &HirProgram, results: &TypeckResults) -> Self {
         let mut entries = Vec::new();
         for (id, span) in expression_nodes(program) {
-            if let Some(ty) = results.expr_type(id)
+            if let Some(ty) = results
+                .expr_type_id(id)
+                .map(|ty_id| results.resolve_type(ty_id))
                 && is_user_presentable(ty)
             {
                 entries.push(SnapshotEntry {
@@ -403,7 +408,9 @@ fn binding_nodes(program: &HirProgram, results: &TypeckResults) -> Vec<SnapshotB
                     _ => None,
                 };
                 if let Some(name) = name
-                    && let Some(ty) = results.binding(stmt.id())
+                    && let Some(ty) = results
+                        .binding_id(stmt.id())
+                        .map(|ty_id| results.resolve_type(ty_id))
                     && is_user_presentable(ty)
                 {
                     out.push(SnapshotBinding {

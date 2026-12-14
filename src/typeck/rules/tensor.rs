@@ -9,7 +9,7 @@ use crate::common::results::{
     TensorEvidenceError, TensorLoweringOperation, TensorLoweringPlan, TensorWitness,
     validate_tensor_lowering_plan,
 };
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeId};
 use crate::hir::{HirCallee, HirExpr, HirExprKind, TypeckResults};
 
 pub use crate::typeck::tensor_rules::{
@@ -47,33 +47,34 @@ fn lowering_operation(expr: &HirExpr) -> TensorLoweringOperation {
 /// and the HIR operation already accepted by inference. It never reconstructs
 /// dtype, shape, or device from source syntax.
 pub(crate) fn emit_lowering_plan(expr: &HirExpr, results: &mut TypeckResults) {
-    let Some(ty) = results.expr_type(expr.id()) else {
+    let Some(ty_id) = results.expr_type_id(expr.id()) else {
         return;
     };
-    if !matches!(ty, Type::Tensor { .. }) {
+    if !matches!(results.resolve_type(ty_id), Type::Tensor { .. }) {
         return;
     }
-    let Some(witness) = results.tensor_witness(expr.id()) else {
+    let Some(&witness) = results.tensor_witness(expr.id()) else {
         return;
     };
     let operation = lowering_operation(expr);
     let operands = match &expr.kind {
         HirExprKind::Binary { left, right, .. } => {
-            let (Some(left_ty), Some(right_ty)) =
-                (results.expr_type(left.id()), results.expr_type(right.id()))
-            else {
+            let (Some(left_id), Some(right_id)) = (
+                results.expr_type_id(left.id()),
+                results.expr_type_id(right.id()),
+            ) else {
                 return;
             };
-            Some((left_ty.clone(), right_ty.clone()))
+            Some((left_id, right_id))
         }
         _ => None,
     };
     let plan = TensorLoweringPlan {
         operation,
-        result: witness.clone(),
+        result: witness,
         operands,
     };
-    if validate_lowering_plan(expr, ty, witness, &plan, results).is_ok() {
+    if validate_lowering_plan(expr, ty_id, &witness, &plan, results).is_ok() {
         let _ = results.insert_tensor_lowering_plan(expr.id(), plan);
     }
 }
@@ -81,7 +82,7 @@ pub(crate) fn emit_lowering_plan(expr: &HirExpr, results: &mut TypeckResults) {
 /// Validate a lowering plan against its HIR operation, witness, and solved type.
 pub(crate) fn validate_lowering_plan(
     expr: &HirExpr,
-    ty: &Type,
+    ty_id: TypeId,
     witness: &TensorWitness,
     plan: &TensorLoweringPlan,
     results: &TypeckResults,
@@ -90,19 +91,29 @@ pub(crate) fn validate_lowering_plan(
     let expected_operands = if let HirExprKind::Binary { left, right, .. } = &expr.kind {
         Some((
             results
-                .expr_type(left.id())
+                .expr_type_id(left.id())
                 .ok_or(TensorEvidenceError::MissingOperandType("left"))?,
             results
-                .expr_type(right.id())
+                .expr_type_id(right.id())
                 .ok_or(TensorEvidenceError::MissingOperandType("right"))?,
         ))
     } else {
         None
     };
-    validate_tensor_lowering_plan(ty, witness, plan, &expected_operation, expected_operands)?;
+    validate_tensor_lowering_plan(
+        results.arena(),
+        ty_id,
+        witness,
+        plan,
+        &expected_operation,
+        expected_operands,
+    )?;
 
     if let HirExprKind::Binary { op, .. } = &expr.kind {
-        let (left_ty, right_ty) = expected_operands.expect("binary tensor operands were validated");
+        let (left_id, right_id) = expected_operands.expect("binary tensor operands were validated");
+        let left_ty = results.resolve_type(left_id);
+        let right_ty = results.resolve_type(right_id);
+        let ty = results.resolve_type(ty_id);
         let outcome = if *op == crate::common::BinaryOp::MatMul {
             tensor_matmul_rule(left_ty, right_ty)
         } else {

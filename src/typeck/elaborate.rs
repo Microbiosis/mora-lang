@@ -208,36 +208,35 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
         match node {
             HirChildRef::Expr(expr) => {
                 record_macro_provenance(program, expr.id(), expr.span, results);
-                if results.expr_type(expr.id()).is_none() {
+                let Some(ty_id) = results.expr_type_id(expr.id()) else {
                     continue;
-                }
-                if let Some(ty) = results.expr_type(expr.id())
-                    && let Type::Tensor {
-                        dtype,
-                        shape,
-                        device,
-                    } = ty
+                };
+                if let Type::Tensor {
+                    dtype,
+                    shape,
+                    device,
+                } = results.resolve_type(ty_id)
                 {
+                    let (dtype, shape, device) = ((**dtype).clone(), shape.clone(), device.clone());
+                    let dtype = results.arena_mut().intern(dtype);
+                    let shape = results.arena_mut().intern_shape(shape);
+                    let device = results.arena_mut().intern_device(device);
                     let _ = results.insert_tensor_witness(
                         expr.id(),
                         TensorWitness {
-                            dtype: (**dtype).clone(),
-                            shape: shape.clone(),
-                            device: device.clone(),
+                            dtype,
+                            shape,
+                            device,
                         },
                     );
                     crate::typeck::rules::tensor::emit_lowering_plan(expr, results);
                 }
                 if let HirExprKind::Literal(literal) = &expr.kind {
-                    let ty = results
-                        .expr_type(expr.id())
-                        .cloned()
-                        .unwrap_or(Type::Unknown);
                     let _ = results.insert_constant_conclusion(
                         expr.id(),
                         ConstantConclusion {
                             value: constant_value(literal),
-                            ty,
+                            ty: ty_id,
                         },
                     );
                 }
@@ -246,15 +245,11 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                     && let Some(plan) = cast.plan
                     && let Some(value) = crate::typeck::rules::numeric::constant_value(source)
                 {
-                    let ty = results
-                        .expr_type(expr.id())
-                        .cloned()
-                        .unwrap_or(Type::Unknown);
                     match crate::typeck::rules::numeric::fold_constant(plan, &value) {
                         Ok(value) => {
                             let _ = results.insert_constant_conclusion(
                                 expr.id(),
-                                ConstantConclusion { value, ty },
+                                ConstantConclusion { value, ty: ty_id },
                             );
                         }
                         Err(error) => {
@@ -294,6 +289,8 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                                 })
                                 .collect(),
                         };
+                        let sym = results.symbols_mut().intern(name);
+                        let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.struct_defs.insert(
                             name.clone(),
                             "<local>".to_string(),
@@ -326,6 +323,8 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                                 })
                                 .collect(),
                         };
+                        let sym = results.symbols_mut().intern(name);
+                        let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.enum_defs.insert(
                             name.clone(),
                             "<local>".to_string(),
@@ -333,11 +332,15 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::
                         );
                     }
                     HirStmtKind::Public { names, decl } => {
+                        let interned_names = names
+                            .iter()
+                            .map(|name| results.symbols_mut().intern(name))
+                            .collect();
                         let _ = results.insert_module_export(
                             stmt.id(),
                             ModuleExportConclusion {
                                 node: decl.id(),
-                                names: names.clone(),
+                                names: interned_names,
                                 kind: export_kind(decl),
                             },
                         );

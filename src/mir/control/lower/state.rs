@@ -11,7 +11,7 @@ use crate::common::Span;
 use crate::common::results::{
     CastKind, ConstantValue, ImplMethodKey, MethodEffectKey, MethodMember, MethodOwner,
 };
-use crate::common::types::{Type, TypeHint};
+use crate::common::types::{Type, TypeHint, TypeId};
 use crate::hir::{
     HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpan, HirSpawnTarget, HirStmt,
     HirStmtKind, LabelId, TypeckResults, children_of_expr, children_of_stmt,
@@ -89,10 +89,11 @@ impl<'a> ProgramLowerer<'a> {
     /// compiler internal error and never authorizes a name-based fallback.
     pub(super) fn validate_expr(&self, expr: &HirExpr) -> LoweringResult<()> {
         let id = expr.id();
-        let ty = self
+        let ty_id = self
             .results
-            .expr_type(id)
+            .expr_type_id(id)
             .ok_or_else(|| missing_conclusion(expr, "expr_types", "expression type"))?;
+        let ty = self.results.resolve_type(ty_id);
 
         match &expr.kind {
             HirExprKind::MethodCall {
@@ -142,11 +143,11 @@ impl<'a> ProgramLowerer<'a> {
             self.validate_cast_attachment(expr, cast)?;
         }
         if let Type::Tensor { .. } = ty {
-            super::tensor::validate_tensor_witness(self, expr, ty)?;
-            super::tensor::validate_tensor_lowering_plan(self, expr, ty)?;
+            super::tensor::validate_tensor_witness(self, expr, ty_id)?;
+            super::tensor::validate_tensor_lowering_plan(self, expr, ty_id)?;
         }
         if let HirExprKind::Literal(literal) = &expr.kind {
-            self.validate_constant_conclusion(expr, literal, ty)?;
+            self.validate_constant_conclusion(expr, literal, ty_id)?;
         }
 
         if matches!(
@@ -157,7 +158,7 @@ impl<'a> ProgramLowerer<'a> {
                 | HirExprKind::Spawn { .. }
         ) {
             self.results
-                .expr_effect(id)
+                .expr_effect_id(id)
                 .ok_or_else(|| missing_conclusion(expr, "expr_effects", "expression effect row"))?;
         }
         Ok(())
@@ -170,9 +171,9 @@ impl<'a> ProgramLowerer<'a> {
         method: &str,
         expected_member: Option<MethodMember>,
     ) -> LoweringResult<()> {
-        let receiver_ty = receiver
+        let receiver_ty_id = receiver
             .map(|receiver| {
-                self.results.expr_type(receiver.id()).ok_or_else(|| {
+                self.results.expr_type_id(receiver.id()).ok_or_else(|| {
                     missing_conclusion(receiver, "expr_types", "method receiver type")
                 })
             })
@@ -180,7 +181,9 @@ impl<'a> ProgramLowerer<'a> {
         let resolution = match self.results.method_resolution(call.id()) {
             Some(resolution) => resolution,
             None if expected_member.is_none()
-                && receiver_ty.is_some_and(|ty| !method_resolution_required(ty)) =>
+                && receiver_ty_id.is_some_and(|ty_id| {
+                    !method_resolution_required(self.results.resolve_type(ty_id))
+                }) =>
             {
                 return Ok(());
             }
@@ -192,14 +195,12 @@ impl<'a> ProgramLowerer<'a> {
                 ));
             }
         };
-        if resolution.method != method {
+        let resolved_method = self.results.resolve_symbol(resolution.method);
+        if resolved_method != method {
             return Err(inconsistent_conclusion(
                 call,
                 "method_resolutions",
-                format!(
-                    "HIR method '{method}' does not match resolved method '{}'",
-                    resolution.method
-                ),
+                format!("HIR method '{method}' does not match resolved method '{resolved_method}'"),
             ));
         }
         if let Some(expected_member) = expected_member
@@ -214,18 +215,22 @@ impl<'a> ProgramLowerer<'a> {
                 ),
             ));
         }
-        if let Some(receiver_ty) = receiver_ty
-            && !type_conclusion_consistent(&resolution.receiver, receiver_ty)
+        if let Some(receiver_ty_id) = receiver_ty_id
+            && resolution.receiver != receiver_ty_id
         {
-            return Err(inconsistent_conclusion(
-                call,
-                "method_resolutions",
-                format!(
-                    "resolved receiver '{}' does not match checked receiver '{}'",
-                    resolution.receiver.name(),
-                    receiver_ty.name()
-                ),
-            ));
+            let resolved_receiver = self.results.resolve_type(resolution.receiver);
+            let receiver_ty = self.results.resolve_type(receiver_ty_id);
+            if !type_conclusion_consistent(resolved_receiver, receiver_ty) {
+                return Err(inconsistent_conclusion(
+                    call,
+                    "method_resolutions",
+                    format!(
+                        "resolved receiver '{}' does not match checked receiver '{}'",
+                        resolved_receiver.name(),
+                        receiver_ty.name()
+                    ),
+                ));
+            }
         }
 
         match &resolution.owner {
@@ -238,7 +243,12 @@ impl<'a> ProgramLowerer<'a> {
                             format!("trait '{trait_name}' method '{method}'"),
                         )
                     })?;
-                if !trait_resolution.matches_method_resolution(resolution, trait_name) {
+                if !trait_resolution.matches_method_resolution(
+                    self.results.arena(),
+                    self.results.symbols(),
+                    resolution,
+                    trait_name,
+                ) {
                     return Err(inconsistent_conclusion(
                         call,
                         "trait_resolutions",
@@ -256,8 +266,9 @@ impl<'a> ProgramLowerer<'a> {
                 }
             }
         }
-        let numeric_method =
-            crate::common::numeric_cast::is_numeric_scalar_receiver(&resolution.receiver);
+        let numeric_method = crate::common::numeric_cast::is_numeric_scalar_receiver(
+            self.results.resolve_type(resolution.receiver),
+        );
         if let Some(cast) = self.results.cast_conclusion(call.id()) {
             if resolution.member != MethodMember::Method {
                 return Err(inconsistent_conclusion(
@@ -383,7 +394,7 @@ impl<'a> ProgramLowerer<'a> {
         let Type::TraitObject {
             trait_name: checked_trait,
             generics: checked_generics,
-        } = &cast.target
+        } = self.results.resolve_type(cast.target)
         else {
             return Err(inconsistent_conclusion(
                 call,
@@ -408,24 +419,24 @@ impl<'a> ProgramLowerer<'a> {
         call: &HirExpr,
         cast: &crate::common::results::CastConclusion,
     ) -> LoweringResult<()> {
-        let target = self
+        let target_id = self
             .results
-            .expr_type(call.id())
+            .expr_type_id(call.id())
             .ok_or_else(|| missing_conclusion(call, "expr_types", "cast target type"))?;
-        if &cast.target != target {
+        if cast.target != target_id {
             return Err(inconsistent_conclusion(
                 call,
                 "cast_conclusions",
                 format!(
                     "checked target '{}' does not match expression type '{}'",
-                    cast.target.name(),
-                    target.name()
+                    self.results.resolve_type(cast.target).name(),
+                    self.results.resolve_type(target_id).name()
                 ),
             ));
         }
-        crate::common::numeric_cast::validate_plan(cast).map_err(|message| {
-            inconsistent_conclusion(call, "cast_conclusions", message.to_string())
-        })?;
+        crate::common::numeric_cast::validate_plan(self.results.arena(), cast).map_err(
+            |message| inconsistent_conclusion(call, "cast_conclusions", message.to_string()),
+        )?;
         let source_expr = match &call.kind {
             HirExprKind::MethodCall { receiver, .. } => Some(receiver.as_ref()),
             HirExprKind::Call { args, .. } => args.first(),
@@ -441,18 +452,18 @@ impl<'a> ProgramLowerer<'a> {
                 "cast conclusion is attached to an unsupported expression form",
             ));
         };
-        let source = self
+        let source_id = self
             .results
-            .expr_type(source_expr.id())
+            .expr_type_id(source_expr.id())
             .ok_or_else(|| missing_conclusion(source_expr, "expr_types", "cast source type"))?;
-        if &cast.source != source {
+        if cast.source != source_id {
             return Err(inconsistent_conclusion(
                 call,
                 "cast_conclusions",
                 format!(
                     "checked source '{}' does not match source expression type '{}'",
-                    cast.source.name(),
-                    source.name()
+                    self.results.resolve_type(cast.source).name(),
+                    self.results.resolve_type(source_id).name()
                 ),
             ));
         }
@@ -532,13 +543,13 @@ impl<'a> ProgramLowerer<'a> {
         &self,
         expr: &HirExpr,
         literal: &crate::common::Literal,
-        ty: &Type,
+        ty_id: TypeId,
     ) -> LoweringResult<()> {
         let conclusion = self
             .results
             .constant_conclusion(expr.id())
             .ok_or_else(|| missing_conclusion(expr, "constant_conclusions", "literal value"))?;
-        if &conclusion.ty != ty || !constant_value_matches_literal(&conclusion.value, literal) {
+        if conclusion.ty != ty_id || !constant_value_matches_literal(&conclusion.value, literal) {
             return Err(inconsistent_conclusion(
                 expr,
                 "constant_conclusions",

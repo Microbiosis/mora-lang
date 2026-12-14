@@ -265,29 +265,70 @@ pub fn set_lowering_cast_plan(
 pub fn set_lowering_cast_conclusion(
     typed: &mut crate::hir::TypedHirProgram,
     node: crate::hir::NodeIdRef,
-    cast: crate::common::results::CastConclusion,
+    source: crate::common::types::Type,
+    target: crate::common::types::Type,
+    kind: crate::common::results::CastKind,
+    plan: Option<crate::common::CastPlan>,
 ) {
-    typed
-        .results_mut()
-        .insert_cast_conclusion_for_test(node, cast);
+    let results = typed.results_mut();
+    let source = results.arena_mut().intern(source);
+    let target = results.arena_mut().intern(target);
+    results.insert_cast_conclusion_for_test(
+        node,
+        crate::common::results::CastConclusion {
+            source,
+            target,
+            kind,
+            plan,
+        },
+    );
 }
 
 /// Replace one tensor metadata witness for fail-closed lowering tests.
 pub fn set_lowering_tensor_witness(
     typed: &mut crate::hir::TypedHirProgram,
     node: crate::hir::NodeIdRef,
-    witness: crate::common::results::TensorWitness,
+    dtype: crate::common::types::Type,
+    shape: crate::common::types::ShapeType,
+    device: crate::common::types::DeviceType,
 ) {
-    let _ = typed.results_mut().insert_tensor_witness(node, witness);
+    let results = typed.results_mut();
+    let dtype = results.arena_mut().intern(dtype);
+    let shape = results.arena_mut().intern_shape(shape);
+    let device = results.arena_mut().intern_device(device);
+    let _ = results.insert_tensor_witness(
+        node,
+        crate::common::results::TensorWitness {
+            dtype,
+            shape,
+            device,
+        },
+    );
 }
 
 /// Replace one typed tensor lowering plan for fail-closed lowering tests.
 pub fn set_lowering_tensor_plan(
     typed: &mut crate::hir::TypedHirProgram,
     node: crate::hir::NodeIdRef,
-    plan: crate::common::results::TensorLoweringPlan,
+    operation: crate::common::results::TensorLoweringOperation,
+    result: crate::common::results::TensorWitness,
+    operands: Option<(crate::common::types::Type, crate::common::types::Type)>,
 ) {
-    let _ = typed.results_mut().insert_tensor_lowering_plan(node, plan);
+    let results = typed.results_mut();
+    let operands = operands.map(|(left, right)| {
+        (
+            results.arena_mut().intern(left),
+            results.arena_mut().intern(right),
+        )
+    });
+    let _ = results.insert_tensor_lowering_plan(
+        node,
+        crate::common::results::TensorLoweringPlan {
+            operation,
+            result,
+            operands,
+        },
+    );
 }
 
 /// Clear builtin signature evidence for one resolved method call.

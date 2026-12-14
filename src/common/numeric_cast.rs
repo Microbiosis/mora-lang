@@ -5,7 +5,7 @@
 
 use crate::common::DType;
 use crate::common::results::{CastConclusion, CastKind};
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeArena};
 
 /// Stable failures produced by checked numeric conversions.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
@@ -137,19 +137,21 @@ pub(crate) fn dtype_method_result(target: Option<DType>) -> Type {
 }
 
 /// Validate that a conclusion and its plan describe the same conversion.
-pub(crate) fn validate_plan(cast: &CastConclusion) -> Result<(), CastPlanError> {
+pub(crate) fn validate_plan(arena: &TypeArena, cast: &CastConclusion) -> Result<(), CastPlanError> {
+    let source = arena.resolve(cast.source);
+    let target_ty = arena.resolve(cast.target);
     let Some(plan) = cast.plan else {
         return match cast.kind {
             CastKind::DynTrait | CastKind::ToDevice => Ok(()),
             CastKind::ToInt | CastKind::ToFloat | CastKind::ToDType
-                if numeric_dtype(&cast.source).is_none() =>
+                if numeric_dtype(source).is_none() =>
             {
                 Ok(())
             }
             _ => Err(CastPlanError::new("numeric cast is missing its CastPlan")),
         };
     };
-    if numeric_dtype(&cast.source) != Some(plan.source()) {
+    if numeric_dtype(source) != Some(plan.source()) {
         return Err(CastPlanError::new(
             "CastPlan source does not match the checked source type",
         ));
@@ -160,20 +162,20 @@ pub(crate) fn validate_plan(cast: &CastConclusion) -> Result<(), CastPlanError> 
                 Type::from_dtype(plan.target().ok_or_else(|| {
                     CastPlanError::new("numeric 'as' CastPlan has no target dtype")
                 })?);
-            let expected = as_plan(&cast.source, &target)?;
+            let expected = as_plan(source, &target)?;
             if expected != plan {
                 return Err(CastPlanError::new(
                     "CastPlan does not match the checked 'as' source/target matrix",
                 ));
             }
-            if cast.target != result_type(plan) {
+            if target_ty != &result_type(plan) {
                 return Err(CastPlanError::new(
                     "numeric 'as' CastPlan result type does not match its conclusion",
                 ));
             }
         }
         CastKind::ToInt => {
-            if cast.target != Type::Int
+            if target_ty != &Type::Int
                 || plan
                     != (CastPlan::ToInt {
                         source: plan.source(),
@@ -185,7 +187,7 @@ pub(crate) fn validate_plan(cast: &CastConclusion) -> Result<(), CastPlanError> 
             }
         }
         CastKind::ToFloat => {
-            if cast.target != Type::Float
+            if target_ty != &Type::Float
                 || plan
                     != (CastPlan::ToFloat {
                         source: plan.source(),
@@ -202,7 +204,7 @@ pub(crate) fn validate_plan(cast: &CastConclusion) -> Result<(), CastPlanError> 
                     "to_dtype CastPlan has the wrong variant",
                 ));
             };
-            if cast.target != dtype_method_result(target) {
+            if target_ty != &dtype_method_result(target) {
                 return Err(CastPlanError::new(
                     "to_dtype CastPlan target does not match its checked result",
                 ));

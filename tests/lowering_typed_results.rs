@@ -402,7 +402,7 @@ fn resolved_method_call_uses_resolution_evidence_and_preserves_behavior() {
         .results()
         .method_resolution(method)
         .expect("real method resolution");
-    assert_eq!(resolution.method, "get");
+    assert_eq!(typed.results().resolve_symbol(resolution.method), "get");
     assert_eq!(
         resolution.owner,
         mora::common::results::MethodOwner::Inherent
@@ -677,7 +677,7 @@ fn field_and_method_name_collision_uses_checked_member_resolution() {
         .results()
         .method_resolution(nodes["method"])
         .expect("method resolution");
-    assert_eq!(resolution.method, "get");
+    assert_eq!(typed.results().resolve_symbol(resolution.method), "get");
     assert_eq!(
         resolution.owner,
         mora::common::results::MethodOwner::Inherent
@@ -755,7 +755,10 @@ fn dynamic_any_field_collision_projects_field_without_static_slot() {
         .results()
         .method_resolution(field_id)
         .expect("dynamic field resolution");
-    assert_eq!(resolution.receiver, Type::Any);
+    assert_eq!(
+        typed.results().resolve_type(resolution.receiver),
+        &Type::Any
+    );
     assert_eq!(
         resolution.member,
         mora::common::results::MethodMember::Field

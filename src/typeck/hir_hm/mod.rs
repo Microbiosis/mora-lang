@@ -282,6 +282,32 @@ enum MethodResolution {
     Ambiguous(Vec<String>),
 }
 
+#[derive(Debug, Clone)]
+struct PendingMethodResolution {
+    receiver: Type,
+    method: String,
+    owner: MethodOwner,
+    member: crate::common::results::MethodMember,
+    method_effect_key: Option<crate::common::results::MethodEffectKey>,
+    has_builtin_signature: bool,
+}
+
+#[derive(Debug, Clone)]
+struct PendingTraitResolution {
+    receiver: Type,
+    trait_name: String,
+    method: String,
+    surface: crate::common::results::TraitDispatchSurface,
+}
+
+#[derive(Debug, Clone)]
+struct PendingCastConclusion {
+    source: Type,
+    target: Type,
+    kind: CastKind,
+    plan: Option<crate::common::CastPlan>,
+}
+
 /// 推断器：HIR 遍历 + 约束产生，类型算法全部委托给复用的 HMInference。
 struct Inferencer {
     hm: HMInference,
@@ -315,13 +341,13 @@ struct Inferencer {
     /// 已推断的 impl/trait 方法返回类型。
     recorded_method_returns: Vec<(MethodReturnKey, Type)>,
     /// 方法调用点实际命中的分派结论。
-    recorded_method_resolutions: Vec<(NodeIdRef, ResultMethodResolution)>,
+    recorded_method_resolutions: Vec<(NodeIdRef, PendingMethodResolution)>,
     /// 方法调用点实际命中的 trait 实现证据。
-    recorded_trait_resolutions: Vec<(NodeIdRef, TraitResolution)>,
+    recorded_trait_resolutions: Vec<(NodeIdRef, PendingTraitResolution)>,
     /// 定义点成功降级的 kernel 程序。
     recorded_kernels: Vec<(NodeIdRef, Arc<crate::common::kernel_ir::KernelProgram>)>,
     /// 解析证据齐备的显式转换结论（owner + 内建规格双门禁，见 `record_cast`）。
-    recorded_casts: Vec<(NodeIdRef, CastConclusion)>,
+    recorded_casts: Vec<(NodeIdRef, PendingCastConclusion)>,
     /// 效果行不动点给出的每个表达式节点的直接效果贡献（唯一推导规则）。
     expr_effect_rows: HashMap<NodeIdRef, EffectRow>,
     /// 顶层值声明（let/task/macro/kernel）的名字，按声明顺序去重。

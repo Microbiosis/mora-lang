@@ -12,10 +12,14 @@ use std::fmt;
 use std::hash::Hash;
 use std::sync::Arc;
 
+use crate::common::ids::{SymbolId, SymbolTable};
 use crate::common::kernel_ir::KernelProgram;
 use crate::common::nominal_registry::NominalRegistry;
 use crate::common::span::SourceSpan;
-use crate::common::types::{DeviceType, EffectRow, EnumTypeDef, ShapeType, StructTypeDef, Type};
+use crate::common::types::{
+    DeviceId, DeviceType, EffectRow, EffectRowId, EnumTypeDef, ShapeId, ShapeType, StructTypeDef,
+    Type, TypeArena, TypeId,
+};
 use crate::common::{BinaryOp, DType};
 
 /// Owner evidence for a resolved method call.
@@ -36,8 +40,8 @@ pub enum MethodMember {
 /// A method-call or field resolution produced by the checker's dispatch chain.
 #[derive(Debug, Clone, PartialEq)]
 pub struct MethodResolution {
-    pub receiver: Type,
-    pub method: String,
+    pub receiver: TypeId,
+    pub method: SymbolId,
     pub owner: MethodOwner,
     pub member: MethodMember,
     /// Exact effect-row declaration selected for a registered method call.
@@ -72,22 +76,25 @@ impl TraitDispatchSurface {
 /// Trait implementation evidence for a resolved method call.
 #[derive(Debug, Clone, PartialEq)]
 pub struct TraitResolution {
-    pub receiver: Type,
-    pub trait_name: String,
-    pub method: String,
+    pub receiver: TypeId,
+    pub trait_name: SymbolId,
+    pub method: SymbolId,
     pub surface: TraitDispatchSurface,
 }
 
 impl TraitResolution {
     pub(crate) fn matches_method_resolution(
         &self,
+        arena: &TypeArena,
+        symbols: &SymbolTable,
         resolution: &MethodResolution,
         trait_name: &str,
     ) -> bool {
-        self.trait_name == trait_name
+        symbols.resolve(self.trait_name) == trait_name
             && self.method == resolution.method
             && self.receiver == resolution.receiver
-            && self.surface == TraitDispatchSurface::for_receiver(&resolution.receiver)
+            && self.surface
+                == TraitDispatchSurface::for_receiver(arena.resolve(resolution.receiver))
     }
 }
 
@@ -175,10 +182,10 @@ impl CastKind {
 }
 
 /// A checked explicit conversion conclusion.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CastConclusion {
-    pub source: Type,
-    pub target: Type,
+    pub source: TypeId,
+    pub target: TypeId,
     pub kind: CastKind,
     /// Numeric conversions always carry a resolved plan. Non-numeric casts use `None`.
     pub plan: Option<crate::common::CastPlan>,
@@ -202,15 +209,15 @@ pub enum ConstantValue {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ConstantConclusion {
     pub value: ConstantValue,
-    pub ty: Type,
+    pub ty: TypeId,
 }
 
 /// Static tensor metadata witness recovered from a solved expression type.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub struct TensorWitness {
-    pub dtype: Type,
-    pub shape: ShapeType,
-    pub device: DeviceType,
+    pub dtype: TypeId,
+    pub shape: ShapeId,
+    pub device: DeviceId,
 }
 
 /// Checked tensor operation selected by the domain rule owner.
@@ -272,18 +279,22 @@ impl std::fmt::Display for TensorEvidenceError {
 
 /// Validate tensor metadata against the checked expression type.
 pub fn validate_tensor_witness(
-    ty: &Type,
+    arena: &TypeArena,
+    ty: TypeId,
     witness: &TensorWitness,
 ) -> Result<(), TensorEvidenceError> {
     let Type::Tensor {
         dtype,
         shape,
         device,
-    } = ty
+    } = arena.resolve(ty)
     else {
         return Err(TensorEvidenceError::WitnessOnNonTensor);
     };
-    if &witness.dtype != dtype.as_ref() || &witness.shape != shape || &witness.device != device {
+    if arena.resolve(witness.dtype) != dtype.as_ref()
+        || arena.resolve_shape(witness.shape) != shape
+        || arena.resolve_device(witness.device) != device
+    {
         return Err(TensorEvidenceError::WitnessMismatch);
     }
     Ok(())
@@ -295,32 +306,30 @@ pub struct TensorLoweringPlan {
     pub operation: TensorLoweringOperation,
     pub result: TensorWitness,
     /// Checked operand identities for a binary tensor operation.
-    pub operands: Option<(Type, Type)>,
+    pub operands: Option<(TypeId, TypeId)>,
 }
 
 /// Validate the neutral structural evidence consumed by MIR lowering.
 ///
 /// Domain shape-rule validation remains in `typeck`; producers call this before
 /// recording a plan, and consumers call it without depending on the checker.
-pub fn validate_tensor_lowering_plan<'a>(
-    ty: &Type,
+pub fn validate_tensor_lowering_plan(
+    arena: &TypeArena,
+    ty: TypeId,
     witness: &TensorWitness,
     plan: &TensorLoweringPlan,
     expected_operation: &TensorLoweringOperation,
-    expected_operands: Option<(&'a Type, &'a Type)>,
+    expected_operands: Option<(TypeId, TypeId)>,
 ) -> Result<(), TensorEvidenceError> {
-    validate_tensor_witness(ty, witness)?;
+    validate_tensor_witness(arena, ty, witness)?;
     if &plan.result != witness {
         return Err(TensorEvidenceError::PlanResultMismatch);
     }
     if &plan.operation != expected_operation {
         return Err(TensorEvidenceError::PlanOperationMismatch);
     }
-    match (&plan.operands, expected_operands) {
-        (None, None) => {}
-        (Some((planned_left, planned_right)), Some((left, right)))
-            if planned_left == left && planned_right == right => {}
-        _ => return Err(TensorEvidenceError::PlanOperandsMismatch),
+    if plan.operands != expected_operands {
+        return Err(TensorEvidenceError::PlanOperandsMismatch);
     }
     Ok(())
 }
@@ -357,7 +366,7 @@ pub enum ExportKind {
 #[derive(Debug, Clone, PartialEq)]
 pub struct ModuleExportConclusion<K> {
     pub node: K,
-    pub names: Vec<String>,
+    pub names: Vec<SymbolId>,
     pub kind: ExportKind,
 }
 
@@ -403,8 +412,12 @@ macro_rules! typeck_result_tables {
         /// Neutral conclusion container for one checked program.
         ///
         /// `K` is the node identity key; `hir` specializes it with its sealed
-        /// `NodeIdRef`. Tables keyed by a stable declaration key do not depend on `K`.
+        /// `NodeIdRef`. Node tables (`HashMap<K, TypeId>`, `HashMap<K, EffectRowId>`,
+        /// and ID-bearing conclusion structs) resolve against the owned `TypeArena`
+        /// and `SymbolTable`. Tables keyed by a stable declaration key do not depend on `K`.
         pub struct TypeckResults<K: Eq + Hash> {
+            arena: TypeArena,
+            symbols: SymbolTable,
             $( $node_field: HashMap<K, $node_value>, )*
             $( $decl_field: HashMap<$decl_key, $decl_value>, )*
             $( pub $registry_field: $registry_ty, )*
@@ -412,11 +425,7 @@ macro_rules! typeck_result_tables {
 
         impl<K: Eq + Hash> Default for TypeckResults<K> {
             fn default() -> Self {
-                Self {
-                    $( $node_field: HashMap::new(), )*
-                    $( $decl_field: HashMap::new(), )*
-                    $( $registry_field: Default::default(), )*
-                }
+                Self::with_arena(TypeArena::new(), SymbolTable::new())
             }
         }
 
@@ -473,6 +482,16 @@ macro_rules! typeck_result_tables {
                 Self::default()
             }
 
+            pub fn with_arena(arena: TypeArena, symbols: SymbolTable) -> Self {
+                Self {
+                    arena,
+                    symbols,
+                    $( $node_field: HashMap::new(), )*
+                    $( $decl_field: HashMap::new(), )*
+                    $( $registry_field: Default::default(), )*
+                }
+            }
+
             /// Static evidence for every declared table, independent of program size.
             pub fn producer_census(&self) -> BTreeMap<&'static str, ProducerEvidence> {
                 PRODUCER_CENSUS.iter().copied().collect()
@@ -488,11 +507,11 @@ macro_rules! typeck_result_tables {
 
 typeck_result_tables! {
     node_tables {
-        expr_types: Type
+        expr_types: TypeId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_type(", 1);
-        bindings: Type
+        bindings: TypeId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_binding(", 1);
-        expr_effects: EffectRow
+        expr_effects: EffectRowId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_effect(", 1);
         method_resolutions: MethodResolution
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_resolution(", 1);
@@ -514,11 +533,11 @@ typeck_result_tables! {
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_compiled_kernel(", 1);
     }
     decl_tables {
-        fn_return_types: String => Type
+        fn_return_types: SymbolId => TypeId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_fn_return_type(", 1);
-        method_return_types: MethodReturnKey => Type
+        method_return_types: MethodReturnKey => TypeId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_return_type(", 1);
-        method_effect_rows: MethodEffectKey => EffectRow
+        method_effect_rows: MethodEffectKey => EffectRowId
             => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 3);
     }
     registries {
@@ -530,34 +549,95 @@ typeck_result_tables! {
 }
 
 impl<K: Eq + Hash> TypeckResults<K> {
+    pub fn arena(&self) -> &TypeArena {
+        &self.arena
+    }
+
+    pub fn arena_mut(&mut self) -> &mut TypeArena {
+        &mut self.arena
+    }
+
+    pub fn symbols(&self) -> &SymbolTable {
+        &self.symbols
+    }
+
+    pub fn symbols_mut(&mut self) -> &mut SymbolTable {
+        &mut self.symbols
+    }
+
+    pub fn resolve_type(&self, id: TypeId) -> &Type {
+        self.arena.resolve(id)
+    }
+
+    pub fn resolve_shape(&self, id: ShapeId) -> &ShapeType {
+        self.arena.resolve_shape(id)
+    }
+
+    pub fn resolve_device(&self, id: DeviceId) -> &DeviceType {
+        self.arena.resolve_device(id)
+    }
+
+    pub fn resolve_effect_row(&self, id: EffectRowId) -> &EffectRow {
+        self.arena.resolve_effect_row(id)
+    }
+
+    pub fn resolve_symbol(&self, id: SymbolId) -> &str {
+        self.symbols.resolve(id)
+    }
+
     pub fn insert_expr_type(&mut self, id: K, ty: Type) -> Option<Type> {
-        self.expr_types.insert(id, ty)
+        let ty_id = self.arena.intern(ty);
+        self.expr_types
+            .insert(id, ty_id)
+            .map(|previous| self.arena.resolve(previous).clone())
+    }
+
+    pub fn expr_type_id(&self, id: K) -> Option<TypeId> {
+        self.expr_types.get(&id).copied()
     }
 
     pub fn expr_type(&self, id: K) -> Option<&Type> {
-        self.expr_types.get(&id)
+        self.expr_type_id(id).map(|ty| self.resolve_type(ty))
     }
 
     pub(crate) fn insert_binding(&mut self, id: K, ty: Type) -> Option<Type> {
-        self.bindings.insert(id, ty)
+        let ty_id = self.arena.intern(ty);
+        self.bindings
+            .insert(id, ty_id)
+            .map(|previous| self.arena.resolve(previous).clone())
+    }
+
+    pub fn binding_id(&self, id: K) -> Option<TypeId> {
+        self.bindings.get(&id).copied()
     }
 
     pub fn binding(&self, id: K) -> Option<&Type> {
-        self.bindings.get(&id)
+        self.binding_id(id).map(|ty| self.resolve_type(ty))
     }
 
     pub(crate) fn insert_fn_return_type(&mut self, name: String, ty: Type) -> Option<Type> {
-        self.fn_return_types.insert(name, ty)
+        let sym = self.symbols.intern(&name);
+        let ty_id = self.arena.intern(ty);
+        self.fn_return_types
+            .insert(sym, ty_id)
+            .map(|previous| self.arena.resolve(previous).clone())
+    }
+
+    pub fn fn_return_type_id(&self, sym: SymbolId) -> Option<TypeId> {
+        self.fn_return_types.get(&sym).copied()
     }
 
     pub fn fn_return_type(&self, name: &str) -> Option<&Type> {
-        self.fn_return_types.get(name)
+        self.symbols
+            .lookup(name)
+            .and_then(|sym| self.fn_return_type_id(sym))
+            .map(|ty| self.resolve_type(ty))
     }
 
     pub fn fn_return_types(&self) -> impl Iterator<Item = (&str, &Type)> {
         self.fn_return_types
             .iter()
-            .map(|(name, ty)| (name.as_str(), ty))
+            .map(|(&sym, &ty)| (self.resolve_symbol(sym), self.resolve_type(ty)))
     }
 
     pub(crate) fn insert_method_return_type(
@@ -565,19 +645,32 @@ impl<K: Eq + Hash> TypeckResults<K> {
         key: MethodReturnKey,
         ty: Type,
     ) -> Option<Type> {
-        self.method_return_types.insert(key, ty)
+        let ty_id = self.arena.intern(ty);
+        self.method_return_types
+            .insert(key, ty_id)
+            .map(|previous| self.arena.resolve(previous).clone())
     }
 
     pub fn method_return_type(&self, key: &MethodReturnKey) -> Option<&Type> {
-        self.method_return_types.get(key)
+        self.method_return_types
+            .get(key)
+            .map(|&ty| self.resolve_type(ty))
     }
 
     pub(crate) fn insert_expr_effect(&mut self, id: K, row: EffectRow) -> Option<EffectRow> {
-        self.expr_effects.insert(id, row)
+        let row_id = self.arena.intern_effect_row(row);
+        self.expr_effects
+            .insert(id, row_id)
+            .map(|previous| self.arena.resolve_effect_row(previous).clone())
+    }
+
+    pub fn expr_effect_id(&self, id: K) -> Option<EffectRowId> {
+        self.expr_effects.get(&id).copied()
     }
 
     pub fn expr_effect(&self, id: K) -> Option<&EffectRow> {
-        self.expr_effects.get(&id)
+        self.expr_effect_id(id)
+            .map(|row| self.resolve_effect_row(row))
     }
 
     /// Impl methods and inherited trait-default projections use the canonical
@@ -588,15 +681,22 @@ impl<K: Eq + Hash> TypeckResults<K> {
         key: MethodEffectKey,
         row: EffectRow,
     ) -> Option<EffectRow> {
-        self.method_effect_rows.insert(key, row)
+        let row_id = self.arena.intern_effect_row(row);
+        self.method_effect_rows
+            .insert(key, row_id)
+            .map(|previous| self.arena.resolve_effect_row(previous).clone())
     }
 
     pub fn method_effect_row(&self, key: &MethodEffectKey) -> Option<&EffectRow> {
-        self.method_effect_rows.get(key)
+        self.method_effect_rows
+            .get(key)
+            .map(|&row| self.resolve_effect_row(row))
     }
 
     pub fn method_effect_rows(&self) -> impl Iterator<Item = (&MethodEffectKey, &EffectRow)> {
-        self.method_effect_rows.iter()
+        self.method_effect_rows
+            .iter()
+            .map(|(key, &row)| (key, self.resolve_effect_row(row)))
     }
 
     pub fn method_effect_row_for(
@@ -607,7 +707,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
     ) -> Option<&EffectRow> {
         self.method_effect_rows
             .iter()
-            .find_map(|(key, row)| match key {
+            .find_map(|(key, &row)| match key {
                 MethodEffectKey::Impl(key)
                     if key.target_type.eq_ignore_ascii_case(target)
                         && key.method == method
@@ -615,7 +715,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
                             .trait_name
                             .eq_ignore_ascii_case(trait_name.unwrap_or_default()) =>
                 {
-                    Some(row)
+                    Some(self.resolve_effect_row(row))
                 }
                 _ => None,
             })

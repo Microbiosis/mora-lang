@@ -669,12 +669,15 @@ fn real_producers_populate_every_required_conclusion_table() {
         .method_resolution(nodes["method"])
         .expect("inherent method resolution");
     assert_eq!(method.owner, MethodOwner::Inherent);
-    assert_eq!(method.method, "get");
+    assert_eq!(results.resolve_symbol(method.method), "get");
     let trait_resolution = results
         .trait_resolution(nodes["trait"])
         .expect("trait resolution evidence");
-    assert_eq!(trait_resolution.trait_name, "Describe");
-    assert_eq!(trait_resolution.method, "describe");
+    assert_eq!(
+        results.resolve_symbol(trait_resolution.trait_name),
+        "Describe"
+    );
+    assert_eq!(results.resolve_symbol(trait_resolution.method), "describe");
     assert_eq!(trait_resolution.surface, TraitDispatchSurface::Concrete);
 
     let cast_resolution = results
@@ -685,21 +688,27 @@ fn real_producers_populate_every_required_conclusion_table() {
         .cast_conclusion(nodes["cast"])
         .expect("cast conclusion");
     assert_eq!(cast.kind, CastKind::ToInt);
-    assert_eq!(cast.source, Type::Float);
-    assert_eq!(cast.target, Type::Int);
+    assert_eq!(results.resolve_type(cast.source), &Type::Float);
+    assert_eq!(results.resolve_type(cast.target), &Type::Int);
     let constant = results
         .constant_conclusion(nodes["constant"])
         .expect("constant conclusion");
     assert_eq!(constant.value, ConstantValue::Int(42));
-    assert_eq!(constant.ty, Type::Int);
+    assert_eq!(results.resolve_type(constant.ty), &Type::Int);
     let tensor = results
         .tensor_witness(nodes["tensor"])
         .expect("tensor witness");
-    assert_eq!(tensor.dtype, Type::Scalar(DType::F32));
-    assert_eq!(tensor.shape, ShapeType::Ranked(vec![DimExpr::Known(2)]));
     assert_eq!(
-        tensor.device,
-        mora::common::types::DeviceType::Concrete(Device::Cpu)
+        results.resolve_type(tensor.dtype),
+        &Type::Scalar(DType::F32)
+    );
+    assert_eq!(
+        results.resolve_shape(tensor.shape),
+        &ShapeType::Ranked(vec![DimExpr::Known(2)])
+    );
+    assert_eq!(
+        results.resolve_device(tensor.device),
+        &mora::common::types::DeviceType::Concrete(Device::Cpu)
     );
     let tensor_plan = results
         .tensor_lowering_plan(nodes["tensor"])
@@ -713,7 +722,12 @@ fn real_producers_populate_every_required_conclusion_table() {
     let export = results
         .module_export(nodes["pub"])
         .expect("module export conclusion");
-    assert_eq!(export.names, vec!["answer".to_string()]);
+    let export_names: Vec<&str> = export
+        .names
+        .iter()
+        .map(|&sym| results.resolve_symbol(sym))
+        .collect();
+    assert_eq!(export_names, vec!["answer"]);
 
     assert!(results.struct_defs.get("Point").is_some());
     assert!(results.enum_defs.get("Color").is_some());
@@ -1596,15 +1610,18 @@ fn builtin_free_function_casts_require_builtin_bindings() {
         .cast_conclusion(int_id)
         .expect("builtin int(x) must record a cast conclusion");
     assert_eq!(int_cast.kind, CastKind::ToInt);
-    assert_eq!(int_cast.source, Type::Float);
-    assert_eq!(int_cast.target, Type::Int);
+    assert_eq!(typed.results().resolve_type(int_cast.source), &Type::Float);
+    assert_eq!(typed.results().resolve_type(int_cast.target), &Type::Int);
     let float_cast = typed
         .results()
         .cast_conclusion(float_id)
         .expect("builtin float(x) must record a cast conclusion");
     assert_eq!(float_cast.kind, CastKind::ToFloat);
-    assert_eq!(float_cast.source, Type::Int);
-    assert_eq!(float_cast.target, Type::Float);
+    assert_eq!(typed.results().resolve_type(float_cast.source), &Type::Int);
+    assert_eq!(
+        typed.results().resolve_type(float_cast.target),
+        &Type::Float
+    );
 
     let mut ids = NodeIdGen::new();
     let int_return = variable(&mut ids, "s");
@@ -1732,4 +1749,88 @@ fn every_typed_expression_has_a_result_and_missing_conclusions_fail_closed() {
     let error = TypedHirProgram::elaborate(program, TypeckResults::new())
         .expect_err("missing expression conclusions must fail closed");
     assert_eq!(error.missing_types().len(), expected_missing);
+}
+
+#[test]
+fn typeck_results_stores_interned_type_and_symbol_ids() {
+    let program = simple_program();
+    let typed = elaborate(program, None).expect("simple program elaborates");
+    let results = typed.results();
+    assert!(!results.arena().is_empty());
+    let nodes = expression_nodes(typed.program());
+    let first_id = results
+        .expr_type_id(nodes[0].0)
+        .expect("expression must have an interned TypeId");
+    let second_id = results
+        .expr_type_id(nodes[1].0)
+        .expect("equal expression type must share an interned TypeId");
+    assert_eq!(
+        first_id, second_id,
+        "equal int conclusions must share one TypeId"
+    );
+    assert_eq!(results.resolve_type(first_id), &Type::Int);
+
+    let (contract, contract_nodes) = contract_program();
+    let contract_typed = elaborate(contract, None).expect("contract program elaborates");
+    let contract_results = contract_typed.results();
+    let binding_id = contract_results
+        .binding_id(contract_nodes["binding"])
+        .expect("binding must have an interned TypeId");
+    assert_eq!(contract_results.resolve_type(binding_id), &Type::Int);
+
+    let effect_id = contract_results
+        .expr_effect_id(contract_nodes["effect"])
+        .expect("effect expression must have an interned EffectRowId");
+    assert_eq!(
+        contract_results.resolve_effect_row(effect_id),
+        &EffectRow::Cons(
+            mora::common::types::ambient::ASYNC_LABEL.to_string(),
+            Box::new(EffectRow::Empty)
+        )
+    );
+
+    let fn_sym = contract_results
+        .symbols()
+        .lookup("add_one")
+        .expect("function name must be interned in symbols");
+    assert_eq!(contract_results.resolve_symbol(fn_sym), "add_one");
+    let fn_ret_id = contract_results
+        .fn_return_type_id(fn_sym)
+        .expect("fn return type must be keyed by SymbolId");
+    assert_eq!(contract_results.resolve_type(fn_ret_id), &Type::Int);
+
+    let witness = contract_results
+        .tensor_witness(contract_nodes["tensor"])
+        .expect("tensor witness");
+    assert_eq!(
+        contract_results.resolve_type(witness.dtype),
+        &Type::Scalar(DType::F32)
+    );
+    assert_eq!(
+        contract_results.resolve_shape(witness.shape),
+        &ShapeType::Ranked(vec![DimExpr::Known(2)])
+    );
+    assert_eq!(
+        contract_results.resolve_device(witness.device),
+        &mora::common::types::DeviceType::Concrete(Device::Cpu)
+    );
+
+    let export = contract_results
+        .module_export(contract_nodes["pub"])
+        .expect("module export conclusion");
+    let exported_names: Vec<&str> = export
+        .names
+        .iter()
+        .map(|&sym| contract_results.resolve_symbol(sym))
+        .collect();
+    assert_eq!(exported_names, vec!["answer"]);
+
+    let mut custom: TypeckResults<NodeIdRef> = TypeckResults::with_arena(
+        mora::common::types::TypeArena::new(),
+        mora::common::ids::SymbolTable::new(),
+    );
+    let custom_ty = custom.arena_mut().intern(Type::Bool);
+    let custom_sym = custom.symbols_mut().intern("custom_sym");
+    assert_eq!(custom.resolve_type(custom_ty), &Type::Bool);
+    assert_eq!(custom.resolve_symbol(custom_sym), "custom_sym");
 }

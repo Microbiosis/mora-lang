@@ -111,7 +111,7 @@ impl Inferencer {
                         let ty = crate::typeck::rules::numeric::result_type(plan);
                         self.recorded_casts.push((
                             expr.id(),
-                            CastConclusion {
+                            PendingCastConclusion {
                                 source,
                                 target: ty.clone(),
                                 kind: CastKind::As,

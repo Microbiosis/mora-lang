@@ -134,7 +134,8 @@ fn lower_expr_chain(
         let field_syntax = matches!(call.kind, HirExprKind::Field { .. });
         let resolution = prog.results.method_resolution(call.id());
         if !field_syntax
-            && let Some(Type::BuiltinModule(module)) = resolution.map(|resolved| &resolved.receiver)
+            && let Some(Type::BuiltinModule(module)) =
+                resolution.map(|resolved| prog.results.resolve_type(resolved.receiver))
         {
             let kind = module_object_by_name(module).ok_or_else(|| {
                 LoweringError::Other(format!(
@@ -159,7 +160,8 @@ fn lower_expr_chain(
                 method,
                 arg_count: args.len(),
                 named_keys,
-                receiver_ty: resolution.map(|resolved| resolved.receiver.clone()),
+                receiver_ty: resolution
+                    .map(|resolved| prog.results.resolve_type(resolved.receiver).clone()),
                 member: resolution.map(|resolved| resolved.member),
                 numeric_plan: prog
                     .results
@@ -168,7 +170,7 @@ fn lower_expr_chain(
                 builtin_numeric_conversion: resolution.is_some_and(|resolved| {
                     resolved.owner == crate::common::results::MethodOwner::External
                         && crate::common::numeric_cast::is_numeric_scalar_receiver(
-                            &resolved.receiver,
+                            prog.results.resolve_type(resolved.receiver),
                         )
                 }),
                 tensor_method: prog
@@ -542,7 +544,7 @@ fn lower_expr_single(
             let Type::TraitObject {
                 trait_name,
                 generics,
-            } = &cast.target
+            } = prog.results.resolve_type(cast.target)
             else {
                 return Err(LoweringError::Other(format!(
                     "internal error: lowering expected a trait-object cast target at node #{}",
@@ -574,12 +576,14 @@ fn lower_expr_single(
                 .plan
                 .ok_or_else(|| missing_conclusion(expr, "cast_conclusions", "numeric CastPlan"))?;
             if let Some(constant) = prog.results.constant_conclusion(expr.id()) {
-                let expected_ty = prog.results.expr_type(expr.id()).ok_or_else(|| {
+                let expected_ty_id = prog.results.expr_type_id(expr.id()).ok_or_else(|| {
                     missing_conclusion(expr, "expr_types", "folded numeric cast type")
                 })?;
-                if &constant.ty != expected_ty {
+                if constant.ty != expected_ty_id {
                     return Err(LoweringError::Other(format!(
-                        "internal error: folded numeric cast type mismatch at node #{}",
+                        "internal error: folded numeric cast type '{}' mismatch '{}' at node #{}",
+                        prog.results.resolve_type(constant.ty).name(),
+                        prog.results.resolve_type(expected_ty_id).name(),
                         expr.id().get()
                     )));
                 }
@@ -1205,9 +1209,10 @@ fn lower_call(
             .results
             .cast_conclusion(call.id())
             .and_then(|cast| cast.plan);
+        let receiver_ty = prog.results.resolve_type(resolution.receiver);
         let builtin_numeric_conversion = resolution.owner
             == crate::common::results::MethodOwner::External
-            && crate::common::numeric_cast::is_numeric_scalar_receiver(&resolution.receiver)
+            && crate::common::numeric_cast::is_numeric_scalar_receiver(receiver_ty)
             && matches!(method.as_str(), "to_dtype" | "to" | "to_int" | "to_float");
         normalize_numeric_conversion_args(
             stack,
@@ -1219,7 +1224,7 @@ fn lower_call(
         );
         let method = numeric_method_name(numeric_plan, method);
         let method_sym = prog.intern(method);
-        if let Type::BuiltinModule(module) = &resolution.receiver {
+        if let Type::BuiltinModule(module) = receiver_ty {
             let kind = module_object_by_name(module).ok_or_else(|| {
                 LoweringError::Other(format!(
                     "internal error: lowering cannot map checked module receiver '{module}' at node #{}",
@@ -1235,7 +1240,7 @@ fn lower_call(
             });
             return Ok(FlowState::Active(dst));
         }
-        let resolved_struct = match &resolution.receiver {
+        let resolved_struct = match receiver_ty {
             Type::Concrete { name, .. } => Some(name.as_str()),
             _ => None,
         };
@@ -1257,7 +1262,11 @@ fn lower_call(
                 slot: field_layout.map(|(slot, _)| slot),
             });
         } else {
-            if let Some(Type::Concrete { name, .. }) = prog.results.expr_type(call.id()) {
+            if let Some(Type::Concrete { name, .. }) = prog
+                .results
+                .expr_type_id(call.id())
+                .map(|id| prog.results.resolve_type(id))
+            {
                 stack.current_mut().reg_struct_ty.insert(dst, name.clone());
             }
             stack.current_mut().emit(ControlInst::MethodCall {

@@ -419,7 +419,7 @@ impl Inferencer {
                 if let Some(trait_name) = &signature.trait_name {
                     self.recorded_trait_resolutions.push((
                         call_id,
-                        TraitResolution {
+                        PendingTraitResolution {
                             receiver: receiver.clone(),
                             trait_name: trait_name.clone(),
                             method: method.to_string(),
@@ -428,7 +428,7 @@ impl Inferencer {
                             ),
                         },
                     ));
-                    ResultMethodResolution {
+                    PendingMethodResolution {
                         receiver: receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Trait(trait_name.clone()),
@@ -438,7 +438,7 @@ impl Inferencer {
                         has_builtin_signature: false,
                     }
                 } else {
-                    ResultMethodResolution {
+                    PendingMethodResolution {
                         receiver: receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::Inherent,
@@ -449,7 +449,7 @@ impl Inferencer {
                     }
                 }
             }
-            MethodResolution::External(_) => ResultMethodResolution {
+            MethodResolution::External(_) => PendingMethodResolution {
                 receiver: receiver.clone(),
                 method: method.to_string(),
                 owner: crate::common::results::MethodOwner::External,
@@ -470,7 +470,7 @@ impl Inferencer {
     ) {
         self.recorded_method_resolutions.push((
             field_id,
-            ResultMethodResolution {
+            PendingMethodResolution {
                 receiver: receiver.clone(),
                 method: field.to_string(),
                 owner: crate::common::results::MethodOwner::External,
@@ -546,7 +546,7 @@ impl Inferencer {
         .flatten();
         self.recorded_casts.push((
             call_id,
-            CastConclusion {
+            PendingCastConclusion {
                 source: resolution.receiver,
                 target: result.clone(),
                 kind,
@@ -591,7 +591,7 @@ impl Inferencer {
             .flatten();
         self.recorded_casts.push((
             call_id,
-            CastConclusion {
+            PendingCastConclusion {
                 source,
                 target: result.clone(),
                 kind,
@@ -612,7 +612,7 @@ impl Inferencer {
         };
         self.recorded_casts.push((
             call_id,
-            CastConclusion {
+            PendingCastConclusion {
                 source,
                 target: result.clone(),
                 kind: CastKind::DynTrait,
@@ -649,7 +649,7 @@ impl Inferencer {
             let signature = signature.clone();
             self.recorded_method_resolutions.push((
                 call_id,
-                ResultMethodResolution {
+                PendingMethodResolution {
                     receiver: resolved_receiver.clone(),
                     method: method.to_string(),
                     owner: crate::common::results::MethodOwner::External,
@@ -716,7 +716,7 @@ impl Inferencer {
             {
                 self.recorded_method_resolutions.push((
                     call_id,
-                    ResultMethodResolution {
+                    PendingMethodResolution {
                         receiver: resolved_receiver.clone(),
                         method: method.to_string(),
                         owner: crate::common::results::MethodOwner::External,
@@ -741,7 +741,7 @@ impl Inferencer {
                 {
                     self.recorded_method_resolutions.push((
                         call_id,
-                        ResultMethodResolution {
+                        PendingMethodResolution {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
@@ -760,7 +760,7 @@ impl Inferencer {
                 if let Some(result) = self.infer_random_method_call(method, &arg_types, span) {
                     self.recorded_method_resolutions.push((
                         call_id,
-                        ResultMethodResolution {
+                        PendingMethodResolution {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
@@ -879,7 +879,7 @@ impl Inferencer {
                 if let Some(field_ty) = self.struct_field_type(&resolved_receiver, method) {
                     self.recorded_method_resolutions.push((
                         call_id,
-                        ResultMethodResolution {
+                        PendingMethodResolution {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,
@@ -936,7 +936,7 @@ impl Inferencer {
                 ) {
                     self.recorded_method_resolutions.push((
                         call_id,
-                        ResultMethodResolution {
+                        PendingMethodResolution {
                             receiver: resolved_receiver.clone(),
                             method: method.to_string(),
                             owner: crate::common::results::MethodOwner::External,

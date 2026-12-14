@@ -5619,6 +5619,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-1 adds contract coverage for TypeArena sub-component ID interning (ShapeId, DeviceId, EffectRowId, NominalId) and TypeId::get per OD-4 Option A.",
       "related_item": "Phase 6 P6-1 / ADR §6.2"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::typeck_results_stores_interned_type_and_symbol_ids",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-2 adds contract coverage verifying TypeckResults interns TypeId, ShapeId, DeviceId, EffectRowId, and SymbolId in its owned TypeArena and SymbolTable.",
+      "related_item": "Phase 6 P6-2 / ADR §4.1, §6.2"
     }
   ]
 }

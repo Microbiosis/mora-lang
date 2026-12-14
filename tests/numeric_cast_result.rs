@@ -4,7 +4,7 @@ use std::process::Command;
 use std::sync::Arc;
 
 use mora::common::diagnostic::Severity;
-use mora::common::results::{CastConclusion, CastKind, MethodOwner, TraitDispatchSurface};
+use mora::common::results::{CastKind, MethodOwner, TraitDispatchSurface};
 use mora::common::type_error::TypeError;
 use mora::common::types::Type;
 use mora::common::{CastPlan, DType, ScalarValue};
@@ -356,15 +356,13 @@ fn spurious_cast_plan_on_scalar_trait_default_fails_closed() {
     mora::test_support::set_lowering_cast_conclusion(
         &mut program,
         call_id,
-        CastConclusion {
-            source: Type::Int,
-            target,
-            kind: CastKind::ToDType,
-            plan: Some(CastPlan::ToDType {
-                source: DType::I64,
-                target: Some(target_dtype),
-            }),
-        },
+        Type::Int,
+        target,
+        CastKind::ToDType,
+        Some(CastPlan::ToDType {
+            source: DType::I64,
+            target: Some(target_dtype),
+        }),
     );
     let error = lower_typed(&program, program.results())
         .expect_err("scalar trait-default method must reject a numeric cast plan");
@@ -434,7 +432,7 @@ converted
         program
             .results()
             .trait_resolution(call_id)
-            .map(|r| r.trait_name.as_str()),
+            .map(|r| program.results().resolve_symbol(r.trait_name)),
         Some("Child")
     );
     assert!(program.results().cast_conclusion(call_id).is_none());
@@ -508,7 +506,12 @@ converted
         .results()
         .trait_resolution(call_id)
         .expect("dyn Child trait resolution");
-    assert_eq!(trait_resolution.trait_name, "Child");
+    assert_eq!(
+        program
+            .results()
+            .resolve_symbol(trait_resolution.trait_name),
+        "Child"
+    );
     assert_eq!(
         trait_resolution.surface,
         TraitDispatchSurface::StaticTrait {
@@ -661,7 +664,7 @@ fn convert(x: number) -> string {
         program
             .results()
             .trait_resolution(call_id)
-            .map(|r| r.trait_name.as_str()),
+            .map(|r| program.results().resolve_symbol(r.trait_name)),
         Some("Convert")
     );
     assert!(program.results().cast_conclusion(call_id).is_none());
@@ -937,15 +940,13 @@ fn spurious_cast_conclusion_on_user_method_fails_closed() {
     mora::test_support::set_lowering_cast_conclusion(
         &mut program,
         call_id,
-        CastConclusion {
-            source: Type::Int,
-            target,
-            kind: CastKind::ToDType,
-            plan: Some(CastPlan::ToDType {
-                source: DType::I64,
-                target: Some(target_dtype),
-            }),
-        },
+        Type::Int,
+        target,
+        CastKind::ToDType,
+        Some(CastPlan::ToDType {
+            source: DType::I64,
+            target: Some(target_dtype),
+        }),
     );
     let error = lower_typed(&program, program.results())
         .expect_err("user-defined method must not accept a numeric cast plan");
@@ -996,12 +997,10 @@ fn spurious_cast_conclusion_on_non_cast_expression_fails_closed() {
     mora::test_support::set_lowering_cast_conclusion(
         &mut program,
         call_id,
-        CastConclusion {
-            source: Type::Float,
-            target: Type::Float,
-            kind: CastKind::ToFloat,
-            plan: Some(CastPlan::ToFloat { source: DType::F64 }),
-        },
+        Type::Float,
+        Type::Float,
+        CastKind::ToFloat,
+        Some(CastPlan::ToFloat { source: DType::F64 }),
     );
     let error = lower_typed(&program, program.results())
         .expect_err("ordinary function call must not accept a cast conclusion");
@@ -1027,12 +1026,10 @@ fn spurious_cast_conclusion_on_non_cast_expression_fails_closed() {
     mora::test_support::set_lowering_cast_conclusion(
         &mut program,
         literal_id,
-        CastConclusion {
-            source: Type::Float,
-            target: Type::Float,
-            kind: CastKind::ToFloat,
-            plan: Some(CastPlan::ToFloat { source: DType::F64 }),
-        },
+        Type::Float,
+        Type::Float,
+        CastKind::ToFloat,
+        Some(CastPlan::ToFloat { source: DType::F64 }),
     );
     let error = lower_typed(&program, program.results())
         .expect_err("non-cast literal must not accept a cast conclusion");

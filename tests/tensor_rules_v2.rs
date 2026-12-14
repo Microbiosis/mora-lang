@@ -194,14 +194,14 @@ fn tensor_method_dispatch_is_dtype_and_device_sensitive() {
         output
             .results
             .method_resolution(y)
-            .map(|r| r.method.as_str()),
+            .map(|r| output.results.resolve_symbol(r.method)),
         Some("to_device")
     );
     assert_eq!(
         output
             .results
             .method_resolution(z)
-            .map(|r| r.method.as_str()),
+            .map(|r| output.results.resolve_symbol(r.method)),
         Some("softmax")
     );
 
@@ -256,13 +256,19 @@ fn missing_tensor_lowering_plan_fails_closed_in_lowering() {
 fn tampered_tensor_witness_fails_closed_in_lowering() {
     let mut typed = elaborate("let x = Tensor::zeros([2], \"f32\", \"cpu\")\nx\n");
     let node = let_value_node(typed.program(), "x");
-    let mut witness = typed
+    let witness = *typed
         .results()
         .tensor_witness(node)
-        .expect("tensor witness")
-        .clone();
-    witness.device = DeviceType::Concrete(Device::Cuda(0));
-    mora::test_support::set_lowering_tensor_witness(&mut typed, node, witness);
+        .expect("tensor witness");
+    let dtype = typed.results().resolve_type(witness.dtype).clone();
+    let shape = typed.results().resolve_shape(witness.shape).clone();
+    mora::test_support::set_lowering_tensor_witness(
+        &mut typed,
+        node,
+        dtype,
+        shape,
+        DeviceType::Concrete(Device::Cuda(0)),
+    );
     let error = lower_typed(&typed, typed.results()).expect_err("tampered witness must fail");
     assert_internal_conclusion_error(&error, "tensor_witnesses", node);
 }
@@ -271,13 +277,18 @@ fn tampered_tensor_witness_fails_closed_in_lowering() {
 fn tampered_tensor_lowering_plan_fails_closed_in_lowering() {
     let mut typed = elaborate("let x = Tensor::zeros([2], \"f32\", \"cpu\")\nx\n");
     let node = let_value_node(typed.program(), "x");
-    let mut plan = typed
+    let plan = typed
         .results()
         .tensor_lowering_plan(node)
         .expect("tensor lowering plan")
         .clone();
-    plan.operation = TensorLoweringOperation::Binary { op: BinaryOp::Add };
-    mora::test_support::set_lowering_tensor_plan(&mut typed, node, plan);
+    mora::test_support::set_lowering_tensor_plan(
+        &mut typed,
+        node,
+        TensorLoweringOperation::Binary { op: BinaryOp::Add },
+        plan.result,
+        None,
+    );
     let error = lower_typed(&typed, typed.results()).expect_err("tampered plan must fail");
     assert_internal_conclusion_error(&error, "tensor_lowering_plans", node);
 
@@ -287,13 +298,18 @@ fn tampered_tensor_lowering_plan_fails_closed_in_lowering() {
          let c = a @ b\nc\n",
     );
     let binary_node = let_value_node(binary.program(), "c");
-    let mut binary_plan = binary
+    let binary_plan = binary
         .results()
         .tensor_lowering_plan(binary_node)
         .expect("binary tensor lowering plan")
         .clone();
-    binary_plan.operands = Some((Type::Int, Type::Int));
-    mora::test_support::set_lowering_tensor_plan(&mut binary, binary_node, binary_plan);
+    mora::test_support::set_lowering_tensor_plan(
+        &mut binary,
+        binary_node,
+        binary_plan.operation,
+        binary_plan.result,
+        Some((Type::Int, Type::Int)),
+    );
     let error = lower_typed(&binary, binary.results())
         .expect_err("tampered operand evidence must fail closed");
     assert_internal_conclusion_error(&error, "tensor_lowering_plans", binary_node);

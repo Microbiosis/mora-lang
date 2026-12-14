@@ -139,7 +139,7 @@ fn pub_fn_census() -> BTreeMap<String, (String, usize)> {
     out
 }
 
-/// **普查规模**：`pub fn` 总数落在 `[250, 810]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
+/// **普查规模**：`pub fn` 总数落在 `[250, 825]`（P6-1/P6-2 补齐 Perceus/FBIP 与符号自动微分公开原语，
 /// 树架构 Stage C/C1 新增无损 CST 基座，R1-1 增加中立前端契约，R1-6 增加唯一公开的 v2 CST 入口后）。
 ///
 /// 低于下界说明抽样的源码树变了；高于上界说明**新增了大量 public API**，
@@ -197,9 +197,16 @@ fn d386_pub_fn_census_scale_is_stable() {
     // device,effect_row,nominal}`), all exercised by `tests/common_contracts.rs` and
     // `tests/type_arena.rs` ahead of P6-2/P6-3/P6-12 production wiring. Measured census: 809
     // (zero-ref in `src/`: 46, within [20, 60]); upper bound moves tightly from 800 to 810.
+    // Phase 6 P6-2 adds 11 audited neutral contract API names on `common::results::TypeckResults`
+    // required by ADR §4.1, §6.2, and OD-4 Option A (`with_arena`, `arena`, `arena_mut`,
+    // `symbols`, `symbols_mut`, `resolve_type`, `resolve_symbol`, `expr_type_id`, `binding_id`,
+    // `fn_return_type_id`, `expr_effect_id`), all wired in `src/` (2..360 refs each) and covered
+    // by `tests/typeck_results_contract.rs`; wiring also consumes 5 P6-1 `TypeArena` methods in
+    // `src/`, reducing zero-ref in `src/` from 46 to 41 (within [20, 60]). Measured census: 820;
+    // upper bound moves tightly from 810 to 825.
     assert!(
-        (250..=810).contains(&c.len()),
-        "`pub fn` 总数 {} 超出 [250, 810] —— 源码树结构变了？",
+        (250..=825).contains(&c.len()),
+        "`pub fn` 总数 {} 超出 [250, 825] —— 源码树结构变了？",
         c.len()
     );
 }

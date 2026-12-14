@@ -416,16 +416,37 @@ impl Inferencer {
         for (id, row) in &self.expr_effect_rows {
             let _ = results.insert_expr_effect(*id, row.clone());
         }
-        for (id, resolution) in self.recorded_method_resolutions {
+        for (id, raw) in self.recorded_method_resolutions {
+            let receiver = results.arena_mut().intern(raw.receiver);
+            let method = results.symbols_mut().intern(&raw.method);
+            let resolution = ResultMethodResolution {
+                receiver,
+                method,
+                owner: raw.owner,
+                member: raw.member,
+                method_effect_key: raw.method_effect_key,
+                has_builtin_signature: raw.has_builtin_signature,
+            };
             let _ = results.insert_method_resolution(id, resolution);
         }
-        for (id, resolution) in self.recorded_trait_resolutions {
+        for (id, raw) in self.recorded_trait_resolutions {
+            let receiver = results.arena_mut().intern(raw.receiver);
+            let trait_name = results.symbols_mut().intern(&raw.trait_name);
+            let method = results.symbols_mut().intern(&raw.method);
+            let resolution = TraitResolution {
+                receiver,
+                trait_name,
+                method,
+                surface: raw.surface,
+            };
             let _ = results.insert_trait_resolution(id, resolution);
         }
         for (id, raw) in self.recorded_casts {
+            let source = results.arena_mut().intern(self.hm.subst.apply(&raw.source));
+            let target = results.arena_mut().intern(self.hm.subst.apply(&raw.target));
             let conclusion = CastConclusion {
-                source: self.hm.subst.apply(&raw.source),
-                target: self.hm.subst.apply(&raw.target),
+                source,
+                target,
                 kind: raw.kind,
                 plan: raw.plan,
             };

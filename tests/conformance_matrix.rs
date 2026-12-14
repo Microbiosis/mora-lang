@@ -6,7 +6,7 @@
 //! 每一段均按锁死生产契约断言（无 `AssertedTransitional`，无整段跳过）：
 //! - CST：`parse_green(source).to_text() == source`（无损）；
 //! - HIR：`parse_hir` 零翻译缺口；
-//! - elaborate：生产 `hir_hm::infer_program` + `typeck::elaborate::elaborate` 零诊断且覆盖
+//! - elaborate：生产 `hir_hm::check_program` + `typeck::elaborate::elaborate` 零诊断且覆盖
 //!   全部 HIR 表达式节点；通过删除/清空类型结论表证明 `lower_typed` fail closed 而非静默降级；
 //! - lower：经生产 `lower_typed` 降低为 `ControlProgram`，经 `verify_program` 校验 CFG/SSA；
 //! - VM：按逐 fixture 显式分类经生产 `pipeline::compile_source`（含预编译模块闭包，无
@@ -37,8 +37,8 @@ use mora::pipeline::compile_source;
 use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::syntax::{SyntaxKind, parse_green, tokenize};
+use mora::typeck::core::check_program;
 use mora::typeck::elaborate::elaborate;
-use mora::typeck::hir_hm::infer_program;
 
 /// 最终六段设计中的一段。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -663,7 +663,7 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
         }
 
         // ---- 3. elaborate 层：生产推断零诊断 + 全节点覆盖 + lowering fail-closed 结论消费 ----
-        let output = infer_program(&program);
+        let output = check_program(&program);
         let nodes = expression_nodes(&program);
         let missing: Vec<String> = nodes
             .iter()
@@ -687,7 +687,7 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
         }
         if !output.errors.is_empty() {
             failures.push(format!(
-                "{fixture}: infer_program 产生 {} 条类型诊断: {:?}",
+                "{fixture}: check_program 产生 {} 条类型诊断: {:?}",
                 output.errors.len(),
                 output.errors
             ));

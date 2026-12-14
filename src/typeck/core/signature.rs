@@ -1,6 +1,6 @@
 //! Two-stage function/trait/impl signature registration, generalization, and deferred numeric solving.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashMap;
 
 use crate::common::Span;
 use crate::common::results::MethodReturnKey;
@@ -8,14 +8,10 @@ use crate::common::types::{EffectRow, GenericParamKind, Type, TypeHint, TypeVarI
 use crate::hir::{HirParam, HirStmt, HirStmtKind};
 use crate::typeck::rules::traits::{ImplMethodKey, MethodEffectKey};
 use crate::typeck::solver::error::TypeError as HmTypeError;
-use crate::typeck::solver::generalize::generalize as hm_generalize;
 use crate::typeck::solver::unify::{Constraint, SpannedConstraint, solve_spanned};
 use crate::typeck::solver::{HMInference, TraitMethodTypeSig, TraitTypeDef, env as hm_env};
 
-use super::type_util::{
-    is_covered_type, is_unknown_like, quantify_fn_scheme, receiver_target_key,
-    substitute_type_params,
-};
+use super::type_util::{is_covered_type, receiver_target_key, substitute_type_params};
 use super::{Binding, Callable, Checker, FnSignature, MethodSignature};
 
 impl Checker<'_> {
@@ -86,7 +82,6 @@ impl Checker<'_> {
                 type_params: type_params.to_vec(),
                 param_kinds: param_kinds.to_vec(),
                 effect_row,
-                callable: callable.clone(),
             },
         );
         self.bind_base(
@@ -605,54 +600,6 @@ impl Checker<'_> {
         active
     }
 
-    /// Stage 2: apply substitution, re-generalize excluding the function's own name,
-    /// defer scheme-polymorphic numeric constraints, and refresh the root binding.
-    pub(super) fn refresh_fn_scheme(&mut self, name: &str, signature: &FnSignature) -> Type {
-        let params: Vec<Type> = signature
-            .params
-            .iter()
-            .map(|param| self.apply(param))
-            .collect();
-        let ret = self.apply(&signature.ret);
-        let arrow = Type::curried_arrow(&params, ret.clone(), &signature.effect_row);
-        let free = self.env_free_vars_excluding(Some(name));
-        let scheme = quantify_fn_scheme(&arrow, &signature.type_params, &free);
-        let quantified: HashSet<TypeVarId> = match &scheme {
-            Type::ForAll(vars, _) => vars.iter().cloned().collect(),
-            _ => HashSet::new(),
-        };
-        self.defer_scheme_numerics(name, &quantified);
-        let mut callable = signature.callable.clone();
-        for (index, param) in params.iter().enumerate() {
-            if callable.checked_params.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            if !is_unknown_like(param)
-                && is_covered_type(param)
-                && let Some(slot) = callable.checked_params.get_mut(index)
-            {
-                *slot = true;
-            }
-        }
-        if !callable.checked_return && !is_unknown_like(&ret) && is_covered_type(&ret) {
-            callable.checked_return = true;
-        }
-        self.bind_base(
-            name.to_string(),
-            Binding {
-                mutable: false,
-                ty: scheme.clone(),
-                callable: Some(callable),
-            },
-        );
-        scheme
-    }
-
-    pub(super) fn generalize_in_env(&self, ty: &Type) -> Type {
-        let free = self.env_free_vars_excluding(None);
-        hm_generalize(ty, &free)
-    }
-
     pub(super) fn defer_numeric(&mut self, constraint: SpannedConstraint) {
         self.pending_numerics.push(constraint);
     }
@@ -700,43 +647,6 @@ impl Checker<'_> {
                 Err(error) => self.push_hm_error(error),
             }
         }
-    }
-
-    pub(super) fn defer_scheme_numerics(&mut self, name: &str, quantified: &HashSet<TypeVarId>) {
-        let quantified: HashSet<TypeVarId> = quantified
-            .iter()
-            .filter(|var| matches!(var, TypeVarId::Meta(_)))
-            .cloned()
-            .collect();
-        let mut pending: Vec<SpannedConstraint> = std::mem::take(&mut self.pending_numerics);
-        pending.extend(std::mem::take(&mut self.inference.constraints));
-        let mut scheme_constraints: Vec<SpannedConstraint> = Vec::new();
-        let mut solve_now: Vec<SpannedConstraint> = Vec::new();
-        for mut sc in pending {
-            if let Constraint::Numeric(ref mut binary) = sc.kind {
-                *binary.left = self.apply(&binary.left);
-                *binary.right = self.apply(&binary.right);
-                binary.result = binary
-                    .result
-                    .as_ref()
-                    .map(|result| Box::new(self.apply(result)));
-            }
-            if matches!(sc.kind, Constraint::Numeric(_))
-                && crate::typeck::solver::unify::constraint_mentions_any(&sc.kind, &quantified)
-            {
-                scheme_constraints.push(sc);
-            } else {
-                solve_now.push(sc);
-            }
-        }
-        if scheme_constraints.is_empty() {
-            self.inference.let_schemes.remove(name);
-        } else {
-            self.inference
-                .let_schemes
-                .insert(name.to_string(), scheme_constraints);
-        }
-        self.solve_constraint_list(solve_now);
     }
 
     pub(super) fn solve_hm(&mut self, constraint: SpannedConstraint) -> bool {

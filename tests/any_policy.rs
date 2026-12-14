@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 369);
-    assert_eq!(census.file_counts.len(), 55);
+    assert_eq!(census.occurrences.len(), 312);
+    assert_eq!(census.file_counts.len(), 45);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 369);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 369);
-    assert_eq!(census.file_counts.len(), 55);
+    assert_eq!(census.occurrences.len(), 312);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 312);
+    assert_eq!(census.file_counts.len(), 45);
 }
 
 #[test]
@@ -194,7 +194,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
     assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 369);
+    assert_eq!(counts.values().sum::<usize>(), 312);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -527,17 +527,13 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1337, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1366, "return Type::Any;"),
-        ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
+        ("src/typeck/core/infer.rs", 400, "Type::Any"),
+        ("src/typeck/core/infer.rs", 421, "return Ok(Type::Any);"),
+        ("src/typeck/core/unpack.rs", 154, "Type::Any => {"),
+        ("src/typeck/core/unpack.rs", 212, "DeviceType::Any => {"),
         (
-            "src/typeck/hir_hm/expr/unpack.rs",
-            491,
-            "DeviceType::Any => {",
-        ),
-        (
-            "src/typeck/hir_hm/expr/unpack.rs",
-            938,
+            "src/typeck/core/call_generic.rs",
+            661,
             "Some(Type::Any) => DeviceType::Any,",
         ),
         (

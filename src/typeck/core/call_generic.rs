@@ -261,9 +261,7 @@ impl Checker<'_> {
         }
     }
 
-    /// 按声明顺序将显式泛型实参映射到参数名表（有 `param_kinds` 时严格按位映射，
-    /// 彻底避免混用 `dtype`/`device`/`const` 时靠 `ConstInt` 猜测错位）。
-
+    /// 读取表达式携带的静态 `DType` 见证：`unpack` 绑定的 `D` 或 `x.dtype()`。
     pub(crate) fn expr_static_dtype_provenance(&self, expr: &HirExpr) -> Option<Type> {
         match &expr.kind {
             HirExprKind::Variable(name) => self.active_dtype_witnesses.get(name).cloned(),

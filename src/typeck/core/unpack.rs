@@ -1,7 +1,6 @@
 //! Existential `unpack` elimination: Skolem parameters, witness bindings, and the
 //! four-channel Skolem escape check.
 
-use super::call_generic::{is_valid_const_int_arg, is_valid_device_arg, is_valid_dtype_arg};
 use super::prelude::*;
 use super::*;
 

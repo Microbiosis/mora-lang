@@ -508,17 +508,17 @@ macro_rules! typeck_result_tables {
 typeck_result_tables! {
     node_tables {
         expr_types: TypeId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_type(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_expr_type_id(", 1);
         bindings: TypeId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_binding(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_binding_id(", 1);
         expr_effects: EffectRowId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_expr_effect(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_expr_effect(", 1);
         method_resolutions: MethodResolution
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_resolution(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_method_resolution(", 1);
         trait_resolutions: TraitResolution
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_trait_resolution(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_trait_resolution(", 1);
         cast_conclusions: CastConclusion
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_cast_conclusion(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_cast_conclusion(", 1);
         constant_conclusions: ConstantConclusion
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_constant_conclusion(", 2);
         tensor_witnesses: TensorWitness
@@ -530,15 +530,15 @@ typeck_result_tables! {
         module_exports: ModuleExportConclusion<K>
             => ("typeck::elaborate::populate_result_tables", "src/typeck/elaborate.rs", "results.insert_module_export(", 1);
         compiled_kernels: Arc<KernelProgram>
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_compiled_kernel(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_compiled_kernel(", 1);
     }
     decl_tables {
         fn_return_types: SymbolId => TypeId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_fn_return_type(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_fn_return_type(", 1);
         method_return_types: MethodReturnKey => TypeId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_return_type(", 1);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_method_return_type(", 1);
         method_effect_rows: MethodEffectKey => EffectRowId
-            => ("typeck::hir_hm::env::Inferencer::finish", "src/typeck/hir_hm/env.rs", "results.insert_method_effect_row(", 3);
+            => ("typeck::core::finish::build_output", "src/typeck/core/finish.rs", "results.insert_method_effect_row(", 3);
     }
     registries {
         struct_defs: NominalRegistry<StructTypeDef>
@@ -604,6 +604,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
         self.expr_type_id(id).map(|ty| self.resolve_type(ty))
     }
 
+    #[cfg(test)]
     pub(crate) fn insert_binding(&mut self, id: K, ty: Type) -> Option<Type> {
         let ty_id = self.arena.intern(ty);
         self.bindings

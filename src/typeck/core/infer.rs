@@ -9,8 +9,7 @@ use crate::common::types::{
 };
 use crate::common::{BinaryOp, Literal, Span};
 use crate::hir::{
-    HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirSliceAxis, HirStmt, HirStmtKind,
-    NodeIdRef,
+    HirExpr, HirExprKind, HirParam, HirProgram, HirSliceAxis, HirStmt, HirStmtKind, NodeIdRef,
 };
 use crate::typeck::rules::tensor::{
     self as tensor_rules, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, TensorRule,
@@ -365,15 +364,15 @@ impl Checker<'_> {
                     Some("元组下标必须是 int".to_string()),
                 )?;
             }
-            Type::Dict(key, _) => {
-                if !crate::typeck::rules::builtins::dict_key_dispatch_is_dynamic(key) {
-                    self.constrain_subtype_or_recover(
-                        index_ty,
-                        (**key).clone(),
-                        index.span.span,
-                        Some("字典下标必须是键类型".to_string()),
-                    )?;
-                }
+            Type::Dict(key, _)
+                if !crate::typeck::rules::builtins::dict_key_dispatch_is_dynamic(key) =>
+            {
+                self.constrain_subtype_or_recover(
+                    index_ty,
+                    (**key).clone(),
+                    index.span.span,
+                    Some("字典下标必须是键类型".to_string()),
+                )?;
             }
             _ => {}
         }
@@ -1900,7 +1899,6 @@ impl Checker<'_> {
                 type_params: Vec::new(),
                 param_kinds: param_kinds.clone(),
                 effect_row,
-                callable: callable.clone(),
             },
         );
         self.bind_base(
@@ -1934,6 +1932,11 @@ impl Checker<'_> {
             .expect("prepared function signature must exist");
         self.env.push_scope();
         for (param, ty) in params.iter().zip(&signature.params) {
+            // A default value is a real expression in the function's scope; it must
+            // be visited (against the parameter type) so it gets a checked conclusion.
+            if let Some(default) = &param.default {
+                let _ = self.check_or_recover(default, ty);
+            }
             self.env.define(param.name.clone(), ty.clone());
         }
         self.return_targets.push(signature.ret.clone());
@@ -1947,6 +1950,8 @@ impl Checker<'_> {
         let free = self.env_free_vars_excluding(Some(name));
         let scheme = generalize_scheme(&arrow, &free);
         self.env.define(name.clone(), scheme.clone());
+        let binding_id = self.arena.intern(scheme.clone());
+        self.record_binding(stmt.id(), binding_id);
         Ok(scheme)
     }
 }

@@ -18,7 +18,6 @@ pub mod core;
 /// 唯一检查/装配入口：HIR + 虚拟模块 -> TypedHirProgram / AnalysisSnapshot。
 pub mod elaborate;
 pub mod ext_methods;
-pub mod hir_hm;
 /// GPU kernel 类型检查层（共享内存静态边界证明算法）。
 pub(crate) mod kernel;
 /// Static policy lints, including the reviewed dynamic-type density census.

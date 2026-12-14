@@ -27,6 +27,7 @@ const LEGACY_SYMBOLS: &[&str] = &[
     "MirWitness",
     "check_program_witnesses",
     "hir_check",
+    "hir_hm",
 ];
 
 /// 旧栈路径台账：所有条目必须保持不存在。
@@ -45,6 +46,7 @@ const LEGACY_STACK_PATHS: &[&str] = &[
     "src/mir/control/lower.rs",
     "src/typeck/check_mir.rs",
     "src/typeck/hm",
+    "src/typeck/hir_hm",
     "src/typeck/dispatch.rs",
     "src/lsp/providers/parsed_doc_v3.rs",
 ];
@@ -2366,6 +2368,8 @@ fn legacy_stack_deletion_ledger() {
         "MirWitness",
         "check_program_witnesses",
         "hir_check",
+        "hir_hm",
+        "src/typeck/hir_hm/",
         "src/lexer.rs",
         "src/parser.rs",
         "src/formatter.rs",
@@ -2837,8 +2841,8 @@ fn frontend_v2_structural_invariants_hold_without_phase_state() {
     assert!(
         files.iter().any(|file| {
             file.rel.starts_with("src/typeck/")
-                && file.text.contains("TypeckResults::new()")
-                && file.text.contains("insert_expr_type(")
+                && file.text.contains("TypeckResults::with_arena(")
+                && file.text.contains("insert_expr_type_id(")
         }),
         "typeck must produce neutral conclusions"
     );
@@ -2962,6 +2966,36 @@ fn ir_global_meta_and_compiled_pattern_use_symbol_id_not_raw_strings() {
         assert!(
             compiled_pat.contains(marker),
             "CompiledPattern missing interned SymbolId field `{marker}`"
+        );
+    }
+}
+
+#[test]
+fn production_typeck_uses_bidirectional_core_only() {
+    assert!(
+        !repo_path("src/typeck/hir_hm").exists(),
+        "legacy hir_hm checker directory must be deleted"
+    );
+    let elaborate = read_text("src/typeck/elaborate.rs");
+    assert!(
+        elaborate.contains("crate::typeck::core::"),
+        "src/typeck/elaborate.rs must call crate::typeck::core"
+    );
+    assert!(
+        !elaborate.contains("hir_hm"),
+        "src/typeck/elaborate.rs must not reference hir_hm"
+    );
+    let mod_hir = read_text("src/typeck/modules/hir.rs");
+    assert!(
+        mod_hir.contains("crate::typeck::core::check_module"),
+        "src/typeck/modules/hir.rs must call crate::typeck::core::check_module"
+    );
+    for file in src_files() {
+        assert_eq!(
+            file.count_lines_with("hir_hm"),
+            0,
+            "production source {} must not reference hir_hm",
+            file.rel
         );
     }
 }

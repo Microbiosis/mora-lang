@@ -9,7 +9,6 @@ use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
 use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind};
 use crate::typeck::rules::tensor::{self as tensor_rules, StaticValue};
-use crate::typeck::solver::env as hm_env;
 
 /// list/dict 不同质元素的判定结果（诊断用；index 为元素序号）。
 #[derive(Debug, Clone)]
@@ -315,29 +314,6 @@ pub(crate) fn arrow_signature(ty: &Type, arity: usize) -> Option<(Vec<Type>, Typ
         return None;
     }
     Some((params, current))
-}
-
-/// 对函数箭头做方案量化：显式泛型参数 + 不在环境自由变量里的元变量。
-pub(crate) fn quantify_fn_scheme(
-    arrow: &Type,
-    type_params: &[String],
-    free_in_env: &[TypeVarId],
-) -> Type {
-    let mut quantified: Vec<TypeVarId> = type_params
-        .iter()
-        .map(|param| TypeVarId::Rigid(param.clone()))
-        .collect();
-    for var in hm_env::collect_type_vars(arrow) {
-        if free_in_env.contains(&var) || quantified.contains(&var) {
-            continue;
-        }
-        quantified.push(var);
-    }
-    if quantified.is_empty() {
-        arrow.clone()
-    } else {
-        Type::ForAll(quantified, Box::new(arrow.clone()))
-    }
 }
 
 // ─── 类型替换 ──────────────────────────────────────────────────────

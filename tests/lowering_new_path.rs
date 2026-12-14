@@ -1,6 +1,6 @@
 //! C1 新 lowering 路径验收：HIR → ControlProgram（不再经过 witness / 旧前端）。
 //!
-//! 路径：parse_hir → hir_hm::infer_program → TypedHirProgram::elaborate → lower_typed
+//! 路径：parse_hir → hir_hm::check_program → TypedHirProgram::elaborate → lower_typed
 //! → verify_program，可执行样例再用 VM 跑真实结果。
 //!
 //! 说明：hir_hm 是迁移期的 HIR 推断器，口径是“允许漏报、禁止误报”，因此本测试

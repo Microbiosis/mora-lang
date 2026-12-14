@@ -5,7 +5,7 @@
 //!
 //! - 旧 HM（`typeck::solver::infer::apply_binop_types`）调用它得到结果模板，再由求解器
 //!   施加 `Eq` / `Subtype` 约束；
-//! - HIR 推断（`typeck::hir_hm`）调用它得到结果模板，再对列表操作数施加子类型约束。
+//! - HIR 推断（`typeck::core`）调用它得到结果模板，再对列表操作数施加子类型约束。
 //!
 //! 判定口径（与旧 HM 逐字一致）：
 //! - `list<T> op number` / `number op list<T>` / `list<A> op list<B>`：元素可数值提升时

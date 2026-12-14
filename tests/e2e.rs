@@ -28,7 +28,7 @@ fn e2e_arithmetic_runs() {
 /// v0.104: 顶层 `let` 绑定在后续**块**（if / match）内必须可见。
 ///
 /// 缺陷：双向预扫（`BidirectionalChecker::pre_check_program`）在
-/// `infer_program` **之前**独立遍历 witness 树，其 Phase A/B/C 的
+/// `check_program` **之前**独立遍历 witness 树，其 Phase A/B/C 的
 /// `check_against`/`synth` 直接调 `hm.infer_expr` —— 不经过 `infer_let`。
 /// 预扫从不把 `LetBinding` 登记进 HM 环境，于是任何「先 let、后出现在块体」
 /// 的引用都在预扫阶段报 `type inference failed: Unbound variable '<name>'`

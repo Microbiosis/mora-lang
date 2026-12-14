@@ -5766,6 +5766,426 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-10 verifies that the module-aware core entry point checks all ten conformance fixtures with zero errors and populated interned result tables.",
       "related_item": "Phase 6 P6-10 / ADR §6.1"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::literals_have_precise_types",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::literals_have_precise_types",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::let_binding_feeds_variable_lookup",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::let_binding_feeds_variable_lookup",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::arithmetic_promotes_int_to_float",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::arithmetic_promotes_int_to_float",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::unannotated_fn_return_type_is_concrete_after_body_inference",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::unannotated_fn_return_type_is_concrete_after_body_inference",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::string_concatenation_has_concrete_string_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::string_concatenation_has_concrete_string_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::struct_constructor_rejects_missing_required_field",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::struct_constructor_rejects_missing_required_field",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::struct_field_default_value_must_match_declared_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::struct_field_default_value_must_match_declared_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::enum_variant_arity_is_static_error",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::enum_variant_arity_is_static_error",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::impl_must_provide_required_trait_methods",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::impl_must_provide_required_trait_methods",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::cyclic_supertraits_are_rejected",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::cyclic_supertraits_are_rejected",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::comparisons_return_bool",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::comparisons_return_bool",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::if_branches_unify_and_promote",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::if_branches_unify_and_promote",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::if_without_else_is_union_with_nil",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::if_without_else_is_union_with_nil",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::spawn_targets_are_inferred_and_undefined_callees_are_rejected",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::spawn_targets_are_inferred_and_undefined_callees_are_rejected",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::traversed_nodes_all_have_conclusions",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::traversed_nodes_all_have_conclusions",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::unbound_variable_is_reported",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::unbound_variable_is_reported",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::annotated_let_uses_annotation_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::annotated_let_uses_annotation_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::annotated_let_mismatch_is_reported",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::annotated_let_mismatch_is_reported",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::direct_call_uses_prescaned_signature",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::direct_call_uses_prescaned_signature",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::direct_call_reports_argument_and_arity_errors",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::direct_call_reports_argument_and_arity_errors",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::generic_direct_call_instantiates_signature",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::generic_direct_call_instantiates_signature",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::function_body_is_inferred",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::function_body_is_inferred",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::ambient_builtin_name_is_not_unbound",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::ambient_builtin_name_is_not_unbound",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::effect_constructs_are_not_treated_as_variables",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::effect_constructs_are_not_treated_as_variables",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::list_literal_unifies_element_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::list_literal_unifies_element_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::dict_literal_unifies_key_and_value_types",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::dict_literal_unifies_key_and_value_types",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::tuple_literal_keeps_position_types",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::tuple_literal_keeps_position_types",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::list_index_yields_element_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::list_index_yields_element_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::tuple_constant_index_yields_position_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::tuple_constant_index_yields_position_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::struct_field_access_resolves_field_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::struct_field_access_resolves_field_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::generic_struct_field_access_infers_type_argument",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::generic_struct_field_access_infers_type_argument",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::unknown_receiver_is_unknown_without_errors",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::unknown_receiver_is_unknown_without_errors",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::field_on_non_struct_is_rejected",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::field_on_non_struct_is_rejected",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::unknown_field_on_struct_is_rejected",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::unknown_field_on_struct_is_rejected",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::export_declaration_is_transparently_inferred",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::export_declaration_is_transparently_inferred",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::export_wrapped_fn_body_is_inferred",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::export_wrapped_fn_body_is_inferred",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::incompatible_list_elements_report_mismatch",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::incompatible_list_elements_report_mismatch",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::dict_index_yields_value_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::dict_index_yields_value_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::string_index_yields_char",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::string_index_yields_char",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::empty_container_takes_fresh_element_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::empty_container_takes_fresh_element_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::imported_symbols_are_injected_before_inference",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::imported_symbols_are_injected_before_inference",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::fn_body_parameters_feed_return_constraint",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::fn_body_parameters_feed_return_constraint",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::fn_body_return_mismatch_is_reported",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::fn_body_return_mismatch_is_reported",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::fn_body_empty_return_must_match_return_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::fn_body_empty_return_must_match_return_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::polymorphic_fn_body_keeps_two_call_sites_independent",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::polymorphic_fn_body_keeps_two_call_sites_independent",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::inferred_return_type_is_visible_to_later_calls",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::inferred_return_type_is_visible_to_later_calls",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::inferred_parameter_type_is_checked_at_call_site",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::inferred_parameter_type_is_checked_at_call_site",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::recursive_function_body_is_inferred",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::recursive_function_body_is_inferred",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::while_loop_and_assign_are_inferred",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::while_loop_and_assign_are_inferred",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::assign_type_mismatch_is_reported",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::assign_type_mismatch_is_reported",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::for_loop_binds_element_type",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::for_loop_binds_element_type",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::unknown_body_value_is_guarded",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::unknown_body_value_is_guarded",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::body_unknown_value_does_not_leak_annotation_errors",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::body_unknown_value_does_not_leak_annotation_errors",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::nested_blocks_in_body_use_lexical_scopes",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::nested_blocks_in_body_use_lexical_scopes",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::logic_operators_and_unary_not_are_covered",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::logic_operators_and_unary_not_are_covered",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::try_unwraps_result_type_per_old_hm",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::try_unwraps_result_type_per_old_hm",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::try_unwraps_nominal_option_enum",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::try_unwraps_nominal_option_enum",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::is_covered_type_means_unknown_free",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::is_covered_type_means_unknown_free",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "src/typeck/hir_hm/tests.rs::closed_method_set_boundary_is_explicit",
+      "category": "migrated_to_new_frontend",
+      "replacement": "src/typeck/core/tests.rs::closed_method_set_boundary_is_explicit",
+      "reason": "Phase 6 P6-11 migrates the checker unit test to the bidirectional core and deletes the legacy checker directory.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::production_typeck_uses_bidirectional_core_only",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-11 guards that the legacy checker directory is deleted and production type checking goes only through typeck::core.",
+      "related_item": "Phase 6 P6-11 / ADR-frontend-type-system-rewrite §13.1 #7"
     }
   ]
 }

@@ -4,7 +4,6 @@
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use crate::common::CastPlan;
 use crate::common::diagnostic::Diagnostic;
 use crate::common::ids::SymbolId;
 use crate::common::kernel_ir::KernelProgram;
@@ -18,8 +17,8 @@ use crate::hir::results::TypeckResults;
 use crate::typeck::solver::unify::Substitution;
 
 use super::{
-    Checker, CoreCheckOutput, EnumLayout, FnSignature, MethodSignature, PendingCastConclusion,
-    PendingMethodResolution, PendingTraitResolution, StructLayout,
+    Checker, CoreCheckOutput, MethodSignature, PendingCastConclusion, PendingMethodResolution,
+    PendingTraitResolution,
 };
 
 /// Everything a completed checker contributes to the neutral output.
@@ -48,10 +47,6 @@ pub(super) struct FinishState {
     pub(super) trait_impl_methods: Vec<MethodSignature>,
     pub(super) trait_parents: HashMap<String, Vec<String>>,
     pub(super) top_bindings: Vec<(String, Type)>,
-    pub(super) struct_layouts: HashMap<String, StructLayout>,
-    pub(super) enum_layouts: HashMap<String, EnumLayout>,
-    pub(super) fn_signatures: HashMap<String, FnSignature>,
-    pub(super) kernel_programs: HashMap<String, Arc<KernelProgram>>,
     pub(super) symbols: crate::common::ids::SymbolTable,
 }
 
@@ -59,7 +54,7 @@ impl<'arena> Checker<'arena> {
     /// Consume the checker, releasing the arena borrow and collecting the tables.
     pub(super) fn into_finish_state(mut self) -> FinishState {
         let subst = self.inference.subst.clone();
-        let env = std::mem::replace(&mut self.env, super::Env::new());
+        let env = std::mem::take(&mut self.env);
         let symbols = env.symbols().clone();
         let mut top_bindings = Vec::new();
         let mut seen: HashSet<String> = HashSet::new();
@@ -98,10 +93,6 @@ impl<'arena> Checker<'arena> {
             trait_impl_methods: std::mem::take(&mut self.trait_impl_methods),
             trait_parents: std::mem::take(&mut self.trait_parents),
             top_bindings,
-            struct_layouts: std::mem::take(&mut self.struct_layouts),
-            enum_layouts: std::mem::take(&mut self.enum_layouts),
-            fn_signatures: std::mem::take(&mut self.fn_signatures),
-            kernel_programs: std::mem::take(&mut self.kernel_programs),
             symbols,
         }
     }
@@ -221,7 +212,7 @@ pub(super) fn build_output(arena: TypeArena, state: FinishState) -> CoreCheckOut
             source,
             target,
             kind: raw.kind,
-            plan: raw.plan.clone(),
+            plan: raw.plan,
         };
         let _ = results.insert_cast_conclusion(*id, conclusion);
     }

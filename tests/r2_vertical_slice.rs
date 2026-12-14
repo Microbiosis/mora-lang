@@ -15,8 +15,8 @@ use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
 use mora::test_support::pipeline::{runtime, type_errors};
 use mora::typeck::core::Checker;
+use mora::typeck::core::check_program;
 use mora::typeck::elaborate::{analyze_for_lsp, elaborate};
-use mora::typeck::hir_hm::infer_program;
 use mora::typeck::lint::any_density::{AnyCensus, AnyDensityConfig};
 
 fn parse(source: &str) -> HirProgram {
@@ -38,7 +38,7 @@ fn binding_type(source: &str, name: &str) -> Type {
 }
 
 fn let_value_type(
-    output: &mora::typeck::hir_hm::HirInferOutput,
+    output: &mora::typeck::core::CoreCheckOutput,
     program: &HirProgram,
     index: usize,
 ) -> Type {
@@ -181,13 +181,13 @@ fn r2_slice_passes_static_numeric_label_dict_and_format_gates() {
 
     let dict_source = "let d = {a: 1}\nlet v = d[\"a\"]\n";
     let dict_hir = parse(dict_source);
-    let dict_output = infer_program(&dict_hir);
+    let dict_output = check_program(&dict_hir);
     assert!(dict_output.errors.is_empty(), "{:?}", dict_output.errors);
     assert_eq!(
         let_value_type(&dict_output, &dict_hir, 1),
         Type::Union(vec![Type::Int, Type::Nil])
     );
-    let unknown_output = infer_program(&parse("let d = {a: 1}\nd.bogus()\n"));
+    let unknown_output = check_program(&parse("let d = {a: 1}\nd.bogus()\n"));
     assert!(
         unknown_output.errors.iter().any(|error| {
             error.message.contains("unknown method '.bogus()'")

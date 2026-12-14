@@ -1,6 +1,6 @@
 //! trait 方法表：登记 trait 方法签名，并按接收者类型解析动态/静态分派。
 //!
-//! 纯数据结构：不读环境、不改全局状态。`hir_hm` 在处理 `trait` 声明时填充，
+//! 纯数据结构：不读环境、不改全局状态。`typeck::core` 在处理 `trait` 声明时填充，
 //! 在方法调用处按接收者类型查询。
 //!
 //! 语义对齐 `src/typeck/hm/stage3c.rs` 与 `src/typeck/hm/mod.rs` 的 trait 方法处理：

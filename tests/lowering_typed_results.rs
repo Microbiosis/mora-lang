@@ -790,7 +790,7 @@ fn dynamic_any_field_collision_projects_field_without_static_slot() {
 #[test]
 fn clearing_spawn_expression_effect_row_fails_closed() {
     let (program, spawn) = spawn_fixture();
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.results.expr_effect(spawn).is_some());
     let typed = elaborate_with_cleared(program, Some("expr_effects"));
     let error =
@@ -801,7 +801,7 @@ fn clearing_spawn_expression_effect_row_fails_closed() {
 #[test]
 fn clearing_spawned_method_effect_row_fails_at_the_spawn_node() {
     let (program, spawn) = spawn_fixture();
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.results.has_method_effect_row(None, "Point", "get"));
     let typed = elaborate_with_cleared(program, Some("method_effect_rows"));
     let error = lower_typed(&typed, typed.results())
@@ -818,7 +818,7 @@ fn clearing_spawned_method_effect_row_fails_at_the_spawn_node() {
 #[test]
 fn clearing_trait_default_method_effect_row_fails_closed() {
     let program = trait_default_fixture();
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(
         output
             .results
@@ -841,7 +841,7 @@ fn clearing_trait_default_method_effect_row_fails_closed() {
 #[test]
 fn spawn_uses_trait_default_method_effect_row() {
     let (program, _) = trait_default_spawn_fixture();
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(
         output
             .results
@@ -908,7 +908,7 @@ h.join()
         &mut ids,
     )
     .expect("parse supertrait-default spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert!(
         output
@@ -1006,7 +1006,7 @@ h.join()
         "import pre-scan must project the Parent default row to Point: {:?}",
         symbols.method_effect_rows
     );
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert!(
         output
@@ -1102,7 +1102,7 @@ h.join()
         "the local Child/Point impl must not be visible during import pre-scan"
     );
 
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let default_key = output
         .results
@@ -1203,7 +1203,7 @@ let description = spawn router.describe()
         &mut ids,
     )
     .expect("parse imported-method spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert!(
         output
@@ -1307,7 +1307,7 @@ let string_task = spawn string_holder.go()
     ]);
     let mut ids = NodeIdGen::new();
     let program = mora::hir::parse_hir(source, &mut ids).expect("parse generic spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&program, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&program, Some(&modules));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let spawns: Vec<NodeIdRef> = program
         .stmts
@@ -1412,7 +1412,7 @@ h.join()
         &mut ids,
     )
     .expect("parse required dyn trait spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let spawn = top_level_spawn_ids(&program)[0];
     let declaration_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("R", "go");
@@ -1461,7 +1461,7 @@ h.join()
         &mut ids,
     )
     .expect("parse required dyn trait spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let spawn = top_level_spawn_ids(&program)[0];
     let declaration_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("R", "go");
@@ -1505,7 +1505,7 @@ h.join()
         &mut ids,
     )
     .expect("parse diamond-supertrait default spawn fixture");
-    let output = mora::typeck::hir_hm::infer_program(&program);
+    let output = mora::typeck::core::check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let spawn = top_level_spawn_ids(&program)[0];
     let parent_key = mora::typeck::rules::traits::MethodEffectKey::trait_default("Parent", "go");

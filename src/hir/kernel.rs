@@ -1,6 +1,6 @@
 //! GPU `kernel` 体降低：HIR kernel 定义到带类型的 [`KernelProgram`]（单次降级）。
 //!
-//! 降级只有这一份实现：类型检查（`typeck::kernel`，在 hir_hm 里接入）与 SSA 降低
+//! 降级只有这一份实现：类型检查（`typeck::kernel`，在 `typeck::core` 里接入）与 SSA 降低
 //! （`mir::control::lower`）都消费本模块，不各自维护一套 kernel 类型规则。
 //! 放在 `hir` 而不是 `mir` 的原因是依赖方向：`typeck` 可以依赖 `hir`，不能依赖
 //! `mir`（执行层），否则 kernel 的静态检查会被迫下沉回 lowering。

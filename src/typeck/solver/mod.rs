@@ -1,6 +1,6 @@
 //! HM 求解器内核：unify / generalize / env / error / row / omega 与 HMInference 公共部分。
 //!
-//! 前端中立：不读源码、不持有 AST。HIR 推断（[`crate::typeck::hir_hm`]）在这里复用
+//! 前端中立：不读源码、不持有 AST。HIR 推断（[`crate::typeck::core`]）在这里复用
 //! 类型变量铸造、ForAll 实例化、替换表与行多态工具，自己只负责遍历 HIR 与产生约束。
 //!
 //! 子模块：
@@ -112,7 +112,7 @@ pub struct FnParamSpec {
 
 /// HM 推断状态：类型变量铸造、替换表、let 泛化约束与名义类型登记。
 ///
-/// 这些状态由 HIR 推断（typeck::hir_hm）持有并驱动；本结构不知道任何前端 AST，
+/// 这些状态由 HIR 推断（typeck::core）持有并驱动；本结构不知道任何前端 AST，
 /// 也不知道任何旧 witness 顺序。
 #[derive(Default)]
 pub struct HMInference {

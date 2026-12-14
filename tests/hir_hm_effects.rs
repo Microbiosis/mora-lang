@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use mora::common::types::EffectRow;
 use mora::common::types::Type;
 use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, parse_hir};
-use mora::typeck::hir_hm::{HirInferOutput, infer_program, infer_program_with_modules};
+use mora::typeck::core::{CoreCheckOutput, check_program, check_program_with_modules};
 use mora::typeck::modules::hir::collect_imported_symbols_hir;
 
 /// 解析并翻译到 HIR；翻译必须无缺口。
@@ -21,9 +21,9 @@ fn lower(source: &str) -> HirProgram {
     parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
-fn infer(source: &str) -> (HirInferOutput, HirProgram) {
+fn infer(source: &str) -> (CoreCheckOutput, HirProgram) {
     let program = lower(source);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (output, program)
 }
 
@@ -43,7 +43,7 @@ fn old_pipeline_is_legal(source: &str) -> bool {
 }
 
 /// 顶层 FnDef 的绑定类型（export 包裹时下潜一层）。
-fn fn_binding_ty<'a>(output: &'a HirInferOutput, program: &'a HirProgram) -> &'a Type {
+fn fn_binding_ty<'a>(output: &'a CoreCheckOutput, program: &'a HirProgram) -> &'a Type {
     let decl = match &program.stmts[0].kind {
         HirStmtKind::Public { decl, .. } => decl.as_ref(),
         _ => &program.stmts[0],
@@ -67,15 +67,14 @@ fn arrow_effect_row(ty: &Type) -> Option<&EffectRow> {
 }
 
 /// FnDef 名对应的最终效果行标签（按登记顺序）。
-fn row_labels(output: &HirInferOutput, name: &str) -> Vec<String> {
+fn row_labels(output: &CoreCheckOutput, name: &str) -> Vec<String> {
     output
-        .fn_effect_rows
-        .get(name)
+        .fn_effect_row(name)
         .map(|row| row.labels().into_iter().map(String::from).collect())
         .unwrap_or_default()
 }
 
-fn error_texts(output: &HirInferOutput) -> Vec<String> {
+fn error_texts(output: &CoreCheckOutput) -> Vec<String> {
     output
         .errors
         .iter()
@@ -116,7 +115,7 @@ fn handle_absorbs_captured_label() {
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
-        output.fn_effect_rows.get("f"),
+        output.fn_effect_row("f"),
         Some(&EffectRow::Empty),
         "被 handle 吸收的标签不得残留在函数行里"
     );
@@ -153,7 +152,7 @@ fn nested_handles_absorb_their_own_labels() {
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     assert_eq!(
-        output.fn_effect_rows.get("f"),
+        output.fn_effect_row("f"),
         Some(&EffectRow::Empty),
         "嵌套 handle 各吸收各的标签"
     );
@@ -275,8 +274,7 @@ fn pure_and_omitted_annotations_mean_empty_row() {
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
     for name in ["f", "g"] {
         let row = output
-            .fn_effect_rows
-            .get(name)
+            .fn_effect_row(name)
             .unwrap_or_else(|| panic!("{name} 必须有行"));
         assert!(
             row.is_empty(),
@@ -290,7 +288,7 @@ fn pure_and_omitted_annotations_mean_empty_row() {
 fn unannotated_pure_function_keeps_empty_row() {
     let (output, _program) = infer("fn f(x: int) -> int {\n  return x + 1\n}\n");
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
-    assert_eq!(output.fn_effect_rows.get("f"), Some(&EffectRow::Empty));
+    assert_eq!(output.fn_effect_row("f"), Some(&EffectRow::Empty));
 }
 
 #[test]
@@ -333,7 +331,7 @@ fn nested_definition_body_does_not_leak_into_enclosing_row() {
         "fn outer() -> int {\n  let inner = fn() { return perform Eff() }\n  return 1\n}\n";
     let (output, _program) = infer(source);
     assert!(output.errors.is_empty(), "{:?}", error_texts(&output));
-    assert_eq!(output.fn_effect_rows.get("outer"), Some(&EffectRow::Empty));
+    assert_eq!(output.fn_effect_row("outer"), Some(&EffectRow::Empty));
 
     // 嵌套具名定义本身现在必须在翻译层被拒（ErrorNode → HIR 缺口）。
     let nested = "fn outer() -> int {\n  fn inner() -> int {\n    return 1\n  }\n  return 1\n}\n";
@@ -370,7 +368,7 @@ fn imported_function_effect_row_is_projected() {
     // 调用方注解检查能用上导入行：`pure` 拒绝被导入函数的效果。
     let call_site = "mod \"mod_eff.mora\"\nfn main() -> int pure {\n  return eff()\n}\n";
     let program = lower(call_site);
-    let output = infer_program_with_modules(&program, Some(&modules));
+    let output = check_program_with_modules(&program, Some(&modules));
     assert!(
         error_texts(&output)
             .iter()
@@ -475,7 +473,7 @@ fn std_library_effect_annotations_are_checked_on_hir() {
     for (relative, expected) in cases {
         let source = std::fs::read_to_string(root.join(relative)).expect("读取标准库源文件");
         let program = lower(&source);
-        let output = infer_program(&program);
+        let output = check_program(&program);
         assert!(
             output.errors.is_empty(),
             "{relative} 的注解检查不得误报: {:?}",

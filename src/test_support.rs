@@ -374,7 +374,7 @@ pub fn elaborate_lenient(
                 .collect::<Vec<_>>();
             crate::error::MoraError::from_type_errors(&errors)
         })?;
-    let mut output = crate::typeck::hir_hm::infer_program_with_modules(&program, None);
+    let mut output = crate::typeck::core::check_program_with_modules(&program, None);
     for (id, _span) in crate::hir::typed::expression_nodes(&program) {
         if output.results.expr_type(id).is_none() {
             let _ = output
@@ -854,8 +854,17 @@ pub mod pipeline {
         src: &str,
     ) -> MoraResult<std::collections::HashMap<String, crate::common::types::EffectRow>> {
         let hir = parse(src)?;
-        let output = crate::typeck::hir_hm::infer_program_with_modules(&hir, None);
-        Ok(output.fn_effect_rows)
+        let output = crate::typeck::core::check_program_with_modules(&hir, None);
+        Ok(output
+            .fn_effect_rows
+            .iter()
+            .map(|(sym, row_id)| {
+                (
+                    output.results.resolve_symbol(*sym).to_string(),
+                    output.results.resolve_effect_row(*row_id).clone(),
+                )
+            })
+            .collect())
     }
 }
 

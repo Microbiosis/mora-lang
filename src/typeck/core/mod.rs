@@ -66,13 +66,6 @@ use diagnostics::externalize_hm_error;
 pub use env::Env;
 pub use generalize::{generalize, generalize_id};
 
-/// Every checker submodule reaches the shared rule vocabulary through this module,
-/// so the single owner of each rule stays obvious: type_util owns the type
-/// predicates, rules::effects owns effect-row derivation, and the solver error type
-/// has one name.
-pub(super) use self::type_util::*;
-pub(super) use crate::typeck::rules::effects::*;
-
 /// One lexical binding: its declared type, mutability, and direct-call contract.
 #[derive(Debug, Clone)]
 pub(super) struct Binding {
@@ -84,20 +77,16 @@ pub(super) struct Binding {
 /// Which callable body produced a return-type constraint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum CallableKind {
-    FnDef,
     ImplMethod,
     TraitDefaultMethod,
-    Closure,
 }
 
 impl CallableKind {
     /// Diagnostic hint naming the body whose value must fit the return type.
     pub(super) fn return_hint(self) -> &'static str {
         match self {
-            Self::FnDef => "函数体的值类型必须与返回类型相容",
             Self::ImplMethod => "方法体的值类型必须与返回类型相容",
             Self::TraitDefaultMethod => "trait 默认方法体的值类型必须与返回类型相容",
-            Self::Closure => "闭包体的值类型必须与返回类型相容",
         }
     }
 }
@@ -213,6 +202,43 @@ fn run_inference(program: &HirProgram, imported: &ImportedModuleSymbols) -> Core
     output
 }
 
+impl CoreCheckOutput {
+    /// Declared or inferred effect row of a named top-level function.
+    pub fn fn_effect_row(&self, name: &str) -> Option<&EffectRow> {
+        let sym = self.results.symbols().lookup(name)?;
+        let row_id = self.fn_effect_rows.get(&sym)?;
+        Some(self.results.resolve_effect_row(*row_id))
+    }
+
+    /// Effect row recorded for a method identity key.
+    pub fn method_effect_row(&self, key: &MethodEffectKey) -> Option<&EffectRow> {
+        let row_id = self.method_effect_rows.get(key)?;
+        Some(self.results.resolve_effect_row(*row_id))
+    }
+
+    /// Every recorded method effect row, resolved through the result arena.
+    pub fn method_effect_rows(&self) -> impl Iterator<Item = (&MethodEffectKey, &EffectRow)> {
+        self.method_effect_rows
+            .iter()
+            .map(|(key, row_id)| (key, self.results.resolve_effect_row(*row_id)))
+    }
+
+    /// Dispatch union row for one `(receiver key, method)` pair.
+    pub fn method_dispatch_row(&self, key: &(String, String)) -> Option<&EffectRow> {
+        let row_id = self.method_dispatch_rows.get(key)?;
+        Some(self.results.resolve_effect_row(*row_id))
+    }
+
+    /// Top-level binding type of a named declaration.
+    pub fn top_binding(&self, name: &str) -> Option<&Type> {
+        let sym = self.results.symbols().lookup(name)?;
+        self.top_bindings
+            .iter()
+            .find(|(candidate, _)| *candidate == sym)
+            .map(|(_, ty_id)| self.results.resolve_type(*ty_id))
+    }
+}
+
 /// A fail-closed error produced by the bidirectional core.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CoreError {
@@ -306,7 +332,6 @@ pub(super) struct FnSignature {
     pub(super) type_params: Vec<String>,
     pub(super) param_kinds: Vec<(String, GenericParamKind)>,
     pub(super) effect_row: EffectRow,
-    pub(super) callable: Callable,
 }
 
 /// Nominal `struct` field layout.
@@ -967,13 +992,14 @@ impl<'arena> Checker<'arena> {
     pub(super) fn run_program_body(&mut self, program: &HirProgram) {
         self.prescan_program(program);
         for stmt in &program.stmts {
+            // Every declaration is visited: struct field defaults/tags, impl method
+            // bodies, and trait default bodies all contain expressions whose
+            // conclusions the coverage gate requires. Only the pure type-level
+            // declarations (enum/alias/effect signature) carry no expressions.
             let target = top_level_decl(stmt);
             if matches!(
                 target.kind,
-                HirStmtKind::StructDef { .. }
-                    | HirStmtKind::EnumDef { .. }
-                    | HirStmtKind::TraitDef { .. }
-                    | HirStmtKind::ImplDef { .. }
+                HirStmtKind::EnumDef { .. }
                     | HirStmtKind::TypeAlias { .. }
                     | HirStmtKind::EffectSig { .. }
             ) {
@@ -1132,20 +1158,6 @@ impl<'arena> Checker<'arena> {
 
     pub(super) fn instantiate(&mut self, ty: &Type) -> Type {
         self.inference.instantiate_if_forall(ty)
-    }
-
-    pub(super) fn lookup_type(&mut self, name: &str, span: Span) -> Result<Type, CoreError> {
-        let ty = self.env.lookup(name).cloned().ok_or_else(|| {
-            CoreError::type_error(
-                SolverTypeError::UnboundVariable {
-                    name: name.to_string(),
-                    span,
-                },
-                span,
-            )
-        })?;
-        let instantiated = self.instantiate(&ty);
-        Ok(self.apply(&instantiated))
     }
 
     pub(super) fn constrain_subtype(

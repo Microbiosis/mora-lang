@@ -416,7 +416,7 @@ impl<'a> Lower<'a> {
                 if let Some(negated) = negate_numeric_literal(&operand, self.span(offset)) {
                     return Some(self.expr_node(offset, HirExprKind::Literal(negated)));
                 }
-                // 其余操作数降成内建一元 Neg：hir_hm 有 Neg 规则（标量/张量/
+                // 其余操作数降成内建一元 Neg：双向核心有 Neg 规则（标量/张量/
                 // 以及 `impl Neg for T` 重载），执行侧走 UnaryOp::Neg。
                 // 不能降成 `0 - x` —— 那会把类型系统拖进混合类型减法（int⊗float、
                 // int⊗Nominal），且绕过 Neg 重载。

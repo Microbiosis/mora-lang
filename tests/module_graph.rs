@@ -951,7 +951,7 @@ fn module_projection_preserves_polymorphism_and_rejects_unannotated_public_contr
         &mut ok_ids,
     )
     .expect("parse polymorphic call root");
-    let ok_out = mora::typeck::hir_hm::infer_program_with_imported(&ok_root, &symbols);
+    let ok_out = mora::typeck::core::check_program_with_imported(&ok_root, &symbols);
     assert!(
         ok_out.errors.is_empty(),
         "polymorphic imported id must instantiate at distinct types: {:?}",
@@ -960,7 +960,7 @@ fn module_projection_preserves_polymorphism_and_rejects_unannotated_public_contr
 
     let mut bad_ids = NodeIdGen::new();
     let bad_root = parse_hir("let bad: string = id(42)\n", &mut bad_ids).expect("parse bad root");
-    let bad_out = mora::typeck::hir_hm::infer_program_with_imported(&bad_root, &symbols);
+    let bad_out = mora::typeck::core::check_program_with_imported(&bad_root, &symbols);
     assert!(
         !bad_out.errors.is_empty(),
         "generalized imported id must reject mismatched assignment"

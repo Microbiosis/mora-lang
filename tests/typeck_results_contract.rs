@@ -20,8 +20,8 @@ use mora::hir::{
 };
 use mora::lsp::providers::completion_v3;
 use mora::lsp::server::DocumentState;
+use mora::typeck::core::check_program;
 use mora::typeck::elaborate::{analyze_for_lsp, elaborate};
-use mora::typeck::hir_hm::infer_program;
 
 fn span(line: usize) -> HirSpan {
     HirSpan::new(Span::new(line, 0))
@@ -978,7 +978,7 @@ fn return_contract_filter_rejects_nested_recovery_and_metavariables() {
         },
     ));
 
-    let output = infer_program(&HirProgram::new(statements));
+    let output = check_program(&HirProgram::new(statements));
     for name in ["any_fn", "meta_fn"] {
         assert!(
             output.results.fn_return_type(name).is_none(),
@@ -1059,7 +1059,7 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
     ));
 
     let program = HirProgram::new(statements);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     let results = &output.results;
 
     let body_labels = |body: &HirStmt| -> BTreeSet<String> {
@@ -1088,8 +1088,7 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
         match &statement.kind {
             HirStmtKind::FnDef { name, body, .. } => {
                 let expected = output
-                    .fn_effect_rows
-                    .get(name)
+                    .fn_effect_row(name)
                     .cloned()
                     .unwrap_or(EffectRow::Empty);
                 assert_eq!(
@@ -1106,8 +1105,7 @@ fn expr_effects_agree_with_function_and_method_effect_rows() {
             } => {
                 for method in methods {
                     let expected = output
-                        .method_effect_rows
-                        .iter()
+                        .method_effect_rows()
                         .find_map(|(key, row)| match key {
                             mora::typeck::rules::traits::MethodEffectKey::Impl(key)
                                 if key.trait_name == trait_name.clone().unwrap_or_default()
@@ -1426,7 +1424,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
         closure_scope_body,
     ));
 
-    let output = infer_program(&HirProgram::new(statements));
+    let output = check_program(&HirProgram::new(statements));
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let expected = BTreeSet::from(["Eff".to_string()]);
     for name in [
@@ -1438,8 +1436,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
         assert_eq!(
             row_labels(
                 output
-                    .fn_effect_rows
-                    .get(name)
+                    .fn_effect_row(name)
                     .unwrap_or_else(|| panic!("{name} effect row"))
             ),
             expected,
@@ -1448,8 +1445,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
     }
     for (target, method) in [("Leaf", "call"), ("Box", "call")] {
         let row = output
-            .method_effect_rows
-            .iter()
+            .method_effect_rows()
             .find_map(|(key, row)| match key {
                 mora::typeck::rules::traits::MethodEffectKey::Impl(key)
                     if key.trait_name.is_empty()
@@ -1489,7 +1485,7 @@ fn effect_rows_resolve_every_receiver_form_and_closure_scope() {
         );
     }
     assert_eq!(
-        output.fn_effect_rows.get("closure_scope"),
+        output.fn_effect_row("closure_scope"),
         Some(&EffectRow::Empty),
         "a non-IIFE closure body must not leak into its enclosing function row"
     );

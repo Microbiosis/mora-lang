@@ -6,7 +6,7 @@ use mora::common::types::EffectRow;
 use mora::hir::id::NodeIdRef;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
-use mora::typeck::hir_hm::{HirInferOutput, infer_program};
+use mora::typeck::core::{CoreCheckOutput, check_program};
 
 const LEAF_EFFECT_DEFS: &str = r#"
 effect Eff(): int
@@ -27,13 +27,13 @@ fn lower(source: &str) -> HirProgram {
     parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR lowering failed: {errors:?}"))
 }
 
-fn infer(source: &str) -> (HirInferOutput, HirProgram) {
+fn infer(source: &str) -> (CoreCheckOutput, HirProgram) {
     let program = lower(source);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (output, program)
 }
 
-fn assert_no_errors(output: &HirInferOutput) {
+fn assert_no_errors(output: &CoreCheckOutput) {
     assert!(
         output.errors.is_empty(),
         "unexpected type errors: {:?}",
@@ -41,7 +41,7 @@ fn assert_no_errors(output: &HirInferOutput) {
     );
 }
 
-fn assert_effect(output: &HirInferOutput, id: NodeIdRef, expected: &[&str]) {
+fn assert_effect(output: &CoreCheckOutput, id: NodeIdRef, expected: &[&str]) {
     let row = output
         .results
         .expr_effect(id)
@@ -54,10 +54,9 @@ fn assert_effect(output: &HirInferOutput, id: NodeIdRef, expected: &[&str]) {
     );
 }
 
-fn fn_row<'a>(output: &'a HirInferOutput, name: &str) -> &'a EffectRow {
+fn fn_row<'a>(output: &'a CoreCheckOutput, name: &str) -> &'a EffectRow {
     output
-        .fn_effect_rows
-        .get(name)
+        .fn_effect_row(name)
         .unwrap_or_else(|| panic!("missing effect row for function {name}"))
 }
 

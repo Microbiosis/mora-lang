@@ -2,7 +2,7 @@
 //!
 //! 每个正向样例同时跑两条管线：
 //! - 旧管线：旧前端 compile + 旧类型检查器；
-//! - 新管线：parse_hir + hir_hm::infer_program。
+//! - 新管线：parse_hir + hir_hm::check_program。
 //!
 //! 硬门禁方向与 tests/hir_hm_differential.rs 一致：旧检查器判合法 ⇒ 新推断器
 //! 必须无错（允许漏报、禁止误报）。另外直接断言「查表真的命中并给出精确返回
@@ -13,7 +13,7 @@ use std::collections::HashMap;
 
 use mora::common::types::Type;
 use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, parse_hir};
-use mora::typeck::hir_hm::{HirInferOutput, infer_program};
+use mora::typeck::core::{CoreCheckOutput, check_program};
 use mora::typeck::modules::hir::collect_imported_symbols_hir;
 
 /// 解析并翻译到 HIR；翻译必须无缺口。
@@ -22,9 +22,9 @@ fn lower(source: &str) -> HirProgram {
     parse_hir(source, &mut ids).unwrap_or_else(|errors| panic!("HIR 翻译必须成功: {errors:?}"))
 }
 
-fn infer(source: &str) -> (HirInferOutput, HirProgram) {
+fn infer(source: &str) -> (CoreCheckOutput, HirProgram) {
     let program = lower(source);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (output, program)
 }
 
@@ -43,7 +43,7 @@ fn old_pipeline_is_legal(source: &str) -> bool {
     }
 }
 
-fn error_texts(output: &HirInferOutput) -> Vec<String> {
+fn error_texts(output: &CoreCheckOutput) -> Vec<String> {
     output
         .errors
         .iter()
@@ -52,7 +52,7 @@ fn error_texts(output: &HirInferOutput) -> Vec<String> {
 }
 
 /// 顶层 let 的绑定类型（按名字查找，找不到返回 Unknown）。
-fn let_type(output: &HirInferOutput, program: &HirProgram, name: &str) -> Type {
+fn let_type(output: &CoreCheckOutput, program: &HirProgram, name: &str) -> Type {
     for stmt in &program.stmts {
         if let HirStmtKind::Let { name: binding, .. } = &stmt.kind
             && binding == name
@@ -68,24 +68,22 @@ fn let_type(output: &HirInferOutput, program: &HirProgram, name: &str) -> Type {
 }
 
 /// FnDef 名对应的最终效果行标签。
-fn fn_row_labels(output: &HirInferOutput, name: &str) -> Vec<String> {
+fn fn_row_labels(output: &CoreCheckOutput, name: &str) -> Vec<String> {
     output
-        .fn_effect_rows
-        .get(name)
+        .fn_effect_row(name)
         .map(|row| row.labels().into_iter().map(String::from).collect())
         .unwrap_or_default()
 }
 
 /// impl 方法名对应的最终效果行标签（按规范身份中的声明字段查询）。
 fn method_row_labels(
-    output: &HirInferOutput,
+    output: &CoreCheckOutput,
     trait_name: &str,
     target: &str,
     method: &str,
 ) -> Vec<String> {
     output
-        .method_effect_rows
-        .iter()
+        .method_effect_rows()
         .find_map(|(key, row)| match key {
             mora::typeck::rules::traits::MethodEffectKey::Impl(key)
                 if key.trait_name == trait_name

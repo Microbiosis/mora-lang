@@ -5,7 +5,7 @@
 //! 与合并全部在 [`crate::typeck::modules`] 的共享核心中，只有一份实现。
 //!
 //! 对外两个入口：
-//! - [`collect_imported_symbols_hir`]：符号表（hir_hm 注入 env）；
+//! - [`collect_imported_symbols_hir`]：符号表（`typeck::core` 注入 env）；
 //! - [`collect_imported_symbols_hir_with_infos`]：符号表 + lowering 元信息
 //!   （elaborate 填进 [`crate::hir::typed::TypedHirProgram`]）。
 
@@ -273,7 +273,7 @@ fn project_module(
 ) -> Vec<ModuleDecl> {
     // 1) 模块自身 HIR HM 推断：嵌套 import 的符号先注入 env，本模块 let 引用它们
     //    时也能推断（传递 import 支持）。
-    let inferred = crate::typeck::hir_hm::infer_module(program, nested);
+    let inferred = crate::typeck::core::check_module(program, nested);
     errors.extend(inferred.errors);
 
     let top = top_level_decls(program);
@@ -293,14 +293,16 @@ fn project_module(
     let mut seen: HashSet<String> = HashSet::new();
 
     // 2) 顶层 let/task 的值绑定：类型取自 HIR HM 的顶层绑定表。
-    for (name, ty) in &inferred.top_bindings {
+    for (sym, ty_id) in &inferred.top_bindings {
+        let name = inferred.results.resolve_symbol(*sym).to_string();
+        let ty = inferred.results.resolve_type(*ty_id).clone();
         seen.insert(name.clone());
         decls.push(ModuleDecl {
             exported: exported_flags.get(name.as_str()).copied().unwrap_or(false),
             name: name.clone(),
             kind: ModuleDeclKind::Value { ty: ty.clone() },
         });
-        if let Some(runtime) = program.closure_exports().get(name) {
+        if let Some(runtime) = program.closure_exports().get(name.as_str()) {
             seen.insert(runtime.clone());
             decls.push(ModuleDecl {
                 exported: true,
@@ -789,7 +791,7 @@ fn project_module(
                             ),
                         },
                     ))
-                    .cloned()
+                    .map(|row_id| inferred.results.resolve_effect_row(*row_id).clone())
                     .or_else(|| method.effect_annotation.clone())
                     .unwrap_or(EffectRow::Empty),
             });
@@ -832,9 +834,11 @@ fn project_module(
         // 效果行优先取 HIR HM 的推断结果（注解声明行或体行不动点）；
         // 推断器未登记该名字时退回注解，保证投影不丢信息。
         let effect_row = inferred
-            .fn_effect_rows
-            .get(name)
-            .cloned()
+            .results
+            .symbols()
+            .lookup(name)
+            .and_then(|sym| inferred.fn_effect_rows.get(&sym))
+            .map(|row_id| inferred.results.resolve_effect_row(*row_id).clone())
             .or_else(|| effect_annotation.clone());
         let mut projected = vec![(name.clone(), *exported)];
         if let Some(runtime) = program.closure_exports().get(name).cloned() {

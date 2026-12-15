@@ -1473,7 +1473,7 @@
       "path": "src/typeck/rules/builtins.rs",
       "constructor": "type_any",
       "snippet": "matches!(key, Type::Any) || matches!(key, Type::Union(members) if members.is_empty())",
-      "line": 22,
+      "line": 31,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Rule owns the explicit any/empty-union dynamic dict-key boundary.",

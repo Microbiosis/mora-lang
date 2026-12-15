@@ -10,6 +10,15 @@ pub(crate) fn dict_index_type(value: &Type) -> Type {
     match value {
         Type::Any => Type::Any,
         Type::Union(members) if members.is_empty() => Type::Any,
+        // Flatten `(A | B) | nil` into `A | B | nil`: a nested union would make
+        // membership tests (equality, ordering) fail on the inner union as a whole.
+        Type::Union(members) => {
+            let mut flattened = members.clone();
+            if !flattened.contains(&Type::Nil) {
+                flattened.push(Type::Nil);
+            }
+            Type::Union(flattened)
+        }
         _ => Type::Union(vec![value.clone(), Type::Nil]),
     }
 }

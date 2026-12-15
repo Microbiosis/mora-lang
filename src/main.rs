@@ -128,28 +128,34 @@ fn dispatch() -> i32 {
     // 未指定 → None → 走 MORA_OPT env 兜底。
     // 同时剥离 `--any-density-config <path>` / `--any-density-config=<path>`：
     // 配置文件由 pipeline facade 解析，CLI 不直接依赖 typeck。
+    // Only flags placed **before** the command/file token are global flags.
+    // A flag written in the file slot (e.g. `mora --check --opt=1 file.mora`)
+    // must stay in `args` so `reject_option_as_path` reports the real problem
+    // instead of the CLI silently accepting it or blaming a missing file.
     let mut opt_level: Option<mora::pipeline::OptLevel> = None;
     let mut any_density_config: Option<mora::pipeline::AnyDensityConfig> = None;
     let mut args = args;
-    let mut flag_index = 1usize;
-    while flag_index < args.len() {
-        let arg = args[flag_index].clone();
+    while args.len() > 1 {
+        let arg = args[1].clone();
         if let Some(value) = arg.strip_prefix("--opt=") {
             if let Some(level) = mora::pipeline::OptLevel::from_arg(value) {
                 opt_level = Some(level);
-                args.remove(flag_index);
+                args.remove(1);
                 continue;
             }
-        } else if let Some(value) = arg.strip_prefix("--any-density-config=") {
+            break;
+        }
+        if let Some(value) = arg.strip_prefix("--any-density-config=") {
             if value.is_empty() {
                 eprintln!("mora: --any-density-config requires a path");
                 process::exit(2);
             }
             any_density_config = Some(load_any_density_config(value));
-            args.remove(flag_index);
+            args.remove(1);
             continue;
-        } else if arg == "--any-density-config" {
-            let Some(value) = args.get(flag_index + 1).cloned() else {
+        }
+        if arg == "--any-density-config" {
+            let Some(value) = args.get(2).cloned() else {
                 eprintln!("Usage: mora --any-density-config <path> <command> <file.mora>");
                 process::exit(2);
             };
@@ -158,11 +164,11 @@ fn dispatch() -> i32 {
                 process::exit(2);
             }
             any_density_config = Some(load_any_density_config(&value));
-            args.remove(flag_index);
-            args.remove(flag_index);
+            args.remove(1);
+            args.remove(1);
             continue;
         }
-        flag_index += 1;
+        break;
     }
 
     if args.len() < 2 {

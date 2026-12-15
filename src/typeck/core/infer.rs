@@ -1474,6 +1474,13 @@ impl Checker<'_> {
             }
             return Ok(Type::Bool);
         }
+        // Union operands are a dynamic predicate (same口径 as equality): the
+        // runtime value decides whether the members are comparable, so the
+        // static conclusion is simply `bool` instead of demanding every union
+        // member be mutually compatible with every other.
+        if matches!(&left, Type::Union(_)) || matches!(&right, Type::Union(_)) {
+            return Ok(Type::Bool);
+        }
         if !left.compatible_with(&right) {
             return self.fail_or_recover(
                 SolverTypeError::UnificationFailure {

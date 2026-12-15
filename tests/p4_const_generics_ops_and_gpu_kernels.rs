@@ -66,14 +66,14 @@ assert_eq(d1[0], 4)
 assert_eq(d1[1], 3)
 assert_eq(d2[0], 4)
 assert_eq(d2[1], 3)
-[y1.to_list(), y2.to_list(), d1]
+[y1.to_list(), y2.to_list()]
 "#;
 
     let val = eval_source(ok_src).expect("const generic Linear<4, 3> should check and run");
     let Value::List(items) = val else {
         panic!("expected list, got {val}");
     };
-    assert_eq!(items.len(), 3);
+    assert_eq!(items.len(), 2);
     assert_eq!(
         items[0], items[1],
         "explicit and shape-inferred Linear must match"

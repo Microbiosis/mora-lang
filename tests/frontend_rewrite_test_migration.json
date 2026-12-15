@@ -6207,6 +6207,20 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-18 guards that AnyDensityConfig, CompileOptions, with-options pipeline entrypoints, elaborate density wiring, CLI flag routing, and LSP diagnostic consumption stay wired without app->typeck imports.",
       "related_item": "Phase 6 P6-18 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::module_parse_error_matches_adr_4_2_and_no_module_syntax_error_remains",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-19 guards that ADR §4.2 ModuleParseError is defined once at src/typeck/modules/graph.rs and that the renamed ModuleSyntaxError no longer appears anywhere in src/.",
+      "related_item": "Phase 6 P6-19 / ADR §4.2 (OD-1 Option A)"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::typeck_results_stores_interned_ids_and_l3002_is_wired",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-19 guards that TypeckResults stores TypeArena and SymbolTable with TypeId/EffectRowId conclusion maps and that L3002 AnyDensityConfig remains wired through pipeline and the CLI flag.",
+      "related_item": "Phase 6 P6-19 / ADR §4.1, §6.2, §6.3"
     }
   ]
 }

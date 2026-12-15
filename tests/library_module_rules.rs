@@ -188,11 +188,19 @@ fn module_graph_enforces_library_rules_before_export_projection() {
         ModuleGraph::from_sources(&TestModuleSyntaxProjection, &[("bad", "let hidden = 1")])
             .expect_err("private library bindings must fail graph resolution");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    let ModuleGraphError::Syntax(error) = &errors[0] else {
-        panic!("library-rule failures must retain graph syntax diagnostics: {errors:?}");
+    let ModuleGraphError::Parse(error) = &errors[0] else {
+        panic!("library-rule failures must retain graph parse diagnostics: {errors:?}");
     };
     assert_eq!(error.path, "bad");
     assert!(error.message.contains("E3101"), "{error:?}");
+    assert_eq!(
+        error
+            .diagnostic
+            .as_ref()
+            .map(|diagnostic| diagnostic.code.as_str()),
+        Some("E3101"),
+        "structured diagnostic must survive ModuleParseError: {error:?}"
+    );
     assert!(error.message.contains("S3.4"), "{error:?}");
     assert!(error.message.contains("line 1, column 1"), "{error:?}");
     assert_eq!(error.span.expect("library diagnostic span").start(), 0);

@@ -55,7 +55,7 @@ fn graph_errors(sources: &[(&str, &str)]) -> Vec<String> {
             .into_iter()
             .map(|error| match error {
                 ModuleGraphError::Type(error) => error.message,
-                ModuleGraphError::Syntax(error) => error.message,
+                ModuleGraphError::Parse(error) => error.message,
             })
             .collect(),
     }

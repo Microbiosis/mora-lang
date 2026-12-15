@@ -26,9 +26,8 @@ use crate::r#macro::{
     expand_macros, expand_macros_with_imports, expand_prepared_program, prepare_macros_with_imports,
 };
 use crate::syntax::green::GreenNode;
-use crate::typeck::modules::graph::{
-    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
-};
+use crate::typeck::modules::ModuleParseError;
+use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError, ModuleSyntaxProjection};
 use crate::typeck::modules::source::{
     CompileTimeSourceProvider, ResolvedModuleSource, root_module_id,
 };
@@ -74,17 +73,18 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
     fn parse_module(
         &self,
         module: &ResolvedModuleSource,
-    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+    ) -> Result<HirProgram, Vec<ModuleParseError>> {
         let source = &module.source.text;
         let source_id = module.source.source_id;
         let precheck = crate::syntax::precheck_errors(source);
         if !precheck.is_empty() {
             return Err(precheck
                 .into_iter()
-                .map(|message| ModuleSyntaxError {
+                .map(|message| ModuleParseError {
                     path: module.path.clone(),
                     span: module_span_from_position_message(source_id, &module.source, &message),
                     message,
+                    diagnostic: None,
                 })
                 .collect());
         }
@@ -94,10 +94,14 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
         if !diagnostics.is_empty() {
             return Err(diagnostics
                 .into_iter()
-                .map(|diagnostic| ModuleSyntaxError {
-                    path: module.path.clone(),
-                    message: format_module_syntax_diagnostic(&module.source, &diagnostic),
-                    span: Some(diagnostic.span),
+                .map(|diagnostic| {
+                    let message = format_module_syntax_diagnostic(&module.source, &diagnostic);
+                    ModuleParseError {
+                        path: module.path.clone(),
+                        message,
+                        span: Some(diagnostic.span),
+                        diagnostic: Some(diagnostic),
+                    }
                 })
                 .collect());
         }
@@ -107,8 +111,9 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
             errors
                 .into_iter()
                 .map(|error| {
-                    let span = error
-                        .diagnostic()
+                    let diagnostic = error.diagnostic().cloned();
+                    let span = diagnostic
+                        .as_ref()
                         .map(|diagnostic| diagnostic.span)
                         .or_else(|| {
                             error.span.map(|span| {
@@ -120,16 +125,17 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
                                 )
                             })
                         });
-                    let message = match error.diagnostic() {
+                    let message = match &diagnostic {
                         Some(diagnostic) => {
                             format_module_hir_diagnostic(&module.source, diagnostic)
                         }
                         None => error.to_string(),
                     };
-                    ModuleSyntaxError {
+                    ModuleParseError {
                         path: module.path.clone(),
                         message,
                         span,
+                        diagnostic,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -138,10 +144,14 @@ impl ModuleSyntaxProjection for LspModuleSyntaxProjection {
             return Err(program
                 .diagnostics()
                 .iter()
-                .map(|diagnostic| ModuleSyntaxError {
-                    path: module.path.clone(),
-                    message: format_module_hir_diagnostic(&module.source, diagnostic),
-                    span: Some(diagnostic.span),
+                .map(|diagnostic| {
+                    let message = format_module_hir_diagnostic(&module.source, diagnostic);
+                    ModuleParseError {
+                        path: module.path.clone(),
+                        message,
+                        span: Some(diagnostic.span),
+                        diagnostic: Some(diagnostic.clone()),
+                    }
                 })
                 .collect());
         }
@@ -400,7 +410,7 @@ impl DocumentTree {
                     for error in errors {
                         match error {
                             ModuleGraphError::Type(error) => graph_type_errors.push(error),
-                            ModuleGraphError::Syntax(error) => {
+                            ModuleGraphError::Parse(error) => {
                                 graph_syntax_errors.push(error.render())
                             }
                         }
@@ -445,7 +455,7 @@ impl DocumentTree {
             for error in errors {
                 match error {
                     ModuleGraphError::Type(error) => graph_type_errors.push(error),
-                    ModuleGraphError::Syntax(error) => graph_syntax_errors.push(error.render()),
+                    ModuleGraphError::Parse(error) => graph_syntax_errors.push(error.render()),
                 }
             }
             graph = None;

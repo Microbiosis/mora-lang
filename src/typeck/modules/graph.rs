@@ -48,15 +48,17 @@ pub struct ModuleExport {
     pub impl_owner: Option<ImplExportOwner>,
 }
 
-/// A syntax failure in an imported module, retaining its source identity.
+/// A parse failure in an imported module, retaining its source identity and
+/// structured diagnostic when one is available.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct ModuleSyntaxError {
+pub struct ModuleParseError {
     pub path: String,
     pub message: String,
     pub span: Option<SourceSpan>,
+    pub diagnostic: Option<Diagnostic>,
 }
 
-impl ModuleSyntaxError {
+impl ModuleParseError {
     pub fn render(&self) -> String {
         format!("{}: {}", self.path, self.message)
     }
@@ -71,21 +73,21 @@ pub trait ModuleSyntaxProjection {
     fn parse_module(
         &self,
         module: &ResolvedModuleSource,
-    ) -> Result<HirProgram, Vec<ModuleSyntaxError>>;
+    ) -> Result<HirProgram, Vec<ModuleParseError>>;
 }
 
 /// A graph resolution failure with its user-facing diagnostic category.
 #[derive(Debug, Clone, PartialEq)]
 pub enum ModuleGraphError {
     Type(TypeError),
-    Syntax(ModuleSyntaxError),
+    Parse(ModuleParseError),
 }
 
 impl ModuleGraphError {
     pub fn message(&self) -> &str {
         match self {
             Self::Type(error) => &error.message,
-            Self::Syntax(error) => &error.message,
+            Self::Parse(error) => &error.message,
         }
     }
 }
@@ -358,10 +360,13 @@ impl ModuleGraph {
                 .expect("resolved non-root module must retain its source");
             let library_diagnostics = validate_library_module(&program);
             syntax_errors.extend(library_diagnostics.into_iter().map(|diagnostic| {
-                ModuleSyntaxError {
+                let span = diagnostic.span;
+                let message = format_graph_hir_diagnostic(source, &diagnostic);
+                ModuleParseError {
                     path: node.info.path.clone(),
-                    message: format_graph_hir_diagnostic(source, &diagnostic),
-                    span: Some(diagnostic.span),
+                    message,
+                    span: Some(span),
+                    diagnostic: Some(diagnostic),
                 }
             }));
             let own_exports = collect_exports(module_id, &node.info.path, &program, &mut errors);
@@ -710,11 +715,11 @@ fn graph_position(source: &SourceText, offset: usize) -> String {
 
 fn combine_graph_errors(
     type_errors: Vec<TypeError>,
-    syntax_errors: Vec<ModuleSyntaxError>,
+    syntax_errors: Vec<ModuleParseError>,
 ) -> Vec<ModuleGraphError> {
     let mut errors = syntax_errors
         .into_iter()
-        .map(ModuleGraphError::Syntax)
+        .map(ModuleGraphError::Parse)
         .collect::<Vec<_>>();
     errors.extend(type_errors.into_iter().map(ModuleGraphError::Type));
     errors

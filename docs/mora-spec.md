@@ -380,7 +380,7 @@ Mora 的类型系统必须满足以下可执行契约；任何实现不得通过
 
 Mora 严守 **单一执行管线** 架构原则（绝无第二条解释器，严禁恢复 v0.55 已移除的树遍历 AST 解释器），同时在执行管线之前的编译前端采用**职责正交、编译期类型安全的树架构**（零外部依赖、所有权/不可变红绿树，不以裸 `u32` Arena 降级编译期树不变量）：
 
-**架构标准管线（语法 v2 / MORABC02 v7）**：
+**架构标准管线（语法 v2 / MORABC02 v8）**：
 ```
 SourceProvider + ModuleGraph (编译期依赖闭合)
   → Lossless Lexer + Resilient Parser → Red-Green CST (无损容错，服务 mora fmt 与 mora-lsp)
@@ -391,7 +391,7 @@ SourceProvider + ModuleGraph (编译期依赖闭合)
   → mir::control::lower::lower_typed (结论驱动，缺失即 fail closed)
   → ControlProgram SSA IR + verify_program
   → optimize_program (OptLevel 0/1/2 + Perceus FBIP 末次使用复用)
-  → MORABC02 v7 codec / bundle
+  → MORABC02 v8 codec / bundle
   → runtime::vm::execute_program + run_main_task (唯一执行管线，只消费预编译程序)
 ```
 
@@ -1536,8 +1536,8 @@ let data = json.parse(json_str)
 ```bash
 mora <file.mora>                          # 编译并运行 Mora 源文件
 mora run <file.mora>                      # 显式子命令运行源文件
-mora build <file.mora> [-o <app>]         # 编译为自包含零源码 MORABC02 v7 单二进制可执行文件
-mora build <file.mora> --emit-bc [-o <f>] # 导出预编译 MORABC02 v7 (.morac) SSA 字节码产物
+mora build <file.mora> [-o <app>]         # 编译为自包含零源码 MORABC02 v8 单二进制可执行文件
+mora build <file.mora> --emit-bc [-o <f>] # 导出预编译 MORABC02 v8 (.morac) SSA 字节码产物
 mora <file.morac>                         # 零解析/零类型检查直接执行预编译 .morac 字节码
 mora migrate [paths...] [--check|--apply] # 将旧语法机械迁移到 v2
 mora --opt=N <file.mora>                  # 指定 SSA 优化级别运行（0=关闭 / 1=基础 / >=2=激进）

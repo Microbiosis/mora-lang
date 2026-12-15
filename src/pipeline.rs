@@ -47,10 +47,9 @@ use crate::mir::control::{optimize_program, verify_program};
 use crate::syntax::green::GreenNode;
 use crate::typeck::elaborate;
 pub use crate::typeck::lint::any_density::{AnyDensityConfig, AnyLintError};
+use crate::typeck::modules::ModuleParseError;
 pub use crate::typeck::modules::VirtualModules;
-use crate::typeck::modules::graph::{
-    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
-};
+use crate::typeck::modules::graph::{ModuleGraph, ModuleGraphError, ModuleSyntaxProjection};
 use crate::typeck::modules::source::{
     CompileTimeSourceProvider, ResolvedModuleSource, root_module_id,
 };
@@ -327,17 +326,18 @@ impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
     fn parse_module(
         &self,
         module: &ResolvedModuleSource,
-    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+    ) -> Result<HirProgram, Vec<ModuleParseError>> {
         let source = &module.source.text;
         let source_id = module.source.source_id;
         let precheck = crate::syntax::precheck_errors(source);
         if !precheck.is_empty() {
             return Err(precheck
                 .into_iter()
-                .map(|message| ModuleSyntaxError {
+                .map(|message| ModuleParseError {
                     path: module.path.clone(),
                     span: module_span_from_position_message(source_id, &module.source, &message),
                     message,
+                    diagnostic: None,
                 })
                 .collect());
         }
@@ -347,10 +347,15 @@ impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
         if !diagnostics.is_empty() {
             return Err(diagnostics
                 .into_iter()
-                .map(|diagnostic| ModuleSyntaxError {
-                    path: module.path.clone(),
-                    message: format_syntax_diagnostic(source, diagnostic.clone()),
-                    span: Some(diagnostic.span),
+                .map(|diagnostic| {
+                    let span = Some(diagnostic.span);
+                    let message = format_syntax_diagnostic(source, diagnostic.clone());
+                    ModuleParseError {
+                        path: module.path.clone(),
+                        message,
+                        span,
+                        diagnostic: Some(diagnostic),
+                    }
                 })
                 .collect());
         }
@@ -360,8 +365,9 @@ impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
             errors
                 .into_iter()
                 .map(|error| {
-                    let span = error
-                        .diagnostic()
+                    let diagnostic = error.diagnostic().cloned();
+                    let span = diagnostic
+                        .as_ref()
                         .map(|diagnostic| diagnostic.span)
                         .or_else(|| {
                             error.span.map(|span| {
@@ -373,14 +379,15 @@ impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
                                 )
                             })
                         });
-                    let message = match error.diagnostic() {
+                    let message = match &diagnostic {
                         Some(diagnostic) => format_hir_diagnostic(source, diagnostic),
                         None => error.to_string(),
                     };
-                    ModuleSyntaxError {
+                    ModuleParseError {
                         path: module.path.clone(),
                         message,
                         span,
+                        diagnostic,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -389,10 +396,14 @@ impl ModuleSyntaxProjection for PipelineModuleSyntaxProjection {
             return Err(program
                 .diagnostics()
                 .iter()
-                .map(|diagnostic| ModuleSyntaxError {
-                    path: module.path.clone(),
-                    message: format_hir_diagnostic(source, diagnostic),
-                    span: Some(diagnostic.span),
+                .map(|diagnostic| {
+                    let message = format_hir_diagnostic(source, diagnostic);
+                    ModuleParseError {
+                        path: module.path.clone(),
+                        message,
+                        span: Some(diagnostic.span),
+                        diagnostic: Some(diagnostic.clone()),
+                    }
                 })
                 .collect());
         }
@@ -586,7 +597,7 @@ fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
     let mut types = Vec::new();
     for error in errors {
         match error {
-            ModuleGraphError::Syntax(error) => syntax.push(error.render()),
+            ModuleGraphError::Parse(error) => syntax.push(error.render()),
             ModuleGraphError::Type(error) => types.push(error),
         }
     }

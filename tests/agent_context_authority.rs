@@ -129,7 +129,7 @@ fn architecture_document_is_descriptive_and_commit_stamped() {
     assert!(ARCHITECTURE.contains("**Last verified commit**:"));
     assert!(ARCHITECTURE.contains("pipeline::compile_source"));
     assert!(ARCHITECTURE.contains("运行期不读取源码"));
-    assert!(ARCHITECTURE.contains("MORABC02 v7"));
+    assert!(ARCHITECTURE.contains("MORABC02 v8"));
     assert!(ARCHITECTURE.contains("已知边界"));
 
     validate_architecture_commit_stamp(ARCHITECTURE)

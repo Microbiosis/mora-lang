@@ -143,7 +143,7 @@ R0 已把 R5 后的守卫形态写成可执行清单；R5-3 完成相位退役�
 **同一变更集的文本与产物断言**
 
 - [x] `docs/core-kernel-contract.md` 的新签名、章节、依赖矩阵与删除清单被守卫逐字读取通过。
-- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 指向已验证提交 `fe9698e5c428711e69dfd572a95c6cb4627b5798`，由 `tests/agent_context_authority.rs` 校验其为 40-hex 合法提交且为 `HEAD` 祖先，并同步核对架构白名单表、A1–A12 交付物文件存在性与内容不变量。
+- [x] `docs/architecture-diagram.md` 的 `Last verified commit` 由 `tests/agent_context_authority.rs` 校验为 40-hex 合法提交且为 `HEAD` 祖先，并同步核对架构白名单表、A1–A12 交付物文件存在性与内容不变量（单一提交戳正本在文档头，不在正文复制哈希）。
 - [x] codec、守卫、契约、CHANGELOG 与测试分类已随 R5 及后续依赖收敛同步；R5 多提交偏离已登记于 ADR §13.1 与本计划 §3.0/§3.6/§8，不改写已发布历史。
 
 ## 4. 验收矩阵
@@ -173,22 +173,22 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 
 | ID | 最终判据 | 状态 | 可复现命令 / 实测结果 |
 |---|---|---|---|
-| A1 | 最终树结构与 frontend v2 依赖边 | PASS | `cargo test --test core_architecture_guard`：42 passed / 0 failed；`dependency_allowlist_edges_are_clean` 报告 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；旧栈与退役物理路径 16/16 不存在；生产 ModuleGraph 仍先于根 CST/HIR；`mir/control` 不保留 `lower_typed` re-export。 |
+| A1 | 最终树结构与 frontend v2 依赖边 | PASS | `cargo test --test core_architecture_guard`：48 passed / 0 failed；`dependency_allowlist_edges_are_clean` 报告 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；旧栈与退役物理路径 17/17 不存在；生产 ModuleGraph 仍先于根 CST/HIR；`mir/control` 不保留 `lower_typed` re-export。 |
 | A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `cargo test --test defect_probe_gates`：17 passed / 0 failed / 1 ignored helper；70/70 matched（36 Contract、10 Regression、23 Characterization、1 Known-defect；69 `any` + 1 `windows`，Windows 上 platform-skipped 0）。 |
 | A3 | 类型结论被消费，篡改 fail closed | PASS | `cargo test --test lowering_typed_results --test tensor_rules_v2 --test numeric_cast_result --test typeck_results_contract`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
-| A4 | Any/Unknown/Error census 与边界政策 | PARTIAL（守卫通过；122 处已审计 `rule_gap` 待清零） | `cargo test --test any_policy`（15/15）与 `cargo test --test hir_type_syntax`（5/5）通过：基线（含 `Type::Any`/`any_tensor`/`DeviceType::Any` 共 354 处/46 文件，当前 369 处/53 文件）全量分类，未审计新增 `Any` 失败，公共签名与 LSP Unknown/Error 边界通过；但 `src/typeck/lint/any_census.json` 仍存在 122 处已登记 `rule_gap` 且 `L3002` 未接入 CLI 入口（见 §8 未闭环缺口）。 |
+| A4 | Any/Unknown/Error census 与边界政策 | PASS | `cargo test --test any_policy`（18/18）与 `cargo test --test hir_type_syntax`（5/5）通过：`src/typeck/lint/any_census.json` 196 groups / 217 occurrences / 42 files 全部 `explicit_contract`，`rule_gap == 0`；未审计新增、隐式插入与过期台账均 fail closed；公共签名与 LSP Unknown/Error 边界通过；`L3002` `AnyDensityConfig` 已通过 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（见 §8 Phase 6 收口）。 |
 | A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | `cargo test --test cst_lossless --test cst_format --test cst_incremental --test hir_identity --test hir_clone --test lsp_incremental --test lsp_no_reparse`：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 7/7（含 partial 类型分析与 `L3001` warning 级别契约）、`lsp_no_reparse` 12/12。 |
 | A6 | 编译期卫生宏与预编译运行期 | PASS | `cargo test --test macro_hygiene --test runtime_precompiled_only`：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
-| A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `cargo test --test module_graph --test library_module_rules --test runtime_precompiled_only`：`module_graph` 27/27、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
-| A8 | 字节码 v7 round-trip 与 v6 拒绝 | PASS | `cargo test --test bytecode_v7`：2/2；v7 校验和/往返/零源码执行通过，checksum-valid v6 在载荷解码前拒绝。 |
+| A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `cargo test --test module_graph --test library_module_rules --test runtime_precompiled_only`：`module_graph` 28/28、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
+| A8 | 字节码 v8 round-trip 与 v6/v7 拒绝 | PASS | `cargo test --test bytecode_v7`：2/2；v8 校验和/往返/零源码执行通过，checksum-valid v6/v7 在载荷解码前拒绝（OD-2 Option A 自 v7 升级）。 |
 | A9 | 性能基线比较 | PASS | 可通过 `cargo build --release --bin mora`、`scripts/measure_example_memory.ps1` 与 `cargo test --all-targets -j 1 --no-fail-fast` 按需复现；2026-12-14 release build 41.95s（阈值 ≤60.506s），历史上 R5-4 干净 release 47.957s/1,562,578,944 bytes 与 49.121s/1,836,085,248 bytes、post-release 全量 333.566s（阈值 ≤517.108s）均低于计划阈值；详见 §4.4。 |
-| A10 | 测试迁移 manifest 算术与分类 | PASS | `cargo test --test frontend_rewrite_test_migration --test test_classification`：`frontend_rewrite_test_migration` 8/8、`test_classification` 4/4；2026-12-14 按 §4.3 规则 5 完成 R5 后一次性正式重置并随 `conformance_matrix` 与怀疑审计新增契约测试同步更新：`2173 - 34 + 648 = 2787`（ledger 805 条，覆盖 20 `eval_removed`、14 `repl_removed`、92 `migrated_to_new_frontend`、31 `semantic_change_replacement`、648 `added`，并直接针对实时源码树与基线 `31f4814` 执行规则 4 集合对账）；全量串行套件 311 result blocks / 2787 passed / 0 failed / 2 ignored。 |
+| A10 | 测试迁移 manifest 算术与分类 | PASS | `cargo test --test frontend_rewrite_test_migration --test test_classification`：`frontend_rewrite_test_migration` 8/8、`test_classification` 4/4；Phase 6（P6-1..P6-19）按分类新增测试并同步登记后：`2173 - 34 + 675 = 2814`（ledger 893 条，覆盖 20 `eval_removed`、14 `repl_removed`、151 `migrated_to_new_frontend`、33 `semantic_change_replacement`、675 `added`，并直接针对实时源码树与基线 `31f4814` 执行规则 4 集合对账）；全量串行套件 311 result blocks / 2814 passed / 0 failed / 2 ignored。 |
 | A11 | 构建/运行性能测量 | PASS | 可通过 `powershell -NoProfile -ExecutionPolicy Bypass -File scripts/measure_example_memory.ps1` 按需复现；2026-12-14 在 `df7569d` 上重测通过，release 构建与四个旗舰示例均 exit 0 且 PeakWorkingSet64 非零，详见 §4.4。 |
-| A12 | 文档与架构门禁 | PASS | `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority`：`core_architecture_guard` 42/42、`doc_link_hygiene` 2/2、`agent_context_authority` 7/7，合计 51 passed / 0 failed（连同 `test_classification` 4/4、`frontend_rewrite_test_migration` 8/8、`any_policy` 15/15 共 78 passed / 0 failed）。 |
+| A12 | 文档与架构门禁 | PASS | `cargo test --test core_architecture_guard --test doc_link_hygiene --test agent_context_authority`：`core_architecture_guard` 48/48、`doc_link_hygiene` 2/2、`agent_context_authority` 7/7，合计 57 passed / 0 failed（连同 `test_classification` 4/4、`frontend_rewrite_test_migration` 8/8、`any_policy` 18/18 共 87 passed / 0 failed）。 |
 
 附加验收证据（均可通过以下已提交命令按需复现）：
 
-- 全量串行套件：`cargo test --all-targets -j 1 --no-fail-fast` — 311 result blocks / 2787 passed / 0 failed / 2 ignored / 0 measured / 0 filtered，exit 0。
+- 全量串行套件：`cargo test --all-targets -j 1 --no-fail-fast` — 311 result blocks / 2814 passed / 0 failed / 2 ignored / 0 measured / 0 filtered，exit 0（Phase 6 P6-19 最终验收）。
 - 格式门禁：`cargo fmt --all -- --check` — exit 0。
 - 静态检查：`cargo clippy --all-targets --all-features -- -D warnings` — exit 0。
 - 编译检查：`cargo check --all-targets` — exit 0。
@@ -253,6 +253,8 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 
 `scripts/measure_example_memory.ps1` 在每次执行时都会先运行一次 `cargo build --release --bin mora`，再通过 `System.Diagnostics.Process` 直接运行 `target/release/mora.exe`，并在指定 `target/example-memory-measurement/<run>/`（gitignored）输出每个示例的 stdout/stderr 原始日志、JSON 测量记录与 `summary.md`。脚本同时保留存活期间采样与退出后原始属性值，取最大非零值，若两者均为 0 则直接失败，绝不把 0 声明为峰值。
 
+2026-12-15 Phase 6 P6-19 收口复测 `scripts/measure_example_memory.ps1`：exit 0，构建 self-check exit 0（PeakWorkingSet64 77,873,152 bytes）；LLM train/serve 1.114s / 23,134,208 bytes、AI compute DAG/autograd 0.652s / 180,072,448 bytes、Cloud HTTP/HTTPS/MCP 0.267s / 15,708,160 bytes、ML weights Safetensors/GGUF 0.197s / 12,308,480 bytes，四个旗舰示例均 exit 0；同轮串行全量套件 311 result blocks / 2814 passed / 0 failed / 2 ignored。
+
 ## 5. 风险与缓解
 
 | 风险 | 缓解 |
@@ -306,11 +308,12 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
-- R5：已完成；`MORABC02` v7、单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
-- R5-4 与 2026-12-14 计划一致性/怀疑审计复验：全量串行套件 311 result blocks / 2787 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy/conformance/stdlib/LSP 聚焦守卫均通过（注：A4 守卫通过但 122 处已登记 `rule_gap` 仍属未闭环缺口，见下方 Concerns）。
+- R5：已完成；R5-1 的 `MORABC02` v7 在 Phase 6 P6-14（OD-2 Option A）升级为 v8，单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
+- Phase 6（P6-1..P6-19）：已完成。`src/typeck/core` 成为唯一生产双向类型检查器（`src/typeck/hir_hm/` 已删除）；`TypeArena`（`TypeId`/`ShapeId`/`DeviceId`/`EffectRowId`/`NominalId`）与 `SymbolTable`/`SymbolId` 接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM（`SymId` 与裸 IR 符号字符串为 0）；`any_census.json` `rule_gap == 0`（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 接入 pipeline/CLI/LSP；ADR §4.2 `ModuleParseError` 对齐。最终验收记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`。
+- R5-4 与 2026-12-14 计划一致性/怀疑审计复验：全量串行套件 311 result blocks / 2787 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy/conformance/stdlib/LSP 聚焦守卫均通过。Phase 6 P6-19 收口后全量串行套件 311 result blocks / 2814 passed / 0 failed / 2 ignored，A4 转为 PASS 且 §8 四项 ADR 缺口已全部闭环。
 - Final Review Fix Round 1 与依赖收敛（`8ac9357`..`df7569d`）：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立数据/错误/JSON/numeric/builtin/version 契约迁入 `common`；宏层拆分至 `src/hir/macros/` 与 `src/macro/`；`value`/`flow` 折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`；永久白名单守卫达到 0 违规。
-- 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；运行期只消费预编译 `ControlProgram` v7。
+- 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；生产类型检查只走 `src/typeck/core` 双向核心；运行期只消费预编译 `ControlProgram` v8。
 - Git 提交与偏离记录：R5 未按原 Step 0 交互式 rebase 压成单一提交，而是作为有序提交序列落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 及后续依赖收敛/内存测量/预合并记录恢复 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不改写，偏离已登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)。此前分支上出现过一次未授权 R4-3 amend（`a2c59e8` 被 `5e08252` 替换），已于 2026-12-13 经授权历史清理提交 `9c3764e` 移除——当前 `main` 上 `a2c59e8` 是 `HEAD` 的祖先而 `5e08252` 不再位于分支历史中。
-- Concerns（区分**设计/范围边界**与**未闭环 ADR 架构缺口**，详见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/suspicion-audit-report.md`）：
+- Concerns（区分**设计/范围边界**与**已闭环 ADR 架构缺口**，历史记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/suspicion-audit-report.md`）：
   - **已登记设计/范围边界**：(1) LSP 独立 partial 类型分析通道（Normative ADR §9 特性，实现于 `typeck::elaborate::{elaborate_for_lsp, analyze_for_lsp, analyze_graph_module_for_lsp}` + `AnalysisSnapshot::from_results`，语法/HIR 降级失败仍 fail-closed）；(2) 路线图未实现项（非本次重写范围）：trait `out` 参数（P6-4）与编译期 `einsum`（P6-5）；(3) 守卫证明边界（ADR §3.1 / §13.1 #12）：常驻守卫只证明逻辑层 DAG 无环与显式 runtime 边界，不宣称 runtime 模块级 DAG 已证明。
-  - **已识别但尚未闭环的 ADR 缺口（不得误报为已关闭）**：(1) `src/typeck/core/` 双向检查核心与 `TypeArena`/`TypeId` 尚未接入生产 `elaborate.rs`/`hir_hm`/`TypeckResults`（ADR §4.1/§6.1/§6.2）；(2) `SymbolId`（`src/common/ids.rs`）尚未接入符号表、lowering 与字节码（ADR §4.1）；(3) `src/typeck/lint/any_census.json` 仍含 122 处已审计 `rule_gap` 且 `L3002` 模块密度 lint 尚未接入 CLI/pipeline 生产配置入口（ADR §6.3/§13.1 #3）；(4) ADR §4.2 提及的 `ModuleParseError` 在源码树中实现为 `ModuleError`（`src/typeck/modules/error.rs`）与 `ModuleGraphError`/`ModuleSyntaxError`（`src/typeck/modules/graph.rs`）。
+  - **Phase 6 已闭环的 ADR 缺口（P6-1..P6-19，全部有常驻守卫）**：(1) `src/typeck/core/` 双向核心已接管生产 `elaborate.rs`/`modules/hir.rs`，`hir_hm` 已删除，`TypeArena`/`TypeId` 已写入 `TypeckResults`（ADR §4.1/§6.1/§6.2）；(2) `SymbolId`/`SymbolTable` 已接入符号表、lowering、`MORABC02` v8 字节码与 VM，`GlobalMeta`/`CompiledPattern` 不再含裸字符串（ADR §4.1/§10）；(3) `src/typeck/lint/any_census.json` `rule_gap == 0`（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（ADR §6.3/§13.1 #3）；(4) ADR §4.2 `ModuleParseError` 定义于 `src/typeck/modules/graph.rs`（携带结构化 `Diagnostic`）并经 `ModuleGraphError::Parse` 暴露，`ModuleSyntaxError` 在 `src/` 为 0（ADR §4.2，OD-1 Option A）。

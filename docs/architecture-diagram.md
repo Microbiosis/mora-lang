@@ -4,11 +4,11 @@
 >
 > **Last verified commit**: `fe9698e5c428711e69dfd572a95c6cb4627b5798`
 >
-> **Verified by**: 2026-12-14 `main` 怀疑驱动计划一致性审计与修复：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings`、聚焦守卫（`core_architecture_guard`、`agent_context_authority`、`doc_link_hygiene`、`test_classification`、`frontend_rewrite_test_migration`、`any_policy`、`lsp_incremental`、`lsp_no_reparse`、`numeric_cast_result`）与串行全量套件（`cargo test --all-targets -j 1 --no-fail-fast`）；详见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/suspicion-audit-report.md`
+> **Verified by**: 2026-12-15 Phase 6 P6-19 收口验收：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings` 全部 exit 0；串行全量套件 `cargo test --all-targets -j 1 --no-fail-fast` 为 311 result blocks / 2814 passed / 0 failed / 2 ignored；`scripts/measure_example_memory.ps1` exit 0 且四个旗舰示例均 exit 0（PeakWorkingSet64 非零）。详见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`；历史 2026-12-14 依赖收敛/怀疑审计记录见 `suspicion-audit-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述已验证提交 `fe9698e5c428711e69dfd572a95c6cb4627b5798` 及其后续审计收口上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v7 → runtime）、预编译 `ControlProgram` v7 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
+本文档描述已验证提交 `fe9698e5c428711e69dfd572a95c6cb4627b5798` 及其后续审计收口上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v8 → runtime）、预编译 `ControlProgram` v8 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -31,12 +31,12 @@ flowchart TD
         CTRL_IR["mir/control/ir/（mod / inst / program）\nControlProgram / BasicBlock / ControlInst\nControlTerminator + Purity + verify_program"]
         LOWER["mir/control/lower/\nTypedHirProgram → ControlProgram 纯单向降出\n（scope / expr / stmt / pattern / kernel）"]
         OPT["mir/control/opt.rs\nOptLevel (0/1/2): CopyProp / GVN-CSE / LICM / DCE"]
-        CODEC["mir/control/codec/（mod / encode / decode）\nMORABC02 v7 确定性 LEB128 字节码编解码 + FNV-1a 校验\n旧版本在载荷解码前拒绝"]
+        CODEC["mir/control/codec/（mod / encode / decode）\nMORABC02 v8 确定性 LEB128 字节码编解码 + FNV-1a 校验\n旧版本在载荷解码前拒绝"]
     end
 
     subgraph TYPECK["静态类型检查层（单一求解器 + 单一检查入口）"]
         CHECK["typeck/elaborate.rs\nelaborate（唯一检查/装配入口）\n+ elaborate_for_lsp / analyze_for_lsp（独立 partial 快照）"]
-        HM["typeck/hir_hm/\nHIR 上的 HM 推断（约束产生 + 效果行不动点）"]
+        CORE["typeck/core/\n双向 check(expected) / infer() 核心\n（完整表达式/语句覆盖 + 效果行不动点）"]
         SOLVER["typeck/solver/\n前端中立的求解内核：unify / generalize / env / error / row / omega"]
         METHODS["typeck/methods/\n内建/方法/模块签名数据（唯一事实源）"]
         MODULES["typeck/modules/\nModuleGraph + SourceProvider\n编译期依赖闭合、可见性、导出签名与库模块规则"]
@@ -200,10 +200,10 @@ flowchart LR
     GRAPH --> CST["Tree 1: Red-Green CST\n(无损 Trivia + Error 恢复\n服务 mora fmt 与容错 LSP)"]
     CST --> HIR["Tree 2: Owned HIR\n(NodeId + HirSpan + MacroScopeSet)"]
     HIR --> MACRO["Compile-time Macro Expansion\n(fresh NodeId + ExpansionTable)"]
-    MACRO --> TYPECK["HIR HM + Omega + Trait/Module rules\n→ TypedHirProgram + common::TypeckResults"]
+    MACRO --> TYPECK["HIR 双向核心 + Omega + Trait/Module rules\n→ TypedHirProgram + common::TypeckResults"]
     TYPECK --> CTRL_LOW["Conclusion-driven Lowering\nTyped HIR + TypeckResults → ControlProgram\n→ verify_program"]
     CTRL_LOW --> CTRL_OPT["mir::control::optimize_program\n(OptLevel 0/1/2 + Perceus FBIP)"]
-    CTRL_OPT --> CODEC["MORABC02 v7\n确定性编解码 / 旧版本拒绝"]
+    CTRL_OPT --> CODEC["MORABC02 v8\n确定性编解码 / 旧版本拒绝"]
     CODEC --> VM_EXEC["runtime::vm::execute_program\n+ run_main_task (唯一执行管线)"]
     VM_EXEC --> IMP["ControlInst::Import\n仅查预编译模块表\n缺失即 fail closed"]
     VM_EXEC --> IO_SYS["file.* / exec.*\n(CheckedPath + virtual_cwd + AsyncIoReactor\n+ TaskContext 协作取消)"]
@@ -211,13 +211,13 @@ flowchart LR
 ```
 
 - **当前实现**：`mora build` 先由 `cli::bundle::collect_import_sources` 通过 `pipeline::discover_module_imports` 词法预收集传递 import 源码，再进入 `pipeline::compile_source`；后者由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块。pipeline 按拓扑序调用顶层 `r#macro` 层准备导入模块模板，LSP 对分析快照执行相同编排。图解析返回后才由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出，随后走宏展开 → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定 pipeline 与 bundle 生产入口的该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
-- **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v7；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
+- **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v8；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
 - **尚未进入当前管线（非本次重写范围）**：trait `out` 参数（P6-4）与编译期 `einsum`（P6-5）仍属独立 P6 路线图，不得当作已实现能力。
 - **已知边界**：
   1. **LSP 独立 partial 分析通道（Normative ADR §9 设计特性）**：由 `typeck::elaborate::{elaborate_for_lsp, analyze_for_lsp, analyze_graph_module_for_lsp}` 与 `AnalysisSnapshot::from_results` 在类型分析层实现，跳过 `TypedHirProgram` 全覆盖门禁且不进入生产 lowering，在存在类型错误时仍保留其余合法绑定的只读快照并过滤恢复值；语法/HIR 降级失败（`parse_hir_from_cst` 返回 `Err`）仍 fail-closed 为空 HIR（保留诊断）。
   2. **路线图未实现项**：trait `out` 与 `einsum` 尚未实现（见上）。
   3. **守卫证明边界（ADR §3.1 / §13.1 #12）**：常驻守卫只证明 12 个逻辑层 DAG 无环与显式 runtime 边界，不宣称 runtime 模块级 DAG 已证明。
-- **已登记未闭环缺口**：`src/typeck/core/` 双向检查核心与 `TypeArena`/`TypeId` 尚未接入生产 `elaborate.rs`/`hir_hm`/`TypeckResults`（生产仍以 `hir_hm` + 克隆 `Type` 运行）；`SymbolId` 尚未接入符号表/lowering/字节码；`src/typeck/lint/any_census.json` 仍保留 122 处已审计 `rule_gap` 且 `L3002` 模块密度 lint 尚未接入 CLI 入口；当前管线无源码编译回退，phase/ALLOW 已退役，完整 ADR 依赖白名单守卫保持 0 违规。
+- **Phase 6 收口状态**：生产类型检查只走 `src/typeck/core` 双向核心（`hir_hm` 已删除）；`TypeArena`/`TypeId` 与 `SymbolId` 已接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM；`src/typeck/lint/any_census.json` 的 `rule_gap` 为 0（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线；ADR §4.2 `ModuleParseError` 在 `src/typeck/modules/graph.rs` 定义并通过 `ModuleGraphError::Parse` 保留结构化 `Diagnostic`。当前管线无源码编译回退，phase/ALLOW 已退役，完整 ADR 依赖白名单守卫保持 0 违规。
 ---
 
 ## 三、LSP 架构（`mora-lsp`）
@@ -237,11 +237,11 @@ flowchart LR
 | ModuleGraph | [typeck/modules/graph.rs](../src/typeck/modules/graph.rs)、[typeck/modules/source.rs](../src/typeck/modules/source.rs)、[syntax/imports.rs](../src/syntax/imports.rs)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/module_graph.rs`、`tests/library_module_rules.rs`、`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir`、`tests/w4_mora_build_single_binary.rs::w4_mora_build_resolves_import_cycles_before_invalid_root_syntax` |
 | CST 解析 | [pipeline.rs](../src/pipeline.rs)、[syntax/parser.rs](../src/syntax/parser.rs)、[syntax/literal.rs](../src/syntax/literal.rs) | `tests/cst_parse.rs`、`tests/cst_lossless.rs`、`tests/parser_recovery.rs`、`tests/cutover_v2.rs` |
 | HIR 与宏展开 | [hir/lower/mod.rs](../src/hir/lower/mod.rs)、[hir/macros](../src/hir/macros)、[macro](../src/macro) | `tests/hir_lower.rs`、`tests/macro_hygiene.rs`、`tests/module_graph.rs` |
-| 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[common/results.rs](../src/common/results.rs) | `tests/hir_hm_*`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |
+| 类型精化 | [typeck/elaborate.rs](../src/typeck/elaborate.rs)、[typeck/core/](../src/typeck/core)、[common/results.rs](../src/common/results.rs) | `tests/bidirectional_typeck.rs`、`tests/strong_typing.rs`、`tests/typeck_results_contract.rs` |
 | Control SSA lowering | [mir/control/lower/mod.rs](../src/mir/control/lower/mod.rs) | `tests/lowering_new_path.rs`、`tests/lowering_typed_results.rs` |
 | 优化与校验 | [mir/control/opt.rs](../src/mir/control/opt.rs)、[mir/control/ir](../src/mir/control/ir) | `tests/opt_*`、`tests/ssa_*` |
 | VM 执行 | [runtime/vm/mod.rs](../src/runtime/vm/mod.rs) | `tests/runtime_precompiled_only.rs`、`tests/w2_*`、`tests/w4_*`、`tests/p6_*` |
-| 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`（含词法收集先于根解析回归）、codec v7 单测 |
+| 字节码与打包 | [mir/control/codec](../src/mir/control/codec)、[cli/bundle.rs](../src/cli/bundle.rs) | `tests/w4_mora_build_single_binary.rs`（含词法收集先于根解析回归）、codec v8 单测 |
 | LSP | [lsp/server.rs](../src/lsp/server.rs)、[lsp/document.rs](../src/lsp/document.rs) | `tests/lsp_*`、`tests/cst_lsp_incremental.rs` |
 | R5-4 最终验收与历史清理复验 | 代码基线 `8ac935729d9aa8512866ba3ac8beb7ad846a5d90`（清理记录 `9c3764e`） | 历史阶段报告见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/task-R5-4-report.md` 与 `history-cleanup-record.md`；当时位于被忽略的 `target/` 下的构建日志已由授权构建清理脚本移除 |
 | 2026-12-14 依赖收敛、计划一致性与怀疑审计复验 | 已验证代码提交 `fe9698e5c428711e69dfd572a95c6cb4627b5798` | 汇总见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/suspicion-audit-report.md`、`integration-progress.md` 与 `plan-conformance-fix-report.md`；所有数值可通过已提交命令按需复现：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings`、`cargo test --all-targets -j 1 --no-fail-fast`、`scripts/measure_example_memory.ps1` 与各聚焦守卫 |

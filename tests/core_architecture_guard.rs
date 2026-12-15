@@ -3088,3 +3088,43 @@ fn l3002_density_config_routes_through_pipeline_and_cli_only() {
         "LSP diagnostics must surface warning diagnostics from the analysis snapshot"
     );
 }
+
+#[test]
+fn module_parse_error_matches_adr_4_2_and_no_module_syntax_error_remains() {
+    let files = src_files();
+    let defs = definition_lines_containing(&files, "pub struct ModuleParseError");
+    assert_eq!(
+        defs.len(),
+        1,
+        "expected 1 ModuleParseError definition: {defs:?}"
+    );
+    assert_eq!(defs[0].0, "src/typeck/modules/graph.rs");
+    for file in &files {
+        assert_eq!(
+            file.count_lines_with("ModuleSyntaxError"),
+            0,
+            "renamed ModuleSyntaxError remains in {}",
+            file.rel
+        );
+    }
+}
+
+#[test]
+fn typeck_results_stores_interned_ids_and_l3002_is_wired() {
+    let results = read_text("src/common/results.rs");
+    for required in [
+        "arena: TypeArena",
+        "symbols: SymbolTable",
+        "HashMap<K, TypeId>",
+        "HashMap<K, EffectRowId>",
+    ] {
+        assert!(
+            results.contains(required),
+            "TypeckResults must store interned IDs ({required})"
+        );
+    }
+    let pipeline = read_text("src/pipeline.rs");
+    assert!(pipeline.contains("AnyDensityConfig"));
+    let main_rs = read_text("src/main.rs");
+    assert!(main_rs.contains("--any-density-config"));
+}

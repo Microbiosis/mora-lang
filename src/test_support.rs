@@ -84,17 +84,18 @@ impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxP
     fn parse_module(
         &self,
         module: &crate::typeck::modules::source::ResolvedModuleSource,
-    ) -> Result<crate::hir::HirProgram, Vec<crate::typeck::modules::graph::ModuleSyntaxError>> {
+    ) -> Result<crate::hir::HirProgram, Vec<crate::typeck::modules::graph::ModuleParseError>> {
         let source = &module.source.text;
         let source_id = module.source.source_id;
         let precheck = crate::syntax::precheck_errors(source);
         if !precheck.is_empty() {
             return Err(precheck
                 .into_iter()
-                .map(|message| crate::typeck::modules::graph::ModuleSyntaxError {
+                .map(|message| crate::typeck::modules::graph::ModuleParseError {
                     path: module.path.clone(),
                     span: test_span_from_position_message(source_id, &module.source, &message),
                     message,
+                    diagnostic: None,
                 })
                 .collect());
         }
@@ -104,13 +105,15 @@ impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxP
         if !diagnostics.is_empty() {
             return Err(diagnostics
                 .into_iter()
-                .map(
-                    |diagnostic| crate::typeck::modules::graph::ModuleSyntaxError {
+                .map(|diagnostic| {
+                    let message = test_format_syntax_diagnostic(&module.source, &diagnostic);
+                    crate::typeck::modules::graph::ModuleParseError {
                         path: module.path.clone(),
-                        message: test_format_syntax_diagnostic(&module.source, &diagnostic),
+                        message,
                         span: Some(diagnostic.span),
-                    },
-                )
+                        diagnostic: Some(diagnostic),
+                    }
+                })
                 .collect());
         }
 
@@ -119,8 +122,9 @@ impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxP
             errors
                 .into_iter()
                 .map(|error| {
-                    let span = error
-                        .diagnostic()
+                    let diagnostic = error.diagnostic().cloned();
+                    let span = diagnostic
+                        .as_ref()
                         .map(|diagnostic| diagnostic.span)
                         .or_else(|| {
                             error.span.map(|span| {
@@ -132,14 +136,15 @@ impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxP
                                 )
                             })
                         });
-                    let message = match error.diagnostic() {
+                    let message = match &diagnostic {
                         Some(diagnostic) => test_format_hir_diagnostic(&module.source, diagnostic),
                         None => error.to_string(),
                     };
-                    crate::typeck::modules::graph::ModuleSyntaxError {
+                    crate::typeck::modules::graph::ModuleParseError {
                         path: module.path.clone(),
                         message,
                         span,
+                        diagnostic,
                     }
                 })
                 .collect::<Vec<_>>()
@@ -148,13 +153,15 @@ impl crate::typeck::modules::graph::ModuleSyntaxProjection for TestModuleSyntaxP
             return Err(program
                 .diagnostics()
                 .iter()
-                .map(
-                    |diagnostic| crate::typeck::modules::graph::ModuleSyntaxError {
+                .map(|diagnostic| {
+                    let message = test_format_hir_diagnostic(&module.source, diagnostic);
+                    crate::typeck::modules::graph::ModuleParseError {
                         path: module.path.clone(),
-                        message: test_format_hir_diagnostic(&module.source, diagnostic),
+                        message,
                         span: Some(diagnostic.span),
-                    },
-                )
+                        diagnostic: Some(diagnostic.clone()),
+                    }
+                })
                 .collect());
         }
         Ok(program)

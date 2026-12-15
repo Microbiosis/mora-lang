@@ -26,12 +26,15 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 - 旧前端栈与迁移期对照门禁测试已全部删除；生产只使用 v2 无损解析器。`task` / `import` / `then` / `end` / `do` 都是普通标识符，具名 `task`、`import`、`then` 分支、无花括号 `end` 块与 `do … end` 块全部拒绝，不保留第二套前端入口或兼容分支。
 - 语言类型数据模型位于 src/common/types/，TypeckResults 位于 src/common/results.rs；核心文件按职责拆分，
   完整依赖白名单、旧栈符号与旧栈路径均由常驻守卫严格断言。
+- 生产类型检查只走 `src/typeck/core` 双向核心（`check(expected)` / `infer()` + HM 泛化），`src/typeck/hir_hm/` 已删除；
+  `TypeArena`/`TypeId` 与 `SymbolId` 是 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM 的稳定身份，
+  `GlobalMeta`/`CompiledPattern` 不携带裸符号字符串。
 
 ## 2. 唯一执行管线（7 段 + owner）
 
 | 段 | 职责 | 输入 -> 输出 | owner（模块） | 当前状态 |
 |---|---|---|---|---|
-| 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
+| 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝；解析错误由 `ModuleParseError` 保留结构化 `Diagnostic`/`SourceSpan`（ADR §4.2） |
 | 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/hir/macros/、src/macro/；pipeline/LSP 编排 | 已定稿：模板数据归 HIR，展开/hygiene 算法归顶层 macro 层；宏不重新解析 CST |
 | 4 | elaborate（类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/core/、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed（经 `typeck::core` 双向核心），LSP 使用独立 partial 快照（`analyze_for_lsp` / `analyze_graph_module_for_lsp`）；`TypeArena`/`TypeId` 结论侧表已由 core 写入 |
@@ -82,6 +85,10 @@ pub struct ModuleGraph { /* stable ModuleId graph + deterministic topological or
 pub fn execute_program(prog: Arc<ControlProgram>, core: &mut CoreRuntime) -> MoraResult<(Value, ModuleGlobals)>;
 pub fn run_main_task(prog: Arc<ControlProgram>, globals: ModuleGlobals, core: &mut CoreRuntime) -> MoraResult<Value>;
 ~~~
+
+模块解析错误契约（ADR §4.2）：`ModuleParseError { path, message, span: Option<SourceSpan>, diagnostic: Option<Diagnostic> }`
+定义于 `src/typeck/modules/graph.rs` 并由 `src/typeck/modules/mod.rs` re-export；`ModuleGraphError::Parse(ModuleParseError)`
+保留结构化诊断与源码位置，`ModuleSyntaxError` 不再是公开错误名。
 
 宏展开由顶层 `r#macro::expand_macros(hir, ids)` 在类型检查与 lowering 之前执行，pipeline 与 LSP 显式编排；
 中立模板数据位于 `src/hir/macros/`，typeck 不依赖宏算法层：
@@ -330,9 +337,12 @@ tests/compile_differential.rs。
 | 核心四组超大文件 | 0 个（预算 2000 有效行/文件） |
 | runtime 有效行 | 不超过 RUNTIME_BASELINE（只降不增） |
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
-| TypeckResults | 唯一中立容器 home 为 src/common/results.rs；lowering 缺失结论时 fail closed |
+| TypeckResults | 唯一中立容器 home 为 src/common/results.rs；拥有 TypeArena + SymbolTable，结论以 TypeId/EffectRowId 等 ID 侧表存储；lowering 缺失结论时 fail closed |
+| TypeArena / SymbolId | solver、TypeckResults、lowering、MORABC02 v8 字节码与 VM 消费 TypeId/SymbolId；SymId 与裸 IR 符号字符串为 0 |
+| any 审计与 L3002 | src/typeck/lint/any_census.json 196 groups / 217 occurrences / 42 files 全为 explicit_contract，rule_gap == 0；L3002 经 elaborate/pipeline/CLI --any-density-config/LSP 接线 |
+| 模块解析错误 | ADR §4.2 ModuleParseError 定义于 src/typeck/modules/graph.rs，ModuleGraphError::Parse 保留 Diagnostic/SourceSpan；src/ 中 ModuleSyntaxError 为 0 |
 | 完整依赖白名单 | 未列生产边、未知层、生产 test_support 边与逻辑环全部为 0 |
-| 旧栈符号/路径 | 符号 4 类严格 0；路径 16/16 不存在；迁移期门禁 9/9 不存在 |
+| 旧栈符号/路径 | 符号 5 类严格 0；路径 17/17 不存在；迁移期门禁 9/9 不存在 |
 
 ## 11. 常驻结构判据
 

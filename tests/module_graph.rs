@@ -12,10 +12,9 @@ use mora::hir::HirProgram;
 use mora::mir::control::OptLevel;
 use mora::pipeline::{PipelineError, compile_source_with_diagnostics, prepare_module_graph};
 use mora::test_support::{TempDir, TestModuleSyntaxProjection};
+use mora::typeck::modules::ModuleParseError;
 use mora::typeck::modules::VirtualModules;
-use mora::typeck::modules::graph::{
-    ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
-};
+use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError, ModuleSyntaxProjection};
 use mora::typeck::modules::source::{
     CompileTimeSourceProvider, ModuleSourceProvider, ResolvedModuleSource, SourceKind,
     SourceResolutionError, stable_module_id,
@@ -76,7 +75,7 @@ impl ModuleSyntaxProjection for RecordingProjection {
     fn parse_module(
         &self,
         module: &ResolvedModuleSource,
-    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
+    ) -> Result<HirProgram, Vec<ModuleParseError>> {
         self.events
             .borrow_mut()
             .push(format!("parse:{}", module.path));
@@ -127,11 +126,12 @@ impl ModuleSyntaxProjection for FailingProjection {
     fn parse_module(
         &self,
         module: &ResolvedModuleSource,
-    ) -> Result<HirProgram, Vec<ModuleSyntaxError>> {
-        Err(vec![ModuleSyntaxError {
+    ) -> Result<HirProgram, Vec<ModuleParseError>> {
+        Err(vec![ModuleParseError {
             path: module.path.clone(),
             message: "projected syntax failure".to_string(),
             span: Some(SourceSpan::new(SourceId::new(777), 2, 5)),
+            diagnostic: None,
         }])
     }
 }
@@ -148,8 +148,8 @@ fn graph_preserves_projected_syntax_errors() {
     )
     .expect_err("projected syntax failures must fail graph resolution");
     assert_eq!(errors.len(), 1, "{errors:?}");
-    let ModuleGraphError::Syntax(error) = &errors[0] else {
-        panic!("projected parse failures must remain graph syntax errors: {errors:?}");
+    let ModuleGraphError::Parse(error) = &errors[0] else {
+        panic!("projected parse failures must remain graph parse errors: {errors:?}");
     };
     assert_eq!(error.path, "broken");
     assert_eq!(error.message, "projected syntax failure");

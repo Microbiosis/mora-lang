@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `fe9698e5c428711e69dfd572a95c6cb4627b5798`
+> **Last verified commit**: `492cf6a3b98f670cecfe7f5aa7c8874de93681f0`
 >
 > **Verified by**: 2026-12-15 Phase 6 P6-19 收口验收：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings` 全部 exit 0；串行全量套件 `cargo test --all-targets -j 1 --no-fail-fast` 为 311 result blocks / 2814 passed / 0 failed / 2 ignored；`scripts/measure_example_memory.ps1` exit 0 且四个旗舰示例均 exit 0（PeakWorkingSet64 非零）。详见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`；历史 2026-12-14 依赖收敛/怀疑审计记录见 `suspicion-audit-report.md`
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述已验证提交 `fe9698e5c428711e69dfd572a95c6cb4627b5798` 及其后续审计收口上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v8 → runtime）、预编译 `ControlProgram` v8 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
+本文档描述已验证提交 `492cf6a3b98f670cecfe7f5aa7c8874de93681f0` 及其后续收口上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v8 → runtime）、预编译 `ControlProgram` v8 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
 
 ---
 

@@ -2,7 +2,7 @@
 
 **Status**: Descriptive（实施计划，非契约）
 
-**Last verified commit**: `fe9698e5c428711e69dfd572a95c6cb4627b5798`（2026-12-14 在 `main` 上完成依赖白名单收敛、计划一致性修复、ADR §16.2 闭环与怀疑审计对齐；本文不嵌入自引用提交哈希）
+**Last verified commit**: `492cf6a3b98f670cecfe7f5aa7c8874de93681f0`（2026-12-15 在 `main` 上完成 Phase 6 P6-19 收口：ADR §4.2 `ModuleParseError` 对齐、常驻 Phase 6 守卫、living docs 与全量验收；本文不嵌入自引用提交哈希）
 
 **Decision**: [ADR-frontend-type-system-rewrite](decisions/frontend-type-system-rewrite.md)
 

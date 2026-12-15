@@ -413,6 +413,9 @@ pub struct Checker<'arena> {
     pub(super) callable_decls: HashSet<String>,
     pub(super) builtin_value_names: HashSet<String>,
     pub(super) return_targets: Vec<Type>,
+    /// `(loop_depth, return_targets.len())` snapshots of enclosing `defer` bodies.
+    pub(super) defer_frames: Vec<(usize, usize)>,
+    pub(super) loop_depth: usize,
     pub(super) expr_depth: usize,
     pub(super) depth_error_reported: bool,
     /// Caller-supplied `Meta` ids mapped onto checker-internal metavariables.
@@ -501,6 +504,8 @@ impl<'arena> Checker<'arena> {
             callable_decls: HashSet::new(),
             builtin_value_names: HashSet::new(),
             return_targets: Vec::new(),
+            defer_frames: Vec::new(),
+            loop_depth: 0,
             expr_depth: 0,
             depth_error_reported: false,
             foreign_metas: HashMap::new(),

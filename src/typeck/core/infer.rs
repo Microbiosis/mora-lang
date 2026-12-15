@@ -1701,7 +1701,10 @@ impl Checker<'_> {
                 ty
             }
             HirStmtKind::Defer { body } => {
+                self.defer_frames
+                    .push((self.loop_depth, self.return_targets.len()));
                 let _ = self.infer_stmt_or_recover(body);
+                self.defer_frames.pop();
                 Ok(Type::Nil)
             }
             HirStmtKind::Parallel { body } | HirStmtKind::Worker { body, .. } => {
@@ -1741,9 +1744,25 @@ impl Checker<'_> {
             | HirStmtKind::Use(_)
             | HirStmtKind::EffectSig { .. }
             | HirStmtKind::Commit
-            | HirStmtKind::Rollback
-            | HirStmtKind::Break { .. }
-            | HirStmtKind::Continue { .. } => Ok(Type::Nil),
+            | HirStmtKind::Rollback => Ok(Type::Nil),
+            HirStmtKind::Break { .. } | HirStmtKind::Continue { .. } => {
+                let label = match &stmt.kind {
+                    HirStmtKind::Break { .. } => "break",
+                    _ => "continue",
+                };
+                if let Some(&(loop_depth, _)) = self.defer_frames.last()
+                    && self.loop_depth <= loop_depth
+                {
+                    self.push_hm_error(
+                        crate::typeck::core::prelude::HmTypeError::UnificationFailure {
+                            expected: format!("`{label}` outside a defer body"),
+                            got: format!("`{label}` escaping a defer body"),
+                            span: Some(stmt.span.span),
+                        },
+                    );
+                }
+                Ok(Type::Nil)
+            }
         }
     }
 

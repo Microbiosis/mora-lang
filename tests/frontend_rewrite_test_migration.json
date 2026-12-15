@@ -6235,6 +6235,13 @@
       "added_kind": "new_coverage",
       "reason": "ADR §7 function and tuple type syntax coverage for arrow types, effect rows, custom effect labels, and tuple annotations.",
       "related_item": "ADR §7 function_type / tuple return type"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_rejects_control_flow_escaping_defer_bodies",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-9 defer escape validation: return/break/continue crossing a defer boundary are rejected while nested loop/closure control flow remains legal.",
+      "related_item": "Phase 6 P6-9 defer escape validation"
     }
   ]
 }

@@ -264,6 +264,15 @@ impl Checker<'_> {
     /// 值类型 Unknown / 未覆盖时只遍历不约束：未覆盖构造（方法调用、match、
     /// 闭包等）的结论不能当作真实返回类型去卡注解。
     pub(super) fn infer_return(&mut self, value: Option<&HirExpr>, span: Span) -> Type {
+        if let Some(&(_, return_depth)) = self.defer_frames.last()
+            && self.return_targets.len() <= return_depth
+        {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: "`return` outside a defer body".to_string(),
+                got: "`return` escaping a defer body".to_string(),
+                span: Some(span),
+            });
+        }
         let Some(target) = self.return_targets.last().cloned() else {
             // 程序顶层的 `return`：旧检查器拒绝（运行期它会静默终止程序、吞掉后续语句）。
             self.push_hm_error(HmTypeError::UnificationFailure {
@@ -413,7 +422,9 @@ impl Checker<'_> {
             );
         }
         self.push_scope();
+        self.loop_depth += 1;
         let _ = self.infer_stmt_or_recover(body);
+        self.loop_depth = self.loop_depth.saturating_sub(1);
         self.pop_scope();
         Type::Nil
     }
@@ -431,7 +442,9 @@ impl Checker<'_> {
                 callable: None,
             },
         );
+        self.loop_depth += 1;
         let _ = self.infer_stmt_or_recover(body);
+        self.loop_depth = self.loop_depth.saturating_sub(1);
         self.pop_scope();
         Type::Nil
     }

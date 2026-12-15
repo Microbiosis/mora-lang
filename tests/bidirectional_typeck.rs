@@ -858,6 +858,31 @@ let h: task_handle<int> = spawn apply_int(fn(x) { x }, 7)
 }
 
 #[test]
+fn core_rejects_control_flow_escaping_defer_bodies() {
+    for src in [
+        "fn f() -> int { defer { return 1 } return 0 }",
+        "fn f() -> int { while true { defer { break } break } return 0 }",
+        "fn f() -> int { while true { defer { continue } break } return 0 }",
+    ] {
+        let mut ids = NodeIdGen::new();
+        let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+        let out = mora::typeck::core::check_program(&program);
+        assert!(
+            !out.errors.is_empty(),
+            "control flow escaping a defer body must be rejected: {src}"
+        );
+    }
+    let mut ids = NodeIdGen::new();
+    let allowed = mora::hir::parse_hir(
+        "fn f() -> int {\n  defer { let g = fn() { return 1 } }\n  while true {\n    defer { while true { break } }\n    break\n  }\n  return 0\n}",
+        &mut ids,
+    )
+    .expect("parse");
+    let out = mora::typeck::core::check_program(&allowed);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+}
+
+#[test]
 fn core_rejects_unpack_skolem_escape_and_checks_statements() {
     let mut ids = NodeIdGen::new();
     let escape_src = r#"

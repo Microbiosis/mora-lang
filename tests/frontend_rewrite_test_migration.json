@@ -5703,6 +5703,20 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-16 verifies all G4 tensor, container, and concurrency method files have zero rule_gap Any occurrences after fresh type variable, DeviceType::Var, and DynTensor widening rules.",
       "related_item": "Phase 6 P6-16 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/any_policy.rs::l3002_any_density_config_is_wired_through_pipeline_and_cli",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-18 verifies L3002 AnyDensityConfig density lint flows through pipeline check_source_with_options, CLI --any-density-config for --check and direct file runs, and LSP AnalysisSnapshot warnings.",
+      "related_item": "Phase 6 P6-18 / ADR §6.3"
+    },
+    {
+      "test_name": "tests/core_architecture_guard.rs::l3002_density_config_routes_through_pipeline_and_cli_only",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Phase 6 P6-18 guards that AnyDensityConfig, CompileOptions, with-options pipeline entrypoints, elaborate density wiring, CLI flag routing, and LSP diagnostic consumption stay wired without app->typeck imports.",
+      "related_item": "Phase 6 P6-18 / ADR §6.3"
     }
   ]
 }

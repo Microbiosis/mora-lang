@@ -2068,6 +2068,46 @@
       "classification": "explicit_contract",
       "reason": "JSON projection is an explicit dynamic object boundary.",
       "baseline": false
+    },
+    {
+      "path": "src/typeck/lint/any_density.rs",
+      "line": 602,
+      "constructor": "type_any",
+      "snippet": "Type::Any => 1,",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "L3002 HIR density counter matches the explicit dynamic any boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/lint/any_density.rs",
+      "line": 608,
+      "constructor": "type_any",
+      "snippet": "if matches!(**dtype, Type::Any)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "L3002 HIR density counter recognizes the explicit dynamic tensor element boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/lint/any_density.rs",
+      "line": 610,
+      "constructor": "device_any",
+      "snippet": "&& matches!(device, DeviceType::Any)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "L3002 HIR density counter recognizes the explicit dynamic tensor device boundary.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/lint/any_density.rs",
+      "line": 640,
+      "constructor": "device_any",
+      "snippet": "usize::from(matches!(device, DeviceType::Any))",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "L3002 HIR density counter matches the explicit dynamic device boundary.",
+      "baseline": false
     }
   ]
 }

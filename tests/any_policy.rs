@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 222);
-    assert_eq!(census.file_counts.len(), 42);
+    assert_eq!(census.occurrences.len(), 226);
+    assert_eq!(census.file_counts.len(), 43);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 222);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 222);
-    assert_eq!(census.file_counts.len(), 42);
+    assert_eq!(census.occurrences.len(), 226);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 226);
+    assert_eq!(census.file_counts.len(), 43);
 }
 
 #[test]
@@ -201,7 +201,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
         0,
         "ADR §6.3 & §13.1 #3 require zero rule_gap Any occurrences in src/"
     );
-    assert_eq!(counts.values().sum::<usize>(), 222);
+    assert_eq!(counts.values().sum::<usize>(), 226);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -651,4 +651,106 @@ fn default_and_custom_density_limits_emit_l3002_deterministically() {
         "zero rule_gap census must emit no density warnings: {diagnostics:?}"
     );
     assert_eq!(diagnostics, census.lint(&tightened));
+}
+
+#[test]
+fn l3002_any_density_config_is_wired_through_pipeline_and_cli() {
+    let dir = TempDir::new("p6_l3002_cli_");
+    let config_json = r#"{"schema_version":1,"default_max":1,"module_limits":{}}"#;
+    let cfg_path = dir.path().join("any_density.json");
+    std::fs::write(&cfg_path, config_json).expect("write config");
+    let source = "let a: any = 1\nlet b: any = 2\n";
+    let src_path = dir.path().join("dense.mora");
+    std::fs::write(&src_path, source).expect("write source");
+
+    let config = mora::pipeline::AnyDensityConfig::from_json(config_json).expect("config");
+    let options = mora::pipeline::CompileOptions {
+        opt: mora::pipeline::OptLevel::None,
+        any_density: config,
+        module_path: Some("dense.mora".to_string()),
+    };
+    let (typed, _) = mora::pipeline::check_source_with_options(source, None, &options)
+        .expect("dense module typechecks with a non-blocking L3002 warning");
+    let pipeline_warning = typed
+        .program()
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "L3002")
+        .unwrap_or_else(|| {
+            panic!(
+                "pipeline must surface L3002 on the typed program: {:?}",
+                typed.program().diagnostics()
+            )
+        });
+    assert_eq!(pipeline_warning.severity, Severity::Warning);
+
+    let check = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg("--any-density-config")
+        .arg(&cfg_path)
+        .arg("--check")
+        .arg(&src_path)
+        .output()
+        .expect("run mora --check");
+    assert!(
+        check.status.success(),
+        "L3002 warning must not fail exit code: {}\n{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let check_stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(
+        check_stderr.contains("L3002"),
+        "expected L3002 diagnostic on --check stderr, got:\n{check_stderr}"
+    );
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg(format!("--any-density-config={}", cfg_path.display()))
+        .arg(&src_path)
+        .output()
+        .expect("run mora direct file");
+    assert!(
+        run.status.success(),
+        "direct run must succeed with a warning only: {}\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let run_stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        run_stderr.contains("L3002"),
+        "expected L3002 diagnostic on direct-run stderr, got:\n{run_stderr}"
+    );
+
+    let missing = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg("--any-density-config")
+        .arg(dir.path().join("missing.json"))
+        .arg("--check")
+        .arg(&src_path)
+        .output()
+        .expect("run mora with missing config");
+    assert_eq!(
+        missing.status.code(),
+        Some(2),
+        "missing density config must fail with exit code 2"
+    );
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("mora:"),
+        "missing density config must report a clean error"
+    );
+
+    // LSP analysis uses the default density policy and surfaces L3002 as a Warning.
+    let lsp_source: String = (0..33).map(|i| format!("let v{i}: any = {i}\n")).collect();
+    let cache = mora::lsp::analysis::CachedDocumentTree::open("dense.mora", lsp_source);
+    let lsp_diagnostics = &cache
+        .module("dense.mora")
+        .expect("cached dense module")
+        .tree
+        .snapshot
+        .diagnostics;
+    let lsp_l3002 = lsp_diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("L3002"))
+        .unwrap_or_else(|| {
+            panic!("expected L3002 warning in LSP AnalysisSnapshot: {lsp_diagnostics:?}")
+        });
+    assert_eq!(lsp_l3002.severity, 2, "L3002 must surface as LSP Warning");
 }

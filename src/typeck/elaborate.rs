@@ -28,6 +28,7 @@ use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
 use crate::typeck::hir_hm;
+use crate::typeck::lint::any_density::{AnyDensityConfig, lint_hir_any_density};
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
@@ -41,8 +42,21 @@ pub fn elaborate(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
+    elaborate_with_density_config(hir, modules, "<root>", &AnyDensityConfig::default())
+}
+
+/// Elaborate with an explicit per-module `any` density policy (L3002).
+///
+/// L3002 diagnostics are warnings recorded on the typed program; they never block
+/// lowering or change the error channel.
+pub(crate) fn elaborate_with_density_config(
+    hir: HirProgram,
+    modules: Option<&VirtualModules>,
+    module_path: &str,
+    density: &AnyDensityConfig,
+) -> Result<TypedHirProgram, Vec<TypeError>> {
     let output = hir_hm::infer_program_with_modules(&hir, modules);
-    finish_elaborate(hir, output)
+    finish_elaborate(hir, output, module_path, density)
 }
 
 /// 编译**导入模块体**的检查/装配入口。
@@ -54,8 +68,7 @@ pub fn elaborate_imported(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let output = hir_hm::infer_program_with_modules(&hir, modules);
-    finish_elaborate(hir, output)
+    elaborate_with_density_config(hir, modules, "<imported>", &AnyDensityConfig::default())
 }
 
 /// Elaborate the root program from the module graph's resolved symbol table.
@@ -64,7 +77,18 @@ pub fn elaborate_with_graph(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    elaborate_graph_module(hir, graph, module)
+    elaborate_graph_module(hir, graph, module, "<root>", &AnyDensityConfig::default())
+}
+
+/// Graph-resolved elaboration with an explicit per-module `any` density policy.
+pub(crate) fn elaborate_with_graph_and_density_config(
+    hir: HirProgram,
+    graph: &ModuleGraph,
+    module: crate::common::ids::ModuleId,
+    module_path: &str,
+    density: &AnyDensityConfig,
+) -> Result<TypedHirProgram, Vec<TypeError>> {
+    elaborate_graph_module(hir, graph, module, module_path, density)
 }
 
 /// Elaborate an imported module from the module graph's resolved symbol table.
@@ -73,27 +97,40 @@ pub fn elaborate_imported_with_graph(
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    elaborate_graph_module(hir, graph, module)
+    elaborate_graph_module(
+        hir,
+        graph,
+        module,
+        "<imported>",
+        &AnyDensityConfig::default(),
+    )
 }
 
 fn elaborate_graph_module(
     hir: HirProgram,
     graph: &ModuleGraph,
     module: crate::common::ids::ModuleId,
+    module_path: &str,
+    density: &AnyDensityConfig,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
     let mut output = hir_hm::infer_program_with_imported(&hir, imported);
     output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
-    finish_elaborate(hir, output)
+    finish_elaborate(hir, output, module_path, density)
 }
 
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
 fn finish_elaborate(
     mut hir: HirProgram,
     mut output: crate::typeck::hir_hm::HirInferOutput,
+    module_path: &str,
+    density: &AnyDensityConfig,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     populate_result_tables(&hir, &mut output);
+    output
+        .diagnostics
+        .extend(lint_hir_any_density(module_path, &hir, density));
     let mut errors = output.errors;
     // 类型注解校验（在 HIR 上做，不另造类型解析器）：标注里的具名类型必须是
     // 本程序声明、导入模块导出，或内置类型名。幽灵类型（Tuple/HttpResponse/Task
@@ -159,6 +196,11 @@ pub fn analyze_for_lsp(
     let snapshot = AnalysisSnapshot::from_results(hir, &output.results);
     let mut diagnostics = hir.diagnostics().to_vec();
     diagnostics.extend(output.diagnostics);
+    diagnostics.extend(lint_hir_any_density(
+        "<root>",
+        hir,
+        &AnyDensityConfig::default(),
+    ));
     (snapshot, errors, diagnostics)
 }
 
@@ -185,6 +227,15 @@ pub(crate) fn analyze_graph_module_for_lsp(
     let snapshot = AnalysisSnapshot::from_results(&hir, &output.results);
     let mut diagnostics = hir.diagnostics().to_vec();
     diagnostics.extend(output.diagnostics);
+    let module_path = graph
+        .module(module)
+        .map(|info| info.path.clone())
+        .unwrap_or_else(|| "<root>".to_string());
+    diagnostics.extend(lint_hir_any_density(
+        &module_path,
+        &hir,
+        &AnyDensityConfig::default(),
+    ));
     (hir, snapshot, errors, diagnostics)
 }
 

@@ -87,44 +87,32 @@ fn timer_driver() -> &'static Arc<TimerDriver> {
 
 fn timer_loop(driver: Arc<TimerDriver>) {
     loop {
+        let mut st = driver.state.lock().unwrap_or_else(|p| p.into_inner());
+        let now = Instant::now();
         let mut ready_wakers: Vec<Waker> = Vec::new();
-        let wait_dur: Option<Duration> = {
-            let mut st = driver.state.lock().unwrap_or_else(|p| p.into_inner());
-            let now = Instant::now();
-            while let Some(&Reverse((deadline, id))) = st.heap.peek() {
-                if deadline <= now {
-                    st.heap.pop();
-                    if let Some(w) = st.wakers.remove(&id) {
-                        ready_wakers.push(w);
-                    }
-                } else {
-                    break;
-                }
+        while let Some(&Reverse((deadline, id))) = st.heap.peek() {
+            if deadline > now {
+                break;
             }
-            if !ready_wakers.is_empty() {
-                None
-            } else if let Some(&Reverse((next_dl, _))) = st.heap.peek() {
-                Some(next_dl.saturating_duration_since(now))
-            } else {
-                Some(Duration::from_secs(3600))
+            st.heap.pop();
+            if let Some(w) = st.wakers.remove(&id) {
+                ready_wakers.push(w);
             }
+        }
+        if !ready_wakers.is_empty() {
+            drop(st);
+            for w in ready_wakers {
+                w.wake();
+            }
+            continue;
+        }
+        let wait_dur = match st.heap.peek() {
+            Some(&Reverse((next_dl, _))) => next_dl.saturating_duration_since(now),
+            None => Duration::from_secs(3600),
         };
-
-        for w in ready_wakers {
-            w.wake();
-        }
-
-        if let Some(dur) = wait_dur {
-            let st = driver.state.lock().unwrap_or_else(|p| p.into_inner());
-            let now = Instant::now();
-            let should_wait = match st.heap.peek() {
-                Some(&Reverse((dl, _))) => dl > now,
-                None => true,
-            };
-            if should_wait {
-                let _ = driver.cv.wait_timeout(st, dur);
-            }
-        }
+        // Hold the state lock across wait_timeout so a timer inserted by
+        // SleepFuture::poll cannot lose its notify_one wakeup.
+        let _ = driver.cv.wait_timeout(st, wait_dur);
     }
 }
 
@@ -2364,6 +2352,16 @@ pub async fn select_arms(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn timer_wakes_from_empty_heap_for_repeated_short_sleeps() {
+        let sched = TaskScheduler::new().expect("scheduler");
+        let started = Instant::now();
+        for _ in 0..32 {
+            sched.block_on(sleep(Duration::from_millis(1)));
+        }
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn context_parent_child_cancellation_propagation() {

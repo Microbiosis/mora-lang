@@ -6249,6 +6249,13 @@
       "added_kind": "new_coverage",
       "reason": "Structured diagnostics contract: core and solver type errors carry source-aware spans, stable codes, and primary labels.",
       "related_item": "ADR §4.2 structured diagnostics"
+    },
+    {
+      "test_name": "tests/typeck_results_contract.rs::local_nominal_defs_carry_interned_nominal_ids",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "NominalId wiring: elaborated local struct/enum definitions retain interned NominalIds resolvable back to segment/symbol names.",
+      "related_item": "Phase 6 NominalId wiring"
     }
   ]
 }

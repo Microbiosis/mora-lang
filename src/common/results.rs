@@ -17,8 +17,8 @@ use crate::common::kernel_ir::KernelProgram;
 use crate::common::nominal_registry::NominalRegistry;
 use crate::common::span::SourceSpan;
 use crate::common::types::{
-    DeviceId, DeviceType, EffectRow, EffectRowId, EnumTypeDef, ShapeId, ShapeType, StructTypeDef,
-    Type, TypeArena, TypeId,
+    DeviceId, DeviceType, EffectRow, EffectRowId, EnumTypeDef, NominalId, ShapeId, ShapeType,
+    StructTypeDef, Type, TypeArena, TypeId,
 };
 use crate::common::{BinaryOp, DType};
 
@@ -583,6 +583,17 @@ impl<K: Eq + Hash> TypeckResults<K> {
 
     pub fn resolve_symbol(&self, id: SymbolId) -> &str {
         self.symbols.resolve(id)
+    }
+
+    /// Interned nominal identity for a declared symbol name, when present.
+    pub fn nominal_id(&self, name: &str) -> Option<NominalId> {
+        let symbol = self.symbols.lookup(name)?;
+        self.arena.nominal_id(symbol)
+    }
+
+    /// Source name attached to an interned nominal identity.
+    pub fn resolve_nominal(&self, id: NominalId) -> &str {
+        self.symbols.resolve(self.arena.resolve_nominal(id))
     }
 
     pub fn insert_expr_type(&mut self, id: K, ty: Type) -> Option<Type> {

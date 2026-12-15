@@ -1830,3 +1830,31 @@ fn typeck_results_stores_interned_type_and_symbol_ids() {
     assert_eq!(custom.resolve_type(custom_ty), &Type::Bool);
     assert_eq!(custom.resolve_symbol(custom_sym), "custom_sym");
 }
+
+#[test]
+fn local_nominal_defs_carry_interned_nominal_ids() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir(
+        "struct Point {\n  x: int\n}\nenum Color {\n  Red\n}\n",
+        &mut ids,
+    )
+    .expect("parse");
+    let typed = elaborate(program, None).expect("elaborate");
+    let results = typed.results();
+    let point_id = results
+        .struct_defs
+        .get("Point")
+        .expect("struct definition")
+        .nominal_id
+        .expect("struct nominal id");
+    assert_eq!(results.resolve_nominal(point_id), "Point");
+    assert_eq!(results.nominal_id("Point"), Some(point_id));
+    let color_id = results
+        .enum_defs
+        .get("Color")
+        .expect("enum definition")
+        .nominal_id
+        .expect("enum nominal id");
+    assert_eq!(results.resolve_nominal(color_id), "Color");
+    assert_eq!(results.nominal_id("Color"), Some(color_id));
+}

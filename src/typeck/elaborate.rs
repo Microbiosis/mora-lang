@@ -289,8 +289,14 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::Co
                         param_kinds,
                         fields,
                     } => {
+                        let sym = results.symbols_mut().intern(name);
+                        for field in fields {
+                            let _ = results.symbols_mut().intern(&field.name);
+                        }
+                        let nominal_id = results.arena_mut().intern_nominal(sym);
                         let definition = crate::common::types::StructTypeDef {
                             name: name.clone(),
+                            nominal_id: Some(nominal_id),
                             type_params: type_params.clone(),
                             const_params: const_params.clone(),
                             param_kinds: param_kinds.clone(),
@@ -304,11 +310,6 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::Co
                                 })
                                 .collect(),
                         };
-                        let sym = results.symbols_mut().intern(name);
-                        for field in fields {
-                            let _ = results.symbols_mut().intern(&field.name);
-                        }
-                        let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.struct_defs.insert(
                             name.clone(),
                             "<local>".to_string(),
@@ -322,8 +323,14 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::Co
                         param_kinds,
                         variants,
                     } => {
+                        let sym = results.symbols_mut().intern(name);
+                        for variant in variants {
+                            let _ = results.symbols_mut().intern(&variant.name);
+                        }
+                        let nominal_id = results.arena_mut().intern_nominal(sym);
                         let definition = crate::common::types::EnumTypeDef {
                             name: name.clone(),
+                            nominal_id: Some(nominal_id),
                             type_params: type_params.clone(),
                             const_params: const_params.clone(),
                             param_kinds: param_kinds.clone(),
@@ -341,11 +348,6 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::Co
                                 })
                                 .collect(),
                         };
-                        let sym = results.symbols_mut().intern(name);
-                        for variant in variants {
-                            let _ = results.symbols_mut().intern(&variant.name);
-                        }
-                        let _ = results.arena_mut().intern_nominal(sym);
                         let _ = results.enum_defs.insert(
                             name.clone(),
                             "<local>".to_string(),

@@ -357,6 +357,7 @@ fn project_module(
                     *exported,
                     StructTypeDef {
                         name: name.clone(),
+                        nominal_id: None,
                         type_params: type_params.clone(),
                         const_params: const_params.clone(),
                         param_kinds: param_kinds.clone(),
@@ -383,6 +384,7 @@ fn project_module(
                     *exported,
                     EnumTypeDef {
                         name: name.clone(),
+                        nominal_id: None,
                         type_params: type_params.clone(),
                         const_params: const_params.clone(),
                         param_kinds: param_kinds.clone(),

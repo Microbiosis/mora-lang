@@ -169,6 +169,11 @@ impl TypeArena {
             .expect("nominal ID does not belong to this arena")
     }
 
+    /// Return the interned identity for an already-interned nominal symbol.
+    pub fn nominal_id(&self, name: SymbolId) -> Option<NominalId> {
+        self.nominal_ids.get(&name).copied()
+    }
+
     pub fn len(&self) -> usize {
         self.types.len()
     }

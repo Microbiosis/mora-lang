@@ -16,6 +16,7 @@ mod tests {
     fn type_def(name: &str) -> StructTypeDef {
         StructTypeDef {
             name: name.to_string(),
+            nominal_id: None,
             type_params: Vec::new(),
             const_params: Vec::new(),
             param_kinds: Vec::new(),

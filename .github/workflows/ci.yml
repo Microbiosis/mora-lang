@@ -46,6 +46,9 @@ jobs:
         rust: [stable]
     steps:
       - uses: actions/checkout@v4
+        with:
+          # tests/agent_context_authority.rs verifies the architecture commit stamp's ancestry.
+          fetch-depth: 0
 
       - name: Install Rust toolchain
         uses: dtolnay/rust-toolchain@master

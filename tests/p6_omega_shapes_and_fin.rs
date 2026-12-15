@@ -199,4 +199,92 @@ let bad = Tile<7>(value = 1)
         struct_errs.iter().any(|e| e.message.contains("S % 4 == 0")),
         "expected struct where guard rejection for S=7, got {struct_errs:?}"
     );
+
+    let valid_enum_trait_impl = r#"
+enum EvenBox<const N: int> where N % 2 == 0 {
+  A
+}
+trait EvenTag<const N: int> where N % 2 == 0 {
+  fn tag(self) -> int
+}
+struct S {
+  x: int
+}
+impl EvenTag<4> for S {
+  fn tag(self) -> int { return 1 }
+}
+trait Tag {
+  fn label(self) -> int
+}
+struct Box<const N: int> {
+  x: int
+}
+impl<const N: int> Tag for Box<N> where N % 2 == 0 {
+  fn label(self) -> int { return 1 }
+}
+let a = EvenBox<4>::A
+let b = Box<4>(x = 1)
+"#;
+    let valid_errs = typecheck_errors(valid_enum_trait_impl);
+    assert!(
+        valid_errs.is_empty(),
+        "valid enum/trait/impl where guards must pass, got {valid_errs:?}"
+    );
+
+    let enum_errs = typecheck_errors(
+        r#"
+enum EvenBox<const N: int> where N % 2 == 0 {
+  A
+}
+let bad = EvenBox<3>::A
+"#,
+    );
+    assert!(
+        enum_errs
+            .iter()
+            .any(|e| e.message.contains("N % 2 == 0") && e.message.contains("enum:EvenBox")),
+        "expected enum where guard rejection, got {enum_errs:?}"
+    );
+
+    let trait_errs = typecheck_errors(
+        r#"
+trait EvenTag<const N: int> where N % 2 == 0 {
+  fn tag(self) -> int
+}
+struct S {
+  x: int
+}
+impl EvenTag<3> for S {
+  fn tag(self) -> int { return 1 }
+}
+"#,
+    );
+    assert!(
+        trait_errs
+            .iter()
+            .any(|e| e.message.contains("N % 2 == 0") && e.message.contains("trait:EvenTag")),
+        "expected trait where guard rejection, got {trait_errs:?}"
+    );
+
+    let impl_errs = typecheck_errors(
+        r#"
+trait Tag {
+  fn label(self) -> int
+}
+struct Box<const N: int> {
+  x: int
+}
+impl<const N: int> Tag for Box<N> where N % 2 == 0 {
+  fn label(self) -> int { return 1 }
+}
+let b = Box<3>(x = 1)
+b.label()
+"#,
+    );
+    assert!(
+        impl_errs
+            .iter()
+            .any(|e| e.message.contains("N % 2 == 0") && e.message.contains("impl:Tag:Box")),
+        "expected impl where guard rejection, got {impl_errs:?}"
+    );
 }

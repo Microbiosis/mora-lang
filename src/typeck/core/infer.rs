@@ -1177,6 +1177,7 @@ impl Checker<'_> {
                     .then_with(|| lhs.impl_key.cmp(&rhs.impl_key))
             })
             .cloned()?;
+        self.check_impl_where_guards(&signature, left, &args, span);
         if let Some(out_ty) = self.derive_operator_out_type(&signature, left, &args) {
             return Some(out_ty);
         }
@@ -1248,6 +1249,7 @@ impl Checker<'_> {
                     .then_with(|| lhs.impl_key.cmp(&rhs.impl_key))
             })
             .cloned()?;
+        self.check_impl_where_guards(&signature, operand, &[], Span::default());
         Some(self.apply_operator_method_sig(&signature, operand, &[], &[]))
     }
 
@@ -1838,7 +1840,11 @@ fn operator_signature_accepts(signature: &MethodSignature, receiver: &Type, args
         .all(|(param, arg)| match_type_pattern(param, arg, &mut binding))
 }
 
-fn match_type_pattern(pattern: &Type, actual: &Type, binding: &mut HashMap<String, Type>) -> bool {
+pub(super) fn match_type_pattern(
+    pattern: &Type,
+    actual: &Type,
+    binding: &mut HashMap<String, Type>,
+) -> bool {
     match pattern {
         Type::TypeVar(TypeVarId::Rigid(name)) => {
             if let Some(bound) = binding.get(name) {

@@ -403,6 +403,13 @@ impl Checker<'_> {
                     .collect()
             })
             .unwrap_or_default();
+        if let Some(trait_name) = trait_name {
+            self.check_where_guards(
+                &format!("trait:{trait_name}"),
+                &trait_param_mapping,
+                stmt.span.span,
+            );
+        }
         for method in methods {
             let duplicate = match trait_name {
                 Some(_) => self.trait_impl_methods.iter().any(|existing| {

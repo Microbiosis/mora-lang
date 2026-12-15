@@ -1455,6 +1455,12 @@ impl Checker<'_> {
             }
             self.constrain_method_argument(index, ty, *span, &signature.params[index], &mapping);
         }
+        let call_span = arg_spans
+            .first()
+            .copied()
+            .or_else(|| named_arg_types.first().map(|(_, _, span)| *span))
+            .unwrap_or_default();
+        self.check_impl_where_guards(signature, receiver, arg_types, call_span);
         let ret = substitute_type_params(&signature.ret, &mapping);
         let applied = self.inference.subst.apply(&ret);
         if is_unknown_like(&applied) {

@@ -12,7 +12,7 @@ All notable changes to Mora will be documented in this file.
 
 - **P6-1 Perceus / FBIP**：控制 SSA 反向活跃性与末次使用所有权、借用推断、多发射续延安全，以及 `dict` / `list` / `Tensor` 唯一所有原地复用；`fbip_stats()` / `fbip_reset_stats()` 暴露遥测。
 - **P6-2 SciLean 符号伴随**：`TensorComputeDag` 代数优化、4 遍算子融合、`autodiff` / `vjp` / `jvp` / checkpointing 与前后向联合融合。
-- **P6-3 `omega` 形状与 `fin<N>`**：零依赖 Presburger 线性形状求解、`where` 维度守卫、有界索引 `fin<N>` / `fin_range<N>()`、`Tensor.split` / `chunk` 静态形状算术与 `KernelProgram` 共享内存边界。
+- **P6-3 `omega` 形状与 `fin<N>`**：零依赖 Presburger 线性形状求解、`where` 维度守卫（覆盖 struct 构造、enum 变体、trait impl、impl 方法/算子分派与泛型函数调用；impl 头部支持带空格的维度谓词）、有界索引 `fin<N>` / `fin_range<N>()`、`Tensor.split` / `chunk` 静态形状算术与 `KernelProgram` 共享内存边界。
 - **P6-4 trait `out` 函数依赖**：`out` 输出类型/常量参数、`ConflictingTraitOutParamImpl` 一致性检查、输入驱动的输出合成与异构链式 `@` / `*` 运行期分派。
 - **P6-5 编译期卫生宏与 `einsum`**：`MacroScopeSet` / `ExpansionTable` 卫生展开；`einsum` 编译期解析/校验，MIR 编码为结构化计划，运行期降级为规范 `Transpose` / `Reshape` / `MatMul` / `SumAxis` / `Gather` 张量操作（无运行期字符串解析或朴素标量循环），自动参与 autograd、`trace_dag` 融合与设备后端。
 - **`std/sync` 下沉与前端收口**：同步/事务原语由 `mod "std/sync"` 提供（`stm` 效果）；`src/typeck/core` 双向核心、`TypeArena` / `SymbolTable`、`MORABC02` v8、中立诊断与编译期预编译模块边界完成落地；新增旗舰示例 `examples/lean_fbip_symbolic_ad_and_omega.mora`。

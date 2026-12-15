@@ -4,6 +4,8 @@ use crate::common::omega::{AffineExpr, SolveResult, positive_dim_context};
 use crate::hir::where_clause::{WhereCompareOp, WherePredicate};
 
 use super::Checker;
+use super::MethodSignature;
+use super::infer::match_type_pattern;
 use super::prelude::*;
 use super::type_util::substitute_dim_params;
 
@@ -14,6 +16,31 @@ enum GuardOutcome {
 }
 
 impl Checker<'_> {
+    /// Check the `impl ... where` guard for a selected impl method against the
+    /// concrete receiver/argument shapes at a call or operator site.
+    pub(super) fn check_impl_where_guards(
+        &mut self,
+        signature: &MethodSignature,
+        receiver: &Type,
+        args: &[Type],
+        span: Span,
+    ) {
+        let Type::Concrete { name, .. } = &signature.receiver_ty else {
+            return;
+        };
+        let trait_name = signature.trait_name.as_deref().unwrap_or("_");
+        let key = format!("impl:{trait_name}:{name}");
+        if !self.where_predicates.contains_key(&key) {
+            return;
+        }
+        let mut mapping = HashMap::new();
+        let _ = match_type_pattern(&signature.receiver_ty, receiver, &mut mapping);
+        for (param, arg) in signature.params.iter().zip(args) {
+            let _ = match_type_pattern(param, arg, &mut mapping);
+        }
+        self.check_where_guards(&key, &mapping, span);
+    }
+
     /// Check every `where` dimension guard registered for `key` under the generic
     /// argument mapping of a call/construction. Guards that cannot be decided from
     /// the mapping are left to the caller's own constraints (fail-open at this layer).

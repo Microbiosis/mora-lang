@@ -913,6 +913,7 @@ impl Checker<'_> {
         } else {
             self.ordered_generic_mapping(&layout.param_kinds, &explicit)
         };
+        self.check_where_guards(&format!("enum:{enum_name}"), &mapping, span);
         // 实参先全部推断（覆盖率门禁要求每个表达式节点都有结论），再按载荷逐个约束。
         let mut argument_types: Vec<(Type, Span)> = Vec::with_capacity(args.len());
         for arg in args {

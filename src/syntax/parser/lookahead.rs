@@ -391,6 +391,9 @@ impl super::Parser<'_> {
                     depth -= 1;
                     index += 1;
                 }
+                SyntaxKind::Whitespace | SyntaxKind::Comment => {
+                    index += 1;
+                }
                 SyntaxKind::Ident | SyntaxKind::IntLit | SyntaxKind::TypedIntLit => {
                     saw_operand = true;
                     index += 1;

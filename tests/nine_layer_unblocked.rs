@@ -56,14 +56,13 @@ fn run(tag: &str, src: &str, opt: Option<&str>) -> (String, String, i32) {
 /// 块形态 —— 保留在语言中的块形态在每个优化档位下的期望输出。
 const BLOCK_FORMS: &[(&str, &str, Expect)] = &[
     (
-        "parallel-3stmt",
-        "parallel {\n  print(1)\n  print(2)\n  print(3)\n}\nprint(\"after\")\n",
+        "for-3stmt",
+        "for i in [1, 2, 3] {\n  print(i)\n}\nprint(\"after\")\n",
         Expect::Out("1\n2\n3\nafter"),
     ),
     (
-        // `parallel` 块的值是 **Nil** ⇒ 绑到 `let` 上是类型错误。
-        "parallel-in-value",
-        "let x = parallel\n  print(1)\nend\nprint(\"after\")\n",
+        "for-in-value",
+        "let x = for i in [1] {\n  print(1)\n}\nprint(\"after\")\n",
         Expect::TypeErr,
     ),
 ];

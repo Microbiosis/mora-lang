@@ -52,8 +52,7 @@ use std::collections::BTreeSet;
 ///
 /// 这些不是「漏补签名」—— 给它们编一个窄签名会**拒绝合法程序**。故显式
 /// 登记为刻意宽松，保持可见可回归。见文件头的逐条理由表。
-const KNOWN_UNTYPABLE: &[(&str, &str)] =
-    &[("deref", "Type::Atom 是单元变体、无载荷，放不下元素类型")];
+const KNOWN_UNTYPABLE: &[(&str, &str)] = &[];
 
 /// 每个运行期自由函数对应的「故意用错」探针源码（仅对**具体返回类型**者
 /// 有效，见 [`CONCRETE_RETURN`]）。
@@ -64,7 +63,6 @@ const KNOWN_UNTYPABLE: &[(&str, &str)] =
 fn probe_source(name: &str) -> Option<&'static str> {
     Some(match name {
         "type_of" => "let v: bool = type_of(1)\n",
-        "atom" => "let v: string = atom(1)\n",
         "methods_of" => "let v: bool = methods_of(1)\n",
         "gensym" => "let v: bool = gensym()\n",
         "is_instance" => "let v: string = is_instance(1, \"Int\")\n",
@@ -107,10 +105,8 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "Err" => "let v: string = Err(\"bad\")\n",
         "try_call" => "let v: string = try_call(fn() { 1 })\n",
         // 返回类型随回调/元素变化 ⇒ 无法用固定探针判「被拒」，见 LOOSE。
-        "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "swap" | "compose" | "partial"
+        "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "compose" | "partial"
         | "merge_with" | "tail" | "curry" => "let v = NAME_PLACEHOLDER\n",
-        // 已知刻意宽松 —— 探针必然「通过」，登记在 KNOWN_UNTYPABLE。
-        "deref" => "let v: bool = NAME_PLACEHOLDER\n",
         _ => return None,
     })
 }
@@ -119,7 +115,6 @@ fn probe_source(name: &str) -> Option<&'static str> {
 /// 它们若哪天不再拒绝，说明签名被移除或放宽了。
 const CONCRETE_RETURN: &[&str] = &[
     "type_of",
-    "atom",
     "methods_of",
     "gensym",
     "is_instance",
@@ -170,13 +165,11 @@ fn render(name: &str, template: &str) -> String {
 
 fn call_expr(name: &str) -> String {
     match name {
-        "deref" => "deref(atom(1))".to_string(),
         "car" | "cdr" => format!("{name}([1, 2, 3])"),
         "cons" => "cons(1, [2])".to_string(),
         "uncurry" => "uncurry(fn(x) x)".to_string(),
         "apply" => "apply(fn(x) x, [1])".to_string(),
         "into" => "into([1], fn(x) x)".to_string(),
-        "swap" => "swap(atom(1), fn(x) x)".to_string(),
         "curry" => "curry(fn(x) x, 1)".to_string(),
         "compose" => "compose(fn(x) x, fn(y) y)".to_string(),
         "partial" => "partial(fn(x) x, 1)".to_string(),

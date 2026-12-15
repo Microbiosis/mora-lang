@@ -202,14 +202,6 @@ pub fn value_to_json(value: &Value) -> String {
                         out.push_str(">\"");
                     }
                 },
-                Value::Atom(arc) => {
-                    if atom_depth >= MAX_JSON_DEPTH {
-                        out.push_str("null");
-                    } else {
-                        let inner = arc.lock().clone();
-                        stack.push(SerStep::Val(Cow::Owned(inner), atom_depth + 1));
-                    }
-                }
                 Value::List(_) => {
                     out.push('[');
                     stack.push(SerStep::Raw("]"));

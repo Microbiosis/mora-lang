@@ -18,6 +18,8 @@
 
 **Mora 体现**：
 ```mora
+mod "std/sync"
+
 let mut a = [1, 2, 3]
 let b = a |> push(4)   // a 保持 [1, 2, 3]，b 为 [1, 2, 3, 4]
 a = [10]        // 显式重新绑定

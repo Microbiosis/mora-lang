@@ -104,26 +104,26 @@ fn ranges(raw: &str) -> Vec<(usize, usize)> {
     res
 }
 
-/// D159 主判据 ③：`parallel` 块必须可折叠。
+/// D159 主判据 ③：块体必须可折叠。
 #[test]
 fn d159_parallel_block_is_foldable() {
-    let raw = folding("parallel {\n  let a = 1\n  let b = 2\n}\n");
+    let raw = folding("fn work() {\n  let a = 1\n  let b = 2\n}\n");
     let rs = ranges(&raw);
-    assert_eq!(rs.len(), 1, "[parallel] 应可折叠; 实得: {raw}");
-    assert_eq!(rs[0].0, 0, "[parallel] startLine 应是 0; 实得: {raw}");
+    assert_eq!(rs.len(), 1, "[block] 应可折叠; 实得: {raw}");
+    assert_eq!(rs[0].0, 0, "[block] startLine 应是 0; 实得: {raw}");
 }
 
 /// D159 主判据 ④：混合文档里**每种**块各出一个区间，且互不错位。
 #[test]
 fn d159_each_block_kind_yields_its_own_range() {
-    let src = "fn work() {\n  let a = 1\n  let b = 2\n  print(a + b)\n}\n\nparallel {\n  let c = 3\n  print(c)\n}\n";
+    let src = "fn work() {\n  let a = 1\n  let b = 2\n  print(a + b)\n}\n\nfor i in range(0, 3) {\n  let c = 3\n  print(c)\n}\n";
     let raw = folding(src);
     let rs = ranges(&raw);
     let starts: Vec<usize> = rs.iter().map(|r| r.0).collect();
     assert_eq!(
         starts,
         vec![0, 6],
-        "应恰好两段：`task`（源码第 1 行 → 0-based 0）与 `parallel`（第 7 行 → 6）; 实得: {raw}"
+        "应恰好两段：`fn`（源码第 1 行 → 0-based 0）与 `for`（第 7 行 → 6）; 实得: {raw}"
     );
 }
 

@@ -443,28 +443,6 @@ pub fn resolve_builtin_call_named(
     }
 
     match id {
-        BuiltinFnId::Swap => {
-            if args.len() < 2 {
-                return Err(MoraError::Runtime(
-                    "swap() requires 2 arguments: atom and function".to_string(),
-                ));
-            }
-            match &args[0] {
-                Value::Atom(arc) => {
-                    let old = arc.lock().clone();
-                    Ok(CallAction::PushCombinator {
-                        combinator: Box::new(CombinatorFrame::Swap {
-                            atom: Arc::clone(arc),
-                        }),
-                        callee: args[1].clone(),
-                        args: vec![old],
-                    })
-                }
-                _ => Err(MoraError::Runtime(
-                    "swap() first argument must be an atom".to_string(),
-                )),
-            }
-        }
         BuiltinFnId::Into => {
             if args.len() < 2 {
                 return Err(MoraError::Runtime(

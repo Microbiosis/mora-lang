@@ -15,7 +15,7 @@ use std::collections::HashSet;
 use super::ir::{
     BlockId, BuiltinFnId, CalleeTarget, CaptureSource, CompiledPattern, ControlFunction,
     ControlInst, ControlSelectArm, ControlTerminator, FunctionKind, GlobalKind, GlobalSlot,
-    KillMask, LocalSlot, ParallelSegment, PatternTarget, SymbolId, SymbolTable, VReg,
+    KillMask, LocalSlot, PatternTarget, SymbolId, SymbolTable, VReg,
 };
 
 /// Collect the local slots a compiled pattern binds (or reads) in.
@@ -134,28 +134,6 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
             collect_captured_locals(body_captures, &mut out);
             collect_captured_locals(handler_captures, &mut out);
         }
-        ControlInst::Transaction {
-            body_captures,
-            comp_captures,
-            ..
-        } => {
-            collect_captured_locals(body_captures, &mut out);
-            collect_captured_locals(comp_captures, &mut out);
-        }
-        ControlInst::Parallel { segments, .. } => {
-            for seg in segments {
-                match seg {
-                    ParallelSegment::WorkerBatch(workers) => {
-                        for (_, _, caps) in workers {
-                            collect_captured_locals(caps, &mut out);
-                        }
-                    }
-                    ParallelSegment::Sequential(_, caps) => {
-                        collect_captured_locals(caps, &mut out);
-                    }
-                }
-            }
-        }
         ControlInst::Select { arms, .. } => {
             for arm in arms {
                 let caps = match arm {
@@ -209,8 +187,6 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::Import { .. }
         | ControlInst::EvalAssert { .. }
         | ControlInst::Assert(..)
-        | ControlInst::Commit
-        | ControlInst::Rollback
         | ControlInst::RegisterTypeAlias { .. }
         | ControlInst::RegisterEnum { .. }
         | ControlInst::RegisterStruct { .. }

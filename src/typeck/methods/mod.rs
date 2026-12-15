@@ -174,17 +174,6 @@ pub(crate) fn builtin_call_spec(
                 return_type: Type::List(Box::new(elem)),
             })
         }
-        "swap" => {
-            let arg = fresh();
-            let function = fresh();
-            let ret = fresh();
-            Some(BuiltinCallSpec {
-                params: vec![arg, function],
-                min_arity: 2,
-                variadic: false,
-                return_type: ret,
-            })
-        }
         "type_of" => {
             let arg = fresh();
             Some(BuiltinCallSpec {
@@ -192,24 +181,6 @@ pub(crate) fn builtin_call_spec(
                 min_arity: 1,
                 variadic: false,
                 return_type: Type::String,
-            })
-        }
-        "atom" => {
-            let arg = fresh();
-            Some(BuiltinCallSpec {
-                params: vec![arg],
-                min_arity: 1,
-                variadic: false,
-                return_type: Type::Atom,
-            })
-        }
-        "deref" => {
-            let dereferenced = fresh();
-            Some(BuiltinCallSpec {
-                params: vec![Type::Atom],
-                min_arity: 1,
-                variadic: false,
-                return_type: dereferenced,
             })
         }
         "methods_of" => {

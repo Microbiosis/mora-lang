@@ -357,8 +357,7 @@ pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::Co
                     HirStmtKind::Let { name, .. }
                     | HirStmtKind::TypeAlias { name, .. }
                     | HirStmtKind::KernelDef { name, .. }
-                    | HirStmtKind::EffectSig { name, .. }
-                    | HirStmtKind::Worker { name, .. } => {
+                    | HirStmtKind::EffectSig { name, .. } => {
                         let _ = results.symbols_mut().intern(name);
                     }
                     HirStmtKind::Loop { var, .. } => {

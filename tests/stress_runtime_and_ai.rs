@@ -14,26 +14,17 @@ use mora::common::Device;
 use mora::common::json::{JsonParser, JsonValue, escape_json_string};
 use mora::lsp::server::Server;
 use mora::lsp::transport::{read_message, write_message};
-use mora::mir::control::{OptLevel, optimize_program};
+use mora::mir::control::OptLevel;
 use mora::runtime::compute_dag::backend_for_device;
 use mora::runtime::scheduler::{TaskContext, TaskScheduler};
 use mora::runtime::value::Value;
 use mora::runtime::vm::{execute_program, run_main_task};
 
 fn compile_check_and_run(src: &str) -> Result<Value, String> {
-    let (mut prog, witnesses) =
-        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile: {e}"))?;
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    if !errs.is_empty() {
-        let formatted = errs
-            .iter()
-            .map(mora::common::type_error::format_error)
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(format!("typeck:\n{formatted}"));
-    }
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) =
+        mora::test_support::pipeline::compile_bundle_with_opt(src, Some(OptLevel::Basic))
+            .map_err(|e| format!("typeck:\n{e}"))?;
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let prog = Arc::new(prog);
     let (last, globals) =
         execute_program(Arc::clone(&prog), &mut core).map_err(|e| format!("runtime: {e}"))?;
@@ -294,6 +285,7 @@ fn g1_stress_kv_cache_page_preemption_and_physical_swap_quota() {
     // 16 physical pages, 2 tokens/page, 2 heads, head_dim=2, f32 => 64 bytes/page.
     // Hard quota max_bytes = 640 (at most 10 active physical pages).
     let src_cpu = r#"
+mod "std/sync"
 let kv: kv_allocator = kv_allocator(total_pages=16, page_tokens=2, num_heads=2, head_dim=2, dtype="f32", device="cpu", max_bytes=640)
 let wm_hits = atom(0)
 kv.on_watermark(0.5, fn(ev) {

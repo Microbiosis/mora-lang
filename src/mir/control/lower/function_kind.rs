@@ -25,9 +25,6 @@ fn boundary_function_kind(
             ControlFunctionBoundary::Defer => Some(FunctionKind::Closure),
             ControlFunctionBoundary::Handle => Some(FunctionKind::HandleBody),
             ControlFunctionBoundary::Select => Some(FunctionKind::SelectArm),
-            ControlFunctionBoundary::Worker => Some(FunctionKind::Worker),
-            ControlFunctionBoundary::Transaction => Some(FunctionKind::TransactionBody),
-            ControlFunctionBoundary::ParallelSequence => Some(FunctionKind::ParallelSeq),
             ControlFunctionBoundary::Kernel => None,
         })
         .ok_or_else(|| {

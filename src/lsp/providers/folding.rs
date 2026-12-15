@@ -54,8 +54,7 @@ pub(crate) fn fold_ranges(program: &HirProgram) -> Vec<(usize, usize)> {
                 HirStmtKind::FnDef { body, .. }
                 | HirStmtKind::Loop { body, .. }
                 | HirStmtKind::While { body, .. }
-                | HirStmtKind::MacroDef { body, .. }
-                | HirStmtKind::Parallel { body } => {
+                | HirStmtKind::MacroDef { body, .. } => {
                     push_fold(
                         stmt.span.span.line,
                         hir_tree::body_end_line(body),

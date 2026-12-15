@@ -433,25 +433,28 @@ spin
     assert_eq!(err.kind_name(), "cancelled");
     assert!(err.is_cancellation_or_timeout());
 
-    // 2. Cancelled execution inside a Mora transaction preserves MoraError::Cancelled
+    // 2. Cancelled execution inside a std/sync transaction runs compensation and returns Err.
     let tx_src = r#"
+mod "std/sync"
 let tx_spin = fn() {
-  let x = 0i
-  transaction {
+  let mut x = 0i
+  let r = transaction(fn() {
     x = 1i
     while true {
       x = x + 1i
     }
-    compensation {
-      x = 99i
-    }
-  }
+    return x
+  }, fn() {
+    x = 99i
+    return nil
+  })
   x
 }
 tx_spin
 "#;
-    let (tx_prog, _w) = mora::test_support::pipeline::compile(tx_src).expect("compile tx_spin");
-    let mut tx_core = mora::test_support::pipeline::runtime();
+    let (tx_prog, tx_modules) =
+        mora::test_support::pipeline::compile_bundle(tx_src).expect("compile tx_spin");
+    let mut tx_core = mora::test_support::pipeline::runtime().with_precompiled_modules(tx_modules);
     let tx_sched = Arc::clone(tx_core.scheduler());
     let (tx_closure, _) = execute_program(Arc::new(tx_prog), &mut tx_core).expect("eval tx fn");
 
@@ -474,59 +477,47 @@ tx_spin
 
 #[test]
 fn parallel_workers_run_on_task_scheduler_with_deterministic_merge_and_error_propagation() {
-    // 1. Multiple parallel workers share Scheduler + produce deterministic CRDT merge
+    // 1. std/sync parallel runs tasks on the cooperative scheduler and preserves order.
     let merge_src = r#"
-merge_with("sum", "add")
-let sum = 0i
-parallel {
-  worker w1 {
-    sum = 10i
-  }
-  worker w2 {
-    sum = 20i
-  }
-  worker w3 {
-    sum = 30i
-  }
-}
-sum
+mod "std/sync"
+let vals = parallel([fn() { return 10i }, fn() { return 20i }, fn() { return 30i }])
+vals
 "#;
-    let (prog, _w) =
-        mora::test_support::pipeline::compile(merge_src).expect("compile parallel merge");
+    let (prog, modules) =
+        mora::test_support::pipeline::compile_bundle(merge_src).expect("compile parallel");
     let arc = Arc::new(prog);
     for _ in 0..3 {
-        let mut core = mora::test_support::pipeline::runtime();
-        let (val, _) = execute_program(Arc::clone(&arc), &mut core).expect("parallel merge");
-        assert_eq!(val, Value::Int(60));
+        let mut core =
+            mora::test_support::pipeline::runtime().with_precompiled_modules(modules.clone());
+        let (val, _) = execute_program(Arc::clone(&arc), &mut core).expect("parallel result");
+        assert_eq!(
+            val,
+            Value::List(vec![Value::Int(10), Value::Int(20), Value::Int(30)].into())
+        );
     }
 
-    // 2. Pre-cancelled context on CoreRuntime stops parallel worker batch deterministically
+    // 2. Pre-cancelled context on CoreRuntime stops spawned tasks with Cancelled.
     let cancelled_ctx = TaskContext::root();
     cancelled_ctx.cancel("stop parallel batch");
-    let mut cancelled_core =
-        mora::test_support::pipeline::runtime().with_task_context(cancelled_ctx);
-    let err = execute_program(arc, &mut cancelled_core)
+    let mut cancelled_core = mora::test_support::pipeline::runtime()
+        .with_precompiled_modules(modules.clone())
+        .with_task_context(cancelled_ctx);
+    let err = execute_program(Arc::clone(&arc), &mut cancelled_core)
         .expect_err("cancelled context must abort parallel execution");
     assert_eq!(err.kind_name(), "cancelled");
     assert!(err.is_cancellation_or_timeout());
 
-    // 3. Error raised by one parallel worker propagates cleanly as MoraError::Runtime
+    // 3. Error raised by one task propagates cleanly as MoraError::Runtime.
     let err_src = r#"
+mod "std/sync"
 let x = 0i
-parallel {
-  worker w1 {
-    x = 1i
-  }
-  worker w2 {
-    x = 1i / 0i
-  }
-}
+parallel([fn() { return 1i / 0i }])
 x
 "#;
-    let (err_prog, _w) =
-        mora::test_support::pipeline::compile(err_src).expect("compile parallel error");
-    let mut core = mora::test_support::pipeline::runtime();
+    let (err_prog, err_modules) =
+        mora::test_support::pipeline::compile_bundle(err_src).expect("compile parallel error");
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(err_modules);
     let worker_err = execute_program(Arc::new(err_prog), &mut core)
-        .expect_err("division by zero in parallel worker must propagate");
+        .expect_err("division by zero in a parallel task must propagate");
     assert_eq!(worker_err.kind_name(), "runtime");
 }

@@ -207,7 +207,7 @@ RFC 8259 走，落适配库。
 **基础库（8）**：`math` `stats` `linalg` `random` `file`（以上为 Rust 内建）、
 `std/os` `std/io` `std/math/bigint`。
 
-**特化库（7）**：`exec` `std/proc` `std/testing` `std/trace` `std/nn/layers` `std/nn/optim`
+**特化库（8）**：`exec` `std/proc` `std/sync` `std/testing` `std/trace` `std/nn/layers` `std/nn/optim`
 `std/nn/serving`。
 
 **适配库（8）**：`json`（宿主字节级 RFC 8259 编解码）`std/json`（编译期 `@tag(json=...)` 映射）`std/net/http`（RFC 9112）`std/net/tls`

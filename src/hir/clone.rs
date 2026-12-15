@@ -705,20 +705,9 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             params: params.clone(),
             result: result.clone(),
         },
-        HirStmtKind::Parallel { .. } => HirStmtKind::Parallel {
-            body: kids.stmt_box(),
-        },
         HirStmtKind::Public { names, .. } => HirStmtKind::Public {
             names: names.clone(),
             decl: kids.stmt_box(),
-        },
-        HirStmtKind::Worker { name, .. } => HirStmtKind::Worker {
-            name: name.clone(),
-            body: kids.stmt_box(),
-        },
-        HirStmtKind::Transaction { .. } => HirStmtKind::Transaction {
-            body: kids.stmt_box(),
-            compensation: kids.stmt_box(),
         },
         HirStmtKind::Eval {
             name,
@@ -737,8 +726,6 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             name: name.clone(),
             value: kids.expr(),
         },
-        HirStmtKind::Commit => HirStmtKind::Commit,
-        HirStmtKind::Rollback => HirStmtKind::Rollback,
         HirStmtKind::Select { arms } => HirStmtKind::Select {
             arms: rebuild_select_arms(arms, &mut kids),
         },

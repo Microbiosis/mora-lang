@@ -246,7 +246,7 @@ enum Res<T, E> {
   Err(E)
 }
 
-let log = atom([])
+let mut log: list<string> = []
 
 fn step(x: int) -> Res<int, string> {
   if x < 0 {
@@ -256,10 +256,10 @@ return Res::Err("neg")
 }
 
 fn run(a: int, b: int) -> Res<int, string> {
-  defer swap(log, fn(xs) => xs.push("d1"))
+  defer log = log.push("d1")
   let v1 = step(a)?
   defer {
-swap(log, fn(xs) => xs.push("d2"))
+    log = log.push("d2")
   }
   let v2 = step(b)?
   return Res::Ok(v1 + v2)
@@ -275,7 +275,7 @@ let out_err = match r2 {
   Res::Ok(_) -> ""
   Res::Err(e) -> e
 }
-[out_ok, out_err, deref(log)]
+[out_ok, out_err, log]
 "#;
     let mut prog = compile_control(src);
     optimize_program(&mut prog, OptLevel::Aggressive);

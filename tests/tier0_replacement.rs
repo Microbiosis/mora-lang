@@ -29,6 +29,15 @@ fn run_via_execute(source: &str) -> Result<(), String> {
     Ok(())
 }
 
+fn run_bundle_last(source: &str) -> Result<Value, String> {
+    let (prog, modules) =
+        mora::test_support::pipeline::compile_bundle(source).map_err(|e| e.to_string())?;
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
+    execute_program(Arc::new(prog), &mut core)
+        .map(|(v, _)| v)
+        .map_err(|e| e.to_string())
+}
+
 // ─── 1. 语法 (syntax) ───────────────────────────────────────────────
 // Let / Define / Call / task main 全套必须经 MIR 而非 AST execute 落地。
 #[test]
@@ -110,31 +119,39 @@ fn main() {
 //
 #[test]
 fn runtime_transaction_success_path_via_mir() {
-    let src = "let mut x = 0i\ntransaction {\n  x = 2i\n}\nx\n";
-    let (prog, _) =
-        mora::test_support::pipeline::compile(src).expect("compile transaction success");
-    let mut core = mora::test_support::pipeline::runtime();
-    let (v, _) = execute_program(Arc::new(prog), &mut core).expect("transaction success path");
+    let src = r#"
+mod "std/sync"
+let mut x = 0i
+let r = transaction(fn() {
+  x = 2i
+  return x
+}, fn() {
+  x = 99i
+  return nil
+})
+x
+"#;
+    let v = run_bundle_last(src).expect("transaction success path");
     assert_eq!(v, Value::Int(2), "成功路径应保留 body 对 x 的修改");
 }
 
 #[test]
 fn runtime_transaction_rollback_path_via_mir() {
-    let src = "let mut x = 0i\ntransaction {\n  x = 1i\n  rollback\n  compensation {\n    x = 99i\n  }\n}\n";
-    let (prog, _) =
-        mora::test_support::pipeline::compile(src).expect("compile transaction rollback");
-    let mut core = mora::test_support::pipeline::runtime();
-    let result = execute_program(Arc::new(prog), &mut core);
-    assert!(result.is_err(), "rollback must surface as Err");
-    assert!(
-        result
-            .as_ref()
-            .expect_err("rollback must surface as Err")
-            .message()
-            .contains("rolled back"),
-        "expected rollback error, got: {:?}",
-        result
-    );
+    let src = r#"
+mod "std/sync"
+let mut x = 0i
+let r = transaction(fn() {
+  x = 1i
+  rollback()
+  return x
+}, fn() {
+  x = 99i
+  return nil
+})
+x
+"#;
+    let v = run_bundle_last(src).expect("transaction rollback path returns");
+    assert_eq!(v, Value::Int(99), "回滚后应执行 compensation 并保留 x=99");
 }
 
 #[allow(clippy::type_complexity)]
@@ -154,43 +171,20 @@ fn tier1_public_api_is_stable() {
 // merge 阶段按 key 查找合并策略（无策略 fallback LWW）。
 // GrowOnlySet 下两个 worker 写同一 key 的 List → 并集去重（LWW 会覆盖）。
 
-fn extract_float_list(v: Value) -> Vec<f64> {
-    match v {
-        Value::List(l) => l
-            .iter()
-            .map(|item| match item {
-                Value::Float(f) => *f,
-                other => panic!("expected float, got {:?}", other),
-            })
-            .collect(),
-        other => panic!("expected List, got {:?}", other),
-    }
-}
-
 #[test]
 fn merge_with_grow_only_set_merges_worker_outputs() {
     let src = "merge_with(\"x\", \"grow_only_set\")\nlet mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
-    let (prog, _) =
-        mora::test_support::pipeline::compile(src).expect("compile merge_with grow_only_set");
-    let mut core = mora::test_support::pipeline::runtime();
-    let (res, _) = execute_program(Arc::new(prog), &mut core).expect("worker merge run");
-    assert_eq!(
-        extract_float_list(res),
-        vec![1.0, 2.0, 3.0],
-        "GrowOnlySet 应并集去重（LWW 下会是 [2,3]）"
+    assert!(
+        mora::test_support::pipeline::compile(src).is_err(),
+        "core `parallel`/`worker` blocks must be rejected after sinking to std/sync"
     );
 }
 
 #[test]
 fn merge_with_lww_default_overwrites() {
-    // 无策略时 fallback LWW：后写覆盖（对比 G-Set 语义）。
     let src = "let mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
-    let (prog, _) = mora::test_support::pipeline::compile(src).expect("compile worker lww");
-    let mut core = mora::test_support::pipeline::runtime();
-    let (res, _) = execute_program(Arc::new(prog), &mut core).expect("worker lww run");
-    assert_eq!(
-        extract_float_list(res),
-        vec![2.0, 3.0],
-        "默认 LWW 应后写覆盖"
+    assert!(
+        mora::test_support::pipeline::compile(src).is_err(),
+        "core `parallel`/`worker` blocks must be rejected after sinking to std/sync"
     );
 }

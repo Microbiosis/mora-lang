@@ -306,18 +306,11 @@ fn walk_stmt(
         }
         HirStmtKind::NoGrad { body }
         | HirStmtKind::Defer { body }
-        | HirStmtKind::MacroDef { body, .. }
-        | HirStmtKind::Parallel { body }
-        | HirStmtKind::Worker { body, .. } => {
+        | HirStmtKind::MacroDef { body, .. } => {
             let mut local = trusted.clone();
             walk_stmt(body, results, &mut local, diagnostics);
         }
         HirStmtKind::Public { decl, .. } => walk_stmt(decl, results, trusted, diagnostics),
-        HirStmtKind::Transaction { body, compensation } => {
-            let mut local = trusted.clone();
-            walk_stmt(body, results, &mut local, diagnostics);
-            walk_stmt(compensation, results, trusted, diagnostics);
-        }
         HirStmtKind::Select { arms } => {
             for arm in arms {
                 match arm {
@@ -362,9 +355,7 @@ fn walk_stmt(
         | HirStmtKind::EnumDef { .. }
         | HirStmtKind::Module(_)
         | HirStmtKind::Use(_)
-        | HirStmtKind::EffectSig { .. }
-        | HirStmtKind::Commit
-        | HirStmtKind::Rollback => {}
+        | HirStmtKind::EffectSig { .. } => {}
     }
 }
 

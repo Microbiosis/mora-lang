@@ -867,17 +867,9 @@ fn e2e_empty_blocks_do_not_panic() {
     // 直调 `execute_program` 断言尾值 —— 与本文件其他条目的 helper 取法无关，
     // 直接验证「空块之后程序继续执行、返回尾值」。
     for (label, src, expect) in [
-        ("空 transaction 体", "transaction {\n}\n5i\n", 5.0),
-        (
-            "transaction + commit",
-            "transaction {\n  commit\n}\n6i\n",
-            6.0,
-        ),
-        (
-            "transaction + rollback + 空 compensation",
-            "transaction {\n  print(1i)\ncompensation {\n}\n}\n7i\n",
-            7.0,
-        ),
+        ("空 no_grad 块", "no_grad {\n}\n5i\n", 5.0),
+        ("空 defer 块", "defer {\n}\n6i\n", 6.0),
+        ("空 while 体", "while false {\n}\n7i\n", 7.0),
         (
             "空 then 分支",
             "if true {\n} else {\n  print(1i)\n}\n8i\n",

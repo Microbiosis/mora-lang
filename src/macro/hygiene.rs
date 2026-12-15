@@ -244,17 +244,8 @@ impl Hygiene {
                 }
                 self.pop_scope();
             }
-            HirStmtKind::NoGrad { body }
-            | HirStmtKind::Defer { body }
-            | HirStmtKind::Parallel { body }
-            | HirStmtKind::Worker { body, .. } => self.stmt(body),
+            HirStmtKind::NoGrad { body } | HirStmtKind::Defer { body } => self.stmt(body),
             HirStmtKind::Public { decl, .. } => self.stmt(decl),
-            HirStmtKind::Transaction { body, compensation } => {
-                self.push_scope();
-                self.stmt(body);
-                self.stmt(compensation);
-                self.pop_scope();
-            }
             HirStmtKind::Eval { given, expects, .. } => {
                 self.expr(given);
                 for expected in expects {
@@ -275,9 +266,7 @@ impl Hygiene {
             | HirStmtKind::Module(_)
             | HirStmtKind::Use(_)
             | HirStmtKind::MacroDef { .. }
-            | HirStmtKind::EffectSig { .. }
-            | HirStmtKind::Commit
-            | HirStmtKind::Rollback => {}
+            | HirStmtKind::EffectSig { .. } => {}
         }
     }
 
@@ -646,7 +635,6 @@ fn declaration_name(stmt: &HirStmt) -> Option<&str> {
         | HirStmtKind::TraitDef { name, .. }
         | HirStmtKind::TypeAlias { name, .. }
         | HirStmtKind::EffectSig { name, .. }
-        | HirStmtKind::Worker { name, .. }
         | HirStmtKind::KernelDef { name, .. }
         | HirStmtKind::MacroDef { name, .. } => Some(name),
         _ => None,

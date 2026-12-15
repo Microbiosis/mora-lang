@@ -386,7 +386,7 @@ impl Lower<'_> {
                 self.where_predicates.insert(key, predicates);
             }
             Ok(_) => {}
-            Err(message) => self.fail(clause.as_ref(), &message),
+            Err(message) => self.fail(clause.as_ref(), message),
         }
     }
 

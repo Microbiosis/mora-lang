@@ -16,8 +16,8 @@ pub use ir::{
     ControlFunction, ControlImplMethod, ControlInst, ControlProgram, ControlSelectArm,
     ControlSliceAxis, ControlSpawnTarget, ControlStructField, ControlTerminator,
     ControlTraitMethod, FnId, FunctionKind, GlobalKind, GlobalMeta, GlobalSlot, KillMask,
-    LocalSlot, ParallelSegment, PatternTarget, Purity, SymbolId, SymbolTable, UnaryOp, UpvalueDesc,
-    UpvalueSlot, VReg, verify_program,
+    LocalSlot, PatternTarget, Purity, SymbolId, SymbolTable, UnaryOp, UpvalueDesc, UpvalueSlot,
+    VReg, verify_program,
 };
 pub use opt::{OptLevel, optimize_program, perceus_ownership_pass};
 

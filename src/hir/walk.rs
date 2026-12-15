@@ -254,14 +254,8 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
         }
         HirStmtKind::NoGrad { body }
         | HirStmtKind::Defer { body }
-        | HirStmtKind::MacroDef { body, .. }
-        | HirStmtKind::Parallel { body }
-        | HirStmtKind::Worker { body, .. } => out.push(HirChildRef::Stmt(body)),
+        | HirStmtKind::MacroDef { body, .. } => out.push(HirChildRef::Stmt(body)),
         HirStmtKind::Public { decl, .. } => out.push(HirChildRef::Stmt(decl)),
-        HirStmtKind::Transaction { body, compensation } => {
-            out.push(HirChildRef::Stmt(body));
-            out.push(HirChildRef::Stmt(compensation));
-        }
         HirStmtKind::Eval { given, expects, .. } => {
             out.push(HirChildRef::Expr(given));
             out.extend(expects.iter().map(HirChildRef::Expr));
@@ -298,9 +292,7 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
         | HirStmtKind::EnumDef { .. }
         | HirStmtKind::Module(_)
         | HirStmtKind::Use(_)
-        | HirStmtKind::EffectSig { .. }
-        | HirStmtKind::Commit
-        | HirStmtKind::Rollback => {}
+        | HirStmtKind::EffectSig { .. } => {}
     }
 }
 

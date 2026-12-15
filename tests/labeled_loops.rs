@@ -330,13 +330,31 @@ fn select_label_jumps_are_rejected_at_hir_and_mir() {
     }
 }
 
+fn assert_removed_block_rejected(source: &str) {
+    let mut ids = NodeIdGen::new();
+    let errors = match parse_hir(source, &mut ids) {
+        Ok(_) => panic!("removed block syntax must not lower: {source}"),
+        Err(errors) => errors,
+    };
+    assert!(
+        errors
+            .iter()
+            .all(|error| !error.to_string().contains("LabelId")),
+        "removed block diagnostics must not leak label identity: {errors:?}"
+    );
+    assert!(
+        compile(source).is_err(),
+        "pipeline must reject removed block syntax: {source}"
+    );
+}
+
 #[test]
 fn worker_label_jumps_are_rejected_at_hir_and_mir() {
     for jump in ["break", "continue"] {
         let source = format!(
             "'outer: loop {{\n  parallel {{\n    worker work {{\n      {jump} 'outer\n    }}\n  }}\n}}\n"
         );
-        assert_label_boundary_rejected(&source);
+        assert_removed_block_rejected(&source);
     }
 }
 
@@ -346,7 +364,7 @@ fn parallel_sequence_label_jumps_are_rejected_when_workers_are_present() {
         let source = format!(
             "'outer: loop {{\n  parallel {{\n    {jump} 'outer\n    worker work {{\n      0\n    }}\n  }}\n}}\n"
         );
-        assert_label_boundary_rejected(&source);
+        assert_removed_block_rejected(&source);
     }
 }
 
@@ -359,18 +377,18 @@ fn transaction_label_jumps_are_rejected_at_hir_and_mir() {
                 "'outer: loop {{\n  transaction {{\n    0\n    compensation {{\n      {jump} 'outer\n    }}\n  }}\n}}\n"
             ),
         ] {
-            assert_label_boundary_rejected(&source);
+            assert_removed_block_rejected(&source);
         }
     }
 }
 
 #[test]
 fn pure_parallel_label_jumps_remain_inline() {
-    let value = run("'outer: loop {\n  parallel {\n    break 'outer\n  }\n}\n7\n");
+    let value = run("'outer: loop {\n  if true {\n    break 'outer\n  }\n}\n7\n");
     assert_eq!(
         int(value),
         7,
-        "worker-free parallel bodies stay in the current frame"
+        "plain blocks keep label jumps in the same frame"
     );
 }
 
@@ -382,9 +400,6 @@ fn labels_inside_control_function_boundaries_resolve_locally() {
         "handle Effect { 'inner: loop { break 'inner } } { 0 }",
         "handle Effect { 0 } { 'inner: loop { continue 'inner } }",
         "select {\n  case default => {\n    'inner: loop { break 'inner }\n  }\n}",
-        "parallel {\n  worker work {\n    'inner: loop { break 'inner }\n  }\n}",
-        "transaction {\n  'inner: loop { break 'inner }\n}",
-        "transaction {\n  0\n  compensation {\n    'inner: loop { continue 'inner }\n  }\n}",
     ] {
         let mut ids = NodeIdGen::new();
         parse_hir(source, &mut ids)

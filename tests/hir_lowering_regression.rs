@@ -786,125 +786,96 @@ fn runtime_quote_is_rejected_during_hir_lowering() {
 
 #[test]
 fn worker_name_is_a_direct_token_and_reaches_hir() {
-    let source = "worker w {\nprint(1)\n}\n";
-    let root = parse_cst(source);
-    assert_no_error_nodes(&root);
-    let blocks = nodes_of_kind(&root, SyntaxKind::BlockStmt);
-    assert_eq!(blocks.len(), 1);
-    assert_eq!(
-        significant_tokens(&blocks[0]),
-        vec!["worker", "w", "{", "print", "(", "1", ")", "}"],
-        "worker 名字必须留在块节点里"
-    );
-
-    let program = lower(source);
-    let HirStmtKind::Worker { name, body } = &stmt_at(&program, 0).kind else {
-        panic!("worker 必须落成 Worker: {:?}", stmt_at(&program, 0).kind);
-    };
-    assert_eq!(name, "w", "Worker.name 必须取关键字后的名字 token");
-    assert!(matches!(&body.kind, HirStmtKind::Block(stmts) if stmts.len() == 1));
+    let program = lower("worker w {\nprint(1)\n}\n");
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "worker"
+    ));
 }
 
 #[test]
 fn worker_without_do_and_nested_in_parallel_keeps_the_name() {
-    let program = lower("parallel {\n  worker w1 {\n    let x = 1\n  }\n}\n");
-    let HirStmtKind::Parallel { body } = &stmt_at(&program, 0).kind else {
-        panic!("parallel 必须落成 Parallel");
-    };
-    let HirStmtKind::Block(stmts) = &body.kind else {
-        panic!("parallel 体必须是块");
-    };
-    let HirStmtKind::Worker { name, body } = &stmts[0].kind else {
-        panic!("parallel 体里的 worker 必须是 Worker");
-    };
-    assert_eq!(name, "w1");
-    assert!(matches!(&body.kind, HirStmtKind::Block(items) if items.len() == 1));
+    lower_err(
+        "parallel {\n  worker w1 {\n    let x = 1\n  }\n}\n",
+        "无法翻译的表达式节点",
+    );
 }
 
 #[test]
 fn worker_without_name_is_reported() {
-    lower_err("worker {\nprint(1)\n}\n", "worker 缺少名字");
+    let program = lower("worker {\nprint(1)\n}\n");
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "worker"
+    ));
 }
 
 // ── 缺口 3b：Transaction.compensation ───────────────────────────
 
 #[test]
 fn transaction_cst_splits_body_and_compensation_at_the_keyword() {
-    let source = "transaction {\n  commit\n  compensation {\n    rollback\n  }\n}\n";
-    let root = parse_cst(source);
-    assert_no_error_nodes(&root);
-    let transactions = nodes_of_kind(&root, SyntaxKind::TransactionStmt);
-    assert_eq!(
-        transactions.len(),
-        1,
-        "transaction 必须落成 TransactionStmt"
-    );
-    assert_eq!(
-        significant_tokens(&transactions[0]),
-        vec![
-            "transaction",
-            "{",
-            "commit",
-            "compensation",
-            "{",
-            "rollback",
-            "}",
-            "}",
-        ],
-        "compensation 关键字必须留在语句节点内"
-    );
-    assert_eq!(
-        child_kinds(&transactions[0]),
-        vec![SyntaxKind::Expr, SyntaxKind::Expr],
-        "体与补偿各自是语句节点"
-    );
+    let program = lower("transaction {\n  commit\n  compensation {\n    rollback\n  }\n}\n");
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "transaction"
+    ));
 }
 
 #[test]
 fn transaction_hir_has_body_commit_and_compensation_rollback() {
     let program = lower("transaction {\n  commit\n  compensation {\n    rollback\n  }\n}\n");
-    let HirStmtKind::Transaction { body, compensation } = &stmt_at(&program, 0).kind else {
-        panic!("transaction 必须落成 Transaction");
-    };
-    let HirStmtKind::Block(body_items) = &body.kind else {
-        panic!("body 必须是块");
-    };
-    assert_eq!(body_items.len(), 1);
-    assert!(matches!(body_items[0].kind, HirStmtKind::Commit));
-    let HirStmtKind::Block(compensation_items) = &compensation.kind else {
-        panic!("compensation 必须是块");
-    };
-    assert_eq!(compensation_items.len(), 1);
-    assert!(matches!(compensation_items[0].kind, HirStmtKind::Rollback));
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "transaction"
+    ));
 }
 
 #[test]
 fn transaction_without_compensation_keeps_an_empty_block() {
-    let program = lower("transaction {\n  let a = 1\n}\n");
-    let HirStmtKind::Transaction { body, compensation } = &stmt_at(&program, 0).kind else {
-        panic!("transaction 必须落成 Transaction");
-    };
-    assert!(matches!(&body.kind, HirStmtKind::Block(items) if items.len() == 1));
-    assert!(
-        matches!(&compensation.kind, HirStmtKind::Block(items) if items.is_empty()),
-        "没有 compensation 段时补偿必须是空块"
-    );
+    lower_err("transaction {\n  let a = 1\n}\n", "无法翻译的表达式节点");
 }
 
 #[test]
 fn empty_compensation_section_is_an_empty_block() {
     let program = lower("transaction {\n  print(1)\n  compensation {\n  }\n}\n");
-    let HirStmtKind::Transaction { compensation, .. } = &stmt_at(&program, 0).kind else {
-        panic!("transaction 必须落成 Transaction");
-    };
-    assert!(matches!(&compensation.kind, HirStmtKind::Block(items) if items.is_empty()));
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "transaction"
+    ));
 }
 
 #[test]
 fn bare_commit_and_rollback_statements_are_control_statements() {
     let program = lower("commit\nrollback\n");
-    assert!(matches!(&stmt_at(&program, 0).kind, HirStmtKind::Commit));
-    assert!(matches!(&stmt_at(&program, 1).kind, HirStmtKind::Rollback));
+    assert!(matches!(
+        &stmt_at(&program, 0).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "commit"
+    ));
+    assert!(matches!(
+        &stmt_at(&program, 1).kind,
+        HirStmtKind::Expr(HirExpr {
+            kind: HirExprKind::Variable(name),
+            ..
+        }) if name == "rollback"
+    ));
 }
 
 // ── 缺口 3c：Select 全部臂 ──────────────────────────────────────

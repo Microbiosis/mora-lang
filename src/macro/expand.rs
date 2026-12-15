@@ -419,7 +419,7 @@ impl Expander<'_> {
                             stmt.span.expansion,
                         );
                         self.diagnostics.push(diagnostic);
-                        stmt.kind = HirStmtKind::Commit;
+                        stmt.kind = HirStmtKind::Break { label: None };
                     } else {
                         push_stmt_children(stmt, stack, depth);
                     }
@@ -1130,14 +1130,8 @@ fn push_stmt_children<'a>(
         }
         HirStmtKind::NoGrad { body }
         | HirStmtKind::Defer { body }
-        | HirStmtKind::MacroDef { body, .. }
-        | HirStmtKind::Parallel { body }
-        | HirStmtKind::Worker { body, .. } => stack.push((NodeMut::Stmt(body), depth)),
+        | HirStmtKind::MacroDef { body, .. } => stack.push((NodeMut::Stmt(body), depth)),
         HirStmtKind::Public { decl, .. } => stack.push((NodeMut::Stmt(decl), depth)),
-        HirStmtKind::Transaction { body, compensation } => {
-            stack.push((NodeMut::Stmt(compensation), depth));
-            stack.push((NodeMut::Stmt(body), depth));
-        }
         HirStmtKind::Eval { given, expects, .. } => {
             for expected in expects.iter_mut().rev() {
                 stack.push((NodeMut::Expr(expected), depth));
@@ -1179,8 +1173,6 @@ fn push_stmt_children<'a>(
         | HirStmtKind::EnumDef { .. }
         | HirStmtKind::Module(_)
         | HirStmtKind::Use(_)
-        | HirStmtKind::EffectSig { .. }
-        | HirStmtKind::Commit
-        | HirStmtKind::Rollback => {}
+        | HirStmtKind::EffectSig { .. } => {}
     }
 }

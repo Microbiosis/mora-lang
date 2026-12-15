@@ -218,8 +218,6 @@ pub enum Value {
     Compose(Vec<Value>),
     // v0.18: Partial 部分应用
     Partial(Box<Value>, Vec<Value>),
-    // v0.19: Atom 可变引用 (Clojure 启发)
-    Atom(Arc<Mutex<Value>>),
     // v0.86: Curry — 函数柯里化
     Curry {
         func: Box<Value>,
@@ -294,7 +292,7 @@ pub enum Value {
     MissingArg,
 }
 
-// 手动实现 PartialEq（Atom/Task/Closure/Macro/Continuation 等不自动比较内部载荷）
+// 手动实现 PartialEq（Task/Closure/Macro/Continuation 等不自动比较内部载荷）
 impl PartialEq for Value {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
@@ -1046,6 +1044,7 @@ impl Environment {
     }
 
     /// Read configured per-key parallel worker merge strategies, if any.
+    #[cfg(test)]
     pub(crate) fn merge_strategies(&self) -> Option<&HashMap<String, MergeStrategy>> {
         self.merge_strategies.as_ref()
     }
@@ -1205,12 +1204,9 @@ impl Binding {
 mod tests {
     use super::*;
 
-    /// v0.35 (P0-B2): Atom Display must not panic (smoke test).
     #[test]
     fn atom_display_does_not_panic_on_valid_value() {
-        let v = Value::Atom(Arc::new(Mutex::new(Value::Float(42.0))));
-        let s = format!("{}", v);
-        assert!(s.contains("atom"), "got: {}", s);
+        let s = format!("{}", Value::List(vec![Value::Float(42.0)].into()));
         assert!(s.contains("42"), "got: {}", s);
     }
 

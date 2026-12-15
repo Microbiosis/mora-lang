@@ -6,6 +6,7 @@ All notable changes to Mora will be documented in this file.
 
 ### Phase 6 前端与类型系统重写收口（P6-1..P6-19）
 
+- **同步与事务下沉**：`parallel` / `worker` / `transaction` / `commit` / `rollback` 从解析器、HIR、类型检查与 MIR 删除；`atom` / `deref` / `swap` 从类型与运行期内建删除。纯 Mora `std/sync` 以核心 `spawn`/`.join()`、`try_call` 与闭包可变单元提供 `Atom`、`parallel`、`worker`、`transaction`、`commit`、`rollback`，事务效果使用 `stm` 标签；旧语法与旧内建在编译期被拒绝。
 - **单一双向类型核心**：`src/typeck/core` 成为唯一生产类型检查器（覆盖全部 26 个 `HirExprKind` 与 30 个 `HirStmtKind` 的双向 `check(expected)`/`infer()` 与多错误恢复）；`src/typeck/hir_hm/` 完全删除，生产无兼容层或双轨入口。`elaborate`、`modules/hir.rs` 与 LSP 快照统一经 `core` 检查。
 - **中立身份与类型竞技场**：`TypeArena` 扩展为 `TypeId`/`ShapeId`/`DeviceId`/`EffectRowId`/`NominalId` 全量 interning；solver、`common::TypeckResults`、caching 与 lowering 消费稳定 ID。`common::ids::SymbolTable`/`SymbolId` 取代旧 `SymId`，贯穿符号表、lowering、字节码与 VM；`GlobalMeta` 与 `CompiledPattern` 的符号字段统一为 `SymbolId`，`MORABC02` 升级到 v8 并在载荷解码前拒绝 v6/v7。
 - **`Any` 收口与 `L3002`**：`src/typeck/lint/any_census.json` 的 122 处 `rule_gap` 全部以真实静态/多态规则关闭（现为 196 groups / 217 occurrences / 42 files 全 `explicit_contract`，`rule_gap == 0`）；`AnyDensityConfig` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线，LSP 快照携带 `L3002` warning。

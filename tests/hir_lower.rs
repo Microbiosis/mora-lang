@@ -13,7 +13,7 @@ fn lower(source: &str) -> Vec<HirStmt> {
 fn let_value(source: &str) -> HirExpr {
     for mut stmt in lower(source) {
         if matches!(&stmt.kind, HirStmtKind::Let { value: Some(_), .. }) {
-            let kind = std::mem::replace(&mut stmt.kind, HirStmtKind::Commit);
+            let kind = std::mem::replace(&mut stmt.kind, HirStmtKind::Break { label: None });
             if let HirStmtKind::Let { value, .. } = kind {
                 return value.expect("已确认存在");
             }

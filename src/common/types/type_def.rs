@@ -116,8 +116,6 @@ pub enum Type {
     Compose,
     /// v0.18: Partial application (boxed origin + how many args applied)
     Partial,
-    /// v0.19: Atom (mutable reference cell)
-    Atom,
     /// v0.20: Macro definition (name + params shape)
     Macro,
     /// HM type variable (meta-variable or rigid generic parameter).

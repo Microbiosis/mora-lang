@@ -52,7 +52,6 @@ pub enum BuiltinFnId {
     Apply,
     Assert,
     AssertEq,
-    Atom,
     Bool,
     Bytes,
     BytesConcat,
@@ -64,7 +63,6 @@ pub enum BuiltinFnId {
     Cons,
     Context,
     Curry,
-    Deref,
     Einsum,
     Err,
     FbipResetStats,
@@ -89,7 +87,6 @@ pub enum BuiltinFnId {
     Range,
     Sleep,
     Str,
-    Swap,
     Tail,
     TcpConnect,
     TcpListen,
@@ -113,7 +110,6 @@ impl BuiltinFnId {
             "apply" => Some(Self::Apply),
             "assert" => Some(Self::Assert),
             "assert_eq" => Some(Self::AssertEq),
-            "atom" => Some(Self::Atom),
             "bool" => Some(Self::Bool),
             "bytes" => Some(Self::Bytes),
             "bytes_concat" => Some(Self::BytesConcat),
@@ -125,7 +121,6 @@ impl BuiltinFnId {
             "cons" => Some(Self::Cons),
             "context" => Some(Self::Context),
             "curry" => Some(Self::Curry),
-            "deref" => Some(Self::Deref),
             "einsum" => Some(Self::Einsum),
             "Err" => Some(Self::Err),
             "fbip_reset_stats" => Some(Self::FbipResetStats),
@@ -150,7 +145,6 @@ impl BuiltinFnId {
             "range" => Some(Self::Range),
             "sleep" => Some(Self::Sleep),
             "str" => Some(Self::Str),
-            "swap" => Some(Self::Swap),
             "tail" => Some(Self::Tail),
             "tcp_connect" => Some(Self::TcpConnect),
             "tcp_listen" => Some(Self::TcpListen),
@@ -186,7 +180,6 @@ impl BuiltinFnId {
             Self::Apply => "apply",
             Self::Assert => "assert",
             Self::AssertEq => "assert_eq",
-            Self::Atom => "atom",
             Self::Bool => "bool",
             Self::Bytes => "bytes",
             Self::BytesConcat => "bytes_concat",
@@ -198,7 +191,6 @@ impl BuiltinFnId {
             Self::Cons => "cons",
             Self::Context => "context",
             Self::Curry => "curry",
-            Self::Deref => "deref",
             Self::Einsum => "einsum",
             Self::Err => "Err",
             Self::FbipResetStats => "fbip_reset_stats",
@@ -223,7 +215,6 @@ impl BuiltinFnId {
             Self::Range => "range",
             Self::Sleep => "sleep",
             Self::Str => "str",
-            Self::Swap => "swap",
             Self::Tail => "tail",
             Self::TcpConnect => "tcp_connect",
             Self::TcpListen => "tcp_listen",
@@ -288,10 +279,6 @@ pub enum FunctionKind {
     Closure,
     HandleBody,
     HandleHandler,
-    TransactionBody,
-    TransactionComp,
-    Worker,
-    ParallelSeq,
     SelectArm,
     NoGradBody,
     TraitDefault,
@@ -440,15 +427,6 @@ pub struct ControlImplMethod {
     pub name: SymbolId,
     pub fn_id: FnId,
     pub has_self: bool,
-}
-
-/// One segment inside `ControlInst::Parallel`.
-#[derive(Debug, Clone)]
-pub enum ParallelSegment {
-    /// Batch of concurrent `worker` bodies executed in declaration order for deterministic merge.
-    WorkerBatch(Vec<(SymbolId, FnId, Vec<CaptureSource>)>),
-    /// Non-worker statement segment run sequentially on the caller scope.
-    Sequential(FnId, Vec<CaptureSource>),
 }
 
 /// Target inside `ControlInst::Spawn`.

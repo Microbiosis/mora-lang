@@ -69,51 +69,40 @@ fn d121_block_forms_as_let_rhs_are_rejected_not_silently_accepted() {
     }
 }
 
-/// D121 主判据 ②：五类块作**语句**时，**后续语句必须照常执行**。
-///
-/// 走 9 层管线并执行产物 —— 末值取不到就说明整条链被饿死。
+/// D121 主判据 ②：`parallel` 已下沉标准库；旧块形态必须确定性地被拒绝。
 #[test]
 fn d121_block_forms_as_statements_do_not_starve_following_code() {
     for (name, _, stmt) in BLOCK_FORMS {
         let src = format!("{stmt}let tail = 77\ntail\n");
-        let got = pipelined_last_value(&src)
-            .unwrap_or_else(|e| panic!("{name}: 9 层管线执行失败（这本身是另一个问题）: {e}"));
-        assert_eq!(
-            got, "Int(77)",
-            "{name}: 块执行后 `let tail = 77` 必须照常绑定；\
-             末值取不到说明后续 Sequence 被饿死"
+        assert!(
+            mora::test_support::pipeline::compile(&src).is_err(),
+            "{name}: 已下沉的块语句不应再被核心前端接受"
         );
     }
 }
 
-/// 对照组：同一个「块 + 后续语句」形态，**裸直出路径**也要一致。
-///
-/// 与 D120 同理 —— 只测一条路径等于没测。
+/// 对照组：裸直出与管线路径对已下沉块语句必须一致拒绝。
 #[test]
 fn d121_direct_and_pipelined_paths_agree_for_block_statements() {
     for (name, _, stmt) in BLOCK_FORMS {
         let src = format!("{stmt}let tail = 77\ntail\n");
-        let (direct, _dw) = mora::test_support::pipeline::compile(&src).expect("直出编译");
-        let direct_val = {
-            let mut core = mora::test_support::pipeline::runtime();
-            let arc = Arc::new(direct);
-            match execute_program(arc, &mut core) {
-                Ok((v, _)) => format!("{v:?}"),
-                Err(e) => format!("Err({e})"),
-            }
-        };
-        let pipe_val = pipelined_last_value(&src).expect("9 层管线执行");
-        assert_eq!(direct_val, pipe_val, "{name}: 两条编译路径结果分叉");
+        assert!(
+            mora::test_support::pipeline::compile(&src).is_err(),
+            "{name}: direct path must reject removed block syntax"
+        );
+        assert!(
+            pipelined_last_value(&src).is_err(),
+            "{name}: pipelined path must reject removed block syntax"
+        );
     }
 }
 
-/// 正面确认：`parallel` 块内的 `let` 会**外泄**到块外（spec §9.1 承诺）。
+/// `parallel` 已下沉到 `std/sync`；核心语法不再提供块内 `let` 外泄。
 #[test]
 fn d121_parallel_block_lets_leak_outside_as_spec_promises() {
     let src = "parallel {\n  let a = 10\n}\na\n";
-    assert_eq!(
-        pipelined_last_value(src).expect("执行"),
-        "Int(10)",
-        "spec §9.1 的 `parallel` 块内 `let` 应在块外可见"
+    assert!(
+        pipelined_last_value(src).is_err(),
+        "removed core `parallel` block must not compile"
     );
 }

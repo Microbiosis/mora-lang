@@ -174,7 +174,6 @@ impl ByteWriter {
 pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
     match id {
         BuiltinFnId::Apply => 0,
-        BuiltinFnId::Atom => 1,
         BuiltinFnId::Bool => 2,
         BuiltinFnId::Car => 3,
         BuiltinFnId::Cdr => 4,
@@ -183,7 +182,6 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Cons => 7,
         BuiltinFnId::Context => 8,
         BuiltinFnId::Curry => 9,
-        BuiltinFnId::Deref => 10,
         BuiltinFnId::Float => 12,
         BuiltinFnId::Gensym => 13,
         BuiltinFnId::Grad => 14,
@@ -201,7 +199,6 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Range => 28,
         BuiltinFnId::Sleep => 30,
         BuiltinFnId::Str => 31,
-        BuiltinFnId::Swap => 32,
         BuiltinFnId::Tail => 33,
         BuiltinFnId::TcpConnect => 34,
         BuiltinFnId::TcpListen => 35,
@@ -797,43 +794,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             w.write_captures(handler_captures)?;
             w.write_bool(*auto_resume);
         }
-        ControlInst::Transaction {
-            dst,
-            body_fn,
-            body_captures,
-            comp_fn,
-            comp_captures,
-        } => {
-            w.write_u8(30);
-            w.write_reg(*dst);
-            w.write_fn(*body_fn);
-            w.write_captures(body_captures)?;
-            w.write_fn(*comp_fn);
-            w.write_captures(comp_captures)?;
-        }
-        ControlInst::Parallel { dst, segments } => {
-            w.write_u8(31);
-            w.write_reg(*dst);
-            w.write_len(segments.len())?;
-            for seg in segments {
-                match seg {
-                    ParallelSegment::WorkerBatch(workers) => {
-                        w.write_u8(0);
-                        w.write_len(workers.len())?;
-                        for (sym, fid, caps) in workers {
-                            w.write_sym(*sym);
-                            w.write_fn(*fid);
-                            w.write_captures(caps)?;
-                        }
-                    }
-                    ParallelSegment::Sequential(fid, caps) => {
-                        w.write_u8(1);
-                        w.write_fn(*fid);
-                        w.write_captures(caps)?;
-                    }
-                }
-            }
-        }
         ControlInst::Spawn { dst, target } => {
             w.write_u8(32);
             w.write_reg(*dst);
@@ -953,8 +913,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             w.write_reg(*d);
             w.write_reg(*cond);
         }
-        ControlInst::Commit => w.write_u8(38),
-        ControlInst::Rollback => w.write_u8(39),
         ControlInst::RegisterTypeAlias { name, target, dst } => {
             w.write_u8(40);
             w.write_sym(*name);
@@ -1270,10 +1228,6 @@ pub(super) fn write_function_kind(w: &mut ByteWriter, kind: FunctionKind) {
         FunctionKind::Closure => 2,
         FunctionKind::HandleBody => 4,
         FunctionKind::HandleHandler => 5,
-        FunctionKind::TransactionBody => 6,
-        FunctionKind::TransactionComp => 7,
-        FunctionKind::Worker => 8,
-        FunctionKind::ParallelSeq => 9,
         FunctionKind::SelectArm => 10,
         FunctionKind::NoGradBody => 11,
         FunctionKind::TraitDefault => 12,

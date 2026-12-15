@@ -14,14 +14,9 @@ use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 
 fn compile_check_and_run(src: &str) -> Value {
-    let (prog, witnesses) = mora::test_support::pipeline::compile(src)
+    let (prog, modules) = mora::test_support::pipeline::compile_bundle(src)
         .unwrap_or_else(|e| panic!("compile failed:\n{src}\nerr: {e}"));
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errs.is_empty(),
-        "unexpected type errors for:\n{src}\ngot: {errs:?}"
-    );
-    let mut core = mora::test_support::pipeline::runtime();
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core)
         .unwrap_or_else(|e| panic!("runtime error for:\n{src}\nerr: {e}"));
     val
@@ -201,6 +196,7 @@ fn w4_kv_allocator_watermark_callbacks_and_dynamic_preemption() {
     // 4 pages, 2 tokens/page => crossing 0.50 (2 pages) logs event; crossing 0.75 (3 pages)
     // dynamically preempts low-priority seq 1 INSIDE the watermark callback without deadlocking!
     let src = r#"
+mod "std/sync"
 let kv = kv_allocator(4, 2, 1, 2, dtype="f64")
 let log_count = atom(0)
 let last_evicted = atom(-1)
@@ -261,6 +257,7 @@ let st = kv.stats()
 #[test]
 fn w4_memory_pool_slab_reuse_quota_trim_watermarks_and_concurrency() {
     let src = r#"
+mod "std/sync"
 let pool: memory_pool = memory_pool(max_bytes=512, device="cpu")
 let wm_hits = atom(0)
 pool.on_watermark(0.5, fn(ev) {

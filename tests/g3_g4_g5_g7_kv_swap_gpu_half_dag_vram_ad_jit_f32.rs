@@ -8,26 +8,17 @@
 use std::sync::Arc;
 
 use mora::common::Device;
-use mora::mir::control::{OptLevel, optimize_program};
+use mora::mir::control::OptLevel;
 use mora::runtime::compute_dag::backend_for_device;
 use mora::runtime::value::Value;
 use mora::runtime::value::tensor::Tensor;
 use mora::runtime::vm::execute_program;
 
 fn compile_check_and_run(src: &str) -> Result<Value, String> {
-    let (mut prog, witnesses) =
-        mora::test_support::pipeline::compile(src).map_err(|e| format!("compile: {e}"))?;
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    if !errs.is_empty() {
-        let formatted = errs
-            .iter()
-            .map(mora::common::type_error::format_error)
-            .collect::<Vec<_>>()
-            .join("\n");
-        return Err(format!("typeck:\n{formatted}"));
-    }
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) =
+        mora::test_support::pipeline::compile_bundle_with_opt(src, Some(OptLevel::Basic))
+            .map_err(|e| format!("typeck:\n{e}"))?;
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) =
         execute_program(Arc::new(prog), &mut core).map_err(|e| format!("runtime: {e}"))?;
     Ok(val)
@@ -79,6 +70,7 @@ fn assert_tensors_close(actual: &[f64], expected: &[f64], tol: f64, label: &str)
 #[test]
 fn g3_kv_cache_swap_out_and_swap_in_roundtrip_quota_watermarks_cpu() {
     let src = r#"
+mod "std/sync"
 // 4 physical pages, 2 tokens/page, 2 heads, head_dim=2, f32 (4 bytes/elem => 64 bytes/page)
 let kv: kv_allocator = kv_allocator(total_pages=4, page_tokens=2, num_heads=2, head_dim=2, dtype="f32", device="cpu")
 let wm_hits = atom(0)

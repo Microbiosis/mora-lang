@@ -22,7 +22,9 @@ const LIBRARY_MAIN: &str = "E3103";
 pub fn validate_library_module(program: &HirProgram) -> Vec<Diagnostic> {
     let mut diagnostics = Vec::new();
     for stmt in &program.stmts {
-        validate_top_level(stmt, stmt.span.source_span, &mut diagnostics);
+        let span = stmt.span.source_span;
+        let point = SourceSpan::new(span.source_id(), span.start(), span.start());
+        validate_top_level(stmt, point, &mut diagnostics);
     }
     diagnostics
 }

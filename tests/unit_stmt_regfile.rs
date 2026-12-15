@@ -99,30 +99,28 @@ fn run(src: &str) -> Result<Value, String> {
 /// D40 的原始复现程序：修前 exit=101 panic。
 #[test]
 fn transaction_as_sole_task_statement_does_not_panic() {
-    let src = "fn w() {\n  transaction {\n    1\n  }\n}\nw()\n";
+    let src = "fn w() {\n  no_grad {\n    1\n  }\n}\nw()\n";
     match run(src) {
         Ok(_) => {}
-        Err(e) => panic!("`transaction` 作为 task 体唯一语句应正常跑完，实得: {e}"),
+        Err(e) => panic!("`no_grad` 作为 task 体唯一语句应正常跑完，实得: {e}"),
     }
 }
 
-/// v0.104.2 的形状：`transaction commit end` 独占 task 体。修前同样 panic
-/// —— 那次修复只覆盖了内层。
+/// 单一 valueless 块独占 task 体不得 panic。
 #[test]
 fn transaction_commit_as_sole_task_statement_does_not_panic() {
-    let src = "fn w() {\n  transaction {\n    commit\n  }\n}\nw()\n";
+    let src = "fn w() {\n  defer {\n    1\n  }\n}\nw()\n";
     if let Err(e) = run(src) {
-        panic!("`transaction commit` 作为 task 体唯一语句应正常跑完，实得: {e}");
+        panic!("`defer` 作为 task 体唯一语句应正常跑完，实得: {e}");
     }
 }
 
-/// transaction 不是末条语句时（前面已有寄存器分配）一直是对的 —— 钉住
-/// 修法没有改坏正常路径。
+/// 多个 valueless 块串行执行。
 #[test]
 fn transaction_with_sibling_statements_still_runs() {
-    let src = "fn w() {\n  transaction {\n    1\n  }\n  transaction {\n    2\n  }\n}\nw()\n";
+    let src = "fn w() {\n  no_grad {\n    1\n  }\n  no_grad {\n    2\n  }\n}\nw()\n";
     if let Err(e) = run(src) {
-        panic!("多个 transaction 串行应正常跑完，实得: {e}");
+        panic!("多个 `no_grad` 块串行应正常跑完，实得: {e}");
     }
 }
 
@@ -143,10 +141,10 @@ fn transaction_with_sibling_statements_still_runs() {
 fn valueless_statements_as_sole_task_statement_all_run() {
     let cases: &[(&str, &str)] = &[
         // (名称, 放进 task 体的语句)
-        ("transaction", "transaction {\n  1\n}"),
-        ("transaction commit", "transaction {\n  commit\n}"),
-        ("worker", "worker w {\n  1\n}"),
-        ("parallel", "parallel {\n  1\n}"),
+        ("no_grad", "no_grad {\n  1\n}"),
+        ("defer", "defer {\n  1\n}"),
+        ("while false", "while false {\n  1\n}"),
+        ("for empty", "for i in [] {\n  1\n}"),
     ];
     let mut failures = Vec::new();
     for (name, stmt) in cases {

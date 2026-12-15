@@ -48,7 +48,7 @@ use mora::test_support::TempDir;
 use std::process::Command;
 
 /// 这五个在 `typeck/hm/builtin.rs` 里被登记成一元箭头的内建。
-const UNARY: [&str; 5] = ["str", "int", "float", "bool", "atom"];
+const UNARY: [&str; 4] = ["str", "int", "float", "bool"];
 
 struct WorkDir(TempDir);
 impl WorkDir {
@@ -125,7 +125,6 @@ fn d327_unary_builtins_with_one_arg_still_work() {
         ("int(\"42\")", "42"),
         ("float(\"1.5\")", "1.5"),
         ("bool(0)", "false"),
-        ("atom(7)", "atom"),
     ] {
         let (code, out) = wd.run(&format!("print({expr})\n"));
         assert_eq!(code, 0, "`{expr}` 应成功; out={out}");
@@ -178,7 +177,7 @@ fn d327_explicit_nil_keeps_its_own_diagnostic() {
 #[test]
 fn d327_extra_args_still_rejected_by_typeck_not_by_this_change() {
     let wd = WorkDir::new("extra");
-    for expr in ["str(1,2,3)", "bool(1,2)", "atom(1,2,3)", "int(1,2)"] {
+    for expr in ["str(1,2,3)", "bool(1,2)", "int(1,2)"] {
         let (code, out) = wd.run(&format!("print({expr})\n"));
         assert_ne!(code, 0, "`{expr}` 多传实参应被拒; out={out}");
         // 拒绝点是 **typeck**（柯里化箭头 → 偏应用与返回类型不符），
@@ -232,13 +231,8 @@ fn d327_unary_entrypoints_use_require_1() {
             "`call_builtin_{name}` 里仍有 `unwrap_or(Value::Nil)` —— \
              缺参会静默当成 nil。函数体：\n{body}"
         );
-        let first = if name == "atom" {
-            "args.first_mut()"
-        } else {
-            "args.first()"
-        };
         assert!(
-            body.contains(&format!("require_1(\"{name}\", {first})")),
+            body.contains(&format!("require_1(\"{name}\", args.first())")),
             "缺参检查须从第一个参数取值：{body}"
         );
     }

@@ -8,7 +8,7 @@
 
 use std::sync::Arc;
 
-use mora::mir::control::{OptLevel, optimize_program};
+use mora::mir::control::OptLevel;
 use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 
@@ -20,38 +20,26 @@ fn typecheck_errors(src: &str) -> Vec<String> {
         .collect()
 }
 
+fn compile_bundle(
+    src: &str,
+) -> (
+    mora::mir::control::ControlProgram,
+    std::collections::HashMap<String, Arc<mora::mir::control::ControlProgram>>,
+) {
+    mora::test_support::pipeline::compile_bundle_with_opt(src, Some(OptLevel::Basic))
+        .unwrap_or_else(|e| panic!("source should compile:\n{src}\nerr: {e}"))
+}
+
 fn eval_checked(src: &str) -> Value {
-    let (mut prog, witnesses) =
-        mora::test_support::pipeline::compile(src).expect("source should compile");
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errs.is_empty(),
-        "unexpected type errors:\n{}",
-        errs.iter()
-            .map(|e| format!("  line {}: {}", e.line, e.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) = compile_bundle(src);
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("program should run");
     val
 }
 
 fn eval_checked_expect_runtime_err(src: &str) -> String {
-    let (mut prog, witnesses) =
-        mora::test_support::pipeline::compile(src).expect("source should compile");
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(
-        errs.is_empty(),
-        "unexpected type errors:\n{}",
-        errs.iter()
-            .map(|e| format!("  line {}: {}", e.line, e.message))
-            .collect::<Vec<_>>()
-            .join("\n")
-    );
-    optimize_program(&mut prog, OptLevel::Basic);
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) = compile_bundle(src);
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let err = execute_program(Arc::new(prog), &mut core).expect_err("expected runtime error");
     err.to_string()
 }
@@ -233,6 +221,8 @@ fn bad() -> int {
 #[test]
 fn g2_defer_lifo_normal_early_try_tailcall_and_loop() {
     let src = r#"
+mod "std/sync"
+
 enum Res<T, E> {
   Ok(T)
   Err(E)
@@ -682,7 +672,9 @@ struct BadTag {
 
 #[test]
 fn batch1_morabc02_o2_roundtrip_and_formatter_idempotence() {
-    let src = r#"enum Res<T, E> {
+    let src = r#"mod "std/sync"
+
+enum Res<T, E> {
   Ok(T)
   Err(E)
 }
@@ -709,11 +701,10 @@ let ans = match res {
 }
 ans
 "#;
-    let (mut prog, witnesses) = mora::test_support::pipeline::compile(src).expect("compile");
-    let errs = mora::test_support::pipeline::errors_of(&witnesses);
-    assert!(errs.is_empty(), "type errors: {errs:?}");
-    optimize_program(&mut prog, OptLevel::Aggressive);
-    let mut core = mora::test_support::pipeline::runtime();
+    let (prog, modules) =
+        mora::test_support::pipeline::compile_bundle_with_opt(src, Some(OptLevel::Aggressive))
+            .unwrap_or_else(|e| panic!("compile failed: {e}"));
+    let mut core = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (val, _) = execute_program(Arc::new(prog), &mut core).expect("execute O2");
     assert_eq!(val, Value::Int(3));
 

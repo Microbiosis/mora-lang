@@ -574,6 +574,9 @@ fn typeck_verdicts_match_the_pinned_expectation() {
         "quasiquote",
         "eval",
         "quote",
+        "parallel",
+        "worker",
+        "transaction",
     ];
 
     let all = path_agreement_cases();

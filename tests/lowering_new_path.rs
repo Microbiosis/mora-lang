@@ -220,24 +220,24 @@ impl Area for Shape {
 
 #[test]
 fn parallel_and_worker_blocks_are_lowered() {
-    let src = "parallel {\n  worker w1 {\n    let x = 1\n  }\n}";
-    let program = lower_new_path(src).expect("lower");
-    let main = program.func(program.entry);
-    let has_parallel = main.blocks.iter().flat_map(|b| &b.insts).any(|i| {
-        matches!(
-            i,
-            mora::mir::control::ControlInst::Parallel { segments, .. } if !segments.is_empty()
-        )
-    });
-    assert!(has_parallel, "parallel + worker 应降低为带段的 Parallel");
+    for src in [
+        "parallel {\n  worker w1 {\n    let x = 1\n  }\n}",
+        "worker w1 {\n  let x = 1\n}",
+    ] {
+        assert!(
+            lower_new_path(src).is_err(),
+            "removed parallel/worker syntax must be rejected before MIR lowering"
+        );
+    }
 }
 
 #[test]
 fn transaction_no_grad_defer_are_lowered() {
+    assert!(
+        lower_new_path("transaction {\n  let a = 1\n}\n").is_err(),
+        "removed transaction syntax must be rejected before MIR lowering"
+    );
     let src = r#"
-transaction {
-  let a = 1
-}
 no_grad {
   let b = 2
 }
@@ -249,11 +249,6 @@ defer {
     let main = program.func(program.entry);
     let insts: Vec<&mora::mir::control::ControlInst> =
         main.blocks.iter().flat_map(|b| &b.insts).collect();
-    assert!(
-        insts
-            .iter()
-            .any(|i| matches!(i, mora::mir::control::ControlInst::Transaction { .. }))
-    );
     assert!(
         insts
             .iter()

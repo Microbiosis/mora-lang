@@ -69,16 +69,11 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::Use(_) => "Use",
         HirStmtKind::MacroDef { .. } => "MacroDef",
         HirStmtKind::EffectSig { .. } => "EffectSig",
-        HirStmtKind::Parallel { .. } => "Parallel",
         HirStmtKind::Public { .. } => "Public",
-        HirStmtKind::Worker { .. } => "Worker",
-        HirStmtKind::Transaction { .. } => "Transaction",
         HirStmtKind::Eval { .. } => "Eval",
         HirStmtKind::Aggregate { .. } => "Aggregate",
         HirStmtKind::Select { .. } => "Select",
         HirStmtKind::Expr(_) => "Expr",
-        HirStmtKind::Commit => "Commit",
-        HirStmtKind::Rollback => "Rollback",
     }
 }
 

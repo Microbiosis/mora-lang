@@ -53,20 +53,27 @@ enum Expect {
 ///   而 spec §14.2 写的是 `handle IDENT "on" IDENT "->" {stmt} "end"`；
 /// - `model` / `msg` / `update` 是**无花括号**的 `name … end` 形态。
 const CONSTRUCTS: &[(&str, &str, Expect)] = &[
-    // ── 块形态（parallel）──
-    ("parallel", "parallel {\n  print(1)\n}\n", Expect::Out("1")),
+    // ── 已下沉标准库的块形态：核心前端必须拒绝，不得静默当普通标识符执行 ──
+    (
+        "parallel",
+        "parallel {\n  print(1)\n}\n",
+        Expect::TypeErr("Unbound variable"),
+    ),
     // ── 效果 / 事务 ──
-    ("worker", "worker w {\n  print(1)\n}\n", Expect::Out("1")),
+    (
+        "worker",
+        "worker w {\n  print(1)\n}\n",
+        Expect::TypeErr("Unbound variable"),
+    ),
     (
         "transaction",
         "transaction {\n  print(1)\n}\n",
-        Expect::Out("1"),
+        Expect::TypeErr("Unbound variable"),
     ),
     (
         "transaction_comp",
         "transaction {\n  print(1)\n  compensation {\n    print(2)\n  }\n}\n",
-        // 补偿段只在**回滚**时执行；此处事务正常提交 ⇒ 只看到 `1`。
-        Expect::Out("1"),
+        Expect::TypeErr("Unbound variable"),
     ),
     (
         "perform_bare",
@@ -89,13 +96,12 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     (
         "commit",
         "transaction {\n  print(1)\n  commit\n}\n",
-        Expect::Out("1"),
+        Expect::TypeErr("Unbound variable"),
     ),
     (
         "rollback",
         "rollback\n",
-        // 事务外的 `rollback` 是运行期错误（`h_rollback` 的既定契约）。
-        Expect::RuntimeErr("Transaction rolled back"),
+        Expect::TypeErr("Unbound variable"),
     ),
     // ── 声明形态（struct / enum）──
     (

@@ -56,7 +56,6 @@ fn census_builtins_return_types_are_enforced() {
     // 解析期就被拒，测不到本轮要测的东西）。故 `atom` 一行用 `any` 作正例。
     let cases = [
         ("type_of", "type_of(1)", "String", "Bool"),
-        ("atom", "atom(1)", "any", "Bool"),
         ("methods_of", "methods_of([1])", "list<string>", "Bool"),
         ("gensym", "gensym()", "String", "Bool"),
         ("is_instance", "is_instance(1, \"int\")", "bool", "Float"),
@@ -92,7 +91,6 @@ fn gensym_takes_no_arguments() {
 fn census_signatures_do_not_tighten_argument_types() {
     for src in [
         "let v: String = type_of({a: 1})\nprint(1)\n",
-        "let v: any = atom({a: 1})\nprint(1)\n",
         "let v: list<string> = methods_of({a: 1})\nprint(1)\n",
         "let v: bool = is_instance(1, 2)\nprint(1)\n",
     ] {

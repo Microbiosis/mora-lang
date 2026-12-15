@@ -497,20 +497,9 @@ pub enum HirStmtKind {
         params: Vec<TypeHint>,
         result: Option<TypeHint>,
     },
-    Parallel {
-        body: Box<HirStmt>,
-    },
     Public {
         names: Vec<String>,
         decl: Box<HirStmt>,
-    },
-    Worker {
-        name: String,
-        body: Box<HirStmt>,
-    },
-    Transaction {
-        body: Box<HirStmt>,
-        compensation: Box<HirStmt>,
     },
     Eval {
         name: String,
@@ -523,8 +512,6 @@ pub enum HirStmtKind {
         name: String,
         value: HirExpr,
     },
-    Commit,
-    Rollback,
     Select {
         arms: Vec<HirSelectArm>,
     },
@@ -541,7 +528,7 @@ enum Work {
 
 impl HirStmt {
     fn take_children(&mut self, out: &mut Vec<Work>) {
-        let kind = mem::replace(&mut self.kind, HirStmtKind::Commit);
+        let kind = mem::replace(&mut self.kind, HirStmtKind::Break { label: None });
         match kind {
             HirStmtKind::Block(stmts) => out.extend(stmts.into_iter().map(Work::Stmt)),
             HirStmtKind::Let {
@@ -604,14 +591,8 @@ impl HirStmt {
             }
             HirStmtKind::NoGrad { body }
             | HirStmtKind::Defer { body }
-            | HirStmtKind::MacroDef { body, .. }
-            | HirStmtKind::Parallel { body }
-            | HirStmtKind::Worker { body, .. } => out.push(Work::Stmt(*body)),
+            | HirStmtKind::MacroDef { body, .. } => out.push(Work::Stmt(*body)),
             HirStmtKind::Public { decl, .. } => out.push(Work::Stmt(*decl)),
-            HirStmtKind::Transaction { body, compensation } => {
-                out.push(Work::Stmt(*body));
-                out.push(Work::Stmt(*compensation));
-            }
             HirStmtKind::Eval { given, expects, .. } => {
                 out.push(Work::Expr(given));
                 out.extend(expects.into_iter().map(Work::Expr));
@@ -648,9 +629,7 @@ impl HirStmt {
             | HirStmtKind::EnumDef { .. }
             | HirStmtKind::Module(_)
             | HirStmtKind::Use(_)
-            | HirStmtKind::EffectSig { .. }
-            | HirStmtKind::Commit
-            | HirStmtKind::Rollback => {}
+            | HirStmtKind::EffectSig { .. } => {}
         }
     }
 }

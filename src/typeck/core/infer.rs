@@ -1712,25 +1712,6 @@ impl Checker<'_> {
                 self.defer_frames.pop();
                 Ok(Type::Nil)
             }
-            HirStmtKind::Parallel { body } | HirStmtKind::Worker { body, .. } => {
-                self.push_scope();
-                let worker_ret = self.fresh_meta();
-                self.return_targets.push(worker_ret);
-                let _ = self.infer_stmt_or_recover(body);
-                self.return_targets.pop();
-                self.pop_scope();
-                Ok(Type::Nil)
-            }
-            HirStmtKind::Transaction { body, compensation } => {
-                self.push_scope();
-                let tx_ret = self.fresh_meta();
-                self.return_targets.push(tx_ret);
-                let _ = self.infer_stmt_or_recover(body);
-                let _ = self.infer_stmt_or_recover(compensation);
-                self.return_targets.pop();
-                self.pop_scope();
-                Ok(Type::Nil)
-            }
             HirStmtKind::Eval { given, expects, .. } => {
                 let _ = self.infer_or_recover(given);
                 for expected in expects {
@@ -1747,9 +1728,7 @@ impl Checker<'_> {
             | HirStmtKind::EnumDef { .. }
             | HirStmtKind::Module(_)
             | HirStmtKind::Use(_)
-            | HirStmtKind::EffectSig { .. }
-            | HirStmtKind::Commit
-            | HirStmtKind::Rollback => Ok(Type::Nil),
+            | HirStmtKind::EffectSig { .. } => Ok(Type::Nil),
             HirStmtKind::Break { .. } | HirStmtKind::Continue { .. } => {
                 let label = match &stmt.kind {
                     HirStmtKind::Break { .. } => "break",

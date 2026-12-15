@@ -130,17 +130,6 @@ pub enum ControlInst {
         handler_captures: Vec<CaptureSource>,
         auto_resume: bool,
     },
-    Transaction {
-        dst: VReg,
-        body_fn: FnId,
-        body_captures: Vec<CaptureSource>,
-        comp_fn: FnId,
-        comp_captures: Vec<CaptureSource>,
-    },
-    Parallel {
-        dst: VReg,
-        segments: Vec<ParallelSegment>,
-    },
     Spawn {
         dst: VReg,
         target: ControlSpawnTarget,
@@ -176,8 +165,6 @@ pub enum ControlInst {
         replay_path: Option<String>,
     },
     Assert(VReg, VReg),
-    Commit,
-    Rollback,
     RegisterTypeAlias {
         name: SymbolId,
         target: String,
@@ -262,8 +249,6 @@ impl ControlInst {
             | Self::Pipe { dst: d, .. }
             | Self::MatchPattern { dst_ok: d, .. }
             | Self::Handle { dst: d, .. }
-            | Self::Transaction { dst: d, .. }
-            | Self::Parallel { dst: d, .. }
             | Self::Spawn { dst: d, .. }
             | Self::Select { dst: d, .. }
             | Self::NoGrad { dst: d, .. }
@@ -283,8 +268,6 @@ impl ControlInst {
             | Self::ExportDyn(..)
             | Self::Import { .. }
             | Self::EvalAssert { .. }
-            | Self::Commit
-            | Self::Rollback
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }
@@ -315,8 +298,6 @@ impl ControlInst {
             | Self::ExportGlobal(..)
             | Self::ExportDyn(..)
             | Self::Import { .. }
-            | Self::Commit
-            | Self::Rollback
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }
@@ -325,8 +306,6 @@ impl ControlInst {
             | Self::RegisterTask { .. }
             | Self::RegisterKernel { .. }
             | Self::Handle { .. }
-            | Self::Transaction { .. }
-            | Self::Parallel { .. }
             | Self::NoGrad { .. }
             | Self::PushDefer { .. } => Vec::new(),
             Self::Copy(_, s)
@@ -476,8 +455,6 @@ impl ControlInst {
             | Self::LoadDyn(d, _)
             | Self::MakeClosure { dst: d, .. }
             | Self::Handle { dst: d, .. }
-            | Self::Transaction { dst: d, .. }
-            | Self::Parallel { dst: d, .. }
             | Self::NoGrad { dst: d, .. } => {
                 *d = f(*d);
             }
@@ -680,8 +657,6 @@ impl ControlInst {
             | Self::PushDefer { .. }
             | Self::ExportDyn(..)
             | Self::Import { .. }
-            | Self::Commit
-            | Self::Rollback
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }
@@ -740,16 +715,12 @@ impl ControlInst {
             | Self::ProjectField { .. }
             | Self::Pipe { .. }
             | Self::Handle { .. }
-            | Self::Transaction { .. }
-            | Self::Parallel { .. }
             | Self::Spawn { .. }
             | Self::Select { .. }
             | Self::NoGrad { .. }
             | Self::PushDefer { .. }
             | Self::Import { .. }
             | Self::EvalAssert { .. }
-            | Self::Commit
-            | Self::Rollback
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }

@@ -7,7 +7,9 @@ use crate::syntax::red::SyntaxNode;
 
 /// Parse all dimension predicates from a `where` clause node. Trait-bound predicates
 /// (`T: Trait`) are left to the trait checker and skipped here.
-pub(super) fn parse_where_clause_node(node: &SyntaxNode) -> Result<Vec<WherePredicate>, String> {
+pub(super) fn parse_where_clause_node(
+    node: &SyntaxNode,
+) -> Result<Vec<WherePredicate>, &'static str> {
     let tokens: Vec<(SyntaxKind, String)> = node
         .descendant_tokens()
         .into_iter()
@@ -32,7 +34,7 @@ pub(super) fn parse_where_clause_node(node: &SyntaxNode) -> Result<Vec<WherePred
 
 fn split_predicates(
     tokens: &[(SyntaxKind, String)],
-) -> Result<Vec<&[(SyntaxKind, String)]>, String> {
+) -> Result<Vec<&[(SyntaxKind, String)]>, &'static str> {
     let mut out = Vec::new();
     let mut start = 0usize;
     let mut depth = 0i32;
@@ -47,11 +49,11 @@ fn split_predicates(
             _ => {}
         }
         if depth < 0 {
-            return Err("unbalanced parentheses in where clause".to_string());
+            return Err("unbalanced parentheses in where clause");
         }
     }
     if depth != 0 {
-        return Err("unbalanced parentheses in where clause".to_string());
+        return Err("unbalanced parentheses in where clause");
     }
     out.push(&tokens[start..]);
     Ok(out)
@@ -93,18 +95,18 @@ fn top_level_operator(tokens: &[(SyntaxKind, String)]) -> Option<(usize, SyntaxK
     None
 }
 
-fn parse_predicate(tokens: &[(SyntaxKind, String)]) -> Result<WherePredicate, String> {
+fn parse_predicate(tokens: &[(SyntaxKind, String)]) -> Result<WherePredicate, &'static str> {
     let Some((op_index, op_kind)) = top_level_operator(tokens) else {
-        return Err("expected a dimension comparison in where clause".to_string());
+        return Err("expected a dimension comparison in where clause");
     };
     if op_kind == SyntaxKind::Percent {
         let left = parse_dim_slice(&tokens[..op_index])?;
         let rest = &tokens[op_index + 1..];
         let Some((eq_index, eq_kind)) = top_level_operator(rest) else {
-            return Err("expected '==' after '%' in where clause".to_string());
+            return Err("expected '==' after '%' in where clause");
         };
         if eq_kind != SyntaxKind::EqEq {
-            return Err("expected '==' after '%' in where clause".to_string());
+            return Err("expected '==' after '%' in where clause");
         }
         let divisor = parse_dim_slice(&rest[..eq_index])?;
         let rhs = rest[eq_index + 1..]
@@ -112,7 +114,7 @@ fn parse_predicate(tokens: &[(SyntaxKind, String)]) -> Result<WherePredicate, St
             .map(|(_, t)| t.as_str())
             .collect::<Vec<_>>();
         if rhs != ["0"] {
-            return Err("dimension divisibility guard must compare with 0".to_string());
+            return Err("dimension divisibility guard must compare with 0");
         }
         return Ok(WherePredicate::Divides {
             dividend: left,
@@ -128,19 +130,19 @@ fn parse_predicate(tokens: &[(SyntaxKind, String)]) -> Result<WherePredicate, St
         SyntaxKind::LessEq => WhereCompareOp::Le,
         SyntaxKind::Greater => WhereCompareOp::Gt,
         SyntaxKind::GreaterEq => WhereCompareOp::Ge,
-        _ => return Err("unsupported operator in where clause".to_string()),
+        _ => return Err("unsupported operator in where clause"),
     };
     Ok(WherePredicate::Compare { left, op, right })
 }
 
-fn parse_dim_slice(tokens: &[(SyntaxKind, String)]) -> Result<DimExpr, String> {
+fn parse_dim_slice(tokens: &[(SyntaxKind, String)]) -> Result<DimExpr, &'static str> {
     if tokens.is_empty() {
-        return Err("missing dimension expression in where clause".to_string());
+        return Err("missing dimension expression in where clause");
     }
     let mut parser = DimParser { tokens, pos: 0 };
     let dim = parser.expr()?;
     if parser.pos != tokens.len() {
-        return Err("unexpected trailing tokens in dimension expression".to_string());
+        return Err("unexpected trailing tokens in dimension expression");
     }
     Ok(dim.simplify())
 }
@@ -159,7 +161,7 @@ impl DimParser<'_> {
         self.pos += 1;
     }
 
-    fn expr(&mut self) -> Result<DimExpr, String> {
+    fn expr(&mut self) -> Result<DimExpr, &'static str> {
         let mut lhs = self.term()?;
         loop {
             let op = match self.peek() {
@@ -174,7 +176,7 @@ impl DimParser<'_> {
         Ok(lhs)
     }
 
-    fn term(&mut self) -> Result<DimExpr, String> {
+    fn term(&mut self) -> Result<DimExpr, &'static str> {
         let mut lhs = self.atom()?;
         loop {
             let op = match self.peek() {
@@ -189,7 +191,7 @@ impl DimParser<'_> {
         Ok(lhs)
     }
 
-    fn atom(&mut self) -> Result<DimExpr, String> {
+    fn atom(&mut self) -> Result<DimExpr, &'static str> {
         match (
             self.peek(),
             self.tokens.get(self.pos).map(|(_, t)| t.as_str()),
@@ -198,7 +200,7 @@ impl DimParser<'_> {
                 self.bump();
                 let inner = self.expr()?;
                 if self.peek() != Some(SyntaxKind::RParen) {
-                    return Err("expected ')' in dimension expression".to_string());
+                    return Err("expected ')' in dimension expression");
                 }
                 self.bump();
                 Ok(inner)
@@ -208,14 +210,14 @@ impl DimParser<'_> {
                 let value = text
                     .trim_end_matches(|c: char| c.is_ascii_alphabetic() || c == '_')
                     .parse::<usize>()
-                    .map_err(|_| format!("invalid dimension literal '{text}'"))?;
+                    .map_err(|_| "invalid dimension literal")?;
                 Ok(DimExpr::Known(value))
             }
             (Some(SyntaxKind::Ident), Some(text)) => {
                 self.bump();
                 Ok(DimExpr::Symbolic(text.to_string()))
             }
-            _ => Err("expected a dimension atom in where clause".to_string()),
+            _ => Err("expected a dimension atom in where clause"),
         }
     }
 }

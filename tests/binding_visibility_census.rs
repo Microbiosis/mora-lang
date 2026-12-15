@@ -90,9 +90,9 @@ fn d166_binding_visibility_is_correct_everywhere() {
         "[高阶] 传给 map/filter/reduce 的闭包形参应可见; 实得: {e:?}"
     );
 
-    // ⑤ `worker` 块
-    let e = typeck("worker w {\n  print(1)\n}\n").expect("c");
-    assert!(e.is_empty(), "[worker] 块体应零诊断; 实得: {e:?}");
+    // ⑤ `no_grad` 块（原 `worker` 块已下沉标准库）
+    let e = typeck("no_grad {\n  print(1)\n}\n").expect("c");
+    assert!(e.is_empty(), "[no_grad] 块体应零诊断; 实得: {e:?}");
 }
 
 /// D166 对照组：`for` / `if` / `parallel` 块体的 `assign` 会传播到外层。
@@ -108,8 +108,8 @@ fn d166_control_block_assign_propagates() {
             "let mut out = \"unset\"\nif true {\n  out = \"ran\"\n}\nout\n",
         ),
         (
-            "parallel",
-            "let mut out = \"unset\"\nparallel {\n  out = \"ran\"\n}\nout\n",
+            "while",
+            "let mut out = \"unset\"\nlet mut i = 0\nwhile i < 1 {\n  out = \"ran\"\n  i = 1\n}\nout\n",
         ),
     ] {
         assert_eq!(

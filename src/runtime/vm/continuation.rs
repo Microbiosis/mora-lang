@@ -20,7 +20,7 @@ use crate::common::sync::Mutex;
 use crate::error::{MoraError, MoraResult};
 use crate::mir::control::{
     BlockId, CaptureSource, ControlFunction, ControlProgram, ControlSelectArm, FnId, FunctionKind,
-    LocalSlot, ParallelSegment, UpvalueSlot, VReg,
+    LocalSlot, UpvalueSlot, VReg,
 };
 use crate::runtime::value::{Environment, Value};
 
@@ -154,9 +154,6 @@ impl ModuleGlobalsInner {
         self.imports.lock().insert(name, val);
     }
 
-    pub(crate) fn snapshot_imports(&self) -> HashMap<String, Value> {
-        self.imports.lock().clone()
-    }
 }
 
 impl std::ops::Deref for ModuleGlobalsInner {
@@ -494,8 +491,6 @@ pub enum CombinatorFrame {
         idx: usize,
         results: Vec<Value>,
     },
-    /// `swap(atom, f)` writeback awaiting `f(old)` return value.
-    Swap { atom: Arc<Mutex<Value>> },
     /// `try_call(f, args...)` boundary catching runtime/IO/timeout errors into `result<T, string>`.
     TryCatch,
     /// Reverse-mode autograd wrapper around a differentiated function call.
@@ -536,30 +531,6 @@ pub enum CombinatorFrame {
     },
 }
 
-/// Snapshot & compensation state for `ControlInst::Transaction`.
-#[derive(Debug, Clone)]
-pub struct TransactionState {
-    pub saved_env: Environment,
-    pub saved_globals_vals: Vec<(Value, bool)>,
-    pub target_globals: ModuleGlobals,
-    pub comp_program: Arc<ControlProgram>,
-    pub comp_fn: FnId,
-    pub comp_upvalues: Arc<Vec<UpvalueValue>>,
-    pub in_compensation: bool,
-}
-
-/// Continuation frame driving mixed `worker` batches and sequential statements in `parallel`.
-#[derive(Debug, Clone)]
-pub struct ParallelFrame {
-    pub program: Arc<ControlProgram>,
-    pub globals: ModuleGlobals,
-    pub parent_upvalues: Arc<Vec<UpvalueValue>>,
-    pub parent_locals: Vec<LocalCell>,
-    pub segments: Vec<ParallelSegment>,
-    pub next_idx: usize,
-    pub last_val: Value,
-}
-
 /// Polymorphic execution frame on the VM's explicit heap call stack.
 #[derive(Debug, Clone)]
 pub enum CallFrame {
@@ -571,16 +542,12 @@ pub enum CallFrame {
     AutoResume(Arc<CapturedContinuation>),
     /// Higher-order combinator loop (`map`, `filter`, `reduce`, `compose`, `into`, `swap`).
     Combinator(CombinatorFrame),
-    /// ACID transaction checkpoint wrapping body execution and compensation fallback.
-    Transaction(TransactionState),
     /// Import boundary preserving caller environment while publishing only exports.
     ImportFinalize {
         saved_env: Environment,
         child_program: Arc<ControlProgram>,
         child_globals: ModuleGlobals,
     },
-    /// Parallel block driver executing worker batches and sequential slices.
-    Parallel(ParallelFrame),
     /// Wraps propagated errors with a diagnostic prefix (e.g. macro invocation errors).
     ErrorContext { prefix: String },
     /// Restores `autograd.no_grad_depth` on normal return or error unwind.
@@ -617,32 +584,6 @@ pub fn init_globals(prog: &ControlProgram) -> ModuleGlobals {
     })
 }
 
-/// Snapshot all module globals as `(value, is_exported)` tuples.
-pub(crate) fn snapshot_globals(globals: &ModuleGlobals) -> Vec<(Value, bool)> {
-    globals.iter().map(|cell| cell.lock().clone()).collect()
-}
-
-/// Restore module globals from a previous [`snapshot_globals`] slice.
-pub(crate) fn restore_globals(globals: &ModuleGlobals, snap: &[(Value, bool)]) {
-    for (cell, saved) in globals.iter().zip(snap.iter()) {
-        *cell.lock() = saved.clone();
-    }
-}
-
-/// Clone module globals and lexical imports into isolated mutex cells for parallel workers.
-pub(crate) fn clone_isolated_globals_with_imports(
-    snap: &[(Value, bool)],
-    imports: HashMap<String, Value>,
-) -> ModuleGlobals {
-    Arc::new(ModuleGlobalsInner {
-        slots: snap
-            .iter()
-            .map(|entry| Arc::new(Mutex::new(entry.clone())))
-            .collect(),
-        imports: Mutex::new(imports),
-    })
-}
-
 /// Resolve closure/sub-function `CaptureSource` descriptors from the active parent frame.
 pub(crate) fn resolve_captures(
     captures: &[CaptureSource],
@@ -672,37 +613,6 @@ pub(crate) fn resolve_captures(
                     }
                     UpvalueValue::Const(v) => UpvalueValue::Const(v.clone()),
                 },
-            }
-        })
-        .collect()
-}
-
-/// Clone worker upvalue slices while isolating shared mutable cells per concurrent worker.
-pub(crate) fn clone_worker_upvalues(
-    upvalues: &[UpvalueValue],
-    child_func: &ControlFunction,
-    cell_map: &mut HashMap<usize, UpvalueCell>,
-) -> Vec<UpvalueValue> {
-    upvalues
-        .iter()
-        .enumerate()
-        .map(|(idx, uv)| match uv {
-            UpvalueValue::Const(v) => UpvalueValue::Const(v.clone()),
-            UpvalueValue::Cell(cell) => {
-                let ptr = Arc::as_ptr(cell) as usize;
-                let isolated = cell_map
-                    .entry(ptr)
-                    .or_insert_with(|| Arc::new(Mutex::new(cell.lock().clone())));
-                let want_shared = child_func
-                    .upvalues
-                    .get(idx)
-                    .map(|d| d.shared)
-                    .unwrap_or(true);
-                if want_shared {
-                    UpvalueValue::Cell(Arc::clone(isolated))
-                } else {
-                    UpvalueValue::Const(isolated.lock().clone())
-                }
             }
         })
         .collect()

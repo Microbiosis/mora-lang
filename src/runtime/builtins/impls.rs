@@ -9,20 +9,17 @@
 
 use std::sync::Arc;
 
-use crate::common::sync::Mutex;
-
 use super::*;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::value::Value;
 
 /// D327：取一元内建的**唯一**实参入口。
 ///
-/// 修前 `str` / `int` / `float` / `bool` / `atom` 五处都是
+/// 修前 `str` / `int` / `float` / `bool` 四处都是
 /// `args.first().cloned().unwrap_or(Value::Nil)` —— 少传参数时**静默**
-/// 当成 `nil` 继续算：`str()` → `"nil"`、`bool()` → `false`、
-/// `atom()` → `Atom(Nil)`，而 `int()` / `float()` 因为随后撞上
-/// 「nil 不可转换」才**碰巧**报错（且文案误导，说「does not accept nil」，
-/// 真实原因是「没给参数」）。
+/// 当成 `nil` 继续算：`str()` → `"nil"`、`bool()` → `false`，
+/// 而 `int()` / `float()` 因为随后撞上「nil 不可转换」才**碰巧**报错
+/// （且文案误导，说「does not accept nil」，真实原因是「没给参数」）。
 ///
 /// 方向由既有证据钉死，不需要另作选择：`typeck/hm/builtin.rs` 把这五个
 /// 全部登记成**一元**箭头（`str: α → String` 等），同族的
@@ -57,8 +54,6 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::TryBytesFromHex => Some(super::bytes::builtin_try_bytes_from_hex(args)),
         BuiltinFnId::Compose => Some(call_builtin_compose(args)),
         BuiltinFnId::Partial => Some(call_builtin_partial(args)),
-        BuiltinFnId::Atom => Some(call_builtin_atom(args)),
-        BuiltinFnId::Deref => Some(call_builtin_deref(args)),
         BuiltinFnId::TypeOf => Some(call_builtin_type_of(args)),
         BuiltinFnId::IsInstance => Some(call_builtin_is_instance(args)),
         BuiltinFnId::MethodsOf => Some(call_builtin_methods_of(args)),
@@ -79,8 +74,7 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::ValueAndGrad => Some(call_builtin_grad(args, true)),
         BuiltinFnId::Ok => Some(call_builtin_result_variant_owned("Ok", args)),
         BuiltinFnId::Err => Some(call_builtin_result_variant_owned("Err", args)),
-        BuiltinFnId::Swap
-        | BuiltinFnId::Into
+        BuiltinFnId::Into
         | BuiltinFnId::Apply
         | BuiltinFnId::TcpConnect
         | BuiltinFnId::TcpListen
@@ -432,24 +426,6 @@ pub(crate) fn call_builtin_partial(args: &[Value]) -> MoraResult<Value> {
     let func = args[0].clone();
     let partial_args: Vec<Value> = args[1..].to_vec();
     Ok(Value::Partial(Box::new(func), partial_args))
-}
-
-fn call_builtin_atom(args: &mut [Value]) -> MoraResult<Value> {
-    let first = require_1("atom", args.first_mut())?;
-    let value = std::mem::replace(first, Value::Nil);
-    Ok(Value::Atom(Arc::new(Mutex::new(value))))
-}
-
-pub(crate) fn call_builtin_deref(args: &[Value]) -> MoraResult<Value> {
-    let value = args
-        .first()
-        .ok_or_else(|| MoraError::Runtime("deref() requires 1 argument".to_string()))?;
-    match value {
-        Value::Atom(arc) => Ok(arc.lock().clone()),
-        _ => Err(MoraError::Runtime(
-            "deref() argument must be an atom".to_string(),
-        )),
-    }
 }
 
 pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResult<Value> {

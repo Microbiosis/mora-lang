@@ -130,7 +130,6 @@ impl Type {
             }
             Type::Compose => "compose".to_string(),
             Type::Partial => "partial".to_string(),
-            Type::Atom => "atom".to_string(),
             Type::Macro => "macro".to_string(),
             Type::TypeVar(id) => format!("'{}", id),
             // v0.75.17: 泛型量化显示为 "forall<'a, 'b>. τ"（let-generalization 产物）

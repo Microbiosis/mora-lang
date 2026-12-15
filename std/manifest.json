@@ -297,6 +297,32 @@
       }
     },
     {
+      "id": "sync",
+      "kind": "specialized",
+      "stability": "experimental",
+      "since": "0.113.0",
+      "modules": [
+        "std/sync"
+      ],
+      "why": "同步引用与软件事务原语是领域能力，不属于编译器核心语法：以纯 Mora 实现并借助核心 spawn/join、try_call 与 stm 效果标签提供。",
+      "namespace": "std/sync",
+      "interface": "0.1",
+      "deps": {},
+      "bridge": "核心 spawn/join、try_call 与闭包捕获的可变单元",
+      "platform": "all",
+      "license": "BSD-3-Clause",
+      "publish": true,
+      "conformance": {
+        "spec": "mora-stdlib-spec/1",
+        "review": {
+          "by": "Microbiosis",
+          "at": "2026-12-16",
+          "note": "需评审条款（S1.5/S2.4/S2.5/S4.5/S5.6/S6.2/S7.1/S7.2/S7.3/S8.4）已逐条核对"
+        },
+        "exceptions": []
+      }
+    },
+    {
       "id": "trace",
       "kind": "specialized",
       "stability": "experimental",

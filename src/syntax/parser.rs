@@ -384,9 +384,7 @@ impl<'a> Parser<'a> {
                 "spawn" if self.is_spawn_form() => return self.spawn_expr(),
                 "unpack" if self.is_unpack_form() => return self.unpack_expr(),
                 "select" => return self.select_stmt(),
-                "parallel" | "worker" | "defer" | "no_grad" => return self.block_stmt(),
-                // transaction 需要把体与 compensation 段分开，走独立实现。
-                "transaction" => return self.transaction_stmt(),
+                "defer" | "no_grad" => return self.block_stmt(),
                 // α.8 Eval 原语 / aggregate：语句位置的两个上下文关键字（旧 parser
                 // 的 emit_statement_expr_w 同样无条件分派）。表达式位置的 `eval(...)`
                 // 仍是普通内建调用（primary 走 PathExpr+CallExpr）。

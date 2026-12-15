@@ -187,15 +187,7 @@ fn return_inside_functions_still_works() {
 /// 它们误判成程序顶层」。
 #[test]
 fn return_in_other_function_bodies_is_not_rejected() {
-    let cases: &[(&str, &str)] = &[
-        ("macro 体", "macro m(x) {\n  return 7\n}\n1\n"),
-        ("worker 体", "worker w {\n  return 7\n}\n1\n"),
-        ("transaction 体", "transaction {\n  return 7\n}\n1\n"),
-        (
-            "transaction compensation 段",
-            "transaction {\n  1\n  compensation {\n    return 7\n  }\n}\n1\n",
-        ),
-    ];
+    let cases: &[(&str, &str)] = &[("macro 体", "macro m(x) {\n  return 7\n}\n1\n")];
     let mut failures = Vec::new();
     for (name, src) in cases {
         if let Err(e) = compile(src) {

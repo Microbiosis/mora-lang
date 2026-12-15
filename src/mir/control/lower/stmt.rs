@@ -4,18 +4,17 @@
 //! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
 use crate::common::impl_identity::{impl_binders, impl_key};
-use crate::hir::boundaries::stmt_has_worker;
 use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
-    ControlTerminator, ControlTraitMethod, GlobalKind, ParallelSegment, SymbolId, VReg,
+    ControlTerminator, ControlTraitMethod, GlobalKind, VReg,
 };
 
 use super::function_kind::stmt_function_kind;
 use super::state::{
-    FlowState, LoopTargets, ProgramLowerer, ScopeStack, collect_parallel_stmts, emit_load_binding,
-    emit_store_binding, hint_base_type_name,
+    FlowState, LoopTargets, ProgramLowerer, ScopeStack, emit_load_binding, emit_store_binding,
+    hint_base_type_name,
 };
 
 /// 一组语句（模块体 / 块体）的降低：最后一条语句处在尾位时允许尾调用。
@@ -644,8 +643,6 @@ pub(super) fn lower_stmt(
 
         HirStmtKind::EffectSig { .. } => Ok(FlowState::Active(stack.current_mut().emit_nil())),
 
-        HirStmtKind::Parallel { body } => lower_parallel(stack, prog, body),
-
         HirStmtKind::Public { names, decl } => {
             let outcome = lower_stmt(stack, prog, decl, false)?;
             let export_syms = prog.exports.public_export_symbols(
@@ -668,44 +665,6 @@ pub(super) fn lower_stmt(
                 FlowState::Active(_) => Ok(FlowState::Active(stack.current_mut().emit_nil())),
                 FlowState::Terminated => Ok(FlowState::Terminated),
             }
-        }
-
-        HirStmtKind::Worker { name, body } => {
-            let kind = stmt_function_kind(stmt)?;
-            let (fn_id, captures) =
-                stack.lower_child_fn(prog, None, kind, Some(name), &[], body, None, true)?;
-            let dst = stack.current_mut().alloc_reg();
-            let wsym = prog.intern(name);
-            stack.current_mut().emit(ControlInst::Parallel {
-                dst,
-                segments: vec![ParallelSegment::WorkerBatch(vec![(wsym, fn_id, captures)])],
-            });
-            Ok(FlowState::Active(dst))
-        }
-
-        HirStmtKind::Transaction { body, compensation } => {
-            let kind = stmt_function_kind(stmt)?;
-            let (body_fn, body_captures) =
-                stack.lower_child_fn(prog, None, kind, None, &[], body, None, true)?;
-            let (comp_fn, comp_captures) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::TransactionComp,
-                None,
-                &[],
-                compensation,
-                None,
-                true,
-            )?;
-            let dst = stack.current_mut().alloc_reg();
-            stack.current_mut().emit(ControlInst::Transaction {
-                dst,
-                body_fn,
-                body_captures,
-                comp_fn,
-                comp_captures,
-            });
-            Ok(FlowState::Active(dst))
         }
 
         HirStmtKind::Eval {
@@ -740,16 +699,6 @@ pub(super) fn lower_stmt(
 
         HirStmtKind::Aggregate { name: _, value } => {
             super::expr::lower_expr(stack, prog, value, false)
-        }
-
-        HirStmtKind::Commit => {
-            stack.current_mut().emit(ControlInst::Commit);
-            Ok(FlowState::Active(stack.current_mut().emit_nil()))
-        }
-
-        HirStmtKind::Rollback => {
-            stack.current_mut().emit(ControlInst::Rollback);
-            Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
         HirStmtKind::Select { arms } => {
@@ -996,88 +945,4 @@ fn lower_for_loop(
 
     stack.current_mut().switch_to(exit_bb);
     Ok(FlowState::Active(stack.current_mut().emit_nil()))
-}
-
-fn lower_parallel(
-    stack: &mut ScopeStack,
-    prog: &mut ProgramLowerer<'_>,
-    body: &HirStmt,
-) -> LoweringResult<FlowState> {
-    if !stmt_has_worker(body) {
-        // 纯非 worker 的 parallel 块在包围作用域内联执行，let/assign 对外可见（D121、D166），值为 Nil。
-        match lower_stmt(stack, prog, body, false)? {
-            FlowState::Active(_) => return Ok(FlowState::Active(stack.current_mut().emit_nil())),
-            FlowState::Terminated => return Ok(FlowState::Terminated),
-        }
-    }
-
-    let mut items = Vec::new();
-    collect_parallel_stmts(body, &mut items);
-
-    let mut segments: Vec<ParallelSegment> = Vec::new();
-    let mut pending_workers: Vec<(
-        SymbolId,
-        crate::mir::control::ir::FnId,
-        Vec<crate::mir::control::ir::CaptureSource>,
-    )> = Vec::new();
-    let mut pending_seq: Vec<&HirStmt> = Vec::new();
-    let empty_params: Vec<HirParam> = Vec::new();
-
-    for item in items {
-        if let HirStmtKind::Worker { name, body: wbody } = &item.kind {
-            if !pending_seq.is_empty() {
-                let seq = std::mem::take(&mut pending_seq);
-                let (fn_id, caps) = stack.lower_child_fn_over_stmts(
-                    prog,
-                    crate::mir::control::ir::FunctionKind::ParallelSeq,
-                    None,
-                    &empty_params,
-                    &seq,
-                    true,
-                )?;
-                segments.push(ParallelSegment::Sequential(fn_id, caps));
-            }
-            let (fn_id, caps) = stack.lower_child_fn(
-                prog,
-                None,
-                crate::mir::control::ir::FunctionKind::Worker,
-                Some(name),
-                &[],
-                wbody,
-                None,
-                true,
-            )?;
-            let wsym = prog.intern(name);
-            pending_workers.push((wsym, fn_id, caps));
-        } else {
-            if !pending_workers.is_empty() {
-                segments.push(ParallelSegment::WorkerBatch(std::mem::take(
-                    &mut pending_workers,
-                )));
-            }
-            pending_seq.push(item);
-        }
-    }
-
-    if !pending_workers.is_empty() {
-        segments.push(ParallelSegment::WorkerBatch(pending_workers));
-    }
-    if !pending_seq.is_empty() {
-        let seq = std::mem::take(&mut pending_seq);
-        let (fn_id, caps) = stack.lower_child_fn_over_stmts(
-            prog,
-            crate::mir::control::ir::FunctionKind::ParallelSeq,
-            None,
-            &empty_params,
-            &seq,
-            true,
-        )?;
-        segments.push(ParallelSegment::Sequential(fn_id, caps));
-    }
-
-    let dst = stack.current_mut().alloc_reg();
-    stack
-        .current_mut()
-        .emit(ControlInst::Parallel { dst, segments });
-    Ok(FlowState::Active(dst))
 }

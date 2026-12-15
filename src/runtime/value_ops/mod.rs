@@ -639,7 +639,6 @@ pub fn type_name(value: &Value) -> &'static str {
         Value::TraitObject { .. } => "trait_object",
         Value::Compose(_) => "compose",
         Value::Partial(_, _) => "partial",
-        Value::Atom(_) => "atom",
         // v0.86: Curry — 柯里化函数值
         Value::Curry { .. } => "curry",
         // v0.86: Cons — Lisp 链式列表单元

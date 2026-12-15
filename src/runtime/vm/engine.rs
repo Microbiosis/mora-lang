@@ -14,7 +14,7 @@
 use std::collections::HashMap;
 use std::sync::Arc;
 
-use crate::common::builtins::{BuiltinKind, MergeStrategy};
+use crate::common::builtins::BuiltinKind;
 use crate::common::trait_info::{
     TraitInfo, TraitMethodSig, default_impl_method_key, impl_method_key,
 };
@@ -23,7 +23,7 @@ use crate::common::{BinaryOp, DType, ScalarValue, Span};
 use crate::error::{MoraError, MoraResult};
 use crate::mir::control::{
     CalleeTarget, ControlConst, ControlInst, ControlSelectArm, ControlSliceAxis,
-    ControlSpawnTarget, ControlTerminator, FnId, KillMask, ParallelSegment, PatternTarget, UnaryOp,
+    ControlSpawnTarget, ControlTerminator, KillMask, PatternTarget, UnaryOp,
 };
 use crate::runtime::CoreRuntime;
 use crate::runtime::value::tensor::RuntimeSliceAxis;
@@ -36,11 +36,9 @@ use super::builtins::{
     resolve_value_call_named, resolve_value_call_slots_named,
 };
 use super::continuation::{
-    CallFrame, CapturedContinuation, CapturedFrames, CombinatorFrame, HandleBarrierState,
-    ModuleGlobals, ParallelFrame, RegSlot, ScriptFrame, SelectResumeState, TransactionState,
-    UpvalueCell, UpvalueValue, clone_worker_upvalues, materialize_frame,
-    materialize_frame_slots_named, materialize_handler_frame, resolve_captures, restore_globals,
-    snapshot_globals,
+    CallFrame, CapturedContinuation, CapturedFrames, CombinatorFrame, HandleBarrierState, RegSlot,
+    ScriptFrame, SelectResumeState, materialize_frame, materialize_frame_slots_named,
+    materialize_handler_frame, resolve_captures,
 };
 use super::loans::{CallArg, PendingArg};
 use super::value_ops::{eval_assert, index_value_tracked, make_dyn_trait, match_pattern_slot};
@@ -280,14 +278,8 @@ impl<'a> VmEngine<'a> {
                 CallFrame::Combinator(_) => {
                     unreachable!("Combinator popped directly without return delivery")
                 }
-                CallFrame::Transaction(_) => {
-                    unreachable!("Transaction popped directly without return delivery")
-                }
                 CallFrame::ImportFinalize { .. } => {
                     unreachable!("ImportFinalize popped directly without return delivery")
-                }
-                CallFrame::Parallel(_) => {
-                    unreachable!("Parallel popped directly without return delivery")
                 }
                 CallFrame::ErrorContext { .. } => {
                     unreachable!("ErrorContext popped directly without return delivery")
@@ -365,11 +357,6 @@ impl<'a> VmEngine<'a> {
                     self.resume_continuation(&cont, val)?;
                     return Ok(None);
                 }
-                CallFrame::Transaction(_) => {
-                    // Transaction body succeeded cleanly; mutations remain committed.
-                    val = Value::Nil;
-                    continue;
-                }
                 CallFrame::ImportFinalize {
                     saved_env,
                     child_program,
@@ -404,16 +391,6 @@ impl<'a> VmEngine<'a> {
                         self.core.environment.define(name, v, false);
                     }
                     val = Value::Nil;
-                    continue;
-                }
-                CallFrame::Parallel(mut pf) => {
-                    pf.last_val = val;
-                    if self.advance_parallel(&mut pf)? {
-                        // A new sequential frame was pushed on top of `pf` (already re-pushed inside).
-                        return Ok(None);
-                    }
-                    // All segments finished!
-                    val = pf.last_val;
                     continue;
                 }
                 CallFrame::Combinator(comb) => match self.step_combinator(comb, val)? {
@@ -540,10 +517,6 @@ impl<'a> VmEngine<'a> {
                 let action = resolve_value_call(next_tr, vec![next_item], self.core)?;
                 self.apply_action_chained(action)?;
                 Ok(None)
-            }
-            CombinatorFrame::Swap { atom } => {
-                *atom.lock() = reply.clone();
-                Ok(Some(reply))
             }
             CombinatorFrame::TryCatch => Ok(Some(Value::EnumVariant {
                 enum_name: "result".to_string(),
@@ -979,26 +952,6 @@ impl<'a> VmEngine<'a> {
                 CallFrame::ImportFinalize { saved_env, .. } => {
                     self.core.environment = saved_env;
                 }
-                CallFrame::Transaction(tx) if !tx.in_compensation => {
-                    self.core.environment = tx.saved_env;
-                    restore_globals(&tx.target_globals, &tx.saved_globals_vals);
-                    let comp_frame = materialize_frame(
-                        tx.comp_program,
-                        tx.comp_fn,
-                        tx.target_globals,
-                        tx.comp_upvalues,
-                        &[],
-                    );
-                    if let Ok(cf) = comp_frame {
-                        let mut sub_vm = VmEngine::new(self.core);
-                        if let Err(ce) = sub_vm.run_frame(cf) {
-                            eprintln!("[warn] transaction compensation failed: {ce}");
-                        }
-                    }
-                    if !err.is_cancellation_or_timeout() {
-                        err = MoraError::Runtime("Transaction rolled back".to_string());
-                    }
-                }
                 CallFrame::NoGradGuard => {
                     self.core.session.autograd.exit_no_grad();
                 }
@@ -1076,10 +1029,7 @@ impl<'a> VmEngine<'a> {
                 CallFrame::HandleBarrier(_) => {
                     self.active_handler_barriers -= 1;
                 }
-                CallFrame::AutoResume(_)
-                | CallFrame::Combinator(_)
-                | CallFrame::Transaction(_)
-                | CallFrame::Parallel(_) => {}
+                CallFrame::AutoResume(_) | CallFrame::Combinator(_) => {}
             }
         }
         Err(err)
@@ -1191,158 +1141,6 @@ impl<'a> VmEngine<'a> {
             }
         }
         self.frames.extend(restored);
-        Ok(())
-    }
-
-    /// Drive a [`ParallelFrame`] until it spawns a sequential child frame or completes (`Ok(false)`).
-    fn advance_parallel(&mut self, pf: &mut ParallelFrame) -> MoraResult<bool> {
-        while pf.next_idx < pf.segments.len() {
-            let seg = pf.segments[pf.next_idx].clone();
-            pf.next_idx += 1;
-            match seg {
-                ParallelSegment::Sequential(fn_id, captures) => {
-                    let child_func = pf.program.func(fn_id);
-                    let upvalues = resolve_captures(
-                        &captures,
-                        &pf.parent_locals,
-                        &pf.parent_upvalues,
-                        child_func,
-                    );
-                    let frame = materialize_frame(
-                        Arc::clone(&pf.program),
-                        fn_id,
-                        Arc::clone(&pf.globals),
-                        Arc::new(upvalues),
-                        &[],
-                    )?;
-                    self.frames.push(CallFrame::Parallel(pf.clone()));
-                    self.frames.push(CallFrame::Script(Box::new(frame)));
-                    return Ok(true);
-                }
-                ParallelSegment::WorkerBatch(workers) => {
-                    self.run_worker_batch(pf, &workers)?;
-                    pf.last_val = Value::Nil;
-                }
-            }
-        }
-        Ok(false)
-    }
-
-    fn run_worker_batch(
-        &mut self,
-        pf: &mut ParallelFrame,
-        workers: &[(
-            crate::mir::control::SymbolId,
-            FnId,
-            Vec<crate::mir::control::CaptureSource>,
-        )],
-    ) -> MoraResult<()> {
-        let base_globals_vals = snapshot_globals(&pf.globals);
-        let base_imports = pf.globals.snapshot_imports();
-
-        // Pre-resolve shared upvalues in parent before spawning worker tasks.
-        let mut parent_resolved: Vec<Vec<UpvalueValue>> = Vec::with_capacity(workers.len());
-        let mut cell_snapshots: HashMap<usize, (String, Value, UpvalueCell)> = HashMap::new();
-        for (_wsym, fn_id, captures) in workers {
-            let child_func = pf.program.func(*fn_id);
-            let uvs =
-                resolve_captures(captures, &pf.parent_locals, &pf.parent_upvalues, child_func);
-            for (idx, uv) in uvs.iter().enumerate() {
-                if let UpvalueValue::Cell(cell) = uv {
-                    let key = Arc::as_ptr(cell) as usize;
-                    cell_snapshots.entry(key).or_insert_with(|| {
-                        let name = child_func
-                            .upvalues
-                            .get(idx)
-                            .map(|d| pf.program.symbols.resolve(d.sym).to_string())
-                            .unwrap_or_default();
-                        let val = cell.lock().clone();
-                        (name, val, Arc::clone(cell))
-                    });
-                }
-            }
-            parent_resolved.push(uvs);
-        }
-
-        type ParallelWorkerOutput = (CoreRuntime, ModuleGlobals, HashMap<usize, UpvalueCell>);
-        let jobs: Vec<_> = workers
-            .iter()
-            .zip(parent_resolved.iter())
-            .map(|((_sym, fn_id, _caps), p_uvs)| {
-                let w_core = self.core.fork_for_fiber();
-                let w_prog = Arc::clone(&pf.program);
-                let w_globals = super::continuation::clone_isolated_globals_with_imports(
-                    &base_globals_vals,
-                    base_imports.clone(),
-                );
-                let mut w_cell_map: HashMap<usize, UpvalueCell> = HashMap::new();
-                let w_uvs = clone_worker_upvalues(p_uvs, w_prog.func(*fn_id), &mut w_cell_map);
-                let fn_id = *fn_id;
-                move |task_ctx: crate::runtime::scheduler::TaskContext| -> MoraResult<ParallelWorkerOutput> {
-                    task_ctx.status()?;
-                    let mut w_core = w_core.with_task_context(task_ctx);
-                    let frame = materialize_frame(
-                        w_prog,
-                        fn_id,
-                        Arc::clone(&w_globals),
-                        Arc::new(w_uvs),
-                        &[],
-                    )?;
-                    let mut vm = VmEngine::new(&mut w_core);
-                    let _ = vm.run_frame(frame)?;
-                    Ok((w_core, w_globals, w_cell_map))
-                }
-            })
-            .collect();
-
-        let scheduler = Arc::clone(self.core.scheduler());
-        let results = scheduler.run_indexed_batch(jobs, self.core.session.task_context.as_ref())?;
-
-        let strategies = self.core.environment.merge_strategies().cloned();
-        for (w_core, w_globals, w_cells) in results {
-            match strategies.as_ref() {
-                Some(sg) => {
-                    self.core.environment.merge_from_with_strategies(
-                        &w_core.environment,
-                        sg,
-                        &MergeStrategy::LastWriteWins,
-                    );
-                }
-                None => self
-                    .core
-                    .environment
-                    .merge_from(&w_core.environment, &MergeStrategy::LastWriteWins),
-            }
-
-            // Merge changed module global slots deterministically in worker declaration order.
-            for (slot, meta) in pf.program.globals.iter().enumerate() {
-                let w_val = w_globals[slot].lock().0.clone();
-                if w_val != base_globals_vals[slot].0 {
-                    let strat = strategies
-                        .as_ref()
-                        .and_then(|s| s.get(pf.program.symbols.resolve(meta.name_sym)))
-                        .unwrap_or(&MergeStrategy::LastWriteWins);
-                    let mut guard = pf.globals[slot].lock();
-                    guard.0 = Value::merge(guard.0.clone(), w_val, strat);
-                }
-            }
-
-            // Merge mutated shared local cells (closed over by workers).
-            for (key, w_cell) in w_cells {
-                if let Some((name, base_val, parent_cell)) = cell_snapshots.get(&key) {
-                    let w_val = w_cell.lock().clone();
-                    if w_val != *base_val {
-                        let strat = strategies
-                            .as_ref()
-                            .and_then(|s| s.get(name))
-                            .unwrap_or(&MergeStrategy::LastWriteWins);
-                        let mut guard = parent_cell.lock();
-                        *guard = Value::merge(guard.clone(), w_val, strat);
-                    }
-                }
-            }
-        }
-
         Ok(())
     }
 }
@@ -2955,78 +2753,6 @@ impl<'a> VmEngine<'a> {
                 self.frames.push(CallFrame::Script(Box::new(body_frame)));
                 StepOutcome::Yielded
             }
-            ControlInst::Transaction {
-                dst,
-                body_fn,
-                body_captures,
-                comp_fn,
-                comp_captures,
-            } => {
-                let b_uvs = resolve_captures(
-                    &body_captures,
-                    &frame.locals,
-                    &frame.upvalues,
-                    frame.program.func(body_fn),
-                );
-                let c_uvs = resolve_captures(
-                    &comp_captures,
-                    &frame.locals,
-                    &frame.upvalues,
-                    frame.program.func(comp_fn),
-                );
-                let body_frame = match materialize_frame(
-                    Arc::clone(&frame.program),
-                    body_fn,
-                    Arc::clone(&frame.globals),
-                    Arc::new(b_uvs),
-                    &[],
-                ) {
-                    Ok(f) => f,
-                    Err(e) => return StepOutcome::Err(e),
-                };
-                let tx = TransactionState {
-                    saved_env: self.core.environment.clone(),
-                    saved_globals_vals: snapshot_globals(&frame.globals),
-                    target_globals: Arc::clone(&frame.globals),
-                    comp_program: Arc::clone(&frame.program),
-                    comp_fn,
-                    comp_upvalues: Arc::new(c_uvs),
-                    in_compensation: false,
-                };
-                frame.pc += 1;
-                frame.resume_dst = Some(dst);
-                self.push_script_frame_suspending(frame);
-                self.frames.push(CallFrame::Transaction(tx));
-                self.frames.push(CallFrame::Script(Box::new(body_frame)));
-                StepOutcome::Yielded
-            }
-            ControlInst::Parallel { dst, segments } => {
-                let mut pf = ParallelFrame {
-                    program: Arc::clone(&frame.program),
-                    globals: Arc::clone(&frame.globals),
-                    parent_upvalues: Arc::clone(&frame.upvalues),
-                    parent_locals: frame.locals.clone(),
-                    segments,
-                    next_idx: 0,
-                    last_val: Value::Nil,
-                };
-                frame.pc += 1;
-                frame.resume_dst = Some(dst);
-                self.push_script_frame_suspending(frame);
-                match self.advance_parallel(&mut pf) {
-                    Ok(true) => StepOutcome::Yielded,
-                    Ok(false) => {
-                        if let Some(CallFrame::Script(restored)) = self.frames.pop() {
-                            *frame = *restored;
-                        }
-                        frame.pc -= 1;
-                        frame.resume_dst = None;
-                        frame.set_val(dst, pf.last_val);
-                        StepOutcome::NextInst
-                    }
-                    Err(e) => StepOutcome::Err(e),
-                }
-            }
             ControlInst::Spawn { dst, target } => {
                 self.exec_spawn(frame, dst, target, kill_mask, can_move)
             }
@@ -3131,10 +2857,6 @@ impl<'a> VmEngine<'a> {
                         frame.get_val(msg)
                     )))
                 }
-            }
-            ControlInst::Commit => StepOutcome::NextInst,
-            ControlInst::Rollback => {
-                StepOutcome::Err(MoraError::Runtime("Transaction rolled back".to_string()))
             }
             ControlInst::RegisterTypeAlias { name, target, dst } => {
                 let n = frame.program.symbols.resolve(name).to_string();

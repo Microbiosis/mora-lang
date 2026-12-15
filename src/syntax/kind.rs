@@ -58,7 +58,6 @@ pub enum SyntaxKind {
     EffectSig,
     DeferStmt,
     NoGradStmt,
-    TransactionStmt,
 
     // 表达式
     Expr,

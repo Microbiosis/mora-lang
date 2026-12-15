@@ -421,18 +421,8 @@ impl<'a> Lower<'a> {
             SyntaxKind::SelectStmt => self.lower_select(node),
             SyntaxKind::EvalAssertStmt => self.lower_eval_assert(node),
             SyntaxKind::AggregateStmt => self.lower_aggregate(node),
-            SyntaxKind::TransactionStmt => self.lower_transaction(node),
             _ => {
                 let expr = self.lower_expr(node)?;
-                // `commit` / `rollback` 是上下文关键字语句：语句位置的裸名字按事务
-                // 控制语句解释（与 旧前端 的语句分派一致），其它名字仍是普通表达式。
-                if let HirExprKind::Variable(name) = &expr.kind {
-                    match name.as_str() {
-                        "commit" => return Some(self.stmt_node(offset, HirStmtKind::Commit)),
-                        "rollback" => return Some(self.stmt_node(offset, HirStmtKind::Rollback)),
-                        _ => {}
-                    }
-                }
                 Some(self.stmt_node(offset, HirStmtKind::Expr(expr)))
             }
         }
@@ -716,62 +706,14 @@ impl<'a> Lower<'a> {
             .unwrap_or_default();
         let body = Box::new(self.body_block(node));
         let kind = match keyword.as_str() {
-            "parallel" => HirStmtKind::Parallel { body },
             "no_grad" => HirStmtKind::NoGrad { body },
             "defer" => HirStmtKind::Defer { body },
-            "worker" => {
-                // 名字是关键字 worker 之后的第一个直属标识符 token（parser 侧已保证
-                // 它不再落成体里的表达式语句）；缺失名字按翻译失败上报。
-                let name = worker_name(node).unwrap_or_default();
-                if name.is_empty() {
-                    self.fail(node, "worker 缺少名字");
-                    return None;
-                }
-                HirStmtKind::Worker { name, body }
-            }
             other => {
                 self.fail(node, &format!("未知的块语句 {}", other));
                 return None;
             }
         };
         Some(self.stmt_node(offset, kind))
-    }
-
-    /// transaction 块 → `HirStmtKind::Transaction`。
-    ///
-    /// CST 的直属子元素按 compensation 关键字 token 切成两段：之前是事务体，
-    /// 之后是补偿语句；两段各自 lowering 成块。没有 compensation 段时补偿为空块
-    /// （与 旧前端 把空补偿序列包成块的结果一致）。
-    pub(super) fn lower_transaction(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
-        let offset = node.text_range().0;
-        let elements: Vec<SyntaxElement> = node
-            .children()
-            .into_iter()
-            .filter(|element| match element {
-                SyntaxElement::Token(token) => !token.kind().is_trivia(),
-                SyntaxElement::Node(_) => true,
-            })
-            .collect();
-        let split = elements.iter().position(|element| {
-            matches!(
-                element,
-                SyntaxElement::Token(token)
-                    if token.kind() == SyntaxKind::Ident && token.text() == "compensation"
-            )
-        });
-        let (body_elements, compensation_elements, compensation_offset) = match split {
-            Some(index) => (
-                &elements[..index],
-                &elements[index + 1..],
-                elements[index].offset(),
-            ),
-            None => (&elements[..], &elements[elements.len()..], offset),
-        };
-        let body_stmts = self.lower_stmt_elements(body_elements);
-        let body = Box::new(self.block(offset, body_stmts));
-        let compensation_stmts = self.lower_stmt_elements(compensation_elements);
-        let compensation = Box::new(self.block(compensation_offset, compensation_stmts));
-        Some(self.stmt_node(offset, HirStmtKind::Transaction { body, compensation }))
     }
 
     /// let 的显式类型注解：`=` 之前的那个直属 TypeRef。
@@ -1289,28 +1231,6 @@ impl<'a> Lower<'a> {
             _ => None,
         }
     }
-}
-
-/// BlockStmt 的 worker 名：关键字 token 之后的第一个直属 Ident token。
-pub(super) fn worker_name(node: &SyntaxNode) -> Option<String> {
-    let mut seen_keyword = false;
-    for element in node.children() {
-        let SyntaxElement::Token(token) = element else {
-            continue;
-        };
-        if token.kind() != SyntaxKind::Ident {
-            continue;
-        }
-        if !seen_keyword {
-            if token.text() == "worker" {
-                seen_keyword = true;
-                continue;
-            }
-            return None;
-        }
-        return Some(token.text().to_string());
-    }
-    None
 }
 
 /// 节点直属的形参表（`ParamList` 子节点，按源码顺序）。

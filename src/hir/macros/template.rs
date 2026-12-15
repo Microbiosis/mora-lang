@@ -237,11 +237,11 @@ pub(crate) fn collect_templates(
         let def_site = stmt.span.source_span;
         let definition = stmt.id();
         let definition_scope = stmt.scopes;
-        let kind = mem::replace(&mut stmt.kind, HirStmtKind::Commit);
+        let kind = mem::replace(&mut stmt.kind, HirStmtKind::Break { label: None });
         let extracted = match kind {
             HirStmtKind::MacroDef { name, params, body } => Some((name, params, *body)),
             HirStmtKind::Public { names, mut decl } => {
-                let decl_kind = mem::replace(&mut decl.kind, HirStmtKind::Commit);
+                let decl_kind = mem::replace(&mut decl.kind, HirStmtKind::Break { label: None });
                 match decl_kind {
                     HirStmtKind::MacroDef { name, params, body } => Some((name, params, *body)),
                     other => {
@@ -320,7 +320,6 @@ fn stmt_binding_name(stmt: &HirStmt) -> Option<&str> {
         | HirStmtKind::TraitDef { name, .. }
         | HirStmtKind::TypeAlias { name, .. }
         | HirStmtKind::EffectSig { name, .. }
-        | HirStmtKind::Worker { name, .. }
         | HirStmtKind::KernelDef { name, .. }
         | HirStmtKind::MacroDef { name, .. } => Some(name),
         HirStmtKind::Public { decl, .. } => stmt_binding_name(decl),

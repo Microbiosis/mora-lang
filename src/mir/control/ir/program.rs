@@ -911,16 +911,6 @@ fn verify_inst_slots(
                 )));
             }
         }
-        ControlInst::Transaction {
-            body_fn, comp_fn, ..
-        } => {
-            if (body_fn.0 as usize) >= n_funcs || (comp_fn.0 as usize) >= n_funcs {
-                return Err(VerifyError(format!(
-                    "fn {:?}: transaction sub-function OOB",
-                    func.id
-                )));
-            }
-        }
         ControlInst::RegisterTask { fn_id, .. } if (fn_id.0 as usize) >= n_funcs => {
             return Err(VerifyError(format!(
                 "fn {:?}: task fn {:?} OOB",

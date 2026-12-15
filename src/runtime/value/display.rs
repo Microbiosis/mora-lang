@@ -39,7 +39,7 @@ impl std::fmt::Display for Value {
             Value::List(items) => {
                 // v0.36 (P1-2.7 + P2-3.14): streaming write, no Vec<String> build.
                 // Depth-limited via fmt_inner helper below to guard against
-                // recursive Value::List / Value::Atom cycles.
+                // recursive Value::List cycles.
                 write!(f, "[")?;
                 for (i, v) in items.iter().enumerate() {
                     if i > 0 {
@@ -84,10 +84,6 @@ impl std::fmt::Display for Value {
             }
             Value::Partial(_, _) => {
                 write!(f, "<partial>")
-            }
-            Value::Atom(arc) => {
-                let v = arc.lock();
-                write!(f, "<atom {:?}>", v)
             }
             // v0.86: Curry — 显示为可调用值，包含已绑定参数数量。
             Value::Curry {
@@ -272,10 +268,6 @@ fn fmt_inner(f: &mut std::fmt::Formatter<'_>, v: &Value, depth: usize) -> std::f
         return f.write_str("…");
     }
     match v {
-        Value::Atom(arc) => {
-            let inner = arc.lock();
-            write!(f, "<atom {:?}>", inner)
-        }
         Value::List(items) => {
             write!(f, "[")?;
             for (i, child) in items.iter().enumerate() {

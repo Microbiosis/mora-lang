@@ -5,7 +5,7 @@
 //! - Non-poisoning `.lock()`, `.try_lock()`, `.read()`, `.write()` ergonomics (automatically
 //!   recovers the inner guard if a thread previously panicked while holding the lock).
 //! - Cycle-safe `Debug` formatting: when `Mutex` or `RwLock` is already locked on the current
-//!   thread (e.g. self-referential `Value::Atom`), `Debug` prints `<locked>` via `try_lock()`
+//!   thread (e.g. a self-referential value), `Debug` prints `<locked>` via `try_lock()`
 //!   instead of deadlocking or recursing infinitely.
 
 use std::fmt;

@@ -791,14 +791,6 @@ impl<'a> ProgramLowerer<'a> {
                     self.pre_scan_stmt(item, in_loop);
                 }
             }
-            HirStmtKind::Parallel { body }
-            | HirStmtKind::Worker { body, .. }
-            | HirStmtKind::Transaction {
-                body,
-                compensation: _,
-            } => {
-                self.pre_scan_stmt(body, in_loop);
-            }
             HirStmtKind::While { body, .. } | HirStmtKind::Loop { body, .. } => {
                 self.pre_scan_stmt(body, true);
             }
@@ -1108,11 +1100,9 @@ impl FuncScope {
     }
 }
 
-/// 嵌套函数降低时的函数体形态：单条语句、一组语句（parallel 的合成顺序段），
-/// 或单个表达式（struct 字段默认值等无语句节点的初值）。
+/// 嵌套函数降低时的函数体形态：单条语句或单个表达式（struct 字段默认值等）。
 pub(super) enum ChildBody<'a> {
     Stmt(&'a HirStmt),
-    Stmts(&'a [&'a HirStmt]),
     Expr(&'a HirExpr),
 }
 
@@ -1130,19 +1120,11 @@ impl ScopeStack {
         self.frames.last_mut().expect("ScopeStack non-empty")
     }
 
-    /// 当前帧是否是 Main 或 Main 下的模块级透明执行作用域
-    /// （Worker / ParallelSeq / TransactionBody），中间没有用户函数/闭包边界。
+    /// 当前帧是否是模块顶层透明执行作用域。
     pub(super) fn is_module_top_level(&self) -> bool {
-        for frame in self.frames.iter().rev() {
-            match frame.kind {
-                FunctionKind::Main => return true,
-                FunctionKind::Worker
-                | FunctionKind::ParallelSeq
-                | FunctionKind::TransactionBody => continue,
-                _ => return false,
-            }
-        }
-        false
+        self.frames
+            .last()
+            .is_some_and(|frame| frame.kind == FunctionKind::Main)
     }
 
     pub(super) fn resolve_binding(
@@ -1201,31 +1183,6 @@ impl ScopeStack {
             None,
             ChildBody::Stmt(body),
             handler_setup,
-            capture_parent,
-        )
-    }
-
-    /// 以一组语句（而非单条 HIR 语句节点）作为嵌套函数体。
-    pub(super) fn lower_child_fn_over_stmts(
-        &mut self,
-        prog: &mut ProgramLowerer<'_>,
-        kind: FunctionKind,
-        name: Option<&str>,
-        params: &[HirParam],
-        stmts: &[&HirStmt],
-        capture_parent: bool,
-    ) -> LoweringResult<(FnId, Vec<CaptureSource>)> {
-        self.lower_child_fn_impl(
-            prog,
-            None,
-            kind,
-            name,
-            params,
-            &[],
-            false,
-            None,
-            ChildBody::Stmts(stmts),
-            None,
             capture_parent,
         )
     }
@@ -1483,7 +1440,6 @@ fn lower_child_body(
 ) -> LoweringResult<FlowState> {
     match body {
         ChildBody::Stmt(stmt) => super::stmt::lower_stmt(stack, prog, stmt, true),
-        ChildBody::Stmts(stmts) => super::stmt::lower_stmt_refs(stack, prog, stmts, true),
         ChildBody::Expr(expr) => super::expr::lower_expr(stack, prog, expr, true),
     }
 }
@@ -1891,7 +1847,6 @@ pub(super) fn inconsistent_conclusion(
 pub(super) fn uses_identifier(body: &ChildBody<'_>, target: &str) -> bool {
     match body {
         ChildBody::Stmt(stmt) => uses_identifier_stmt(stmt, target),
-        ChildBody::Stmts(stmts) => stmts.iter().any(|s| uses_identifier_stmt(s, target)),
         ChildBody::Expr(expr) => uses_identifier_expr(expr, target),
     }
 }
@@ -1997,9 +1952,7 @@ fn scan_handler_args_stmt(stmt: &HirStmt, max_p1: &mut usize) {
             record_handler_arg(target.root_name(), max_p1);
             scan_handler_args_expr(value, max_p1);
         }
-        HirStmtKind::FnDef { .. }
-        | HirStmtKind::MacroDef { .. }
-        | HirStmtKind::Transaction { .. } => {}
+        HirStmtKind::FnDef { .. } | HirStmtKind::MacroDef { .. } => {}
         _ => {
             let mut children = Vec::new();
             children_of_stmt(stmt, &mut children);
@@ -2035,17 +1988,5 @@ fn record_handler_arg(name: &str, max_p1: &mut usize) {
         && let Ok(idx) = suffix.parse::<usize>()
     {
         *max_p1 = (*max_p1).max(idx + 1);
-    }
-}
-
-/// 把嵌套的 Block 展开为顺序项列表；非块语句保持原样。
-pub(super) fn collect_parallel_stmts<'a>(stmt: &'a HirStmt, out: &mut Vec<&'a HirStmt>) {
-    match &stmt.kind {
-        HirStmtKind::Block(items) => {
-            for item in items {
-                collect_parallel_stmts(item, out);
-            }
-        }
-        _ => out.push(stmt),
     }
 }

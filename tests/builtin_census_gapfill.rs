@@ -73,9 +73,9 @@ fn macroexpand_is_variadic() {
     }
 }
 
-/// `swap` 的结果类型只能宽松（回调返回值），但必须仍然可用。
+/// `compose` 的结果类型只能宽松（回调返回值），但必须仍然可用。
 #[test]
 fn unconstrained_builtins_remain_usable() {
-    let src = "let a = atom(1)\nlet v = swap(a, fn(x) { x + 1 })\nprint(v)\n";
-    assert!(typeck(src).is_ok(), "[swap] must remain usable");
+    let src = "let f = compose(fn(x) { x + 1 }, fn(y) { y + 2 })\nlet v: any = f\nprint(1)\n";
+    assert!(typeck(src).is_ok(), "[compose] must remain usable");
 }

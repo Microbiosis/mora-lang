@@ -1,0 +1,72 @@
+// Pure-Mora standard library: Synchronization & Structured STM (`std/sync`)
+//
+// 同步 / 并发与事务原语从编译器核心下沉到本库：
+// - `Atom` 通过捕获可变单元的闭包提供共享可变引用（读 / 原子更新）；
+// - `parallel` / `worker` 建立在核心 Go 式 `spawn` + `join` 原语之上；
+// - `transaction` / `commit` / `rollback` 建立在核心 `try_call` 错误边界之上，
+//   并以 `stm` 效果标签向调用方声明事务语义。
+//
+// 本库不持有任何全局可变状态；所有状态归调用方实例所有。
+
+pub struct Atom {
+  read: fn() -> any
+  update: fn(fn(any) -> any) -> any
+}
+
+pub fn atom(init: any) -> Atom {
+  let mut cell = init
+  return Atom(
+  read = fn() { return cell},
+  update = fn(f: fn(any) -> any) {
+  cell = f(cell)
+  return cell
+  },
+  )
+}
+
+pub fn deref(a: Atom) -> any {
+  let read = a.read
+  return read()
+}
+
+pub fn swap(a: Atom, f: any) -> any {
+  let update = a.update
+  return update(f)
+}
+
+pub fn parallel(tasks: list<fn() -> any>) -> list<any> async {
+  let mut handles: list<task_handle<any>> = []
+  for task in tasks {
+    handles = handles.push(spawn task())
+  }
+  let mut results: list<any> = []
+  for h in handles {
+    results = results.push(h.join())
+  }
+  return results
+}
+
+pub fn worker(task: fn() -> any) -> task_handle<any> async {
+  return spawn task()
+}
+
+pub fn commit() -> nil stm {
+  return nil
+}
+
+pub fn rollback() -> nil stm {
+  assert(false, "Transaction rolled back")
+  return nil
+}
+
+pub fn transaction(body: fn() -> any, compensation: fn() -> nil = fn() { return nil}) -> result<any, string> stm {
+  let outcome: result<any, string> = try_call(body)
+  let ok = match outcome {
+    Ok(_) -> true
+    Err(_) -> false
+  }
+  if not ok {
+    compensation()
+  }
+  return outcome
+}

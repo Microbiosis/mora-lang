@@ -533,7 +533,11 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1580,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1844, "Type::Any"),
+        (
+            "src/mir/control/lower/state.rs",
+            1693,
+            "Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),",
+        ),
         ("src/typeck/core/infer.rs", 364, "Type::Any"),
         ("src/typeck/core/infer.rs", 385, "return Ok(Type::Any);"),
         ("src/typeck/core/unpack.rs", 154, "Type::Any => {"),

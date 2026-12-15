@@ -214,7 +214,6 @@ impl<'a> ByteReader<'a> {
 pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
     Ok(match tag {
         0 => BuiltinFnId::Apply,
-        1 => BuiltinFnId::Atom,
         2 => BuiltinFnId::Bool,
         3 => BuiltinFnId::Car,
         4 => BuiltinFnId::Cdr,
@@ -223,7 +222,6 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         7 => BuiltinFnId::Cons,
         8 => BuiltinFnId::Context,
         9 => BuiltinFnId::Curry,
-        10 => BuiltinFnId::Deref,
         12 => BuiltinFnId::Float,
         13 => BuiltinFnId::Gensym,
         14 => BuiltinFnId::Grad,
@@ -241,7 +239,6 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         28 => BuiltinFnId::Range,
         30 => BuiltinFnId::Sleep,
         31 => BuiltinFnId::Str,
-        32 => BuiltinFnId::Swap,
         33 => BuiltinFnId::Tail,
         34 => BuiltinFnId::TcpConnect,
         35 => BuiltinFnId::TcpListen,
@@ -623,33 +620,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
             handler_captures: r.read_captures()?,
             auto_resume: r.read_bool()?,
         },
-        30 => ControlInst::Transaction {
-            dst: r.read_reg()?,
-            body_fn: r.read_fn()?,
-            body_captures: r.read_captures()?,
-            comp_fn: r.read_fn()?,
-            comp_captures: r.read_captures()?,
-        },
-        31 => {
-            let dst = r.read_reg()?;
-            let n = r.read_len(MAX_COLLECTION_LEN)?;
-            let mut segments = Vec::with_capacity(n);
-            for _ in 0..n {
-                segments.push(match r.read_u8()? {
-                    0 => {
-                        let wn = r.read_len(MAX_COLLECTION_LEN)?;
-                        let mut workers = Vec::with_capacity(wn);
-                        for _ in 0..wn {
-                            workers.push((r.read_sym()?, r.read_fn()?, r.read_captures()?));
-                        }
-                        ParallelSegment::WorkerBatch(workers)
-                    }
-                    1 => ParallelSegment::Sequential(r.read_fn()?, r.read_captures()?),
-                    other => return Err(corrupt(format!("invalid ParallelSegment tag {other}"))),
-                });
-            }
-            ControlInst::Parallel { dst, segments }
-        }
         32 => {
             let dst = r.read_reg()?;
             let target = match r.read_u8()? {
@@ -728,8 +698,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
             }
         }
         37 => ControlInst::Assert(r.read_reg()?, r.read_reg()?),
-        38 => ControlInst::Commit,
-        39 => ControlInst::Rollback,
         40 => ControlInst::RegisterTypeAlias {
             name: r.read_sym()?,
             target: r.read_str()?,
@@ -1020,10 +988,6 @@ pub(super) fn read_function_kind(r: &mut ByteReader<'_>) -> CodecResult<Function
         2 => FunctionKind::Closure,
         4 => FunctionKind::HandleBody,
         5 => FunctionKind::HandleHandler,
-        6 => FunctionKind::TransactionBody,
-        7 => FunctionKind::TransactionComp,
-        8 => FunctionKind::Worker,
-        9 => FunctionKind::ParallelSeq,
         10 => FunctionKind::SelectArm,
         11 => FunctionKind::NoGradBody,
         12 => FunctionKind::TraitDefault,

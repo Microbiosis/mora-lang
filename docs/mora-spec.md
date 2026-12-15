@@ -474,7 +474,7 @@ Mora 使用 **引用计数 + 持久化结构 / 词法父链共享**：
 | `string` | 引用（不可变） |
 | `list`, `dict` | **深拷贝**（值语义） |
 | `closure`, `fn` | 引用（closure 捕获冻结的环境快照） |
-| `atom` | 引用（`Arc<Mutex<Value>>`） |
+| `std/sync::Atom<T>` | 标准库封装的可变单元（捕获闭包）；核心不再提供 `atom` 原语 |
 
 ```mora
 let a = [1, 2, 3]
@@ -972,9 +972,6 @@ Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。
 | `len(x)` | `string \| list \| dict -> number` | 长度 |
 | `compose(f1, f2, ...)` | `...closure -> compose` | 组合函数 (v0.18) |
 | `partial(fn, args...)` | `closure, ...any -> partial` | 部分应用 (v0.18) |
-| `atom(value)` | `any -> atom` | 创建可变引用 (v0.19) |
-| `swap(atom, fn)` | `atom, closure -> any` | 原子更新 (v0.19) |
-| `deref(atom)` | `atom -> any` | 读取引用值 (v0.19) |
 | `type_of(value)` | `any -> string` | 返回类型名 (v0.20) |
 | `is_instance(value, type)` | `any, string -> bool` | 类型检查 (v0.20) |
 | `methods_of(value)` | `any -> list<string>` | 返回方法列表 (v0.20) |

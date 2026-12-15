@@ -10,7 +10,8 @@ use crate::common::results::{
     validate_tensor_lowering_plan,
 };
 use crate::common::types::{Type, TypeId};
-use crate::hir::{HirCallee, HirExpr, HirExprKind, TypeckResults};
+use crate::hir::results::TypeckResults;
+use crate::hir::{HirCallee, HirExpr, HirExprKind};
 
 pub use crate::typeck::tensor_rules::{
     ArithmeticContext, CallArg, MethodArg, MethodOutcome, RuleConstraint, RuleOutcome,

@@ -32,20 +32,12 @@ pub use red::{SyntaxElement, SyntaxNode, SyntaxToken};
 pub use reparse::{Reparse, incremental_reparse};
 
 /// 把源码解析为结构化绿树（容错；失败片段落入 `ErrorNode`）。
-pub fn parse_green(src: &str) -> GreenNode {
-    parser::parse_into_green(src)
-}
-
-/// 以 v2 词法契约构建结构化绿树。
 ///
-/// 注释只认 `//` 与 `/* */`，`--` 是两个一元负号 token；`task` / `import` /
-/// `then` / `end` / `do` 都是普通标识符。生产 parse/execute 与 formatter
-/// 消费同一套 v2 CST 构造路径。
-pub fn parse_green_v2(src: &str) -> GreenNode {
-    parser::parse(
-        crate::common::ids::SourceId::new(0),
-        lexer::tokenize_v2(src),
-    )
+/// 使用 v2 词法契约：注释只认 `//` 与 `/* */`，`--` 是两个一元负号 token；
+/// `task` / `import` / `then` / `end` / `do` 都是普通标识符。生产 parse/execute
+/// 与 formatter 消费同一套 CST 构造路径。
+pub fn parse_green(src: &str) -> GreenNode {
+    parse_green_with_source_id(crate::common::ids::SourceId::new(0), src)
 }
 
 /// 把源码解析为带真实来源身份的结构化绿树。
@@ -56,9 +48,4 @@ pub fn parse_green_with_source_id(source_id: crate::common::ids::SourceId, src: 
 /// 把源码解析为红树根（按需构造子视图）。
 pub fn parse(src: &str) -> Arc<SyntaxNode> {
     SyntaxNode::new_root(parse_green(src))
-}
-
-/// 以 v2 词法契约解析红树根（格式化器区间入口）。
-pub(crate) fn parse_v2(src: &str) -> Arc<SyntaxNode> {
-    SyntaxNode::new_root(parse_green_v2(src))
 }

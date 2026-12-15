@@ -11,7 +11,7 @@ use crate::common::ids::SourceId;
 
 use super::green::{GreenNode, GreenNodeBuilder};
 use super::kind::SyntaxKind;
-use super::lexer::{LosslessLexeme, tokenize};
+use super::lexer::LosslessLexeme;
 
 mod decorators;
 mod functions;
@@ -26,15 +26,6 @@ mod unpack;
 pub(crate) enum ParseMode {
     V2,
     LegacyMigration,
-}
-
-pub fn parse_into_green(src: &str) -> GreenNode {
-    parse_into_green_with_source_id(SourceId::new(0), src)
-}
-
-/// Parses lossless source text and tags every green node with its source identity.
-pub(crate) fn parse_into_green_with_source_id(source_id: SourceId, src: &str) -> GreenNode {
-    parse(source_id, tokenize(src))
 }
 
 /// Parses the shared scanner's trivia-preserving token stream into a v2 green tree.

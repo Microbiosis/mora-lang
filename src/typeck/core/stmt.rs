@@ -103,7 +103,6 @@ impl Checker<'_> {
     /// 注解有无回填调用点返回类型。
     pub(super) fn infer_impl_def(&mut self, stmt: &HirStmt) -> Type {
         let HirStmtKind::ImplDef {
-            type_params,
             const_params,
             param_kinds,
             trait_name,
@@ -120,8 +119,7 @@ impl Checker<'_> {
             .inference
             .resolve_impl_target_type(target_type, target_generics);
         let target_key = receiver_target_key(&self_ty).unwrap_or_else(|| target_type.clone());
-        let binders =
-            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
         let impl_identity = crate::typeck::rules::traits::impl_key(
             trait_name.as_deref().unwrap_or_default(),
             target_type,

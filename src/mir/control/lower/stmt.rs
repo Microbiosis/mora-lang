@@ -330,15 +330,7 @@ pub(super) fn lower_stmt(
             param_kinds,
             variants,
         } => {
-            let ordered: Vec<String> = if !param_kinds.is_empty() {
-                param_kinds.iter().map(|(n, _)| n.clone()).collect()
-            } else {
-                type_params
-                    .iter()
-                    .chain(const_params.iter())
-                    .cloned()
-                    .collect()
-            };
+            let ordered: Vec<String> = param_kinds.iter().map(|(n, _)| n.clone()).collect();
             prog.struct_const_meta
                 .insert(name.clone(), (ordered, const_params.clone()));
             let sym = prog.intern(name);
@@ -397,15 +389,7 @@ pub(super) fn lower_stmt(
             param_kinds,
             fields,
         } => {
-            let ordered: Vec<String> = if !param_kinds.is_empty() {
-                param_kinds.iter().map(|(n, _)| n.clone()).collect()
-            } else {
-                type_params
-                    .iter()
-                    .chain(const_params.iter())
-                    .cloned()
-                    .collect()
-            };
+            let ordered: Vec<String> = param_kinds.iter().map(|(n, _)| n.clone()).collect();
             prog.struct_const_meta
                 .insert(name.clone(), (ordered, const_params.clone()));
             let sym = prog.intern(name);
@@ -524,7 +508,6 @@ pub(super) fn lower_stmt(
         }
 
         HirStmtKind::ImplDef {
-            type_params,
             const_params,
             param_kinds,
             trait_name,
@@ -539,7 +522,7 @@ pub(super) fn lower_stmt(
             let t_gens: Vec<String> = trait_generics.iter().map(|g| g.to_type().name()).collect();
             let tgt_gens: Vec<String> =
                 target_generics.iter().map(|g| g.to_type().name()).collect();
-            let binders = impl_binders(type_params, const_params, param_kinds);
+            let binders = impl_binders(param_kinds);
             let impl_key = impl_key(
                 trait_name.as_deref().unwrap_or_default(),
                 target_type,

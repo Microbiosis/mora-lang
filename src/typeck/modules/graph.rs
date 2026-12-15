@@ -890,8 +890,6 @@ fn collect_exports(
             _ => (false, stmt),
         };
         let HirStmtKind::ImplDef {
-            type_params,
-            const_params,
             param_kinds,
             trait_name,
             trait_generics,
@@ -911,8 +909,7 @@ fn collect_exports(
         if !visible {
             continue;
         }
-        let binders =
-            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
         let impl_identity = crate::typeck::rules::traits::impl_key(
             trait_name.as_deref().unwrap_or_default(),
             target_type,

@@ -32,11 +32,6 @@ pub(crate) fn union(left: &EffectRow, right: &EffectRow) -> EffectRow {
         .fold(tail, |rest, label| EffectRow::Cons(label, Box::new(rest)))
 }
 
-/// Alias for [`union`] used across effect fixed-point and checker paths.
-pub(crate) fn union_effect_rows(left: &EffectRow, right: &EffectRow) -> EffectRow {
-    union(left, right)
-}
-
 /// Construct a singleton effect row containing a single label.
 pub(crate) fn label_row(label: &str) -> EffectRow {
     let mut row = EffectRow::Empty;
@@ -170,7 +165,7 @@ pub(super) fn merge_row_into<K: std::hash::Hash + Eq>(
     row: EffectRow,
 ) {
     let merged = match table.get(&key) {
-        Some(previous) => union_effect_rows(previous, &row),
+        Some(previous) => union(previous, &row),
         None => row,
     };
     table.insert(key, merged);
@@ -183,7 +178,7 @@ pub(super) fn merge_dispatch_row(
     row: &EffectRow,
 ) {
     let merged = match rows.get(&key) {
-        Some(previous) => union_effect_rows(previous, row),
+        Some(previous) => union(previous, row),
         None => row.clone(),
     };
     rows.insert(key, merged);

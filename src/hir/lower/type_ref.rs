@@ -311,15 +311,7 @@ pub(super) struct GenericClause {
 impl GenericClause {
     /// 全部参数名（按声明顺序），供类型注解作用域使用。
     pub(super) fn all_names(&self) -> Vec<String> {
-        if !self.param_kinds.is_empty() {
-            self.param_kinds.iter().map(|(n, _)| n.clone()).collect()
-        } else {
-            self.type_params
-                .iter()
-                .chain(self.const_params.iter())
-                .cloned()
-                .collect()
-        }
+        self.param_kinds.iter().map(|(n, _)| n.clone()).collect()
     }
 }
 

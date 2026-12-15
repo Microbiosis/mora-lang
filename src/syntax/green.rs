@@ -163,11 +163,6 @@ impl GreenNode {
         diagnostics
     }
 
-    /// Alias for [`GreenNode::to_text`] used by CST consumers.
-    pub fn text(&self) -> String {
-        self.to_text()
-    }
-
     /// 把本子树全部 token 文本按序写入 `out`（显式栈，1 MiB 线程栈安全）。
     pub fn write_text(&self, out: &mut String) {
         let mut stack: Vec<(&GreenNode, usize)> = vec![(self, 0)];

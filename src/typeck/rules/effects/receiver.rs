@@ -12,7 +12,7 @@ use crate::typeck::core::type_util::{receiver_target_key, static_int_literal};
 use crate::typeck::solver::HMInference;
 
 use super::fixed_point::{RowTables, walk_stmts};
-use super::row::{label_row, union_effect_rows};
+use super::row::{label_row, union};
 
 /// Declarative and inferred receiver-type facts used during effect-row walks.
 #[derive(Debug, Default)]
@@ -45,8 +45,6 @@ pub(crate) fn collect_effect_receiver_tables(program: &HirProgram) -> EffectRece
         }
         HirStmtKind::StructDef {
             name,
-            type_params,
-            const_params,
             param_kinds,
             fields,
             ..
@@ -60,11 +58,7 @@ pub(crate) fn collect_effect_receiver_tables(program: &HirProgram) -> EffectRece
                 name.clone(),
                 fields.iter().map(|field| field.name.clone()).collect(),
             );
-            let params = if param_kinds.is_empty() {
-                type_params.iter().chain(const_params).cloned().collect()
-            } else {
-                param_kinds.iter().map(|(name, _)| name.clone()).collect()
-            };
+            let params: Vec<String> = param_kinds.iter().map(|(name, _)| name.clone()).collect();
             tables.struct_type_params.insert(name.clone(), params);
         }
         HirStmtKind::TraitDef {
@@ -496,21 +490,21 @@ pub(crate) fn builtin_call_ambient_row(name: &str) -> EffectRow {
     let label = match name {
         "tcp_listen" | "tls_listen" => Some(ambient::IO_LABEL),
         "tcp_connect" | "tls_connect" | "tcp_process_group" => {
-            row = union_effect_rows(&row, &label_row(ambient::IO_LABEL));
+            row = union(&row, &label_row(ambient::IO_LABEL));
             Some(ambient::ASYNC_LABEL)
         }
         "sleep" => Some(ambient::ASYNC_LABEL),
         _ => None,
     };
     if let Some(label) = label {
-        row = union_effect_rows(&row, &label_row(label));
+        row = union(&row, &label_row(label));
     }
     if name
         .strip_prefix("Tensor::")
         .or_else(|| name.strip_prefix("tensor::"))
         .is_some_and(|assoc| matches!(assoc, "randn" | "rand"))
     {
-        row = union_effect_rows(
+        row = union(
             &row,
             &label_row(ambient::random_label_for_method("rand").unwrap_or("random_random")),
         );
@@ -523,12 +517,12 @@ pub(crate) fn module_method_ambient_row(module: &str, method: &str) -> EffectRow
     use crate::common::types::ambient;
     let mut row = EffectRow::Empty;
     if matches!(module, "file" | "exec") {
-        row = union_effect_rows(&row, &label_row(ambient::IO_LABEL));
+        row = union(&row, &label_row(ambient::IO_LABEL));
     }
     if module == "random"
         && let Some(label) = ambient::random_label_for_method(method)
     {
-        row = union_effect_rows(&row, &label_row(label));
+        row = union(&row, &label_row(label));
     }
     row
 }
@@ -539,7 +533,7 @@ pub(crate) fn ambient_method_row(receiver_key: Option<&str>, method: &str) -> Ef
     let mut row = EffectRow::Empty;
     let mut add = |label: &str| {
         if !row.labels().contains(&label) {
-            row = union_effect_rows(&row, &label_row(label));
+            row = union(&row, &label_row(label));
         }
     };
     let Some(key) = receiver_key else {

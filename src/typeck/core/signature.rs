@@ -315,7 +315,6 @@ impl Checker<'_> {
     pub(super) fn register_impl_signatures(&mut self, stmt: &HirStmt) {
         let HirStmtKind::ImplDef {
             type_params,
-            const_params,
             param_kinds,
             trait_name,
             trait_generics,
@@ -331,8 +330,7 @@ impl Checker<'_> {
             .inference
             .resolve_impl_target_type(target_type, target_generics);
         let target_key = receiver_target_key(&self_ty).unwrap_or_else(|| target_type.clone());
-        let binders =
-            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
         let impl_identity = crate::typeck::rules::traits::impl_key(
             trait_name.as_deref().unwrap_or_default(),
             target_type,
@@ -344,31 +342,19 @@ impl Checker<'_> {
             .struct_layouts
             .get(target_type)
             .map(|layout| {
-                if !layout.param_kinds.is_empty() {
-                    layout.param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                } else {
-                    let mut params = layout.type_params.clone();
-                    for param in &layout.const_params {
-                        if !params.contains(param) {
-                            params.push(param.clone());
-                        }
-                    }
-                    params
-                }
+                layout
+                    .param_kinds
+                    .iter()
+                    .map(|(n, _)| n.clone())
+                    .collect::<Vec<String>>()
             })
             .or_else(|| {
                 self.enum_layouts.get(target_type).map(|layout| {
-                    if !layout.param_kinds.is_empty() {
-                        layout.param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                    } else {
-                        let mut params = layout.type_params.clone();
-                        for param in &layout.const_params {
-                            if !params.contains(param) {
-                                params.push(param.clone());
-                            }
-                        }
-                        params
-                    }
+                    layout
+                        .param_kinds
+                        .iter()
+                        .map(|(n, _)| n.clone())
+                        .collect::<Vec<String>>()
                 })
             })
             .unwrap_or_else(|| type_params.clone());
@@ -584,11 +570,7 @@ impl Checker<'_> {
         let mut active: Vec<String> = const_params.to_vec();
         if let Some(layout) = self.struct_layouts.get(target_type) {
             for (index, generic) in target_generics.iter().enumerate() {
-                let param_name = if !layout.param_kinds.is_empty() {
-                    layout.param_kinds.get(index).map(|(n, _)| n)
-                } else {
-                    layout.type_params.get(index)
-                };
+                let param_name = layout.param_kinds.get(index).map(|(n, _)| n);
                 if let Some(param) = param_name
                     && layout.const_params.contains(param)
                     && let Type::TypeVar(TypeVarId::Rigid(name)) = generic.to_type()

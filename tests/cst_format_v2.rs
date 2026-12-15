@@ -92,7 +92,7 @@ fn formatter_does_not_reinterpret_comment_tokens_from_cst() {
 #[test]
 fn formatter_preserves_exact_token_text_and_boundaries() {
     let source = "print(// compact comment\n1)\n";
-    let rendered = format_cst_with_tokens(&mora::syntax::parse_green_v2(source));
+    let rendered = format_cst_with_tokens(&mora::syntax::parse_green(source));
     assert_eq!(rendered.text, "print( // compact comment\n1)\n");
 
     let actual: Vec<_> = rendered

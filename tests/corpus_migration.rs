@@ -5,7 +5,7 @@ use std::process::Command;
 
 use mora::pipeline::migrate::migrate_source;
 use mora::syntax::format::format_document;
-use mora::syntax::parse_green_v2;
+use mora::syntax::parse_green;
 use mora::test_support::{TempDir, TestModuleSyntaxProjection};
 
 fn versioned_mora_files() -> Vec<PathBuf> {
@@ -41,9 +41,9 @@ fn all_versioned_mora_files_parse_and_format_idempotently() {
     assert_eq!(files.len(), 31, "versioned corpus file count changed");
     for path in files {
         let source = std::fs::read_to_string(&path).expect("read versioned Mora source");
-        let parsed = parse_green_v2(&source);
+        let parsed = parse_green(&source);
         assert_eq!(
-            parsed.text(),
+            parsed.to_text(),
             source,
             "CST must be lossless: {}",
             path.display()
@@ -78,13 +78,13 @@ pub struct S {
   value: int #[tag(json="value")]
 }
 "#;
-    let parsed = parse_green_v2(source);
+    let parsed = parse_green(source);
     assert!(
         parsed.diagnostics().is_empty(),
         "{:?}",
         parsed.diagnostics()
     );
-    assert_eq!(parsed.text(), source);
+    assert_eq!(parsed.to_text(), source);
 }
 
 #[test]
@@ -115,13 +115,13 @@ fn tuple_result(x: int) -> (int, string) io, async {
   return (x, "ok")
 }
 "#;
-    let parsed = parse_green_v2(source);
+    let parsed = parse_green(source);
     assert!(
         parsed.diagnostics().is_empty(),
         "{:?}",
         parsed.diagnostics()
     );
-    assert_eq!(parsed.text(), source);
+    assert_eq!(parsed.to_text(), source);
     let once = format_document(source);
     assert_eq!(once, format_document(&once));
 
@@ -265,7 +265,7 @@ fn v2_module_and_use_dependencies_close_in_module_graph() {
 #[test]
 fn unpack_brace_block_is_followed_by_statements() {
     let source = "let x = unpack a as b: int {\n  b\n}\nassert(x == 1)\n";
-    let parsed = parse_green_v2(source);
+    let parsed = parse_green(source);
     println!("{:#?}", parsed.diagnostics());
     assert!(parsed.diagnostics().is_empty());
 }

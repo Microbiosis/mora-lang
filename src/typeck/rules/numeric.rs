@@ -12,8 +12,6 @@ use crate::hir::{
     NodeIdRef,
 };
 
-pub use crate::common::{CastError as NumericCastError, CastPlan as NumericCastPlan};
-
 pub(crate) use crate::common::numeric_cast::{
     CastPlanError, as_plan, dtype_method_result, result_type,
 };

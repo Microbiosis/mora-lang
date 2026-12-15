@@ -31,8 +31,7 @@ use super::error::ModuleError;
 
 /// HIR 侧 import 符号预扫描：递归收集 root 顶层 import 的导出符号。
 ///
-/// 与 witness 侧 [`crate::typeck::imports::collect_imported_symbols_with_modules`]
-/// 共用同一份 import 规则；本函数只负责选择 HIR producer。
+/// 与共享核心共用同一份 import 规则；本函数只负责选择 HIR producer。
 pub fn collect_imported_symbols_hir(
     root: &HirProgram,
     virtual_modules: Option<&VirtualModules>,
@@ -115,26 +114,19 @@ impl ModuleProducer for HirProducer {
     /// 与旧 lowering 的 scan_imported_struct_meta 同口径：字段/返回的「基础类型名」
     /// 由声明的类型注解直接取（不经过推断），因此只在 lowering 的编译期字段投影与
     /// task 返回类型追踪里作为优化线索使用；缺失时 lowering 回落到动态路径。
-    fn lowering_info(&self, program: &HirProgram) -> Option<ImportedModuleInfo> {
+    fn lowering_info(&self, program: &HirProgram) -> ImportedModuleInfo {
         let mut info = ImportedModuleInfo::default();
         for (_, stmt) in top_level_decls(program) {
             match &stmt.kind {
                 HirStmtKind::StructDef {
                     name,
-                    type_params,
+                    type_params: _,
                     const_params,
                     param_kinds,
                     fields,
                 } => {
-                    let ordered_params = if !param_kinds.is_empty() {
-                        param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                    } else {
-                        type_params
-                            .iter()
-                            .chain(const_params.iter())
-                            .cloned()
-                            .collect()
-                    };
+                    let ordered_params: Vec<String> =
+                        param_kinds.iter().map(|(n, _)| n.clone()).collect();
                     info.struct_metas.push(ImportedStructMeta {
                         name: name.clone(),
                         fields: fields
@@ -159,7 +151,7 @@ impl ModuleProducer for HirProducer {
                 _ => {}
             }
         }
-        Some(info)
+        info
     }
 }
 
@@ -216,7 +208,7 @@ fn apply_export_aliases(program: &HirProgram, decls: Vec<ModuleDecl>) -> Vec<Mod
 
 /// Build lowering metadata from a graph-resolved HIR module.
 pub(crate) fn project_graph_lowering_info(program: &HirProgram) -> ImportedModuleInfo {
-    let mut info = HirProducer.lowering_info(program).unwrap_or_default();
+    let mut info = HirProducer.lowering_info(program);
     for meta in &mut info.struct_metas {
         if let Some(public) = program.export_aliases().get(&meta.name) {
             meta.name = public.clone();
@@ -277,8 +269,7 @@ fn project_module(
     errors.extend(inferred.errors);
 
     let top = top_level_decls(program);
-    // 同名声明只要有任何一次被 export 包裹，就按导出处理（与 witness 侧
-    // export_names 集合语义一致）。
+    // 同名声明只要有任何一次被 export 包裹，就按导出处理。
     let mut exported_flags: HashMap<&str, bool> = HashMap::new();
     for (exported, stmt) in &top {
         if let Some(name) = declared_name(stmt) {
@@ -317,8 +308,8 @@ fn project_module(
     //    在类型检查前展开，不投影为运行期值绑定。
     for (exported, stmt) in &top {
         if let HirStmtKind::KernelDef { name, params, .. } = &stmt.kind {
-            // kernel 形参种类由 HIR lowering 完整保留，签名按与 witness 侧
-            // 相同的口径投影成 `GpuKernel(Some(形参种类表))`。
+            // kernel 形参种类由 HIR lowering 完整保留，签名按形参种类表
+            // 投影成 `GpuKernel(Some(形参种类表))`。
             if seen.insert(name.clone()) {
                 let signature = params.iter().map(|param| param.ty).collect();
                 decls.push(ModuleDecl {
@@ -332,7 +323,7 @@ fn project_module(
         }
     }
 
-    // 4) 类型别名：语法期目标类型原样投影（与 witness 侧同口径）；同时收集原始
+    // 4) 类型别名：语法期目标类型原样投影；同时收集原始
     //    别名表，供后续与 HM 相同的别名解析。
     let mut alias_types: BTreeMap<String, Type> = BTreeMap::new();
     for (exported, stmt) in &top {
@@ -584,7 +575,6 @@ fn project_module(
     for (exported, stmt) in &top {
         let HirStmtKind::ImplDef {
             type_params,
-            const_params,
             param_kinds,
             trait_name,
             trait_generics,
@@ -613,36 +603,21 @@ fn project_module(
             .struct_defs
             .get(target_type)
             .map(|def| {
-                if !def.param_kinds.is_empty() {
-                    def.param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                } else {
-                    let mut params = def.type_params.clone();
-                    for param in &def.const_params {
-                        if !params.contains(param) {
-                            params.push(param.clone());
-                        }
-                    }
-                    params
-                }
+                def.param_kinds
+                    .iter()
+                    .map(|(n, _)| n.clone())
+                    .collect::<Vec<String>>()
             })
             .or_else(|| {
                 resolver.enum_defs.get(target_type).map(|def| {
-                    if !def.param_kinds.is_empty() {
-                        def.param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                    } else {
-                        let mut params = def.type_params.clone();
-                        for param in &def.const_params {
-                            if !params.contains(param) {
-                                params.push(param.clone());
-                            }
-                        }
-                        params
-                    }
+                    def.param_kinds
+                        .iter()
+                        .map(|(n, _)| n.clone())
+                        .collect::<Vec<String>>()
                 })
             })
             .unwrap_or_else(|| type_params.clone());
-        let binders =
-            crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+        let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
         let impl_identity = crate::typeck::rules::traits::impl_key(
             trait_name.as_deref().unwrap_or_default(),
             target_type,

@@ -58,8 +58,6 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
             _ => stmt,
         };
         if let HirStmtKind::ImplDef {
-            type_params,
-            const_params,
             param_kinds,
             trait_name: Some(trait_name),
             trait_generics,
@@ -68,7 +66,7 @@ pub(crate) fn local_impl_records(program: &HirProgram) -> Vec<ImplRecord> {
             ..
         } = &decl.kind
         {
-            let binders = impl_binders(type_params, const_params, param_kinds);
+            let binders = impl_binders(param_kinds);
             let receiver_ty = impl_receiver_type(target_type, target_generics);
             records.push(ImplRecord {
                 key: impl_key(

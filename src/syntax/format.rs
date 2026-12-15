@@ -43,7 +43,7 @@ pub struct FormattedDocument {
 /// 整份文档格式化：以生产同款 v2 词法契约（`//`/`/* */` 注释，
 /// `--` 为两个一元负号）构建 CST 后渲染。
 pub fn format_document(src: &str) -> String {
-    format_cst(&super::parse_green_v2(src))
+    format_cst(&super::parse_green(src))
 }
 
 /// 从已有的绿树格式化（LSP 复用缓存 CST，避免重复解析）。
@@ -91,7 +91,7 @@ pub fn format_range(
     start_byte: usize,
     end_byte: usize,
 ) -> Option<(usize, usize, String)> {
-    let root = super::parse_v2(src);
+    let root = super::parse(src);
     format_range_cst(root.green(), src, start_byte, end_byte)
 }
 

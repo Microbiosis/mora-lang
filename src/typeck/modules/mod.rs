@@ -2,16 +2,12 @@
 //!
 //! 本模块是 import 规则的**单一事实源**：文件读取与路径解析、export 可见性判定、
 //! 声明到符号的投影、sanitize、impl 可见性、名义冲突报告与合并，全部在这里实现。
-//! 前端差异被压到一个 trait（[`ModuleProducer`]）后面：
+//! 前端差异被压到一个 trait（[`ModuleProducer`]）后面：HIR producer
+//! `parse_hir -> Vec<ModuleDecl>`（见 [`crate::typeck::modules::hir`]）。
 //!
-//! - witness producer（过渡期，C2b 删除）：`&[见证树] -> Vec<ModuleDecl>`
-//!   （见 [`crate::typeck::imports`]）；
-//! - HIR producer（新栈）：`parse_hir -> Vec<ModuleDecl>`
-//!   （见 [`crate::typeck::modules::hir`]）。
-//!
-//! producer 只做「前端 AST 到中性声明摘要」的转换（含各自前端的类型推断取绑定类型）；
+//! producer 只做「前端 AST 到中性声明摘要」的转换；
 //! 可见性、sanitize、impl 可见性、名义冲突与合并全部由本文件的
-//! [`decls_to_symbols`] 与 [`collect_imported_symbols_via`] 统一处理。
+//! [`decls_to_symbols`] 与 [`collect_imported_symbols_with_infos_via`] 统一处理。
 //!
 //! 虚拟模块表在编译期替代文件系统：`path -> 源码`，供 bundle 预编译、LSP 内存文档
 //! 与测试使用；未命中时依次回落到内嵌 std 模块与文件系统。
@@ -293,7 +289,7 @@ pub enum ModuleDeclKind {
 
 /// 前端 producer：只负责解析与「AST 到 ModuleDecl」转换。
 ///
-/// 两条产线（witness / HIR）各自实现本 trait；import 规则不得出现在实现里。
+/// HIR producer 实现本 trait；import 规则不得出现在实现里。
 pub(crate) trait ModuleProducer {
     /// 单个模块的前端 AST。
     type Module;
@@ -314,12 +310,7 @@ pub(crate) trait ModuleProducer {
     ) -> Vec<ModuleDecl>;
 
     /// 模块的 lowering 元信息（名义 struct 字段布局 + task 返回类型名）。
-    ///
-    /// 只有 HIR producer 提供（lowering 读取的 HIR 声明形状）；witness producer 返回
-    /// None —— 旧 lowering 自己扫描 witness，不需要这条通道。
-    fn lowering_info(&self, _module: &Self::Module) -> Option<ImportedModuleInfo> {
-        None
-    }
+    fn lowering_info(&self, module: &Self::Module) -> ImportedModuleInfo;
 }
 
 /// 一次 import 收集的结果：符号表 + 供 lowering 使用的模块元信息。
@@ -331,8 +322,7 @@ pub(crate) struct ImportCollection {
     pub(crate) infos: Vec<ImportedModuleInfo>,
 }
 
-/// 共享核心：按 producer 给定的顶层 import 路径收集符号（递归、防环、缓存）。
-/// 共享核心：同时收集符号与 lowering 元信息（新栈 elaborate 使用）。
+/// 共享核心：同时收集 import 符号与 lowering 元信息（elaborate 使用）。
 ///
 /// 符号与元信息走同一次递归：路径解析、防环、缓存、模块前缀诊断都只有一份实现。
 pub(crate) fn collect_imported_symbols_with_infos_via<P: ModuleProducer>(
@@ -397,10 +387,9 @@ fn collect_imported_symbols_cached<P: ModuleProducer>(
                     // lowering 元信息：嵌套依赖的在前，本模块自身的在后（后者覆盖同名项）。
                     let mut own_infos = nested.infos;
                     own.extend(nested.symbols);
-                    if let Some(mut info) = producer.lowering_info(&module) {
-                        info.path = path.clone();
-                        own_infos.push(info);
-                    }
+                    let mut info = producer.lowering_info(&module);
+                    info.path = path.clone();
+                    own_infos.push(info);
                     // 注意：own 内部记录的名义冲突不会被 merge 带到父级 out
                     // （NominalRegistry::merge 只复制定义与来源），因此「本模块
                     // 自身声明」与「其嵌套 import 同名类型」的冲突不会上报；

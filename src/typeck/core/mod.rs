@@ -64,7 +64,7 @@ use branch::{collect_eq_nil_vars, collect_non_nil_vars, stmt_assigns_var, strip_
 use diagnostics::externalize_hm_error;
 
 pub use env::Env;
-pub use generalize::{generalize, generalize_id};
+pub use generalize::{generalize_env, generalize_id};
 
 /// One lexical binding: its declared type, mutability, and direct-call contract.
 #[derive(Debug, Clone)]
@@ -759,56 +759,13 @@ impl<'arena> Checker<'arena> {
     pub(super) fn ordered_generic_mapping(
         &self,
         param_kinds: &[(String, GenericParamKind)],
-        type_params: &[String],
-        const_params: &[String],
         explicit: &[Type],
     ) -> HashMap<String, Type> {
-        if !param_kinds.is_empty() && !explicit.is_empty() {
-            let mut mapping = HashMap::with_capacity(param_kinds.len());
-            for ((pname, _), arg) in param_kinds.iter().zip(explicit.iter()) {
-                mapping.insert(pname.clone(), arg.clone());
-            }
-            return mapping;
-        }
-        self.generic_argument_mapping(type_params, const_params, explicit)
-    }
-
-    pub(super) fn generic_argument_mapping(
-        &self,
-        type_params: &[String],
-        const_params: &[String],
-        explicit: &[Type],
-    ) -> HashMap<String, Type> {
-        let mut mapping = HashMap::new();
-        if explicit.is_empty() {
-            return mapping;
-        }
-        if const_params.is_empty() {
-            for (param, arg) in type_params.iter().zip(explicit.iter()) {
-                mapping.insert(param.clone(), arg.clone());
-            }
-            return mapping;
-        }
-        if type_params.is_empty() {
-            for (param, arg) in const_params.iter().zip(explicit.iter()) {
-                mapping.insert(param.clone(), arg.clone());
-            }
-            return mapping;
-        }
-        let mut type_index = 0usize;
-        let mut const_index = 0usize;
-        for arg in explicit {
-            if matches!(arg, Type::ConstInt(_)) {
-                if let Some(param) = const_params.get(const_index) {
-                    mapping.insert(param.clone(), arg.clone());
-                    const_index += 1;
-                }
-            } else if let Some(param) = type_params.get(type_index) {
-                mapping.insert(param.clone(), arg.clone());
-                type_index += 1;
-            }
-        }
-        mapping
+        param_kinds
+            .iter()
+            .zip(explicit.iter())
+            .map(|((pname, _), arg)| (pname.clone(), arg.clone()))
+            .collect()
     }
 
     pub(super) fn fail_or_recover(

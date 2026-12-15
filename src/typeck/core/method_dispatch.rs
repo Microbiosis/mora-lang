@@ -882,12 +882,7 @@ impl Checker<'_> {
         };
         let layout = self.struct_layouts.get(name)?;
         let field_ty = layout.fields.get(field)?;
-        let mapping = self.ordered_generic_mapping(
-            &layout.param_kinds,
-            &layout.type_params,
-            &layout.const_params,
-            generics,
-        );
+        let mapping = self.ordered_generic_mapping(&layout.param_kinds, generics);
         let substituted = substitute_type_params(field_ty, &mapping);
         Some(self.inference.subst.apply(&substituted))
     }

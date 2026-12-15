@@ -249,8 +249,8 @@ fn d386_representative_zero_reference_functions() {
         "is_moved",
         "is_borrowed_mut",
         "into_value",
-        "sorted_by_key",
-        "to_mut_vec",
+        "is_buffer",
+        "is_macro_generated",
         // typeck; R3-5 wires is_empty_union through trait coherence.
         "from_span_with_detail",
         "enter_scope",

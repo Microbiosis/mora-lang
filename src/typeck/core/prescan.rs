@@ -719,8 +719,6 @@ impl<'arena> Checker<'arena> {
             ) {
                 impl_stmts.push(stmt);
                 if let HirStmtKind::ImplDef {
-                    type_params,
-                    const_params,
                     param_kinds,
                     trait_name: Some(trait_name),
                     trait_generics,
@@ -730,11 +728,7 @@ impl<'arena> Checker<'arena> {
                     ..
                 } = &stmt.kind
                 {
-                    let binders = crate::typeck::rules::traits::impl_binders(
-                        type_params,
-                        const_params,
-                        param_kinds,
-                    );
+                    let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
                     let impl_key = crate::typeck::rules::traits::impl_key(
                         trait_name,
                         target_type,

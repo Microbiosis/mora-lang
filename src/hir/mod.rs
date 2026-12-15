@@ -8,8 +8,8 @@
 //!
 //! 交付范围：身份、溯源、卫生作用域、节点树、程序容器、CST → HIR 翻译
 //! （[`parse_hir`，错误为结构化 [`HirLowerError`]）、`TypedHirProgram`（elaborate 产物）；
-//! 中立 `TypeckResults<K>` 侧表由 `common` 拥有；本模块用密封的 `NodeIdRef` 特化它，
-//! 并保留 transition re-export。
+//! 中立 `TypeckResults<K>` 侧表由 `common` 拥有；本模块用密封的 `NodeIdRef` 特化它
+//! （`hir::results::TypeckResults`）。
 //!
 //! 宏展开阶段：宏定义在 HIR 中保留为 `HirStmtKind::MacroDef`，由
 //! `macro::expand_macros` 在类型检查与 lowering 之前展开为普通 HIR；
@@ -46,7 +46,6 @@ pub use node::{
     HirStmtKind, HirStructField, HirTraitMethod, HirUnpackBinding, LabelId,
 };
 pub use program::HirProgram;
-pub use results::TypeckResults;
 pub use scope::{MacroScopeId, MacroScopeSet, MacroScopeTable};
 pub use span::{ExpansionFrame, ExpansionId, ExpansionTable, HirSpan};
 pub use span_index::SpanIndex;

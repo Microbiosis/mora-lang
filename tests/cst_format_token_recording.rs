@@ -10,7 +10,7 @@ use std::alloc::{GlobalAlloc, Layout, System};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use mora::syntax::format::{format_cst, format_cst_with_tokens};
-use mora::syntax::parse_green_v2;
+use mora::syntax::parse_green;
 
 struct CountingAllocator;
 
@@ -49,7 +49,7 @@ fn default_format_path_does_not_build_token_records() {
     let source: String = (0..200)
         .map(|index| format!("let value{index} = {index} + 1\n"))
         .collect();
-    let root = parse_green_v2(&source);
+    let root = parse_green(&source);
 
     let (plain, plain_allocations) = measure(|| format_cst(&root));
     let (recorded, recorded_allocations) = measure(|| format_cst_with_tokens(&root));

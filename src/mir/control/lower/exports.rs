@@ -1,6 +1,7 @@
 use std::collections::{BTreeMap, HashMap};
 
-use crate::hir::{HirProgram, NodeIdRef, TypeckResults};
+use crate::hir::results::TypeckResults;
+use crate::hir::{HirProgram, NodeIdRef};
 use crate::mir::control::ir::{GlobalMeta, GlobalSlot, SymbolId, SymbolTable};
 
 #[derive(Default)]

@@ -24,7 +24,8 @@ pub(super) mod stmt;
 pub(super) mod tensor;
 pub(super) mod unpack;
 
-use crate::hir::{TypeckResults, TypedHirProgram};
+use crate::hir::TypedHirProgram;
+use crate::hir::results::TypeckResults;
 use crate::mir::control::error::LoweringError;
 use crate::mir::control::ir::{
     ControlInst, ControlProgram, ControlTerminator, FunctionKind, verify_program,

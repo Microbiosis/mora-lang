@@ -16,8 +16,6 @@ use super::env::Env;
 ///
 /// Both rules read the environment through [`Env::free_variables_with`], the
 /// single substitution-aware free-variable computation.
-pub use generalize_env as generalize;
-
 pub fn generalize_env(env: &Env, ty: &Type) -> Type {
     let free = env.free_variables_with(None, &|binding: &Type| binding.clone());
     generalize_rigids(ty, &free)

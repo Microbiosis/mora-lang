@@ -59,27 +59,6 @@ pub(crate) fn elaborate_with_density_config(
     finish_elaborate(hir, output, module_path, density)
 }
 
-/// 编译**导入模块体**的检查/装配入口。
-///
-/// 与 [`elaborate`] 的行为完全相同：导入模块体与根程序使用同一套推断规则与
-/// 覆盖门禁。保留独立入口是因为 pipeline 的递归 import 编译在错误上要加
-/// 「in imported module」前缀，与「模块体宽松」没有任何关系。
-pub fn elaborate_imported(
-    hir: HirProgram,
-    modules: Option<&VirtualModules>,
-) -> Result<TypedHirProgram, Vec<TypeError>> {
-    elaborate_with_density_config(hir, modules, "<imported>", &AnyDensityConfig::default())
-}
-
-/// Elaborate the root program from the module graph's resolved symbol table.
-pub fn elaborate_with_graph(
-    hir: HirProgram,
-    graph: &ModuleGraph,
-    module: crate::common::ids::ModuleId,
-) -> Result<TypedHirProgram, Vec<TypeError>> {
-    elaborate_graph_module(hir, graph, module, "<root>", &AnyDensityConfig::default())
-}
-
 /// Graph-resolved elaboration with an explicit per-module `any` density policy.
 pub(crate) fn elaborate_with_graph_and_density_config(
     hir: HirProgram,
@@ -89,21 +68,6 @@ pub(crate) fn elaborate_with_graph_and_density_config(
     density: &AnyDensityConfig,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     elaborate_graph_module(hir, graph, module, module_path, density)
-}
-
-/// Elaborate an imported module from the module graph's resolved symbol table.
-pub fn elaborate_imported_with_graph(
-    hir: HirProgram,
-    graph: &ModuleGraph,
-    module: crate::common::ids::ModuleId,
-) -> Result<TypedHirProgram, Vec<TypeError>> {
-    elaborate_graph_module(
-        hir,
-        graph,
-        module,
-        "<imported>",
-        &AnyDensityConfig::default(),
-    )
 }
 
 fn elaborate_graph_module(
@@ -120,7 +84,7 @@ fn elaborate_graph_module(
     finish_elaborate(hir, output, module_path, density)
 }
 
-/// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
+/// elaborate 的公共收尾（注解校验 + 覆盖门禁）。
 fn finish_elaborate(
     mut hir: HirProgram,
     mut output: core::CoreCheckOutput,

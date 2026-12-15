@@ -6,7 +6,7 @@ use mora::hir::{
     HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirSpan, HirStmt, HirStmtKind,
     MacroScopeSet, NodeIdGen,
 };
-use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize, generalize_id};
+use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize_env, generalize_id};
 
 struct HirBuilder {
     ids: NodeIdGen,
@@ -277,7 +277,7 @@ fn generalization_quantifies_only_unbound_rigid_variables() {
         Box::new(Type::TypeVar(meta.clone())),
     ]);
 
-    let generalized = generalize(&env, &ty);
+    let generalized = generalize_env(&env, &ty);
     let mut arena = TypeArena::new();
     let ty_id = arena.intern(ty.clone());
     let generalized_id = generalize_id(&mut arena, &env, ty_id);

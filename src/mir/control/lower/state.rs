@@ -12,9 +12,10 @@ use crate::common::results::{
     CastKind, ConstantValue, ImplMethodKey, MethodEffectKey, MethodMember, MethodOwner,
 };
 use crate::common::types::{Type, TypeHint, TypeId};
+use crate::hir::results::TypeckResults;
 use crate::hir::{
     HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirSpan, HirSpawnTarget, HirStmt,
-    HirStmtKind, LabelId, TypeckResults, children_of_expr, children_of_stmt,
+    HirStmtKind, LabelId, children_of_expr, children_of_stmt,
 };
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
@@ -722,40 +723,23 @@ impl<'a> ProgramLowerer<'a> {
             HirStmtKind::MacroDef { .. } => {}
             HirStmtKind::EnumDef {
                 name,
-                type_params,
                 const_params,
                 param_kinds,
                 ..
             } => {
-                let ordered: Vec<String> = if !param_kinds.is_empty() {
-                    param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                } else {
-                    type_params
-                        .iter()
-                        .chain(const_params.iter())
-                        .cloned()
-                        .collect()
-                };
+                let ordered: Vec<String> = param_kinds.iter().map(|(n, _)| n.clone()).collect();
                 self.struct_const_meta
                     .insert(name.clone(), (ordered, const_params.clone()));
                 self.alloc_global(name, GlobalKind::Enum);
             }
             HirStmtKind::StructDef {
                 name,
-                type_params,
                 const_params,
                 param_kinds,
                 fields,
+                ..
             } => {
-                let ordered: Vec<String> = if !param_kinds.is_empty() {
-                    param_kinds.iter().map(|(n, _)| n.clone()).collect()
-                } else {
-                    type_params
-                        .iter()
-                        .chain(const_params.iter())
-                        .cloned()
-                        .collect()
-                };
+                let ordered: Vec<String> = param_kinds.iter().map(|(n, _)| n.clone()).collect();
                 self.struct_const_meta
                     .insert(name.clone(), (ordered, const_params.clone()));
                 let mut fmap = HashMap::with_capacity(fields.len());

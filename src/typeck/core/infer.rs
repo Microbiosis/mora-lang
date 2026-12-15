@@ -452,12 +452,7 @@ impl Checker<'_> {
                 Type::Unknown,
             );
         };
-        let mapping = self.ordered_generic_mapping(
-            &layout.param_kinds,
-            &layout.type_params,
-            &layout.const_params,
-            generics,
-        );
+        let mapping = self.ordered_generic_mapping(&layout.param_kinds, generics);
         let substituted = substitute_type_params(field_ty, &mapping);
         let applied = self.apply(&substituted);
         Ok(if is_unknown_like(&applied) {

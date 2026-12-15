@@ -93,12 +93,7 @@ impl Checker<'_> {
             return None;
         };
         let layout = self.enum_layouts.get(name)?.clone();
-        let mapping = self.ordered_generic_mapping(
-            &layout.param_kinds,
-            &layout.type_params,
-            &layout.const_params,
-            generics,
-        );
+        let mapping = self.ordered_generic_mapping(&layout.param_kinds, generics);
         let variant_payload = |variant: &str| -> Option<Option<Type>> {
             layout
                 .variants
@@ -125,12 +120,8 @@ impl Checker<'_> {
                         .find(|(candidate, _)| candidate == "Err")
                     && let Some(target_err_payload) = target_err_payloads.first()
                 {
-                    let target_mapping = self.ordered_generic_mapping(
-                        &target_layout.param_kinds,
-                        &target_layout.type_params,
-                        &target_layout.const_params,
-                        target_generics,
-                    );
+                    let target_mapping =
+                        self.ordered_generic_mapping(&target_layout.param_kinds, target_generics);
                     let target_err = substitute_type_params(target_err_payload, &target_mapping);
                     if !is_unknown_like(&err_ty)
                         && is_covered_type(&err_ty)
@@ -810,9 +801,9 @@ impl Checker<'_> {
 
     /// 名义枚举变体构造：按变体载荷类型约束实参，返回带（新铸）类型实参的枚举类型。
     ///
-    /// 泛型实参口径与 struct 构造一致（同一套 `generic_argument_mapping`）：
-    /// 显式实参按「类型参数在前、const 参数在后」分类代换；未给实参时两类参数
-    /// 都新铸元变量，const 参数由载荷张量形状的维度合一解出。
+    /// 泛型实参口径与 struct 构造一致（同一套 `ordered_generic_mapping`）：
+    /// 显式实参按声明顺序 `param_kinds` 代换；未给实参时全部参数都新铸元变量，
+    /// const 参数由载荷张量形状的维度合一解出。
     pub(super) fn infer_enum_variant_construction(
         &mut self,
         enum_name: &str,
@@ -843,14 +834,10 @@ impl Checker<'_> {
             .iter()
             .map(|hint| self.inference.resolve_type_aliases(hint.to_type()))
             .collect();
-        if !explicit.is_empty() && !layout.param_kinds.is_empty() {
+        if !explicit.is_empty() {
             self.validate_generic_arg_kinds(enum_name, &layout.param_kinds, &explicit, span);
         }
-        let param_count = if !layout.param_kinds.is_empty() {
-            layout.param_kinds.len()
-        } else {
-            layout.type_params.len() + layout.const_params.len()
-        };
+        let param_count = layout.param_kinds.len();
         let generics: Vec<Type> = if explicit.is_empty() {
             (0..param_count)
                 .map(|_| self.inference.fresh_type_var())
@@ -860,32 +847,14 @@ impl Checker<'_> {
         };
         let mapping: HashMap<String, Type> = if explicit.is_empty() {
             let mut mapping = HashMap::new();
-            if !layout.param_kinds.is_empty() {
-                for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
-                    if let Some(fresh) = generics.get(index) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
-                }
-            } else {
-                for (index, param) in layout.type_params.iter().enumerate() {
-                    if let Some(fresh) = generics.get(index) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
-                }
-                for (offset, param) in layout.const_params.iter().enumerate() {
-                    if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
+            for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
+                if let Some(fresh) = generics.get(index) {
+                    mapping.insert(param.clone(), fresh.clone());
                 }
             }
             mapping
         } else {
-            self.ordered_generic_mapping(
-                &layout.param_kinds,
-                &layout.type_params,
-                &layout.const_params,
-                &explicit,
-            )
+            self.ordered_generic_mapping(&layout.param_kinds, &explicit)
         };
         // 实参先全部推断（覆盖率门禁要求每个表达式节点都有结论），再按载荷逐个约束。
         let mut argument_types: Vec<(Type, Span)> = Vec::with_capacity(args.len());
@@ -966,14 +935,10 @@ impl Checker<'_> {
             .iter()
             .map(|hint| self.inference.resolve_type_aliases(hint.to_type()))
             .collect();
-        if !explicit.is_empty() && !layout.param_kinds.is_empty() {
+        if !explicit.is_empty() {
             self.validate_generic_arg_kinds(name, &layout.param_kinds, &explicit, span);
         }
-        let param_count = if !layout.param_kinds.is_empty() {
-            layout.param_kinds.len()
-        } else {
-            layout.type_params.len() + layout.const_params.len()
-        };
+        let param_count = layout.param_kinds.len();
         let generics = if explicit.is_empty() {
             (0..param_count)
                 .map(|_| self.inference.fresh_type_var())
@@ -983,32 +948,14 @@ impl Checker<'_> {
         };
         let mapping = if explicit.is_empty() {
             let mut mapping = HashMap::new();
-            if !layout.param_kinds.is_empty() {
-                for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
-                    if let Some(fresh) = generics.get(index) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
-                }
-            } else {
-                for (index, param) in layout.type_params.iter().enumerate() {
-                    if let Some(fresh) = generics.get(index) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
-                }
-                for (offset, param) in layout.const_params.iter().enumerate() {
-                    if let Some(fresh) = generics.get(layout.type_params.len() + offset) {
-                        mapping.insert(param.clone(), fresh.clone());
-                    }
+            for (index, (param, _)) in layout.param_kinds.iter().enumerate() {
+                if let Some(fresh) = generics.get(index) {
+                    mapping.insert(param.clone(), fresh.clone());
                 }
             }
             mapping
         } else {
-            self.ordered_generic_mapping(
-                &layout.param_kinds,
-                &layout.type_params,
-                &layout.const_params,
-                &explicit,
-            )
+            self.ordered_generic_mapping(&layout.param_kinds, &explicit)
         };
         let construction_ty = Type::Concrete {
             name: name.to_string(),

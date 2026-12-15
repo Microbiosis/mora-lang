@@ -484,7 +484,7 @@ fn lsp_snapshots_do_not_expose_unknown_error() {
         parse_hir("let a = 1\nlet b = 2\nlet c = 3\n", &mut ids).expect("parse snapshot fixture");
     let nodes = expression_nodes(&program);
     assert_eq!(nodes.len(), 3);
-    let mut results = mora::hir::TypeckResults::new();
+    let mut results = mora::hir::results::TypeckResults::new();
     results.insert_expr_type(nodes[0].0, Type::Unknown);
     results.insert_expr_type(nodes[1].0, Type::List(Box::new(Type::Error)));
     results.insert_expr_type(nodes[2].0, Type::Int);
@@ -533,14 +533,14 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             1576,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
-        ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
+        ("src/mir/control/lower/state.rs", 1844, "Type::Any"),
         ("src/typeck/core/infer.rs", 364, "Type::Any"),
         ("src/typeck/core/infer.rs", 385, "return Ok(Type::Any);"),
         ("src/typeck/core/unpack.rs", 154, "Type::Any => {"),
         ("src/typeck/core/unpack.rs", 212, "DeviceType::Any => {"),
         (
             "src/typeck/core/call_generic.rs",
-            663,
+            657,
             "Some(Type::Any) => DeviceType::Any,",
         ),
         (

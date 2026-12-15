@@ -110,15 +110,9 @@ impl Checker<'_> {
 
         let mut mapping: HashMap<String, Type> = HashMap::new();
         if let Some(sig) = self.fn_signatures.get(name).cloned() {
-            if !sig.param_kinds.is_empty() {
-                self.validate_generic_arg_kinds(name, &sig.param_kinds, &explicit, span);
-                for ((pname, _), arg) in sig.param_kinds.iter().zip(explicit.iter()) {
-                    mapping.insert(pname.clone(), arg.clone());
-                }
-            } else {
-                for (pname, arg) in sig.type_params.iter().zip(explicit.iter()) {
-                    mapping.insert(pname.clone(), arg.clone());
-                }
+            self.validate_generic_arg_kinds(name, &sig.param_kinds, &explicit, span);
+            for ((pname, _), arg) in sig.param_kinds.iter().zip(explicit.iter()) {
+                mapping.insert(pname.clone(), arg.clone());
             }
         } else if let Type::ForAll(vars, _) = &binding.ty {
             let rigid_names: Vec<String> = vars

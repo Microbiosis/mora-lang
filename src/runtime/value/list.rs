@@ -218,56 +218,6 @@ impl List {
         out
     }
 
-    // ── 为「接管 `Value::List`」补的兼容 API ──────────────────────────
-    // 目标：让 `Value::List(items) => items.iter()/len()/…` 这类**模式匹配点
-    // 零改动**，把迁移量从「逐处重写」压到「构造点加 `.into()`」。
-
-    /// 降级出口：需要真正的 `Vec` 手术（`drain`/`sort`/`retain`…）时用。
-    ///
-    /// 本类型不可变，这类操作必须显式「取回一份可改的 Vec」——调用点要么
-    /// `let mut v = l.to_vec(); …; Value::List(v.into())`，要么把结果整体
-    /// 重新装回。语义是明确的（值语义），只是不再原地。
-    pub fn to_mut_vec(&self) -> Vec<Value> {
-        self.to_vec()
-    }
-
-    /// 排序（不可变 → 返回新列表）。
-    pub fn sorted_by(&self, cmp: impl FnMut(&Value, &Value) -> std::cmp::Ordering) -> List {
-        let mut v = self.to_vec();
-        v.sort_by(cmp);
-        List::from_vec(v)
-    }
-
-    pub fn sorted_by_key<K: Ord, F: FnMut(&Value) -> K>(&self, mut f: F) -> List {
-        let mut v = self.to_vec();
-        v.sort_by_key(|x| f(x));
-        List::from_vec(v)
-    }
-
-    pub fn reversed(&self) -> List {
-        let mut v = self.to_vec();
-        v.reverse();
-        List::from_vec(v)
-    }
-
-    pub fn dedup(&self) -> List {
-        let mut v = self.to_vec();
-        v.dedup();
-        List::from_vec(v)
-    }
-
-    pub fn retain(&self, keep: impl FnMut(&Value) -> bool) -> List {
-        let mut v = self.to_vec();
-        v.retain(keep);
-        List::from_vec(v)
-    }
-
-    pub fn extend(&self, other: impl IntoIterator<Item = Value>) -> List {
-        let mut v = self.to_vec();
-        v.extend(other);
-        List::from_vec(v)
-    }
-
     /// P6-1 Perceus/FBIP: 拼接两个列表并消费 `self` 所有权 —— 当 `self` 唯一持有（`Arc::strong_count == 1`）时
     /// 原地扩展块脊柱与尾块（若 `self` 恰好块对齐则直接 O(chunks) 共享追加 `other` 的块指针），返回 `(merged, reused)`。
     pub fn extend_owned(mut self, other: List) -> (Self, bool) {
@@ -313,10 +263,6 @@ impl List {
             i = end;
         }
         out
-    }
-
-    pub fn with_capacity(_n: usize) -> List {
-        List::new()
     }
 
     /// **不可变**按下标写入，返回新列表（原列表不变）。

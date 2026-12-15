@@ -21,8 +21,7 @@ use super::receiver::{
     receiver_type_for_expr, tracked_receiver_key,
 };
 use super::row::{
-    effective_row, forbidden_labels, label_row, merge_dispatch_row, merge_row_into, residual,
-    union_effect_rows,
+    effective_row, forbidden_labels, label_row, merge_dispatch_row, merge_row_into, residual, union,
 };
 
 /// Read-only tables consulted during an effect-row body walk.
@@ -211,7 +210,7 @@ pub(crate) fn effect_row_of_body(
                     ambient.remove(&effect);
                 }
                 sink(expr, absorbed.clone());
-                cur = union_effect_rows(&saved, &absorbed);
+                cur = union(&saved, &absorbed);
                 stack.push(RowTask::Stmt(handler));
             }
             RowTask::Stmt(stmt) => match &stmt.kind {
@@ -257,7 +256,7 @@ pub(crate) fn effect_row_of_body(
                 match &expr.kind {
                     HirExprKind::Perform { effect, args } => {
                         if !ambient.contains(effect) {
-                            direct = union_effect_rows(&direct, &label_row(effect));
+                            direct = union(&direct, &label_row(effect));
                         }
                         for arg in args.iter().rev() {
                             stack.push(RowTask::Expr(arg));
@@ -297,10 +296,9 @@ pub(crate) fn effect_row_of_body(
                             | HirCallee::Var(name)
                             | HirCallee::GenericName { name, .. } => {
                                 if let Some(row) = tables.fn_rows.get(name) {
-                                    direct = union_effect_rows(&direct, row);
+                                    direct = union(&direct, row);
                                 }
-                                direct =
-                                    union_effect_rows(&direct, &builtin_call_ambient_row(name));
+                                direct = union(&direct, &builtin_call_ambient_row(name));
                             }
                             HirCallee::Evaluated(evaluated) => match &evaluated.kind {
                                 HirExprKind::Closure { params, body, .. } => {
@@ -333,7 +331,7 @@ pub(crate) fn effect_row_of_body(
                             stack.push(RowTask::Expr(arg));
                         }
                         if matches!(method.as_str(), "fill_" | "add_" | "mul_") {
-                            direct = union_effect_rows(
+                            direct = union(
                                 &direct,
                                 &label_row(crate::common::types::ambient::TENSOR_MUTATE_LABEL),
                             );
@@ -350,20 +348,17 @@ pub(crate) fn effect_row_of_body(
                             _ => None,
                         };
                         if let Some(module) = module {
-                            direct = union_effect_rows(
-                                &direct,
-                                &module_method_ambient_row(module, method),
-                            );
+                            direct = union(&direct, &module_method_ambient_row(module, method));
                             stack.push(RowTask::Expr(receiver));
                         } else {
                             let receiver_ty = receiver_type_for_expr(receiver, &locals, tables);
                             if let Some(ty) = &receiver_ty
                                 && let Some(row) = effect_method_row(tables, ty, method)
                             {
-                                direct = union_effect_rows(&direct, &row);
+                                direct = union(&direct, &row);
                             }
                             let receiver_key = receiver_ty.as_ref().and_then(tracked_receiver_key);
-                            direct = union_effect_rows(
+                            direct = union(
                                 &direct,
                                 &ambient_method_row(receiver_key.as_deref(), method),
                             );
@@ -388,7 +383,7 @@ pub(crate) fn effect_row_of_body(
                         push_row_children(&mut stack, &mut children);
                     }
                 }
-                cur = union_effect_rows(&cur, &direct);
+                cur = union(&cur, &direct);
                 if !defer_sink {
                     sink(expr, direct);
                 }
@@ -502,9 +497,9 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                     effect_impl_matches_trait_object(tables, entry, name, generics, method)
                 })
                 .map(|entry| entry.row.clone())
-                .reduce(|left, right| union_effect_rows(&left, &right));
+                .reduce(|left, right| union(&left, &right));
             match (default, implied) {
-                (Some(default), Some(implied)) => Some(union_effect_rows(&default, &implied)),
+                (Some(default), Some(implied)) => Some(union(&default, &implied)),
                 (default, implied) => default.or(implied),
             }
         }
@@ -527,7 +522,7 @@ fn effect_method_row(tables: &RowTables<'_>, receiver: &Type, method: &str) -> O
                     inherent
                         .iter()
                         .map(|entry| entry.row.clone())
-                        .reduce(|left, right| union_effect_rows(&left, &right))
+                        .reduce(|left, right| union(&left, &right))
                         .expect("non-empty inherent candidates"),
                 )
             } else {
@@ -689,7 +684,7 @@ pub(crate) fn precompute_fn_effect_rows(
                 let body_row = effect_row_only(def.body, &mut HashSet::new(), &tables, &implicit);
                 let row = effective_row(def.annotation, &body_row);
                 let merged = match fn_table.get(def.name) {
-                    Some(previous) => union_effect_rows(previous, &row),
+                    Some(previous) => union(previous, &row),
                     None => row,
                 };
                 if fn_table.get(def.name) != Some(&merged) {
@@ -706,7 +701,7 @@ pub(crate) fn precompute_fn_effect_rows(
                 if def.is_trait_declaration {
                     let key = (def.target_type.to_string(), def.method.to_string());
                     let merged = match trait_default_rows.get(&key) {
-                        Some(previous) => union_effect_rows(previous, &row),
+                        Some(previous) => union(previous, &row),
                         None => row,
                     };
                     if trait_default_rows.get(&key) != Some(&merged) {
@@ -715,7 +710,7 @@ pub(crate) fn precompute_fn_effect_rows(
                 } else {
                     let key = def.method_key();
                     let merged = match impl_rows.get(&key) {
-                        Some(previous) => union_effect_rows(previous, &row),
+                        Some(previous) => union(previous, &row),
                         None => row,
                     };
                     if impl_rows.get(&key) != Some(&merged) {
@@ -885,8 +880,6 @@ fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffectDef<'_>> 
             }
         }
         HirStmtKind::ImplDef {
-            type_params,
-            const_params,
             param_kinds,
             trait_name,
             trait_generics,
@@ -895,8 +888,7 @@ fn collect_method_effect_defs(program: &HirProgram) -> Vec<MethodEffectDef<'_>> 
             methods,
             ..
         } => {
-            let binders =
-                crate::typeck::rules::traits::impl_binders(type_params, const_params, param_kinds);
+            let binders = crate::typeck::rules::traits::impl_binders(param_kinds);
             let impl_key = crate::typeck::rules::traits::impl_key(
                 trait_name.as_deref().unwrap_or_default(),
                 target_type,

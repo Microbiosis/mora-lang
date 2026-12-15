@@ -37,7 +37,7 @@ fn parser_never_silently_discards_unexpected_tokens() {
     let source_id = SourceId::new(17);
     let cst = parse_source(source_id, source);
     assert!(cst.has_error_node());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
     assert!(
         cst.diagnostics()
             .iter()
@@ -72,7 +72,7 @@ fn match_arm_without_arrow_is_not_silently_accepted() {
     let source = "match value { 1 }";
     let cst = parse_source(SourceId::new(29), source);
     assert!(cst.has_error_node());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
     assert!(cst.diagnostics().iter().any(|d| d.code == "E1001"));
 }
 
@@ -92,7 +92,7 @@ fn red_tree_diagnostics_use_absolute_offsets() {
         .expect("for statement");
 
     assert!(root.has_error_node());
-    assert_eq!(root.text(), source);
+    assert_eq!(root.to_text(), source);
     assert_eq!(root.diagnostics(), for_node.diagnostics());
     assert!(root.diagnostics().iter().all(|d| d.span.start() > 0));
 }
@@ -105,8 +105,8 @@ fn parser_consumes_lossless_lexemes_and_public_parse_forwards_source_id() {
     let from_lexemes = parse(source_id, lexemes);
     let from_public_api = parse(source_id, tokenize(source));
 
-    assert_eq!(from_lexemes.text(), source);
-    assert_eq!(from_public_api.text(), source);
+    assert_eq!(from_lexemes.to_text(), source);
+    assert_eq!(from_public_api.to_text(), source);
     assert!(from_lexemes.diagnostics().is_empty());
     assert!(from_public_api.diagnostics().is_empty());
 }
@@ -158,7 +158,7 @@ fn select_missing_arrow_and_trailing_tokens_are_visible() {
         })
         .expect("trailing token diagnostic");
 
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
     assert_eq!(missing_arrow.span.source_id(), source_id);
     assert_eq!(missing_arrow.span.start(), source.find("junk").unwrap());
     assert_eq!(missing_arrow.span.end(), missing_arrow.span.start());
@@ -207,7 +207,7 @@ fn empty_match_arm_body_has_contextual_message_and_span() {
         source.find('}').expect("closing brace")
     );
     assert_eq!(diagnostic.span.end(), diagnostic.span.start());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -228,7 +228,7 @@ fn empty_select_arm_body_has_contextual_message_and_span() {
         source.find("\n}").expect("arm end")
     );
     assert_eq!(diagnostic.span.end(), diagnostic.span.start());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -255,7 +255,7 @@ fn malformed_impl_header_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -270,7 +270,7 @@ fn for_without_in_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -285,7 +285,7 @@ fn malformed_struct_field_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -300,7 +300,7 @@ fn unclosed_generic_parameters_are_visible() {
             "{source}: {:?}",
             cst.diagnostics()
         );
-        assert_eq!(cst.text(), source);
+        assert_eq!(cst.to_text(), source);
     }
 }
 
@@ -315,7 +315,7 @@ fn invalid_effect_row_token_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -330,7 +330,7 @@ fn unclosed_field_tag_decorator_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -345,7 +345,7 @@ fn param_list_no_progress_recovery_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -360,7 +360,7 @@ fn enum_def_no_progress_recovery_is_visible() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -375,7 +375,7 @@ fn removed_assign_keyword_is_rejected() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -390,7 +390,7 @@ fn removed_assign_keyword_without_value_is_rejected() {
         "{:?}",
         cst.diagnostics()
     );
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -414,7 +414,7 @@ fn field_tag_decorator_requires_parentheses() {
             "diagnostic must point inside {source:?}: {diagnostic:?}"
         );
         assert_eq!(diagnostic.span.end(), diagnostic.span.start() + 1);
-        assert_eq!(cst.text(), source);
+        assert_eq!(cst.to_text(), source);
     }
 }
 
@@ -431,7 +431,7 @@ fn malformed_impl_where_clause_is_visible() {
     assert_eq!(diagnostic.code, "E1001");
     assert_eq!(diagnostic.span.start(), source.find("Foo").unwrap());
     assert_eq!(diagnostic.span.end(), source.find('\n').unwrap());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -440,7 +440,7 @@ fn valid_impl_where_clause_is_accepted() {
     let cst = parse_source(SourceId::new(131), source);
 
     assert!(cst.diagnostics().is_empty(), "{:?}", cst.diagnostics());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -457,7 +457,7 @@ fn removed_effect_row_variable_rejects_trailing_tokens() {
             "{source}: {:?}",
             cst.diagnostics()
         );
-        assert_eq!(cst.text(), source);
+        assert_eq!(cst.to_text(), source);
     }
 }
 
@@ -473,7 +473,7 @@ fn overclosed_generic_parameters_are_visible() {
             "{source}: {:?}",
             cst.diagnostics()
         );
-        assert_eq!(cst.text(), source);
+        assert_eq!(cst.to_text(), source);
     }
 }
 
@@ -483,7 +483,7 @@ fn multiline_field_tag_decorator_is_valid() {
     let cst = parse_source(SourceId::new(149), source);
 
     assert!(cst.diagnostics().is_empty(), "{:?}", cst.diagnostics());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }
 
 #[test]
@@ -499,5 +499,5 @@ fn unclosed_multiline_field_tag_decorator_is_visible() {
     assert_eq!(diagnostic.code, "E1001");
     assert_eq!(diagnostic.span.start(), source.find('}').unwrap());
     assert_eq!(diagnostic.span.end(), diagnostic.span.start());
-    assert_eq!(cst.text(), source);
+    assert_eq!(cst.to_text(), source);
 }

@@ -152,11 +152,6 @@ impl SyntaxNode {
         self.green.to_text()
     }
 
-    /// Alias for [`SyntaxNode::to_text`].
-    pub fn text(&self) -> String {
-        self.to_text()
-    }
-
     /// Whether this subtree contains parser recovery or an invalid token.
     pub fn has_error_node(&self) -> bool {
         self.green.has_error_node()

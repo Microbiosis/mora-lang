@@ -6,22 +6,9 @@
 
 use crate::common::types::{GenericParamKind, Type, TypeHint};
 
-/// Binder order used by alpha-equivalence. `param_kinds` is the declaration
-/// order when present; the split vectors are the fallback for older HIR.
-pub(crate) fn impl_binders(
-    type_params: &[String],
-    const_params: &[String],
-    param_kinds: &[(String, GenericParamKind)],
-) -> Vec<String> {
-    if param_kinds.is_empty() {
-        type_params
-            .iter()
-            .chain(const_params)
-            .cloned()
-            .collect::<Vec<_>>()
-    } else {
-        param_kinds.iter().map(|(name, _)| name.clone()).collect()
-    }
+/// Binder order used by alpha-equivalence, taken from the declaration-order `param_kinds`.
+pub(crate) fn impl_binders(param_kinds: &[(String, GenericParamKind)]) -> Vec<String> {
+    param_kinds.iter().map(|(name, _)| name.clone()).collect()
 }
 
 /// Build the coherence identity of an impl, including generic arguments.

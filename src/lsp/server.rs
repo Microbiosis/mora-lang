@@ -709,6 +709,7 @@ fn has_compact_position_suffix(message: &str) -> bool {
 /// 类型诊断 → LSP Diagnostic（expected / actual / hint 拼进 message，range 按 UTF-16 列给）。
 fn type_error_diagnostic(
     error: &TypeError,
+    source_id: crate::common::ids::SourceId,
     text: &str,
     positions: &LspPositionIndex,
 ) -> Diagnostic {
@@ -733,6 +734,37 @@ fn type_error_diagnostic(
         }
         message = message.trim_end_matches('\n').to_string();
     }
+    let span = crate::common::span::SourceSpan::new(
+        source_id,
+        start_byte,
+        end_byte.max(start_byte.saturating_add(1)),
+    );
+    let code = error
+        .diagnostic
+        .as_ref()
+        .map(|diagnostic| diagnostic.code.clone())
+        .unwrap_or_else(|| "E3001".to_string());
+    let mut structured = crate::common::diagnostic::Diagnostic::new(
+        code,
+        crate::common::diagnostic::Severity::Error,
+        error.message.clone(),
+        span,
+    );
+    structured
+        .labels
+        .push(crate::common::diagnostic::Label::primary(
+            span,
+            error.message.clone(),
+        ));
+    if let Some(expected) = &error.expected {
+        structured.notes.push(format!("expected: {expected}"));
+    }
+    if let Some(actual) = &error.actual {
+        structured.notes.push(format!("actual: {actual}"));
+    }
+    if let Some(hint) = &error.hint {
+        structured.notes.push(format!("hint: {hint}"));
+    }
     Diagnostic {
         line,
         column,
@@ -741,7 +773,7 @@ fn type_error_diagnostic(
         severity: 1,
         message,
         source: "mora-typeck".to_string(),
-        structured: None,
+        structured: Some(structured),
     }
 }
 
@@ -789,7 +821,7 @@ pub(crate) fn diagnostics_from_tree(tree: &DocumentTree, text: &str) -> Vec<Diag
                         positions,
                         "mora-typeck",
                     ),
-                    None => type_error_diagnostic(error, text, positions),
+                    None => type_error_diagnostic(error, tree.cst.source_id(), text, positions),
                 }),
         );
     }

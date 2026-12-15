@@ -883,6 +883,30 @@ fn core_rejects_control_flow_escaping_defer_bodies() {
 }
 
 #[test]
+fn core_projects_type_errors_with_structured_source_diagnostics() {
+    for src in [
+        "let x: int = \"bad\"\n",
+        "fn f() -> int { defer { return 1 } return 0 }\n",
+    ] {
+        let mut ids = NodeIdGen::new();
+        let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+        let out = mora::typeck::core::check_program(&program);
+        assert!(!out.errors.is_empty(), "expected type error for {src:?}");
+        let diagnostic = out.errors[0]
+            .diagnostic
+            .as_ref()
+            .expect("solver/core type errors must carry a structured diagnostic");
+        assert!(diagnostic.span.end() > diagnostic.span.start());
+        assert!(
+            diagnostic
+                .labels
+                .iter()
+                .any(|label| label.primary && label.span == diagnostic.span)
+        );
+    }
+}
+
+#[test]
 fn core_rejects_unpack_skolem_escape_and_checks_statements() {
     let mut ids = NodeIdGen::new();
     let escape_src = r#"

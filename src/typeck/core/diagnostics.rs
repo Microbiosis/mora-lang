@@ -48,6 +48,28 @@ impl CoreError {
     }
 }
 
+/// Build a structured diagnostic for a solver error that has source provenance.
+pub(crate) fn hm_error_diagnostic(
+    error: &HmTypeError,
+    external: &TypeError,
+    source_span: SourceSpan,
+) -> Diagnostic {
+    let message = external.message.clone();
+    let mut diagnostic =
+        Diagnostic::new(error.code(), Severity::Error, message.clone(), source_span);
+    diagnostic.labels.push(Label::primary(source_span, message));
+    if let Some(expected) = &external.expected {
+        diagnostic.notes.push(format!("expected: {expected}"));
+    }
+    if let Some(actual) = &external.actual {
+        diagnostic.notes.push(format!("actual: {actual}"));
+    }
+    if let Some(hint) = &external.hint {
+        diagnostic.notes.push(format!("hint: {hint}"));
+    }
+    diagnostic
+}
+
 /// Convert 0-based HIR line/column coordinates to 1-based external diagnostic coordinates.
 pub(crate) fn external_span(span: Span) -> Span {
     Span::new(span.line + 1, span.column + 1)

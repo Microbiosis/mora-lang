@@ -61,9 +61,9 @@ impl Checker<'_> {
                 }
                 return Ok(self.record_expr_ty(expr.id(), Type::Unknown));
             }
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(expr.span.span, "expression nesting exceeds the HIR limit"),
                 expr.span.span,
-                "expression nesting exceeds the HIR limit",
             ));
         }
         self.expr_depth += 1;

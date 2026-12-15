@@ -143,6 +143,38 @@ impl TypeError {
             hint: hint.into(),
         }
     }
+
+    /// Primary source position carried by this solver error.
+    pub fn span(&self) -> Option<Span> {
+        match self {
+            Self::UnboundVariable { span, .. }
+            | Self::ArityMismatch { span, .. }
+            | Self::NotAClosure { span, .. } => Some(*span),
+            Self::UnificationFailure { span, .. }
+            | Self::NonExhaustiveMatch { span }
+            | Self::OccursCheck { span, .. }
+            | Self::GeneralizationFailed { span, .. }
+            | Self::InvalidLiteral { span, .. }
+            | Self::EffectRowMismatch { span, .. }
+            | Self::DictValueTypeMismatch { span, .. }
+            | Self::ListElementTypeMismatch { span, .. }
+            | Self::UnsatisfiedDimConstraint { span, .. } => *span,
+            Self::DuplicateNominalType {
+                first, duplicate, ..
+            } => duplicate.or(*first),
+            Self::WithHint { inner, .. } => inner.span(),
+        }
+    }
+
+    /// Stable diagnostic code shared with [`crate::typeck::core::CoreError`].
+    pub fn code(&self) -> &'static str {
+        match self {
+            Self::UnboundVariable { .. } => "E3002",
+            Self::ArityMismatch { .. } | Self::NotAClosure { .. } => "E3003",
+            Self::WithHint { inner, .. } => inner.code(),
+            _ => "E3001",
+        }
+    }
 }
 
 impl std::fmt::Display for TypeError {

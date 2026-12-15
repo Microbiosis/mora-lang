@@ -562,9 +562,9 @@ impl Checker<'_> {
             init_body,
         } = &stmt.kind
         else {
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(stmt.span.span, "let inference requires a let statement"),
                 stmt.span.span,
-                "let inference requires a let statement",
             ));
         };
         if let Some(init_body) = init_body {
@@ -723,9 +723,9 @@ impl Checker<'_> {
                 .stmts
                 .first()
                 .map_or_else(Span::default, |stmt| stmt.span.span);
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(span, "HirProgram contains production diagnostics"),
                 span,
-                "HirProgram contains production diagnostics",
             ));
         }
         for stmt in &program.stmts {
@@ -753,15 +753,21 @@ impl Checker<'_> {
             ..
         } = &stmt.kind
         else {
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(
+                    stmt.span.span,
+                    "function preparation requires a function definition",
+                ),
                 stmt.span.span,
-                "function preparation requires a function definition",
             ));
         };
         if self.fn_signatures.contains_key(name) {
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(
+                    stmt.span.span,
+                    format!("duplicate function definition `{name}`"),
+                ),
                 stmt.span.span,
-                format!("duplicate function definition `{name}`"),
             ));
         }
         let mut param_types = Vec::with_capacity(params.len());
@@ -819,9 +825,12 @@ impl Checker<'_> {
             name, params, body, ..
         } = &stmt.kind
         else {
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(
+                    stmt.span.span,
+                    "function inference requires a function definition",
+                ),
                 stmt.span.span,
-                "function inference requires a function definition",
             ));
         };
         if !self.fn_signatures.contains_key(name) {

@@ -34,7 +34,7 @@ use std::fmt;
 use std::sync::Arc;
 
 use crate::common::Span;
-use crate::common::diagnostic::Diagnostic;
+use crate::common::diagnostic::{Diagnostic, Label, Severity};
 use crate::common::ids::SymbolId;
 use crate::common::results::{
     CastKind, MethodEffectKey, MethodMember, MethodOwner, MethodReturnKey, TraitDispatchSurface,
@@ -47,7 +47,10 @@ use crate::common::types::{
 };
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::ImportedModuleInfo;
-use crate::hir::{HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdRef};
+use crate::hir::{
+    HirChildRef, HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdRef, children_of_expr,
+    children_of_stmt,
+};
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 use crate::typeck::rules::effects::{
     EffectImplMethod, EffectReceiverTables, RowTables, collect_effect_defs,
@@ -261,6 +264,14 @@ pub enum CoreErrorKind {
 }
 
 impl CoreError {
+    /// Attach a source-aware range when the caller has HIR provenance for this position.
+    pub(super) fn with_source_span(mut self, source_span: Option<SourceSpan>) -> Self {
+        if self.source_span.is_none() {
+            self.source_span = source_span;
+        }
+        self
+    }
+
     pub(super) fn malformed(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,
@@ -475,6 +486,8 @@ pub struct Checker<'arena> {
     pub(super) active_dtype_vars: HashSet<String>,
     pub(super) errors: Vec<TypeError>,
     pub(super) diagnostics: Vec<Diagnostic>,
+    /// HIR node position (`Span`) → source-aware byte range for emitted diagnostics.
+    pub(super) span_sources: HashMap<(usize, usize), SourceSpan>,
 }
 
 impl<'arena> Checker<'arena> {
@@ -559,6 +572,7 @@ impl<'arena> Checker<'arena> {
             active_dtype_vars: HashSet::new(),
             errors: Vec::new(),
             diagnostics: Vec::new(),
+            span_sources: HashMap::new(),
         };
         checker.enum_layouts.insert(
             "CastError".to_string(),
@@ -603,6 +617,47 @@ impl<'arena> Checker<'arena> {
         self.recorded_bindings.push((id, ty));
     }
 
+    /// Index every HIR node's legacy `Span` to its source-aware byte range.
+    fn seed_span_sources(&mut self, program: &HirProgram) {
+        let mut stack: Vec<HirChildRef<'_>> =
+            program.stmts.iter().rev().map(HirChildRef::Stmt).collect();
+        let mut buffer = Vec::new();
+        while let Some(node) = stack.pop() {
+            let span = node.span();
+            self.span_sources
+                .entry((span.span.line, span.span.column))
+                .or_insert(span.source_span);
+            buffer.clear();
+            match node {
+                HirChildRef::Expr(expr) => children_of_expr(expr, &mut buffer),
+                HirChildRef::Stmt(stmt) => children_of_stmt(stmt, &mut buffer),
+            }
+            stack.extend(buffer.drain(..).rev());
+        }
+    }
+
+    pub(super) fn source_span_for(&self, span: Span) -> Option<SourceSpan> {
+        self.span_sources.get(&(span.line, span.column)).copied()
+    }
+
+    pub(super) fn core_error(&self, error: CoreError, span: Span) -> CoreError {
+        error.with_source_span(self.source_span_for(span))
+    }
+
+    pub(super) fn attach_hm_diagnostic(&self, external: &mut TypeError, error: &SolverTypeError) {
+        if external.diagnostic.is_some() {
+            return;
+        }
+        let Some(source_span) = error.span().and_then(|span| self.source_span_for(span)) else {
+            return;
+        };
+        external.diagnostic = Some(diagnostics::hm_error_diagnostic(
+            error,
+            external,
+            source_span,
+        ));
+    }
+
     pub(super) fn push_error(&mut self, error: CoreError) {
         let diag = error.into_diagnostic();
         let type_err = error.into_type_error();
@@ -623,7 +678,9 @@ impl<'arena> Checker<'arena> {
                 return;
             }
         }
-        self.errors.push(to_external(externalize_hm_error(error)));
+        let mut external = to_external(externalize_hm_error(error.clone()));
+        self.attach_hm_diagnostic(&mut external, &error);
+        self.errors.push(external);
     }
 
     pub(super) fn constrain_subtype_or_recover(
@@ -774,7 +831,7 @@ impl<'arena> Checker<'arena> {
             self.push_hm_error(error);
             Ok(recovery)
         } else {
-            Err(CoreError::type_error(error, fallback_span))
+            Err(self.core_error(CoreError::type_error(error, fallback_span), fallback_span))
         }
     }
 
@@ -883,7 +940,28 @@ impl<'arena> Checker<'arena> {
         self.effect_impl_methods = analysis.impl_methods;
         self.method_dispatch_rows = RefCell::new(analysis.dispatch_rows);
         self.expr_effect_rows = analysis.expr_rows;
-        self.errors.extend(analysis.errors);
+        for mut error in analysis.errors {
+            if error.diagnostic.is_none() && error.line > 0 {
+                let span = Span::new(error.line - 1, error.column.saturating_sub(1));
+                if let Some(source_span) = self.source_span_for(span) {
+                    let message = error.message.clone();
+                    let mut diag =
+                        Diagnostic::new("E3001", Severity::Error, message.clone(), source_span);
+                    diag.labels.push(Label::primary(source_span, message));
+                    if let Some(expected) = &error.expected {
+                        diag.notes.push(format!("expected: {expected}"));
+                    }
+                    if let Some(actual) = &error.actual {
+                        diag.notes.push(format!("actual: {actual}"));
+                    }
+                    if let Some(hint) = &error.hint {
+                        diag.notes.push(format!("hint: {hint}"));
+                    }
+                    error.diagnostic = Some(diag);
+                }
+            }
+            self.errors.push(error);
+        }
         for def in collect_effect_defs(program) {
             let Some(row) = self.effect_rows.get(def.name).cloned() else {
                 continue;
@@ -931,20 +1009,22 @@ impl<'arena> Checker<'arena> {
                 let Some(label) = offending else {
                     continue;
                 };
-                errors.push(to_external(externalize_hm_error(
-                    SolverTypeError::EffectRowMismatch {
-                        expected: "no unhandled effects — wrap in a matching `handle` block"
-                            .to_string(),
-                        got: format!("{{ {label} }}"),
-                        span: Some(stmt.span.span),
-                    },
-                )));
+                let solver_error = SolverTypeError::EffectRowMismatch {
+                    expected: "no unhandled effects — wrap in a matching `handle` block"
+                        .to_string(),
+                    got: format!("{{ {label} }}"),
+                    span: Some(stmt.span.span),
+                };
+                let mut external = to_external(externalize_hm_error(solver_error.clone()));
+                self.attach_hm_diagnostic(&mut external, &solver_error);
+                errors.push(external);
             }
         }
         self.errors.extend(errors);
     }
 
     pub(super) fn run_program_body(&mut self, program: &HirProgram) {
+        self.seed_span_sources(program);
         self.prescan_program(program);
         for stmt in &program.stmts {
             // Every declaration is visited: struct field defaults/tags, impl method
@@ -1131,7 +1211,7 @@ impl<'arena> Checker<'arena> {
             span,
         );
         self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
-            .map_err(|error| CoreError::type_error(error, span))?;
+            .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
         Ok(())
     }
 
@@ -1146,7 +1226,7 @@ impl<'arena> Checker<'arena> {
         let constraint =
             SpannedConstraint::new(Constraint::Eq(Box::new(left), Box::new(right)), span);
         self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
-            .map_err(|error| CoreError::type_error(error, span))?;
+            .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
         Ok(())
     }
 
@@ -1170,7 +1250,7 @@ impl<'arena> Checker<'arena> {
             span,
         );
         self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
-            .map_err(|error| CoreError::type_error(error, span))?;
+            .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
         Ok(())
     }
 
@@ -1198,12 +1278,15 @@ impl<'arena> Checker<'arena> {
                 if self.recovery_mode {
                     Ok(())
                 } else {
-                    Err(CoreError::malformed(
-                        span,
-                        format!(
-                            "recovery type `{}` cannot be a successful conclusion",
-                            ty.name()
+                    Err(self.core_error(
+                        CoreError::malformed(
+                            span,
+                            format!(
+                                "recovery type `{}` cannot be a successful conclusion",
+                                ty.name()
+                            ),
                         ),
+                        span,
                     ))
                 }
             }
@@ -1211,10 +1294,13 @@ impl<'arena> Checker<'arena> {
                 if self.allow_explicit_any {
                     Ok(())
                 } else {
-                    Err(CoreError::any_not_allowed(
+                    Err(self.core_error(
+                        CoreError::any_not_allowed(
+                            span,
+                            "`any` cannot be a checked conclusion: the solver treats it as universally \
+                             compatible, so accepting it would silently disable checking",
+                        ),
                         span,
-                        "`any` cannot be a checked conclusion: the solver treats it as universally \
-                         compatible, so accepting it would silently disable checking",
                     ))
                 }
             }
@@ -1222,9 +1308,12 @@ impl<'arena> Checker<'arena> {
                 if self.allow_explicit_any {
                     Ok(())
                 } else {
-                    Err(CoreError::malformed(
+                    Err(self.core_error(
+                        CoreError::malformed(
+                            span,
+                            "empty union is an implicit any and cannot be a successful conclusion",
+                        ),
                         span,
-                        "empty union is an implicit any and cannot be a successful conclusion",
                     ))
                 }
             }

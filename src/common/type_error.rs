@@ -112,7 +112,11 @@ impl TypeError {
 
 /// 格式化错误信息（含修复建议）
 pub fn format_error(err: &TypeError) -> String {
-    if let Some(diagnostic) = &err.diagnostic {
+    // Source-projected errors keep the established line/column CLI rendering; the
+    // structured `Diagnostic` stays available to LSP/JSON consumers via the field.
+    if err.line == 0
+        && let Some(diagnostic) = &err.diagnostic
+    {
         let mut rendered = format!("{}: {}", diagnostic.code, diagnostic.message);
         for label in &diagnostic.labels {
             let kind = if label.primary {

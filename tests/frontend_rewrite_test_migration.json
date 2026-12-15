@@ -6242,6 +6242,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-9 defer escape validation: return/break/continue crossing a defer boundary are rejected while nested loop/closure control flow remains legal.",
       "related_item": "Phase 6 P6-9 defer escape validation"
+    },
+    {
+      "test_name": "tests/bidirectional_typeck.rs::core_projects_type_errors_with_structured_source_diagnostics",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "Structured diagnostics contract: core and solver type errors carry source-aware spans, stable codes, and primary labels.",
+      "related_item": "ADR §4.2 structured diagnostics"
     }
   ]
 }

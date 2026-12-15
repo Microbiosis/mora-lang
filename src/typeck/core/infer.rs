@@ -50,9 +50,9 @@ impl Checker<'_> {
                 }
                 return Ok(self.record_expr_ty(expr.id(), Type::Unknown));
             }
-            return Err(CoreError::malformed(
+            return Err(self.core_error(
+                CoreError::malformed(expr.span.span, "expression nesting exceeds the HIR limit"),
                 expr.span.span,
-                "expression nesting exceeds the HIR limit",
             ));
         }
         self.expr_depth += 1;
@@ -905,7 +905,7 @@ impl Checker<'_> {
         );
         if !self.recovery_mode {
             self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
-                .map_err(|error| CoreError::type_error(error, span))?;
+                .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
             return Ok(self.apply(&result));
         }
         self.defer_numeric(constraint);
@@ -1282,7 +1282,7 @@ impl Checker<'_> {
             );
             if !self.recovery_mode {
                 self.inference.subst = solve_spanned(&eq, &self.inference.subst)
-                    .map_err(|error| CoreError::type_error(error, span))?;
+                    .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
                 return Ok(Some(self.apply(left)));
             }
             if self.solve_hm(eq) {
@@ -1388,7 +1388,7 @@ impl Checker<'_> {
             );
             if !self.recovery_mode {
                 self.inference.subst = solve_spanned(&constraint, &self.inference.subst)
-                    .map_err(|error| CoreError::type_error(error, span))?;
+                    .map_err(|error| self.core_error(CoreError::type_error(error, span), span))?;
             } else {
                 self.defer_numeric(constraint);
             }

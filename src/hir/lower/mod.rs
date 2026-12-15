@@ -113,19 +113,38 @@ impl<'a> Lower<'a> {
         self.errors.push(HirLowerError::new(Some(span), message));
     }
 
+    fn char_end(&self, start: usize) -> usize {
+        self.source[start..]
+            .chars()
+            .next()
+            .map_or(start, |ch| start + ch.len_utf8())
+    }
+
     fn expr_node(&mut self, offset: u32, kind: HirExprKind) -> HirExpr {
+        let start = offset as usize;
         HirExpr::new(
             self.ids.alloc(),
-            HirSpan::at(self.source_id, offset as usize, self.span(offset)),
+            HirSpan::at_range(
+                self.source_id,
+                start,
+                self.char_end(start),
+                self.span(offset),
+            ),
             MacroScopeSet::empty(),
             kind,
         )
     }
 
     fn stmt_node(&mut self, offset: u32, kind: HirStmtKind) -> HirStmt {
+        let start = offset as usize;
         HirStmt::new(
             self.ids.alloc(),
-            HirSpan::at(self.source_id, offset as usize, self.span(offset)),
+            HirSpan::at_range(
+                self.source_id,
+                start,
+                self.char_end(start),
+                self.span(offset),
+            ),
             MacroScopeSet::empty(),
             kind,
         )

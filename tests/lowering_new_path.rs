@@ -20,6 +20,8 @@ fn lower_new_path(src: &str) -> Result<ControlProgram, String> {
     let mut ids = NodeIdGen::new();
     let program = parse_hir(src, &mut ids)
         .map_err(|parse_errors| format!("HIR 翻译错误: {parse_errors:?}"))?;
+    let program = mora::r#macro::expand_macros(program, &mut ids)
+        .map_err(|diagnostics| format!("macro 展开失败：{diagnostics:?}"))?;
     let typed = mora::typeck::elaborate::elaborate(program, None)
         .map_err(|errors| format!("elaborate 失败：{errors:?}"))?;
     let program =

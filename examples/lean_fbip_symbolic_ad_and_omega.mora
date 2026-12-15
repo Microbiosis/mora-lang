@@ -1,0 +1,93 @@
+// Flagship v0.113.0 (Phase P6) showcase — Lean 4 / SciLean-inspired primitives
+//
+// One mini-GQA attention pipeline exercises all five P6 pillars:
+//   P6-1 Perceus/FBIP last-use in-place tensor reuse (`fbip_stats`)
+//   P6-2 symbolic TensorComputeDag forward+backward autodiff (`trace_dag`, `.autodiff()`)
+//   P6-3 omega dimension guard (`where H % KV == 0`) + bounded `fin<N>` indices
+//   P6-4 trait functional dependencies (`out`) for heterogeneous operator dispatch
+//   P6-5 hygienic macros + compile-time lowered `einsum` (canonical tensor ops)
+//
+// Run:   mora examples/lean_fbip_symbolic_ad_and_omega.mora
+// Check: mora --check examples/lean_fbip_symbolic_ad_and_omega.mora
+
+// P6-4: heterogeneous scalar × gate operator dispatch with a synthesized `Out`.
+struct GqaGate {
+  factor: float
+}
+
+trait Pow<Rhs, out Out> {
+  fn pow(self, rhs: Rhs) -> Out
+}
+
+impl Pow<GqaGate, GqaGate> for float {
+  fn pow(self, rhs: GqaGate) -> GqaGate {
+    return GqaGate(factor = self * rhs.factor)
+  }
+}
+
+// P6-5: hygienic macro; the caller also binds `logits` to prove macro-local
+// binders never capture caller variables.
+macro gqa_attention(q, k, v, scale) {
+  let logits = einsum("bshd,bkhd->bhsk", q, k) * scale
+  let probs = logits.softmax()
+  einsum("bhsk,bkhd->bshd", probs, v)
+}
+
+// P6-3C: compile-time omega guard over GQA head geometry.
+struct GqaPlan<const H: int, const KV: int> where H % KV == 0 {
+  groups: int
+}
+
+print("=== P6 Showcase: Lean-Inspired Mini-GQA Attention Pipeline ===")
+
+let logits = 99
+let gate = 0.25 ** GqaGate(factor = 2.0)
+assert_eq(gate.factor, 0.5)
+print("P6-4 trait out dispatch: gate.factor =", gate.factor)
+
+// P6-5: compile-time einsum lowering + hygienic macro expansion.
+let q: Tensor<f64, [1, 2, 2, 2], cpu> = Tensor ::from_list([1.0, 2.0, 3.0, 4.0, 0.5, 1.5, 2.5, 3.5], "f64").reshape([1, 2, 2, 2])
+let k: Tensor<f64, [1, 2, 2, 2], cpu> = Tensor ::from_list([1.0, 0.0, 1.0, 0.0, 0.0, 1.0, 0.0, 1.0], "f64").reshape([1, 2, 2, 2])
+let v: Tensor<f64, [1, 2, 2, 2], cpu> = Tensor ::from_list([1.0, 2.0, 3.0, 4.0, 4.0, 3.0, 2.0, 1.0], "f64").reshape([1, 2, 2, 2])
+let attn = gqa_attention(q, k, v, gate.factor)
+assert_eq(logits, 99)
+print("P6-5 einsum + hygienic macro: attn.shape =", attn.shape(), "sum =", attn.sum(), "caller logits =", logits)
+
+// P6-3: omega dimension guard and bounded fin<N> indexing.
+let gqa = GqaPlan<4, 2> (groups = 2)
+assert_eq(gqa.groups, 2)
+let head: fin<4> = fin<4> (1)
+let wide: fin<8> = head
+let heads = fin_range<4> ()
+assert_eq(head.val(), 1)
+assert_eq(wide.val(), 1)
+assert_eq(heads.len(), 4)
+let head_scores = Tensor ::from_list([10.0, 20.0, 30.0, 40.0], "f64").reshape([4])
+let selected = head_scores[head]
+assert_eq(float(selected), 20.0)
+print("P6-3 omega/fin: gqa.groups =", gqa.groups, "head =", head.val(), "wide =", wide.val(), "selected =", selected)
+
+// P6-2: trace the attention into a canonical TensorComputeDag and build joint
+// forward + backward gradients with symbolic `.autodiff()`.
+let fwd = trace_dag(fn(a: Tensor<f64, [1, 2, 2, 2], cpu>, b: Tensor<f64, [1, 2, 2, 2], cpu>, c: Tensor<f64, [1, 2, 2, 2], cpu>) {
+let out = gqa_attention(a, b, c, 0.5)
+return out.sum()
+}, q, k, v).fuse()
+let joint = fwd.autodiff()
+let res = joint.run_multi(q, k, v)
+print("P6-2 symbolic DAG: nodes =", fwd.node_count(), "outputs =", joint.output_count(), "loss =", res[0], "d_q.shape =", res[1].shape())
+
+// P6-1: demonstrate last-use FBIP reuse on a functional tensor chain.
+fbip_reset_stats()
+let mut chain = Tensor ::ones([2, 2], "f64", "cpu")
+let mut step = 0
+while step < 4 {
+  chain = chain * 1.5 + 0.25
+  step = step + 1
+}
+let fbip = fbip_stats()
+let chain_sum = chain.sum()
+assert_eq(float(chain_sum), 28.375)
+print("P6-1 FBIP: tensor_host_reuses =", fbip.get("tensor_host_reuses"), "list_inplace_reuses =", fbip.get("list_inplace_reuses"), "chain.sum =", chain_sum)
+
+print("P6 showcase PASS")

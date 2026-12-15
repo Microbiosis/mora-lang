@@ -47,8 +47,14 @@ fn collect_type_refs<'a>(
     }
     let allow_field_metadata = allow_field_metadata
         || matches!(node.kind(), SyntaxKind::FieldDef | SyntaxKind::VariantDef);
+    let declaration_header = matches!(node.kind(), SyntaxKind::TraitDef | SyntaxKind::ImplDef);
     for child in node.children() {
         if let GreenChild::Node(inner) = child {
+            // Trait/impl headers are declaration syntax (generic params, `out`, `for`),
+            // not source-level type annotations; method signatures are visited normally.
+            if declaration_header && inner.kind() == SyntaxKind::TypeRef {
+                continue;
+            }
             collect_type_refs(inner, out, allow_field_metadata);
         }
     }

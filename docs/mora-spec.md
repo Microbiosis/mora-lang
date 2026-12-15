@@ -1,9 +1,9 @@
-# Mora 语言规范 (Unreleased)
+# Mora 语言规范 (v0.113.0)
 
-> 对应 `Cargo.toml` 版本：v0.112.0。本文包含 `CHANGELOG.md` 的 `[Unreleased]` 变更，正式发布时同步冻结规范版本。
+> 对应 `Cargo.toml` 版本：v0.113.0。本文同步冻结 `CHANGELOG.md` 的 `[0.113.0]` 变更。
 >
 > **Mora** — AI-native 静态类型语言，专为大模型底层与计算图及算子以及大模型推理与训练及资源动态调控而设计；同时具备 Go 式云原生并发与异步 TCP/TLS、编译期 `#[tag(...)]` 结构体反射等通用正交原语，可直接以 Mora 语言自身构建各类高性能网络服务与应用层协议栈（`std/net/http`、`std/mcp` 等仅为纯 Mora 标准库范例，编译器与运行时核心零协议耦合）。
-> 融合多范式语言设计：Prolog、StreamIt、APL、Clojure、Lisp、Smalltalk、Common Lisp、Ballerina、Logo。
+> 融合多范式语言设计：Prolog、StreamIt、APL、Clojure、Lisp、Smalltalk、Common Lisp、Ballerina、Logo、Lean 4 & SciLean。
 
 ---
 
@@ -1572,7 +1572,15 @@ v1.0.0  -- 首个长期稳定版本
 
 ### 20.2 当前版本
 
-**v0.112.0（Cargo 包版本）**；规范状态为 **Unreleased**，包含 `CHANGELOG.md` 的未发布健全性变更。正式发布时以 changelog 版本号同步冻结本规范标题。
+**v0.113.0（Cargo 包版本）**；规范状态为 **v0.113.0（Phase P6）**，同步 `CHANGELOG.md` 的 `[0.113.0]` 变更。
+
+**v0.113.0（Phase P6）** — Lean 4 / SciLean 启发的五项能力与前端类型重写收口：
+- Perceus/FBIP 末次使用所有权：`ControlProgram` 反向活跃性、`MoveLocal`/`DropLocal`/`BorrowLocal`/`ProjectField` 与 `dict`/`list`/`Tensor` 唯一所有原地复用，`fbip_stats()` / `fbip_reset_stats()` 暴露遥测。
+- SciLean 风格符号伴随：`trace_dag` 构建 `TensorComputeDag`，支持模型代数优化、4 遍融合、`autodiff` / `vjp` / `jvp` / `autodiff_checkpointed` 与前后向联合融合。
+- `omega` 静态形状与 `fin<N>`：可判定线性整数约束、`where` 维度守卫（如 `H % KV == 0`）、有界索引 `fin<N>` / `fin_range<N>()` 与 `Tensor.split`/`chunk` 静态形状算术。
+- trait `out` 函数依赖：支持 `out` 输出类型/常量参数、输入头重叠但输出不一致的 `ConflictingTraitOutParamImpl` 拒绝、由输入驱动的输出合成与异构算子分派。
+- 编译期卫生宏与类型导向 `einsum`：`MacroScopeSet` / `ExpansionTable` 卫生展开；`einsum` 在编译期解析并校验下标/秩/维度/`DType`/`Device`，运行期降级为规范 `Transpose`/`Reshape`/`MatMul`/`SumAxis`/`Gather` 张量操作。
+- 单一生产前端：`src/typeck/core` 双向类型核心、`TypeArena`/`TypeId` 与 `SymbolTable`/`SymbolId`、`MORABC02` v8、编译期预编译模块边界与 `std/sync` 下沉。同步与事务原语（`atom` / `parallel` / `worker` / `transaction` / `commit` / `rollback`）不属于编译器核心，由 `mod "std/sync"` 提供，事务效果使用 `stm` 标签。
 
 **v0.110.0（历史架构基线）** — 全波次（Wave 1–Wave 4 + P1/P2）架构重铸定版：
 - **Wave 1**：移除越位应用层 DSL 与重依赖，`BigInt` 独立至 `std/math/bigint`（**纯 Mora** 标准库模块 `std/math/bigint.mora`），核心收敛为 12 个顶层模块（**v0.110.0 起零第三方生产依赖** —— 原 `libc`/`parking_lot`/`tokio` 已全部清零）。
@@ -1588,6 +1596,7 @@ v1.0.0  -- 首个长期稳定版本
 | Wave 2 (`v0.110.0`) | 单一执行管线（`ControlProgram` SSA IR + 堆帧状态机 VM）、Go 式并发与异步 TCP |
 | Wave 3 (`v0.110.0`) | 精确数值塔、一等 `Tensor`、5 项 AI-Native 静态检查、名义 `struct`/`enum`/`trait`/`impl` 与反向 AD |
 | Wave 4 (`v0.110.0`) | `TensorComputeDag` 深度融合、高阶 AD、零依赖 CUDA/Vulkan/Metal/SIMD 后端、`KVPageAllocator`/`MemoryPool`、纯 Mora `std/net/http` & `std/mcp`、`MORABC02` 单二进制构建 |
+| Phase P6 (`v0.113.0`) | Perceus/FBIP 原地复用、SciLean 符号 `TensorComputeDag` 自动微分、`omega` 形状守卫与 `fin<N>`、trait `out` 函数依赖、编译期卫生宏与 `einsum` 规范张量降级、单一 `typeck/core` 与 `MORABC02` v8 |
 
 ---
 

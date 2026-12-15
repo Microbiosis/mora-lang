@@ -416,6 +416,13 @@ fn p3_all_examples_typecheck_and_run_cleanly() {
             assert!(stdout.contains("Training loss:"));
             assert!(stdout.contains("RadixAttention hits:"));
             assert!(stdout.contains("E2E LLM Train-Serialize-Serve PASS"));
+        } else if name == "lean_fbip_symbolic_ad_and_omega.mora" {
+            assert!(stdout.contains("P6-4 trait out dispatch"));
+            assert!(stdout.contains("P6-5 einsum + hygienic macro"));
+            assert!(stdout.contains("P6-3 omega/fin"));
+            assert!(stdout.contains("P6-2 symbolic DAG"));
+            assert!(stdout.contains("P6-1 FBIP"));
+            assert!(stdout.contains("P6 showcase PASS"));
         }
     }
 

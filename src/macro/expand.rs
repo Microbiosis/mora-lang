@@ -105,9 +105,8 @@ pub fn prepare_macros_with_imports(
         }
     }
     protected.extend(templates.keys().cloned());
-    let builtin_names = crate::common::builtins::builtin_signatures()
+    let builtin_names = crate::common::builtins::builtin_callee_names()
         .into_iter()
-        .map(|(name, _)| name)
         .collect::<HashSet<_>>();
     protected.extend(builtin_names.iter().cloned());
     top_level_renames.extend(builtin_names);

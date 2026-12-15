@@ -1,6 +1,6 @@
 # Mora 语言设计影响源（语法 v2）
 
-> 9 个学习对象加上系统级原语借鉴，共同塑造了 **Mora**——一门面向大模型底层、计算图与算子、大模型推理/训练与动态资源调控，同时具备 Go 式云原生并发与纯 Mora HTTP/MCP 标准库的 **AI-native 静态类型语言**。本文记录设计影响，不构成语言契约；现行语义以 `docs/mora-spec.md` 与 Accepted ADR 为准。
+> 10 个学习对象加上系统级原语借鉴，共同塑造了 **Mora**——一门面向大模型底层、计算图与算子、大模型推理/训练与动态资源调控，同时具备 Go 式云原生并发与纯 Mora HTTP/MCP 标准库的 **AI-native 静态类型语言**。本文记录设计影响，不构成语言契约；现行语义以 `docs/mora-spec.md` 与 Accepted ADR 为准。
 
 ---
 
@@ -291,3 +291,27 @@ print(d.summary())
 | `TensorComputeDag` 与融合后端 | XLA / PyTorch 2 Inductor / FlashAttention-2 | 4 遍融合（`FusedFlashAttention`/`FusedRmsNormLinear`/`FusedLinearAct`/`FusedElementwise`）、`DagMemoryPlan`、动态 CUDA PTX / Vulkan SPIR-V / Metal MSL / CPU AVX2+NEON 后端 | `src/runtime/{compute_dag,simd_kernels}.rs`、`src/runtime/gpu/{mod,cuda,vulkan,metal}.rs` |
 | `KVPageAllocator` 与 `MemoryPool` | vLLM PagedAttention / CUDA Caching Allocator | 64B 对齐分页 KV 物理池、CoW `fork_seq`、硬字节配额、优先级抢占驱逐、上升沿回差水位线回调与 2 次幂 Slab 复用池 | `src/runtime/{kv_cache,memory_pool}.rs` |
 | 协程调度器与异步 Reactor | Go Runtime / Tokio | `TaskScheduler`、`MoraChannel`（全局 ID 保序加锁公平 `select`）、`TaskContext` 级联取消、`AsyncIoReactor` 非阻塞 TCP | `src/runtime/{scheduler,reactor,fs}.rs` |
+
+---
+
+## 11. Lean 4 & SciLean — FBIP、符号伴随、`omega` 形状与卫生语法
+
+Phase P6（`v0.113.0`）从 Lean 4（及 SciLean）提炼出五项与 Mora 的 AI-native / 纯函数 / 编译期安全定位直接同构的机制，而不移植证明论内核：
+
+| Lean 4 / SciLean 机制 | Mora 对应实现 |
+| :--- | :--- |
+| Perceus 引用计数与 Functional-But-In-Place（FBIP） | 控制 SSA 反向活跃性 + `Arc::strong_count == 1` 末次使用判定，在 `dict` / `list` / `Tensor` 上原位复用；`MoveLocal` / `DropLocal` / `BorrowLocal` / 项目字段原地摘取；`fbip_stats()` 暴露复用遥测。实现位于 `src/mir/control/{liveness,opt}.rs`、`src/runtime/vm/engine.rs` 与 `src/runtime/value/{dict,list,tensor}.rs`。 |
+| SciLean 符号伴随（symbolic adjoint） | `trace_dag(f, inputs...)` 构建一等 `TensorComputeDag`，4 遍算子融合、前后向联合融合与成本引导 checkpoint；`dag.autodiff()` / `dag.vjp()` / `dag.jvp()` 在 IR 层生成符号梯度，而非运行期逐点求导。实现位于 `src/runtime/compute_dag.rs` 与 `src/runtime/compute_dag/{autodiff,checkpoint,flash_bwd}.rs`。 |
+| Decidable linear arithmetic (`omega`) 与 `Fin n` | 零依赖 Presburger / 线性算术形状求解器求解静态张量维度等式与 `where` 守卫（`H % KV == 0`）；`Type::Fin(DimExpr)` 提供有界索引 `fin<N>` / `fin_range<N>()`、编译期字面量校验与 `fin<M> -> fin<N>` 放宽；`Tensor.split` / `chunk` 与 `KernelProgram` 共享内存边界复用同一约束。实现位于 `src/common/omega/{solver,dims}.rs`、`src/hir/where_clause.rs` 与 `src/typeck/core/where_guard.rs`。 |
+| `outParam` typeclasses / 函数依赖 | `trait` 支持 `out` 输出类型/常量参数；`impl` 一致性检查拒绝输入头重叠但输出不一致的重复实现（`ConflictingTraitOutParamImpl`）；HM 由输入参数两阶段合成唯一输出，支持异构链式 `@` / `*` / `+` 分派。实现位于 `src/common/trait_info.rs`、`src/typeck/core/` 与 `src/runtime/core.rs`。 |
+| Lean 4 *Beyond Notations* 语法卫生作用域 | `MacroScopeSet` / `MacroScopeTable` / `ExpansionTable` 为每次展开分配单调 `MacroScopeId`，模板局部绑定不捕获调用者变量，调用点实参保持调用者作用域，诊断保留调用点/定义点回溯链。实现位于 `src/hir/macros/`、`src/macro/{expand,hygiene}.rs`。 |
+| 编译期类型导向张量记号 | `einsum("bshd,bkhd->bhsk", q, k)` 在编译期解析并校验下标、秩、符号维度、DType 与 Device；MIR 只携带扁平整数计划，运行期展开省略号标签并降级为规范 `Transpose` / `Reshape` / `MatMul` / `SumAxis` / `Gather` 张量操作，从而自动参与 FBIP、`trace_dag` 融合、符号自动微分与硬件后端执行。实现位于 `src/common/einsum.rs`、`src/typeck/tensor_rules/einsum.rs`、`src/mir/control/lower/expr.rs` 与 `src/runtime/builtins/impls.rs`。 |
+
+### 明确边界（为什么不照搬 Lean 4 的全部特性）
+
+- **不引入 Curry-Howard 证明内核**：Mora 没有 `Prop`、tactic 脚本、宇宙层级或人工证明义务；类型检查必须对长时间运行的并发 HTTP/MCP 服务与 LLM 训练脚本保持 100% 可判定、零人工证明脚本。
+- **不引入强制终止检查**：Mora 面向交互式模型迭代与长驻服务，不以 `termination_by` 阻碍合法程序；受控循环与资源配额由运行时与类型层分别约束。
+- **不引入 `do` / monad transformer 栈**：状态、早退、纤程并发与代数效果已由控制 SSA、`spawn`/`select`/`channel` 与 `perform`/`handle` 原生表达，无需在标准库堆叠 transformer。
+- **保留单轨预编译运行期**：按 `docs/decisions/frontend-type-system-rewrite.md`，宏只在编译期展开，不恢复运行期宏求值或 REPL 动态代码双轨。
+
+旗舰示例 `examples/lean_fbip_symbolic_ad_and_omega.mora` 在一条 mini-GQA 注意力管线中同时演示上述五项能力。

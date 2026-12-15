@@ -2,7 +2,7 @@
 
 > **Frontend rewrite amendment (2026-12-04)**: P6-4/P6-5 中与类型结论、宏和前端树有关的规划已由 Accepted `ADR-frontend-type-system-rewrite` 吸收；本文件其余 P6 能力继续作为 Descriptive 历史与实施输入。运行期宏双轨、`preserve_globals_at_exit` 所服务的 REPL/动态代码路径均已删除，不再视为计划目标。现行契约以 `docs/core-kernel-contract.md` 与 `docs/mora-spec.md` 为准。
 
-> **Status**: **In Progress (`v0.113.0`) — P6-1 (`c7046f6`), P6-2 (`d874eb9` + `e6bff62`), P6-3A (`34efc5d`) & P6-3B (`13cd3ea`) Committed; Tree Architecture Stage A/B/C & P6-3C..P6-5 Planned**  
+> **Status**: **Completed (`v0.113.0`) — P6-1 (`c7046f6`), P6-2 (`d874eb9` + `e6bff62`), P6-3A (`34efc5d`), P6-3B (`13cd3ea`), P6-3C/D (`f7130cd` + `9622703`), P6-4 (`459bb7b` + `742e269`), P6-5 (`ae2decc` + `e236431`) & Tree Architecture Stage A/B/C Committed**  
 > **Baseline**: `v0.112.0` (`145e15d`, clean working tree on `main`), **0 external Cargo dependencies** (`Cargo.lock` == 1 package), **Rust `1.100.0` (edition 2024)**.  
 > **Guiding Principle**: Strictly follows [AGENTS.md](file:///d:/Github/mora-lang/AGENTS.md) §0–§7 — **Single Execution Pipeline** (`ControlProgram → Stackful VM`, zero tree-walking interpreter) with orthogonal, compile-time-safe frontend trees (Red-Green CST + Owned Typed HIR + `SharedSiteId` KernelProgram), build underlying primitives before surface sugar, zero compatibility shims, zero third-party Cargo crates.
 
@@ -111,7 +111,7 @@ Today Mora has two separate differentiation/execution paths:
 
 ---
 
-## Milestone P6-3: Presburger Linear Shape/Index Solver (`omega`-lite) & Bounded `fin<N>` Refinement 🚧 (P6-3A Implemented & Committed; P6-3B/C/D Planned)
+## Milestone P6-3: Presburger Linear Shape/Index Solver (`omega`-lite) & Bounded `fin<N>` Refinement ✅ (Implemented & Acceptance-Verified)
 
 ### 1. Problem & Architectural Root Cause
 [src/typeck/mod.rs](file:///d:/Github/mora-lang/src/typeck/mod.rs#L60-L120) already defines `DimExpr::{Known, Symbolic, Var, BinOp(DimOp::{Add, Sub, Mul, Div}, ...)}`, yet the HM constraint solver currently equates symbolic dimensions largely by syntactic structure rather than algebraic equivalence. Consequently:
@@ -179,7 +179,7 @@ P6-3B（零新语法 / 零 `MORABC02` 字节码变更）已落地并通过全量
 
 ---
 
-## Milestone P6-4: Trait `out` Output Parameters (Functional Dependencies) & Heterogeneous Dispatch
+## Milestone P6-4: Trait `out` Output Parameters (Functional Dependencies) & Heterogeneous Dispatch ✅ (Implemented & Acceptance-Verified)
 
 ### 1. Problem & Architectural Root Cause
 In `v0.111.0` (P4-1), Mora introduced generic `trait`/`impl` and 9 overloadable operator traits (`Add`, `Sub`, `Mul`, `Div`, `Mod`, `Pow`, `MatMul`, `Neg`, `Eq`). However, when a trait represents a heterogeneous binary operation whose output type is uniquely determined by its inputs — such as:
@@ -207,7 +207,7 @@ putting `Out` as an ordinary input type parameter forces HM inference to leave `
 
 ---
 
-## Milestone P6-5: Scope-Stamped Hygienic Macros, Type-Directed `einsum` Elaborator & `v0.113.0` Gate
+## Milestone P6-5: Scope-Stamped Hygienic Macros, Type-Directed `einsum` Elaborator & `v0.113.0` Gate ✅ (Implemented & Acceptance-Verified)
 
 ### 1. Problem & Architectural Root Cause
 1. Mora's `macro` system（现状位于 [src/mir/witness.rs](file:///d:/Github/mora-lang/src/mir/witness.rs) 的 `MirWitness`；Tree Architecture **Stage B** 后由 `src/hir/` 的 `HirProgram` / `HirExpr` 承载，见 tree_architecture_design_plan.md §3.2.1）currently expands raw identifier names directly into caller scope without hygiene marks, risking accidental variable capture between macro-internal `let tmp = ...` bindings and caller variables (or nested macro invocations).

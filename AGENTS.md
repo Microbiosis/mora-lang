@@ -151,6 +151,8 @@
 
 - 语言规范：`docs/mora-spec.md`
 - 影响分析：`docs/influences.md`
+- 架构决策记录：`docs/decisions/`
+- Phase P6 计划（Descriptive 历史与实施输入）：`docs/p6_v0113_master_plan.md`
 - 历史学习计划（归档）：`docs/archive/design-history/learning-plan.md`（历史资料，不作为计划）
 - 变更日志：`CHANGELOG.md`（当前与近期版本）；历史详细记录见 `docs/archive/changelog/README.md`
 

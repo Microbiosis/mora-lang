@@ -141,6 +141,32 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
     "value_and_grad",
 ];
 
+/// Dedicated typeck builtins whose call rule is not described by [`builtin_signatures`].
+///
+/// Hygienic macro expansion must still recognize these as global callees instead of
+/// renaming them into fresh macro-local identifiers.
+pub const SPECIAL_BUILTIN_CALLEES: &[&str] = &["einsum"];
+
+/// Whether `name` resolves to a builtin callee in either the signature table or
+/// a dedicated typeck rule.
+pub(crate) fn is_builtin_callee(name: &str) -> bool {
+    lookup_builtin(name).is_some() || SPECIAL_BUILTIN_CALLEES.contains(&name)
+}
+
+/// All builtin callee names that macro hygiene must keep bound to the global
+/// builtin namespace rather than macro-local gensyms.
+pub(crate) fn builtin_callee_names() -> Vec<String> {
+    builtin_signatures()
+        .into_iter()
+        .map(|(name, _)| name)
+        .chain(
+            SPECIAL_BUILTIN_CALLEES
+                .iter()
+                .map(|name| (*name).to_string()),
+        )
+        .collect()
+}
+
 /// Function signature used by the builtin registry.
 #[derive(Debug, Clone, PartialEq)]
 pub struct Signature {

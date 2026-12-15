@@ -38,7 +38,7 @@ fn versioned_mora_files() -> Vec<PathBuf> {
 #[test]
 fn all_versioned_mora_files_parse_and_format_idempotently() {
     let files = versioned_mora_files();
-    assert_eq!(files.len(), 32, "versioned corpus file count changed");
+    assert_eq!(files.len(), 33, "versioned corpus file count changed");
     for path in files {
         let source = std::fs::read_to_string(&path).expect("read versioned Mora source");
         let parsed = parse_green(&source);

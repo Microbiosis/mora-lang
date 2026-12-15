@@ -3305,7 +3305,7 @@ pub(crate) fn call_tensor_method_fbip(
             }
             let count = raw_count as usize;
             let dim = t.shape[axis];
-            if dim % count != 0 {
+            if !dim.is_multiple_of(count) {
                 return Err(MoraError::Runtime(format!(
                     "Tensor.{method}: dimension {dim} along axis {axis} is not divisible by {count}"
                 )));

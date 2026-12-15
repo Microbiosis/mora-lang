@@ -20,9 +20,12 @@ impl super::Parser<'_> {
             self.stop_type_at_effect_label = true;
             self.type_ref();
             self.stop_type_at_effect_label = saved;
-            if self.at(SyntaxKind::Ident) {
+            if self.at(SyntaxKind::Ident) && self.text_at(self.pos) != "where" {
                 self.effect_row_spec();
             }
+        }
+        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+            self.where_clause();
         }
         if self.at(SyntaxKind::LBrace) {
             self.brace_stmt_block();

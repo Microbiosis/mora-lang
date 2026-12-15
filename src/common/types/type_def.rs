@@ -167,6 +167,8 @@ pub enum Type {
         shape: ShapeType,
         device: DeviceType,
     },
+    /// P6-3D: Bounded index refinement type `fin<N>` (erased to `int` at runtime).
+    Fin(DimExpr),
     /// Foundation #4: Existentially-packed runtime-shaped/dtype/device tensor
     /// (`∃ D: DType, S: Shape, Dev: Device. Tensor<D, S, Dev>`).
     /// Subtyping permits upcasting `Tensor<D, S, Dev> <: DynTensor`, while downcasting

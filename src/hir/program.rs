@@ -11,6 +11,7 @@ use super::node::HirStmt;
 use super::scope::MacroScopeTable;
 use super::span::ExpansionTable;
 use super::walk::{HirChildRef, children_of_expr, children_of_stmt};
+use super::where_clause::WherePredicate;
 
 /// 一个编译单元的 HIR 所有权树。
 pub struct HirProgram {
@@ -23,6 +24,8 @@ pub struct HirProgram {
     /// Private declaration name -> source-unspellable runtime export used only by
     /// a macro definition-site closure.
     pub(crate) closure_exports: BTreeMap<String, String>,
+    /// P6-3C: declaration-keyed dimension `where` guards (`fn:name`, `struct:name`, ...).
+    pub(crate) where_predicates: BTreeMap<String, Vec<WherePredicate>>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -34,6 +37,7 @@ impl HirProgram {
             macro_scopes: MacroScopeTable::default(),
             export_aliases: BTreeMap::new(),
             closure_exports: BTreeMap::new(),
+            where_predicates: BTreeMap::new(),
             diagnostics: Vec::new(),
         }
     }

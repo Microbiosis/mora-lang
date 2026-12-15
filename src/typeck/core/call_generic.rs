@@ -92,6 +92,12 @@ impl Checker<'_> {
         named_args: &[(String, HirExpr)],
         span: Span,
     ) -> Type {
+        if name == "fin" {
+            return self.infer_fin_constructor(type_args, args, named_args, span);
+        }
+        if name == "fin_range" {
+            return self.infer_fin_range(type_args, args, named_args, span);
+        }
         let explicit: Vec<Type> = type_args
             .iter()
             .map(|hint| self.inference.resolve_type_aliases(hint.to_type()))
@@ -126,6 +132,7 @@ impl Checker<'_> {
                 mapping.insert(pname.clone(), arg.clone());
             }
         }
+        self.check_where_guards(&format!("fn:{name}"), &mapping, span);
 
         // 先用显式实参替换已给出的刚性参数，剩余未绑定的泛型参数仍走常规 ForAll 实例化。
         let specialized = match &binding.ty {
@@ -159,6 +166,131 @@ impl Checker<'_> {
         }
         self.infer_call_arguments(args, named_args);
         Type::Unknown
+    }
+
+    fn fin_bound_from_type_args(
+        &mut self,
+        type_args: &[TypeHint],
+        owner: &str,
+        span: Span,
+    ) -> Option<DimExpr> {
+        let Some(hint) = type_args.first() else {
+            self.push_hm_error(HmTypeError::UnsatisfiedDimConstraint {
+                constraint: format!("{owner}<N> requires a dimension argument"),
+                context: format!("{owner} was called without a dimension bound"),
+                span: Some(span),
+            });
+            return None;
+        };
+        let resolved = self.inference.resolve_type_aliases(hint.to_type());
+        match resolved {
+            Type::ConstInt(value) if value >= 0 => Some(DimExpr::Known(value as usize)),
+            Type::ConstInt(value) => {
+                self.push_hm_error(HmTypeError::UnsatisfiedDimConstraint {
+                    constraint: format!("0 <= {value}"),
+                    context: format!("{owner}<N> bound must be non-negative"),
+                    span: Some(span),
+                });
+                None
+            }
+            Type::TypeVar(TypeVarId::Rigid(name)) => Some(DimExpr::Symbolic(name)),
+            Type::TypeVar(TypeVarId::Meta(_)) | Type::Any => {
+                Some(DimExpr::Symbolic("_".to_string()))
+            }
+            other => {
+                self.push_hm_error(HmTypeError::UnsatisfiedDimConstraint {
+                    constraint: format!("integer dimension bound for {owner}<N>"),
+                    context: format!("{owner}<N> bound must be a dimension, got {}", other.name()),
+                    span: Some(span),
+                });
+                None
+            }
+        }
+    }
+
+    fn infer_fin_constructor(
+        &mut self,
+        type_args: &[TypeHint],
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        span: Span,
+    ) -> Type {
+        let total = args.len() + named_args.len();
+        if total != 1 {
+            self.infer_call_arguments(args, named_args);
+            self.push_hm_error(HmTypeError::ArityMismatch {
+                expected: 1,
+                actual: total,
+                span,
+            });
+            return Type::Unknown;
+        }
+        let Some(bound) = self.fin_bound_from_type_args(type_args, "fin", span) else {
+            self.infer_call_arguments(args, named_args);
+            return Type::Unknown;
+        };
+        let arg = args
+            .first()
+            .or_else(|| named_args.first().map(|(_, expr)| expr))
+            .expect("total == 1");
+        let arg_ty = self.infer_or_recover(arg);
+        if !is_unknown_like(&arg_ty)
+            && is_covered_type(&arg_ty)
+            && !arg_ty.compatible_with(&Type::Int)
+        {
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: "int for fin<N>(i)".to_string(),
+                got: arg_ty.name(),
+                span: Some(arg.span.span),
+            });
+            return Type::Unknown;
+        }
+        if let Some(value) = static_int_literal(arg) {
+            if value < 0 {
+                self.push_hm_error(HmTypeError::UnsatisfiedDimConstraint {
+                    constraint: format!("0 <= {value} < {bound}"),
+                    context: format!("fin<{bound}>({value}) index must be non-negative"),
+                    span: Some(arg.span.span),
+                });
+                return Type::Unknown;
+            }
+            if let DimExpr::Known(bound_value) = &bound
+                && value >= *bound_value as i64
+            {
+                self.push_hm_error(HmTypeError::UnsatisfiedDimConstraint {
+                    constraint: format!("0 <= {value} < {bound}"),
+                    context: format!(
+                        "fin<{bound}> literal {value} is out of bounds (must be < {bound})"
+                    ),
+                    span: Some(arg.span.span),
+                });
+                return Type::Unknown;
+            }
+        }
+        Type::Fin(bound)
+    }
+
+    fn infer_fin_range(
+        &mut self,
+        type_args: &[TypeHint],
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        span: Span,
+    ) -> Type {
+        let total = args.len() + named_args.len();
+        if total != 0 {
+            self.infer_call_arguments(args, named_args);
+            self.push_hm_error(HmTypeError::ArityMismatch {
+                expected: 0,
+                actual: total,
+                span,
+            });
+            return Type::Unknown;
+        }
+        let Some(bound) = self.fin_bound_from_type_args(type_args, "fin_range", span) else {
+            return Type::Unknown;
+        };
+        Type::List(Box::new(Type::Fin(bound)))
     }
 
     /// `DynTensor::pack(t)`：显式存在类型打包（将任意 `Tensor<D, S, Dev>` 或 `DynTensor` 打包为 `DynTensor`）。

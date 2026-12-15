@@ -957,6 +957,7 @@ impl Checker<'_> {
         } else {
             self.ordered_generic_mapping(&layout.param_kinds, &explicit)
         };
+        self.check_where_guards(&format!("struct:{name}"), &mapping, span);
         let construction_ty = Type::Concrete {
             name: name.to_string(),
             generics: generics.clone(),

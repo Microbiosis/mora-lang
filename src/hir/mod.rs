@@ -33,6 +33,7 @@ pub mod span_index;
 pub mod type_syntax;
 pub mod typed;
 pub mod walk;
+pub mod where_clause;
 
 pub use clone::{CloneCtx, clone_expr, clone_stmt};
 pub use error::HirLowerError;

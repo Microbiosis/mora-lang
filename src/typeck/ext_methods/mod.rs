@@ -51,6 +51,7 @@ pub fn ext_method_type(receiver: &Type, method: &str, hm: &mut HMInference) -> O
         Type::MemoryPool => resource::memory_pool_method_type(method),
         Type::ProcessGroup => runtime::process_group_method_type(method),
         Type::TraceProfiler => runtime::trace_profiler_method_type(method),
+        Type::Fin(_) if method == "val" => Some(Type::Int),
         _ => None,
     }
 }

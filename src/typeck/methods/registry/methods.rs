@@ -83,6 +83,10 @@ pub fn method_signature(receiver: &Type, method: &str) -> Option<Signature> {
 
 fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> {
     match (receiver, method) {
+        (Type::Fin(_), "val") => Some(Signature::new(
+            vec![("self".to_string(), receiver.clone())],
+            Type::Int,
+        )),
         // v0.75.16: 保留 List 元素类型（此前 map/filter/push 返回 List<Any>、
         // reduce/pop/get 返回 Any — 元素类型信息丢失）。
         // v0.75.16: 保留 List 元素类型。map/filter 接收闭包参数（M2 前

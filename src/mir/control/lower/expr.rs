@@ -1346,6 +1346,33 @@ fn lower_call(
 
     // 显式泛型/const 构造调用 Linear<4, 3>(w, b) 或 Linear<4, 3>::new(w, b)。
     if let HirCallee::GenericName { name, type_args } = callee {
+        if name == "fin" {
+            let Some(arg) = args.first() else {
+                return Err(LoweringError::Parse(
+                    "fin<N>(i) expects an integer argument".to_string(),
+                ));
+            };
+            return lower_expr(stack, prog, arg, in_tail);
+        }
+        if name == "fin_range" {
+            let Some(crate::common::types::Type::ConstInt(bound)) =
+                type_args.first().map(|hint| hint.to_type())
+            else {
+                return Err(LoweringError::Parse(
+                    "fin_range<N>() requires a compile-time integer bound".to_string(),
+                ));
+            };
+            let zero = stack.current_mut().emit_const(ControlConst::Int(0));
+            let end = stack.current_mut().emit_const(ControlConst::Int(*bound));
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::Call {
+                dst,
+                target: CalleeTarget::Builtin(BuiltinFnId::Range),
+                args: vec![zero, end],
+                named_args: Vec::new(),
+            });
+            return Ok(FlowState::Active(dst));
+        }
         let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
         let mut const_args: Vec<(SymbolId, i64)> = Vec::new();
         if let Some((ordered_params, const_params)) = prog.struct_const_meta.get(base_type).cloned()

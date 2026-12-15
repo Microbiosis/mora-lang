@@ -141,7 +141,7 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 217);
+    assert_eq!(census.occurrences.len(), 218);
     assert_eq!(census.file_counts.len(), 42);
     assert!(
         census
@@ -177,8 +177,8 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 217);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 217);
+    assert_eq!(census.occurrences.len(), 218);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 218);
     assert_eq!(census.file_counts.len(), 42);
 }
 
@@ -201,7 +201,7 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
         0,
         "ADR §6.3 & §13.1 #3 require zero rule_gap Any occurrences in src/"
     );
-    assert_eq!(counts.values().sum::<usize>(), 217);
+    assert_eq!(counts.values().sum::<usize>(), 218);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -530,7 +530,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1576,
+            1580,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1844, "Type::Any"),
@@ -540,17 +540,17 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ("src/typeck/core/unpack.rs", 212, "DeviceType::Any => {"),
         (
             "src/typeck/core/call_generic.rs",
-            657,
+            789,
             "Some(Type::Any) => DeviceType::Any,",
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1595,
+            1599,
             "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
         ),
         (
             "src/hir/type_syntax.rs",
-            866,
+            892,
             "\"_\" | \"any\" => DeviceType::Any,",
         ),
     ] {

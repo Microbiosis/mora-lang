@@ -27,9 +27,10 @@ mod stmt;
 mod tests;
 pub(crate) mod type_util;
 mod unpack;
+mod where_guard;
 
 use std::cell::RefCell;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt;
 use std::sync::Arc;
 
@@ -47,6 +48,7 @@ use crate::common::types::{
 };
 use crate::hir::results::TypeckResults;
 use crate::hir::typed::ImportedModuleInfo;
+use crate::hir::where_clause::WherePredicate;
 use crate::hir::{
     HirChildRef, HirExpr, HirProgram, HirStmt, HirStmtKind, NodeIdRef, children_of_expr,
     children_of_stmt,
@@ -488,6 +490,8 @@ pub struct Checker<'arena> {
     pub(super) diagnostics: Vec<Diagnostic>,
     /// HIR node position (`Span`) → source-aware byte range for emitted diagnostics.
     pub(super) span_sources: HashMap<(usize, usize), SourceSpan>,
+    /// Declaration-keyed `where` dimension guards from the checked program.
+    pub(super) where_predicates: BTreeMap<String, Vec<WherePredicate>>,
 }
 
 impl<'arena> Checker<'arena> {
@@ -573,6 +577,7 @@ impl<'arena> Checker<'arena> {
             errors: Vec::new(),
             diagnostics: Vec::new(),
             span_sources: HashMap::new(),
+            where_predicates: BTreeMap::new(),
         };
         checker.enum_layouts.insert(
             "CastError".to_string(),
@@ -619,6 +624,7 @@ impl<'arena> Checker<'arena> {
 
     /// Index every HIR node's legacy `Span` to its source-aware byte range.
     fn seed_span_sources(&mut self, program: &HirProgram) {
+        self.where_predicates = program.where_predicates.clone();
         let mut stack: Vec<HirChildRef<'_>> =
             program.stmts.iter().rev().map(HirChildRef::Stmt).collect();
         let mut buffer = Vec::new();
@@ -1133,6 +1139,7 @@ impl<'arena> Checker<'arena> {
                 shape: self.import_shape(shape),
                 device: self.import_device(device),
             },
+            Type::Fin(dim) => Type::Fin(self.import_dim(dim)),
             other => other.clone(),
         }
     }

@@ -597,6 +597,14 @@ impl<'a, 'c> Cursor<'a, 'c> {
             self.tokens.get(self.pos + 1).map(|(kind, _)| *kind),
             Some(SyntaxKind::Less)
         );
+        if lower == "fin" {
+            if has_generics {
+                return self.fin_type();
+            }
+            self.bump();
+            self.invalid("'fin' requires a dimension bound (e.g. fin<4>)");
+            return Type::Unknown;
+        }
         if has_generics && lower == "tensor" {
             return self.tensor_type();
         }
@@ -706,6 +714,24 @@ impl<'a, 'c> Cursor<'a, 'c> {
             "any" => Type::Any,
             _ => self.concrete_or_trait(name.to_string(), Vec::new()),
         }
+    }
+
+    fn fin_type(&mut self) -> Type {
+        self.bump(); // fin
+        if !self.eat(SyntaxKind::Less) {
+            self.invalid("expected '<' after 'fin'");
+            return Type::Unknown;
+        }
+        if matches!(self.peek(), Some(SyntaxKind::Greater | SyntaxKind::Shr)) {
+            self.invalid("fin<N> requires a dimension bound");
+            self.eat_greater();
+            return Type::Unknown;
+        }
+        let dim = self.dim_expr();
+        if !self.eat_greater() {
+            self.invalid("expected '>' after fin<N> bound");
+        }
+        Type::Fin(dim)
     }
 
     fn tensor_type(&mut self) -> Type {

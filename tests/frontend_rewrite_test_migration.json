@@ -6263,6 +6263,20 @@
       "added_kind": "new_coverage",
       "reason": "P6-3C static Tensor.split/chunk shape arithmetic (D / K, divisibility, axis bounds) with runtime chunking.",
       "related_item": "P6-3C Tensor split/chunk shapes"
+    },
+    {
+      "test_name": "tests/p6_omega_shapes_and_fin.rs::p6_3c_where_dimension_guards",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-3C where dimension guards on functions and generic structs, including GQA H % KV == 0 call-site rejection.",
+      "related_item": "P6-3C where dimension guards"
+    },
+    {
+      "test_name": "tests/p6_omega_shapes_and_fin.rs::p6_3d_fin_bounded_indices",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-3D bounded fin<N> refinement: checked literals, widening, fin_range, val(), and bounded tensor indexing.",
+      "related_item": "P6-3D fin<N> bounded indices"
     }
   ]
 }

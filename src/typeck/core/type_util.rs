@@ -456,6 +456,7 @@ pub(crate) fn substitute_type_params(ty: &Type, mapping: &HashMap<String, Type>)
             shape: substitute_shape_params(shape, mapping),
             device: substitute_device_params(device, mapping),
         },
+        Type::Fin(dim) => Type::Fin(substitute_dim_params(dim, mapping)),
         _ => ty.clone(),
     }
 }
@@ -758,6 +759,7 @@ pub(crate) fn collect_type_dim_symbols(ty: &Type, symbols: &mut HashSet<String>)
             collect_type_dim_symbols(dtype, symbols);
             symbols.extend(collect_shape_symbols(shape));
         }
+        Type::Fin(dim) => collect_dim_symbols(dim, symbols),
         _ => {}
     }
 }

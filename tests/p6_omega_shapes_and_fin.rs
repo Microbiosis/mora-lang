@@ -90,3 +90,113 @@ let _ = x.chunk(9, 3)
         assert!(!errs.is_empty(), "[{label}] expected static rejection");
     }
 }
+
+#[test]
+fn p6_3d_fin_bounded_indices() {
+    let ok_src = r#"
+let a: fin<4> = fin<4>(2)
+let b: fin<8> = a
+let xs = fin_range<4>()
+[[a.val()], [b.val()], [xs.len()]]
+"#;
+    let val = eval_checked(ok_src);
+    assert_eq!(
+        val,
+        Value::List(
+            vec![
+                Value::List(vec![Value::Int(2)].into()),
+                Value::List(vec![Value::Int(2)].into()),
+                Value::List(vec![Value::Int(4)].into()),
+            ]
+            .into()
+        )
+    );
+    let indexed = eval_checked(
+        "let x = Tensor::ones([4], \"f32\", \"cpu\")\nlet i: fin<4> = fin<4>(2)\nx[i]\n",
+    );
+    assert!(
+        matches!(indexed, Value::Float(1.0) | Value::Scalar(_)),
+        "fin-indexed tensor element should be 1.0, got {indexed:?}"
+    );
+
+    for (label, src, needle) in [
+        (
+            "literal out of bounds",
+            "let _ = fin<4>(5)\n",
+            "Unsatisfied dimension constraint",
+        ),
+        (
+            "negative literal",
+            "let _ = fin<4>(-1)\n",
+            "Unsatisfied dimension constraint",
+        ),
+        (
+            "non-int constructor argument",
+            "let _ = fin<4>(\"x\")\n",
+            "expected int",
+        ),
+        (
+            "fin narrowing must fail",
+            "let a: fin<8> = fin<8>(2)\nlet b: fin<4> = a\n",
+            "fin<8>",
+        ),
+    ] {
+        let errs = typecheck_errors(src);
+        assert!(
+            errs.iter().any(|e| e.message.contains(needle)
+                || e.expected
+                    .as_deref()
+                    .is_some_and(|expected| expected.contains(needle))
+                || e.actual
+                    .as_deref()
+                    .is_some_and(|actual| actual.contains(needle))),
+            "[{label}] expected diagnostic containing {needle:?}, got {errs:?}"
+        );
+    }
+}
+
+#[test]
+fn p6_3c_where_dimension_guards() {
+    let source = r#"
+fn gqa_proj<const B: int, const S: int, const H: int, const KV: int, const DH: int>(
+    q: Tensor<f32, [B, S, H * DH], cpu>,
+    k: Tensor<f32, [B, S, KV * DH], cpu>
+) -> Tensor<f32, [B, H, S, S], cpu> where H % KV == 0 {
+    return Tensor::ones([B, H, S, S], "f32", "cpu")
+}
+fn bad_call(q: Tensor<f32, [2, 3, 48], cpu>, k: Tensor<f32, [2, 3, 20], cpu>) -> Tensor<f32, [2, 12, 3, 3], cpu> {
+    let out: Tensor<f32, [2, 12, 3, 3], cpu> = gqa_proj<2, 3, 12, 5, 4>(q, k)
+    return out
+}
+let q = Tensor::ones([2, 3, 48], "f32", "cpu")
+let k = Tensor::ones([2, 3, 12], "f32", "cpu")
+let out = gqa_proj<2, 3, 12, 3, 4>(q, k)
+"#;
+    let errs = typecheck_errors(source);
+    assert!(
+        errs.iter()
+            .any(|e| e.message.contains("Unsatisfied dimension constraint")
+                && e.message.contains("H % KV == 0")),
+        "expected H=12, KV=5 guard rejection, got {errs:?}"
+    );
+    assert!(
+        !errs
+            .iter()
+            .any(|e| e.message.contains("H = 12, KV = 3") || e.line == 11),
+        "H=12, KV=3 call must satisfy the where guard; got {errs:?}"
+    );
+
+    let struct_errs = typecheck_errors(
+        r#"
+struct Tile<const S: int> where S % 4 == 0 {
+    value: int
+}
+let ok = Tile<8>(value = 1)
+let bad = Tile<7>(value = 1)
+"#,
+    );
+    assert!(
+        struct_errs.iter().any(|e| e.message.contains("S % 4 == 0")),
+        "expected struct where guard rejection for S=7, got {struct_errs:?}"
+    );
+}

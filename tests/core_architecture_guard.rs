@@ -148,7 +148,8 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/value/mod.rs", 1462),
     ("src/runtime/value/struct_fields.rs", 125),
     // Foundation #4: `Tensor::{zeros_like, ones_like, full_like}` 与零拷贝 `Tensor.into_dyn()`（+65 行）。
-    ("src/runtime/value/tensor.rs", 4513),
+    // P6-3C：`Tensor.split` / `Tensor.chunk` 运行时切分（+64 行）。
+    ("src/runtime/value/tensor.rs", 4577),
     ("src/runtime/value/tensor/normalization.rs", 532),
     ("src/runtime/value/tensor/ops.rs", 473),
     ("src/runtime/value_ops/list_ops.rs", 155),

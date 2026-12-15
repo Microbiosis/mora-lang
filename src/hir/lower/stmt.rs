@@ -58,6 +58,8 @@ impl<'a> Lower<'a> {
                     | SyntaxKind::ArgList
                     // 签名里的 effect row 注解不是语句：它由声明 lowering 读取。
                     | SyntaxKind::EffectRowSpec
+                    // 声明头的 `where` 维度守卫由声明 lowering 单独读取。
+                    | SyntaxKind::WhereClause
                     // kernel 的 shared 声明由 KernelDef lowering 单独收集。
                     | SyntaxKind::KernelSharedDecl
             ) {
@@ -178,6 +180,7 @@ impl<'a> Lower<'a> {
             }
             SyntaxKind::StructDef => {
                 let name = self.first_ident(node).unwrap_or_default();
+                self.record_where_clause(node, format!("struct:{name}"));
                 // 字段类型注解在结构体自己的泛型参数作用域内解析。
                 let clause = self.generic_clause(node);
                 let generics = clause
@@ -223,6 +226,7 @@ impl<'a> Lower<'a> {
             }
             SyntaxKind::EnumDef => {
                 let name = self.first_ident(node).unwrap_or_default();
+                self.record_where_clause(node, format!("enum:{name}"));
                 // 变体载荷类型在枚举自己的泛型参数作用域内解析：`Ok(T)` 里的 `T`
                 // 必须是刚性类型变量，否则会被当成名为 T 的具名类型。
                 let clause = self.generic_clause(node);
@@ -265,6 +269,7 @@ impl<'a> Lower<'a> {
             SyntaxKind::TraitDef => {
                 // `trait` 在词法层是上下文关键字（Ident），不能直接取第一个标识符。
                 let name = self.declared_name(node, "trait");
+                self.record_where_clause(node, format!("trait:{name}"));
                 // trait 头部（名字 / 泛型参数 / 父 trait）由 CST 的声明头 TypeRef 承载。
                 let headers = self.type_refs(node);
                 let shape = headers.first().map(trait_header_shape).unwrap_or_default();
@@ -517,6 +522,7 @@ impl<'a> Lower<'a> {
     pub(super) fn lower_fn(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
         let offset = node.text_range().0;
         let name = self.first_ident(node).unwrap_or_default();
+        self.record_where_clause(node, format!("fn:{name}"));
         // effect row 注解在进入函数泛型作用域之前读出：失败时直接放弃该函数，
         // 不留下「已进入但未恢复」的作用域影响后续语句。
         let effect_annotation = self.lower_effect_row_annotation(node)?;
@@ -619,6 +625,12 @@ impl<'a> Lower<'a> {
         } else {
             (None, shape.names.first().cloned().unwrap_or_default())
         };
+        let where_key = format!(
+            "impl:{}:{}",
+            trait_name.as_deref().unwrap_or("_"),
+            target_type
+        );
+        self.record_where_clause(node, where_key);
         let params_ctx = generics.all_names();
         let trait_generics = shape
             .trait_arg_group

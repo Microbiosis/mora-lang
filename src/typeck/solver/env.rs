@@ -179,6 +179,11 @@ pub(crate) fn collect_type_vars(ty: &Type) -> Vec<TypeVarId> {
             }
             vars
         }
+        Type::Fin(dim) => {
+            let mut vars = Vec::new();
+            dim.collect_vars(&mut vars);
+            vars
+        }
         _ => Vec::new(),
     }
 }

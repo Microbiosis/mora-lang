@@ -588,6 +588,7 @@ impl HMInference {
                 shape: shape.clone(),
                 device: device.clone(),
             },
+            Type::Fin(dim) => Type::Fin(dim.clone()),
             other => other.clone(),
         }
     }
@@ -754,6 +755,7 @@ impl HMInference {
                 shape: shape.clone(),
                 device: device.clone(),
             },
+            Type::Fin(dim) => Type::Fin(dim.clone()),
             other => other.clone(),
         }
     }

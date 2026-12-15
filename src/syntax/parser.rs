@@ -411,6 +411,9 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::Less) {
             self.generic_params();
         }
+        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+            self.where_clause();
+        }
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
@@ -482,6 +485,9 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::Less) {
             self.generic_params();
         }
+        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+            self.where_clause();
+        }
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
@@ -538,6 +544,9 @@ impl<'a> Parser<'a> {
         self.start(SyntaxKind::TraitDef);
         self.bump(); // trait
         self.skip_header_to_block();
+        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+            self.where_clause();
+        }
         let brace_form = self.at(SyntaxKind::LBrace);
         if brace_form {
             self.bump();
@@ -592,9 +601,12 @@ impl<'a> Parser<'a> {
             self.stop_type_at_effect_label = true;
             self.type_ref();
             self.stop_type_at_effect_label = saved;
-            if self.at(SyntaxKind::Ident) {
+            if self.at(SyntaxKind::Ident) && self.text_at(self.pos) != "where" {
                 self.effect_row_spec();
             }
+        }
+        if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+            self.where_clause();
         }
         while self.at(SyntaxKind::Newline) {
             self.bump();
@@ -621,6 +633,9 @@ impl<'a> Parser<'a> {
         self.bump(); // impl
         if self.impl_header_is_valid() {
             self.skip_header_to_block();
+            if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+                self.where_clause();
+            }
         } else {
             self.start_with_message(
                 SyntaxKind::ErrorNode,
@@ -715,6 +730,9 @@ impl<'a> Parser<'a> {
     fn skip_header_to_block(&mut self) {
         self.start(SyntaxKind::TypeRef);
         while !self.at_stmt_end() && !self.at(SyntaxKind::LBrace) {
+            if self.at(SyntaxKind::Ident) && self.text_at(self.pos) == "where" {
+                break;
+            }
             if self.at(SyntaxKind::LParen) {
                 self.type_group(SyntaxKind::RParen);
                 continue;
@@ -727,6 +745,31 @@ impl<'a> Parser<'a> {
                 break;
             }
             self.bump();
+        }
+        self.finish();
+    }
+
+    /// `where <predicate> {, <predicate>}*` 声明守卫子句（维度谓词或既有 trait 界）。
+    fn where_clause(&mut self) {
+        self.start(SyntaxKind::WhereClause);
+        self.bump(); // where (contextual Ident)
+        let mut depth = 0i32;
+        while let Some(kind) = self.cur() {
+            match kind {
+                SyntaxKind::Newline | SyntaxKind::EndKw | SyntaxKind::RBrace if depth == 0 => {
+                    break;
+                }
+                SyntaxKind::LBrace if depth == 0 => break,
+                SyntaxKind::LParen | SyntaxKind::LBracket => {
+                    depth += 1;
+                    self.bump();
+                }
+                SyntaxKind::RParen | SyntaxKind::RBracket => {
+                    depth -= 1;
+                    self.bump();
+                }
+                _ => self.bump(),
+            }
         }
         self.finish();
     }

@@ -98,6 +98,8 @@ pub enum SyntaxKind {
     TypeRef,
     TypeList,
     GenericArgs,
+    /// `where` declaration guard clause (`where H % KV == 0`).
+    WhereClause,
     PatternList,
     PatternRef,
     /// 函数/方法签名 `!` 之后的显式 effect row：`pure`、标签集合、`..r` 行变量。

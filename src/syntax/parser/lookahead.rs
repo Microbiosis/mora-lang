@@ -310,32 +310,53 @@ impl super::Parser<'_> {
     fn where_clause_is_valid(&self, mut index: usize) -> bool {
         loop {
             index = self.skip_header_trivia(index);
-            let Some(type_end) = self.header_path_end(index) else {
-                return false;
-            };
-            index = self.skip_header_trivia(type_end);
-            if self.kind_at(index) != Some(SyntaxKind::Colon) {
-                return false;
-            }
-            index = self.skip_header_trivia(index + 1);
-            if self.kind_at(index) == Some(SyntaxKind::Question) {
-                index = self.skip_header_trivia(index + 1);
-            }
-            let Some(mut bound_end) = self.header_path_end(index) else {
-                return false;
-            };
-            loop {
-                index = self.skip_header_trivia(bound_end);
-                if self.kind_at(index) != Some(SyntaxKind::Plus) {
-                    break;
+            // Existing trait-bound predicate: `T: Bound + Other`.
+            if let Some(type_end) = self.header_path_end(index) {
+                let colon = self.skip_header_trivia(type_end);
+                if self.kind_at(colon) == Some(SyntaxKind::Colon) {
+                    index = self.skip_header_trivia(colon + 1);
+                    if self.kind_at(index) == Some(SyntaxKind::Question) {
+                        index = self.skip_header_trivia(index + 1);
+                    }
+                    let Some(mut bound_end) = self.header_path_end(index) else {
+                        return false;
+                    };
+                    loop {
+                        index = self.skip_header_trivia(bound_end);
+                        if self.kind_at(index) != Some(SyntaxKind::Plus) {
+                            break;
+                        }
+                        index = self.skip_header_trivia(index + 1);
+                        let Some(next_end) = self.header_path_end(index) else {
+                            return false;
+                        };
+                        bound_end = next_end;
+                    }
+                    index = self.skip_header_trivia(bound_end);
+                    match self.kind_at(index) {
+                        Some(SyntaxKind::Comma) => {
+                            index = self.skip_header_trivia(index + 1);
+                            continue;
+                        }
+                        None
+                        | Some(
+                            SyntaxKind::Newline
+                            | SyntaxKind::EndKw
+                            | SyntaxKind::RBrace
+                            | SyntaxKind::LBrace,
+                        ) => return true,
+                        _ => return false,
+                    }
                 }
-                index = self.skip_header_trivia(index + 1);
-                let Some(next_end) = self.header_path_end(index) else {
-                    return false;
-                };
-                bound_end = next_end;
             }
-            index = self.skip_header_trivia(bound_end);
+            // Dimension predicate: `H % KV == 0`, `D_MODEL == H * DH`, `A <= B`, ...
+            let Some((next, saw_operator)) = self.dim_predicate_end(index) else {
+                return false;
+            };
+            if !saw_operator {
+                return false;
+            }
+            index = self.skip_header_trivia(next);
             match self.kind_at(index) {
                 Some(SyntaxKind::Comma) => index = self.skip_header_trivia(index + 1),
                 None
@@ -344,10 +365,60 @@ impl super::Parser<'_> {
                     | SyntaxKind::EndKw
                     | SyntaxKind::RBrace
                     | SyntaxKind::LBrace,
-                ) => {
-                    return true;
-                }
+                ) => return true,
                 _ => return false,
+            }
+        }
+    }
+
+    /// Scan one dimension predicate starting at `index`, stopping at a top-level comma or
+    /// header terminator. Returns `(end_index, saw_operator)`.
+    fn dim_predicate_end(&self, mut index: usize) -> Option<(usize, bool)> {
+        let mut depth = 0i32;
+        let mut saw_operator = false;
+        let mut saw_operand = false;
+        loop {
+            let kind = self.kind_at(index)?;
+            match kind {
+                SyntaxKind::LParen | SyntaxKind::LBracket => {
+                    depth += 1;
+                    index += 1;
+                }
+                SyntaxKind::RParen | SyntaxKind::RBracket => {
+                    if depth == 0 {
+                        return None;
+                    }
+                    depth -= 1;
+                    index += 1;
+                }
+                SyntaxKind::Ident | SyntaxKind::IntLit | SyntaxKind::TypedIntLit => {
+                    saw_operand = true;
+                    index += 1;
+                }
+                SyntaxKind::Plus
+                | SyntaxKind::Minus
+                | SyntaxKind::Star
+                | SyntaxKind::Slash
+                | SyntaxKind::Percent
+                | SyntaxKind::EqEq
+                | SyntaxKind::NotEq
+                | SyntaxKind::Less
+                | SyntaxKind::LessEq
+                | SyntaxKind::Greater
+                | SyntaxKind::GreaterEq => {
+                    saw_operator = true;
+                    index += 1;
+                }
+                SyntaxKind::Comma
+                | SyntaxKind::Newline
+                | SyntaxKind::EndKw
+                | SyntaxKind::RBrace
+                | SyntaxKind::LBrace
+                    if depth == 0 =>
+                {
+                    return Some((index, saw_operator && saw_operand));
+                }
+                _ => return None,
             }
         }
     }

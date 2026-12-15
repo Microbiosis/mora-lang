@@ -202,6 +202,7 @@ pub(crate) fn remap_type_vars(ty: &Type, mapping: &HashMap<TypeVarId, TypeVarId>
                 device: new_device,
             }
         }
+        Type::Fin(dim) => Type::Fin(remap_dim_vars(dim, mapping)),
         _ => ty.clone(),
     }
 }
@@ -369,8 +370,60 @@ fn instantiate_ty(
                 device: new_device,
             }
         }
+        Type::Fin(dim) => Type::Fin(instantiate_dim_vars(dim, mapping, fresh_id)),
         _ => ty.clone(),
     }
+}
+
+fn remap_dim_vars(
+    dim: &crate::common::types::DimExpr,
+    mapping: &HashMap<TypeVarId, TypeVarId>,
+) -> crate::common::types::DimExpr {
+    dim.map_leaves(&mut |leaf| match leaf {
+        crate::common::types::DimExpr::Var(id) => match mapping.get(&TypeVarId::Meta(*id)) {
+            Some(TypeVarId::Meta(nid)) => crate::common::types::DimExpr::Var(*nid),
+            Some(TypeVarId::Rigid(sym)) => crate::common::types::DimExpr::Symbolic(sym.clone()),
+            None => crate::common::types::DimExpr::Var(*id),
+        },
+        crate::common::types::DimExpr::Symbolic(sym) => {
+            match mapping.get(&TypeVarId::Rigid(sym.clone())) {
+                Some(TypeVarId::Meta(nid)) => crate::common::types::DimExpr::Var(*nid),
+                Some(TypeVarId::Rigid(nsym)) => {
+                    crate::common::types::DimExpr::Symbolic(nsym.clone())
+                }
+                None => crate::common::types::DimExpr::Symbolic(sym.clone()),
+            }
+        }
+        other => other.clone(),
+    })
+}
+
+fn instantiate_dim_vars(
+    dim: &crate::common::types::DimExpr,
+    mapping: &HashMap<TypeVarId, TypeVarId>,
+    fresh_id: &mut impl FnMut() -> TypeVarId,
+) -> crate::common::types::DimExpr {
+    dim.map_leaves(&mut |leaf| match leaf {
+        crate::common::types::DimExpr::Var(id) => match mapping.get(&TypeVarId::Meta(*id)) {
+            Some(TypeVarId::Meta(nid)) => crate::common::types::DimExpr::Var(*nid),
+            Some(TypeVarId::Rigid(sym)) => crate::common::types::DimExpr::Symbolic(sym.clone()),
+            None => crate::common::types::DimExpr::Var(*id),
+        },
+        crate::common::types::DimExpr::Symbolic(sym) if sym == "_" => match fresh_id() {
+            TypeVarId::Meta(nid) => crate::common::types::DimExpr::Var(nid),
+            TypeVarId::Rigid(s) => crate::common::types::DimExpr::Symbolic(s),
+        },
+        crate::common::types::DimExpr::Symbolic(sym) => {
+            match mapping.get(&TypeVarId::Rigid(sym.clone())) {
+                Some(TypeVarId::Meta(nid)) => crate::common::types::DimExpr::Var(*nid),
+                Some(TypeVarId::Rigid(nsym)) => {
+                    crate::common::types::DimExpr::Symbolic(nsym.clone())
+                }
+                None => crate::common::types::DimExpr::Symbolic(sym.clone()),
+            }
+        }
+        other => other.clone(),
+    })
 }
 
 /// Recursively collect all free type variable identifiers from a type.

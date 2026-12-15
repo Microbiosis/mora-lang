@@ -144,7 +144,6 @@ impl OmegaContext {
         Self::default()
     }
 
-    #[cfg(test)]
     fn fresh_aux(&mut self) -> VarKey {
         let id = self.next_aux;
         self.next_aux = self.next_aux.saturating_add(1);
@@ -203,7 +202,6 @@ impl OmegaContext {
     }
 
     /// Decide whether this context entails `lhs == rhs` (`ctx |= lhs == rhs`).
-    #[cfg(test)]
     pub(crate) fn entails_eq(&self, lhs: &AffineExpr, rhs: &AffineExpr) -> SolveResult {
         let mut c1 = self.clone();
         c1.assume_lt(lhs, rhs);
@@ -259,7 +257,6 @@ impl OmegaContext {
     }
 
     /// Reduce `expr` modulo eliminated unit equalities in `self.equalities`.
-    #[cfg(test)]
     fn reduce_expr_by_equalities(&self, expr: &AffineExpr) -> Option<AffineExpr> {
         let mut eqs = self.equalities.clone();
         let mut target = LinForm::from_affine(expr);
@@ -291,7 +288,6 @@ impl OmegaContext {
 }
 
 /// If `lhs == k * rhs` for an exact integer `k`, return `Some(k)`.
-#[cfg(test)]
 fn exact_affine_ratio(lhs: &AffineExpr, rhs: &AffineExpr) -> Option<i128> {
     if rhs.is_zero() {
         return None;
@@ -742,7 +738,6 @@ pub fn positive_dim_context(dims: &[&DimExpr]) -> OmegaContext {
 /// 语言层目前没有「维度整除契约」的表达方式 —— 库无法声明「这个维度必须是那个维度的整数倍」，
 /// 类型层也就无从把整除约束喂进来，因此这套能力暂时没有生产消费者。它收拢在这里（而不是以
 /// 「生产可用」的名义零散挂在主 impl 上），等语言层有了维度整除契约的表达方式再接进生产路径。
-#[cfg(test)]
 impl OmegaContext {
     /// Assume `expr % divisor == 0` (`divisor | expr`).
     pub(crate) fn assume_divides(&mut self, divisor: i128, expr: &AffineExpr) {

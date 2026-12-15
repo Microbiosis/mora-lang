@@ -306,6 +306,7 @@ impl Substitution {
                 shape: self.apply_shape(shape),
                 device: self.apply_device(device),
             },
+            Type::Fin(dim) => Type::Fin(self.apply_dim(dim)),
             _ => ty.clone(),
         }
     }
@@ -958,6 +959,11 @@ fn unify_at(
             unify_device_at(dev1, dev2, &mut next, &t1, &t2, span)?;
             Ok(next)
         }
+        (Type::Fin(left), Type::Fin(right)) => {
+            let mut next = subst.clone();
+            unify_dim_at(left, right, &mut next, &t1, &t2, span)?;
+            Ok(next)
+        }
         (Type::Cons(h1, t1_rest), Type::Cons(h2, t2_rest)) => {
             let s1 = unify_at(h1, h2, subst, span)?;
             unify_at(t1_rest, t2_rest, &s1, span)
@@ -1210,6 +1216,20 @@ fn unify_subtype_at(
             unify_shape_at(s1, s2, &mut next, &t_sup, &t_sub, span)?;
             unify_device_at(dev1, dev2, &mut next, &t_sup, &t_sub, span)?;
             Ok(next)
+        }
+        (Type::Fin(left), Type::Fin(right)) => {
+            if t_sub.subtype_of(&t_sup)
+                || crate::common::omega::dims_equiv(left, right)
+                || left == right
+            {
+                Ok(subst.clone())
+            } else {
+                Err(TypeError::UnificationFailure {
+                    expected: format_type(&t_sup),
+                    got: format_type(&t_sub),
+                    span,
+                })
+            }
         }
         // Existential packing upcast: `Tensor<D, S, Dev> <: DynTensor`.
         (Type::Tensor { .. }, Type::DynTensor) | (Type::DynTensor, Type::DynTensor) => {

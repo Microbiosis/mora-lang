@@ -25,6 +25,9 @@ pub(super) fn call_method_numeric(
     args: &[Value],
     is_int: bool,
 ) -> MoraResult<Value> {
+    if method == "val" && is_int && args.is_empty() {
+        return Ok(recv.clone());
+    }
     if let Some(result) = recv.numeric_conversion(method, args) {
         return result;
     }

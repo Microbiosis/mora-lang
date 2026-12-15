@@ -643,7 +643,7 @@ fn split_chunk_rule(
     let axis = adjusted as usize;
     let out_dim = match (&dims[axis], count) {
         (DimExpr::Known(dim), Some(count)) => {
-            if dim % count != 0 {
+            if !dim.is_multiple_of(count) {
                 return MethodOutcome::Invalid(TypeError::UnsatisfiedDimConstraint {
                     constraint: format!("{} % {count} == 0", dims[axis]),
                     context: format!(

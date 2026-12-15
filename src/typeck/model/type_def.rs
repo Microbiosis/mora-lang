@@ -185,6 +185,7 @@ impl Type {
                 None => "gpu_kernel".to_string(),
             },
             Type::Scalar(dt) => dt.canonical_type_name().to_string(),
+            Type::Fin(dim) => format!("fin<{dim}>"),
             Type::Tensor {
                 dtype,
                 shape,
@@ -446,6 +447,11 @@ impl Type {
         {
             return false;
         }
+        if let (Type::Fin(left), Type::Fin(right)) = (self, expected) {
+            return crate::common::omega::dims_equiv(left, right)
+                || fin_bound_le(left, right)
+                || fin_bound_le(right, left);
+        }
         if let (
             Type::Tensor {
                 dtype: d1,
@@ -621,6 +627,9 @@ impl Type {
         {
             return false;
         }
+        if let (Type::Fin(left), Type::Fin(right)) = (self, super_ty) {
+            return crate::common::omega::dims_equiv(left, right) || fin_bound_le(left, right);
+        }
         if let (
             Type::Tensor {
                 dtype: d1,
@@ -773,6 +782,21 @@ fn skolemize_forall(vars: &[TypeVarId], inner: &Type, self_ty: &Type) -> Type {
         mapping.insert(var.clone(), skolem);
     }
     crate::typeck::solver::generalize::remap_type_vars(inner, &mapping)
+}
+
+/// Prove `left <= right` for `fin<M> -> fin<N>` widening via the shared omega solver.
+fn fin_bound_le(
+    left: &crate::common::types::DimExpr,
+    right: &crate::common::types::DimExpr,
+) -> bool {
+    let (Some(left), Some(right)) = (
+        crate::common::omega::AffineExpr::from_dim(left),
+        crate::common::omega::AffineExpr::from_dim(right),
+    ) else {
+        return false;
+    };
+    let ctx = crate::common::omega::OmegaContext::new();
+    ctx.entails_le(&left, &right) == crate::common::omega::SolveResult::True
 }
 
 /// v0.x: 在顶层（不进入嵌套 `<...>`）按 ',' 分割字符串。

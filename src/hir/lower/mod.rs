@@ -15,7 +15,7 @@
     clippy::useless_conversion
 )]
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
@@ -35,6 +35,7 @@ use crate::hir::program::HirProgram;
 use crate::hir::scope::MacroScopeSet;
 use crate::hir::span::HirSpan;
 use crate::hir::type_syntax::TypeCtx;
+use crate::hir::where_clause::WherePredicate;
 use crate::syntax::SyntaxKind;
 use crate::syntax::green::GreenNode;
 use crate::syntax::red::{SyntaxElement, SyntaxNode, SyntaxToken};
@@ -68,11 +69,14 @@ pub struct Lower<'a> {
     generic_params: Vec<String>,
     /// 本程序已声明的 effect 标签；函数类型效果行解析据此区分标签与元组分隔符。
     effect_names: HashSet<String>,
+    /// P6-3C declaration-keyed `where` dimension guards.
+    where_predicates: BTreeMap<String, Vec<WherePredicate>>,
 }
 
 mod expr;
 mod stmt;
 mod type_ref;
+mod where_clause;
 
 use stmt::is_expr_kind;
 
@@ -95,6 +99,7 @@ impl<'a> Lower<'a> {
             expr_depth: 0,
             generic_params: Vec::new(),
             effect_names: HashSet::new(),
+            where_predicates: BTreeMap::new(),
         }
     }
 
@@ -360,6 +365,28 @@ pub(crate) fn parse_hir_from_cst(
 }
 
 impl Lower<'_> {
+    fn record_where_clause(&mut self, node: &SyntaxNode, key: String) {
+        let clause = node
+            .children()
+            .into_iter()
+            .find_map(|element| match element {
+                SyntaxElement::Node(child) if child.kind() == SyntaxKind::WhereClause => {
+                    Some(child)
+                }
+                _ => None,
+            });
+        let Some(clause) = clause else {
+            return;
+        };
+        match where_clause::parse_where_clause_node(clause.as_ref()) {
+            Ok(predicates) if !predicates.is_empty() => {
+                self.where_predicates.insert(key, predicates);
+            }
+            Ok(_) => {}
+            Err(message) => self.fail(clause.as_ref(), &message),
+        }
+    }
+
     fn seed_effect_names(&mut self, root: &Arc<SyntaxNode>) {
         let mut stack = vec![Arc::clone(root)];
         while let Some(node) = stack.pop() {
@@ -389,6 +416,7 @@ fn lower_hir_from_root(
     let stmts = lower.lower_stmt_list(root);
     if lower.errors.is_empty() {
         let mut program = HirProgram::new(stmts);
+        program.where_predicates = lower.where_predicates;
         for diagnostic in lower.diagnostics {
             program.push_diagnostic(diagnostic);
         }

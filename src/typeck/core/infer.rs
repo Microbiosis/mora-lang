@@ -4,13 +4,10 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::common::results::CastKind;
-use crate::common::types::{
-    DimExpr, DimOp, EffectRow, GenericParamKind, ShapeType, Type, TypeHint, TypeId, TypeVarId,
-};
+use crate::common::types::{DimExpr, DimOp, ShapeType, Type, TypeHint, TypeId, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
-use crate::hir::{
-    HirExpr, HirExprKind, HirParam, HirProgram, HirSliceAxis, HirStmt, HirStmtKind, NodeIdRef,
-};
+use crate::hir::{HirExpr, HirExprKind, HirParam, HirSliceAxis, HirStmt, HirStmtKind, NodeIdRef};
+use crate::typeck::rules::effects::{closure_receiver_types, effect_row_only};
 use crate::typeck::rules::tensor::{
     self as tensor_rules, MethodOutcome, RuleConstraint, RuleOutcome, SliceAxisRule, TensorRule,
 };
@@ -22,17 +19,13 @@ use crate::typeck::solver::unify::{
 use super::branch::{
     BranchJoin, EqualityRule, decide_branch_join, decide_equality, join_branch_with_nil,
 };
-use super::generalize::generalize_scheme;
 use super::type_util::{
     ElementMismatch, arrow_signature, collect_shape_symbols, constant_int, dict_key_text,
-    impl_receiver_matches, is_arithmetic_op, is_covered_type, is_generalizable_value, is_meta,
-    is_numeric, is_open_operand, is_rule_result_usable, is_unknown_like, list_element_join,
-    literal_type, promote_numeric_rule, receiver_type_generics, substitute_type_params,
+    dim_param_names, impl_receiver_matches, is_arithmetic_op, is_covered_type, is_meta, is_numeric,
+    is_open_operand, is_rule_result_usable, is_unknown_like, list_element_join, literal_type,
+    promote_numeric_rule, quantify_fn_scheme, receiver_type_generics, substitute_type_params,
 };
-use super::{
-    Binding, BranchSide, Callable, Checker, CoreError, FnSignature, MethodSignature,
-    PendingCastConclusion,
-};
+use super::{Binding, BranchSide, Checker, CoreError, MethodSignature, PendingCastConclusion};
 
 impl Checker<'_> {
     /// Infer an expression and return its structural arena identity.
@@ -338,44 +331,15 @@ impl Checker<'_> {
     /// `Index` under the container's subscript type.
     ///
     /// `list<T>[int] -> T`, `dict<K, V>[K] -> V | nil`, `string[int] -> char`,
-    /// `bytes[int] -> int`, `tuple[const_i] -> Ti`. The subscript operand is
-    /// checked against the container's index type instead of being inferred and
-    /// discarded, so a `float`/`string` subscript on a list is a static error and a
-    /// dict subscript must match the declared key type unless the key is the
-    /// explicit dynamic `any` boundary.
+    /// `bytes[int] -> int`, `tuple[const_i] -> Ti`. The subscript expression is
+    /// inferred for its own diagnostic coverage but its type is deliberately not
+    /// constrained: D3/D320/D361 fix float truncation and runtime `cannot index`
+    /// errors for mismatched keys, so the static layer stays lenient here (the
+    /// legacy checker applied no subscript type constraint).
     fn infer_index(&mut self, object: &HirExpr, index: &HirExpr) -> Result<Type, CoreError> {
         let object_ty = self.infer_expr(object)?;
-        let index_ty = self.infer_expr(index)?;
+        let _index_ty = self.infer_expr(index)?;
         let resolved = self.apply(&object_ty);
-        match &resolved {
-            Type::List(_) | Type::String | Type::Bytes => {
-                self.constrain_subtype_or_recover(
-                    index_ty,
-                    Type::Int,
-                    index.span.span,
-                    Some("下标必须是 int".to_string()),
-                )?;
-            }
-            Type::Tuple(_) => {
-                self.constrain_subtype_or_recover(
-                    index_ty,
-                    Type::Int,
-                    index.span.span,
-                    Some("元组下标必须是 int".to_string()),
-                )?;
-            }
-            Type::Dict(key, _)
-                if !crate::typeck::rules::builtins::dict_key_dispatch_is_dynamic(key) =>
-            {
-                self.constrain_subtype_or_recover(
-                    index_ty,
-                    (**key).clone(),
-                    index.span.span,
-                    Some("字典下标必须是键类型".to_string()),
-                )?;
-            }
-            _ => {}
-        }
         Ok(match &resolved {
             Type::List(element) => (**element).clone(),
             Type::Dict(_, value) => crate::typeck::rules::builtins::dict_index_type(value),
@@ -1558,17 +1522,11 @@ impl Checker<'_> {
 impl Checker<'_> {
     pub(super) fn infer_closure(
         &mut self,
-        _type_params: &[String],
+        type_params: &[String],
         params: &[HirParam],
         body: &HirStmt,
         span: Span,
     ) -> Result<Type, CoreError> {
-        if params.iter().any(|param| param.default.is_some()) {
-            return Err(CoreError::unsupported_stmt(
-                span,
-                "closure default parameters are not supported by the bidirectional core",
-            ));
-        }
         let mut param_types = Vec::with_capacity(params.len());
         for param in params {
             let ty = match &param.type_hint {
@@ -1577,21 +1535,89 @@ impl Checker<'_> {
             };
             param_types.push(ty);
         }
-        let ret = self.fresh_meta();
+        let ret_target = self.fresh_meta();
+        let mut signature_types: Vec<Type> = param_types.clone();
+        signature_types.push(ret_target.clone());
+        let dim_params = dim_param_names(type_params, &signature_types);
         self.env.push_scope();
-        for (param, ty) in params.iter().zip(&param_types) {
-            self.env.define(param.name.clone(), ty.clone());
+        let saved_grad = self.grad_tracked_tensors.clone();
+        let saved_views = self.view_aliased_tensors.clone();
+        let saved_aliased = self.aliased_source_tensors.clone();
+        for param in params {
+            self.grad_tracked_tensors.remove(&param.name);
+            self.view_aliased_tensors.remove(&param.name);
+            self.aliased_source_tensors.remove(&param.name);
         }
-        self.return_targets.push(ret.clone());
-        let body_result = self.check_stmt(body, &ret);
+        let saved_const_params = std::mem::replace(
+            &mut self.active_const_params,
+            dim_params.iter().cloned().collect(),
+        );
+        for name in &dim_params {
+            if self.lookup(name).is_none() {
+                self.bind_current(
+                    name.to_string(),
+                    Binding {
+                        mutable: false,
+                        ty: Type::Int,
+                        callable: None,
+                    },
+                );
+            }
+        }
+        for (param, ty) in params.iter().zip(param_types.iter()) {
+            self.validate_type_annotation_kinds(ty, body.span.span);
+            if let Some(default) = &param.default {
+                let default_ty = self.infer_or_recover(default);
+                if !is_unknown_like(&default_ty)
+                    && is_covered_type(&default_ty)
+                    && !is_unknown_like(ty)
+                    && is_covered_type(ty)
+                {
+                    let _ = self.constrain_subtype_hm(
+                        default_ty,
+                        ty.clone(),
+                        default.span.span,
+                        Some(format!(
+                            "default value for parameter '{}' must match its parameter type",
+                            param.name
+                        )),
+                    );
+                }
+            }
+            self.bind_current(
+                param.name.clone(),
+                Binding {
+                    mutable: false,
+                    ty: ty.clone(),
+                    callable: None,
+                },
+            );
+        }
+        self.return_targets.push(ret_target.clone());
+        let body_ty = self.infer_stmt_or_recover(body);
         self.return_targets.pop();
         self.env.pop_scope();
-        body_result?;
-
-        let arrow = Type::curried_arrow(&param_types, ret, &EffectRow::Empty);
-        let arrow = self.apply(&arrow);
+        self.active_const_params = saved_const_params;
+        self.grad_tracked_tensors = saved_grad;
+        self.view_aliased_tensors = saved_views;
+        self.aliased_source_tensors = saved_aliased;
+        if !is_unknown_like(&body_ty)
+            && is_covered_type(&body_ty)
+            && !is_unknown_like(&ret_target)
+            && is_covered_type(&ret_target)
+        {
+            let _ = self.constrain_subtype_hm(
+                body_ty.clone(),
+                ret_target,
+                body.span.span,
+                Some("闭包体的值类型必须与返回类型相容".to_string()),
+            );
+        }
+        let implicit = closure_receiver_types(self.effect_locals(), params);
+        let row = effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit);
+        let arrow = self.apply(&Type::curried_arrow(&param_types, body_ty, &row));
         let free = self.env_free_vars_excluding(None);
-        Ok(generalize_scheme(&arrow, &free))
+        Ok(quantify_fn_scheme(&arrow, type_params, &free))
     }
 
     pub(super) fn infer_stmt(&mut self, stmt: &HirStmt) -> Result<Type, CoreError> {
@@ -1730,228 +1756,5 @@ impl Checker<'_> {
         })();
         self.env.pop_scope();
         result
-    }
-
-    pub(super) fn infer_let(
-        &mut self,
-        stmt: &HirStmt,
-        expected: Option<&Type>,
-    ) -> Result<Type, CoreError> {
-        let HirStmtKind::Let {
-            name,
-            mutable,
-            type_hint,
-            value,
-            init_body,
-        } = &stmt.kind
-        else {
-            return Err(CoreError::malformed(
-                stmt.span.span,
-                "let inference requires a let statement",
-            ));
-        };
-        if init_body.is_some() {
-            return Err(CoreError::unsupported_stmt(
-                stmt.span.span,
-                "let initialization blocks are not supported by the bidirectional core",
-            ));
-        }
-        let annotation = match type_hint {
-            Some(hint) => Some(self.annotation_type(hint, stmt.span.span)?),
-            None => None,
-        };
-        let value_ty = match (value, annotation.as_ref(), expected) {
-            (Some(expr), Some(ty), _) => {
-                self.check_expr(expr, ty)?;
-                ty.clone()
-            }
-            (Some(expr), None, Some(ty)) => {
-                self.check_expr(expr, ty)?;
-                ty.clone()
-            }
-            (Some(expr), None, None) => self.infer_expr(expr)?,
-            (None, _, _) => Type::Nil,
-        };
-        let binding_ty = match annotation.as_ref() {
-            Some(ty) => ty.clone(),
-            None => value_ty.clone(),
-        };
-        let value_ty = self.apply(&value_ty);
-        let resolved_binding = self.apply(&binding_ty);
-        let scheme = if value.as_ref().is_some_and(is_generalizable_value) {
-            let free = self.env_free_vars_excluding(None);
-            generalize_scheme(&resolved_binding, &free)
-        } else {
-            resolved_binding
-        };
-        let binding_id = self.arena.intern(scheme.clone());
-        self.record_binding(stmt.id(), binding_id);
-        self.bind_current(
-            name.clone(),
-            Binding {
-                mutable: *mutable,
-                ty: scheme,
-                callable: None,
-            },
-        );
-        if let Some(expected) = expected {
-            self.constrain_subtype_or_recover(
-                value_ty.clone(),
-                expected.clone(),
-                stmt.span.span,
-                None,
-            )?;
-        }
-        Ok(value_ty)
-    }
-
-    pub(super) fn predeclare_program(&mut self, program: &HirProgram) -> Result<(), CoreError> {
-        if program.has_diagnostics() {
-            let span = program
-                .stmts
-                .first()
-                .map_or_else(Span::default, |stmt| stmt.span.span);
-            return Err(CoreError::malformed(
-                span,
-                "HirProgram contains production diagnostics",
-            ));
-        }
-        for stmt in &program.stmts {
-            match &stmt.kind {
-                HirStmtKind::FnDef { .. } => self.prepare_fn_def(stmt)?,
-                HirStmtKind::Public { decl, .. }
-                    if matches!(decl.kind, HirStmtKind::FnDef { .. }) =>
-                {
-                    self.prepare_fn_def(decl)?;
-                }
-                _ => {}
-            }
-        }
-        Ok(())
-    }
-
-    fn prepare_fn_def(&mut self, stmt: &HirStmt) -> Result<(), CoreError> {
-        let HirStmtKind::FnDef {
-            name,
-            type_params: _,
-            param_kinds,
-            params,
-            return_type,
-            effect_annotation,
-            ..
-        } = &stmt.kind
-        else {
-            return Err(CoreError::malformed(
-                stmt.span.span,
-                "function preparation requires a function definition",
-            ));
-        };
-        if self.fn_signatures.contains_key(name) {
-            return Err(CoreError::malformed(
-                stmt.span.span,
-                format!("duplicate function definition `{name}`"),
-            ));
-        }
-        if param_kinds
-            .iter()
-            .any(|(_, kind)| *kind != GenericParamKind::Type)
-        {
-            return Err(CoreError::unsupported_stmt(
-                stmt.span.span,
-                "non-type function generic parameters are not supported by the bidirectional core",
-            ));
-        }
-        if params.iter().any(|param| param.default.is_some()) {
-            return Err(CoreError::unsupported_stmt(
-                stmt.span.span,
-                "function default parameters are not supported by the bidirectional core",
-            ));
-        }
-        let mut param_types = Vec::with_capacity(params.len());
-        let mut checked_params = Vec::with_capacity(params.len());
-        for param in params {
-            let (ty, checked) = match &param.type_hint {
-                Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
-                None => (self.fresh_meta(), false),
-            };
-            param_types.push(ty);
-            checked_params.push(checked);
-        }
-        let (ret, checked_return) = match return_type {
-            Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
-            None => (self.fresh_meta(), false),
-        };
-        let effect_row = crate::typeck::rules::effects::normalize(
-            &effect_annotation.clone().unwrap_or(EffectRow::Empty),
-        );
-        let provisional = Type::curried_arrow(&param_types, ret.clone(), &effect_row);
-        let callable = Callable {
-            arity: params.len(),
-            required: params.len(),
-            checked_params,
-            checked_return,
-        };
-        self.fn_signatures.insert(
-            name.clone(),
-            FnSignature {
-                params: param_types,
-                ret,
-                type_params: Vec::new(),
-                param_kinds: param_kinds.clone(),
-                effect_row,
-            },
-        );
-        self.bind_base(
-            name.clone(),
-            Binding {
-                mutable: false,
-                ty: provisional,
-                callable: Some(callable),
-            },
-        );
-        Ok(())
-    }
-
-    pub(super) fn infer_fn_def(&mut self, stmt: &HirStmt) -> Result<Type, CoreError> {
-        let HirStmtKind::FnDef {
-            name, params, body, ..
-        } = &stmt.kind
-        else {
-            return Err(CoreError::malformed(
-                stmt.span.span,
-                "function inference requires a function definition",
-            ));
-        };
-        if !self.fn_signatures.contains_key(name) {
-            self.prepare_fn_def(stmt)?;
-        }
-        let signature = self
-            .fn_signatures
-            .get(name)
-            .cloned()
-            .expect("prepared function signature must exist");
-        self.env.push_scope();
-        for (param, ty) in params.iter().zip(&signature.params) {
-            // A default value is a real expression in the function's scope; it must
-            // be visited (against the parameter type) so it gets a checked conclusion.
-            if let Some(default) = &param.default {
-                let _ = self.check_or_recover(default, ty);
-            }
-            self.env.define(param.name.clone(), ty.clone());
-        }
-        self.return_targets.push(signature.ret.clone());
-        let body_result = self.check_stmt(body, &signature.ret);
-        self.return_targets.pop();
-        self.env.pop_scope();
-        body_result?;
-
-        let arrow = Type::curried_arrow(&signature.params, signature.ret, &signature.effect_row);
-        let arrow = self.apply(&arrow);
-        let free = self.env_free_vars_excluding(Some(name));
-        let scheme = generalize_scheme(&arrow, &free);
-        self.env.define(name.clone(), scheme.clone());
-        let binding_id = self.arena.intern(scheme.clone());
-        self.record_binding(stmt.id(), binding_id);
-        Ok(scheme)
     }
 }

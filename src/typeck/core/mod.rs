@@ -332,6 +332,8 @@ pub(super) struct FnSignature {
     pub(super) type_params: Vec<String>,
     pub(super) param_kinds: Vec<(String, GenericParamKind)>,
     pub(super) effect_row: EffectRow,
+    /// Direct-call contract captured at prescan and refreshed after body inference.
+    pub(super) callable: Callable,
 }
 
 /// Nominal `struct` field layout.

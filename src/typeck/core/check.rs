@@ -99,10 +99,32 @@ impl Checker<'_> {
                 Ok(self.apply(&expected_resolved))
             }
             HirExprKind::List(items) => match &expected_resolved {
-                Type::List(element) => {
+                Type::List(element)
+                    if items
+                        .iter()
+                        .any(|item| matches!(item.kind, HirExprKind::Closure { .. })) =>
+                {
                     for item in items {
                         self.check_expr(item, element)?;
                     }
+                    Ok(self.apply(&expected_resolved))
+                }
+                Type::List(_) => {
+                    let (element, mismatch) = self.infer_homogeneous_elements(items.iter())?;
+                    if let Some(mismatch) = mismatch {
+                        self.report_homogeneity_mismatch(mismatch, None);
+                        return Ok(Type::Unknown);
+                    }
+                    if super::type_util::is_unknown_like(&element) {
+                        return Ok(Type::Unknown);
+                    }
+                    let actual = Type::List(Box::new(element));
+                    self.constrain_subtype_or_recover(
+                        actual,
+                        expected_resolved.clone(),
+                        expr.span.span,
+                        None,
+                    )?;
                     Ok(self.apply(&expected_resolved))
                 }
                 _ => self.check_via_infer(expr, &expected_resolved),
@@ -115,10 +137,39 @@ impl Checker<'_> {
                         expr.span.span,
                         None,
                     )?;
-                    for (entry_key, entry_value) in entries {
+                    for (entry_key, _) in entries {
                         self.record_dict_key(entry_key);
-                        self.check_expr(entry_value, value)?;
                     }
+                    if entries
+                        .iter()
+                        .any(|(_, value)| matches!(value.kind, HirExprKind::Closure { .. }))
+                    {
+                        for (_, entry_value) in entries {
+                            self.check_expr(entry_value, value)?;
+                        }
+                        return Ok(self.apply(&expected_resolved));
+                    }
+                    let (value_ty, mismatch) =
+                        self.infer_homogeneous_elements(entries.iter().map(|(_, value)| value))?;
+                    if let Some(mismatch) = mismatch {
+                        let index = mismatch.index;
+                        let key = entries
+                            .get(index)
+                            .map(|(key, _)| super::type_util::dict_key_text(key))
+                            .unwrap_or_else(|| "<key>".to_string());
+                        self.report_homogeneity_mismatch(mismatch, Some(key));
+                        return Ok(Type::Unknown);
+                    }
+                    if super::type_util::is_unknown_like(&value_ty) {
+                        return Ok(Type::Unknown);
+                    }
+                    let actual = Type::Dict(Box::new(Type::String), Box::new(value_ty));
+                    self.constrain_subtype_or_recover(
+                        actual,
+                        expected_resolved.clone(),
+                        expr.span.span,
+                        None,
+                    )?;
                     Ok(self.apply(&expected_resolved))
                 }
                 _ => self.check_via_infer(expr, &expected_resolved),

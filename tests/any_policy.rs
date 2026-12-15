@@ -527,8 +527,8 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
-        ("src/typeck/core/infer.rs", 400, "Type::Any"),
-        ("src/typeck/core/infer.rs", 421, "return Ok(Type::Any);"),
+        ("src/typeck/core/infer.rs", 364, "Type::Any"),
+        ("src/typeck/core/infer.rs", 385, "return Ok(Type::Any);"),
         ("src/typeck/core/unpack.rs", 154, "Type::Any => {"),
         ("src/typeck/core/unpack.rs", 212, "DeviceType::Any => {"),
         (

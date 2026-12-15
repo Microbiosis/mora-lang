@@ -5726,10 +5726,10 @@
       "related_item": "Phase 6 P6-6 / ADR §6.1"
     },
     {
-      "test_name": "tests/bidirectional_typeck.rs::core_rejects_non_int_list_subscript_and_mismatched_dict_key",
+      "test_name": "tests/bidirectional_typeck.rs::core_index_subscripts_stay_dynamic_like_runtime_lookup",
       "category": "added",
       "added_kind": "new_coverage",
-      "reason": "Phase 6 P6-6 adds the subscript rule: list subscripts must be int and dict subscripts must match the declared key type.",
+      "reason": "Phase 6 P6-6 pins the D3/D320/D361 subscript contract: the core infers subscript operands without constraining their types (float truncation and runtime `cannot index` diagnostics stay authoritative).",
       "related_item": "Phase 6 P6-6 / ADR §6.1"
     },
     {

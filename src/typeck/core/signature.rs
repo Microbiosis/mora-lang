@@ -1,6 +1,6 @@
 //! Two-stage function/trait/impl signature registration, generalization, and deferred numeric solving.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use crate::common::Span;
 use crate::common::results::MethodReturnKey;
@@ -82,6 +82,7 @@ impl Checker<'_> {
                 type_params: type_params.to_vec(),
                 param_kinds: param_kinds.to_vec(),
                 effect_row,
+                callable: callable.clone(),
             },
         );
         self.bind_base(
@@ -602,6 +603,46 @@ impl Checker<'_> {
 
     pub(super) fn defer_numeric(&mut self, constraint: SpannedConstraint) {
         self.pending_numerics.push(constraint);
+    }
+
+    /// Move deferred numeric constraints that mention a scheme's quantified
+    /// variables onto the binding so every call site instantiates them at its
+    /// own span (legacy `defer_scheme_numerics`).
+    pub(super) fn defer_scheme_numerics(&mut self, name: &str, quantified: &HashSet<TypeVarId>) {
+        let quantified: HashSet<TypeVarId> = quantified
+            .iter()
+            .filter(|var| matches!(var, TypeVarId::Meta(_)))
+            .cloned()
+            .collect();
+        let mut pending: Vec<SpannedConstraint> = std::mem::take(&mut self.pending_numerics);
+        pending.extend(std::mem::take(&mut self.inference.constraints));
+        let mut scheme_constraints: Vec<SpannedConstraint> = Vec::new();
+        let mut solve_now: Vec<SpannedConstraint> = Vec::new();
+        for mut sc in pending {
+            if let Constraint::Numeric(ref mut binary) = sc.kind {
+                *binary.left = self.inference.subst.apply(&binary.left);
+                *binary.right = self.inference.subst.apply(&binary.right);
+                binary.result = binary
+                    .result
+                    .as_ref()
+                    .map(|result| Box::new(self.inference.subst.apply(result)));
+            }
+            if matches!(sc.kind, Constraint::Numeric(_))
+                && crate::typeck::solver::unify::constraint_mentions_any(&sc.kind, &quantified)
+            {
+                scheme_constraints.push(sc);
+            } else {
+                solve_now.push(sc);
+            }
+        }
+        if scheme_constraints.is_empty() {
+            self.inference.let_schemes.remove(name);
+        } else {
+            self.inference
+                .let_schemes
+                .insert(name.to_string(), scheme_constraints);
+        }
+        self.solve_constraint_list(solve_now);
     }
 
     pub(super) fn flush_numerics(&mut self) {

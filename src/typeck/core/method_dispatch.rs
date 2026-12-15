@@ -39,11 +39,36 @@ impl Checker<'_> {
             });
             return Some(Type::Unknown);
         };
-        let Some(signature) = self.inference.effect_signatures.get(label).cloned() else {
+        let Some(mut signature) = self.inference.effect_signatures.get(label).cloned() else {
             // No seeded ambient signature for this label: the result type is simply
             // not known yet, so leave one open metavariable instead of `any`.
             return Some(self.fresh_meta());
         };
+        // Ambient signatures may carry rigid element variables (`rand_choice` /
+        // `shuffle` use `'T`): instantiate them per call site, mirroring the
+        // polymorphic effect signature instead of leaking `'T` to users.
+        let mut mapping: HashMap<String, Type> = HashMap::new();
+        for ty in signature
+            .params
+            .iter()
+            .chain(std::iter::once(&signature.result))
+        {
+            for var in crate::typeck::solver::generalize::collect_free_vars(ty) {
+                if let TypeVarId::Rigid(name) = var
+                    && !mapping.contains_key(&name)
+                {
+                    mapping.insert(name, self.fresh_meta());
+                }
+            }
+        }
+        if !mapping.is_empty() {
+            signature.params = signature
+                .params
+                .iter()
+                .map(|ty| substitute_type_params(ty, &mapping))
+                .collect();
+            signature.result = substitute_type_params(&signature.result, &mapping);
+        }
         if signature.params.len() != arg_types.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
                 expected: signature.params.len(),

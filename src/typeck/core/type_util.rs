@@ -9,6 +9,7 @@ use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
 use crate::common::{BinaryOp, Literal, Span};
 use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind};
 use crate::typeck::rules::tensor::{self as tensor_rules, StaticValue};
+use crate::typeck::solver::env as hm_env;
 
 /// list/dict 不同质元素的判定结果（诊断用；index 为元素序号）。
 #[derive(Debug, Clone)]
@@ -314,6 +315,40 @@ pub(crate) fn arrow_signature(ty: &Type, arity: usize) -> Option<(Vec<Type>, Typ
         return None;
     }
     Some((params, current))
+}
+
+/// Quantify a function/closure arrow: explicit generic parameters plus every
+/// type variable not bound by the enclosing environment (metavariables are
+/// covered through the shared scheme generalization rule).
+pub(crate) fn quantify_fn_scheme(
+    arrow: &Type,
+    type_params: &[String],
+    free_in_env: &[TypeVarId],
+) -> Type {
+    let scheme = super::generalize::generalize_scheme(arrow, free_in_env);
+    let (mut vars, inner) = match scheme {
+        Type::ForAll(vars, inner) => (vars, *inner),
+        other => (Vec::new(), other),
+    };
+    for param in type_params {
+        let var = TypeVarId::Rigid(param.clone());
+        if !vars.contains(&var) {
+            vars.push(var);
+        }
+    }
+    for var in hm_env::collect_type_vars(&inner) {
+        if free_in_env.contains(&var) || vars.contains(&var) {
+            continue;
+        }
+        vars.push(var);
+    }
+    vars.sort();
+    vars.dedup();
+    if vars.is_empty() {
+        inner
+    } else {
+        Type::ForAll(vars, Box::new(inner))
+    }
 }
 
 // ─── 类型替换 ──────────────────────────────────────────────────────

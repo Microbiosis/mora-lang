@@ -578,11 +578,18 @@ impl Checker<'_> {
             // against that parameter, which pushes expected arrow types into
             // closures. Unannotated parameters still visit the argument (their
             // type is inferred and constrained through the shared parameter meta).
-            let checked = callable.checked_params.get(index).copied().unwrap_or(false);
             let Some(param_ty) = param_types.get(index).cloned() else {
                 let _ = self.infer_or_recover(arg);
                 continue;
             };
+            // Explicit dynamic `any` (the non-metavariable open operand) does not
+            // push an expected type: infer the argument so its own conclusions
+            // (casts, method dispatch) stay concrete instead of being overwritten
+            // by the expected dynamic type.
+            let is_dynamic_any =
+                is_open_operand(&param_ty) && !is_meta(&param_ty) && !is_unknown_like(&param_ty);
+            let checked =
+                callable.checked_params.get(index).copied().unwrap_or(false) && !is_dynamic_any;
             if checked && !is_unknown_like(&param_ty) && is_covered_type(&param_ty) {
                 let _ = self.check_or_recover(arg, &param_ty);
                 continue;

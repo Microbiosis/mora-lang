@@ -536,3 +536,444 @@ impl Checker<'_> {
         }
     }
 }
+
+impl Checker<'_> {
+    pub(super) fn infer_let(
+        &mut self,
+        stmt: &HirStmt,
+        expected: Option<&Type>,
+    ) -> Result<Type, CoreError> {
+        let HirStmtKind::Let {
+            name,
+            mutable,
+            type_hint,
+            value,
+            init_body,
+        } = &stmt.kind
+        else {
+            return Err(CoreError::malformed(
+                stmt.span.span,
+                "let inference requires a let statement",
+            ));
+        };
+        if let Some(init_body) = init_body {
+            let _ = self.infer_stmt_or_recover(init_body);
+            self.bind_current(
+                name.clone(),
+                Binding {
+                    mutable: *mutable,
+                    ty: Type::Unknown,
+                    callable: None,
+                },
+            );
+            let unknown_id = self.arena.intern(Type::Unknown);
+            self.record_binding(stmt.id(), unknown_id);
+            self.flush_numerics();
+            return Ok(Type::Unknown);
+        }
+        let annotation = match type_hint {
+            Some(hint) => {
+                let ty = self.annotation_type(hint, stmt.span.span)?;
+                let value_span = value.as_ref().map_or(stmt.span.span, |expr| expr.span.span);
+                self.validate_type_annotation_kinds(&ty, value_span);
+                Some(ty)
+            }
+            None => None,
+        };
+        let value_ty = match value {
+            Some(expr) => match annotation.as_ref() {
+                Some(ty) => self.check_expr(expr, ty)?,
+                None => self.infer_expr(expr)?,
+            },
+            None => Type::Nil,
+        };
+        match value {
+            Some(HirExpr {
+                kind: HirExprKind::Closure { params, .. },
+                ..
+            }) => {
+                self.fn_param_specs.insert(
+                    name.clone(),
+                    FnParamSpec {
+                        names: params.iter().map(|param| param.name.clone()).collect(),
+                        has_default: params.iter().map(|param| param.default.is_some()).collect(),
+                        min_arity: params
+                            .iter()
+                            .filter(|param| param.default.is_none())
+                            .count(),
+                    },
+                );
+            }
+            Some(HirExpr {
+                kind: HirExprKind::Variable(rhs),
+                ..
+            }) => {
+                if let Some(spec) = self.fn_param_specs.get(rhs).cloned() {
+                    self.fn_param_specs.insert(name.clone(), spec);
+                }
+            }
+            _ => {}
+        }
+        let free = self.env_free_vars_excluding(None);
+        let bound = match annotation.as_ref() {
+            Some(hint_ty) => {
+                let value_span = value.as_ref().map_or(stmt.span.span, |expr| expr.span.span);
+                if is_covered_type(hint_ty) {
+                    if let Type::TraitObject { trait_name, .. } = hint_ty
+                        && value.is_some()
+                    {
+                        self.validate_dyn_trait_coercion(&value_ty, trait_name, value_span);
+                    }
+                    if value.is_some() && !is_unknown_like(&value_ty) && is_covered_type(&value_ty)
+                    {
+                        let _ = self.constrain_subtype_or_recover(
+                            value_ty.clone(),
+                            hint_ty.clone(),
+                            value_span,
+                            Some("let 的类型注解与初始值类型不一致".to_string()),
+                        )?;
+                    }
+                    let resolved = self.apply(hint_ty);
+                    self.flush_numerics();
+                    crate::typeck::solver::generalize::generalize(&resolved, &free)
+                } else {
+                    self.flush_numerics();
+                    Type::Unknown
+                }
+            }
+            None => {
+                if is_unknown_like(&value_ty) {
+                    self.flush_numerics();
+                    Type::Unknown
+                } else if value.as_ref().is_some_and(is_generalizable_value) {
+                    let resolved = self.apply(&value_ty);
+                    let scheme = crate::typeck::solver::generalize::generalize(&resolved, &free);
+                    let quantified: HashSet<TypeVarId> = match &scheme {
+                        Type::ForAll(vars, _) => vars.iter().cloned().collect(),
+                        _ => HashSet::new(),
+                    };
+                    self.defer_scheme_numerics(name, &quantified);
+                    scheme
+                } else {
+                    self.flush_numerics();
+                    self.apply(&value_ty)
+                }
+            }
+        };
+        if let Some(expr) = value {
+            self.update_tensor_resource_flags(name, expr);
+            if let HirExprKind::Call {
+                callee: HirCallee::Name(callee),
+                args,
+                ..
+            } = &expr.kind
+                && callee == "memory_pool"
+            {
+                match args.first().and_then(static_int_literal) {
+                    Some(quota) if quota > 0 => {
+                        self.pool_byte_quotas.insert(name.clone(), quota as usize);
+                    }
+                    _ => {
+                        self.pool_byte_quotas.remove(name);
+                    }
+                }
+            } else {
+                self.pool_byte_quotas.remove(name);
+            }
+        }
+        self.bind_current(
+            name.clone(),
+            Binding {
+                mutable: *mutable,
+                ty: bound.clone(),
+                callable: None,
+            },
+        );
+        let binding_id = self.arena.intern(bound.clone());
+        self.record_binding(stmt.id(), binding_id);
+        let result_ty = if value.is_some() { bound } else { Type::Nil };
+        if let Some(expected) = expected
+            && !is_unknown_like(&result_ty)
+            && is_covered_type(&result_ty)
+        {
+            let _ = self.constrain_subtype_or_recover(
+                result_ty.clone(),
+                expected.clone(),
+                stmt.span.span,
+                None,
+            )?;
+        }
+        Ok(result_ty)
+    }
+
+    pub(super) fn predeclare_program(&mut self, program: &HirProgram) -> Result<(), CoreError> {
+        if program.has_diagnostics() {
+            let span = program
+                .stmts
+                .first()
+                .map_or_else(Span::default, |stmt| stmt.span.span);
+            return Err(CoreError::malformed(
+                span,
+                "HirProgram contains production diagnostics",
+            ));
+        }
+        for stmt in &program.stmts {
+            match &stmt.kind {
+                HirStmtKind::FnDef { .. } => self.prepare_fn_def(stmt)?,
+                HirStmtKind::Public { decl, .. }
+                    if matches!(decl.kind, HirStmtKind::FnDef { .. }) =>
+                {
+                    self.prepare_fn_def(decl)?;
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    fn prepare_fn_def(&mut self, stmt: &HirStmt) -> Result<(), CoreError> {
+        let HirStmtKind::FnDef {
+            name,
+            type_params,
+            param_kinds,
+            params,
+            return_type,
+            effect_annotation,
+            ..
+        } = &stmt.kind
+        else {
+            return Err(CoreError::malformed(
+                stmt.span.span,
+                "function preparation requires a function definition",
+            ));
+        };
+        if self.fn_signatures.contains_key(name) {
+            return Err(CoreError::malformed(
+                stmt.span.span,
+                format!("duplicate function definition `{name}`"),
+            ));
+        }
+        let mut param_types = Vec::with_capacity(params.len());
+        let mut checked_params = Vec::with_capacity(params.len());
+        for param in params {
+            let (ty, checked) = match &param.type_hint {
+                Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
+                None => (self.fresh_meta(), false),
+            };
+            param_types.push(ty);
+            checked_params.push(checked);
+        }
+        let (ret, checked_return) = match return_type {
+            Some(hint) => (self.annotation_type(hint, stmt.span.span)?, true),
+            None => (self.fresh_meta(), false),
+        };
+        let effect_row = crate::typeck::rules::effects::normalize(
+            &effect_annotation.clone().unwrap_or(EffectRow::Empty),
+        );
+        let provisional = Type::curried_arrow(&param_types, ret.clone(), &effect_row);
+        let required = params
+            .iter()
+            .filter(|param| param.default.is_none())
+            .count();
+        let callable = Callable {
+            arity: params.len(),
+            required,
+            checked_params,
+            checked_return,
+        };
+        self.fn_signatures.insert(
+            name.clone(),
+            FnSignature {
+                params: param_types,
+                ret,
+                type_params: type_params.clone(),
+                param_kinds: param_kinds.clone(),
+                effect_row,
+                callable: callable.clone(),
+            },
+        );
+        self.bind_base(
+            name.clone(),
+            Binding {
+                mutable: false,
+                ty: provisional,
+                callable: Some(callable),
+            },
+        );
+        Ok(())
+    }
+
+    pub(super) fn infer_fn_def(&mut self, stmt: &HirStmt) -> Result<Type, CoreError> {
+        let HirStmtKind::FnDef {
+            name, params, body, ..
+        } = &stmt.kind
+        else {
+            return Err(CoreError::malformed(
+                stmt.span.span,
+                "function inference requires a function definition",
+            ));
+        };
+        if !self.fn_signatures.contains_key(name) {
+            self.prepare_fn_def(stmt)?;
+        }
+        let signature = self
+            .fn_signatures
+            .get(name)
+            .cloned()
+            .expect("prepared function signature must exist");
+        let mut signature_types = signature.params.clone();
+        signature_types.push(signature.ret.clone());
+        let dim_params = dim_param_names(&signature.type_params, &signature_types);
+        self.active_fn_mut_stack.push((
+            params.iter().map(|param| param.name.clone()).collect(),
+            HashSet::new(),
+        ));
+        let saved_dtype_vars = self.active_dtype_vars.clone();
+        for (pname, kind) in &signature.param_kinds {
+            if *kind == GenericParamKind::DType {
+                self.active_dtype_vars.insert(pname.clone());
+            }
+        }
+        self.env.push_scope();
+        let saved_grad = self.grad_tracked_tensors.clone();
+        let saved_views = self.view_aliased_tensors.clone();
+        let saved_aliased = self.aliased_source_tensors.clone();
+        for param in params {
+            self.grad_tracked_tensors.remove(&param.name);
+            self.view_aliased_tensors.remove(&param.name);
+            self.aliased_source_tensors.remove(&param.name);
+        }
+        let saved_const_params = std::mem::replace(
+            &mut self.active_const_params,
+            dim_params.iter().cloned().collect(),
+        );
+        for name in &dim_params {
+            if self.lookup(name).is_none() {
+                self.bind_current(
+                    name.to_string(),
+                    Binding {
+                        mutable: false,
+                        ty: Type::Int,
+                        callable: None,
+                    },
+                );
+            }
+        }
+        for (param, ty) in params.iter().zip(&signature.params) {
+            self.validate_type_annotation_kinds(ty, body.span.span);
+            if let Some(default) = &param.default {
+                let default_ty = self.infer_or_recover(default);
+                if !is_unknown_like(&default_ty)
+                    && is_covered_type(&default_ty)
+                    && !is_unknown_like(ty)
+                    && is_covered_type(ty)
+                {
+                    let _ = self.constrain_subtype_hm(
+                        default_ty,
+                        ty.clone(),
+                        default.span.span,
+                        Some(format!(
+                            "default value for parameter '{}' must match its parameter type",
+                            param.name
+                        )),
+                    );
+                }
+            }
+            self.bind_current(
+                param.name.clone(),
+                Binding {
+                    mutable: false,
+                    ty: ty.clone(),
+                    callable: None,
+                },
+            );
+        }
+        self.validate_type_annotation_kinds(&signature.ret, body.span.span);
+        self.return_targets.push(signature.ret.clone());
+        let body_ty = self.infer_stmt_or_recover(body);
+        self.return_targets.pop();
+        self.env.pop_scope();
+        self.active_const_params = saved_const_params;
+        self.grad_tracked_tensors = saved_grad;
+        self.view_aliased_tensors = saved_views;
+        self.aliased_source_tensors = saved_aliased;
+        self.active_dtype_vars = saved_dtype_vars;
+        if let Some((_, mutated)) = self.active_fn_mut_stack.pop()
+            && !mutated.is_empty()
+        {
+            self.fn_mutates_tensor_params
+                .insert(name.to_string(), mutated);
+        }
+        if !is_unknown_like(&body_ty)
+            && is_covered_type(&body_ty)
+            && !is_unknown_like(&signature.ret)
+            && is_covered_type(&signature.ret)
+        {
+            let _ = self.constrain_subtype_hm(
+                body_ty,
+                signature.ret.clone(),
+                body.span.span,
+                Some("函数体的值类型必须与返回类型相容".to_string()),
+            );
+        }
+        let params_applied: Vec<Type> = signature.params.iter().map(|p| self.apply(p)).collect();
+        let ret_applied = self.apply(&signature.ret);
+        // A returned closure literal generalizes its metavariables into `ForAll`;
+        // HM functions are rank-1, so float those quantifiers into the function
+        // scheme. A call then returns a fresh monomorphic instance (ML value
+        // restriction for `let x = f()`).
+        let (ret_tail, ret_extra) = match ret_applied {
+            Type::ForAll(vars, inner) => (*inner, vars),
+            other => (other, Vec::new()),
+        };
+        let arrow = Type::curried_arrow(&params_applied, ret_tail.clone(), &signature.effect_row);
+        let free = self.env_free_vars_excluding(Some(name));
+        let mut scheme = quantify_fn_scheme(&arrow, &signature.type_params, &free);
+        if !ret_extra.is_empty() {
+            let (mut vars, inner) = match scheme {
+                Type::ForAll(vars, inner) => (vars, *inner),
+                other => (Vec::new(), other),
+            };
+            for var in ret_extra {
+                if !vars.contains(&var) {
+                    vars.push(var);
+                }
+            }
+            vars.sort();
+            vars.dedup();
+            scheme = Type::ForAll(vars, Box::new(inner));
+        }
+        let quantified: HashSet<TypeVarId> = match &scheme {
+            Type::ForAll(vars, _) => vars.iter().cloned().collect(),
+            _ => HashSet::new(),
+        };
+        self.defer_scheme_numerics(name, &quantified);
+        let mut callable = signature.callable.clone();
+        for (index, param) in params_applied.iter().enumerate() {
+            if callable.checked_params.get(index).copied().unwrap_or(false) {
+                continue;
+            }
+            if !is_unknown_like(param)
+                && is_covered_type(param)
+                && let Some(slot) = callable.checked_params.get_mut(index)
+            {
+                *slot = true;
+            }
+        }
+        if !callable.checked_return && !is_unknown_like(&ret_tail) && is_covered_type(&ret_tail) {
+            callable.checked_return = true;
+        }
+        self.bind_base(
+            name.clone(),
+            Binding {
+                mutable: false,
+                ty: scheme.clone(),
+                callable: Some(callable),
+            },
+        );
+        self.recorded_fn_returns.push((name.to_string(), ret_tail));
+        let binding_id = self.arena.intern(scheme.clone());
+        self.record_binding(stmt.id(), binding_id);
+        Ok(scheme)
+    }
+}

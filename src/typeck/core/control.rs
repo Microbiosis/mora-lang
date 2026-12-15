@@ -598,6 +598,24 @@ impl Checker<'_> {
                 }
                 None => expected_param.unwrap_or_else(|| self.fresh_meta()),
             };
+            if let Some(default) = &param.default {
+                let default_ty = self.infer_or_recover(default);
+                if !is_unknown_like(&default_ty)
+                    && is_covered_type(&default_ty)
+                    && !is_unknown_like(&ty)
+                    && is_covered_type(&ty)
+                {
+                    let _ = self.constrain_subtype_hm(
+                        default_ty,
+                        ty.clone(),
+                        default.span.span,
+                        Some(format!(
+                            "default value for parameter '{}' must match its parameter type",
+                            param.name
+                        )),
+                    );
+                }
+            }
             param_types.push(ty);
         }
         let ret = expected_ret;
@@ -610,7 +628,9 @@ impl Checker<'_> {
         self.return_targets.pop();
         self.env.pop_scope();
         body_result?;
-        let arrow = self.apply(&Type::curried_arrow(&param_types, ret, &EffectRow::Empty));
+        let implicit = closure_receiver_types(self.effect_locals(), params);
+        let row = effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit);
+        let arrow = self.apply(&Type::curried_arrow(&param_types, ret, &row));
         if type_params.is_empty() {
             return Ok(arrow);
         }
@@ -656,6 +676,11 @@ impl Checker<'_> {
                 named_args,
             } => {
                 let ty = self.infer_method_call(spawn_id, receiver, method, args, named_args, span);
+                self.constrain_subtype_or_recover(ty, inner.clone(), span, None)?;
+                self.apply(&inner)
+            }
+            HirSpawnTarget::Expr(expr) if matches!(expr.kind, HirExprKind::Closure { .. }) => {
+                let ty = self.infer_spawn_expression_target(expr);
                 self.constrain_subtype_or_recover(ty, inner.clone(), span, None)?;
                 self.apply(&inner)
             }

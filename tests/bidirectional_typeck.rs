@@ -768,23 +768,29 @@ let piped: int = 41 |> inc
 }
 
 #[test]
-fn core_rejects_non_int_list_subscript_and_mismatched_dict_key() {
+fn core_index_subscripts_stay_dynamic_like_runtime_lookup() {
+    // D3/D320/D361 fix the indexing contract at runtime: float subscripts
+    // truncate, and mismatched key kinds reach the runtime `cannot index`
+    // diagnostic. The static checker infers the subscript expression for its
+    // own coverage but does not constrain its type.
     let mut ids = NodeIdGen::new();
-    let list_src = "let xs: list<int> = [1, 2]\nlet bad = xs[\"one\"]\n";
+    let list_src = "let xs: list<int> = [1, 2]\nlet one = xs[\"one\"]\nlet truncated = xs[1.0]\n";
     let list_prog = mora::hir::parse_hir(list_src, &mut ids).expect("parse");
     let list_out = mora::typeck::core::check_program(&list_prog);
     assert!(
-        !list_out.errors.is_empty(),
-        "a string subscript on list<int> must be rejected"
+        list_out.errors.is_empty(),
+        "subscripts follow the D3 runtime contract: {:?}",
+        list_out.errors
     );
 
     let mut ids2 = NodeIdGen::new();
-    let dict_src = "let d: dict<string, int> = {\"k\": 1}\nlet bad = d[1]\n";
+    let dict_src = "let d: dict<string, int> = {\"k\": 1}\nlet maybe = d[1]\n";
     let dict_prog = mora::hir::parse_hir(dict_src, &mut ids2).expect("parse");
     let dict_out = mora::typeck::core::check_program(&dict_prog);
     assert!(
-        !dict_out.errors.is_empty(),
-        "an int subscript on dict<string, int> must be rejected"
+        dict_out.errors.is_empty(),
+        "dict subscripts follow the D3 runtime contract: {:?}",
+        dict_out.errors
     );
 }
 

@@ -4,14 +4,43 @@
 //! 本表只含中立元数据，typeck-only 方法规则留在 `typeck::methods::registry`。
 
 use super::Signature;
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeVarId};
+
+/// A scheme's rigid type variable used as a call-site fresh-variable template.
+fn rigid(name: &str) -> Type {
+    Type::TypeVar(TypeVarId::Rigid(name.to_string()))
+}
+
+/// Wrap `inner` in a `ForAll` scheme over `names`; callers instantiate it per call site.
+fn forall(names: &[&str], inner: Type) -> Type {
+    Type::ForAll(
+        names
+            .iter()
+            .map(|name| TypeVarId::Rigid((*name).to_string()))
+            .collect(),
+        Box::new(inner),
+    )
+}
+
+/// Runtime TLS config dictionary: string values plus bool / string-list / nil options.
+fn tls_config_type() -> Type {
+    Type::Dict(
+        Box::new(Type::String),
+        Box::new(Type::Union(vec![
+            Type::String,
+            Type::Bool,
+            Type::List(Box::new(Type::String)),
+            Type::Nil,
+        ])),
+    )
+}
 
 pub fn builtin_signatures() -> Vec<(String, Signature)> {
     vec![
         (
             "compose".to_string(),
             Signature {
-                params: vec![("f".to_string(), Type::Any)],
+                params: vec![("f".to_string(), forall(&["F"], rigid("F")))],
                 raw_params: vec![None],
                 return_type: Type::Compose,
                 raw_return_type: None,
@@ -22,7 +51,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
         (
             "partial".to_string(),
             Signature {
-                params: vec![("f".to_string(), Type::Any)],
+                params: vec![("f".to_string(), forall(&["F"], rigid("F")))],
                 raw_params: vec![None],
                 return_type: Type::Partial,
                 raw_return_type: None,
@@ -190,7 +219,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
                     Type::Union(vec![Type::Int, Type::Float, Type::Nil]),
                 )],
                 0,
-                Type::Channel(Box::new(Type::Any)),
+                forall(&["T"], Type::Channel(Box::new(rigid("T")))),
             ),
         ),
         ("context".to_string(), Signature::new(vec![], Type::Context)),
@@ -228,10 +257,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             Signature::new(
                 vec![
                     ("addr".to_string(), Type::String),
-                    (
-                        "config".to_string(),
-                        Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
-                    ),
+                    ("config".to_string(), tls_config_type()),
                 ],
                 Type::TlsListener,
             ),
@@ -247,10 +273,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
                     ),
                     (
                         "config".to_string(),
-                        Type::Union(vec![
-                            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
-                            Type::Nil,
-                        ]),
+                        Type::Union(vec![tls_config_type(), Type::Nil]),
                     ),
                     (
                         "timeout_ms".to_string(),
@@ -269,7 +292,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             "tensor".to_string(),
             Signature::with_min_arity(
                 vec![
-                    ("data".to_string(), Type::Any),
+                    ("data".to_string(), forall(&["T"], rigid("T"))),
                     (
                         "dtype".to_string(),
                         Type::Union(vec![Type::String, Type::Nil]),
@@ -291,7 +314,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             "grad".to_string(),
             Signature::with_min_arity(
                 vec![
-                    ("f".to_string(), Type::Any),
+                    ("f".to_string(), forall(&["F"], rigid("F"))),
                     (
                         "argnums".to_string(),
                         Type::Union(vec![Type::Int, Type::List(Box::new(Type::Int)), Type::Nil]),
@@ -305,7 +328,7 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             "value_and_grad".to_string(),
             Signature::with_min_arity(
                 vec![
-                    ("f".to_string(), Type::Any),
+                    ("f".to_string(), forall(&["F"], rigid("F"))),
                     (
                         "argnums".to_string(),
                         Type::Union(vec![Type::Int, Type::List(Box::new(Type::Int)), Type::Nil]),
@@ -319,19 +342,19 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             "jvp".to_string(),
             Signature::new(
                 vec![
-                    ("f".to_string(), Type::Any),
-                    ("primals".to_string(), Type::Any),
-                    ("tangents".to_string(), Type::Any),
+                    ("f".to_string(), forall(&["F"], rigid("F"))),
+                    ("primals".to_string(), forall(&["T"], rigid("T"))),
+                    ("tangents".to_string(), forall(&["T"], rigid("T"))),
                 ],
-                Type::List(Box::new(Type::Any)),
+                forall(&["T"], Type::List(Box::new(rigid("T")))),
             ),
         ),
         (
             "trace_dag".to_string(),
             Signature::variadic(
                 vec![
-                    ("f".to_string(), Type::Any),
-                    ("input".to_string(), Type::Any),
+                    ("f".to_string(), forall(&["F"], rigid("F"))),
+                    ("input".to_string(), forall(&["T"], rigid("T"))),
                 ],
                 Type::ComputeDag,
             ),
@@ -340,8 +363,8 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
             "trace_value_and_grad_dag".to_string(),
             Signature::variadic(
                 vec![
-                    ("f".to_string(), Type::Any),
-                    ("params".to_string(), Type::Any),
+                    ("f".to_string(), forall(&["F"], rigid("F"))),
+                    ("params".to_string(), forall(&["T"], rigid("T"))),
                 ],
                 Type::ComputeDag,
             ),
@@ -421,30 +444,35 @@ pub fn builtin_signatures() -> Vec<(String, Signature)> {
         (
             "Ok".to_string(),
             Signature::new(
-                vec![("value".to_string(), Type::Any)],
-                Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),
+                vec![("value".to_string(), forall(&["T"], rigid("T")))],
+                forall(
+                    &["T", "E"],
+                    Type::Result_(Box::new(rigid("T")), Box::new(rigid("E"))),
+                ),
             ),
         ),
         (
             "Err".to_string(),
             Signature::new(
-                vec![("error".to_string(), Type::Any)],
-                Type::Result_(Box::new(Type::Any), Box::new(Type::Any)),
+                vec![("error".to_string(), forall(&["E"], rigid("E")))],
+                forall(
+                    &["T", "E"],
+                    Type::Result_(Box::new(rigid("T")), Box::new(rigid("E"))),
+                ),
             ),
         ),
         (
             "try_call".to_string(),
             Signature::variadic(
-                vec![("f".to_string(), Type::Any)],
-                Type::Result_(Box::new(Type::Any), Box::new(Type::String)),
+                vec![("f".to_string(), forall(&["F"], rigid("F")))],
+                forall(
+                    &["T"],
+                    Type::Result_(Box::new(rigid("T")), Box::new(Type::String)),
+                ),
             ),
         ),
-        // v0.91: 数学 builtin — math/stats/linalg/random
-        // 这些是 domain prefix 模块，typeck 注册为 marker signature（任意参数→Any）
-        // 实际方法分派由 dispatch.rs::call_method_builtin 处理
-        ("math".to_string(), Signature::new(vec![], Type::Any)),
-        ("stats".to_string(), Signature::new(vec![], Type::Any)),
-        ("linalg".to_string(), Signature::new(vec![], Type::Any)),
+        // math / stats / linalg 是 domain prefix 模块对象，不是可调用内建：注册表不保留
+        // marker 签名，方法分派走 module_method_signature / Type::BuiltinModule。
         // v0.99: "random" 不在此表 —— 模块对象不可直接调用（`random(...)`
         // 应报非函数），方法调用经 infer_var → Type::RandomModule 分型。
     ]

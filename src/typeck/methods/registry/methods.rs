@@ -1,8 +1,18 @@
 //! 按接收者类型索引的方法签名表 + 返回类型规则（数据）。
 
 use crate::common::builtins::{Signature, module_method_signature};
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeVarId};
+use crate::typeck::builtin_methods::json_result_type;
+use crate::typeck::ext_methods::{
+    cost_report_type, profiler_events_type, profiler_summary_type, run_profiled_type,
+};
 use crate::typeck::rules::builtins::dict_index_type;
+
+/// A top-level `ForAll` scheme with one rigid variable; callers instantiate it per call.
+fn forall_var(name: &str) -> Type {
+    let var = TypeVarId::Rigid(name.to_string());
+    Type::ForAll(vec![var.clone()], Box::new(Type::TypeVar(var)))
+}
 
 pub fn method_arity(receiver: &Type, method: &str) -> Option<usize> {
     if let Some(sig) = method_signature(receiver, method) {
@@ -80,7 +90,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::List(elem), "map" | "filter") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
-                ("f".to_string(), Type::Any),
+                ("f".to_string(), forall_var("F")),
             ],
             Type::List(elem.clone()),
         )),
@@ -110,7 +120,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         // `transpose`（要求矩形）、`reshape`、`shape`。
         //
         // 返回类型尽量保留元素类型 `elem`（与上方 map/filter/push 同做法）；
-        // 元素类型本身不可知的（flatten 的内层可异质）用 `Any`。
+        // flatten 由 `flattened_element` 递归剥离嵌套列表层。
         (Type::List(elem), "take" | "drop") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
@@ -131,7 +141,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::List(elem), "reduce") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
-                ("f".to_string(), Type::Any),
+                ("f".to_string(), forall_var("F")),
                 // 累加初值必须与元素同类型（`[1,2,3].reduce(f, "")` 是错的）
                 ("init".to_string(), elem.as_ref().clone()),
             ],
@@ -155,10 +165,12 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![("self".to_string(), receiver.clone())],
             Type::List(Box::new(Type::List(elem.clone()))),
         )),
-        (Type::List(_), "flatten") => Some(Signature::new(
+        (Type::List(elem), "flatten") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
-            // 内层元素类型不可知（`[[1],["x"]]` 是合法的），故用 Any
-            Type::List(Box::new(Type::Any)),
+            // 递归剥掉嵌套 list 层，保留最内层元素类型。
+            Type::List(Box::new(crate::typeck::builtin_methods::flattened_element(
+                elem,
+            ))),
         )),
         (Type::List(_), "shape") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
@@ -232,13 +244,28 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         // 返回类型同步放宽为 `Dict(k, Any)`：形参放宽后若仍返回 `Dict(k, v)`，
         // 存进去的 `Any` 值与声明的 `v` 会对不上（`e["b"]` 又会被按 `v` 检查而
         // 再次报错）。spec 的 `-> dict` 未指定 `V`，且运行时确实可异质。
-        (Type::Dict(k, _), "set") => Some(Signature::new(
+        (Type::Dict(k, v), "set") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
                 ("key".to_string(), k.as_ref().clone()),
-                ("value".to_string(), Type::Any),
+                (
+                    "value".to_string(),
+                    Type::ForAll(
+                        vec![TypeVarId::Rigid("V2".to_string())],
+                        Box::new(Type::TypeVar(TypeVarId::Rigid("V2".to_string()))),
+                    ),
+                ),
             ],
-            Type::Dict(k.clone(), Box::new(Type::Any)),
+            Type::ForAll(
+                vec![TypeVarId::Rigid("V2".to_string())],
+                Box::new(Type::Dict(
+                    k.clone(),
+                    Box::new(Type::Union(vec![
+                        v.as_ref().clone(),
+                        Type::TypeVar(TypeVarId::Rigid("V2".to_string())),
+                    ])),
+                )),
+            ),
         )),
         (Type::Dict(k, v), "remove") => Some(Signature::new(
             vec![
@@ -263,7 +290,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         // 成功给 {ok: 解析值}，失败给 {err: string}。
         (Type::Dict(_, _), "json") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
-            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+            json_result_type(),
         )),
         (Type::Result_(_, _), "is_ok" | "is_err") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
@@ -471,7 +498,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         // 成功给 {ok: 解析值}，失败给 {err: string}。
         (Type::String, "json") => Some(Signature::new(
             vec![("self".to_string(), Type::String)],
-            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+            json_result_type(),
         )),
         // ── Go-style Channel<T>, TaskHandle<T>, and Context methods ──
         (Type::Channel(elem), "send") => Some(Signature::new(
@@ -567,9 +594,20 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::Context, "spawn") => Some(Signature::variadic(
             vec![
                 ("self".to_string(), Type::Context),
-                ("fn".to_string(), Type::Any),
+                (
+                    "fn".to_string(),
+                    Type::ForAll(
+                        vec![TypeVarId::Rigid("F".to_string())],
+                        Box::new(Type::TypeVar(TypeVarId::Rigid("F".to_string()))),
+                    ),
+                ),
             ],
-            Type::TaskHandle(Box::new(Type::Any)),
+            Type::ForAll(
+                vec![TypeVarId::Rigid("T".to_string())],
+                Box::new(Type::TaskHandle(Box::new(Type::TypeVar(TypeVarId::Rigid(
+                    "T".to_string(),
+                ))))),
+            ),
         )),
         // ── Wave 2: AsyncTcpListener / AsyncTcpStream methods ──
         (Type::TcpListener, "accept") => Some(Signature::with_min_arity(
@@ -770,21 +808,24 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ComputeDag, "run") => Some(Signature::variadic(
             vec![
                 ("self".to_string(), Type::ComputeDag),
-                ("input".to_string(), Type::Any),
+                ("input".to_string(), forall_var("T")),
             ],
             Type::any_tensor(),
         )),
         (Type::ComputeDag, "run_multi") => Some(Signature::variadic(
             vec![
                 ("self".to_string(), Type::ComputeDag),
-                ("input".to_string(), Type::Any),
+                ("input".to_string(), forall_var("T")),
             ],
             Type::List(Box::new(Type::any_tensor())),
         )),
         (Type::ComputeDag, "autodiff") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::ComputeDag),
-                ("wrt_indices".to_string(), Type::Any),
+                (
+                    "wrt_indices".to_string(),
+                    Type::Union(vec![Type::Int, Type::List(Box::new(Type::Int)), Type::Nil]),
+                ),
             ],
             1,
             Type::ComputeDag,
@@ -792,8 +833,11 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::ComputeDag, "autodiff_checkpointed") => Some(Signature::with_min_arity(
             vec![
                 ("self".to_string(), Type::ComputeDag),
-                ("arg1".to_string(), Type::Any),
-                ("arg2".to_string(), Type::Any),
+                (
+                    "arg1".to_string(),
+                    Type::Union(vec![Type::Int, Type::List(Box::new(Type::Int)), Type::Nil]),
+                ),
+                ("arg2".to_string(), Type::Int),
             ],
             2,
             Type::ComputeDag,
@@ -827,14 +871,14 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         )),
         (Type::ComputeDag, "cost_report") => Some(Signature::new(
             vec![("self".to_string(), Type::ComputeDag)],
-            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+            cost_report_type(),
         )),
         (Type::ComputeDag, "run_profiled") => Some(Signature::variadic(
             vec![
                 ("self".to_string(), Type::ComputeDag),
-                ("input".to_string(), Type::Any),
+                ("input".to_string(), forall_var("T")),
             ],
-            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+            run_profiled_type(),
         )),
         (Type::ComputeDag, "backend_info") => Some(Signature::new(
             vec![("self".to_string(), Type::ComputeDag)],
@@ -874,7 +918,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                     "threshold".to_string(),
                     Type::Union(vec![Type::Float, Type::Int]),
                 ),
-                ("callback".to_string(), Type::Any),
+                ("callback".to_string(), forall_var("F")),
             ],
             Type::Nil,
         )),
@@ -1058,7 +1102,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                     "threshold".to_string(),
                     Type::Union(vec![Type::Float, Type::Int]),
                 ),
-                ("callback".to_string(), Type::Any),
+                ("callback".to_string(), forall_var("F")),
             ],
             Type::Nil,
         )),
@@ -1177,10 +1221,16 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ("dur_ns".to_string(), Type::Int),
                 (
                     "args".to_string(),
-                    Type::Union(vec![
-                        Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
-                        Type::Nil,
-                    ]),
+                    Type::ForAll(
+                        vec![TypeVarId::Rigid("V".to_string())],
+                        Box::new(Type::Union(vec![
+                            Type::Dict(
+                                Box::new(Type::String),
+                                Box::new(Type::TypeVar(TypeVarId::Rigid("V".to_string()))),
+                            ),
+                            Type::Nil,
+                        ])),
+                    ),
                 ),
             ],
             5,
@@ -1188,14 +1238,11 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         )),
         (Type::TraceProfiler, "events") => Some(Signature::new(
             vec![("self".to_string(), Type::TraceProfiler)],
-            Type::List(Box::new(Type::Dict(
-                Box::new(Type::String),
-                Box::new(Type::Any),
-            ))),
+            profiler_events_type(),
         )),
         (Type::TraceProfiler, "summary") => Some(Signature::new(
             vec![("self".to_string(), Type::TraceProfiler)],
-            Type::Dict(Box::new(Type::String), Box::new(Type::Any)),
+            profiler_summary_type(),
         )),
         (Type::TraceProfiler, "to_chrome_json") => Some(Signature::new(
             vec![("self".to_string(), Type::TraceProfiler)],
@@ -1315,7 +1362,10 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![
                 ("self".to_string(), receiver.clone()),
                 ("axis".to_string(), Type::Int),
-                ("indices".to_string(), Type::Any),
+                (
+                    "indices".to_string(),
+                    Type::Union(vec![Type::List(Box::new(Type::Int)), Type::DynTensor]),
+                ),
             ],
             Type::any_tensor(),
         )),
@@ -1333,9 +1383,9 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
                 ret,
             ))
         }
-        (Type::Tensor { .. }, "to_list") => Some(Signature::new(
+        (Type::Tensor { dtype, shape, .. }, "to_list") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
-            Type::List(Box::new(Type::Any)),
+            crate::typeck::rules::tensor::to_list_type(dtype, shape),
         )),
         (Type::Tensor { .. }, "to_bytes") => Some(Signature::new(
             vec![("self".to_string(), receiver.clone())],
@@ -1348,7 +1398,10 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::Tensor { .. }, "reshape") => Some(Signature::variadic(
             vec![
                 ("self".to_string(), receiver.clone()),
-                ("shape".to_string(), Type::Any),
+                (
+                    "shape".to_string(),
+                    Type::Union(vec![Type::Int, Type::List(Box::new(Type::Int))]),
+                ),
             ],
             Type::any_tensor(),
         )),
@@ -1416,7 +1469,12 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         )),
         (Type::DynTensor, "to_list") => Some(Signature::new(
             vec![("self".to_string(), Type::DynTensor)],
-            Type::List(Box::new(Type::Any)),
+            Type::ForAll(
+                vec![TypeVarId::Rigid("T".to_string())],
+                Box::new(Type::List(Box::new(Type::TypeVar(TypeVarId::Rigid(
+                    "T".to_string(),
+                ))))),
+            ),
         )),
         (Type::DynTensor, "to_bytes") => Some(Signature::new(
             vec![("self".to_string(), Type::DynTensor)],
@@ -1438,7 +1496,7 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
         (Type::Tensor { .. }, "fill_" | "add_" | "mul_") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
-                ("rhs".to_string(), Type::Any),
+                ("rhs".to_string(), forall_var("R")),
             ],
             receiver.clone(),
         )),
@@ -1474,13 +1532,13 @@ fn method_signature_builtin(receiver: &Type, method: &str) -> Option<Signature> 
             vec![("self".to_string(), receiver.clone())],
             Type::Int,
         )),
-        // 目标 dtype 由实参决定：按本目录 Tensor.to_dtype/to 的既有口径回落 any。
+        // 目标 dtype 由实参决定：无静态目标时与 HM 同口径取闭数值标量并集。
         (Type::Int | Type::Float | Type::Scalar(_), "to_dtype" | "to") => Some(Signature::new(
             vec![
                 ("self".to_string(), receiver.clone()),
                 ("target".to_string(), Type::String),
             ],
-            Type::Any,
+            crate::typeck::rules::numeric::dtype_method_result(None),
         )),
         _ => None,
     }

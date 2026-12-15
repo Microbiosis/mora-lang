@@ -2638,7 +2638,7 @@ fn locked_signatures_and_apis_match_doc() {
 #[test]
 fn production_module_graph_precedes_root_cst_hir() {
     let pipeline = read_text("src/pipeline.rs");
-    for function in ["compile_source_with_diagnostics", "check_source"] {
+    for function in ["compile_source_with_options", "check_source_with_options"] {
         let marker = format!("pub fn {function}(");
         let body = braced_item_body(&pipeline, &marker)
             .unwrap_or_else(|| panic!("production pipeline function missing: {function}"));
@@ -2668,6 +2668,24 @@ fn production_module_graph_precedes_root_cst_hir() {
             "{function} must order ModuleGraph -> root CST/HIR -> root binding"
         );
     }
+    let compile_diag = braced_item_body(&pipeline, "pub fn compile_source_with_diagnostics(")
+        .unwrap_or_else(|| panic!("compile_source_with_diagnostics missing"));
+    assert!(
+        compile_diag.contains("compile_source_with_options("),
+        "compile_source_with_diagnostics must delegate to the options-aware pipeline entrypoint"
+    );
+    let check_source = braced_item_body(&pipeline, "pub fn check_source(")
+        .unwrap_or_else(|| panic!("check_source missing"));
+    assert!(
+        check_source.contains("check_source_with_options("),
+        "locked check_source must delegate to check_source_with_options"
+    );
+    let compile_source = braced_item_body(&pipeline, "pub fn compile_source(")
+        .unwrap_or_else(|| panic!("compile_source missing"));
+    assert!(
+        compile_source.contains("compile_source_with_diagnostics("),
+        "locked compile_source must delegate to compile_source_with_diagnostics"
+    );
 
     let bundle = read_text("src/cli/bundle.rs");
     let collector = braced_item_body(&bundle, "fn collect_import_sources(")
@@ -2998,4 +3016,75 @@ fn production_typeck_uses_bidirectional_core_only() {
             file.rel
         );
     }
+}
+
+#[test]
+fn l3002_density_config_routes_through_pipeline_and_cli_only() {
+    let pipeline = read_text("src/pipeline.rs");
+    for required in [
+        "pub use crate::typeck::lint::any_density::{AnyDensityConfig, AnyLintError};",
+        "pub struct CompileOptions",
+        "pub opt: OptLevel,",
+        "pub any_density: AnyDensityConfig,",
+        "pub module_path: Option<String>,",
+        "pub fn check_source_with_options(",
+        "pub fn compile_source_with_options(",
+    ] {
+        assert!(
+            pipeline.contains(required),
+            "pipeline facade missing L3002 integration symbol: {required}"
+        );
+    }
+    let density = read_text("src/typeck/lint/any_density.rs");
+    for required in [
+        "pub fn from_file(",
+        "fn count_hir_explicit_any(",
+        "fn lint_hir_any_density(",
+    ] {
+        assert!(
+            density.contains(required),
+            "any_density missing L3002 integration function: {required}"
+        );
+    }
+    let elaborate = read_text("src/typeck/elaborate.rs");
+    for required in [
+        "lint_hir_any_density",
+        "elaborate_with_density_config",
+        "elaborate_with_graph_and_density_config",
+    ] {
+        assert!(
+            elaborate.contains(required),
+            "elaborate missing L3002 density wiring: {required}"
+        );
+    }
+    let main_text = read_text("src/main.rs");
+    assert!(
+        main_text.contains("--any-density-config"),
+        "CLI help/dispatch must document and accept --any-density-config"
+    );
+    let main_code = production_code(&main_text);
+    for required in [
+        "AnyDensityConfig::from_file",
+        "check_source_with_options",
+        "compile_source_with_options",
+    ] {
+        assert!(
+            main_code.contains(required),
+            "CLI composition root missing L3002 flag wiring: {required}"
+        );
+    }
+    assert!(
+        !main_code.contains("mora::typeck") && !main_code.contains("crate::typeck"),
+        "CLI must route L3002 through the pipeline facade, never import typeck directly"
+    );
+    let document = read_text("src/lsp/document.rs");
+    assert!(
+        document.contains("analyze_graph_module_for_lsp") && document.contains("analyze_for_lsp"),
+        "LSP document analysis must consume typeck L3002 diagnostics"
+    );
+    let lsp_server = read_text("src/lsp/server.rs");
+    assert!(
+        lsp_server.contains("tree.hir_diagnostics"),
+        "LSP diagnostics must surface warning diagnostics from the analysis snapshot"
+    );
 }

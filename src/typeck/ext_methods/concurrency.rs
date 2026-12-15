@@ -8,10 +8,11 @@
 //!
 //! 实参校验不在本表表达：`Result.unwrap_or` 的默认值类型、`Channel.send` 的发送值类型、
 //! `Context.cancel` 的取消原因等仍由 `dispatch` 的形参表与运行期检查负责。
-//! `Context.spawn` 的签名投影是 `task_handle<any>`；`hm` 在调用点按闭包返回类型特化，
-//! 该精化分支优先于本表。
+//! `Context.spawn` 的签名投影以新的类型变量作为 `TaskHandle` 结果分量；`hm` 在调用点
+//! 按闭包返回类型特化，该精化分支优先于本表。
 
 use crate::common::types::Type;
+use crate::typeck::solver::HMInference;
 
 /// `Result_<ok, err>` 上的方法。
 pub(super) fn result_method_type(ok_ty: &Type, err_ty: &Type, method: &str) -> Option<Type> {
@@ -51,13 +52,14 @@ pub(super) fn task_handle_method_type(result: &Type, method: &str) -> Option<Typ
 }
 
 /// `Context` 上的方法。
-pub(super) fn context_method_type(method: &str) -> Option<Type> {
+pub(super) fn context_method_type(method: &str, hm: &mut HMInference) -> Option<Type> {
     Some(match method {
         "child" | "with_timeout" => Type::Context,
         "cancel" => Type::Nil,
         "is_cancelled" => Type::Bool,
-        // 签名投影：`hm` 的 Context.spawn 分支按闭包返回类型给出 TaskHandle<T>。
-        "spawn" => Type::TaskHandle(Box::new(Type::Any)),
+        // 签名投影：`hm` 的 Context.spawn 分支按闭包返回类型给出 TaskHandle<T>；
+        // 未命中的回落用新的类型变量作为任务结果分量。
+        "spawn" => Type::TaskHandle(Box::new(hm.fresh_type_var())),
         _ => return None,
     })
 }

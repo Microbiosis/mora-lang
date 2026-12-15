@@ -23,6 +23,7 @@
 //! 本表给出的是 `dispatch` 签名表的投影，调用方保留各自的精化分支。
 
 use crate::common::types::Type;
+use crate::typeck::solver::HMInference;
 
 mod checked_path;
 mod concurrency;
@@ -30,17 +31,20 @@ mod modules;
 mod resource;
 mod runtime;
 
+pub(crate) use resource::{cost_report_type, run_profiled_type};
+pub(crate) use runtime::{profiler_events_type, profiler_summary_type};
+
 /// 容器/运行时类型上的方法返回类型。
 ///
 /// 按接收者的类型变体分派；返回类型中依赖接收者类型参数的
 /// （`Result_<T, E>.unwrap`、`Channel<T>.recv`、`TaskHandle<T>.join`）从接收者取实参类型。
 /// 未登记的接收者或方法返回 `None`。
-pub fn ext_method_type(receiver: &Type, method: &str) -> Option<Type> {
+pub fn ext_method_type(receiver: &Type, method: &str, hm: &mut HMInference) -> Option<Type> {
     match receiver {
         Type::Result_(ok_ty, err_ty) => concurrency::result_method_type(ok_ty, err_ty, method),
         Type::Channel(elem) => concurrency::channel_method_type(elem, method),
         Type::TaskHandle(result) => concurrency::task_handle_method_type(result, method),
-        Type::Context => concurrency::context_method_type(method),
+        Type::Context => concurrency::context_method_type(method, hm),
         Type::CheckedPath => checked_path::method_type(method),
         Type::ComputeDag => resource::compute_dag_method_type(method),
         Type::KVAllocator => resource::kv_allocator_method_type(method),

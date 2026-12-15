@@ -12,9 +12,23 @@ use crate::common::{BinaryOp, DType, Device};
 
 use super::{
     CallArg, MethodOutcome, RuleConstraint, RuleOutcome, RuleViolation, SliceAxisRule, StaticValue,
-    binary_numeric_type, is_known_tensor_assoc, matmul_type, tensor_assoc_type,
-    tensor_assoc_violation, tensor_binary_rule, tensor_matmul_rule, tensor_slice_rule,
+    binary_numeric_type, is_known_tensor_assoc, matmul_type, tensor_assoc_violation,
+    tensor_binary_rule, tensor_matmul_rule, tensor_slice_rule,
 };
+
+/// 静态关联规则入口：每次调用用独立的 `HMInference`（fresh_counter 从 0 开始）。
+fn tensor_assoc_type(
+    name: &str,
+    positional: &[CallArg],
+    named: &[(String, CallArg)],
+) -> Option<Type> {
+    super::tensor_assoc_type(
+        name,
+        positional,
+        named,
+        &mut crate::typeck::solver::HMInference::new(),
+    )
+}
 
 // ---------------------------------------------------------------------------
 // 测试辅助：构造静态 Tensor 类型
@@ -511,7 +525,7 @@ fn assoc_zeros_named_args_reorder_and_defaults() {
         Some(tensor(DType::F64, dims(&[4]), dev("cpu")))
     );
 
-    // dtype/device 是动态实参时按 HM 回落：float / Any。
+    // dtype/device 是动态实参时各铸造一个新的推断元变量（形状保持）。
     let args = vec![
         shape_list(&[4]),
         dynamic_arg(Type::String),
@@ -519,7 +533,11 @@ fn assoc_zeros_named_args_reorder_and_defaults() {
     ];
     assert_eq!(
         tensor_assoc_type("ones", &args, &[]),
-        Some(tensor(DType::F64, dims(&[4]), DeviceType::Any))
+        Some(Type::Tensor {
+            dtype: Box::new(Type::TypeVar(TypeVarId::Meta(0))),
+            shape: dims(&[4]),
+            device: DeviceType::Var(TypeVarId::Meta(1)),
+        })
     );
 
     // 形状不是静态列表：结果形状回落 Unranked。
@@ -553,12 +571,12 @@ fn assoc_full_derives_default_dtype_from_fill_value() {
 #[test]
 fn assoc_from_bytes_falls_back_to_any_dtype() {
     let buffer = dynamic_arg(Type::Bytes);
-    // dtype 实参是动态变量：HM 的回落是 any（不是 float）。
+    // dtype 实参是动态变量：铸造新的 dtype 推断元变量（不是 float 默认值）。
     let args = vec![buffer.clone(), shape_list(&[1]), dynamic_arg(Type::String)];
     assert_eq!(
         tensor_assoc_type("from_bytes", &args, &[]),
         Some(Type::Tensor {
-            dtype: Box::new(Type::Any),
+            dtype: Box::new(Type::TypeVar(TypeVarId::Meta(0))),
             shape: dims(&[1]),
             device: dev("cpu"),
         })
@@ -966,7 +984,13 @@ fn tensor_like_assoc_and_into_dyn_rules_work() {
         tensor_assoc_type("zeros_like", &[CallArg::new(Type::DynTensor)], &[]),
         Some(Type::DynTensor)
     );
-    match super::tensor_method_rule(&src, "into_dyn", &[], span) {
+    match super::tensor_method_rule(
+        &src,
+        "into_dyn",
+        &[],
+        span,
+        &mut crate::typeck::solver::HMInference::new(),
+    ) {
         MethodOutcome::Known(Type::DynTensor) => {}
         other => panic!("into_dyn 应返回 DynTensor: {other:?}"),
     }

@@ -64,6 +64,9 @@ fn dispatch() -> i32 {
                     "  mora --opt=1 file.mora     Run with SSA optimization (0=off/1=basic/>=2=aggressive)"
                 );
                 println!("  mora --check <file>        Type check only");
+                println!(
+                    "  mora --any-density-config <json> <file.mora>  Apply per-module any density lint (L3002)"
+                );
                 println!("  mora run <file.mora>       Run a script (explicit form)");
                 println!(
                     "  mora build <file.mora>     Compile a script into an AOT MORABC02 standalone binary [--emit-bc] [-o <out>]"
@@ -123,15 +126,48 @@ fn dispatch() -> i32 {
     // v0.75.30: 显式编译选项 `--opt=N`（0=关/1=Basic/>=2=Aggressive）—
     // 从环境变量提升为 CLI 一等参数，供 run_file 编译入口使用。
     // 未指定 → None → 走 MORA_OPT env 兜底。
-    // 剥掉 flag 后重组 args，后续 match 逻辑不变（`--opt` 只在 args[1]，
-    // 不进入子命令参数）。
-    let opt_level: Option<mora::pipeline::OptLevel> = args
-        .get(1)
-        .and_then(|a| a.strip_prefix("--opt="))
-        .and_then(mora::pipeline::OptLevel::from_arg);
+    // 同时剥离 `--any-density-config <path>` / `--any-density-config=<path>`：
+    // 配置文件由 pipeline facade 解析，CLI 不直接依赖 typeck。
+    let mut opt_level: Option<mora::pipeline::OptLevel> = None;
+    let mut any_density_config: Option<mora::pipeline::AnyDensityConfig> = None;
     let mut args = args;
-    if opt_level.is_some() {
-        args.remove(1);
+    let mut flag_index = 1usize;
+    while flag_index < args.len() {
+        let arg = args[flag_index].clone();
+        if let Some(value) = arg.strip_prefix("--opt=") {
+            if let Some(level) = mora::pipeline::OptLevel::from_arg(value) {
+                opt_level = Some(level);
+                args.remove(flag_index);
+                continue;
+            }
+        } else if let Some(value) = arg.strip_prefix("--any-density-config=") {
+            if value.is_empty() {
+                eprintln!("mora: --any-density-config requires a path");
+                process::exit(2);
+            }
+            any_density_config = Some(load_any_density_config(value));
+            args.remove(flag_index);
+            continue;
+        } else if arg == "--any-density-config" {
+            let Some(value) = args.get(flag_index + 1).cloned() else {
+                eprintln!("Usage: mora --any-density-config <path> <command> <file.mora>");
+                process::exit(2);
+            };
+            if value.starts_with("--") {
+                eprintln!("mora: --any-density-config requires a path");
+                process::exit(2);
+            }
+            any_density_config = Some(load_any_density_config(&value));
+            args.remove(flag_index);
+            args.remove(flag_index);
+            continue;
+        }
+        flag_index += 1;
+    }
+
+    if args.len() < 2 {
+        eprintln!("Usage: mora <file.mora> | mora run <file.mora> | mora --help");
+        return 1;
     }
 
     match args[1].as_str() {
@@ -140,7 +176,7 @@ fn dispatch() -> i32 {
                 eprintln!("Usage: mora --check <file.mora>");
                 process::exit(1);
             }
-            run_check(&args[2]);
+            run_check(&args[2], any_density_config.as_ref());
         }
         "install" => {
             if args.len() < 3 {
@@ -165,7 +201,7 @@ fn dispatch() -> i32 {
                 eprintln!("Usage: mora run <file.mora>");
                 process::exit(1);
             }
-            run_file(&args[2], opt_level);
+            run_file(&args[2], opt_level, any_density_config.as_ref());
         }
         "build" => {
             run_build(&args[2..], opt_level);
@@ -182,9 +218,19 @@ fn dispatch() -> i32 {
         "bench" => {
             return mora::cli::bench::run_bench(&args[2..], opt_level);
         }
-        _ => run_file(&args[1], opt_level),
+        _ => run_file(&args[1], opt_level, any_density_config.as_ref()),
     }
     0
+}
+
+fn load_any_density_config(path: &str) -> mora::pipeline::AnyDensityConfig {
+    match mora::pipeline::AnyDensityConfig::from_file(Path::new(path)) {
+        Ok(config) => config,
+        Err(error) => {
+            eprintln!("mora: {error}");
+            process::exit(2);
+        }
+    }
 }
 
 fn print_banner() {
@@ -237,7 +283,11 @@ fn diagnostic_line_column(source: &str, offset: usize) -> (usize, usize) {
     (line, column)
 }
 
-fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
+fn run_file(
+    path: &str,
+    opt_level: Option<mora::pipeline::OptLevel>,
+    any_density: Option<&mora::pipeline::AnyDensityConfig>,
+) {
     // v0.104: I/O 失败以可读错误 + 退出码 1 报告（此前 `expect` panic ——
     // 路径不存在/无权限/是目录时打印 Rust panic 与回溯，退出码 101，
     // 与 typecheck 的 exit(2)、解析错误的 exit(2) 都不一致）。
@@ -258,8 +308,12 @@ fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
     };
 
     // 单一编译管线：CST -> HIR -> elaborate -> lower_typed（错误按类型诊断通道输出）
-    let opt = opt_level.unwrap_or_default();
-    let compiled = match mora::pipeline::compile_source_with_diagnostics(&source, None, opt) {
+    let options = mora::pipeline::CompileOptions {
+        opt: opt_level.unwrap_or_default(),
+        any_density: any_density.cloned().unwrap_or_default(),
+        module_path: Some(path.to_string()),
+    };
+    let compiled = match mora::pipeline::compile_source_with_options(&source, None, &options) {
         Ok(compiled) => compiled,
         Err(mora::pipeline::PipelineError::Typeck(type_errors)) => {
             for err in &type_errors {
@@ -300,7 +354,7 @@ fn run_file(path: &str, opt_level: Option<mora::pipeline::OptLevel>) {
     }
 }
 
-fn run_check(path: &str) {
+fn run_check(path: &str, any_density: Option<&mora::pipeline::AnyDensityConfig>) {
     mora::cli::reject_option_as_path(path);
     // v0.104: I/O 失败以可读错误 + 退出码 1 报告（此前 `expect` panic）。
     let source = match mora::cli::read_source(Path::new(path)) {
@@ -311,7 +365,12 @@ fn run_check(path: &str) {
         }
     };
 
-    match mora::pipeline::check_source(&source, None) {
+    let options = mora::pipeline::CompileOptions {
+        opt: mora::pipeline::OptLevel::None,
+        any_density: any_density.cloned().unwrap_or_default(),
+        module_path: Some(path.to_string()),
+    };
+    match mora::pipeline::check_source_with_options(&source, None, &options) {
         Ok((typed, expressions)) => {
             emit_non_blocking_diagnostics(path, &source, typed.program().diagnostics());
             println!("No type errors found. ({} expressions)", expressions);

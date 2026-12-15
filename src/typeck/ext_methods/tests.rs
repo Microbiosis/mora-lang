@@ -3,8 +3,9 @@
 //! 以及本表与 `dispatch` 签名表在已登记项上的一致性。
 
 use super::{ext_method_type, known_modules, module_method_type};
-use crate::common::types::Type;
+use crate::common::types::{Type, TypeVarId};
 use crate::typeck::methods;
+use crate::typeck::solver::HMInference;
 
 fn result(ok: Type, err: Type) -> Type {
     Type::Result_(Box::new(ok), Box::new(err))
@@ -30,8 +31,62 @@ fn union_nil(ty: Type) -> Type {
     Type::Union(vec![ty, Type::Nil])
 }
 
+fn profiler_events_expected() -> Type {
+    list(dict(
+        Type::String,
+        Type::Union(vec![
+            Type::String,
+            Type::Int,
+            Type::Float,
+            dict(Type::String, Type::String),
+        ]),
+    ))
+}
+
+fn cost_report_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Float,
+            Type::String,
+            list(dict(
+                Type::String,
+                Type::Union(vec![Type::Int, Type::Float, Type::String]),
+            )),
+        ]),
+    )
+}
+
+fn run_profiled_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::DynTensor,
+            Type::Int,
+            Type::Float,
+            Type::String,
+            profiler_events_expected(),
+        ]),
+    )
+}
+
+fn profiler_summary_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Bool,
+            Type::Float,
+            Type::String,
+            dict(Type::String, Type::Int),
+            dict(Type::String, Type::Float),
+        ]),
+    )
+}
+
 fn ext(receiver: &Type, method: &str) -> Option<Type> {
-    ext_method_type(receiver, method)
+    ext_method_type(receiver, method, &mut HMInference::new())
 }
 
 fn modm(module: &str, method: &str) -> Option<Type> {
@@ -98,8 +153,8 @@ fn context_methods() {
     assert_eq!(ext(&Type::Context, "is_cancelled"), Some(Type::Bool));
     assert_eq!(
         ext(&Type::Context, "spawn"),
-        Some(task_handle(Type::Any)),
-        "Context.spawn 的签名投影是 task_handle<any>"
+        Some(task_handle(Type::TypeVar(TypeVarId::Meta(0)))),
+        "Context.spawn 的签名投影是新鲜结果类型变量的 task_handle<T>"
     );
 }
 
@@ -183,10 +238,7 @@ fn compute_dag_methods() {
     }
     assert_eq!(ext(&dag, "run"), Some(Type::any_tensor()));
     assert_eq!(ext(&dag, "run_multi"), Some(list(Type::any_tensor())));
-    assert_eq!(
-        ext(&dag, "run_profiled"),
-        Some(dict(Type::String, Type::Any))
-    );
+    assert_eq!(ext(&dag, "run_profiled"), Some(run_profiled_expected()));
     for method in ["node_count", "fused_count", "output_count"] {
         assert_eq!(ext(&dag, method), Some(Type::Int), "ComputeDag.{method}");
     }
@@ -202,10 +254,7 @@ fn compute_dag_methods() {
             "ComputeDag.{method}"
         );
     }
-    assert_eq!(
-        ext(&dag, "cost_report"),
-        Some(dict(Type::String, Type::Any))
-    );
+    assert_eq!(ext(&dag, "cost_report"), Some(cost_report_expected()));
     assert_eq!(
         ext(&dag, "backend_info"),
         Some(dict(Type::String, Type::String))
@@ -292,11 +341,8 @@ fn trace_profiler_methods() {
     }
     assert_eq!(ext(&prof, "is_active"), Some(Type::Bool));
     assert_eq!(ext(&prof, "now_ns"), Some(Type::Int));
-    assert_eq!(
-        ext(&prof, "events"),
-        Some(list(dict(Type::String, Type::Any)))
-    );
-    assert_eq!(ext(&prof, "summary"), Some(dict(Type::String, Type::Any)));
+    assert_eq!(ext(&prof, "events"), Some(profiler_events_expected()));
+    assert_eq!(ext(&prof, "summary"), Some(profiler_summary_expected()));
     assert_eq!(ext(&prof, "to_chrome_json"), Some(Type::String));
 }
 
@@ -705,12 +751,13 @@ fn container_table_matches_dispatch_signatures() {
         for &method in *methods {
             let ours = ext(receiver, method);
             assert!(ours.is_some(), "{receiver:?}.{method} 应已登记");
-            let dispatched = methods::method_return_type(receiver, method);
+            let knocked = methods::method_return_type(receiver, method);
             // 接线后 dispatch 可能把该接收者的分支移交给本表；
             // 已移交（dispatch 不再给出具体类型）时跳过比对。
-            if matches!(dispatched, Type::Unknown) {
+            if matches!(knocked, Type::Unknown) {
                 continue;
             }
+            let dispatched = HMInference::new().instantiate_if_forall(&knocked);
             assert_eq!(
                 ours,
                 Some(dispatched),

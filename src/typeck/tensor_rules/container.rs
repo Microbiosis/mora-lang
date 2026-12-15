@@ -100,21 +100,16 @@ pub fn promote_list_elem(a: &Type, b: &Type) -> Type {
                 device: dev2,
             },
         ) => {
-            let dtype = if d1 == d2 { (**d1).clone() } else { Type::Any };
-            let shape = if s1 == s2 {
-                s1.clone()
+            if d1 == d2 && s1 == s2 && dev1 == dev2 {
+                Type::Tensor {
+                    dtype: d1.clone(),
+                    shape: s1.clone(),
+                    device: dev1.clone(),
+                }
             } else {
-                crate::common::types::ShapeType::Unranked(None)
-            };
-            let device = if dev1 == dev2 {
-                dev1.clone()
-            } else {
-                crate::common::types::DeviceType::Any
-            };
-            Type::Tensor {
-                dtype: Box::new(dtype),
-                shape,
-                device,
+                // 异质张量元素没有共同的静态 dtype/shape/device：收窄为存在类型 DynTensor，
+                // 不再伪造一个同时放宽三个分量的张量。
+                Type::DynTensor
             }
         }
         _ if is_numeric(a) && is_numeric(b) => promote_numeric(a, b),

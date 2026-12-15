@@ -5,17 +5,20 @@
 //!   实际分支（返回类型、接收者保持性、`dtype`/`shape` 派生规则）；
 //! - `crate::typeck::methods::method_signature_builtin` 的
 //!   `(Type::Tensor { .. }, …)` 分支：同一组规则的规范化签名投影
-//!   （其中 `reshape`/`transpose`/`to*` 用 `Type::any_tensor()`，`to_bytes` 用
-//!   `Ret::ByteTensor`）。
+//!   （其中 `reshape`/`transpose`/`to*` 由规则在实参无法静态判定时铸造新的推断变量，
+//!   `to_bytes` 用 `Ret::ByteTensor`）。
 //!
 //! 本函数只有「接收者 + 方法名」两个输入，所以返回类型依赖实参的方法
-//! （`reshape`/`transpose`/`to_dtype`/`to_device`/`to`）按 HM 在实参无法静态化简
-//! 时的回落给出：已知分量原样保留，未知分量用 `ShapeType::Unranked(None)` 或
-//! `DeviceType::Any`/`Type::Any` 标记。HM 在调用点做的校验（`transpose` 的秩、
+//! （`reshape`/`transpose`/`to_dtype`/`to_device`/`to`）按实参无法静态化简时的
+//! 精确回落给出：已知分量原样保留，未知 dtype/device 分量用调用方注入的
+//! `HMInference` 铸造新的推断元变量（`TypeVarId::Meta` / `DeviceType::Var`），
+//! 未知秩维度用 `ShapeType::Unranked(None)` 表示。HM 在调用点做的校验（`transpose` 的秩、
 //! `reshape` 的体积、`softmax`/`log_softmax` 的浮点要求、`to_utf8` 的 `u8` 要求、
 //! 原位修改的别名与梯度检查）不在这里表达。
 
 use crate::common::types::{DeviceType, ShapeType, Type};
+use crate::typeck::solver::HMInference;
+use crate::typeck::tensor_rules::to_list_type;
 
 /// 已登记的 `Tensor` 方法名（诊断用）。
 pub(super) const METHOD_NAMES: &[&str] = &[
@@ -110,14 +113,16 @@ pub fn is_tensor_only_method(method: &str) -> bool {
 }
 
 /// 求 `DynTensor` 接收者上 `method` 的返回类型；未登记返回 `None`。
-pub(super) fn dyn_tensor_method_type(method: &str) -> Option<Type> {
+pub(super) fn dyn_tensor_method_type(method: &str, hm: &mut HMInference) -> Option<Type> {
     Some(match method {
         "shape" => Type::List(Box::new(Type::Int)),
         "ndim" | "rank" | "numel" | "nbytes" | "byte_len" | "storage_id" | "len" => Type::Int,
         "dtype" | "device" => Type::String,
         "is_contiguous" | "requires_grad" | "is_vram_resident" => Type::Bool,
         "item" => Type::Float,
-        "to_list" => Type::List(Box::new(Type::Any)),
+        // 存在类型的元素 dtype 与秩都未知：结果列表的标量元素类型取本次调用的新鲜元变量，
+        // 由使用点在后续约束中收窄。
+        "to_list" => Type::List(Box::new(hm.fresh_type_var())),
         "to_bytes" => Type::Bytes,
         "to_utf8" => Type::String,
         "contiguous" | "with_grad" | "to" | "to_dtype" | "to_device" | "into_dyn" => {
@@ -133,6 +138,7 @@ pub(super) fn method_type(
     shape: &ShapeType,
     device: &DeviceType,
     method: &str,
+    hm: &mut HMInference,
 ) -> Option<Type> {
     // 保持接收者 dtype/shape/device 的返回类型。
     let keep = || Type::Tensor {
@@ -150,7 +156,7 @@ pub(super) fn method_type(
         | "rope" | "with_grad" | "fill_" | "add_" | "mul_" => keep(),
         "sum" | "max" | "min" | "item" => dtype.clone(),
         "mean" => mean_type(dtype),
-        "to_list" => Type::List(Box::new(Type::Any)),
+        "to_list" => to_list_type(dtype, shape),
         "to_bytes" => Type::Bytes,
         "to_utf8" => Type::String,
         // 结果形状由实参决定：按 HM 无法静态解析目标形状时的 Unranked 回落给出。
@@ -159,23 +165,23 @@ pub(super) fn method_type(
             shape: ShapeType::Unranked(None),
             device: device.clone(),
         },
-        // 结果 dtype 由实参决定：按 HM 非静态 dtype 实参时的 Type::Any 回落给出。
+        // 结果 dtype 由实参决定：无法静态解析时铸造新的 dtype 推断元变量，shape/device 保持。
         "to_dtype" => Type::Tensor {
-            dtype: Box::new(Type::Any),
+            dtype: Box::new(hm.fresh_type_var()),
             shape: shape.clone(),
             device: device.clone(),
         },
-        // 结果 device 由实参决定：按 HM 设备实参无法静态确定时的 DeviceType::Any 回落给出。
+        // 结果 device 由实参决定：无法静态解析时铸造新的 device 推断变量，dtype/shape 保持。
         "to_device" => Type::Tensor {
             dtype: Box::new(dtype.clone()),
             shape: shape.clone(),
-            device: DeviceType::Any,
+            device: DeviceType::Var(hm.fresh_type_var_id()),
         },
-        // `to` 的 dtype 与 device 都可能由实参改写，两者都按未知处理。
+        // `to` 的 dtype 与 device 都可能由实参改写：两者各自铸造新的推断变量。
         "to" => Type::Tensor {
-            dtype: Box::new(Type::Any),
+            dtype: Box::new(hm.fresh_type_var()),
             shape: shape.clone(),
-            device: DeviceType::Any,
+            device: DeviceType::Var(hm.fresh_type_var_id()),
         },
         "into_dyn" => Type::DynTensor,
         _ => return None,

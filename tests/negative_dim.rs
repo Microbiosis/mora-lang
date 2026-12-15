@@ -203,7 +203,12 @@ fn tensor_rule_never_synthesizes_a_zero_dimension_shape() {
         "the tensor rule must own the static non-positive-dimension rejection"
     );
     assert_eq!(
-        tensor_assoc_type("zeros", &[shape], &[]),
+        tensor_assoc_type(
+            "zeros",
+            &[shape],
+            &[],
+            &mut mora::typeck::solver::HMInference::new()
+        ),
         None,
         "the pure result-type rule must not synthesize an invalid zero-dimension shape"
     );

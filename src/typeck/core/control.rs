@@ -75,6 +75,7 @@ impl Checker<'_> {
         let Some(signature) = self.effect_signatures.get(effect).cloned() else {
             return self.inference.fresh_type_var();
         };
+        let signature = signature.instantiate(&mut self.inference);
         if signature.params.len() != args.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
                 expected: signature.params.len(),
@@ -172,9 +173,13 @@ impl Checker<'_> {
         span: Span,
     ) -> Type {
         let body_ty = self.infer_stmt_or_recover(body);
-        let mut effect_result = self
+        let instantiated_signature = self
             .effect_signatures
             .get(effect)
+            .cloned()
+            .map(|signature| signature.instantiate(&mut self.inference));
+        let mut effect_result = instantiated_signature
+            .as_ref()
             .map(|signature| signature.result.clone())
             .unwrap_or(Type::Unknown);
         if is_unknown_like(&effect_result)
@@ -199,7 +204,7 @@ impl Checker<'_> {
                 },
             );
         }
-        if let Some(signature) = self.effect_signatures.get(effect).cloned() {
+        if let Some(signature) = instantiated_signature {
             for (index, param_ty) in signature.params.iter().enumerate() {
                 self.bind_current(
                     format!("__arg{index}"),

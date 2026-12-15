@@ -134,11 +134,12 @@ pub(crate) fn builtin_call_spec(
         "curry" => {
             let function = fresh();
             let arity = fresh();
+            let partial_application = fresh();
             Some(BuiltinCallSpec {
                 params: vec![function, arity],
                 min_arity: 1,
                 variadic: false,
-                return_type: Type::Any,
+                return_type: partial_application,
             })
         }
         "apply" => {
@@ -202,12 +203,15 @@ pub(crate) fn builtin_call_spec(
                 return_type: Type::Atom,
             })
         }
-        "deref" => Some(BuiltinCallSpec {
-            params: vec![Type::Atom],
-            min_arity: 1,
-            variadic: false,
-            return_type: Type::Any,
-        }),
+        "deref" => {
+            let dereferenced = fresh();
+            Some(BuiltinCallSpec {
+                params: vec![Type::Atom],
+                min_arity: 1,
+                variadic: false,
+                return_type: dereferenced,
+            })
+        }
         "methods_of" => {
             let arg = fresh();
             Some(BuiltinCallSpec {

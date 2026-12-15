@@ -2,8 +2,8 @@
 //!
 //! 规则来源：`crate::typeck::methods::method_signature_builtin` 的
 //! `(Type::List(elem), …)` 分支（HM 的 `infer_method_call_with_recv` 查询该表）。
-//! 返回类型尽量保留元素类型 `elem`；元素类型不可知的 `flatten` 按 HM 规则退化为
-//! `list<any>`。
+//! 返回类型尽量保留元素类型 `elem`；`flatten` 递归剥离嵌套的 `list` 类型层，
+//! 保留最内层元素类型。
 
 use crate::common::types::Type;
 
@@ -44,7 +44,7 @@ pub(super) fn method_type(elem: &Type, method: &str) -> Option<Type> {
         "map" | "filter" | "push" | "take" | "drop" | "reshape" | "set" => of_elem(),
         "pop" | "get" | "reduce" => elem.clone(),
         "window" | "batch" | "transpose" => Type::List(Box::new(of_elem())),
-        "flatten" => Type::List(Box::new(Type::Any)),
+        "flatten" => Type::List(Box::new(flattened_element(elem))),
         "shape" => Type::List(Box::new(Type::Int)),
         "len" => Type::Int,
         // 运行期列表统计方法复用 stats.*，结果一律 Float。
@@ -53,4 +53,23 @@ pub(super) fn method_type(elem: &Type, method: &str) -> Option<Type> {
         "sort" => of_elem(),
         _ => return None,
     })
+}
+
+/// `flatten()` 的目标元素类型：递归去掉所有嵌套 `list` 层。
+pub(crate) fn flattened_element(elem: &Type) -> Type {
+    match elem {
+        Type::List(inner) => flattened_element(inner),
+        Type::Union(members) if !members.is_empty() => {
+            let flattened: Vec<Type> = members.iter().map(flattened_element).collect();
+            if flattened.len() == 1 {
+                flattened
+                    .into_iter()
+                    .next()
+                    .expect("single member union has one flattened element")
+            } else {
+                Type::Union(flattened)
+            }
+        }
+        other => other.clone(),
+    }
 }

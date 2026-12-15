@@ -12,6 +12,7 @@
 use crate::common::omega::{self, SolveResult, VolumeCheck};
 use crate::common::types::{DeviceType, DimExpr, DimOp, ShapeType, Type};
 use crate::common::{DType, Device, Span};
+use crate::typeck::solver::HMInference;
 use crate::typeck::solver::error::TypeError;
 
 use super::assoc::StaticValue;
@@ -173,6 +174,27 @@ fn keep_receiver(dtype: &Type, shape: &ShapeType, device: &DeviceType) -> Type {
     tensor(dtype.clone(), shape.clone(), device.clone())
 }
 
+/// `Tensor<dtype, shape, _>.to_list()` 的嵌套列表类型。
+///
+/// 按已知秩逐层套 `list<>`；元素标量类型由 dtype 导出（`f64 -> float`、
+/// `i64 -> int`、`bool -> bool`，其余窄位宽 dtype 保持硬件标量）。
+/// 秩未知（`Unranked`）时退化为单层 `list<element>`。
+pub fn to_list_type(dtype: &Type, shape: &ShapeType) -> Type {
+    let element = match dtype.as_dtype() {
+        Some(dt) => Type::from_dtype(dt),
+        None => dtype.clone(),
+    };
+    let depth = match shape {
+        ShapeType::Ranked(dims) => dims.len(),
+        ShapeType::Unranked(_) => 1,
+    };
+    let mut ty = element;
+    for _ in 0..depth {
+        ty = Type::List(Box::new(ty));
+    }
+    ty
+}
+
 fn is_float_dtype(dtype: &Type) -> bool {
     dtype.as_dtype().is_some_and(|dtype| dtype.is_float())
 }
@@ -233,11 +255,13 @@ fn literal_device(arg: Option<&MethodArg>) -> LiteralParse<DeviceType> {
 /// `Tensor` 方法的静态规则入口。
 ///
 /// 收到的是已解析的接收者三元组（dtype/shape/device 已应用替换表）与实参摘要。
+/// 运行时才确定的 dtype/device 实参通过 `hm` 铸造新的推断元变量。
 pub fn tensor_method_rule(
     receiver: &Type,
     method: &str,
     args: &[MethodArg],
     span: Span,
+    hm: &mut HMInference,
 ) -> MethodOutcome {
     let Type::Tensor {
         dtype,
@@ -364,7 +388,7 @@ pub fn tensor_method_rule(
             if !args.is_empty() {
                 return arity(0, args.len(), span);
             }
-            known(Type::List(Box::new(Type::Any)))
+            known(to_list_type(&dtype, &shape))
         }
         "to_bytes" => {
             if !args.is_empty() {
@@ -396,9 +420,8 @@ pub fn tensor_method_rule(
                 return arity(1, args.len(), span);
             }
             match literal_dtype(args.first()) {
-                LiteralParse::Parsed(dtype_arg) => {
-                    known(tensor(dtype_arg.unwrap_or(Type::Any), shape, device))
-                }
+                LiteralParse::Parsed(Some(dtype_arg)) => known(tensor(dtype_arg, shape, device)),
+                LiteralParse::Parsed(None) => known(tensor(hm.fresh_type_var(), shape, device)),
                 LiteralParse::Invalid(value) => MethodOutcome::Invalid(TypeError::InvalidLiteral {
                     what: "tensor dtype".to_string(),
                     value,
@@ -411,9 +434,12 @@ pub fn tensor_method_rule(
                 return arity(1, args.len(), span);
             }
             match literal_device(args.first()) {
-                LiteralParse::Parsed(device_arg) => {
-                    known(tensor(dtype, shape, device_arg.unwrap_or(DeviceType::Any)))
-                }
+                LiteralParse::Parsed(Some(device_arg)) => known(tensor(dtype, shape, device_arg)),
+                LiteralParse::Parsed(None) => known(tensor(
+                    dtype,
+                    shape,
+                    DeviceType::Var(hm.fresh_type_var_id()),
+                )),
                 LiteralParse::Invalid(value) => MethodOutcome::Invalid(TypeError::InvalidLiteral {
                     what: "tensor device".to_string(),
                     value,

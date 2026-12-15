@@ -18,7 +18,7 @@ pub use crate::typeck::tensor_rules::{
     bool_dtype_violation, device_equality, device_merge, dtype_equality, dtype_is_bool,
     is_known_tensor_assoc, matmul_type, promote_list_elem, promote_numeric, tensor_assoc_type,
     tensor_assoc_violation, tensor_binary_rule, tensor_cat_rule, tensor_embedding_rule,
-    tensor_matmul_rule, tensor_method_rule, tensor_rope_rule, tensor_slice_rule,
+    tensor_matmul_rule, tensor_method_rule, tensor_rope_rule, tensor_slice_rule, to_list_type,
 };
 pub(crate) use crate::typeck::tensor_rules::{
     list_binary_broadcast, list_matmul_operand, shape_violation,

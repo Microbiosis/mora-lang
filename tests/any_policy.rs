@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 312);
-    assert_eq!(census.file_counts.len(), 45);
+    assert_eq!(census.occurrences.len(), 217);
+    assert_eq!(census.file_counts.len(), 42);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 312);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 312);
-    assert_eq!(census.file_counts.len(), 45);
+    assert_eq!(census.occurrences.len(), 217);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 217);
+    assert_eq!(census.file_counts.len(), 42);
 }
 
 #[test]
@@ -193,8 +193,15 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
         *counts.entry(classification).or_insert(0usize) += 1;
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
-    assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 312);
+    assert_eq!(
+        counts
+            .get(&AnyClassification::RuleGap)
+            .copied()
+            .unwrap_or(0),
+        0,
+        "ADR §6.3 & §13.1 #3 require zero rule_gap Any occurrences in src/"
+    );
+    assert_eq!(counts.values().sum::<usize>(), 217);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -497,18 +504,18 @@ fn lsp_snapshots_do_not_expose_unknown_error() {
 fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
     let census = repository_census();
     for (line, snippet) in [
-        (59, "(\"left\".to_string(), Type::Any),"),
-        (60, "(\"right\".to_string(), Type::Any),"),
+        (88, "(\"left\".to_string(), Type::Any),"),
+        (89, "(\"right\".to_string(), Type::Any),"),
         (
-            70,
+            99,
             "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
         ),
         (
-            120,
+            149,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
         ),
         (
-            147,
+            176,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
         ),
     ] {
@@ -523,7 +530,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1518,
+            1576,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
@@ -533,12 +540,12 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ("src/typeck/core/unpack.rs", 212, "DeviceType::Any => {"),
         (
             "src/typeck/core/call_generic.rs",
-            661,
+            663,
             "Some(Type::Any) => DeviceType::Any,",
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1537,
+            1595,
             "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
         ),
         (
@@ -578,6 +585,32 @@ fn groups_g2_and_g3_have_zero_rule_gaps() {
 }
 
 #[test]
+fn group_g4_tensor_container_and_concurrency_have_zero_rule_gaps() {
+    let census = repository_census();
+    let forbidden_paths = [
+        "src/typeck/builtin_methods/tensor.rs",
+        "src/typeck/builtin_methods/dict.rs",
+        "src/typeck/builtin_methods/list.rs",
+        "src/typeck/ext_methods/concurrency.rs",
+        "src/typeck/tensor_rules/assoc.rs",
+        "src/typeck/tensor_rules/container.rs",
+        "src/typeck/tensor_rules/method.rs",
+    ];
+    let remaining: Vec<_> = census
+        .occurrences
+        .iter()
+        .filter(|occ| {
+            occ.classification == Some(AnyClassification::RuleGap)
+                && forbidden_paths.contains(&occ.path.as_str())
+        })
+        .collect();
+    assert!(
+        remaining.is_empty(),
+        "G4 rule gaps must be 0, remaining: {remaining:?}"
+    );
+}
+
+#[test]
 fn default_and_custom_density_limits_emit_l3002_deterministically() {
     let default = AnyDensityConfig::default();
     let first = default.lint("src/example.rs", 33);
@@ -609,11 +642,111 @@ fn default_and_custom_density_limits_emit_l3002_deterministically() {
         AnyDensityConfig::from_json(r#"{"schema_version":1,"default_max":0,"module_limits":{}}"#)
             .expect("tightened config");
     let diagnostics = census.lint(&tightened);
-    assert!(!diagnostics.is_empty());
     assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code == "L3002")
+        diagnostics.is_empty(),
+        "zero rule_gap census must emit no density warnings: {diagnostics:?}"
     );
     assert_eq!(diagnostics, census.lint(&tightened));
+}
+
+#[test]
+fn l3002_any_density_config_is_wired_through_pipeline_and_cli() {
+    let dir = TempDir::new("p6_l3002_cli_");
+    let config_json = r#"{"schema_version":1,"default_max":1,"module_limits":{}}"#;
+    let cfg_path = dir.path().join("any_density.json");
+    std::fs::write(&cfg_path, config_json).expect("write config");
+    let source = "let a: any = 1\nlet b: any = 2\n";
+    let src_path = dir.path().join("dense.mora");
+    std::fs::write(&src_path, source).expect("write source");
+
+    let config = mora::pipeline::AnyDensityConfig::from_json(config_json).expect("config");
+    let options = mora::pipeline::CompileOptions {
+        opt: mora::pipeline::OptLevel::None,
+        any_density: config,
+        module_path: Some("dense.mora".to_string()),
+    };
+    let (typed, _) = mora::pipeline::check_source_with_options(source, None, &options)
+        .expect("dense module typechecks with a non-blocking L3002 warning");
+    let pipeline_warning = typed
+        .program()
+        .diagnostics()
+        .iter()
+        .find(|diagnostic| diagnostic.code == "L3002")
+        .unwrap_or_else(|| {
+            panic!(
+                "pipeline must surface L3002 on the typed program: {:?}",
+                typed.program().diagnostics()
+            )
+        });
+    assert_eq!(pipeline_warning.severity, Severity::Warning);
+
+    let check = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg("--any-density-config")
+        .arg(&cfg_path)
+        .arg("--check")
+        .arg(&src_path)
+        .output()
+        .expect("run mora --check");
+    assert!(
+        check.status.success(),
+        "L3002 warning must not fail exit code: {}\n{}",
+        String::from_utf8_lossy(&check.stdout),
+        String::from_utf8_lossy(&check.stderr)
+    );
+    let check_stderr = String::from_utf8_lossy(&check.stderr);
+    assert!(
+        check_stderr.contains("L3002"),
+        "expected L3002 diagnostic on --check stderr, got:\n{check_stderr}"
+    );
+
+    let run = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg(format!("--any-density-config={}", cfg_path.display()))
+        .arg(&src_path)
+        .output()
+        .expect("run mora direct file");
+    assert!(
+        run.status.success(),
+        "direct run must succeed with a warning only: {}\n{}",
+        String::from_utf8_lossy(&run.stdout),
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let run_stderr = String::from_utf8_lossy(&run.stderr);
+    assert!(
+        run_stderr.contains("L3002"),
+        "expected L3002 diagnostic on direct-run stderr, got:\n{run_stderr}"
+    );
+
+    let missing = std::process::Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg("--any-density-config")
+        .arg(dir.path().join("missing.json"))
+        .arg("--check")
+        .arg(&src_path)
+        .output()
+        .expect("run mora with missing config");
+    assert_eq!(
+        missing.status.code(),
+        Some(2),
+        "missing density config must fail with exit code 2"
+    );
+    assert!(
+        String::from_utf8_lossy(&missing.stderr).contains("mora:"),
+        "missing density config must report a clean error"
+    );
+
+    // LSP analysis uses the default density policy and surfaces L3002 as a Warning.
+    let lsp_source: String = (0..33).map(|i| format!("let v{i}: any = {i}\n")).collect();
+    let cache = mora::lsp::analysis::CachedDocumentTree::open("dense.mora", lsp_source);
+    let lsp_diagnostics = &cache
+        .module("dense.mora")
+        .expect("cached dense module")
+        .tree
+        .snapshot
+        .diagnostics;
+    let lsp_l3002 = lsp_diagnostics
+        .iter()
+        .find(|diagnostic| diagnostic.message.contains("L3002"))
+        .unwrap_or_else(|| {
+            panic!("expected L3002 warning in LSP AnalysisSnapshot: {lsp_diagnostics:?}")
+        });
+    assert_eq!(lsp_l3002.severity, 2, "L3002 must surface as LSP Warning");
 }

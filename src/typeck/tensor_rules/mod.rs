@@ -40,7 +40,7 @@ pub use container::{promote_list_elem, promote_numeric};
 pub(crate) use dim::shape_violation;
 pub use method::{
     MethodArg, MethodOutcome, SliceAxisRule, tensor_cat_rule, tensor_embedding_rule,
-    tensor_method_rule, tensor_rope_rule, tensor_slice_rule,
+    tensor_method_rule, tensor_rope_rule, tensor_slice_rule, to_list_type,
 };
 pub use rule::{ArithmeticContext, RuleConstraint, RuleOutcome, RuleViolation, TensorRule};
 pub use rule::{
@@ -89,14 +89,16 @@ pub fn tensor_binary_rule(lhs: &Type, rhs: &Type) -> RuleOutcome {
 /// `Tensor::<name>(...)` 关联函数调用的静态结果类型；规则不接单时返回 `None`。
 ///
 /// `positional` / `named` 是调用点的位置实参与命名实参。规则只吃已解出的类型与
-/// 可直接读出的字面量，不新建推断变量；需要新推断维度变量的构造器
+/// 可直接读出的字面量；运行时才确定的 dtype/device 实参通过 `hm` 铸造新的推断
+/// 元变量（`TypeVarId::Meta` / `DeviceType::Var`），需要新推断维度变量的构造器
 /// （动态尺寸的 `eye`/`arange`、`from_utf8`、`cat` 的列表字面量主路径）返回 `None`。
 pub fn tensor_assoc_type(
     name: &str,
     positional: &[CallArg],
     named: &[(String, CallArg)],
+    hm: &mut crate::typeck::solver::HMInference,
 ) -> Option<Type> {
-    assoc::tensor_assoc_type(name, positional, named)
+    assoc::tensor_assoc_type(name, positional, named, hm)
 }
 
 /// 该名字是否是已登记的 `Tensor::*` 关联函数（不含 `Tensor::` 前缀）。

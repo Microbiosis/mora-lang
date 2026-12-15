@@ -91,7 +91,13 @@ fn runtime_type_of(expr: &str) -> String {
 /// `type_of()` 只能报**外层构造名**（`List(Int)` → `list`），元素类型
 /// 报不出来，故带参数的写法只取外层。
 fn declared_type_string(t: &mora::common::types::Type) -> String {
-    let s = t.name().to_lowercase();
+    // Polymorphic schemes quantify over rigid variables; the runtime shape is
+    // the instantiated body's outer constructor.
+    let mut current = t;
+    while let mora::common::types::Type::ForAll(_, inner) = current {
+        current = inner.as_ref();
+    }
+    let s = current.name().to_lowercase();
     // 泛型写作 `list<float>` / `dict<string, any>`，去掉参数部分只留外层构造名
     s.split_once('<').map(|(h, _)| h.to_string()).unwrap_or(s)
 }

@@ -46,6 +46,7 @@ pub use crate::mir::control::{ControlProgram, FnId, OptLevel};
 use crate::mir::control::{optimize_program, verify_program};
 use crate::syntax::green::GreenNode;
 use crate::typeck::elaborate;
+pub use crate::typeck::lint::any_density::{AnyDensityConfig, AnyLintError};
 pub use crate::typeck::modules::VirtualModules;
 use crate::typeck::modules::graph::{
     ModuleGraph, ModuleGraphError, ModuleSyntaxError, ModuleSyntaxProjection,
@@ -127,6 +128,17 @@ impl CompiledProgram {
             .collect();
         (self.control, modules)
     }
+}
+
+/// Per-compilation options routed through the pipeline facade.
+#[derive(Debug, Clone, Default)]
+pub struct CompileOptions {
+    /// SSA optimization level for lowering/optimization.
+    pub opt: OptLevel,
+    /// Per-module explicit `any` density policy (L3002 warnings).
+    pub any_density: AnyDensityConfig,
+    /// Module path used when applying `module_limits`; defaults to `<root>`.
+    pub module_path: Option<String>,
 }
 
 /// 管线失败分类。
@@ -589,6 +601,7 @@ fn graph_errors_to_pipeline(errors: Vec<ModuleGraphError>) -> PipelineError {
 fn compile_graph_modules(
     graph: &mut ModuleGraph,
     opt: OptLevel,
+    density: &AnyDensityConfig,
 ) -> Result<Vec<(String, CompiledModule)>, PipelineError> {
     let mut out = Vec::new();
     let order = graph.topological_order().to_vec();
@@ -609,13 +622,15 @@ fn compile_graph_modules(
             .expect("resolved non-root module must retain its HIR");
         let module_hir =
             expand_imported_module(graph, module_id, module_hir).map_err(PipelineError::Typeck)?;
-        let typed = elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
-            .map_err(|mut errors| {
-                for error in &mut errors {
-                    error.prefix_message(&format!("in imported module '{path}': "));
-                }
-                PipelineError::Typeck(errors)
-            })?;
+        let typed = elaborate::elaborate_with_graph_and_density_config(
+            module_hir, graph, module_id, &path, density,
+        )
+        .map_err(|mut errors| {
+            for error in &mut errors {
+                error.prefix_message(&format!("in imported module '{path}': "));
+            }
+            PipelineError::Typeck(errors)
+        })?;
         let mut control = lower_typed(&typed, typed.results()).map_err(|error| {
             PipelineError::Lowering(error.with_prefix(&format!("in imported module '{path}': ")))
         })?;
@@ -634,7 +649,7 @@ fn compile_graph_modules(
 }
 
 /// Typecheck every imported module against the graph-owned symbol tables.
-fn validate_graph_modules(graph: &mut ModuleGraph) -> Vec<TypeError> {
+fn validate_graph_modules(graph: &mut ModuleGraph, density: &AnyDensityConfig) -> Vec<TypeError> {
     let mut errors = Vec::new();
     for module_id in graph.topological_order().to_vec() {
         if module_id == graph.root() {
@@ -654,9 +669,9 @@ fn validate_graph_modules(graph: &mut ModuleGraph) -> Vec<TypeError> {
                 continue;
             }
         };
-        if let Err(mut module_errors) =
-            elaborate::elaborate_imported_with_graph(module_hir, graph, module_id)
-        {
+        if let Err(mut module_errors) = elaborate::elaborate_with_graph_and_density_config(
+            module_hir, graph, module_id, &path, density,
+        ) {
             for error in &mut module_errors {
                 error.prefix_message(&format!("in imported module '{path}': "));
             }
@@ -672,18 +687,39 @@ pub fn compile_source_with_diagnostics(
     modules: Option<&VirtualModules>,
     opt: OptLevel,
 ) -> Result<CompiledProgram, PipelineError> {
+    let options = CompileOptions {
+        opt,
+        any_density: AnyDensityConfig::default(),
+        module_path: None,
+    };
+    compile_source_with_options(source, modules, &options)
+}
+
+/// Compile with explicit pipeline options (optimization, L3002 density policy, module path).
+pub fn compile_source_with_options(
+    source: &str,
+    modules: Option<&VirtualModules>,
+    options: &CompileOptions,
+) -> Result<CompiledProgram, PipelineError> {
     let mut graph = resolve_module_graph(source, modules)?;
     prepare_module_graph(&mut graph).map_err(PipelineError::Typeck)?;
     let hir = parse_source_to_hir(source)?;
     graph
         .bind_root_program(&hir)
         .map_err(graph_errors_to_pipeline)?;
-    let module_sink = compile_graph_modules(&mut graph, opt)?;
+    let module_sink = compile_graph_modules(&mut graph, options.opt, &options.any_density)?;
     let hir = expand_root_module(&graph, hir).map_err(PipelineError::Typeck)?;
-    let typed = elaborate::elaborate_with_graph(hir, &graph, graph.root())
-        .map_err(PipelineError::Typeck)?;
+    let module_path = options.module_path.as_deref().unwrap_or("<root>");
+    let typed = elaborate::elaborate_with_graph_and_density_config(
+        hir,
+        &graph,
+        graph.root(),
+        module_path,
+        &options.any_density,
+    )
+    .map_err(PipelineError::Typeck)?;
     let mut control = lower_typed(&typed, typed.results()).map_err(PipelineError::Lowering)?;
-    optimize_program(&mut control, opt);
+    optimize_program(&mut control, options.opt);
     verify_program(&control).map_err(PipelineError::Verify)?;
     Ok(CompiledProgram {
         typed_hir: typed,
@@ -708,6 +744,20 @@ pub fn check_source(
     source: &str,
     modules: Option<&VirtualModules>,
 ) -> Result<(TypedHirProgram, usize), PipelineError> {
+    let options = CompileOptions {
+        opt: OptLevel::None,
+        any_density: AnyDensityConfig::default(),
+        module_path: None,
+    };
+    check_source_with_options(source, modules, &options)
+}
+
+/// Check source with explicit pipeline options (L3002 density policy and module path).
+pub fn check_source_with_options(
+    source: &str,
+    modules: Option<&VirtualModules>,
+    options: &CompileOptions,
+) -> Result<(TypedHirProgram, usize), PipelineError> {
     let mut graph = resolve_module_graph(source, modules)?;
     prepare_module_graph(&mut graph).map_err(PipelineError::Typeck)?;
     let hir = parse_source_to_hir(source)?;
@@ -715,7 +765,7 @@ pub fn check_source(
         .bind_root_program(&hir)
         .map_err(graph_errors_to_pipeline)?;
     let expressions = elaborate::expression_count(&hir);
-    let mut errors = validate_graph_modules(&mut graph);
+    let mut errors = validate_graph_modules(&mut graph, &options.any_density);
     let hir = match expand_root_module(&graph, hir) {
         Ok(program) => program,
         Err(mut root_errors) => {
@@ -723,7 +773,14 @@ pub fn check_source(
             return Err(PipelineError::Typeck(errors));
         }
     };
-    match elaborate::elaborate_with_graph(hir, &graph, graph.root()) {
+    let module_path = options.module_path.as_deref().unwrap_or("<root>");
+    match elaborate::elaborate_with_graph_and_density_config(
+        hir,
+        &graph,
+        graph.root(),
+        module_path,
+        &options.any_density,
+    ) {
         Ok(typed) if errors.is_empty() => Ok((typed, expressions)),
         Ok(_) => Err(PipelineError::Typeck(errors)),
         Err(mut root_errors) => {

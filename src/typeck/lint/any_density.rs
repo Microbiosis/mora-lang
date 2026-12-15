@@ -12,6 +12,11 @@ use crate::common::diagnostic::{Diagnostic, Severity};
 use crate::common::ids::SourceId;
 use crate::common::json::{self, JsonValue};
 use crate::common::span::SourceSpan;
+use crate::common::types::{DeviceType, ShapeType, Type, TypeHint};
+use crate::hir::{
+    HirCallee, HirChildRef, HirExpr, HirExprKind, HirParam, HirProgram, HirSpawnTarget, HirStmt,
+    HirStmtKind,
+};
 
 const TYPE_ANY_OCCURRENCE: &str = concat!("Type", "::", "Any");
 const ANY_TENSOR_OCCURRENCE: &str = concat!("Type", "::", "any_tensor()");
@@ -428,6 +433,14 @@ impl Default for AnyDensityConfig {
 }
 
 impl AnyDensityConfig {
+    /// Load a per-module density policy from a UTF-8 JSON file.
+    pub fn from_file(path: &Path) -> Result<Self, AnyLintError> {
+        let source = std::fs::read_to_string(path).map_err(|error| {
+            AnyLintError::from(format!("read density config '{}': {error}", path.display()))
+        })?;
+        Self::from_json(&source)
+    }
+
     pub fn from_json(source: &str) -> Result<Self, AnyLintError> {
         let root = json::parse(source)
             .map_err(|error| format!("parse density config: serialization error: {error}"))?;
@@ -472,6 +485,159 @@ impl AnyDensityConfig {
             SourceSpan::new(SourceId::new(0), 0, 0),
         )]
     }
+}
+
+/// Count explicit dynamic-type nodes in every source type annotation of a HIR program.
+///
+/// Explicit dynamic markers are the source-level `any` type, bare `tensor` (the
+/// dynamic tensor boundary), and explicit dynamic device annotations. Every type
+/// hint attached to statements, declarations, and expressions is visited once by
+/// the HIR structural walk.
+pub(crate) fn count_hir_explicit_any(program: &HirProgram) -> usize {
+    program
+        .walk()
+        .map(|node| match node {
+            HirChildRef::Stmt(stmt) => count_stmt_any(stmt),
+            HirChildRef::Expr(expr) => count_expr_any(expr),
+        })
+        .sum()
+}
+
+/// Apply the per-module `any` density policy to one HIR module.
+pub(crate) fn lint_hir_any_density(
+    module_path: &str,
+    program: &HirProgram,
+    config: &AnyDensityConfig,
+) -> Vec<Diagnostic> {
+    config.lint(module_path, count_hir_explicit_any(program))
+}
+
+fn count_stmt_any(stmt: &HirStmt) -> usize {
+    match &stmt.kind {
+        HirStmtKind::Let { type_hint, .. } => type_hint.as_ref().map_or(0, count_hint_any),
+        HirStmtKind::FnDef {
+            params,
+            return_type,
+            ..
+        } => count_params_any(params) + return_type.as_ref().map_or(0, count_hint_any),
+        HirStmtKind::TypeAlias { target, .. } => count_hint_any(target),
+        HirStmtKind::EnumDef { variants, .. } => variants
+            .iter()
+            .flat_map(|variant| &variant.payload_types)
+            .map(count_hint_any)
+            .sum(),
+        HirStmtKind::StructDef { fields, .. } => fields
+            .iter()
+            .map(|field| count_hint_any(&field.type_hint))
+            .sum(),
+        HirStmtKind::TraitDef { methods, .. } => methods
+            .iter()
+            .map(|method| {
+                count_params_any(&method.params)
+                    + method.return_type.as_ref().map_or(0, count_hint_any)
+            })
+            .sum(),
+        HirStmtKind::ImplDef {
+            trait_generics,
+            target_generics,
+            methods,
+            ..
+        } => {
+            trait_generics.iter().map(count_hint_any).sum::<usize>()
+                + target_generics.iter().map(count_hint_any).sum::<usize>()
+                + methods
+                    .iter()
+                    .map(|method| {
+                        count_params_any(&method.params)
+                            + method.return_type.as_ref().map_or(0, count_hint_any)
+                    })
+                    .sum::<usize>()
+        }
+        HirStmtKind::EffectSig { params, result, .. } => {
+            params.iter().map(count_hint_any).sum::<usize>()
+                + result.as_ref().map_or(0, count_hint_any)
+        }
+        _ => 0,
+    }
+}
+
+fn count_expr_any(expr: &HirExpr) -> usize {
+    match &expr.kind {
+        HirExprKind::Call { callee, .. } => count_callee_any(callee),
+        HirExprKind::Spawn { target } => match target {
+            HirSpawnTarget::Call { callee, .. } => count_callee_any(callee),
+            HirSpawnTarget::MethodCall { .. } | HirSpawnTarget::Expr(_) => 0,
+        },
+        HirExprKind::Closure { params, .. } => count_params_any(params),
+        HirExprKind::Unpack { bindings, .. } => bindings
+            .iter()
+            .map(|binding| count_hint_any(&binding.target_type))
+            .sum(),
+        HirExprKind::DynTrait { generics, .. } => generics.iter().map(count_hint_any).sum(),
+        HirExprKind::NumericCast { target, .. } => count_hint_any(target),
+        _ => 0,
+    }
+}
+
+fn count_callee_any(callee: &HirCallee) -> usize {
+    match callee {
+        HirCallee::GenericName { type_args, .. } => type_args.iter().map(count_hint_any).sum(),
+        _ => 0,
+    }
+}
+
+fn count_params_any(params: &[HirParam]) -> usize {
+    params
+        .iter()
+        .map(|param| param.type_hint.as_ref().map_or(0, count_hint_any))
+        .sum()
+}
+
+fn count_hint_any(hint: &TypeHint) -> usize {
+    count_type_any(&hint.0)
+}
+
+fn count_type_any(ty: &Type) -> usize {
+    match ty {
+        Type::Any => 1,
+        Type::Tensor {
+            dtype,
+            shape,
+            device,
+        } => {
+            if matches!(**dtype, Type::Any)
+                && matches!(shape, ShapeType::Unranked(None))
+                && matches!(device, DeviceType::Any)
+            {
+                1
+            } else {
+                count_type_any(dtype) + count_device_any(device)
+            }
+        }
+        Type::List(inner) | Type::Channel(inner) | Type::TaskHandle(inner) => count_type_any(inner),
+        Type::Dict(key, value) | Type::Result_(key, value) => {
+            count_type_any(key) + count_type_any(value)
+        }
+        Type::Tuple(items) => items.iter().map(|item| count_type_any(item)).sum(),
+        Type::Union(items) => items.iter().map(count_type_any).sum(),
+        Type::Cons(head, tail) => count_type_any(head) + count_type_any(tail),
+        Type::Arrow(input, output, _) => count_type_any(input) + count_type_any(output),
+        Type::ForAll(_, inner) => count_type_any(inner),
+        Type::Trait { generics, .. } | Type::TraitObject { generics, .. } => {
+            generics.iter().map(count_type_any).sum()
+        }
+        Type::Concrete {
+            generics, traits, ..
+        } => {
+            generics.iter().map(count_type_any).sum::<usize>()
+                + traits.iter().map(count_type_any).sum::<usize>()
+        }
+        _ => 0,
+    }
+}
+
+fn count_device_any(device: &DeviceType) -> usize {
+    usize::from(matches!(device, DeviceType::Any))
 }
 
 fn density_counts(occurrences: &[AnyOccurrence]) -> BTreeMap<String, usize> {

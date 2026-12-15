@@ -239,6 +239,22 @@ impl Checker<'_> {
             HirExprKind::Spawn { target } => {
                 self.check_spawn(expr.id(), target, Some(&expected_resolved), expr.span.span)
             }
+            HirExprKind::Handle {
+                effect,
+                body,
+                handler,
+                k_param,
+            } => self.check_handle(
+                effect,
+                body,
+                handler,
+                k_param,
+                Some(&expected_resolved),
+                expr.span.span,
+            ),
+            HirExprKind::Perform { effect, args } => {
+                self.check_perform(effect, args, Some(&expected_resolved), expr.span.span)
+            }
             HirExprKind::Block(body) => self.check_stmt(body, &expected_resolved),
             HirExprKind::And { .. }
             | HirExprKind::Or { .. }
@@ -249,8 +265,6 @@ impl Checker<'_> {
             | HirExprKind::DynTrait { .. }
             | HirExprKind::NumericCast { .. }
             | HirExprKind::TensorSlice { .. }
-            | HirExprKind::Perform { .. }
-            | HirExprKind::Handle { .. }
             | HirExprKind::Try { .. }
             | HirExprKind::Unpack { .. }
             | HirExprKind::Pipe { .. }

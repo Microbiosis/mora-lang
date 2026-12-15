@@ -135,7 +135,7 @@ impl Checker<'_> {
                 body,
                 handler,
                 k_param,
-            } => Ok(self.infer_handle(effect, body, handler, k_param, expr.span.span)),
+            } => self.check_handle(effect, body, handler, k_param, None, expr.span.span),
             HirExprKind::Try { expr: inner } => Ok(self.infer_try(inner, expr.span.span)),
             HirExprKind::Unpack {
                 bindings,

@@ -191,6 +191,40 @@ fn tensor_types_carry_dtype_shape_and_device() {
 }
 
 #[test]
+fn function_and_tuple_types() {
+    assert_eq!(
+        type_of("(int, string)"),
+        Type::Tuple(vec![Box::new(Type::Int), Box::new(Type::String)])
+    );
+    assert_eq!(type_of("()"), Type::Tuple(Vec::new()));
+    match type_of("fn(int, string) -> bool io, async") {
+        Type::Arrow(first, second, row) => {
+            assert_eq!(first.as_ref(), &Type::Int);
+            match second.as_ref() {
+                Type::Arrow(param, ret, inner_row) => {
+                    assert_eq!(param.as_ref(), &Type::String);
+                    assert_eq!(ret.as_ref(), &Type::Bool);
+                    assert_eq!(inner_row.labels(), vec!["io", "async"]);
+                }
+                other => panic!("expected inner arrow, got {other:?}"),
+            }
+            assert_eq!(row.labels(), vec!["io", "async"]);
+        }
+        other => panic!("expected function type, got {other:?}"),
+    }
+
+    let mut effects = HashSet::new();
+    effects.insert("Ask".to_string());
+    let declared = HashSet::new();
+    let green = parse("let x: fn(fn(int) -> int) -> int Ask = y\n");
+    let node = first_type_ref(&green).expect("TypeRef");
+    let ty = parse_type_ast(node, &TypeCtx::new(&[], &declared).with_effects(&effects))
+        .expect("custom effect label in function type")
+        .into_type();
+    assert!(matches!(ty, Type::Arrow(_, _, _)));
+}
+
+#[test]
 fn generic_parameters_and_declared_names() {
     let generics = vec!["T".to_string()];
     let mut declared = HashSet::new();

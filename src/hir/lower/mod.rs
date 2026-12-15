@@ -15,6 +15,7 @@
     clippy::useless_conversion
 )]
 
+use std::collections::HashSet;
 use std::sync::Arc;
 
 use crate::common::diagnostic::Diagnostic;
@@ -65,6 +66,8 @@ pub struct Lower<'a> {
     /// （`Type::TypeVar(TypeVarId::Rigid(name))`），否则保留为具名类型。作用域随
     /// 声明进入/退出显式保存与恢复，不做隐式全局推断。
     generic_params: Vec<String>,
+    /// 本程序已声明的 effect 标签；函数类型效果行解析据此区分标签与元组分隔符。
+    effect_names: HashSet<String>,
 }
 
 mod expr;
@@ -91,6 +94,7 @@ impl<'a> Lower<'a> {
             source_id,
             expr_depth: 0,
             generic_params: Vec::new(),
+            effect_names: HashSet::new(),
         }
     }
 
@@ -336,6 +340,25 @@ pub(crate) fn parse_hir_from_cst(
     lower_hir_from_root(&root, source, ids)
 }
 
+impl Lower<'_> {
+    fn seed_effect_names(&mut self, root: &Arc<SyntaxNode>) {
+        let mut stack = vec![Arc::clone(root)];
+        while let Some(node) = stack.pop() {
+            if node.kind() == SyntaxKind::EffectSig {
+                let name = self.declared_name(node.as_ref(), "effect");
+                if !name.is_empty() {
+                    self.effect_names.insert(name);
+                }
+            }
+            for element in node.children() {
+                if let SyntaxElement::Node(child) = element {
+                    stack.push(child);
+                }
+            }
+        }
+    }
+}
+
 fn lower_hir_from_root(
     root: &Arc<SyntaxNode>,
     source: &str,
@@ -343,6 +366,7 @@ fn lower_hir_from_root(
 ) -> Result<HirProgram, Vec<HirLowerError>> {
     let source_id = root.green().source_id();
     let mut lower = Lower::with_source_id(ids, source, source_id);
+    lower.seed_effect_names(root);
     let stmts = lower.lower_stmt_list(root);
     if lower.errors.is_empty() {
         let mut program = HirProgram::new(stmts);

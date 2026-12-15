@@ -5,7 +5,7 @@
 
 use std::sync::Arc;
 
-use mora::common::types::EffectRow;
+use mora::common::types::{EffectRow, Type};
 use mora::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
 use mora::syntax::red::{SyntaxElement, SyntaxNode};
 use mora::syntax::{SyntaxKind, parse};
@@ -99,8 +99,9 @@ fn tuple_return_type_precedes_the_effect_row() {
     let specs = nodes_of_kind(&root, SyntaxKind::EffectRowSpec);
     assert_eq!(specs.len(), 1);
     assert_eq!(significant_tokens(&specs[0]), vec!["io", ",", "async"]);
+    let program = lower(source);
     assert_eq!(
-        fn_effect(&lower(source)),
+        fn_effect(&program),
         Some(&EffectRow::Cons(
             "io".to_string(),
             Box::new(EffectRow::Cons(
@@ -108,6 +109,17 @@ fn tuple_return_type_precedes_the_effect_row() {
                 Box::new(EffectRow::Empty)
             ))
         ))
+    );
+    let HirStmtKind::FnDef { return_type, .. } = &fn_def(&program).kind else {
+        unreachable!("fn_def 已按 FnDef 过滤");
+    };
+    assert_eq!(
+        return_type.as_ref().map(|hint| hint.to_type().clone()),
+        Some(Type::Tuple(vec![
+            Box::new(Type::Int),
+            Box::new(Type::String)
+        ])),
+        "tuple return type must survive HIR lowering ahead of the effect row"
     );
 }
 

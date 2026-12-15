@@ -821,8 +821,11 @@ fn core_pushes_expected_arrow_into_unannotated_closure_and_checks_match_effects_
     let mut ids = NodeIdGen::new();
     let src = r#"
 effect Ask(): int
+effect WithCb(): fn(int) -> int
+effect WithCallback(fn(int) -> int): int
 fn apply_int(f: fn(int) -> int, x: int) -> int { f(x) }
 let doubled: int = apply_int(fn(n) { n + n }, 21)
+let with_default: fn(int, int) -> int = fn(x, y = 1) { x + y }
 let matched: int | nil = match doubled {
   42 => nil
   other => other
@@ -832,9 +835,24 @@ let handled: int = handle Ask {
 } {
   resume(41)
 }
+let with_cb: int = handle WithCallback {
+  perform WithCallback(fn(n) { n + 1 })
+} {
+  resume(41)
+}
+let handled_arrow: fn(int) -> int = handle WithCb {
+  fn(n) { n + 1 }
+} {
+  fn(n: int) { n + 2 }
+}
 let h: task_handle<int> = spawn apply_int(fn(x) { x }, 7)
 "#;
     let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    assert!(
+        program.diagnostics().is_empty(),
+        "HIR type diagnostics: {:?}",
+        program.diagnostics()
+    );
     let out = mora::typeck::core::check_program(&program);
     assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
 }

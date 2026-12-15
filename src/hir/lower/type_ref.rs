@@ -41,7 +41,7 @@ impl<'a> Lower<'a> {
         // （`Concrete`）；传进来会让所有名义类型注解变成 `Trait`，与构造/字段访问得到的
         // `Concrete` 不再相等。该归类差异需要随 trait 约束语法一起迁移，不能靠这里改。
         let declared = std::collections::HashSet::new();
-        let ctx = TypeCtx::new(&self.generic_params, &declared);
+        let ctx = TypeCtx::new(&self.generic_params, &declared).with_effects(&self.effect_names);
         crate::hir::type_syntax::parse_type_ast_syntax(node, &ctx)
     }
 
@@ -150,7 +150,7 @@ impl<'a> Lower<'a> {
     ) -> Vec<TypeHint> {
         let generic_params = generic_params.to_vec();
         let declared = std::collections::HashSet::new();
-        let ctx = TypeCtx::new(&generic_params, &declared);
+        let ctx = TypeCtx::new(&generic_params, &declared).with_effects(&self.effect_names);
         let items = match split_generic_items(clause) {
             Ok(items) => items,
             Err(error) => {

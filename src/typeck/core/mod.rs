@@ -261,15 +261,6 @@ pub enum CoreErrorKind {
 }
 
 impl CoreError {
-    pub(super) fn unsupported_stmt(span: Span, detail: impl Into<String>) -> Self {
-        Self {
-            span,
-            source_span: None,
-            kind: CoreErrorKind::UnsupportedHir(detail.into()),
-            code: "E3004",
-        }
-    }
-
     pub(super) fn malformed(span: Span, detail: impl Into<String>) -> Self {
         Self {
             span,

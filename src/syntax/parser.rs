@@ -7,6 +7,8 @@
 //! - **结构先于语义**：类型与模式解析为保留全部 token 的结构子树（`TypeRef` / `PatternRef`），
 //!   语义解析留给 Stage B 的 HIR lowering。
 
+use std::collections::HashSet;
+
 use crate::common::ids::SourceId;
 
 use super::green::{GreenNode, GreenNodeBuilder};
@@ -53,6 +55,7 @@ fn parse_with_mode(
         let src: String = toks.iter().map(|token| token.text).collect();
         return super::precheck::whole_source_tree(&src).with_source_id(source_id);
     }
+    let effect_labels = collect_effect_labels(&toks);
     let mut parser = Parser {
         toks,
         pos: 0,
@@ -62,11 +65,33 @@ fn parse_with_mode(
         in_struct_field_default: false,
         in_unpack_head: false,
         stop_type_at_effect_label: false,
+        effect_labels,
         mode,
         builder: GreenNodeBuilder::new().with_source_id(source_id),
     };
     parser.source_file();
     parser.builder.finish()
+}
+
+fn collect_effect_labels(toks: &[LosslessLexeme<'_>]) -> HashSet<String> {
+    let mut labels = HashSet::new();
+    let mut expect_name = false;
+    for token in toks {
+        if token.kind.is_trivia() {
+            continue;
+        }
+        if expect_name {
+            expect_name = false;
+            if token.kind == SyntaxKind::Ident {
+                labels.insert(token.text.to_string());
+            }
+            continue;
+        }
+        if token.kind == SyntaxKind::Ident && token.text == "effect" {
+            expect_name = true;
+        }
+    }
+    labels
 }
 
 struct Parser<'a> {
@@ -86,6 +111,8 @@ struct Parser<'a> {
     in_unpack_head: bool,
     /// 命名函数返回类型必须在首个效果标签前停止（ADR §7 消歧规则）。
     stop_type_at_effect_label: bool,
+    /// 本文件 `effect` 声明的标签名；用于函数类型效果行逗号消歧。
+    effect_labels: HashSet<String>,
     mode: ParseMode,
     builder: GreenNodeBuilder,
 }
@@ -1218,6 +1245,7 @@ impl<'a> Parser<'a> {
         self.start(SyntaxKind::TypeRef);
         let mut depth = 0i32;
         let mut saw_top_level_type = false;
+        let mut saw_arrow = false;
         while let Some(kind) = self.cur() {
             if self.stop_type_at_effect_label
                 && depth == 0
@@ -1229,11 +1257,17 @@ impl<'a> Parser<'a> {
             match kind {
                 SyntaxKind::Newline | SyntaxKind::EndKw => break,
                 SyntaxKind::LBrace | SyntaxKind::Hash if depth == 0 => break,
-                SyntaxKind::Comma | SyntaxKind::Assign | SyntaxKind::Bang | SyntaxKind::InKw
-                    if depth == 0 =>
-                {
+                SyntaxKind::Comma if depth == 0 => {
+                    if !self.stop_type_at_effect_label
+                        && saw_arrow
+                        && self.effect_label_after(self.pos + 1)
+                    {
+                        self.bump();
+                        continue;
+                    }
                     break;
                 }
+                SyntaxKind::Assign | SyntaxKind::Bang | SyntaxKind::InKw if depth == 0 => break,
                 SyntaxKind::RParen | SyntaxKind::RBracket | SyntaxKind::RBrace if depth == 0 => {
                     break;
                 }
@@ -1254,10 +1288,14 @@ impl<'a> Parser<'a> {
                 }
                 // `@` is matrix multiplication in expressions, never type syntax.
                 SyntaxKind::At => self.error_node(),
-                SyntaxKind::Pipe
-                | SyntaxKind::ColonColon
-                | SyntaxKind::Arrow
-                | SyntaxKind::DynKw => {
+                SyntaxKind::Arrow => {
+                    if depth == 0 {
+                        saw_arrow = true;
+                    }
+                    saw_top_level_type = false;
+                    self.bump();
+                }
+                SyntaxKind::Pipe | SyntaxKind::ColonColon | SyntaxKind::DynKw => {
                     saw_top_level_type = false;
                     self.bump();
                 }
@@ -1278,6 +1316,22 @@ impl<'a> Parser<'a> {
             }
         }
         self.finish();
+    }
+
+    fn effect_label_after(&self, mut index: usize) -> bool {
+        while let Some(token) = self.toks.get(index) {
+            if token.kind.is_trivia() && token.kind != SyntaxKind::Newline {
+                index += 1;
+            } else {
+                break;
+            }
+        }
+        let Some(token) = self.toks.get(index) else {
+            return false;
+        };
+        token.kind == SyntaxKind::Ident
+            && (matches!(token.text, "pure" | "io" | "async" | "stm")
+                || self.effect_labels.contains(token.text))
     }
 
     /// 形如 `(a: int, b: string)` 的括号组。

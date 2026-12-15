@@ -6228,6 +6228,13 @@
       "added_kind": "regression_test",
       "reason": "Regression guard for the timer-driver lost-wakeup race that could stall sleep/exec.parallel timeouts for the 3600s idle interval.",
       "related_item": "CI Windows timer wakeup fix"
+    },
+    {
+      "test_name": "tests/hir_type_syntax.rs::function_and_tuple_types",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "ADR §7 function and tuple type syntax coverage for arrow types, effect rows, custom effect labels, and tuple annotations.",
+      "related_item": "ADR §7 function_type / tuple return type"
     }
   ]
 }

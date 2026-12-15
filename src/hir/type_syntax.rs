@@ -8,7 +8,7 @@ use std::collections::HashSet;
 
 use crate::common::ids::SourceId;
 use crate::common::span::SourceSpan;
-use crate::common::types::{DeviceType, DimExpr, DimOp, ShapeType, Type, TypeVarId};
+use crate::common::types::{DeviceType, DimExpr, DimOp, EffectRow, ShapeType, Type, TypeVarId};
 use crate::common::{DType, Device, Literal, Span};
 use crate::syntax::SyntaxKind;
 use crate::syntax::green::{GreenChild, GreenNode};
@@ -47,10 +47,16 @@ pub struct TypeSyntaxError {
     pub span: SourceSpan,
 }
 
-/// 类型解析上下文：泛型参数与同文件已声明类型名。
+fn empty_string_set() -> &'static HashSet<String> {
+    static EMPTY: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
+    EMPTY.get_or_init(HashSet::new)
+}
+
+/// 类型解析上下文：泛型参数、同文件已声明类型名与 effect 标签。
 pub struct TypeCtx<'a> {
     pub generic_params: &'a [String],
     pub declared_types: &'a HashSet<String>,
+    pub effect_labels: &'a HashSet<String>,
 }
 
 impl<'a> TypeCtx<'a> {
@@ -58,14 +64,20 @@ impl<'a> TypeCtx<'a> {
         Self {
             generic_params,
             declared_types,
+            effect_labels: empty_string_set(),
         }
     }
 
+    pub fn with_effects(mut self, effect_labels: &'a HashSet<String>) -> Self {
+        self.effect_labels = effect_labels;
+        self
+    }
+
     pub fn empty() -> Self {
-        static EMPTY: std::sync::OnceLock<HashSet<String>> = std::sync::OnceLock::new();
         Self {
             generic_params: &[],
-            declared_types: EMPTY.get_or_init(HashSet::new),
+            declared_types: empty_string_set(),
+            effect_labels: empty_string_set(),
         }
     }
 }
@@ -338,14 +350,8 @@ impl<'a, 'c> Cursor<'a, 'c> {
                 Type::ConstInt(self.integer_literal())
             }
             Some(SyntaxKind::Ident) => self.named_type(),
-            Some(SyntaxKind::LParen) => {
-                self.bump();
-                let inner = self.union_type();
-                if !self.eat(SyntaxKind::RParen) {
-                    self.invalid("expected ')' after parenthesized type");
-                }
-                inner
-            }
+            Some(SyntaxKind::FnKw) => self.function_type(),
+            Some(SyntaxKind::LParen) => self.parenthesized_or_tuple_type(),
             Some(SyntaxKind::Amp) | Some(SyntaxKind::AmpMut) => {
                 self.bump();
                 self.single_type()
@@ -363,6 +369,116 @@ impl<'a, 'c> Cursor<'a, 'c> {
                 Type::Unknown
             }
         }
+    }
+
+    fn parenthesized_or_tuple_type(&mut self) -> Type {
+        self.bump(); // '('
+        if self.eat(SyntaxKind::RParen) {
+            return Type::Tuple(Vec::new());
+        }
+        let mut items = vec![self.union_type()];
+        while self.eat(SyntaxKind::Comma) {
+            if self.peek() == Some(SyntaxKind::RParen) {
+                self.invalid("tuple type must not end with a comma");
+                self.bump();
+                break;
+            }
+            items.push(self.union_type());
+        }
+        if !self.eat(SyntaxKind::RParen) {
+            self.invalid("expected ')' after parenthesized type");
+        }
+        if items.len() == 1 {
+            items.remove(0)
+        } else {
+            Type::Tuple(items.into_iter().map(Box::new).collect())
+        }
+    }
+
+    fn function_type(&mut self) -> Type {
+        self.bump(); // 'fn'
+        if !self.eat(SyntaxKind::LParen) {
+            self.invalid("expected '(' after 'fn' in function type");
+            return Type::Unknown;
+        }
+        let mut params = Vec::new();
+        if !self.eat(SyntaxKind::RParen) {
+            loop {
+                params.push(self.union_type());
+                if self.eat(SyntaxKind::Comma) {
+                    if self.peek() == Some(SyntaxKind::RParen) {
+                        self.invalid("function type parameters must not end with a comma");
+                        self.bump();
+                        break;
+                    }
+                    continue;
+                }
+                if !self.eat(SyntaxKind::RParen) {
+                    self.invalid("expected ')' after function type parameters");
+                }
+                break;
+            }
+        }
+        if !self.eat(SyntaxKind::Arrow) {
+            self.invalid("expected '->' in function type");
+            return Type::Unknown;
+        }
+        let ret = self.union_type();
+        let row = self.function_type_effect_row();
+        Type::curried_arrow(&params, ret, &row)
+    }
+
+    fn function_type_effect_row(&mut self) -> EffectRow {
+        let Some(first) = self.current_effect_label() else {
+            return EffectRow::Empty;
+        };
+        if first == "pure" {
+            self.bump();
+            if self.peek() == Some(SyntaxKind::Comma) {
+                self.invalid("pure 不能与其他 effect 标签同时出现");
+            }
+            return EffectRow::Empty;
+        }
+        let mut labels = vec![first];
+        self.bump();
+        while self.peek() == Some(SyntaxKind::Comma) && self.next_after_comma_is_effect_label() {
+            self.bump(); // ','
+            let Some(label) = self.current_effect_label() else {
+                break;
+            };
+            if label == "pure" {
+                self.invalid("pure 不能与其他 effect 标签同时出现");
+                return EffectRow::Empty;
+            }
+            if !labels.iter().any(|seen| seen == &label) {
+                labels.push(label);
+            }
+            self.bump();
+        }
+        let mut row = EffectRow::Empty;
+        for label in labels.into_iter().rev() {
+            row = EffectRow::Cons(label, Box::new(row));
+        }
+        row
+    }
+
+    fn current_effect_label(&self) -> Option<String> {
+        if self.peek() != Some(SyntaxKind::Ident) {
+            return None;
+        }
+        let label = self.text();
+        self.is_effect_label_text(label).then(|| label.to_string())
+    }
+
+    fn next_after_comma_is_effect_label(&self) -> bool {
+        match self.tokens.get(self.pos + 1) {
+            Some((SyntaxKind::Ident, text)) => self.is_effect_label_text(text),
+            _ => false,
+        }
+    }
+
+    fn is_effect_label_text(&self, text: &str) -> bool {
+        matches!(text, "pure" | "io" | "async" | "stm") || self.ctx.effect_labels.contains(text)
     }
 
     /// 跳过前置的 `<const N: int, ...>` 参数表，返回后仍处于被声明类型名处。

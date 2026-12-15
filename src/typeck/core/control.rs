@@ -121,6 +121,86 @@ impl Checker<'_> {
         }
     }
 
+    /// Check mode counterpart of [`Self::infer_perform`]: pushes a known parameter
+    /// type into arguments that are closure arrows, then constrains the effect
+    /// result against the expected type.
+    pub(super) fn check_perform(
+        &mut self,
+        effect: &str,
+        args: &[HirExpr],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        let Some(signature) = self.effect_signatures.get(effect).cloned() else {
+            let result = self.infer_perform(effect, args);
+            return self.constrain_perform_result(result, expected, span);
+        };
+        let signature = signature.instantiate(&mut self.inference);
+        if signature.params.len() != args.len() {
+            let result = self.infer_perform(effect, args);
+            return self.constrain_perform_result(result, expected, span);
+        }
+        let mut arg_types = Vec::with_capacity(args.len());
+        for (arg, param_ty) in args.iter().zip(signature.params.iter()) {
+            let arg_ty = if matches!(param_ty, Type::Arrow(..)) {
+                self.check_or_recover(arg, param_ty)
+            } else {
+                self.infer_or_recover(arg)
+            };
+            arg_types.push(arg_ty);
+        }
+        for (index, (arg_ty, param_ty)) in arg_types.iter().zip(signature.params.iter()).enumerate()
+        {
+            if is_unknown_like(arg_ty)
+                || !is_covered_type(arg_ty)
+                || is_unknown_like(param_ty)
+                || !is_covered_type(param_ty)
+            {
+                continue;
+            }
+            if matches!(param_ty, Type::Arrow(..)) {
+                continue;
+            }
+            let arg_span = args.get(index).map(|arg| arg.span.span).unwrap_or_default();
+            if !arg_ty.compatible_with(param_ty) {
+                self.push_hm_error(HmTypeError::UnificationFailure {
+                    expected: format!("perform `{effect}` arg {index} : {}", param_ty.name()),
+                    got: arg_ty.name(),
+                    span: Some(arg_span),
+                });
+                return Ok(Type::Unknown);
+            }
+            let _ = self.constrain_subtype_hm(
+                arg_ty.clone(),
+                param_ty.clone(),
+                arg_span,
+                Some(format!(
+                    "perform `{effect}` arg {index}: {}",
+                    param_ty.name()
+                )),
+            );
+        }
+        let result = if is_unknown_like(&signature.result) {
+            self.inference.fresh_type_var()
+        } else {
+            signature.result.clone()
+        };
+        self.constrain_perform_result(result, expected, span)
+    }
+
+    fn constrain_perform_result(
+        &mut self,
+        result: Type,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        if let Some(expected) = expected {
+            self.constrain_subtype_or_recover(result, expected.clone(), span, None)?;
+            return Ok(self.apply(expected));
+        }
+        Ok(result)
+    }
+
     /// body 里第一次 `perform effect(...)` 的推断结果类型（无 effect 签名时
     /// 用它给 resume 形参定型，旧 HM 对位点结果按需要推断同一口径）。
     pub(super) fn find_perform_result_type(&self, root: &HirStmt, effect: &str) -> Option<Type> {
@@ -164,15 +244,19 @@ impl Checker<'_> {
     /// 收集与 effect 签名共同决定，本推断器未接入位点收集。有签名时把 `resume`
     /// 绑定成「effect 结果 -> body 值」的箭头，让 handler 内的 `resume(x)` 仍有
     /// 结论；签名参数按 `__argN` 名字登记。
-    pub(super) fn infer_handle(
+    pub(super) fn check_handle(
         &mut self,
         effect: &str,
         body: &HirStmt,
         handler: &HirStmt,
         k_param: &str,
+        expected: Option<&Type>,
         span: Span,
-    ) -> Type {
-        let body_ty = self.infer_stmt_or_recover(body);
+    ) -> Result<Type, CoreError> {
+        let body_ty = match expected {
+            Some(expected) => self.check_stmt(body, expected)?,
+            None => self.infer_stmt_or_recover(body),
+        };
         let instantiated_signature = self
             .effect_signatures
             .get(effect)
@@ -239,7 +323,7 @@ impl Checker<'_> {
                 span: Some(span),
             });
         }
-        body_ty
+        Ok(body_ty)
     }
 
     /// `expr?`：按旧 HM 的四种可判定形态解包。
@@ -572,12 +656,6 @@ impl Checker<'_> {
         let Some(expected) = expected else {
             return self.infer_closure(type_params, params, body, span);
         };
-        if params.iter().any(|param| param.default.is_some()) {
-            return Err(CoreError::unsupported_stmt(
-                span,
-                "closure default parameters are not supported by the bidirectional core",
-            ));
-        }
         let resolved_expected = self.apply(expected);
         let expected_parts = arrow_signature(&resolved_expected, params.len());
         let Some((expected_params, expected_ret)) = expected_parts else {

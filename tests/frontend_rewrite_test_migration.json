@@ -6221,6 +6221,13 @@
       "added_kind": "new_coverage",
       "reason": "Phase 6 P6-19 guards that TypeckResults stores TypeArena and SymbolTable with TypeId/EffectRowId conclusion maps and that L3002 AnyDensityConfig remains wired through pipeline and the CLI flag.",
       "related_item": "Phase 6 P6-19 / ADR §4.1, §6.2, §6.3"
+    },
+    {
+      "test_name": "src/runtime/scheduler.rs::tests::timer_wakes_from_empty_heap_for_repeated_short_sleeps",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "Regression guard for the timer-driver lost-wakeup race that could stall sleep/exec.parallel timeouts for the 3600s idle interval.",
+      "related_item": "CI Windows timer wakeup fix"
     }
   ]
 }

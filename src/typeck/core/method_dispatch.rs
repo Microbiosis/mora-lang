@@ -1,9 +1,10 @@
 //! 方法分派：方法调用、GPU kernel 方法、trait 解析与方法签名应用、tensor 方法规则、效应行感知的接收者分析。
 
+use super::prelude::*;
 use super::*;
 
 /// 显式转换方法名 → 转换种类。名字本身只是候选，是否成立由
-/// `Inferencer::record_method_cast` 的解析证据门禁决定。
+/// `Checker::record_method_cast` 的解析证据门禁决定。
 fn cast_kind_for_method(method: &str) -> Option<CastKind> {
     CastKind::from_method(method)
 }
@@ -19,9 +20,9 @@ fn union_method_label(signature: &MethodSignature) -> String {
     }
 }
 
-impl Inferencer {
+impl Checker<'_> {
     /// random 模块方法：未知方法或元数不符是编译期错误；返回签名声明的结果类型。
-    pub(crate) fn infer_random_method_call(
+    pub(super) fn infer_random_method_call(
         &mut self,
         method: &str,
         arg_types: &[Type],
@@ -38,9 +39,36 @@ impl Inferencer {
             });
             return Some(Type::Unknown);
         };
-        let Some(signature) = self.hm.effect_signatures.get(label).cloned() else {
-            return Some(Type::Any);
+        let Some(mut signature) = self.inference.effect_signatures.get(label).cloned() else {
+            // No seeded ambient signature for this label: the result type is simply
+            // not known yet, so leave one open metavariable instead of `any`.
+            return Some(self.fresh_meta());
         };
+        // Ambient signatures may carry rigid element variables (`rand_choice` /
+        // `shuffle` use `'T`): instantiate them per call site, mirroring the
+        // polymorphic effect signature instead of leaking `'T` to users.
+        let mut mapping: HashMap<String, Type> = HashMap::new();
+        for ty in signature
+            .params
+            .iter()
+            .chain(std::iter::once(&signature.result))
+        {
+            for var in crate::typeck::solver::generalize::collect_free_vars(ty) {
+                if let TypeVarId::Rigid(name) = var
+                    && !mapping.contains_key(&name)
+                {
+                    mapping.insert(name, self.fresh_meta());
+                }
+            }
+        }
+        if !mapping.is_empty() {
+            signature.params = signature
+                .params
+                .iter()
+                .map(|ty| substitute_type_params(ty, &mapping))
+                .collect();
+            signature.result = substitute_type_params(&signature.result, &mapping);
+        }
         if signature.params.len() != arg_types.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
                 expected: signature.params.len(),
@@ -53,13 +81,13 @@ impl Inferencer {
             if is_unknown_like(arg_ty) || !is_covered_type(param) {
                 continue;
             }
-            let _ = self.constrain_subtype(arg_ty.clone(), param.clone(), span, None);
+            let _ = self.constrain_subtype_hm(arg_ty.clone(), param.clone(), span, None);
         }
-        Some(self.hm.subst.apply(&signature.result))
+        Some(self.inference.subst.apply(&signature.result))
     }
 
     /// 原位修改/微分纯度检查用的资源标记更新（与旧 HM update_tensor_resource_flags 同口径）。
-    pub(crate) fn update_tensor_resource_flags(&mut self, name: &str, value: &HirExpr) {
+    pub(super) fn update_tensor_resource_flags(&mut self, name: &str, value: &HirExpr) {
         if self.expr_produces_grad_tensor(value) {
             self.grad_tracked_tensors.insert(name.to_string());
         } else {
@@ -80,7 +108,7 @@ impl Inferencer {
             && source != name
             && self
                 .lookup(source)
-                .map(|binding| self.hm.subst.apply(&binding.ty))
+                .map(|binding| self.inference.subst.apply(&binding.ty))
                 .is_some_and(|ty| matches!(ty, Type::Tensor { .. }))
         {
             self.aliased_source_tensors.insert(source.clone());
@@ -89,7 +117,7 @@ impl Inferencer {
     }
 
     /// 表达式是否产生梯度跟踪张量。
-    pub(crate) fn expr_produces_grad_tensor(&self, expr: &HirExpr) -> bool {
+    pub(super) fn expr_produces_grad_tensor(&self, expr: &HirExpr) -> bool {
         if self.no_grad_depth > 0 {
             return false;
         }
@@ -168,7 +196,7 @@ impl Inferencer {
     }
 
     /// 表达式是否是零拷贝视图（转置/reshape/切片）。
-    pub(crate) fn expr_produces_tensor_view(&self, expr: &HirExpr) -> bool {
+    pub(super) fn expr_produces_tensor_view(&self, expr: &HirExpr) -> bool {
         match &expr.kind {
             HirExprKind::Variable(name) => self.view_aliased_tensors.contains(name),
             HirExprKind::TensorSlice { .. } | HirExprKind::Index { .. } => true,
@@ -185,7 +213,7 @@ impl Inferencer {
     }
 
     /// 表达式是否是已被别名引用的源张量。
-    pub(crate) fn expr_is_aliased_source(&self, expr: &HirExpr) -> bool {
+    pub(super) fn expr_is_aliased_source(&self, expr: &HirExpr) -> bool {
         match &expr.kind {
             HirExprKind::Variable(name) => self.aliased_source_tensors.contains(name),
             HirExprKind::MethodCall {
@@ -196,7 +224,7 @@ impl Inferencer {
     }
 
     /// Tensor 方法规则入口；NotApplicable 时返回 None 让调用方继续原有查表链。
-    pub(crate) fn infer_tensor_method_rule(
+    pub(super) fn infer_tensor_method_rule(
         &mut self,
         receiver: &Type,
         method: &str,
@@ -207,88 +235,8 @@ impl Inferencer {
         self.apply_method_outcome(outcome, span)
     }
 
-    /// 应用 Tensor 方法规则结论；Invalid 已由规则给出诊断。
-    pub(crate) fn apply_method_outcome(
-        &mut self,
-        outcome: MethodOutcome,
-        span: Span,
-    ) -> Option<Type> {
-        match outcome {
-            MethodOutcome::Known(ty) => Some(self.materialize_fresh_dims(ty)),
-            MethodOutcome::Constrained {
-                result,
-                constraints,
-            } => {
-                let rule = TensorRule {
-                    result,
-                    constraints,
-                };
-                self.apply_rule_outcome(RuleOutcome::Constrained(rule), span)
-                    .map(|ty| self.materialize_fresh_dims(ty))
-            }
-            MethodOutcome::Invalid(error) => {
-                self.push_hm_error(error);
-                Some(Type::Unknown)
-            }
-            MethodOutcome::NotApplicable => None,
-        }
-    }
-
-    /// 规则结果模板里的 `Symbolic("_")` 维度占位替换成新的推断维度变量。
-    pub(crate) fn materialize_fresh_dims(&mut self, ty: Type) -> Type {
-        match ty {
-            Type::Tensor {
-                dtype,
-                shape,
-                device,
-            } => Type::Tensor {
-                dtype,
-                shape: self.materialize_shape_dims(shape),
-                device,
-            },
-            Type::List(element) => Type::List(Box::new(self.materialize_fresh_dims(*element))),
-            Type::Dict(key, value) => Type::Dict(
-                Box::new(self.materialize_fresh_dims(*key)),
-                Box::new(self.materialize_fresh_dims(*value)),
-            ),
-            Type::Tuple(items) => Type::Tuple(
-                items
-                    .into_iter()
-                    .map(|item| Box::new(self.materialize_fresh_dims(*item)))
-                    .collect(),
-            ),
-            other => other,
-        }
-    }
-
-    pub(crate) fn materialize_shape_dims(&mut self, shape: ShapeType) -> ShapeType {
-        match shape {
-            ShapeType::Ranked(dims) => ShapeType::Ranked(
-                dims.into_iter()
-                    .map(|dim| self.materialize_dim(dim))
-                    .collect(),
-            ),
-            other => other,
-        }
-    }
-
-    pub(crate) fn materialize_dim(&mut self, dim: DimExpr) -> DimExpr {
-        match dim {
-            DimExpr::Symbolic(name) if name == "_" => match self.hm.fresh_type_var_id() {
-                TypeVarId::Meta(id) => DimExpr::Var(id),
-                TypeVarId::Rigid(name) => DimExpr::Symbolic(name),
-            },
-            DimExpr::BinOp(op, left, right) => DimExpr::BinOp(
-                op,
-                Box::new(self.materialize_dim(*left)),
-                Box::new(self.materialize_dim(*right)),
-            ),
-            other => other,
-        }
-    }
-
     /// HIR 实参 → Tensor 方法规则的实参摘要（类型 + 字面量 + 可读出的维度）。
-    pub(crate) fn tensor_method_arg(
+    pub(super) fn tensor_method_arg(
         &self,
         expr: &HirExpr,
         ty: Type,
@@ -318,45 +266,6 @@ impl Inferencer {
             arg = arg.with_device_override(device);
         }
         arg
-    }
-
-    /// 表达式可读出的维度表达式：整数字面量、形状符号 / const 泛型名、四则组合。
-    pub(crate) fn dim_of_expr(
-        &self,
-        expr: &HirExpr,
-        shape_symbols: &HashSet<String>,
-    ) -> Option<DimExpr> {
-        match &expr.kind {
-            HirExprKind::Literal(Literal::Int(value, _)) if *value >= 0 => {
-                Some(DimExpr::Known(*value as usize))
-            }
-            HirExprKind::Literal(Literal::TypedInt(value, _, _)) if *value >= 0 => {
-                Some(DimExpr::Known(*value as usize))
-            }
-            HirExprKind::Variable(name)
-                if self.active_const_params.contains(name) || shape_symbols.contains(name) =>
-            {
-                let canonical = self
-                    .active_dim_aliases
-                    .get(name)
-                    .cloned()
-                    .unwrap_or_else(|| name.clone());
-                Some(DimExpr::Symbolic(canonical))
-            }
-            HirExprKind::Binary { left, op, right } => {
-                let dim_op = match op {
-                    BinaryOp::Add => crate::common::types::DimOp::Add,
-                    BinaryOp::Sub => crate::common::types::DimOp::Sub,
-                    BinaryOp::Mul => crate::common::types::DimOp::Mul,
-                    BinaryOp::Div => crate::common::types::DimOp::Div,
-                    _ => return None,
-                };
-                let left = self.dim_of_expr(left, shape_symbols)?;
-                let right = self.dim_of_expr(right, shape_symbols)?;
-                Some(DimExpr::BinOp(dim_op, Box::new(left), Box::new(right)).simplify())
-            }
-            _ => None,
-        }
     }
 
     fn resolved_method_effect_key(
@@ -412,10 +321,10 @@ impl Inferencer {
         call_id: NodeIdRef,
         receiver: &Type,
         method: &str,
-        resolution: &MethodResolution,
+        resolution: &DispatchResult,
     ) {
         let conclusion = match resolution {
-            MethodResolution::Registered(signature) => {
+            DispatchResult::Registered(signature) => {
                 if let Some(trait_name) = &signature.trait_name {
                     self.recorded_trait_resolutions.push((
                         call_id,
@@ -449,7 +358,7 @@ impl Inferencer {
                     }
                 }
             }
-            MethodResolution::External(_) => PendingMethodResolution {
+            DispatchResult::External(_) => PendingMethodResolution {
                 receiver: receiver.clone(),
                 method: method.to_string(),
                 owner: crate::common::results::MethodOwner::External,
@@ -457,28 +366,9 @@ impl Inferencer {
                 method_effect_key: None,
                 has_builtin_signature: builtin_signature_evidence(receiver, method),
             },
-            MethodResolution::Ambiguous(_) => return,
+            DispatchResult::Ambiguous(_) => return,
         };
         self.recorded_method_resolutions.push((call_id, conclusion));
-    }
-
-    pub(crate) fn record_field_resolution(
-        &mut self,
-        field_id: NodeIdRef,
-        receiver: &Type,
-        field: &str,
-    ) {
-        self.recorded_method_resolutions.push((
-            field_id,
-            PendingMethodResolution {
-                receiver: receiver.clone(),
-                method: field.to_string(),
-                owner: crate::common::results::MethodOwner::External,
-                member: crate::common::results::MethodMember::Field,
-                method_effect_key: None,
-                has_builtin_signature: false,
-            },
-        ));
     }
 
     /// 方法调用：推断接收者与全部实参 → 查表 → 对实参施加约束 → 返回类型。
@@ -488,7 +378,7 @@ impl Inferencer {
     /// [`Self::receiver_has_closed_method_set`] 判定：静态已知接收者上的未知方法名
     /// 报静态错误；只有接收者含动态/未定成分（Any/Unknown/TypeVar/TraitObject/
     /// 模块对象/并集含开放成员）时才保持静默。
-    pub(crate) fn infer_method_call(
+    pub(super) fn infer_method_call(
         &mut self,
         call_id: NodeIdRef,
         receiver: &HirExpr,
@@ -559,7 +449,7 @@ impl Inferencer {
     ///
     /// 名字被用户声明遮蔽时调用点解析到的是用户函数，不是内建转换，因此不记录；
     /// 内建签名表里没有这个名字时同样不记录。
-    pub(crate) fn record_call_cast(
+    pub(super) fn record_call_cast(
         &mut self,
         call_id: NodeIdRef,
         callee: &HirCallee,
@@ -600,27 +490,6 @@ impl Inferencer {
         ));
     }
 
-    /// `dyn Trait` 强制转换：结论由本节点自身的构造决定，不依赖任何名字。
-    pub(crate) fn record_dyn_trait_cast(
-        &mut self,
-        call_id: NodeIdRef,
-        inner: &HirExpr,
-        result: &Type,
-    ) {
-        let Some(source) = self.lookup_recorded_expr_type(inner.id()) else {
-            return;
-        };
-        self.recorded_casts.push((
-            call_id,
-            PendingCastConclusion {
-                source,
-                target: result.clone(),
-                kind: CastKind::DynTrait,
-                plan: None,
-            },
-        ));
-    }
-
     fn infer_method_call_inner(
         &mut self,
         call_id: NodeIdRef,
@@ -630,18 +499,18 @@ impl Inferencer {
         named_args: &[(String, HirExpr)],
         span: Span,
     ) -> Type {
-        let receiver_ty = self.infer_expr(receiver);
+        let receiver_ty = self.infer_or_recover(receiver);
         let mut arg_types = Vec::with_capacity(args.len());
         let mut arg_spans = Vec::with_capacity(args.len());
         for arg in args {
-            arg_types.push(self.infer_expr(arg));
+            arg_types.push(self.infer_or_recover(arg));
             arg_spans.push(arg.span.span);
         }
         let mut named_arg_types = Vec::with_capacity(named_args.len());
         for (name, arg) in named_args {
-            named_arg_types.push((name.clone(), self.infer_expr(arg), arg.span.span));
+            named_arg_types.push((name.clone(), self.infer_or_recover(arg), arg.span.span));
         }
-        let resolved_receiver = self.hm.subst.apply(&receiver_ty);
+        let resolved_receiver = self.inference.subst.apply(&receiver_ty);
         // GPU kernel 接收者：`.launch` / `.emit_*` / `.name` / `.params` 的元数、
         // 实参契约与静态几何复验都来自 `typeck::kernel`（规则单一事实源），
         // 这里只负责把返回的期望类型施加成 HM 约束。
@@ -778,7 +647,7 @@ impl Inferencer {
             _ => {}
         }
         match self.resolve_method(&resolved_receiver, method) {
-            Some(MethodResolution::Ambiguous(traits)) => {
+            Some(DispatchResult::Ambiguous(traits)) => {
                 self.push_hm_error(HmTypeError::UnificationFailure {
                     expected: "unambiguous method dispatch".to_string(),
                     got: format!(
@@ -793,14 +662,14 @@ impl Inferencer {
             Some(resolution) => {
                 self.record_dispatch_resolution(call_id, &resolved_receiver, method, &resolution);
                 match resolution {
-                    MethodResolution::Registered(signature) => self.apply_method_signature(
+                    DispatchResult::Registered(signature) => self.apply_method_signature(
                         signature.as_ref(),
                         &resolved_receiver,
                         &arg_types,
                         &arg_spans,
                         &named_arg_types,
                     ),
-                    MethodResolution::External(ret) => {
+                    DispatchResult::External(ret) => {
                         // 内建方法（`split` / `reduce` / 模块方法……）的 arity 与形参契约
                         // 来自 dispatch 签名表（经 typeck::methods 的 facade 投影）。
                         let scalar_numeric =
@@ -843,14 +712,14 @@ impl Inferencer {
                                 crate::typeck::rules::numeric::static_dtype_arg(args, named_args),
                             );
                         }
-                        let applied = self.hm.subst.apply(&ret);
+                        let applied = self.inference.subst.apply(&ret);
                         if is_unknown_like(&applied) {
                             // 方法表只登记了「未知返回」时，退回 dispatch 签名的结果类型
                             // （同一份数据，不另建表）。
                             if let Some(spec) =
                                 crate::typeck::methods::method_call_spec(&resolved_receiver, method)
                             {
-                                let spec_ret = self.hm.subst.apply(&spec.return_type);
+                                let spec_ret = self.inference.subst.apply(&spec.return_type);
                                 if !is_unknown_like(&spec_ret) {
                                     return spec_ret;
                                 }
@@ -860,7 +729,7 @@ impl Inferencer {
                             applied
                         }
                     }
-                    MethodResolution::Ambiguous(_) => Type::Unknown,
+                    DispatchResult::Ambiguous(_) => Type::Unknown,
                 }
             }
             None => {
@@ -908,7 +777,7 @@ impl Inferencer {
                             let Some(arg_span) = arg_spans.get(index).copied() else {
                                 continue;
                             };
-                            let _ = self.constrain_subtype(
+                            let _ = self.constrain_subtype_hm(
                                 arg_ty.clone(),
                                 param,
                                 arg_span,
@@ -917,7 +786,7 @@ impl Inferencer {
                                 )),
                             );
                         }
-                        let applied = self.hm.subst.apply(&ret);
+                        let applied = self.inference.subst.apply(&ret);
                         return if is_unknown_like(&applied) {
                             Type::Unknown
                         } else {
@@ -1000,7 +869,7 @@ impl Inferencer {
     /// 事实来源：runtime/vm/builtins.rs 的 Value::StructInstance 分支第 1 步 ——
     /// 0 实参调用读同名字段；带实参时把字段值当可调用值调用。类型代换与
     /// `infer_field` 同一口径（泛型实参代换后应用当前替换）。
-    pub(crate) fn struct_field_type(&self, receiver_ty: &Type, field: &str) -> Option<Type> {
+    pub(super) fn struct_field_type(&self, receiver_ty: &Type, field: &str) -> Option<Type> {
         let Type::Concrete { name, generics, .. } = receiver_ty else {
             return None;
         };
@@ -1013,7 +882,7 @@ impl Inferencer {
             generics,
         );
         let substituted = substitute_type_params(field_ty, &mapping);
-        Some(self.hm.subst.apply(&substituted))
+        Some(self.inference.subst.apply(&substituted))
     }
 
     /// 名义 struct 实例上的运行期内建成员（反射 / JSON 投影 / 参数状态）。
@@ -1022,8 +891,8 @@ impl Inferencer {
     /// to_dict / schema / tags / json / parameters / named_parameters / state_dict /
     /// load_state_dict / to_device。实参形态与运行期一致时才给结论；返回 None 表示
     /// 该方法名不属于这组内建（或元数不符），由调用方按未知方法名收口。
-    pub(crate) fn infer_struct_instance_builtin(
-        &self,
+    pub(super) fn infer_struct_instance_builtin(
+        &mut self,
         receiver_ty: &Type,
         method: &str,
         arg_count: usize,
@@ -1042,13 +911,13 @@ impl Inferencer {
                         Box::new(Type::Dict(Box::new(Type::String), Box::new(Type::String))),
                     ),
                     "json" => Type::String,
-                    _ => Type::List(Box::new(Type::any_tensor())),
+                    _ => Type::List(Box::new(self.fresh_unresolved_tensor())),
                 })
             }
-            "named_parameters" | "state_dict" if arg_total <= 1 => Some(Type::Dict(
-                Box::new(Type::String),
-                Box::new(Type::any_tensor()),
-            )),
+            "named_parameters" | "state_dict" if arg_total <= 1 => {
+                let element = self.fresh_unresolved_tensor();
+                Some(Type::Dict(Box::new(Type::String), Box::new(element)))
+            }
             "load_state_dict" if arg_total == 1 || arg_total == 2 => Some(receiver_ty.clone()),
             "to_device" if arg_total == 1 => Some(receiver_ty.clone()),
             _ => None,
@@ -1058,7 +927,7 @@ impl Inferencer {
     /// 未知方法诊断里的「可用方法」清单：内置方法名表 + 接收者匹配的 impl/trait 方法。
     ///
     /// 只用于诊断提示，不参与判断；顺序排序去重，保证输出稳定。
-    pub(crate) fn available_method_names(&self, receiver: &Type) -> Vec<String> {
+    pub(super) fn available_method_names(&self, receiver: &Type) -> Vec<String> {
         let mut names: Vec<String> = crate::typeck::builtin_methods::builtin_method_names(receiver)
             .into_iter()
             .map(str::to_string)
@@ -1083,7 +952,7 @@ impl Inferencer {
     /// （`int | list<int>`），再按 kernel 形参种类约束实参（buffer 的 DType 精确
     /// 匹配 + 全部 buffer 共享同一设备元变量），最后按静态几何复验共享内存边界。
     #[allow(clippy::too_many_arguments)]
-    pub(crate) fn infer_gpu_kernel_method(
+    pub(super) fn infer_gpu_kernel_method(
         &mut self,
         receiver: &HirExpr,
         signature: Option<&[crate::common::kernel_ir::KernelParamType]>,
@@ -1116,7 +985,7 @@ impl Inferencer {
             if is_unknown_like(ty) || !is_covered_type(ty) {
                 continue;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 ty.clone(),
                 dimension_ty.clone(),
                 *arg_span,
@@ -1137,7 +1006,7 @@ impl Inferencer {
                     let device = match &shared_device {
                         Some(id) => DeviceType::Var(id.clone()),
                         None => {
-                            let id = self.hm.fresh_type_var_id();
+                            let id = self.inference.fresh_type_var_id();
                             shared_device = Some(id.clone());
                             DeviceType::Var(id)
                         }
@@ -1153,7 +1022,7 @@ impl Inferencer {
             if is_unknown_like(arg_ty) || !is_covered_type(arg_ty) || !is_covered_type(&expected) {
                 continue;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 arg_ty.clone(),
                 expected,
                 arg_span,
@@ -1186,7 +1055,7 @@ impl Inferencer {
     ///
     /// 返回 `true` 表示已经报出诊断、调用方应把结果收敛为 Unknown；`false` 表示
     /// 没有可用的 dispatch 签名或检查通过（调用方继续原有返回类型逻辑）。
-    pub(crate) fn check_dispatch_method_call(
+    pub(super) fn check_dispatch_method_call(
         &mut self,
         receiver: &Type,
         method: &str,
@@ -1213,7 +1082,7 @@ impl Inferencer {
                 continue;
             }
             let arg_span = arg_spans.get(index).copied().unwrap_or(span);
-            let _ = self.constrain_subtype(arg_ty.clone(), param.clone(), arg_span, None);
+            let _ = self.constrain_subtype_hm(arg_ty.clone(), param.clone(), arg_span, None);
         }
         false
     }
@@ -1272,21 +1141,16 @@ impl Inferencer {
         invalid
     }
 
-    /// 接收者 trait（或 impl 的 trait）是否就是目标 trait，或经 supertrait 链可达。
-    pub(crate) fn trait_chain_contains(&self, start: &str, wanted: &str) -> bool {
-        crate::typeck::solver::trait_chain_contains(&self.trait_parents, start, wanted)
-    }
-
     /// 方法查表链（唯一实现）。
     ///
     /// 顺序与 HIR 检查器既有口径一致：固有 impl → trait impl → trait 声明方法表
     /// → 纯函数 trait 表 → builtin → 模块命名空间 → ext → net。每一步都是查询，
     /// 未命中继续往后；全链未命中返回 None（调用方按 Unknown 收口）。
-    pub(crate) fn resolve_method(&self, receiver: &Type, method: &str) -> Option<MethodResolution> {
+    pub(super) fn resolve_method(&self, receiver: &Type, method: &str) -> Option<DispatchResult> {
         // 显式 any 接收者上的方法：旧 HM 按动态值处理（结果 unknown/open），
         // 不报错。`dict<string, any>.get(...)` 这类 `any | nil` 并集落到同一条路径。
         if matches!(receiver, Type::Any) {
-            return Some(MethodResolution::External(Type::Any));
+            return Some(DispatchResult::External(Type::Any));
         }
         if let Type::Union(members) = receiver {
             // `nil` has no method surface. A union containing it must be narrowed
@@ -1308,17 +1172,17 @@ impl Inferencer {
                 // full argument checking; differing owners are explicit ambiguity.
                 let resolution = self.resolve_method(member, method)?;
                 match resolution {
-                    MethodResolution::External(ret) => {
+                    DispatchResult::External(ret) => {
                         if registered.is_some() {
-                            return Some(MethodResolution::Ambiguous(vec!["union".to_string()]));
+                            return Some(DispatchResult::Ambiguous(vec!["union".to_string()]));
                         }
                         if !returns.contains(&ret) {
                             returns.push(ret);
                         }
                     }
-                    MethodResolution::Registered(signature) => {
+                    DispatchResult::Registered(signature) => {
                         if !returns.is_empty() {
-                            return Some(MethodResolution::Ambiguous(vec!["union".to_string()]));
+                            return Some(DispatchResult::Ambiguous(vec!["union".to_string()]));
                         }
                         if let Some(existing) = &registered
                             && existing != signature.as_ref()
@@ -1329,21 +1193,21 @@ impl Inferencer {
                             ];
                             traits.sort();
                             traits.dedup();
-                            return Some(MethodResolution::Ambiguous(traits));
+                            return Some(DispatchResult::Ambiguous(traits));
                         }
                         registered.get_or_insert(*signature);
                     }
-                    MethodResolution::Ambiguous(traits) => {
-                        return Some(MethodResolution::Ambiguous(traits));
+                    DispatchResult::Ambiguous(traits) => {
+                        return Some(DispatchResult::Ambiguous(traits));
                     }
                 }
             }
             if !saw_member {
                 // 并集成员全是 any / unknown：按动态值处理。
-                return Some(MethodResolution::External(Type::Any));
+                return Some(DispatchResult::External(Type::Any));
             }
             if let Some(signature) = registered {
-                return Some(MethodResolution::Registered(Box::new(signature)));
+                return Some(DispatchResult::Registered(Box::new(signature)));
             }
             if returns.is_empty() {
                 return None;
@@ -1353,7 +1217,7 @@ impl Inferencer {
             } else {
                 Type::Union(returns)
             };
-            return Some(MethodResolution::External(merged));
+            return Some(DispatchResult::External(merged));
         }
         let static_trait = match receiver {
             Type::Trait { name, .. }
@@ -1380,10 +1244,10 @@ impl Inferencer {
             match inherent.as_slice() {
                 [] => {}
                 [signature] => {
-                    return Some(MethodResolution::Registered(Box::new((*signature).clone())));
+                    return Some(DispatchResult::Registered(Box::new((*signature).clone())));
                 }
                 candidates => {
-                    return Some(MethodResolution::Ambiguous(
+                    return Some(DispatchResult::Ambiguous(
                         candidates
                             .iter()
                             .map(|signature| signature.impl_key.clone())
@@ -1478,17 +1342,17 @@ impl Inferencer {
             | crate::common::method_dispatch::TraitMethodDispatch::Default {
                 method: signature,
                 ..
-            } => return Some(MethodResolution::Registered(Box::new(signature))),
+            } => return Some(DispatchResult::Registered(Box::new(signature))),
             crate::common::method_dispatch::TraitMethodDispatch::Ambiguous { traits } => {
-                return Some(MethodResolution::Ambiguous(traits));
+                return Some(DispatchResult::Ambiguous(traits));
             }
             crate::common::method_dispatch::TraitMethodDispatch::Missing => {}
         }
         if let Some(ret) = self.trait_table.resolve_for_receiver(receiver, method) {
-            return Some(MethodResolution::External(ret));
+            return Some(DispatchResult::External(ret));
         }
         if let Some(ret) = crate::typeck::builtin_methods::builtin_method_type(receiver, method) {
-            return Some(MethodResolution::External(ret));
+            return Some(DispatchResult::External(ret));
         }
         let module = match receiver {
             Type::BuiltinModule(module) => Some(module.as_str()),
@@ -1498,13 +1362,12 @@ impl Inferencer {
         if let Some(module) = module
             && let Some(ret) = crate::typeck::ext_methods::module_method_type(module, method)
         {
-            return Some(MethodResolution::External(ret));
+            return Some(DispatchResult::External(ret));
         }
         if let Some(ret) = crate::typeck::ext_methods::ext_method_type(receiver, method) {
-            return Some(MethodResolution::External(ret));
+            return Some(DispatchResult::External(ret));
         }
-        crate::typeck::net_methods::net_method_type(receiver, method)
-            .map(MethodResolution::External)
+        crate::typeck::net_methods::net_method_type(receiver, method).map(DispatchResult::External)
     }
 
     /// 对注册方法的实参施加约束，并求代换后的返回类型。
@@ -1516,7 +1379,7 @@ impl Inferencer {
     ///
     /// 未登记的刚性参数（const 泛型参数等）由 [`substitute_type_params`] 代换成
     /// `Unknown`，让下游按「未覆盖」处理，绝不让刚性变量泄漏进统一求解器。
-    pub(crate) fn apply_method_signature(
+    pub(super) fn apply_method_signature(
         &mut self,
         signature: &MethodSignature,
         receiver: &Type,
@@ -1530,14 +1393,14 @@ impl Inferencer {
             let actual = receiver_generics
                 .get(index)
                 .cloned()
-                .unwrap_or_else(|| self.hm.fresh_type_var());
+                .unwrap_or_else(|| self.inference.fresh_type_var());
             mapping.insert(param.clone(), actual);
         }
         for param in &signature.method_type_params {
             if mapping.contains_key(param) {
                 continue;
             }
-            let fresh = self.hm.fresh_type_var();
+            let fresh = self.inference.fresh_type_var();
             mapping.insert(param.clone(), fresh);
         }
         // 位置实参：只约束槽位对齐的部分。元数不符不在此报错——注册方法来自
@@ -1577,7 +1440,7 @@ impl Inferencer {
             self.constrain_method_argument(index, ty, *span, &signature.params[index], &mapping);
         }
         let ret = substitute_type_params(&signature.ret, &mapping);
-        let applied = self.hm.subst.apply(&ret);
+        let applied = self.inference.subst.apply(&ret);
         if is_unknown_like(&applied) {
             Type::Unknown
         } else {
@@ -1586,7 +1449,7 @@ impl Inferencer {
     }
 
     /// 一个方法实参对形参的子类型约束（只在两侧都可判定时施加）。
-    pub(crate) fn constrain_method_argument(
+    pub(super) fn constrain_method_argument(
         &mut self,
         index: usize,
         arg_ty: &Type,
@@ -1602,7 +1465,7 @@ impl Inferencer {
         {
             return;
         }
-        let _ = self.constrain_subtype(
+        let _ = self.constrain_subtype_hm(
             arg_ty.clone(),
             expected,
             span,

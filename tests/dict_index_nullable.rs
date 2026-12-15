@@ -7,17 +7,17 @@ use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, parse_hir};
 use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::pipeline::{compile_and_opt, runtime, type_errors};
-use mora::typeck::hir_hm::{HirInferOutput, infer_program};
+use mora::typeck::core::{CoreCheckOutput, check_program};
 
-fn infer(source: &str) -> (HirInferOutput, HirProgram) {
+fn infer(source: &str) -> (CoreCheckOutput, HirProgram) {
     let mut ids = NodeIdGen::new();
     let program = parse_hir(source, &mut ids)
         .unwrap_or_else(|errors| panic!("HIR lowering failed: {errors:?}"));
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (output, program)
 }
 
-fn let_value_type(output: &HirInferOutput, program: &HirProgram, index: usize) -> Type {
+fn let_value_type(output: &CoreCheckOutput, program: &HirProgram, index: usize) -> Type {
     let HirStmtKind::Let { value, .. } = &program.stmts[index].kind else {
         panic!("statement {index} is not a let binding");
     };

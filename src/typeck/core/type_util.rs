@@ -1,9 +1,15 @@
 //! 类型工具函数：类型替换、箭头签名、维度符号收集、字面量/规则静态值辅助。
 //!
-//! 本文件集中放 hir_hm 各构造族共用的纯函数：不读写 Inferencer 状态，
-//! 只把类型/表达式转换成其他构造族与 tensor_rules 需要的中间形态。
+//! 本文件集中放双向核心与效果规则共用的纯函数：不读写检查器状态，
+//! 只把类型/表达式转换成其他模块与 `tensor_rules` 需要的中间形态。
 
-use super::*;
+use std::collections::{HashMap, HashSet};
+
+use crate::common::types::{DeviceType, DimExpr, ShapeType, Type, TypeVarId};
+use crate::common::{BinaryOp, Literal, Span};
+use crate::hir::{HirBuiltinOp, HirCallee, HirExpr, HirExprKind};
+use crate::typeck::rules::tensor::{self as tensor_rules, StaticValue};
+use crate::typeck::solver::env as hm_env;
 
 /// list/dict 不同质元素的判定结果（诊断用；index 为元素序号）。
 #[derive(Debug, Clone)]
@@ -54,7 +60,7 @@ pub(crate) fn is_rule_result_usable(ty: &Type) -> bool {
 /// - 只有含 `Unknown` / `Error`（推断的内部恢复值）的类型不可约束 —— 这时静默是
 ///   「无法判定」，不是「放过已知类型」。调用点的判断必须区分这两件事：
 ///   静态已知类型之间的检查一律执行，静默只允许出现在操作数含 `Unknown`/`Error`
-///   时（见 `hir_hm` 各构造族的守卫写法与 ADR strong-typing-policy）。
+///   时（见 ADR strong-typing-policy）。
 pub(crate) fn is_covered_type(ty: &Type) -> bool {
     match ty {
         Type::Unknown | Type::Error => false,
@@ -127,9 +133,6 @@ pub(crate) fn promote_numeric_rule(left: &Type, right: &Type) -> Type {
 // ─── 接收者键与方法分派辅助 ──────────────────────────────────────────
 
 /// 能从类型里静态确定的接收者键（方法分派与效果行归属共用这一份口径）。
-///
-/// 与旧检查器的 canonical_target_name_of 同构：命名类型取名字，内建类型取
-/// 小写下划线名，Tensor 取 Tensor（调用方统一小写化）。
 pub(crate) fn receiver_target_key(ty: &Type) -> Option<String> {
     match ty {
         Type::Concrete { name, .. } => Some(name.clone()),
@@ -314,26 +317,37 @@ pub(crate) fn arrow_signature(ty: &Type, arity: usize) -> Option<(Vec<Type>, Typ
     Some((params, current))
 }
 
-/// 对函数箭头做方案量化：显式泛型参数 + 不在环境自由变量里的元变量。
+/// Quantify a function/closure arrow: explicit generic parameters plus every
+/// type variable not bound by the enclosing environment (metavariables are
+/// covered through the shared scheme generalization rule).
 pub(crate) fn quantify_fn_scheme(
     arrow: &Type,
     type_params: &[String],
     free_in_env: &[TypeVarId],
 ) -> Type {
-    let mut quantified: Vec<TypeVarId> = type_params
-        .iter()
-        .map(|param| TypeVarId::Rigid(param.clone()))
-        .collect();
-    for var in hm_env::collect_type_vars(arrow) {
-        if free_in_env.contains(&var) || quantified.contains(&var) {
+    let scheme = super::generalize::generalize_scheme(arrow, free_in_env);
+    let (mut vars, inner) = match scheme {
+        Type::ForAll(vars, inner) => (vars, *inner),
+        other => (Vec::new(), other),
+    };
+    for param in type_params {
+        let var = TypeVarId::Rigid(param.clone());
+        if !vars.contains(&var) {
+            vars.push(var);
+        }
+    }
+    for var in hm_env::collect_type_vars(&inner) {
+        if free_in_env.contains(&var) || vars.contains(&var) {
             continue;
         }
-        quantified.push(var);
+        vars.push(var);
     }
-    if quantified.is_empty() {
-        arrow.clone()
+    vars.sort();
+    vars.dedup();
+    if vars.is_empty() {
+        inner
     } else {
-        Type::ForAll(quantified, Box::new(arrow.clone()))
+        Type::ForAll(vars, Box::new(inner))
     }
 }
 
@@ -584,7 +598,7 @@ pub(crate) fn merge_arm_types(arm_types: Vec<Type>) -> Type {
 
 // ─── 表达式静态读取辅助 ──────────────────────────────────────────────
 
-/// 字面量自身的类型（与旧检查器 infer_lit 一一对应）。
+/// 字面量自身的类型。
 pub(crate) fn literal_type(literal: &Literal) -> Type {
     match literal {
         Literal::Int(_, _) => Type::Int,

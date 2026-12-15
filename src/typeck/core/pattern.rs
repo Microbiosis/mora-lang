@@ -1,23 +1,24 @@
 //! 模式绑定（沿 scrutinee 类型自顶向下传播载荷/字段类型）与 match 匹配变体/元数检查。
 
+use super::prelude::*;
 use super::*;
 
-impl Inferencer {
+impl Checker<'_> {
     /// 把一个模式的绑定名登记进当前作用域，并沿 `expected_ty` 传播载荷与字段类型。
     ///
     /// 当 `expected_ty` 缺失、为 `Unknown`/`Error`/`Any` 或未约束元变量时，回退为 fresh
     /// 元变量，保证动态或多态 scrutinee 不产生误报；当 scrutinee 是 `result<T, E>`、
     /// 名义枚举、名义结构体、元组或容器时，模式变量获得精确的静态类型。
-    pub(crate) fn bind_pattern(&mut self, pattern: &HirPattern, expected_ty: Option<&Type>) {
+    pub(super) fn bind_pattern(&mut self, pattern: &HirPattern, expected_ty: Option<&Type>) {
         let resolved = expected_ty
-            .map(|ty| self.hm.subst.apply(ty))
+            .map(|ty| self.inference.subst.apply(ty))
             .filter(|ty| !is_unknown_like(ty) && !matches!(ty, Type::Any | Type::TypeVar(_)));
         match pattern {
             HirPattern::Wildcard | HirPattern::Literal(_) => {}
             HirPattern::Variable(name) => {
                 let ty = match resolved {
                     Some(ty) if is_covered_type(&ty) => ty,
-                    _ => self.hm.fresh_type_var(),
+                    _ => self.inference.fresh_type_var(),
                 };
                 self.bind_current(
                     name.clone(),
@@ -184,7 +185,7 @@ impl Inferencer {
     /// 枚举名优先取模式里的显式前缀（`E::A(..)`）；裸变体名（`A(..)`）从
     /// scrutinee 已求解的 `result<T, E>` 或名义枚举类型反推。scrutinee 开放/未知时跳过，
     /// 保证不误报。
-    pub(crate) fn check_match_pattern_arity(
+    pub(super) fn check_match_pattern_arity(
         &mut self,
         pattern: &HirPattern,
         scrutinee_ty: &Type,
@@ -256,7 +257,7 @@ impl Inferencer {
 
     /// 判断一组臂是否覆盖 scrutinee 的所有可能值。守卫臂不计入覆盖：
     /// 守卫可能为 false，因此不能用它证明穷尽。
-    pub(crate) fn match_is_exhaustive(&self, scrutinee_ty: &Type, arms: &[HirMatchArm]) -> bool {
+    pub(super) fn match_is_exhaustive(&self, scrutinee_ty: &Type, arms: &[HirMatchArm]) -> bool {
         let patterns: Vec<&HirPattern> = arms
             .iter()
             .filter(|arm| arm.guard.is_none())
@@ -305,7 +306,7 @@ impl Inferencer {
 
     /// scrutinee 类型是否足以静态判定穷尽性。动态类型仍允许非穷尽 match，
     /// 但结果类型必须显式包含 Nil。
-    pub(crate) fn match_scrutinee_is_static(ty: &Type) -> bool {
+    pub(super) fn match_scrutinee_is_static(ty: &Type) -> bool {
         matches!(
             ty,
             Type::Bool
@@ -419,7 +420,7 @@ impl Inferencer {
 
     /// 单个模式是否覆盖 `ty` 的全部值。字面量除 Nil 外都视为不穷尽；
     /// bool 的 true/false 组合由 `match_is_exhaustive` 专门处理。
-    pub(crate) fn pattern_is_exhaustive(&self, pattern: &HirPattern, ty: &Type) -> bool {
+    pub(super) fn pattern_is_exhaustive(&self, pattern: &HirPattern, ty: &Type) -> bool {
         match (pattern, ty) {
             (HirPattern::Wildcard | HirPattern::Variable(_), _) => true,
             (HirPattern::TypeAscription { pattern, .. }, _) => {

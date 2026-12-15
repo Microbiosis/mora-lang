@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use crate::common::types::{Type, TypeVarId};
+use crate::common::types::{Type, TypeArena, TypeId, TypeVarId};
 use crate::typeck::solver::generalize::{collect_free_vars, generalize as generalize_hm};
 
 use super::env::Env;
@@ -21,6 +21,13 @@ pub use generalize_env as generalize;
 pub fn generalize_env(env: &Env, ty: &Type) -> Type {
     let free = env.free_variables_with(None, &|binding: &Type| binding.clone());
     generalize_rigids(ty, &free)
+}
+
+/// Quantify free rigid variables on an arena-interned type and re-intern the scheme.
+pub fn generalize_id(arena: &mut TypeArena, env: &Env, ty: TypeId) -> TypeId {
+    let resolved = arena.resolve(ty).clone();
+    let generalized = generalize_env(env, &resolved);
+    arena.intern(generalized)
 }
 
 pub(super) fn generalize_rigids(ty: &Type, free_in_env: &[TypeVarId]) -> Type {

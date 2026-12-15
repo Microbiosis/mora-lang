@@ -6,7 +6,7 @@ use mora::hir::{
     HirCallee, HirExpr, HirExprKind, HirParam, HirProgram, HirSpan, HirStmt, HirStmtKind,
     MacroScopeSet, NodeIdGen,
 };
-use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize};
+use mora::typeck::core::{Checker, CoreErrorKind, Env, generalize, generalize_id};
 
 struct HirBuilder {
     ids: NodeIdGen,
@@ -278,6 +278,10 @@ fn generalization_quantifies_only_unbound_rigid_variables() {
     ]);
 
     let generalized = generalize(&env, &ty);
+    let mut arena = TypeArena::new();
+    let ty_id = arena.intern(ty.clone());
+    let generalized_id = generalize_id(&mut arena, &env, ty_id);
+    assert_eq!(arena.resolve(generalized_id), &generalized);
 
     assert_eq!(
         generalized,
@@ -326,9 +330,9 @@ fn infer_allocates_fresh_metavariables_for_empty_collections() {
 fn unsupported_hir_fails_closed() {
     let mut arena = TypeArena::new();
     let mut builder = HirBuilder::new();
-    let receiver = int_literal(&mut builder, 1);
+    let argument = int_literal(&mut builder, 1);
     let method_call = builder.expr(HirExprKind::MethodCall {
-        receiver: Box::new(receiver),
+        receiver: Box::new(argument),
         method: "unsupported".to_string(),
         args: Vec::new(),
         named_args: Vec::new(),
@@ -337,10 +341,26 @@ fn unsupported_hir_fails_closed() {
 
     let error = checker
         .infer(&method_call)
-        .expect_err("unsupported HIR must not invent a type");
+        .expect_err("an unknown method on a closed receiver must not invent a type");
 
     assert!(
-        matches!(&error.kind, CoreErrorKind::UnsupportedHir(_)),
+        matches!(&error.kind, CoreErrorKind::MalformedHir(_)),
+        "{error:?}"
+    );
+
+    let mut builder = HirBuilder::new();
+    let argument = int_literal(&mut builder, 1);
+    let receiverless = builder.expr(HirExprKind::Call {
+        callee: HirCallee::Method("Box".to_string(), "new".to_string()),
+        args: vec![argument],
+        named_args: Vec::new(),
+    });
+    let mut checker = Checker::new(&mut arena);
+    let error = checker
+        .infer(&receiverless)
+        .expect_err("a receiverless legacy callee target must fail closed");
+    assert!(
+        matches!(&error.kind, CoreErrorKind::MalformedHir(_)),
         "{error:?}"
     );
 }
@@ -669,4 +689,225 @@ fn trailing_let_without_initializer_rejects_a_non_nullable_expected_type() {
         matches!(&error.kind, CoreErrorKind::TypeError(_)),
         "{error:?}"
     );
+}
+
+#[test]
+fn core_error_projects_to_structured_diagnostic_with_stable_code() {
+    let mut arena = TypeArena::new();
+    let mut builder = HirBuilder::new();
+    let bad = builder.variable("unbound_xyz");
+    let mut checker = Checker::new(&mut arena);
+    let err = checker.infer(&bad).expect_err("unbound variable must fail");
+    let diag = err.into_diagnostic();
+    assert_eq!(diag.code, "E3002");
+    assert_eq!(diag.severity, mora::common::diagnostic::Severity::Error);
+    assert!(diag.message.contains("unbound_xyz"));
+    let type_err = err.into_type_error();
+    assert_eq!(
+        type_err.diagnostic.as_ref().map(|d| d.code.as_str()),
+        Some("E3002")
+    );
+}
+
+#[test]
+fn core_allows_explicit_user_any_annotation_in_program_mode_but_rejects_implicit_any() {
+    let mut ids = NodeIdGen::new();
+    let program = mora::hir::parse_hir("let x: any = 1\nx\n", &mut ids).expect("parse");
+    let output = mora::typeck::core::check_program(&program);
+    assert!(
+        output.errors.is_empty(),
+        "explicit `any` annotation is legal per ADR §6.3: {:?}",
+        output.errors
+    );
+}
+
+#[test]
+fn core_prescan_rejects_duplicate_nominals_and_cyclic_supertraits() {
+    let mut ids = NodeIdGen::new();
+    let dup = mora::hir::parse_hir("struct Point { x: int }\nenum Point { A }\n", &mut ids)
+        .expect("parse");
+    let out = mora::typeck::core::check_program(&dup);
+    assert!(
+        !out.errors.is_empty(),
+        "duplicate struct/enum name must be rejected"
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let cyc = mora::hir::parse_hir(
+        "trait A : B { fn f(self) -> int }\ntrait B : A { fn g(self) -> int }\n",
+        &mut ids2,
+    )
+    .expect("parse");
+    let out2 = mora::typeck::core::check_program(&cyc);
+    assert!(
+        out2.errors.iter().any(|e| e.message.contains("cyclic")),
+        "cyclic supertraits must be rejected: {:?}",
+        out2.errors
+    );
+}
+
+#[test]
+fn core_checks_numeric_cast_dict_index_struct_field_and_pipe() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+struct Boxed { value: int }
+fn inc(n: int) -> int { n + 1 }
+fn read(b: Boxed) -> int { b.value }
+let d: dict<string, int> = {"k": 41}
+let maybe: int | nil = d["k"]
+let casted: result<int, CastError> = 1.9 as int
+let piped: int = 41 |> inc
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+    assert!(
+        !out.results.producer_census().is_empty(),
+        "checked conclusions must carry producer evidence"
+    );
+}
+
+#[test]
+fn core_index_subscripts_stay_dynamic_like_runtime_lookup() {
+    // D3/D320/D361 fix the indexing contract at runtime: float subscripts
+    // truncate, and mismatched key kinds reach the runtime `cannot index`
+    // diagnostic. The static checker infers the subscript expression for its
+    // own coverage but does not constrain its type.
+    let mut ids = NodeIdGen::new();
+    let list_src = "let xs: list<int> = [1, 2]\nlet one = xs[\"one\"]\nlet truncated = xs[1.0]\n";
+    let list_prog = mora::hir::parse_hir(list_src, &mut ids).expect("parse");
+    let list_out = mora::typeck::core::check_program(&list_prog);
+    assert!(
+        list_out.errors.is_empty(),
+        "subscripts follow the D3 runtime contract: {:?}",
+        list_out.errors
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let dict_src = "let d: dict<string, int> = {\"k\": 1}\nlet maybe = d[1]\n";
+    let dict_prog = mora::hir::parse_hir(dict_src, &mut ids2).expect("parse");
+    let dict_out = mora::typeck::core::check_program(&dict_prog);
+    assert!(
+        dict_out.errors.is_empty(),
+        "dict subscripts follow the D3 runtime contract: {:?}",
+        dict_out.errors
+    );
+}
+
+#[test]
+fn core_resolves_named_default_generic_and_trait_method_calls() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+trait Greet { fn hello(self) -> string }
+struct User { name: string }
+impl Greet for User { fn hello(self) -> string { self.name } }
+fn add(a: int, b: int = 10) -> int { a + b }
+let u = User(name = "mora")
+let s: string = u.hello()
+let n: int = add(b = 5, a = 3)
+let ok: result<int, string> = Ok(n)
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+    assert!(
+        !out.results.arena().is_empty(),
+        "resolved call conclusions must be interned in the result arena"
+    );
+}
+
+#[test]
+fn core_pushes_expected_arrow_into_unannotated_closure_and_checks_match_effects_and_spawn() {
+    let mut ids = NodeIdGen::new();
+    let src = r#"
+effect Ask(): int
+fn apply_int(f: fn(int) -> int, x: int) -> int { f(x) }
+let doubled: int = apply_int(fn(n) { n + n }, 21)
+let matched: int | nil = match doubled {
+  42 => nil
+  other => other
+}
+let handled: int = handle Ask {
+  perform Ask()
+} {
+  resume(41)
+}
+let h: task_handle<int> = spawn apply_int(fn(x) { x }, 7)
+"#;
+    let program = mora::hir::parse_hir(src, &mut ids).expect("parse");
+    let out = mora::typeck::core::check_program(&program);
+    assert!(out.errors.is_empty(), "errors: {:?}", out.errors);
+}
+
+#[test]
+fn core_rejects_unpack_skolem_escape_and_checks_statements() {
+    let mut ids = NodeIdGen::new();
+    let escape_src = r#"
+let d = DynTensor::pack(Tensor::zeros([2, 3]))
+let leaked = unpack d as t: Tensor<D, [S], Dev> {
+  t
+}
+"#;
+    let escape_prog = mora::hir::parse_hir(escape_src, &mut ids).expect("parse");
+    let escape_out = mora::typeck::core::check_program(&escape_prog);
+    assert!(
+        !escape_out.errors.is_empty(),
+        "skolem type variable escaping unpack body must fail type checking"
+    );
+
+    let mut ids2 = NodeIdGen::new();
+    let stmt_src = r#"
+fn sum_to(n: int) -> int {
+    let mut acc = 0
+    let mut i = 0
+    while i < n {
+        acc = acc + i
+        i = i + 1
+    }
+    return acc
+}
+let total: int = sum_to(5)
+"#;
+    let stmt_prog = mora::hir::parse_hir(stmt_src, &mut ids2).expect("parse");
+    let stmt_out = mora::typeck::core::check_program(&stmt_prog);
+    assert!(stmt_out.errors.is_empty(), "errors: {:?}", stmt_out.errors);
+}
+
+#[test]
+fn core_checks_all_ten_conformance_fixtures_with_populated_interned_results() {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/conformance");
+    let mut fixtures: Vec<_> = std::fs::read_dir(&dir)
+        .expect("read tests/conformance")
+        .filter_map(|e| e.ok())
+        .map(|e| e.path())
+        .filter(|p| p.extension().is_some_and(|ext| ext == "mora"))
+        .collect();
+    fixtures.sort();
+    assert_eq!(fixtures.len(), 10, "expected 10 conformance fixtures");
+
+    for path in fixtures {
+        let src = std::fs::read_to_string(&path).expect("read fixture");
+        let mut ids = NodeIdGen::new();
+        let hir = mora::hir::parse_hir(&src, &mut ids)
+            .unwrap_or_else(|e| panic!("parse {}: {:?}", path.display(), e));
+        let expanded = mora::r#macro::expand_macros(hir, &mut ids)
+            .unwrap_or_else(|e| panic!("macro {}: {:?}", path.display(), e));
+        let out = mora::typeck::core::check_program_with_modules(&expanded, None);
+        assert!(
+            out.errors.is_empty(),
+            "core errors on {}: {:?}",
+            path.display(),
+            out.errors
+        );
+        assert!(
+            !out.results.arena().is_empty(),
+            "arena must be populated for {}",
+            path.display()
+        );
+        assert!(
+            !out.results.symbols().is_empty(),
+            "symbol table must be populated for {}",
+            path.display()
+        );
+    }
 }

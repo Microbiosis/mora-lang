@@ -2,7 +2,7 @@
 //!
 //! 每个样例同时跑两条管线：
 //! - 旧管线：旧前端 compile + 旧类型检查器；
-//! - 新管线：parse_hir + hir_hm::infer_program。
+//! - 新管线：parse_hir + hir_hm::check_program。
 //!
 //! 硬门禁方向与 tests/hir_hm_differential.rs 一致：旧检查器判合法 ⇒ 新推断器
 //! 必须无错（允许漏报、禁止误报）。样例全部是「旧判合法」的、带函数体的程序，
@@ -11,7 +11,7 @@
 
 use mora::common::types::Type;
 use mora::hir::{HirStmtKind, NodeIdGen, parse_hir};
-use mora::typeck::hir_hm::infer_program;
+use mora::typeck::core::check_program;
 
 /// 旧管线是否判为合法（解析失败按不合法计）。
 fn old_pipeline_is_legal(source: &str) -> bool {
@@ -26,7 +26,7 @@ fn new_pipeline_errors(source: &str) -> Vec<String> {
     let mut ids = NodeIdGen::new();
     let program = parse_hir(source, &mut ids)
         .unwrap_or_else(|lower_errors| panic!("CST→HIR 翻译必须成功: {lower_errors:?}"));
-    infer_program(&program)
+    check_program(&program)
         .errors
         .iter()
         .map(|error| format!("{}:{}: {}", error.line, error.column, error.message))
@@ -137,7 +137,7 @@ fn family3_inferred_types_are_visible_through_public_results() {
     let mut ids = NodeIdGen::new();
     let program = parse_hir(source, &mut ids)
         .unwrap_or_else(|lower_errors| panic!("CST→HIR 翻译必须成功: {lower_errors:?}"));
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let mut findings: Vec<(String, Type)> = Vec::new();
     for stmt in &program.stmts {

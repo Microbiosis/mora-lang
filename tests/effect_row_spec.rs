@@ -9,7 +9,7 @@ use mora::common::types::EffectRow;
 use mora::hir::{HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
 use mora::syntax::red::{SyntaxElement, SyntaxNode};
 use mora::syntax::{SyntaxKind, parse};
-use mora::typeck::hir_hm::infer_program;
+use mora::typeck::core::check_program;
 
 /// 全部指定种类的节点（先序，显式栈）。
 fn nodes_of_kind(root: &Arc<SyntaxNode>, kind: SyntaxKind) -> Vec<Arc<SyntaxNode>> {
@@ -203,16 +203,16 @@ return 1
 #[test]
 fn omitted_effect_row_accepts_pure_body() {
     let program = lower("fn plain() -> int {\n  return 1\n}\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    assert_eq!(output.fn_effect_rows.get("plain"), Some(&EffectRow::Empty));
+    assert_eq!(output.fn_effect_row("plain"), Some(&EffectRow::Empty));
 }
 
 #[test]
 fn omitted_effect_row_rejects_effectful_body() {
     let program =
         lower("effect Eff(): nil\nfn impure() -> int {\n  perform Eff()\n  return 1\n}\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     let messages = output
         .errors
         .iter()
@@ -230,7 +230,7 @@ fn omitted_effect_row_rejects_effectful_body() {
             .any(|message| message.contains("body performs forbidden effect(s): Eff")),
         "effectful body must be rejected under the implicit pure row: {messages:?}"
     );
-    assert_eq!(output.fn_effect_rows.get("impure"), Some(&EffectRow::Empty));
+    assert_eq!(output.fn_effect_row("impure"), Some(&EffectRow::Empty));
 }
 
 #[test]

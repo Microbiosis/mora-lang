@@ -5,7 +5,7 @@
 //!
 //! HIR 变体已定义、lowering 尚未产出的构造（前端能力缺口，见任务报告）：
 //! Try / DynTrait / TensorSlice / Pipe / Quasiquote / 表达式位置 Block。
-//! 这些分支用合成 HIR 直接调用 infer_program 覆盖：断言各自的类型规则与
+//! 这些分支用合成 HIR 直接调用 check_program 覆盖：断言各自的类型规则与
 //! 「进入子节点」的遍历义务。
 //!
 //! 硬方向：本文件所有合法程序都不得产生诊断（允许漏报，禁止误报）；所有程序
@@ -19,7 +19,7 @@ use mora::hir::{
     HirSpan, HirStmt, HirStmtKind, MacroScopeSet, NodeIdGen, children_of_expr, children_of_stmt,
     expression_nodes, parse_hir,
 };
-use mora::typeck::hir_hm::{HirInferOutput, infer_program};
+use mora::typeck::core::{CoreCheckOutput, check_program};
 
 // ----------------------------------------------------------------------
 // 公共辅助
@@ -59,7 +59,7 @@ fn find_expr(program: &HirProgram, predicate: impl Fn(&HirExpr) -> bool) -> &Hir
         .expect("没有找到目标表达式")
 }
 
-fn top_let_type(output: &HirInferOutput, program: &HirProgram, index: usize) -> Type {
+fn top_let_type(output: &CoreCheckOutput, program: &HirProgram, index: usize) -> Type {
     let stmt = &program.stmts[index];
     assert!(
         matches!(&stmt.kind, HirStmtKind::Let { .. }),
@@ -74,7 +74,7 @@ fn top_let_type(output: &HirInferOutput, program: &HirProgram, index: usize) -> 
 }
 
 /// 构造族 6 的遍历义务：整棵 HIR 的每个表达式节点都必须有类型结论。
-fn assert_every_expression_has_conclusion(output: &HirInferOutput, program: &HirProgram) {
+fn assert_every_expression_has_conclusion(output: &CoreCheckOutput, program: &HirProgram) {
     let missing: Vec<_> = expression_nodes(program)
         .into_iter()
         .filter(|(id, _)| output.results.expr_type(*id).is_none())
@@ -85,7 +85,7 @@ fn assert_every_expression_has_conclusion(output: &HirInferOutput, program: &Hir
     );
 }
 
-fn assert_no_errors(output: &HirInferOutput) {
+fn assert_no_errors(output: &CoreCheckOutput) {
     assert!(
         output.errors.is_empty(),
         "合法程序不得产生诊断: {:?}",
@@ -162,7 +162,7 @@ fn match_pattern_variable_is_bound_and_arms_merge() {
     // 模式定型后，不再用无约束元变量吞掉 scrutinee 类型），两臂同为 `int` 合并为 `int`。
     let (program, _ids) = lower("let v = 3\nlet m = match v {\n  1 -> 10\n  n -> n\n}\n");
     assert_eq!(program.stmts.len(), 2);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(top_let_type(&output, &program, 1), Type::Int);
@@ -179,7 +179,7 @@ fn match_pattern_variable_is_bound_and_arms_merge() {
     // 反向回归：若第一臂返回 string、第二臂返回 scrutinee 绑定的 int 变量 n，
     // 必须静态拒绝分支类型不一致，而非把 n 误合一成 string。
     let (bad_program, _ids) = lower("let v = 3\nlet m = match v {\n  1 -> \"one\"\n  n -> n\n}\n");
-    let bad_output = infer_program(&bad_program);
+    let bad_output = check_program(&bad_program);
     assert!(
         !bad_output.errors.is_empty(),
         "scrutinee 为 int 时，arm1=string 与 arm2=n(int) 必须静态报错"
@@ -228,7 +228,7 @@ fn synthetic_match_guard_is_constrained_to_bool_and_arms_merge() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "m", match_expr);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(top_let_type(&output, &program, 0), Type::Int);
@@ -248,7 +248,7 @@ fn match_with_dynamic_field_arm_stays_dynamic() {
     let (program, _ids) = lower(
         "let v = 3\nlet dynamic_value: any = v\nlet m = match v {\n  _ -> 1\n  _ -> dynamic_value.field\n}\n",
     );
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(top_let_type(&output, &program, 1), Type::Any);
@@ -261,7 +261,7 @@ fn match_with_dynamic_field_arm_stays_dynamic() {
 #[test]
 fn spawn_closure_target_yields_task_handle_of_body_type() {
     let (program, _ids) = lower("let t = spawn fn() { 1 }\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -274,7 +274,7 @@ fn spawn_closure_target_yields_task_handle_of_body_type() {
 #[test]
 fn spawn_call_target_uses_callee_return_type() {
     let (program, _ids) = lower("fn work(x: int) -> int {\n  return x\n}\nlet t = spawn work(1)\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -287,7 +287,7 @@ fn spawn_call_target_uses_callee_return_type() {
 #[test]
 fn spawn_method_call_target_is_traversed_without_false_positive() {
     let (program, _ids) = lower("let obj = 1\nlet t = spawn obj.run(2)\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
 }
@@ -299,9 +299,9 @@ fn spawn_method_call_target_is_traversed_without_false_positive() {
 #[test]
 fn perform_uses_declared_effect_signature_result() {
     let (program, _ids) = lower("effect Ask(string): string\nlet r = perform Ask(\"q\")\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     // 行为变化（C2a）：根边界的裸 `perform` 按旧 HM 同口径报 EffectRowMismatch
-    // （旧 `hm::infer_program` 的 unhandled-effect 分支）。本测试只验 perform 的
+    // （旧 `hm::check_program` 的 unhandled-effect 分支）。本测试只验 perform 的
     // 类型结论，边界诊断由 tests/algebraic_effect_runtime.rs 覆盖。
     assert!(
         output
@@ -322,7 +322,7 @@ fn perform_uses_declared_effect_signature_result() {
 #[test]
 fn perform_without_signature_gets_fresh_result_and_traversed_args() {
     let (program, _ids) = lower("let r = perform Mystery(1 + 2)\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     // 同上的 C2a 行为变化：只允许根边界 EffectRowMismatch。
     assert!(
         output
@@ -348,7 +348,7 @@ fn handle_returns_body_value_type_and_handler_is_lenient() {
     let (program, _ids) = lower(
         "effect Ask(string): string\nlet r = handle Ask {\n  perform Ask(\"q\")\n} {\n  resume(\"answer\")\n}\n",
     );
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -364,7 +364,7 @@ fn handle_handler_unknown_names_do_not_leak_errors() {
     // 不能把 __arg7 报成未绑定（旧检查器对同一形状有它自己的位点规则）。
     let (program, _ids) =
         lower("let r = handle Mystery {\n  perform Mystery()\n} {\n  __arg7\n}\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
 }
@@ -378,7 +378,7 @@ fn struct_field_defaults_are_inferred() {
     let (program, _ids) = lower(
         "struct Config {\n  retries: int = 1 + 2\n  label: string = \"cfg\"\n  enabled: bool = true\n}\n",
     );
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     let sum = find_expr(&program, |expr| {
@@ -395,7 +395,7 @@ fn struct_field_defaults_are_inferred() {
 #[test]
 fn defer_body_is_traversed() {
     let (program, _ids) = lower("fn cleanup() -> nil {\n  defer print(\"bye\")\n  return nil\n}\n");
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     let byebye = find_expr(
@@ -410,7 +410,7 @@ fn select_arms_and_recv_bindings_are_inferred() {
     let (program, _ids) = lower(
         "let ch = channel(1)\nwhile true {\n  select {\n    case msg = ch.recv() => print(\"recv:\", msg)\n  }\n}\n",
     );
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     let msg = find_expr(
@@ -451,7 +451,7 @@ fn synthetic_try_unwraps_union_with_nil() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "x", try_expr);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -477,7 +477,7 @@ fn synthetic_try_unknown_inner_is_unknown_without_errors() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "x", try_expr);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(top_let_type(&output, &program, 0), Type::Unknown);
@@ -498,7 +498,7 @@ fn synthetic_dyn_trait_produces_trait_object_type() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "d", dyn_expr);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -533,7 +533,7 @@ fn synthetic_tensor_slice_keeps_list_type_and_traverses_axes() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "s", slice);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -557,7 +557,7 @@ fn synthetic_pipe_calls_named_callee() {
     );
     let stmt = let_stmt(&mut ids, "p", pipe);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -597,7 +597,7 @@ fn synthetic_pipe_value_rhs_applies_closure() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "p", pipe);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -620,7 +620,7 @@ fn synthetic_quasiquote_returns_string_and_traverses_segments() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "q", quote);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(
@@ -644,7 +644,7 @@ fn synthetic_block_expression_yields_block_value() {
     let mut program = HirProgram::new(Vec::new());
     let stmt = let_stmt(&mut ids, "b", block_expr);
     program.stmts.push(stmt);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
     assert_eq!(top_let_type(&output, &program, 0), Type::Int);
@@ -712,7 +712,7 @@ fn synthetic_unreachable_constructs_all_get_conclusions() {
     let block_stmt = let_stmt(&mut ids, "b", block_expr);
     program.stmts.push(block_stmt);
 
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
 }
@@ -723,7 +723,7 @@ fn mixed_reachable_constructs_have_no_diagnostics() {
     let (program, _ids) = lower(
         "struct Boxed {\n  n: int = 1\n}\nlet t = spawn fn() { 2 }\nlet m = match 3 {\n  n -> n\n}\nfn f() -> nil {\n  defer print(\"done\")\n  return nil\n}\n",
     );
-    let output = infer_program(&program);
+    let output = check_program(&program);
     assert_no_errors(&output);
     assert_every_expression_has_conclusion(&output, &program);
 }

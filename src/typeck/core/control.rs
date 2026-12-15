@@ -1,13 +1,15 @@
-//! 控制与效果类表达式：闭包、match/spawn/perform/handle/try、select、管道、切片、quasiquote。
+//! Control-flow and algebraic-effect expressions: spawn, perform, handle, try,
+//! select, match, and bidirectional closures.
 
+use super::prelude::*;
 use super::*;
 
-impl Inferencer {
+impl Checker<'_> {
     /// `spawn <target>`：目标按 HIR 三态推断，结果为 `task_handle<T>`。
     ///
     /// 与旧 HM 同口径：Call/MethodCall 的结果类型是目标调用的返回值；Expr 目标
     /// 若是箭头值则取其输出位。T 不可判定（Unknown/Error）时整体保持 Unknown。
-    pub(crate) fn infer_spawn(
+    pub(super) fn infer_spawn(
         &mut self,
         spawn_id: NodeIdRef,
         target: &HirSpawnTarget,
@@ -27,7 +29,7 @@ impl Inferencer {
             } => self.infer_method_call(spawn_id, receiver, method, args, named_args, span),
             HirSpawnTarget::Expr(expr) => self.infer_spawn_expression_target(expr),
         };
-        let resolved = self.hm.subst.apply(&spawned);
+        let resolved = self.inference.subst.apply(&spawned);
         if is_unknown_like(&resolved) {
             return Type::Unknown;
         }
@@ -35,20 +37,22 @@ impl Inferencer {
     }
 
     /// spawn 的表达式目标：闭包/函数值取箭头输出位，其余按未覆盖收口。
-    pub(crate) fn infer_spawn_expression_target(&mut self, expr: &HirExpr) -> Type {
-        let ty = self.infer_expr(expr);
-        let resolved = self.hm.subst.apply(&ty);
+    pub(super) fn infer_spawn_expression_target(&mut self, expr: &HirExpr) -> Type {
+        let ty = self.infer_or_recover(expr);
+        let resolved = self.inference.subst.apply(&ty);
         match &resolved {
             Type::Arrow(_, out, _) => (**out).clone(),
             Type::ForAll(..) => {
-                let instantiated = self.hm.instantiate_type(&resolved);
+                let instantiated = self.inference.instantiate_type(&resolved);
                 match &instantiated {
                     Type::Arrow(_, out, _) => (**out).clone(),
                     _ => Type::Unknown,
                 }
             }
             // 旧 HM 对 Task/Closure/Builtin 值没有更精确结论，按 Any 处理。
-            Type::Closure | Type::Task | Type::Builtin => Type::Any,
+            // A bare closure/task/builtin target carries no static result type:
+            // leave one open metavariable instead of reporting `task_handle<any>`.
+            Type::Closure | Type::Task | Type::Builtin => self.fresh_meta(),
             other if is_covered_type(other) => {
                 // spawn 目标必须可调用：具体非函数类型是静态错误（旧 HM 同口径）。
                 self.push_hm_error(HmTypeError::UnificationFailure {
@@ -66,10 +70,10 @@ impl Inferencer {
     ///
     /// 有签名时按签名检查实参数目（旧 HM 同口径）；无签名（内建/未投影的跨模块
     /// effect）时结果用 fresh 元变量占位，交给 handler 侧约束。
-    pub(crate) fn infer_perform(&mut self, effect: &str, args: &[HirExpr]) -> Type {
-        let arg_types: Vec<Type> = args.iter().map(|arg| self.infer_expr(arg)).collect();
+    pub(super) fn infer_perform(&mut self, effect: &str, args: &[HirExpr]) -> Type {
+        let arg_types: Vec<Type> = args.iter().map(|arg| self.infer_or_recover(arg)).collect();
         let Some(signature) = self.effect_signatures.get(effect).cloned() else {
-            return self.hm.fresh_type_var();
+            return self.inference.fresh_type_var();
         };
         if signature.params.len() != args.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
@@ -98,7 +102,7 @@ impl Inferencer {
                 });
                 return Type::Unknown;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 arg_ty.clone(),
                 param_ty.clone(),
                 span,
@@ -110,7 +114,7 @@ impl Inferencer {
         }
         let result = signature.result.clone();
         if is_unknown_like(&result) {
-            self.hm.fresh_type_var()
+            self.inference.fresh_type_var()
         } else {
             result
         }
@@ -118,7 +122,7 @@ impl Inferencer {
 
     /// body 里第一次 `perform effect(...)` 的推断结果类型（无 effect 签名时
     /// 用它给 resume 形参定型，旧 HM 对位点结果按需要推断同一口径）。
-    pub(crate) fn find_perform_result_type(&self, root: &HirStmt, effect: &str) -> Option<Type> {
+    pub(super) fn find_perform_result_type(&self, root: &HirStmt, effect: &str) -> Option<Type> {
         let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Stmt(root)];
         let mut expr_children = Vec::new();
         let mut stmt_children = Vec::new();
@@ -130,13 +134,14 @@ impl Inferencer {
                         ..
                     } = &expr.kind
                         && performed_effect == effect
-                        && let Some((_, ty)) = self
+                        && let Some((_, ty_id)) = self
                             .recorded_exprs
                             .iter()
                             .rev()
                             .find(|(id, _)| *id == expr.id())
                     {
-                        return Some(self.hm.subst.apply(ty));
+                        let ty = self.arena.resolve(*ty_id).clone();
+                        return Some(self.inference.subst.apply(&ty));
                     }
                     expr_children.clear();
                     children_of_expr(expr, &mut expr_children);
@@ -158,7 +163,7 @@ impl Inferencer {
     /// 收集与 effect 签名共同决定，本推断器未接入位点收集。有签名时把 `resume`
     /// 绑定成「effect 结果 -> body 值」的箭头，让 handler 内的 `resume(x)` 仍有
     /// 结论；签名参数按 `__argN` 名字登记。
-    pub(crate) fn infer_handle(
+    pub(super) fn infer_handle(
         &mut self,
         effect: &str,
         body: &HirStmt,
@@ -166,7 +171,7 @@ impl Inferencer {
         k_param: &str,
         span: Span,
     ) -> Type {
-        let body_ty = self.infer_branch(body);
+        let body_ty = self.infer_stmt_or_recover(body);
         let mut effect_result = self
             .effect_signatures
             .get(effect)
@@ -209,11 +214,11 @@ impl Inferencer {
         // handler 体正常推断：resume 实参类型等真实错误必须报出；只有 effect 签名
         // 缺失时未绑定的 `__argN` 名字按迁移期口径静默。
         self.handler_arg_suppression += 1;
-        let handler_ty = self.infer_branch(handler);
+        let handler_ty = self.infer_stmt_or_recover(handler);
         self.handler_arg_suppression = self.handler_arg_suppression.saturating_sub(1);
         self.pop_scope();
-        let resolved_handler = self.hm.subst.apply(&handler_ty);
-        let resolved_body = self.hm.subst.apply(&body_ty);
+        let resolved_handler = self.inference.subst.apply(&handler_ty);
+        let resolved_body = self.inference.subst.apply(&body_ty);
         if !is_unknown_like(&resolved_handler)
             && !is_unknown_like(&resolved_body)
             && is_covered_type(&resolved_handler)
@@ -239,16 +244,16 @@ impl Inferencer {
     /// 3) `T | nil`：去掉 nil 成员；
     /// 4) 其余形态返回 Unknown 且不报错：操作数类型无法证明可解包（含
     ///    Unknown/Any/元变量或未建模形态）时，静默是「不可判定」而非「放过已知类型」。
-    pub(crate) fn infer_try(&mut self, inner: &HirExpr, span: Span) -> Type {
-        let raw = self.infer_expr(inner);
-        let applied = self.hm.subst.apply(&raw);
+    pub(super) fn infer_try(&mut self, inner: &HirExpr, span: Span) -> Type {
+        let raw = self.infer_or_recover(inner);
+        let applied = self.inference.subst.apply(&raw);
         if is_unknown_like(&applied) {
             return Type::Unknown;
         }
         // 1) 内建 result<T, E>
         if let Type::Result_(ok, err) = &applied {
             if let Some(target) = self.return_targets.last().cloned() {
-                let resolved_target = self.hm.subst.apply(&target);
+                let resolved_target = self.inference.subst.apply(&target);
                 match &resolved_target {
                     Type::Result_(_, target_err) => {
                         if !is_unknown_like(err)
@@ -256,7 +261,7 @@ impl Inferencer {
                             && !is_unknown_like(target_err)
                             && is_covered_type(target_err)
                         {
-                            let _ = self.constrain_subtype(
+                            let _ = self.constrain_subtype_hm(
                                 (**err).clone(),
                                 (**target_err).clone(),
                                 span,
@@ -265,7 +270,7 @@ impl Inferencer {
                         }
                     }
                     Type::TypeVar(_) => {
-                        let ok_placeholder = self.hm.fresh_type_var();
+                        let ok_placeholder = self.inference.fresh_type_var();
                         let expected =
                             Type::Result_(Box::new(ok_placeholder), Box::new((**err).clone()));
                         let constraint = SpannedConstraint::new(
@@ -273,7 +278,7 @@ impl Inferencer {
                             span,
                         )
                         .with_hint("`?` 要求外层函数返回 result<_, _>");
-                        let _ = self.solve(constraint);
+                        let _ = self.solve_hm(constraint);
                     }
                     other
                         if is_covered_type(other)
@@ -296,7 +301,7 @@ impl Inferencer {
         if let Some(unwrapped) = self.try_nominal_enum_payload(&applied, span) {
             // 外层函数必须也能传播 result/Option，且载荷类型必须相容。
             if let Some(target) = self.return_targets.last().cloned() {
-                let resolved_target = self.hm.subst.apply(&target);
+                let resolved_target = self.inference.subst.apply(&target);
                 if is_covered_type(&resolved_target)
                     && !is_unknown_like(&resolved_target)
                     && !self.is_result_like_enum(&resolved_target)
@@ -308,7 +313,7 @@ impl Inferencer {
                         span: Some(span),
                     });
                 } else if !is_unknown_like(&resolved_target) {
-                    let _ = self.constrain_subtype(
+                    let _ = self.constrain_subtype_hm(
                         applied.clone(),
                         resolved_target,
                         span,
@@ -324,7 +329,7 @@ impl Inferencer {
             && let Some(target) = self.return_targets.last().cloned()
         {
             {
-                let resolved_target = self.hm.subst.apply(&target);
+                let resolved_target = self.inference.subst.apply(&target);
                 let accepts_nil = matches!(&resolved_target, Type::Union(target_members) if target_members.iter().any(|m| matches!(m, Type::Nil)))
                     || matches!(
                         &resolved_target,
@@ -370,211 +375,10 @@ impl Inferencer {
         Type::Unknown
     }
 
-    /// 类型是否是 Result/Option 形态（内建 result 或 Ok/Err、Some/None 枚举）。
-    pub(crate) fn is_result_like_enum(&self, ty: &Type) -> bool {
-        match ty {
-            Type::Result_(_, _) => true,
-            Type::Concrete { name, .. } => self.enum_layouts.get(name).is_some_and(|layout| {
-                let has_ok = layout
-                    .variants
-                    .iter()
-                    .any(|(variant, _)| variant == "Ok" || variant == "Some");
-                let has_err = layout
-                    .variants
-                    .iter()
-                    .any(|(variant, _)| variant == "Err" || variant == "None");
-                has_ok && has_err
-            }),
-            Type::Union(members) => members
-                .iter()
-                .any(|member| self.is_result_like_enum(member)),
-            _ => false,
-        }
-    }
-
-    /// 被微分/被追踪函数的效果行（变量查函数行表，闭包走树行走，其余取箭头行）。
-    pub(crate) fn callee_effect_row(&mut self, expr: &HirExpr) -> EffectRow {
-        match &expr.kind {
-            HirExprKind::Variable(name) => {
-                if let Some(row) = self.effect_rows.get(name) {
-                    return row.clone();
-                }
-                if let Some(row) = self.imported_effect_rows.get(name) {
-                    return row.clone();
-                }
-                if let Some(binding) = self.lookup(name)
-                    && let Type::Arrow(_, _, row) = self.hm.subst.apply(&binding.ty)
-                {
-                    return row;
-                }
-                EffectRow::Empty
-            }
-            HirExprKind::Closure { params, body, .. } => {
-                let implicit = closure_receiver_types(self.effect_locals(), params);
-                effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit)
-            }
-            _ => {
-                let ty = self.infer_expr(expr);
-                match self.hm.subst.apply(&ty) {
-                    Type::Arrow(_, _, row) => row,
-                    _ => EffectRow::Empty,
-                }
-            }
-        }
-    }
-
-    /// `dyn Trait { expr }`：值侧照常推断，结果类型是 trait object。
-    ///
-    /// 实现关系校验见 [`Self::validate_dyn_trait_coercion`]：能静态确定实现关系时
-    /// 拒绝不匹配；impl 关系未登记（跨模块、未知 trait）时无法判定，保持静默。
-    pub(crate) fn infer_dyn_trait(
-        &mut self,
-        inner: &HirExpr,
-        trait_name: &str,
-        generics: &[TypeHint],
-    ) -> Type {
-        let inner_ty = self.infer_expr(inner);
-        // 强制转换点：被包值必须实现已登记的 trait（未登记 trait 放行）。
-        self.validate_dyn_trait_coercion(&inner_ty, trait_name, inner.span.span);
-        Type::TraitObject {
-            trait_name: trait_name.to_string(),
-            generics: generics.iter().map(|hint| hint.to_type().clone()).collect(),
-        }
-    }
-
-    /// `t[axes...]`：逐个推断切片轴表达式，再按接收者给出结论。
-    ///
-    /// tensor 的形状代数只有 `tensor_rules` 一份实现，且该模块当前没有切片规则；
-    /// 本构造族不复制形状代数，tensor 目标一律返回 Unknown（子表达式仍有结论）。
-    /// list/string 的单区间切片与旧 HM 一致：保持接收者类型。
-    pub(crate) fn infer_tensor_slice(&mut self, target: &HirExpr, axes: &[HirSliceAxis]) -> Type {
-        let target_ty = self.infer_expr(target);
-        for axis in axes {
-            match axis {
-                HirSliceAxis::Index(index) => {
-                    let _ = self.infer_expr(index);
-                }
-                HirSliceAxis::Range { start, stop, step } => {
-                    for bound in [start.as_deref(), stop.as_deref(), step.as_deref()]
-                        .into_iter()
-                        .flatten()
-                    {
-                        let _ = self.infer_expr(bound);
-                    }
-                }
-                HirSliceAxis::Ellipsis | HirSliceAxis::NewAxis => {}
-            }
-        }
-        let resolved = self.hm.subst.apply(&target_ty);
-        match &resolved {
-            Type::List(_) | Type::String | Type::Bytes => {
-                if axes.len() == 1 && matches!(axes.first(), Some(HirSliceAxis::Range { .. })) {
-                    resolved
-                } else {
-                    Type::Unknown
-                }
-            }
-            Type::Tensor { shape, .. } => {
-                let shape_symbols = collect_shape_symbols(shape);
-                let rule_axes: Vec<SliceAxisRule> = axes
-                    .iter()
-                    .map(|axis| match axis {
-                        HirSliceAxis::Index(index) => SliceAxisRule::Index {
-                            dim: self.dim_of_expr(index, &shape_symbols),
-                        },
-                        HirSliceAxis::Range { start, stop, step } => SliceAxisRule::Range {
-                            start: start
-                                .as_deref()
-                                .and_then(|bound| self.dim_of_expr(bound, &shape_symbols)),
-                            stop: stop
-                                .as_deref()
-                                .and_then(|bound| self.dim_of_expr(bound, &shape_symbols)),
-                            step: step.as_deref().and_then(constant_int),
-                        },
-                        HirSliceAxis::Ellipsis => SliceAxisRule::Ellipsis,
-                        HirSliceAxis::NewAxis => SliceAxisRule::NewAxis,
-                    })
-                    .collect();
-                let outcome =
-                    tensor_rules::tensor_slice_rule(&resolved, &rule_axes, target.span.span);
-                self.apply_method_outcome(outcome, target.span.span)
-                    .unwrap_or(Type::Unknown)
-            }
-            _ => Type::Unknown,
-        }
-    }
-
-    /// `left |> right`：管道语义与旧 HM 的 infer_infix_chain 同向。
-    ///
-    /// - 右侧是名字：按「该名字是单参数可调用值」处理（旧 HM ApplyPipeNamed）；
-    /// - 右侧是其它表达式：先按值推断，再把左侧值作为它的第一个实参（旧 HM
-    ///   ApplyPipeExpr）。
-    ///
-    /// 无法归约到箭头时返回 Unknown；左侧永远会被推断并登记结论。
-    pub(crate) fn infer_pipe(&mut self, left: &HirExpr, right: &HirExpr, _span: Span) -> Type {
-        let left_ty = self.infer_expr(left);
-        let right_ty = match &right.kind {
-            // 右侧名字同时是「被调值」：按变量推断并登记结论（旧 HM 也记录
-            // 右侧类型）。这里不能走 infer_expr：那会把名字再按值求值一次。
-            HirExprKind::Variable(name) => {
-                let ty = self.infer_variable(name, right.span.span);
-                self.recorded_exprs.push((right.id(), ty.clone()));
-                ty
-            }
-            _ => self.infer_expr(right),
-        };
-        self.apply_arrow_first_argument(&right_ty, left_ty, left.span.span)
-            .unwrap_or(Type::Unknown)
-    }
-
-    /// 把 `arg_ty` 作为 `callee_ty` 箭头形态的第一个实参调用，返回结果类型。
-    ///
-    /// 只处理箭头/ForAll 量化箭头；其它形态返回 None（调用方按未覆盖收口）。
-    pub(crate) fn apply_arrow_first_argument(
-        &mut self,
-        callee_ty: &Type,
-        arg_ty: Type,
-        arg_span: Span,
-    ) -> Option<Type> {
-        let resolved = self.hm.subst.apply(callee_ty);
-        let instantiated = match &resolved {
-            Type::ForAll(..) => self.hm.instantiate_type(&resolved),
-            _ => resolved,
-        };
-        let (params, ret) = arrow_signature(&instantiated, 1)?;
-        if let Some(param_ty) = params.first()
-            && !is_unknown_like(&arg_ty)
-            && is_covered_type(&arg_ty)
-            && !is_unknown_like(param_ty)
-            && is_covered_type(param_ty)
-        {
-            let _ = self.constrain_subtype(
-                arg_ty,
-                param_ty.clone(),
-                arg_span,
-                Some("管道左值必须与被调值的首个形参相容".to_string()),
-            );
-        }
-        let applied = self.hm.subst.apply(&ret);
-        Some(if is_unknown_like(&applied) {
-            Type::Unknown
-        } else {
-            applied
-        })
-    }
-
-    /// `quasiquote`：逐段推断（unquote 段是活表达式），结果类型 string。
-    pub(crate) fn infer_quasiquote(&mut self, segments: &[HirExpr]) -> Type {
-        for segment in segments {
-            let _ = self.infer_expr(segment);
-        }
-        Type::String
-    }
-
     /// `select` 语句：逐臂推断通道/发送值/超时表达式与臂体，recv 绑定名按 fresh
     /// 元变量登记。语句本身无值（nil）；臂体结果类型不合并（旧 HM 合并的结论
     /// 在 HIR 侧没有消费方）。
-    pub(crate) fn infer_select(&mut self, arms: &[HirSelectArm]) -> Type {
+    pub(super) fn infer_select(&mut self, arms: &[HirSelectArm]) -> Type {
         let mut arm_types: Vec<Type> = Vec::with_capacity(arms.len());
         for arm in arms {
             self.push_scope();
@@ -584,13 +388,13 @@ impl Inferencer {
                     channel,
                     body,
                 } => {
-                    let raw_channel_ty = self.infer_expr(channel);
-                    let channel_ty = self.hm.subst.apply(&raw_channel_ty);
+                    let raw_channel_ty = self.infer_or_recover(channel);
+                    let channel_ty = self.inference.subst.apply(&raw_channel_ty);
                     if let Some(name) = binding {
                         // 接收绑定取 channel 的元素类型（旧 HM 同口径）。
                         let ty = match &channel_ty {
                             Type::Channel(element) => (**element).clone(),
-                            _ => self.hm.fresh_type_var(),
+                            _ => self.inference.fresh_type_var(),
                         };
                         self.bind_current(
                             name.clone(),
@@ -601,100 +405,287 @@ impl Inferencer {
                             },
                         );
                     }
-                    self.infer_branch(body)
+                    self.infer_stmt_or_recover(body)
                 }
                 HirSelectArm::Send {
                     channel,
                     value,
                     body,
                 } => {
-                    let raw_channel_ty = self.infer_expr(channel);
-                    let channel_ty = self.hm.subst.apply(&raw_channel_ty);
-                    let value_ty = self.infer_expr(value);
+                    let raw_channel_ty = self.infer_or_recover(channel);
+                    let channel_ty = self.inference.subst.apply(&raw_channel_ty);
+                    let value_ty = self.infer_or_recover(value);
                     if let Type::Channel(element) = &channel_ty
                         && !is_unknown_like(&value_ty)
                         && is_covered_type(&value_ty)
                         && is_covered_type(element)
                     {
-                        let _ = self.constrain_subtype(
+                        let _ = self.constrain_subtype_hm(
                             value_ty,
                             (**element).clone(),
                             value.span.span,
                             Some("select send 值必须与 channel 元素类型相容".to_string()),
                         );
                     }
-                    self.infer_branch(body)
+                    self.infer_stmt_or_recover(body)
                 }
                 HirSelectArm::Timeout { ms, body } => {
-                    let _ = self.infer_expr(ms);
-                    self.infer_branch(body)
+                    let _ = self.infer_or_recover(ms);
+                    self.infer_stmt_or_recover(body)
                 }
-                HirSelectArm::Default { body } => self.infer_branch(body),
+                HirSelectArm::Default { body } => self.infer_stmt_or_recover(body),
             };
             self.pop_scope();
             arm_types.push(body_ty);
         }
         merge_arm_types(arm_types)
     }
-    /// 闭包表达式：fresh 形参/返回元变量走可调用体核心，产出柯里化箭头。
+
+    /// 合并一个 match 臂的结果类型（与旧 HM 的 merge_arm_result_type 同向）。
     ///
-    /// 形参注解只在「可施加子类型约束」时采用（[is_covered_type]：不含
-    /// Unknown/Error），其余位置用
-    /// fresh 元变量占位，避免把 Tensor/名义类型里的刚性变量带进约束。闭包**不**
-    /// 参与「按函数名重新泛化」：显式泛型参数与箭头里出现的刚性变量直接包进
-    /// ForAll（与旧 HM infer_closure 同口径）。
-    pub(crate) fn infer_closure(
+    /// 调用方保证两个类型都可判定；数值提升与单向子类型规则直接复刻旧实现，
+    /// 其余情形用 Subtype 约束统一。
+    pub(super) fn merge_match_arm(&mut self, previous: Type, arm_ty: Type, span: Span) -> Type {
+        if matches!(
+            (&previous, &arm_ty),
+            (Type::Int, Type::Float) | (Type::Float, Type::Int)
+        ) {
+            return Type::Float;
+        }
+        if !matches!(&previous, Type::TypeVar(_))
+            && !matches!(&arm_ty, Type::TypeVar(_))
+            && !arm_ty.subtype_of(&previous)
+            && previous.subtype_of(&arm_ty)
+        {
+            return arm_ty;
+        }
+        let _ = self.constrain_subtype_hm(
+            arm_ty,
+            previous.clone(),
+            span,
+            Some("match 各分支的类型必须一致".to_string()),
+        );
+        previous
+    }
+}
+
+impl Checker<'_> {
+    /// Check a `match` expression, pushing the expected type into every arm body.
+    ///
+    /// The scrutinee is inferred once; each arm binds its pattern from the resolved
+    /// scrutinee type, checks its guard against `bool`, and checks (or infers) its
+    /// body under a fresh arm scope. Exhaustiveness is validated against the
+    /// scrutinee type. When an expected type is supplied the arms are checked
+    /// against it and the whole match takes that type; otherwise arm results are
+    /// joined with [`Self::merge_match_arm`].
+    pub(super) fn check_match(
+        &mut self,
+        scrutinee: &HirExpr,
+        arms: &[HirMatchArm],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        let _ = span;
+        let scrutinee_ty = self.infer_expr(scrutinee)?;
+        let scrutinee_ty = self.apply(&scrutinee_ty);
+        let mut arm_types: Vec<(Type, Span)> = Vec::with_capacity(arms.len());
+        for arm in arms {
+            self.check_match_pattern_arity(&arm.pattern, &scrutinee_ty, scrutinee.span.span);
+            self.env.push_scope();
+            self.bind_pattern(&arm.pattern, Some(&scrutinee_ty));
+            if let Some(guard) = &arm.guard {
+                let guard_ty = self.infer_or_recover(guard);
+                if !is_unknown_like(&guard_ty) && is_covered_type(&guard_ty) {
+                    let _ = self.constrain_subtype_hm(
+                        guard_ty,
+                        Type::Bool,
+                        guard.span.span,
+                        Some("match 守卫必须是 bool".to_string()),
+                    );
+                }
+            }
+            let arm_result = match expected {
+                Some(expected) => self.check_stmt(&arm.body, expected),
+                None => self.infer_stmt(&arm.body),
+            };
+            self.env.pop_scope();
+            arm_types.push((arm_result?, arm.body.span.span));
+        }
+        let exhaustive = self.match_is_exhaustive(&scrutinee_ty, arms);
+        if !exhaustive && Self::match_scrutinee_is_static(&scrutinee_ty) {
+            self.push_hm_error(HmTypeError::NonExhaustiveMatch {
+                span: Some(scrutinee.span.span),
+            });
+            return Ok(Type::Unknown);
+        }
+        if let Some(expected) = expected {
+            return Ok(self.apply(expected));
+        }
+        let mut merged: Option<Type> = None;
+        let mut has_unknown_arm = false;
+        for (arm_ty, arm_span) in arm_types {
+            if is_unknown_like(&arm_ty) || !is_covered_type(&arm_ty) {
+                has_unknown_arm = true;
+                continue;
+            }
+            merged = Some(match merged {
+                None => arm_ty,
+                Some(previous) => self.merge_match_arm(previous, arm_ty, arm_span),
+            });
+        }
+        if has_unknown_arm {
+            return Ok(Type::Unknown);
+        }
+        Ok(match merged {
+            Some(ty) if exhaustive => ty,
+            Some(ty) => {
+                if matches!(&ty, Type::Union(members) if members.contains(&Type::Nil)) {
+                    ty
+                } else {
+                    Type::Union(vec![ty, Type::Nil])
+                }
+            }
+            None => Type::Nil,
+        })
+    }
+
+    /// Check a closure expression, pushing the expected arrow into its parameters.
+    ///
+    /// When the expected type resolves to a curried arrow with one parameter per
+    /// closure parameter, each unannotated parameter adopts the expected parameter
+    /// type and the body is checked against the expected return type. An annotated
+    /// parameter must be compatible with the expected one. Without an expected
+    /// arrow the closure is inferred with fresh metavariables.
+    pub(super) fn check_closure(
         &mut self,
         type_params: &[String],
         params: &[HirParam],
         body: &HirStmt,
-    ) -> Type {
-        let mut param_types = Vec::with_capacity(params.len());
-        for param in params {
-            match &param.type_hint {
-                Some(hint) if is_covered_type(&self.hm.resolve_type_aliases(hint.to_type())) => {
-                    param_types.push(self.hm.resolve_type_aliases(hint.to_type()));
-                }
-                _ => param_types.push(self.hm.fresh_type_var()),
-            }
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        let Some(expected) = expected else {
+            return self.infer_closure(type_params, params, body, span);
+        };
+        if params.iter().any(|param| param.default.is_some()) {
+            return Err(CoreError::unsupported_stmt(
+                span,
+                "closure default parameters are not supported by the bidirectional core",
+            ));
         }
-        let ret_target = self.hm.fresh_type_var();
-        let mut signature_types: Vec<Type> = param_types.clone();
-        signature_types.push(ret_target.clone());
-        let dim_params = dim_param_names(type_params, &signature_types);
-        let body_ty = self.infer_callable_body(
-            CallableKind::Closure,
-            params,
-            &param_types,
-            ret_target,
-            body,
-            &dim_params,
-        );
+        let resolved_expected = self.apply(expected);
+        let expected_parts = arrow_signature(&resolved_expected, params.len());
+        let Some((expected_params, expected_ret)) = expected_parts else {
+            let actual = self.infer_closure(type_params, params, body, span)?;
+            self.constrain_subtype_or_recover(actual, resolved_expected.clone(), span, None)?;
+            return Ok(self.apply(expected));
+        };
+        let mut param_types = Vec::with_capacity(params.len());
+        for (index, param) in params.iter().enumerate() {
+            let expected_param = expected_params.get(index).cloned();
+            let ty = match &param.type_hint {
+                Some(hint) => {
+                    let annotated = self.annotation_type(hint, span)?;
+                    if let Some(expected_param) = expected_param {
+                        self.constrain_subtype_or_recover(
+                            annotated.clone(),
+                            expected_param,
+                            span,
+                            Some("闭包形参类型必须与期望的函数类型相容".to_string()),
+                        )?;
+                    }
+                    annotated
+                }
+                None => expected_param.unwrap_or_else(|| self.fresh_meta()),
+            };
+            if let Some(default) = &param.default {
+                let default_ty = self.infer_or_recover(default);
+                if !is_unknown_like(&default_ty)
+                    && is_covered_type(&default_ty)
+                    && !is_unknown_like(&ty)
+                    && is_covered_type(&ty)
+                {
+                    let _ = self.constrain_subtype_hm(
+                        default_ty,
+                        ty.clone(),
+                        default.span.span,
+                        Some(format!(
+                            "default value for parameter '{}' must match its parameter type",
+                            param.name
+                        )),
+                    );
+                }
+            }
+            param_types.push(ty);
+        }
+        let ret = expected_ret;
+        self.env.push_scope();
+        for (param, ty) in params.iter().zip(&param_types) {
+            self.env.define(param.name.clone(), ty.clone());
+        }
+        self.return_targets.push(ret.clone());
+        let body_result = self.check_stmt(body, &ret);
+        self.return_targets.pop();
+        self.env.pop_scope();
+        body_result?;
         let implicit = closure_receiver_types(self.effect_locals(), params);
         let row = effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit);
-        let arrow = self
-            .hm
-            .subst
-            .apply(&Type::curried_arrow(&param_types, body_ty, &row));
-        let mut rigids: Vec<TypeVarId> = type_params
+        let arrow = self.apply(&Type::curried_arrow(&param_types, ret, &row));
+        if type_params.is_empty() {
+            return Ok(arrow);
+        }
+        let rigids: Vec<TypeVarId> = type_params
             .iter()
             .map(|param| TypeVarId::Rigid(param.clone()))
             .collect();
-        for var in hm_env::collect_type_vars(&arrow) {
-            if let TypeVarId::Rigid(ref name) = var
-                && !self
-                    .active_unpack_skolems
-                    .iter()
-                    .any(|skolems| skolems.contains(name))
-                && !rigids.contains(&var)
-            {
-                rigids.push(var);
+        Ok(Type::ForAll(rigids, Box::new(arrow)))
+    }
+
+    /// Check a `spawn` expression, pushing the expected `task_handle<T>` payload.
+    ///
+    /// A `spawn` value is a `task_handle<T>`; the expected payload `T` is pushed
+    /// into the spawned call or expression so the target is checked against the
+    /// handle's element type instead of being inferred and compared afterwards.
+    pub(super) fn check_spawn(
+        &mut self,
+        spawn_id: NodeIdRef,
+        target: &HirSpawnTarget,
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        let Some(expected) = expected else {
+            return Ok(self.infer_spawn(spawn_id, target, span));
+        };
+        let resolved = self.apply(expected);
+        let Type::TaskHandle(inner) = &resolved else {
+            let result = self.infer_spawn(spawn_id, target, span);
+            self.constrain_subtype_or_recover(result, resolved.clone(), span, None)?;
+            return Ok(self.apply(expected));
+        };
+        let inner = (**inner).clone();
+        let spawned = match target {
+            HirSpawnTarget::Call {
+                callee,
+                args,
+                named_args,
+            } => self.check_call(callee, args, named_args, Some(&inner), span)?,
+            HirSpawnTarget::MethodCall {
+                receiver,
+                method,
+                args,
+                named_args,
+            } => {
+                let ty = self.infer_method_call(spawn_id, receiver, method, args, named_args, span);
+                self.constrain_subtype_or_recover(ty, inner.clone(), span, None)?;
+                self.apply(&inner)
             }
-        }
-        if rigids.is_empty() {
-            arrow
-        } else {
-            Type::ForAll(rigids, Box::new(arrow))
-        }
+            HirSpawnTarget::Expr(expr) if matches!(expr.kind, HirExprKind::Closure { .. }) => {
+                let ty = self.infer_spawn_expression_target(expr);
+                self.constrain_subtype_or_recover(ty, inner.clone(), span, None)?;
+                self.apply(&inner)
+            }
+            HirSpawnTarget::Expr(expr) => self.check_expr(expr, &inner)?,
+        };
+        Ok(Type::TaskHandle(Box::new(spawned)))
     }
 }

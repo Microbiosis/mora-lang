@@ -1,7 +1,7 @@
 //! 类型精化（elaborate）：HirProgram + 虚拟模块表 -> TypedHirProgram / AnalysisSnapshot。
 //!
 //! 这是唯一检查/装配入口（契约段 4）：
-//! 1. [`crate::typeck::hir_hm::infer_program_with_modules`] 做 HIR 上的 HM 推断；
+//! 1. [`crate::typeck::core::check_program_with_modules`] 做 HIR 上的双向类型检查；
 //!    导入模块的符号与 lowering 元信息在同一次递归里收集；
 //! 2. 类型注解校验：标注里的具名类型必须是本程序声明、导入导出或内置类型名；
 //! 3. 有诊断就整体失败（返回全部诊断，不是第一个）；
@@ -27,7 +27,7 @@ use crate::hir::results::TypeckResults;
 use crate::hir::typed::{AnalysisSnapshot, TypedHirProgram, expression_nodes, has_recovery_type};
 use crate::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use crate::hir::{HirExpr, HirExprKind, HirStmt, HirStmtKind, NodeIdRef};
-use crate::typeck::hir_hm;
+use crate::typeck::core;
 use crate::typeck::modules::graph::ModuleGraph;
 use crate::typeck::modules::{ImportedModuleSymbols, VirtualModules};
 
@@ -41,7 +41,7 @@ pub fn elaborate(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let output = hir_hm::infer_program_with_modules(&hir, modules);
+    let output = core::check_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
 
@@ -54,7 +54,7 @@ pub fn elaborate_imported(
     hir: HirProgram,
     modules: Option<&VirtualModules>,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
-    let output = hir_hm::infer_program_with_modules(&hir, modules);
+    let output = core::check_program_with_modules(&hir, modules);
     finish_elaborate(hir, output)
 }
 
@@ -83,7 +83,7 @@ fn elaborate_graph_module(
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
-    let mut output = hir_hm::infer_program_with_imported(&hir, imported);
+    let mut output = core::check_program_with_imported(&hir, imported);
     output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
     finish_elaborate(hir, output)
 }
@@ -91,7 +91,7 @@ fn elaborate_graph_module(
 /// elaborate / elaborate_imported 的公共收尾（注解校验 + 覆盖门禁）。
 fn finish_elaborate(
     mut hir: HirProgram,
-    mut output: crate::typeck::hir_hm::HirInferOutput,
+    mut output: core::CoreCheckOutput,
 ) -> Result<TypedHirProgram, Vec<TypeError>> {
     populate_result_tables(&hir, &mut output);
     let mut errors = output.errors;
@@ -151,7 +151,7 @@ pub fn analyze_for_lsp(
     hir: &HirProgram,
     modules: Option<&VirtualModules>,
 ) -> (AnalysisSnapshot, Vec<TypeError>, Vec<Diagnostic>) {
-    let mut output = hir_hm::infer_program_with_modules(hir, modules);
+    let mut output = core::check_program_with_modules(hir, modules);
     populate_result_tables(hir, &mut output);
     let mut errors = output.errors;
     errors.extend(validate_annotations(hir, &output.known_named_types));
@@ -176,7 +176,7 @@ pub(crate) fn analyze_graph_module_for_lsp(
 ) {
     let empty = ImportedModuleSymbols::default();
     let imported = graph.imported_symbols(module).unwrap_or(&empty);
-    let mut output = hir_hm::infer_program_with_imported(&hir, imported);
+    let mut output = core::check_program_with_imported(&hir, imported);
     output.imported_infos = graph.imported_infos(module).unwrap_or_default().to_vec();
     populate_result_tables(&hir, &mut output);
     let mut errors = output.errors;
@@ -201,8 +201,8 @@ pub fn expression_count(hir: &HirProgram) -> usize {
 /// Populate conclusions whose single owner is the HIR elaboration boundary.
 ///
 /// Solver-owned tables (expression/binding/return types, method dispatch, method
-/// effects, and compiled kernels) are already written by `hir_hm::Inferencer`.
-pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut hir_hm::HirInferOutput) {
+/// effects, and compiled kernels) are already written by `typeck::core`.
+pub(crate) fn populate_result_tables(program: &HirProgram, output: &mut core::CoreCheckOutput) {
     let results = &mut output.results;
     for node in program.walk() {
         match node {

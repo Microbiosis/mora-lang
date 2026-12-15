@@ -34,7 +34,7 @@ ModuleGraph、CST / HIR / Typeck / Kernel IR 与唯一执行管线（预编译 C
 | 1 | 编译期模块闭合 | SourceProvider + 顶层 mod/use 词法发现 -> ModuleGraph + 稳定依赖序 -> 导入模块 CST/HIR 校验 | src/typeck/modules/{graph,source}.rs、src/syntax/imports.rs | 已落地：根 CST/HIR 构造前完成依赖发现与闭包；循环、重复模块、可见性、导出签名与库顶层规则均在编译期拒绝 |
 | 2 | 无损词法与容错解析 | Source -> Lexeme -> Red-Green CST + Diagnostic | src/syntax/{lexer,parser,green,red}.rs | 已落地：生产只使用 v2 无损 CST；`task` / `import` / `then` / `end` / `do` 按普通标识符处理，历史块形态在编译期拒绝 |
 | 3 | HIR 构造与卫生宏展开 | CST -> HirProgram -> 展开后 HirProgram | src/hir/、src/hir/macros/、src/macro/；pipeline/LSP 编排 | 已定稿：模板数据归 HIR，展开/hygiene 算法归顶层 macro 层；宏不重新解析 CST |
-| 4 | elaborate（类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/hir_hm/、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed（经 `hir_hm`），LSP 使用独立 partial 快照（`analyze_for_lsp` / `analyze_graph_module_for_lsp`）；`typeck::core` 双向核心与 `TypeArena`/`TypeId` 尚未接入生产入口 |
+| 4 | elaborate（类型精化） | HirProgram + ModuleGraph -> TypedHirProgram + common::TypeckResults / AnalysisSnapshot | src/typeck/elaborate.rs、src/typeck/core/、src/typeck/solver/、src/common/results.rs | 已落地：生产入口 fail closed（经 `typeck::core` 双向核心），LSP 使用独立 partial 快照（`analyze_for_lsp` / `analyze_graph_module_for_lsp`）；`TypeArena`/`TypeId` 结论侧表已由 core 写入 |
 | 5 | lower（结论驱动单向降级） | TypedHirProgram + common::TypeckResults -> ControlProgram | src/mir/control/lower/（lower_typed） | 已落地：数值转换、方法/trait、Tensor、效果行与宏来源均由结论驱动，缺失即 fail closed |
 | 6 | SSA 验证、优化与 v8 编解码 | ControlProgram -> ControlProgram -> MORABC02 v8 | src/mir/control/{ir,opt,codec}/ | 已落地：旧版本（含 v6/v7）在载荷解码前拒绝，不保留旧解码分支 |
 | 7 | VM 执行 | 预编译 ControlProgram + 预编译模块表 -> Value | src/runtime/vm/{engine,builtins,continuation}.rs | 已落地：O(1) 尾调用 + 多发定界续延；运行期零源码读取/编译 |
@@ -95,7 +95,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | VirtualModules | src/typeck/modules/mod.rs | 已定稿：VirtualModules（HashMap<String, String> 的别名） |
 | parse_hir | src/hir/lower/mod.rs | 已定稿：parse_hir（签名与第 3 节逐字一致；失败返回 Vec<HirLowerError>，不返回半成品程序） |
 | HirLowerError | src/hir/error.rs | 已定稿：HirLowerError（公开字段 span / message；私有 diagnostic: Option<Diagnostic>；公开方法 new / diagnostic / external_position；实现 Display / Error） |
-| elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（hir_hm::infer_program_with_modules -> TypedHirProgram） |
+| elaborate | src/typeck/elaborate.rs | 已定稿：elaborate（typeck::core::check_program_with_modules -> TypedHirProgram） |
 | elaborate_for_lsp | src/typeck/elaborate.rs | 已定稿：elaborate_for_lsp（AnalysisSnapshot::from_results） |
 | lower_typed | src/mir/control/lower/mod.rs | 已定稿：lower_typed（签名与第 3 节逐字一致；显式消费 TypeckResults） |
 | CompiledProgram | src/pipeline.rs | 已定稿：CompiledProgram（typed_hir + control + 递归导入模块） |
@@ -162,7 +162,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | 7 | TypeHint（显式注解包装） | src/common/types/hint.rs | 任何模块复制定义 | 恰 1 处定义 + data-model-home |
 | 8 | TypeckResults（NodeId 侧表 + 声明键结论） | src/common/results.rs | Span 键侧表、事后回填、mir/lower 导入 typeck | producer census + lowering fail-closed |
 | 9 | NominalRegistry + Struct/EnumTypeDef | src/common/nominal_registry.rs、src/common/types/nominal.rs | HashMap 后写覆盖 | -- |
-| 10 | HM 求解器 unify / generalize；omega dims_equiv | unify/generalize 在 src/typeck/solver/；omega 在 src/common/omega.rs | 复制合一器、hir_hm 内再造求解 | 恰 1 处定义 + solver-legacy-home |
+| 10 | HM 求解器 unify / generalize；omega dims_equiv | unify/generalize 在 src/typeck/solver/；omega 在 src/common/omega.rs | 复制合一器、core 内再造求解 | 恰 1 处定义 + solver-legacy-home |
 | 11 | Tensor 形状代数规则（类型层） | src/typeck/tensor_rules/ | 其它模块复制形状代数 | shape-algebra-home |
 | 12 | ModuleGraph 与 mod/use 符号收集核心 | src/typeck/modules/ | 复制模块规则、运行期发现依赖 | graph cycle/visibility/export tests |
 | 13 | KernelProgram / SharedSiteId 值语义 | src/common/kernel_ir.rs | 指针地址键、克隆静默降级 | -- |
@@ -175,7 +175,7 @@ ExpansionTable 双位置帧随展开传播。运行期宏与语言级 `macroexpa
 | 表示 | DimExpr（Known / Symbolic / Var / BinOp）与 ShapeType | Vec<usize> / &[usize] 具体运行期维度 |
 | 入口 | tensor_binary_rule / tensor_matmul_rule / matmul_ranked / contract_dim | matmul_shape_dag / broadcast_shapes_dag / sum_axis_shape_dag |
 | 产出 | 结果类型模板 + RuleConstraint（交给 HM 求解器合一） | 实际输出形状 Vec<usize> 或 MoraError::Runtime |
-| 消费方 | typeck::hir_hm、elaborate | runtime::compute_dag 的 AD/DAG 执行与反向图 |
+| 消费方 | typeck::core、elaborate | runtime::compute_dag 的 AD/DAG 执行与反向图 |
 | 依赖方向 | 依赖 common::types + typeck::solver | 依赖 common / value，不得依赖 typeck |
 | 失败语义 | 静态诊断（类型错误） | 运行期错误（Runtime） |
 
@@ -208,7 +208,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 | 2 | 代数数据类型与匹配 | struct 默认字段 / 泛型 enum / 变体模式 | HIR StructDef/EnumDef/Match | adts_matching |
 | 3 | trait / dyn / 运算符重载 | trait 与超 trait / 默认方法 / impl / dyn / add/neg | HIR TraitDef/ImplDef/MethodCall + trait_methods 表 | traits_dyn_overload |
 | 4 | 泛型与 const generics | const 参数 / 泛型 impl / 泛型函数与 enum | HIR 泛型参数 + tensor 静态形状 | generics_const_generics |
-| 5 | 代数效应 | effect / perform / handle / 效果行注解 | HIR EffectSig/Perform/Handle + hir_hm 效果行 | effects_handlers |
+| 5 | 代数效应 | effect / perform / handle / 效果行注解 | HIR EffectSig/Perform/Handle + core 效果行 | effects_handlers |
 | 6 | Tensor 与静态检查 | tensor 字面量 / matmul / 广播 / reshape / 方法表 | tensor_rules + builtin/ext 方法表 | tensors_static_checks |
 | 7 | 计算图与自动微分 | trace_dag / grad / jvp / no_grad | runtime TensorComputeDag + autograd | compute_dag_autodiff |
 | 8 | 并发 | spawn / channel / select / context / sleep | HIR Spawn/Select + runtime scheduler | concurrency |
@@ -228,7 +228,7 @@ CST 无损、HIR 翻译零缺口、elaborate 层类型结论全覆盖，并校�
 
 | 拆分前（物理行） | 拆分后文件（物理行 / 有效行） |
 |---|---|
-| src/typeck/hir_hm/mod.rs（9578） | hir_hm/{mod 372/356, api 95/86, env 373/356, prescan 345/333, signature 600/580, stmt 789/771, expr/mod 1087/1057, expr/control 663/647, expr/call 1137/1119, expr/builtin 341/336, pattern 97/93, method_dispatch 889/867, diagnostics 338/329, effect_row 975/943, type_util 742/691, tests 896/831} |
+| src/typeck/hir_hm/mod.rs（已删除，Phase 6 P6-11） | hir_hm/{mod 372/356, api 95/86, env 373/356, prescan 345/333, signature 600/580, stmt 789/771, expr/mod 1087/1057, expr/control 663/647, expr/call 1137/1119, expr/builtin 341/336, pattern 97/93, method_dispatch 889/867, diagnostics 338/329, effect_row 975/943, type_util 742/691, tests 896/831} |
 | src/hir/lower.rs（3923） | hir/lower/{mod 439/409, stmt 1460/1426, expr 1728/1680, type_ref 358/335} |
 | src/mir/control/ir.rs（2624） | mir/control/ir/{mod 582/539, inst 1028/1007, program 1029/991} |
 | src/mir/control/codec.rs（3240） | mir/control/codec/{mod 622/564, encode 1418/1373, decode 1212/1165} |
@@ -247,6 +247,7 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 | src/mir/witness.rs | 1044 | 已删除（C2b） |
 | src/mir/control/lower.rs | 3562 | 已删除（C2b；lower_typed 上移接管） |
 | src/typeck/check_mir.rs | 509 | 已删除（C2b；hm_to_external 迁 solver::error::to_external） |
+| src/typeck/hir_hm/（mod / api / env / prescan / signature / stmt / pattern / method_dispatch / expr/* / diagnostics / tests） | 5785 | 已删除（Phase 6 P6-11；由 src/typeck/core/ 双向核心取代） |
 | src/typeck/hm/（mod / infer / stage3c / kernel_bounds / builtin / util 等） | 18948 | 已删除（C2b）；公共内核迁 src/typeck/solver/ 与 src/common/omega.rs |
 | src/typeck/hir_check.rs | 2192 | 已删除（严格断言不存在） |
 | src/typeck/dispatch.rs | 2032 | 已删除（C2b；数据迁 typeck/methods/registry/） |
@@ -254,7 +255,7 @@ C2 切换提交中一次性删除，不保留兼容层、不保留第二套实�
 
 合计 23 文件、36,431 有效行（MANIFEST.md 口径），全部不在源码树。
 
-旧栈符号 ParserV3、MirWitness、check_program_witnesses、hir_check 必须保持为 0
+旧栈符号 ParserV3、MirWitness、check_program_witnesses、hir_check、hir_hm 必须保持为 0
 （守卫按过滤注释后的出现行数严格断言）。
 
 前端/运行期边界删除清单（源码、测试、工具链与文档同步为零）：
@@ -283,11 +284,12 @@ formatting.rs 已改为 CST 格式化器。
 | MirWitness | 0 | 0 |
 | check_program_witnesses | 0 | 0 |
 | hir_check | 0 | 0 |
+| hir_hm | 0 | 0 |
 
-旧栈与退役物理路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，16/16 已删除）：
+旧栈与退役物理路径台账（守卫 LEGACY_STACK_PATHS；严格断言不存在，17/17 已删除）：
 src/lexer.rs、src/parser.rs、src/parser_v3、src/formatter.rs、src/runtime/macros.rs、
 src/cli/repl.rs、src/mir/witness.rs、src/mir/control/lower.rs、src/typeck/check_mir.rs、
-src/typeck/hm、src/typeck/dispatch.rs、src/lsp/providers/parsed_doc_v3.rs、
+src/typeck/hm、src/typeck/hir_hm、src/typeck/dispatch.rs、src/lsp/providers/parsed_doc_v3.rs、
 src/value.rs、src/value/、src/flow.rs、src/flow/。
 
 迁移期对照门禁测试（已删除，目标保持不存在；残留即门禁失败；9 个）：

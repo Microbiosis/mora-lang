@@ -4,7 +4,7 @@
 //! 入口）、`buf<...>` 形参种类到 HM Tensor 期望的映射、`.launch` / `.emit_*` 的
 //! 元数与实参契约、以及共享内存边界的定义点/静态几何复验。
 //!
-//! 规则的使用方只有 `typeck::hir_hm` 与 `pipeline`：hir_hm 负责把返回的期望类型
+//! 规则的使用方只有 `typeck::core` 与 `pipeline`：`typeck::core` 负责把返回的期望类型
 //! 施加成 HM 约束（那是通用推断机制，不是 kernel 规则），pipeline 不再单独重复
 //! 一份 kernel 校验。
 //!

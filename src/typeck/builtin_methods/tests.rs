@@ -894,7 +894,7 @@ fn dispatch_known_methods_are_all_registered_on_builtin_receivers() {
 #[test]
 fn union_receiver_is_not_resolved_by_builtin_table() {
     // Union 接收者要逐成员解析（Any/Unknown 跳过、其余成员必须给出一致结果），
-    // 这属于 hir_hm 的方法派发 的 Union 语义。
+    // 这属于双向核心的方法派发的 Union 语义。
     // 表不能给 nil 发明方法，故这里一律 None。
     let nullable_string = Type::Union(vec![Type::String, Type::Nil]);
     let nullable_any = Type::Union(vec![Type::Any, Type::Nil]);
@@ -910,7 +910,7 @@ fn union_receiver_is_not_resolved_by_builtin_table() {
 
 #[test]
 fn concrete_receiver_is_not_resolved_by_builtin_table() {
-    // 名义类型的方法来自 impl 表：hir_hm 只从当前程序收集 impl，
+    // 名义类型的方法来自 impl 表：双向核心只从当前程序收集 impl，
     // 跨模块 impl（Tokenizer 在 std/nn/tokenizer.mora、CausalLM 在 std/nn/layers.mora）
     // 属于 import/名义注册表问题，不由内置表解决。内置表对任意 Concrete 一律 None。
     let tokenizer = Type::Concrete {

@@ -13,7 +13,7 @@ use std::collections::BTreeMap;
 use mora::hir::node::HirExprKind;
 use mora::hir::walk::{HirChildRef, children_of_expr, children_of_stmt};
 use mora::hir::{HirStmtKind, NodeIdGen, parse_hir};
-use mora::typeck::hir_hm::infer_program;
+use mora::typeck::core::check_program;
 
 fn kinds_of(kind: &HirExprKind) -> &'static str {
     match kind {
@@ -112,7 +112,7 @@ fn coverage_by_construct_kind() {
         let mut ids = NodeIdGen::new();
         let program = parse_hir(&source, &mut ids)
             .unwrap_or_else(|errors| panic!("{}: {errors:?}", path.display()));
-        let output = infer_program(&program);
+        let output = check_program(&program);
         let file_label = path
             .strip_prefix(root)
             .map(|relative| relative.display().to_string())

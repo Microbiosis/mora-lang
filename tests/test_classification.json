@@ -211,15 +211,11 @@
     },
     "src/typeck/core/tests.rs": {
       "class": "Contract",
-      "note": "Unit contract test proving public TypeId imports remain separate from checker-internal metavariable provenance."
+      "note": "Unit contract tests for the bidirectional checker core, including the legacy hir_hm suites migrated 1:1 in Phase 6 P6-11."
     },
     "src/typeck/ext_methods/tests.rs": {
       "class": "Contract",
       "note": "Unit contract tests for typeck/ext_methods/tests.rs."
-    },
-    "src/typeck/hir_hm/tests.rs": {
-      "class": "Contract",
-      "note": "Unit contract tests for typeck/hir_hm/tests.rs."
     },
     "src/typeck/methods/registry/mod.rs": {
       "class": "Contract",

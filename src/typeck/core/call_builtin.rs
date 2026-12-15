@@ -1,10 +1,11 @@
 //! 静态资源/衍生类内建表达式：资源配额、memory_pool 方法配额、自动微分衍生内建。
 
+use super::prelude::*;
 use super::*;
 
-impl Inferencer {
+impl Checker<'_> {
     /// 静态资源配额内建（`memory_pool` / `kv_allocator`）：字面量参数越界在编译期拒绝。
-    pub(crate) fn infer_static_resource_builtin(
+    pub(super) fn infer_static_resource_builtin(
         &mut self,
         name: &str,
         args: &[HirExpr],
@@ -101,8 +102,8 @@ impl Inferencer {
             let Some(arg) = args.get(index) else {
                 continue;
             };
-            let arg_ty = self.infer_expr(arg);
-            let resolved = self.hm.subst.apply(&arg_ty);
+            let arg_ty = self.infer_or_recover(arg);
+            let resolved = self.inference.subst.apply(&arg_ty);
             let ok = match *expected {
                 "int" => matches!(
                     resolved,
@@ -145,7 +146,7 @@ impl Inferencer {
     }
 
     /// memory_pool 方法上的静态配额检查（alloc/zeros/full/set_quota）。
-    pub(crate) fn check_memory_pool_method_quota(
+    pub(super) fn check_memory_pool_method_quota(
         &mut self,
         receiver: &HirExpr,
         method: &str,
@@ -214,7 +215,7 @@ impl Inferencer {
 
     /// 自动微分/追踪内建：检查被微分函数的纯度（禁止 tensor_mutate 原地写），
     /// 返回与运行期一致的静态结果类型。
-    pub(crate) fn infer_derivative_builtin(
+    pub(super) fn infer_derivative_builtin(
         &mut self,
         name: &str,
         args: &[HirExpr],
@@ -231,15 +232,15 @@ impl Inferencer {
             return Type::Unknown;
         };
         // 目标表达式本身也要登记类型结论（覆盖率门禁要求每个表达式节点有结论）。
-        let target_ty = self.infer_expr(target);
+        let target_ty = self.infer_or_recover(target);
         // 先把体内延迟的数值约束解掉，函数签名才是可判定的。
         self.flush_numerics();
         let row = self.callee_effect_row(target);
         for (_key, arg) in named_args {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
         for arg in args.iter().skip(1) {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
         if row.labels().contains(&ambient::TENSOR_MUTATE_LABEL) {
             self.push_hm_error(HmTypeError::UnificationFailure {
@@ -255,9 +256,9 @@ impl Inferencer {
             return Type::Unknown;
         }
         // 被微分函数的输入/输出必须可微（float 或 Tensor；输出为标量/Tensor）。
-        let resolved_target_ty = self.hm.subst.apply(&target_ty);
+        let resolved_target_ty = self.inference.subst.apply(&target_ty);
         let instantiated = match &resolved_target_ty {
-            Type::ForAll(..) => self.hm.instantiate_type(&resolved_target_ty),
+            Type::ForAll(..) => self.inference.instantiate_type(&resolved_target_ty),
             _ => resolved_target_ty.clone(),
         };
         let (params, ret) = match arrow_signature(&instantiated, 0) {
@@ -313,16 +314,16 @@ impl Inferencer {
         }
         // `jvp(f, primal, tangent)`：切向量必须与主值同型（形状不一致静态拒绝）。
         if name == "jvp" && args.len() >= 3 {
-            let primal_ty = self.infer_expr(&args[1]);
-            let tangent_ty = self.infer_expr(&args[2]);
-            let primal_ty = self.hm.subst.apply(&primal_ty);
-            let tangent_ty = self.hm.subst.apply(&tangent_ty);
+            let primal_ty = self.infer_or_recover(&args[1]);
+            let tangent_ty = self.infer_or_recover(&args[2]);
+            let primal_ty = self.inference.subst.apply(&primal_ty);
+            let tangent_ty = self.inference.subst.apply(&tangent_ty);
             if !is_unknown_like(&primal_ty)
                 && !is_unknown_like(&tangent_ty)
                 && is_covered_type(&primal_ty)
                 && is_covered_type(&tangent_ty)
             {
-                let _ = self.constrain_subtype(
+                let _ = self.constrain_subtype_hm(
                     tangent_ty,
                     primal_ty,
                     args[2].span.span,
@@ -333,8 +334,16 @@ impl Inferencer {
         match name {
             "grad" | "value_and_grad" | "jvp" => Type::Closure,
             "trace_dag" | "trace_value_and_grad_dag" => Type::ComputeDag,
-            "try_call" => Type::Result_(Box::new(Type::Any), Box::new(Type::String)),
-            _ => Type::Any,
+            // `try_call(f)` turns the callee's own result into the Ok payload; the
+            // error channel is the runtime string message.
+            "try_call" => Type::Result_(Box::new(ret), Box::new(Type::String)),
+            other => {
+                self.push_hm_error(HmTypeError::UnboundVariable {
+                    name: other.to_string(),
+                    span,
+                });
+                Type::Unknown
+            }
         }
     }
 }

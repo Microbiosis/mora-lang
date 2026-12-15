@@ -5,7 +5,7 @@ use std::collections::BTreeSet;
 use mora::common::types::{EffectRow, Type};
 use mora::hir::{HirExpr, HirExprKind, HirProgram, HirStmt, HirStmtKind, NodeIdGen, parse_hir};
 use mora::test_support::TestModuleSyntaxProjection;
-use mora::typeck::hir_hm::{HirInferOutput, infer_program, infer_program_with_imported};
+use mora::typeck::core::{CoreCheckOutput, check_program, check_program_with_imported};
 use mora::typeck::modules::graph::{ModuleGraph, ModuleGraphError};
 use mora::typeck::modules::hir::collect_imported_symbols_hir;
 use mora::typeck::solver::row::{FreshVars, apply_row, rename_row, unify_row};
@@ -17,9 +17,9 @@ fn parse(source: &str) -> HirProgram {
         .unwrap_or_else(|errors| panic!("failed to parse {source:?}: {errors:?}"))
 }
 
-fn infer(source: &str) -> (HirProgram, HirInferOutput) {
+fn infer(source: &str) -> (HirProgram, CoreCheckOutput) {
     let program = parse(source);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (program, output)
 }
 
@@ -31,7 +31,7 @@ fn labels(row: &EffectRow) -> BTreeSet<String> {
     row.labels().into_iter().map(str::to_string).collect()
 }
 
-fn binding_type(program: &HirProgram, output: &HirInferOutput, name: &str) -> Option<Type> {
+fn binding_type(program: &HirProgram, output: &CoreCheckOutput, name: &str) -> Option<Type> {
     program.stmts.iter().find_map(|stmt| match &stmt.kind {
         HirStmtKind::Let { name: binding, .. } if binding == name => {
             output.results.binding(stmt.id()).cloned()
@@ -90,15 +90,10 @@ fn function_effect_rows_infer_annotations_and_reject_pure_perform() {
     let (_, annotated) = infer("fn f() -> int io, async, io {\n  return 1\n}\n");
     assert!(annotated.errors.is_empty(), "{:?}", annotated.errors);
     assert_eq!(
-        labels(annotated.fn_effect_rows.get("f").expect("function row")),
+        labels(annotated.fn_effect_row("f").expect("function row")),
         BTreeSet::from(["async".to_string(), "io".to_string()])
     );
-    let signature = annotated
-        .top_bindings
-        .iter()
-        .find(|(name, _)| name == "f")
-        .map(|(_, ty)| ty)
-        .expect("function signature");
+    let signature = annotated.top_binding("f").expect("function signature");
     assert_eq!(
         labels(arrow_row(signature).expect("arrow row")),
         BTreeSet::from(["async".to_string(), "io".to_string()])
@@ -142,7 +137,7 @@ fn effect_label_unification_is_unordered_deduplicated_and_residual() {
 fn declared_effect_row_survives_inference_and_import() {
     let (_, output) = infer("fn f() -> int io {\n  return 1\n}\n");
     assert!(output.errors.is_empty(), "{:?}", output.errors);
-    let row = output.fn_effect_rows.get("f").expect("function row");
+    let row = output.fn_effect_row("f").expect("function row");
     assert_eq!(labels(row), BTreeSet::from(["io".to_string()]));
 
     let root = parse("mod \"declared\"\n");
@@ -250,8 +245,7 @@ fn f() -> string pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("int".into(), "label".into()))
+                .method_dispatch_row(&("int".into(), "label".into()))
                 .expect("int dispatch")
         ),
         BTreeSet::from(["io".to_string()])
@@ -383,7 +377,7 @@ let default_rendered = default_widget.render()
 let decorated = decorate("ok")
 "#,
     );
-    let output = infer_program_with_imported(&root, symbols);
+    let output = check_program_with_imported(&root, symbols);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     let method_calls: Vec<&HirExpr> = root
         .stmts
@@ -493,8 +487,7 @@ fn f() -> int pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("int".into(), "value".into()))
+                .method_dispatch_row(&("int".into(), "value".into()))
                 .expect("int dispatch")
         ),
         BTreeSet::from(["io".to_string()])
@@ -556,8 +549,7 @@ let value = s.value()
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("s".into(), "value".into()))
+                .method_dispatch_row(&("s".into(), "value".into()))
                 .expect("concrete supertrait-default dispatch")
         ),
         BTreeSet::from(["io".to_string()])
@@ -594,8 +586,7 @@ fn f() -> int pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("s".into(), "value".into()))
+                .method_dispatch_row(&("s".into(), "value".into()))
                 .expect("most-derived explicit dispatch")
         ),
         BTreeSet::new()
@@ -698,7 +689,7 @@ fn distinct_generic_impl_identities_survive_imported_dispatch() {
     let root = parse(
         "mod \"api\"\nmod \"impls\"\nlet int_holder = Holder(value = 1)\nlet int_value = int_holder.read()\nlet string_holder = Holder(value = \"ok\")\nlet string_value = string_holder.read()\n",
     );
-    let output = infer_program_with_imported(&root, symbols);
+    let output = check_program_with_imported(&root, symbols);
     assert!(output.errors.is_empty(), "{:?}", output.errors);
     assert_eq!(binding_type(&root, &output, "int_value"), Some(Type::Int));
     assert_eq!(
@@ -724,7 +715,7 @@ fn local_impls_are_checked_against_visible_imports() {
         ),
     ]);
     let root_local = parse("mod \"left\"\nimpl T for A {\n}\n");
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&root_local, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&root_local, Some(&modules));
     assert!(
         messages(&output.errors)
             .iter()
@@ -749,7 +740,7 @@ fn duplicate_impls_inside_one_imported_module_remain_distinct() {
         ),
     ]);
     let imported_local = parse("mod \"bad\"\n");
-    let output = mora::typeck::hir_hm::infer_program_with_modules(&imported_local, Some(&modules));
+    let output = mora::typeck::core::check_program_with_modules(&imported_local, Some(&modules));
     assert!(
         messages(&output.errors)
             .iter()
@@ -843,8 +834,7 @@ fn read_string() -> string pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<int>".into(), "read".into()))
+                .method_dispatch_row(&("holder<int>".into(), "read".into()))
                 .expect("int generic dispatch")
         ),
         BTreeSet::new()
@@ -852,8 +842,7 @@ fn read_string() -> string pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<string>".into(), "read".into()))
+                .method_dispatch_row(&("holder<string>".into(), "read".into()))
                 .expect("string generic dispatch")
         ),
         BTreeSet::from(["io".to_string()])
@@ -907,8 +896,7 @@ fn pure_string() -> int pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<int>".into(), "value".into()))
+                .method_dispatch_row(&("holder<int>".into(), "value".into()))
                 .expect("overridden generic dispatch")
         ),
         BTreeSet::new()
@@ -916,8 +904,7 @@ fn pure_string() -> int pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<string>".into(), "value".into()))
+                .method_dispatch_row(&("holder<string>".into(), "value".into()))
                 .expect("inherited generic default dispatch")
         ),
         BTreeSet::from(["io".to_string()])
@@ -975,7 +962,7 @@ fn pure_string() -> string pure {
 }
 "#,
     );
-    let output = infer_program_with_imported(&root, symbols);
+    let output = check_program_with_imported(&root, symbols);
     assert_eq!(binding_type(&root, &output, "int_value"), Some(Type::Int));
     assert_eq!(
         binding_type(&root, &output, "string_value"),
@@ -998,8 +985,7 @@ fn pure_string() -> string pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<int>".into(), "get".into()))
+                .method_dispatch_row(&("holder<int>".into(), "get".into()))
                 .expect("imported int inherent dispatch")
         ),
         BTreeSet::new()
@@ -1007,8 +993,7 @@ fn pure_string() -> string pure {
     assert_eq!(
         labels(
             output
-                .method_dispatch_rows
-                .get(&("holder<string>".into(), "get".into()))
+                .method_dispatch_row(&("holder<string>".into(), "get".into()))
                 .expect("imported string inherent dispatch")
         ),
         BTreeSet::from(["io".to_string()])

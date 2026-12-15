@@ -8,8 +8,8 @@ use mora::common::{BinaryOp, DType, Device};
 use mora::hir::{HirProgram, HirStmtKind, NodeIdGen, NodeIdRef, TypedHirProgram, parse_hir};
 use mora::mir::control::lower::lower_typed;
 use mora::mir::control::verify_program;
+use mora::typeck::core::{CoreCheckOutput, check_program};
 use mora::typeck::elaborate::elaborate as elaborate_program;
-use mora::typeck::hir_hm::{HirInferOutput, infer_program};
 
 fn parse(source: &str) -> HirProgram {
     let mut ids = NodeIdGen::new();
@@ -17,9 +17,9 @@ fn parse(source: &str) -> HirProgram {
         .unwrap_or_else(|errors| panic!("failed to parse {source:?}: {errors:?}"))
 }
 
-fn infer(source: &str) -> (HirProgram, HirInferOutput) {
+fn infer(source: &str) -> (HirProgram, CoreCheckOutput) {
     let program = parse(source);
-    let output = infer_program(&program);
+    let output = check_program(&program);
     (program, output)
 }
 
@@ -31,7 +31,7 @@ fn messages(errors: &[mora::common::type_error::TypeError]) -> Vec<String> {
     errors.iter().map(|error| error.message.clone()).collect()
 }
 
-fn binding_type(program: &HirProgram, output: &HirInferOutput, name: &str) -> Option<Type> {
+fn binding_type(program: &HirProgram, output: &CoreCheckOutput, name: &str) -> Option<Type> {
     program.stmts.iter().find_map(|stmt| match &stmt.kind {
         HirStmtKind::Let { name: binding, .. } if binding == name => {
             output.results.binding(stmt.id()).cloned()

@@ -1,8 +1,9 @@
 //! 调用类表达式：直接/内建/方法外的可调用值调用、名义构造（enum/struct）与同质元素检查。
 
+use super::prelude::*;
 use super::*;
 
-impl Inferencer {
+impl Checker<'_> {
     /// 算术运算：约束种类与旧 HM 的口径一致（+ 允许字符串拼接），
     /// 数值提升与拒绝规则全部交给现有 Numeric 约束求解器。
     /// 内建自由函数调用：按 [`crate::typeck::methods::builtin_call_spec`] 检查元数，
@@ -10,7 +11,7 @@ impl Inferencer {
     ///
     /// 具名实参不在这里对齐（内建函数的具名调用不在本构造族内）：返回 None 让调用方
     /// 走「只遍历实参」的宽松路径。
-    pub(crate) fn infer_builtin_call(
+    pub(super) fn infer_builtin_call(
         &mut self,
         name: &str,
         args: &[HirExpr],
@@ -35,7 +36,7 @@ impl Inferencer {
             return None;
         }
         let spec = {
-            let hm = &mut self.hm;
+            let hm = &mut self.inference;
             crate::typeck::methods::builtin_call_spec(name, &mut || hm.fresh_type_var())
         }?;
         if !spec.accepts_arity(args.len()) {
@@ -52,7 +53,7 @@ impl Inferencer {
             return Some(Type::Unknown);
         }
         for (index, arg) in args.iter().enumerate() {
-            let arg_ty = self.infer_expr(arg);
+            let arg_ty = self.infer_or_recover(arg);
             let Some(param) = crate::typeck::methods::param_type_at(&spec, index) else {
                 continue;
             };
@@ -67,22 +68,22 @@ impl Inferencer {
             // `float(x)` / `int(x)` 允许任意 `dtype`-kinded 刚性标量参数（来自 `dtype D` 或 `unpack`），
             // 因为每个具体 `DType` 硬件标量在运行期都可无损转为 float/int。
             if matches!(name, "float" | "int") {
-                let resolved_arg = self.hm.subst.apply(&arg_ty);
+                let resolved_arg = self.inference.subst.apply(&arg_ty);
                 if let Type::TypeVar(TypeVarId::Rigid(r)) = &resolved_arg
                     && self.active_dtype_vars.contains(r)
                 {
                     continue;
                 }
             }
-            let _ = self.constrain_subtype(arg_ty, param.clone(), arg.span.span, None);
+            let _ = self.constrain_subtype_hm(arg_ty, param.clone(), arg.span.span, None);
         }
-        let ret = self.hm.subst.apply(&spec.return_type);
+        let ret = self.inference.subst.apply(&spec.return_type);
         Some(ret)
     }
     /// 名义 Result/Option 枚举解包：返回 Ok/Some 载荷类型（按接收者泛型代换）。
     ///
     /// 只处理声明里同时存在 Ok+Err 或 Some+None 的枚举；其它枚举返回 None。
-    pub(crate) fn try_nominal_enum_payload(&mut self, ty: &Type, span: Span) -> Option<Type> {
+    pub(super) fn try_nominal_enum_payload(&mut self, ty: &Type, span: Span) -> Option<Type> {
         let Type::Concrete { name, generics, .. } = ty else {
             return None;
         };
@@ -106,7 +107,7 @@ impl Inferencer {
             let ok_ty = substitute_type_params(&ok_payload, &mapping);
             let err_ty = substitute_type_params(&err_payload, &mapping);
             if let Some(target) = self.return_targets.last().cloned() {
-                let resolved_target = self.hm.subst.apply(&target);
+                let resolved_target = self.inference.subst.apply(&target);
                 if let Type::Concrete {
                     name: target_name,
                     generics: target_generics,
@@ -131,7 +132,7 @@ impl Inferencer {
                         && !is_unknown_like(&target_err)
                         && is_covered_type(&target_err)
                     {
-                        let _ = self.constrain_subtype(
+                        let _ = self.constrain_subtype_hm(
                             err_ty,
                             target_err,
                             span,
@@ -153,7 +154,7 @@ impl Inferencer {
     }
 
     /// 按形参规范对齐实参：返回按形参顺序的槽位（`None` 表示取默认值）。
-    pub(crate) fn align_call_slots<'a>(
+    pub(super) fn align_call_slots<'a>(
         &mut self,
         name: &str,
         spec: &FnParamSpec,
@@ -205,7 +206,7 @@ impl Inferencer {
     }
 
     /// 按形参规范调用一个箭头值/函数 scheme；规范外的形态返回 None 让调用方回落。
-    pub(crate) fn infer_call_with_spec(
+    pub(super) fn infer_call_with_spec(
         &mut self,
         name: &str,
         spec: &FnParamSpec,
@@ -216,13 +217,15 @@ impl Inferencer {
     ) -> Option<Type> {
         let slots = self.align_call_slots(name, spec, args, named_args, span)?;
         // instantiate_named_binding 同时把限定多态挂着的数值约束实例化进队列。
-        let instantiated = self.hm.instantiate_named_binding(name, callee_ty, span);
+        let instantiated = self
+            .inference
+            .instantiate_named_binding(name, callee_ty, span);
         let (param_types, ret) = arrow_signature(&instantiated, spec.names.len())?;
         for (index, slot) in slots.iter().enumerate() {
             let Some(expr) = slot else {
                 continue;
             };
-            let arg_ty = self.infer_expr(expr);
+            let arg_ty = self.infer_or_recover(expr);
             let Some(param_ty) = param_types.get(index).cloned() else {
                 continue;
             };
@@ -233,14 +236,14 @@ impl Inferencer {
             {
                 continue;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 arg_ty,
                 param_ty,
                 expr.span.span,
                 Some(format!("调用实参 #{index} 与形参类型不一致")),
             );
         }
-        let applied = self.hm.subst.apply(&ret);
+        let applied = self.inference.subst.apply(&ret);
         Some(if is_unknown_like(&applied) {
             Type::Unknown
         } else {
@@ -255,7 +258,7 @@ impl Inferencer {
     /// 的位置才施加子类型约束。callee 无法归约到本程序签名时（内建、import、
     /// 枚举构造器、宏、闭包值等）返回 Unknown 但不报错：本推断器的词法环境是
     /// 旧检查器环境的子集，报「未绑定 callee」会误报。
-    pub(crate) fn infer_direct_call(
+    pub(super) fn infer_direct_call(
         &mut self,
         callee: &HirCallee,
         args: &[HirExpr],
@@ -265,8 +268,8 @@ impl Inferencer {
         if let HirCallee::Builtin(HirBuiltinOp::Neg) = callee {
             // 一元 `-`：数值/标量/张量保持自身类型；无符号整型与 bool 拒绝。
             if let Some((arg, [])) = args.split_first().filter(|(_, rest)| rest.is_empty()) {
-                let raw_arg_ty = self.infer_expr(arg);
-                let arg_ty = self.hm.subst.apply(&raw_arg_ty);
+                let raw_arg_ty = self.infer_or_recover(arg);
+                let arg_ty = self.inference.subst.apply(&raw_arg_ty);
                 return match &arg_ty {
                     Type::Error => Type::Error,
                     Type::Int | Type::Float | Type::Any | Type::TypeVar(_) => arg_ty,
@@ -330,9 +333,9 @@ impl Inferencer {
         if let HirCallee::Builtin(HirBuiltinOp::Not) = callee {
             // 一元 `!`：操作数约束为 bool、结果 bool（与旧 HM 的 ApplyUnaryNot 同向）。
             if let Some((arg, [])) = args.split_first().filter(|(_, rest)| rest.is_empty()) {
-                let arg_ty = self.infer_expr(arg);
+                let arg_ty = self.infer_or_recover(arg);
                 if !is_unknown_like(&arg_ty) && is_covered_type(&arg_ty) {
-                    let _ = self.constrain_subtype(
+                    let _ = self.constrain_subtype_hm(
                         arg_ty,
                         Type::Bool,
                         arg.span.span,
@@ -360,11 +363,40 @@ impl Inferencer {
             // Foundation #4: 显式泛型实参的函数调用（`f<bf16, cuda:0>(x)`）。
             return self.infer_generic_fn_call(name, type_args, args, named_args, span);
         }
+        // 局部可调用值（闭包绑定 / 函数值变量）：按绑定里的箭头或量化 scheme 调用。
+        if let HirCallee::Var(name) = callee {
+            if let Some(binding) = self.lookup(name) {
+                if let Some(ret) = self.call_arrow_value(&binding.ty, args, named_args, span) {
+                    return ret;
+                }
+                if let Some(spec) = self.fn_param_specs.get(name).cloned()
+                    && let Some(ret) =
+                        self.infer_call_with_spec(name, &spec, &binding.ty, args, named_args, span)
+                {
+                    return ret;
+                }
+            }
+            self.infer_call_arguments(args, named_args);
+            return Type::Unknown;
+        }
+        // 旧式 `(类型, 方法)` 调用目标没有接收者表达式，无法解析成员：按畸形 HIR 拒绝。
+        if let HirCallee::Method(owner, member) = callee {
+            self.infer_call_arguments(args, named_args);
+            self.push_hm_error(HmTypeError::UnificationFailure {
+                expected: "call callee with a receiver expression".to_string(),
+                got: format!(
+                    "legacy '{}::{}' callee target carries no receiver expression; use a method call",
+                    owner, member
+                ),
+                span: Some(span),
+            });
+            return Type::Unknown;
+        }
         let HirCallee::Name(name) = callee else {
             // 被求值的 callee（`f()()`、`(fn(x) x end)(1)` 等）：推断 callee，
             // 箭头形态按值调用；非箭头形态不可判定调用契约，保持 Unknown。
             if let HirCallee::Evaluated(expr) = callee {
-                let callee_ty = self.infer_expr(expr);
+                let callee_ty = self.infer_or_recover(expr);
                 if let Some(ret) = self.call_arrow_value(&callee_ty, args, named_args, span) {
                     return ret;
                 }
@@ -421,7 +453,7 @@ impl Inferencer {
         {
             return result;
         }
-        let Some(binding) = self.lookup(name).cloned() else {
+        let Some(binding) = self.lookup(name) else {
             // 名字不是词法绑定：若它是本程序声明的 struct，则这是名义构造。
             if self.struct_layouts.contains_key(name) {
                 return self.infer_struct_construction(name, args, named_args, span);
@@ -534,23 +566,39 @@ impl Inferencer {
                 }
             }
         }
-        let instantiated = self.hm.instantiate_named_binding(name, &binding.ty, span);
+        let instantiated = self
+            .inference
+            .instantiate_named_binding(name, &binding.ty, span);
         let Some((param_types, ret_ty)) = arrow_signature(&instantiated, callable.arity) else {
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         };
         for (index, arg) in args.iter().enumerate() {
-            let arg_ty = self.infer_expr(arg);
-            if !callable.checked_params.get(index).copied().unwrap_or(false) {
-                continue;
-            }
-            if is_unknown_like(&arg_ty) || !is_covered_type(&arg_ty) {
-                continue;
-            }
+            // An argument whose parameter type is statically annotated is checked
+            // against that parameter, which pushes expected arrow types into
+            // closures. Unannotated parameters still visit the argument (their
+            // type is inferred and constrained through the shared parameter meta).
             let Some(param_ty) = param_types.get(index).cloned() else {
+                let _ = self.infer_or_recover(arg);
                 continue;
             };
-            self.constrain_subtype(
+            // Explicit dynamic `any` (the non-metavariable open operand) does not
+            // push an expected type: infer the argument so its own conclusions
+            // (casts, method dispatch) stay concrete instead of being overwritten
+            // by the expected dynamic type.
+            let is_dynamic_any =
+                is_open_operand(&param_ty) && !is_meta(&param_ty) && !is_unknown_like(&param_ty);
+            let checked =
+                callable.checked_params.get(index).copied().unwrap_or(false) && !is_dynamic_any;
+            if checked && !is_unknown_like(&param_ty) && is_covered_type(&param_ty) {
+                let _ = self.check_or_recover(arg, &param_ty);
+                continue;
+            }
+            let arg_ty = self.infer_or_recover(arg);
+            if !checked || is_unknown_like(&arg_ty) || !is_covered_type(&arg_ty) {
+                continue;
+            }
+            self.constrain_subtype_hm(
                 arg_ty,
                 param_ty,
                 arg.span.span,
@@ -560,7 +608,7 @@ impl Inferencer {
         if !callable.checked_return {
             return Type::Unknown;
         }
-        let resolved = self.hm.subst.apply(&ret_ty);
+        let resolved = self.inference.subst.apply(&ret_ty);
         if is_covered_type(&resolved) {
             resolved
         } else {
@@ -569,16 +617,16 @@ impl Inferencer {
     }
 
     /// 遍历调用实参并登记结论（不做签名约束）。
-    pub(crate) fn infer_call_arguments(
+    pub(super) fn infer_call_arguments(
         &mut self,
         args: &[HirExpr],
         named_args: &[(String, HirExpr)],
     ) {
         for arg in args {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
         for (_name, arg) in named_args {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
     }
 
@@ -590,16 +638,16 @@ impl Inferencer {
     ///
     /// 只有箭头形态（含 ForAll 量化）可调用：实例化后按实参个数取形参与返回，
     /// 对可判定的实参施加子类型约束。非箭头形态返回 None（调用方按未知收口）。
-    pub(crate) fn call_arrow_value(
+    pub(super) fn call_arrow_value(
         &mut self,
         callee_ty: &Type,
         args: &[HirExpr],
         named_args: &[(String, HirExpr)],
         _span: Span,
     ) -> Option<Type> {
-        let resolved = self.hm.subst.apply(callee_ty);
+        let resolved = self.inference.subst.apply(callee_ty);
         let instantiated = match &resolved {
-            Type::ForAll(..) => self.hm.instantiate_type(&resolved),
+            Type::ForAll(..) => self.inference.instantiate_type(&resolved),
             _ => resolved,
         };
         // 运行期不支持部分应用（D161）：实参数必须与箭头链层数一致。
@@ -614,16 +662,16 @@ impl Inferencer {
                 span: _span,
             });
             for arg in args {
-                let _ = self.infer_expr(arg);
+                let _ = self.infer_or_recover(arg);
             }
             for (_name, arg) in named_args {
-                let _ = self.infer_expr(arg);
+                let _ = self.infer_or_recover(arg);
             }
             return Some(Type::Unknown);
         }
         let (params, ret) = arrow_signature(&instantiated, args.len())?;
         for (index, arg) in args.iter().enumerate() {
-            let arg_ty = self.infer_expr(arg);
+            let arg_ty = self.infer_or_recover(arg);
             let Some(param_ty) = params.get(index) else {
                 continue;
             };
@@ -634,7 +682,7 @@ impl Inferencer {
             {
                 continue;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 arg_ty,
                 param_ty.clone(),
                 arg.span.span,
@@ -642,9 +690,9 @@ impl Inferencer {
             );
         }
         for (_name, arg) in named_args {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
-        let applied = self.hm.subst.apply(&ret);
+        let applied = self.inference.subst.apply(&ret);
         if is_unknown_like(&applied) {
             Some(Type::Unknown)
         } else {
@@ -654,7 +702,7 @@ impl Inferencer {
 
     /// 名义类型上的关联调用：`Struct::new` / `Struct::from_dict` / 反射查询 /
     /// 枚举变体构造 / `Enum::variants`。返回 None 表示前缀不是本程序名义类型。
-    pub(crate) fn infer_nominal_associated_call(
+    pub(super) fn infer_nominal_associated_call(
         &mut self,
         type_name: &str,
         member: &str,
@@ -674,7 +722,7 @@ impl Inferencer {
                     let mut generics =
                         Vec::with_capacity(layout.type_params.len() + layout.const_params.len());
                     for _ in 0..(layout.type_params.len() + layout.const_params.len()) {
-                        generics.push(self.hm.fresh_type_var());
+                        generics.push(self.inference.fresh_type_var());
                     }
                     Type::Concrete {
                         name: type_name.to_string(),
@@ -712,12 +760,14 @@ impl Inferencer {
                         let mut arg_types = Vec::with_capacity(args.len());
                         let mut arg_spans = Vec::with_capacity(args.len());
                         for arg in args {
-                            arg_types.push(self.infer_expr(arg));
+                            arg_types.push(self.infer_or_recover(arg));
                             arg_spans.push(arg.span.span);
                         }
                         let named_arg_types: Vec<(String, Type, Span)> = named_args
                             .iter()
-                            .map(|(name, arg)| (name.clone(), self.infer_expr(arg), arg.span.span))
+                            .map(|(name, arg)| {
+                                (name.clone(), self.infer_or_recover(arg), arg.span.span)
+                            })
                             .collect();
                         return Some(self.apply_method_signature(
                             &signature,
@@ -758,7 +808,7 @@ impl Inferencer {
     /// 泛型实参口径与 struct 构造一致（同一套 `generic_argument_mapping`）：
     /// 显式实参按「类型参数在前、const 参数在后」分类代换；未给实参时两类参数
     /// 都新铸元变量，const 参数由载荷张量形状的维度合一解出。
-    pub(crate) fn infer_enum_variant_construction(
+    pub(super) fn infer_enum_variant_construction(
         &mut self,
         enum_name: &str,
         variant: &str,
@@ -786,7 +836,7 @@ impl Inferencer {
         };
         let explicit: Vec<Type> = type_args
             .iter()
-            .map(|hint| self.hm.resolve_type_aliases(hint.to_type()))
+            .map(|hint| self.inference.resolve_type_aliases(hint.to_type()))
             .collect();
         if !explicit.is_empty() && !layout.param_kinds.is_empty() {
             self.validate_generic_arg_kinds(enum_name, &layout.param_kinds, &explicit, span);
@@ -797,7 +847,9 @@ impl Inferencer {
             layout.type_params.len() + layout.const_params.len()
         };
         let generics: Vec<Type> = if explicit.is_empty() {
-            (0..param_count).map(|_| self.hm.fresh_type_var()).collect()
+            (0..param_count)
+                .map(|_| self.inference.fresh_type_var())
+                .collect()
         } else {
             explicit.clone()
         };
@@ -833,7 +885,7 @@ impl Inferencer {
         // 实参先全部推断（覆盖率门禁要求每个表达式节点都有结论），再按载荷逐个约束。
         let mut argument_types: Vec<(Type, Span)> = Vec::with_capacity(args.len());
         for arg in args {
-            argument_types.push((self.infer_expr(arg), arg.span.span));
+            argument_types.push((self.infer_or_recover(arg), arg.span.span));
         }
         // 变体载荷个数是声明的固定元数：多给或少给都是静态错误，不能退化成
         // 覆盖率门禁的「内部错误」。
@@ -855,7 +907,7 @@ impl Inferencer {
             if is_unknown_like(&expected) || !is_covered_type(&expected) {
                 continue;
             }
-            let _ = self.constrain_subtype(
+            let _ = self.constrain_subtype_hm(
                 arg_ty,
                 expected,
                 arg_span,
@@ -865,7 +917,7 @@ impl Inferencer {
             );
         }
         for (_name, arg) in named_args {
-            let _ = self.infer_expr(arg);
+            let _ = self.infer_or_recover(arg);
         }
         Type::Concrete {
             name: enum_name.to_string(),
@@ -878,7 +930,7 @@ impl Inferencer {
     ///
     /// 本构造族只需要构造结果的名义类型（字段访问的来源），因此实参只做遍历与
     /// 结论登记；字段名/个数的校验属于名义调用推断的后续构造族。
-    pub(crate) fn infer_struct_construction(
+    pub(super) fn infer_struct_construction(
         &mut self,
         name: &str,
         args: &[HirExpr],
@@ -889,7 +941,7 @@ impl Inferencer {
     }
 
     /// 名义 struct 构造：显式泛型/const 实参代换字段类型并核对字段值。
-    pub(crate) fn infer_struct_construction_generic(
+    pub(super) fn infer_struct_construction_generic(
         &mut self,
         name: &str,
         type_args: &[TypeHint],
@@ -907,7 +959,7 @@ impl Inferencer {
         };
         let explicit: Vec<Type> = type_args
             .iter()
-            .map(|hint| self.hm.resolve_type_aliases(hint.to_type()))
+            .map(|hint| self.inference.resolve_type_aliases(hint.to_type()))
             .collect();
         if !explicit.is_empty() && !layout.param_kinds.is_empty() {
             self.validate_generic_arg_kinds(name, &layout.param_kinds, &explicit, span);
@@ -918,7 +970,9 @@ impl Inferencer {
             layout.type_params.len() + layout.const_params.len()
         };
         let generics = if explicit.is_empty() {
-            (0..param_count).map(|_| self.hm.fresh_type_var()).collect()
+            (0..param_count)
+                .map(|_| self.inference.fresh_type_var())
+                .collect()
         } else {
             explicit.clone()
         };
@@ -958,7 +1012,7 @@ impl Inferencer {
         };
         // 位置实参按声明顺序映射字段。
         for (index, arg) in args.iter().enumerate() {
-            let arg_ty = self.infer_expr(arg);
+            let arg_ty = self.infer_or_recover(arg);
             let Some(field_name) = layout.field_order.get(index) else {
                 continue;
             };
@@ -975,7 +1029,7 @@ impl Inferencer {
             );
         }
         for (field_name, arg) in named_args {
-            let arg_ty = self.infer_expr(arg);
+            let arg_ty = self.infer_or_recover(arg);
             let Some(field_ty) = layout.fields.get(field_name) else {
                 self.push_hm_error(HmTypeError::UnificationFailure {
                     expected: format!("known field name for struct '{name}'"),
@@ -1017,46 +1071,7 @@ impl Inferencer {
         construction_ty
     }
 
-    /// 显式泛型实参 → 参数名映射；`ConstInt` 实参按声明顺序落到 const 参数。
-    pub(crate) fn generic_argument_mapping(
-        &self,
-        type_params: &[String],
-        const_params: &[String],
-        explicit: &[Type],
-    ) -> HashMap<String, Type> {
-        let mut mapping = HashMap::new();
-        if explicit.is_empty() {
-            return mapping;
-        }
-        if const_params.is_empty() {
-            for (param, arg) in type_params.iter().zip(explicit.iter()) {
-                mapping.insert(param.clone(), arg.clone());
-            }
-            return mapping;
-        }
-        if type_params.is_empty() {
-            for (param, arg) in const_params.iter().zip(explicit.iter()) {
-                mapping.insert(param.clone(), arg.clone());
-            }
-            return mapping;
-        }
-        let mut type_index = 0usize;
-        let mut const_index = 0usize;
-        for arg in explicit {
-            if matches!(arg, Type::ConstInt(_)) {
-                if let Some(param) = const_params.get(const_index) {
-                    mapping.insert(param.clone(), arg.clone());
-                    const_index += 1;
-                }
-            } else if let Some(param) = type_params.get(type_index) {
-                mapping.insert(param.clone(), arg.clone());
-                type_index += 1;
-            }
-        }
-        mapping
-    }
-
-    pub(crate) fn constrain_structured_field(
+    pub(super) fn constrain_structured_field(
         &mut self,
         construction: &Type,
         field: &str,
@@ -1071,7 +1086,7 @@ impl Inferencer {
         if is_unknown_like(expected) || !is_covered_type(expected) {
             return;
         }
-        let _ = self.constrain_subtype(
+        let _ = self.constrain_subtype_hm(
             arg_ty,
             expected.clone(),
             span,
@@ -1079,105 +1094,108 @@ impl Inferencer {
         );
     }
 
-    /// 推断一组同质元素（list 元素 / dict 值）并返回合并后的元素类型。
-    ///
-    /// 复用既有类型算法的两点：
-    /// 1. 合并方向由 `Type::subtype_of`（既有子类型关系，含 Int <: Float 的数值
-    ///    提升）决定，不新写合一规则；
-    /// 2. 每个元素最终用 `Constraint::Subtype` 钉到合并类型上，交给既有求解器。
-    ///
-    /// 任两个元素互不可比较时旧检查器会报元素类型不一致；当前实现只在元素类型
-    /// 禁止误报」返回 Unknown，且不产生诊断。
-    pub(crate) fn infer_homogeneous_elements<'a>(
-        &mut self,
-        elements: impl Iterator<Item = &'a HirExpr>,
-    ) -> (Type, Option<ElementMismatch>) {
-        let mut joined: Option<Type> = None;
-        let mut mismatch: Option<ElementMismatch> = None;
-        let mut recorded: Vec<(Type, Span)> = Vec::new();
-        for (position, element) in elements.enumerate() {
-            let raw = self.infer_expr(element);
-            let ty = self.hm.subst.apply(&raw);
-            if is_unknown_like(&ty) {
-                // 元素结论本身未知（覆盖范围外的子表达式）：不参与合并，也不加约束。
-                continue;
-            }
-            if mismatch.is_some() {
-                // 已经判定不同质：后续元素不再参与合并（诊断只报第一处）。
-                continue;
-            }
-            let mut skip_constraint = false;
-            match &joined {
-                None => joined = Some(ty.clone()),
-                Some(current) => match list_element_join(current, &ty) {
-                    Some(next) => joined = Some(next),
-                    None => {
-                        // 张量元素的形状/dtype/device 差异由 Tensor 规则自己判定，
-                        // 列表字面量不因形状不同而报不同质（旧 HM 同口径）。
-                        if matches!(current, Type::Tensor { .. })
-                            && matches!(ty, Type::Tensor { .. })
-                        {
-                            let promoted = tensor_rules::promote_list_elem(current, &ty);
-                            joined = Some(promoted);
-                            skip_constraint = true;
-                        } else {
-                            mismatch = Some(ElementMismatch {
-                                index: position,
-                                expected: current.clone(),
-                                got: ty.clone(),
-                                span: element.span.span,
-                            });
-                        }
-                    }
-                },
-            }
-            if mismatch.is_none() && !skip_constraint {
-                recorded.push((ty, element.span.span));
-            }
-        }
-        if mismatch.is_some() {
-            return (Type::Unknown, mismatch);
-        }
-        let Some(joined) = joined else {
-            // 空容器（`[]` / `{}`）：元素类型用 fresh 元变量占位。
-            return (self.hm.fresh_type_var(), None);
-        };
-        for (ty, span) in recorded {
-            // nil 传播（`T | nil` 与 T 同容器）：旧 HM 只做 compatible 判定，不加
-            // 子类型约束，否则 `dict.get` 的 `T | nil` 会被误判成 T。
-            if matches!(&ty, Type::Union(members) if members.iter().any(|member| matches!(member, Type::Nil)))
-            {
-                continue;
-            }
-            let _ = self.constrain_subtype(ty, joined.clone(), span, None);
-        }
-        (joined, None)
-    }
-
-    /// 把「不同质」的判定转成旧管线同口径的静态诊断（list / dict 各自的变体）。
-    pub(crate) fn report_homogeneity_mismatch(
-        &mut self,
-        mismatch: ElementMismatch,
-        dict_key: Option<String>,
-    ) {
-        let error = match dict_key {
-            Some(key) => HmTypeError::DictValueTypeMismatch {
-                key,
-                expected: mismatch.expected.name(),
-                got: mismatch.got.name(),
-                span: Some(mismatch.span),
-            },
-            None => HmTypeError::ListElementTypeMismatch {
-                index: mismatch.index,
-                expected: mismatch.expected.name(),
-                got: mismatch.got.name(),
-                span: Some(mismatch.span),
-            },
-        };
-        self.push_hm_error(error);
-    }
-
     // ------------------------------------------------------------------
     // 泛化与求解
     // ------------------------------------------------------------------
+}
+
+impl Checker<'_> {
+    /// Check one call expression against an expected type.
+    ///
+    /// Argument discipline lives in `infer_direct_call`: every argument is
+    /// visited, and arguments whose parameter type is statically known are
+    /// checked against that parameter. The expected type then constrains the
+    /// resolved result, which is what makes a call usable in a checking
+    /// position (`let n: int = add(a = 3, b = 5)`).
+    pub(super) fn check_call(
+        &mut self,
+        callee: &HirCallee,
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        expected: Option<&Type>,
+        span: Span,
+    ) -> Result<Type, CoreError> {
+        let result = self.infer_direct_call(callee, args, named_args, span);
+        let Some(expected) = expected else {
+            return Ok(result);
+        };
+        self.constrain_subtype_or_recover(result, expected.clone(), span, None)?;
+        Ok(self.apply(expected))
+    }
+}
+
+impl Checker<'_> {
+    /// Effect row of a callee value that a derivative/trace builtin wraps.
+    ///
+    /// A named function reads its fixed-point row, a closure is walked with the
+    /// same tree rule the rest of the effect analysis uses, and any other
+    /// expression contributes the row carried by its arrow type.
+    pub(super) fn callee_effect_row(&mut self, expr: &HirExpr) -> EffectRow {
+        match &expr.kind {
+            HirExprKind::Variable(name) => {
+                if let Some(row) = self.effect_rows.get(name) {
+                    return row.clone();
+                }
+                if let Some(row) = self.imported_effect_rows.get(name) {
+                    return row.clone();
+                }
+                if let Some(binding) = self.lookup(name)
+                    && let Type::Arrow(_, _, row) = self.inference.subst.apply(&binding.ty)
+                {
+                    return row;
+                }
+                EffectRow::Empty
+            }
+            HirExprKind::Closure { params, body, .. } => {
+                let implicit = closure_receiver_types(self.effect_locals(), params);
+                effect_row_only(body, &mut HashSet::new(), &self.row_tables(), &implicit)
+            }
+            _ => {
+                let ty = self.infer_or_recover(expr);
+                match self.inference.subst.apply(&ty) {
+                    Type::Arrow(_, _, row) => row,
+                    _ => EffectRow::Empty,
+                }
+            }
+        }
+    }
+
+    /// A tensor whose dtype, rank, and device are not statically known.
+    ///
+    /// Fresh metavariables keep the conclusion a real tensor (so later tensor
+    /// rules still apply) instead of fabricating the dynamic `Tensor<any, _,
+    /// any>` shape, which would disable dtype/device checking for every later
+    /// use of the result.
+    pub(super) fn fresh_unresolved_tensor(&mut self) -> Type {
+        let dtype = self.fresh_meta();
+        let id = self.inference.fresh_type_var_id();
+        Type::Tensor {
+            dtype: Box::new(dtype),
+            shape: ShapeType::Unranked(Some(id.clone())),
+            device: DeviceType::Var(id),
+        }
+    }
+
+    /// Whether a checked type is Result-like: the builtin `result`, a nominal
+    /// enum carrying `Ok`/`Err` or `Some`/`None`, or a union of such members.
+    pub(super) fn is_result_like_enum(&self, ty: &Type) -> bool {
+        match ty {
+            Type::Result_(_, _) => true,
+            Type::Concrete { name, .. } => self.enum_layouts.get(name).is_some_and(|layout| {
+                let has_ok = layout
+                    .variants
+                    .iter()
+                    .any(|(variant, _)| variant == "Ok" || variant == "Some");
+                let has_err = layout
+                    .variants
+                    .iter()
+                    .any(|(variant, _)| variant == "Err" || variant == "None");
+                has_ok && has_err
+            }),
+            Type::Union(members) => members
+                .iter()
+                .any(|member| self.is_result_like_enum(member)),
+            _ => false,
+        }
+    }
 }

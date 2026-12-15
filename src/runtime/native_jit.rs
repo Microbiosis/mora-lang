@@ -2574,6 +2574,9 @@ mod tests {
 
     #[test]
     fn native_wx_jit_step_pos_and_sign_avx2_sse2_f64_f32_exact() {
+        if !is_enabled() {
+            return;
+        }
         // 13 elements: exercises AVX2 vector loop (4×f64 / 8×f32) AND SSE2 scalar tail + IEEE-754 edges!
         let x: Vec<f64> = vec![
             -3.5,
@@ -2601,7 +2604,6 @@ mod tests {
             FusedEwStep::Add(3, 4),
         ];
         for dtype in [DType::F64, DType::F32] {
-            #[cfg(target_arch = "x86_64")]
             let before = stats().native_dispatches;
             let mut out_jit = Vec::new();
             let ran = try_run_fused_elementwise_into(
@@ -2614,35 +2616,27 @@ mod tests {
                 &mut out_jit,
             )
             .expect("StepPos/Sign JIT");
-            #[cfg(target_arch = "x86_64")]
-            if is_enabled() {
-                assert!(ran, "StepPos/Sign chain must be JIT-eligible on x86-64");
+            let mut out_ref = Vec::new();
+            simd_kernels::fused_elementwise_into(
+                &[&x, &g],
+                &[&[x.len()], &[g.len()]],
+                &steps,
+                &[x.len()],
+                x.len(),
+                dtype,
+                &mut out_ref,
+            )
+            .expect("StepPos/Sign SIMD ref");
+            assert!(ran, "StepPos/Sign chain must be JIT-eligible on x86-64");
+            assert_eq!(out_jit.len(), out_ref.len());
+            for (i, (&jv, &rv)) in out_jit.iter().zip(out_ref.iter()).enumerate() {
+                assert_eq!(
+                    jv.to_bits(),
+                    rv.to_bits(),
+                    "StepPos/Sign JIT mismatch dtype={dtype:?} idx={i}: jit={jv} vs ref={rv}"
+                );
             }
-            if ran {
-                let mut out_ref = Vec::new();
-                simd_kernels::fused_elementwise_into(
-                    &[&x, &g],
-                    &[&[x.len()], &[g.len()]],
-                    &steps,
-                    &[x.len()],
-                    x.len(),
-                    dtype,
-                    &mut out_ref,
-                )
-                .expect("StepPos/Sign SIMD ref");
-                assert_eq!(out_jit.len(), out_ref.len());
-                for (i, (&jv, &rv)) in out_jit.iter().zip(out_ref.iter()).enumerate() {
-                    assert_eq!(
-                        jv.to_bits(),
-                        rv.to_bits(),
-                        "StepPos/Sign JIT mismatch dtype={dtype:?} idx={i}: jit={jv} vs ref={rv}"
-                    );
-                }
-                #[cfg(target_arch = "x86_64")]
-                if is_enabled() {
-                    assert!(stats().native_dispatches > before);
-                }
-            }
+            assert!(stats().native_dispatches > before);
         }
     }
 }

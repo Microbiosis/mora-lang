@@ -32,6 +32,7 @@ mod scalar;
 mod tensor;
 mod text;
 
+pub(crate) use dict::json_result_type;
 pub(crate) use list::flattened_element;
 pub use tensor::is_tensor_only_method;
 

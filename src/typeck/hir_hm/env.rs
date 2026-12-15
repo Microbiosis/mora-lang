@@ -275,7 +275,16 @@ impl Inferencer {
                             &method.name,
                         ),
                     ),
-                    receiver_ty: Type::Any,
+                    receiver_ty: Type::TraitObject {
+                        trait_name: trait_name.clone(),
+                        generics: def
+                            .type_params
+                            .iter()
+                            .map(|param| {
+                                Type::TypeVar(crate::common::types::TypeVarId::Rigid(param.clone()))
+                            })
+                            .collect(),
+                    },
                     target_type_params: def.type_params.clone(),
                     method_type_params: method.type_params.clone(),
                     params: method.params.iter().map(|(_, ty, _)| ty.clone()).collect(),
@@ -559,14 +568,14 @@ impl Inferencer {
             ),
             (
                 "random_rand_choice",
-                vec![Type::List(Box::new(Type::Any))],
-                Type::Any,
+                vec![list_of_rigid_t("T")],
+                rigid_t("T"),
             ),
             ("random_seed", vec![number], Type::Nil),
             (
                 "random_shuffle",
-                vec![Type::List(Box::new(Type::Any))],
-                Type::List(Box::new(Type::Any)),
+                vec![list_of_rigid_t("T")],
+                list_of_rigid_t("T"),
             ),
         ];
         for (label, params, result) in entries {
@@ -590,4 +599,12 @@ impl Inferencer {
             receivers: &self.effect_receiver_tables,
         }
     }
+}
+
+fn rigid_t(name: &str) -> Type {
+    Type::TypeVar(crate::common::types::TypeVarId::Rigid(name.to_string()))
+}
+
+fn list_of_rigid_t(name: &str) -> Type {
+    Type::List(Box::new(rigid_t(name)))
 }

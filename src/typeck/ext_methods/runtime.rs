@@ -14,6 +14,39 @@
 use super::{dict_of, list_of};
 use crate::common::types::Type;
 
+/// Exact event dictionary type produced by `TraceProfiler.events()`.
+fn profiler_event_type() -> Type {
+    dict_of(
+        Type::String,
+        Type::Union(vec![
+            Type::String,
+            Type::Int,
+            Type::Float,
+            dict_of(Type::String, Type::String),
+        ]),
+    )
+}
+
+/// Exact `TraceProfiler.events()` list type produced at runtime.
+pub(crate) fn profiler_events_type() -> Type {
+    list_of(profiler_event_type())
+}
+
+/// Exact `TraceProfiler.summary()` dictionary type produced at runtime.
+pub(crate) fn profiler_summary_type() -> Type {
+    dict_of(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Bool,
+            Type::Float,
+            Type::String,
+            dict_of(Type::String, Type::Int),
+            dict_of(Type::String, Type::Float),
+        ]),
+    )
+}
+
 /// `ProcessGroup` 上的方法。
 pub(super) fn process_group_method_type(method: &str) -> Option<Type> {
     Some(match method {
@@ -36,8 +69,8 @@ pub(super) fn trace_profiler_method_type(method: &str) -> Option<Type> {
         "start" | "stop" | "clear" | "record" => Type::Nil,
         "is_active" => Type::Bool,
         "now_ns" => Type::Int,
-        "events" => list_of(dict_of(Type::String, Type::Any)),
-        "summary" => dict_of(Type::String, Type::Any),
+        "events" => profiler_events_type(),
+        "summary" => profiler_summary_type(),
         "to_chrome_json" => Type::String,
         _ => return None,
     })

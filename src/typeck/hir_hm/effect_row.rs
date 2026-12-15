@@ -715,7 +715,9 @@ pub(crate) fn let_receiver_type(
     }
     let value = value?;
     if matches!(value.kind, HirExprKind::Spawn { .. }) {
-        return Some(Type::TaskHandle(Box::new(Type::Any)));
+        // 声明层尚无表达式结论：载荷未知；刷新后经 recorded expr_types 取回精确类型。
+        return receiver_type_for_expr(value, locals, tables)
+            .or_else(|| Some(Type::TaskHandle(Box::new(Type::Unknown))));
     }
     receiver_type_for_expr(value, locals, tables)
 }

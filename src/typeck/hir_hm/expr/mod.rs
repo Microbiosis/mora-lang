@@ -610,9 +610,10 @@ impl Inferencer {
                 trait_name: object_trait,
                 ..
             } => {
-                return self
-                    .trait_chain_contains(object_trait, trait_name)
-                    .then_some(Type::Any);
+                if self.trait_chain_contains(object_trait, trait_name) {
+                    return Some(self.hm.fresh_type_var());
+                }
+                return None;
             }
             Type::Concrete { .. } | Type::Trait { .. } => {}
             _ => return None,
@@ -818,8 +819,16 @@ impl Inferencer {
                 elements.push(self.infer_expr(item));
             }
             // 列表节点自身也要有类型结论（覆盖率门禁要求每个表达式节点有结论）。
+            let list_elem = elements
+                .split_first()
+                .map(|(first_elem, rest)| {
+                    rest.iter().fold(first_elem.clone(), |acc, next| {
+                        tensor_rules::promote_list_elem(&acc, next)
+                    })
+                })
+                .unwrap_or(Type::Unknown);
             self.recorded_exprs
-                .push((first.id(), Type::List(Box::new(Type::any_tensor()))));
+                .push((first.id(), Type::List(Box::new(list_elem))));
             let axis = args.get(1).map(|arg| {
                 let ty = self.infer_expr(arg);
                 self.tensor_method_arg(arg, ty, &HashSet::new())
@@ -873,7 +882,7 @@ impl Inferencer {
             if let Some(result) = self.apply_method_outcome(outcome, _span) {
                 return Some(result);
             }
-            return Some(Type::any_tensor());
+            return Some(Type::Unknown);
         }
         if name == "rope" {
             let mut slot_exprs: [Option<&HirExpr>; 3] = [None, None, None];
@@ -928,7 +937,7 @@ impl Inferencer {
             if let Some(result) = self.apply_method_outcome(outcome, _span) {
                 return Some(result);
             }
-            return Some(Type::any_tensor());
+            return Some(Type::Unknown);
         }
         for arg in args {
             let ty = self.infer_expr(arg);
@@ -1037,7 +1046,15 @@ impl Inferencer {
             return Some(match name {
                 "devices" => Type::List(Box::new(Type::String)),
                 "device_info" => Type::Dict(Box::new(Type::String), Box::new(Type::String)),
-                _ => Type::any_tensor(),
+                _ => {
+                    let dtype = self.hm.fresh_type_var();
+                    let device = DeviceType::Var(self.hm.fresh_type_var_id());
+                    Type::Tensor {
+                        dtype: Box::new(dtype),
+                        shape: ShapeType::Unranked(None),
+                        device,
+                    }
+                }
             });
         };
         let resolved = self.hm.subst.apply(&ty);

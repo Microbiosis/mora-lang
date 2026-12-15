@@ -36,6 +36,32 @@ pub struct EffectSignature {
     pub result: Type,
 }
 
+impl EffectSignature {
+    /// Instantiate rigid type variables in this signature into fresh metavariables,
+    /// preserving sharing between parameters and result across one use site.
+    pub(crate) fn instantiate(&self, hm: &mut HMInference) -> Self {
+        let mut quantified = HashSet::new();
+        for ty in self.params.iter().chain(std::iter::once(&self.result)) {
+            for var in env::collect_type_vars(ty) {
+                if matches!(var, TypeVarId::Rigid(_)) {
+                    quantified.insert(var);
+                }
+            }
+        }
+        if quantified.is_empty() {
+            return self.clone();
+        }
+        let mut remap = HashMap::new();
+        let params = self
+            .params
+            .iter()
+            .map(|ty| hm.instantiate_ty(ty, &quantified, &mut remap))
+            .collect();
+        let result = hm.instantiate_ty(&self.result, &quantified, &mut remap);
+        Self { params, result }
+    }
+}
+
 /// Wave 3 Stage 3C: Trait method signature (excluding implicit receiver `self` in `params`).
 #[derive(Debug, Clone)]
 pub struct TraitMethodTypeSig {

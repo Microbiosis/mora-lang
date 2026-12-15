@@ -141,8 +141,8 @@ fn any_census_is_complete_and_density_lint_is_configurable() {
     let census = repository_census();
     assert_eq!(census.baseline.occurrences, 354);
     assert_eq!(census.baseline.files, 46);
-    assert_eq!(census.occurrences.len(), 302);
-    assert_eq!(census.file_counts.len(), 45);
+    assert_eq!(census.occurrences.len(), 222);
+    assert_eq!(census.file_counts.len(), 42);
     assert!(
         census
             .occurrences
@@ -177,9 +177,9 @@ fn baseline_count_and_file_count_are_recorded_correctly() {
     assert_eq!(census.baseline.file_counts.values().sum::<usize>(), 354);
     assert_eq!(census.baseline.file_counts.len(), 46);
 
-    assert_eq!(census.occurrences.len(), 302);
-    assert_eq!(census.file_counts.values().sum::<usize>(), 302);
-    assert_eq!(census.file_counts.len(), 45);
+    assert_eq!(census.occurrences.len(), 222);
+    assert_eq!(census.file_counts.values().sum::<usize>(), 222);
+    assert_eq!(census.file_counts.len(), 42);
 }
 
 #[test]
@@ -193,8 +193,15 @@ fn every_occurrence_is_classified_and_unclassified_drift_fails() {
         *counts.entry(classification).or_insert(0usize) += 1;
     }
     assert!(counts[&AnyClassification::ExplicitContract] > 0);
-    assert!(counts[&AnyClassification::RuleGap] > 0);
-    assert_eq!(counts.values().sum::<usize>(), 302);
+    assert_eq!(
+        counts
+            .get(&AnyClassification::RuleGap)
+            .copied()
+            .unwrap_or(0),
+        0,
+        "ADR §6.3 & §13.1 #3 require zero rule_gap Any occurrences in src/"
+    );
+    assert_eq!(counts.values().sum::<usize>(), 222);
 
     let directory = TempDir::new("r2_7_unclassified_");
     write_source(
@@ -497,18 +504,18 @@ fn lsp_snapshots_do_not_expose_unknown_error() {
 fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
     let census = repository_census();
     for (line, snippet) in [
-        (59, "(\"left\".to_string(), Type::Any),"),
-        (60, "(\"right\".to_string(), Type::Any),"),
+        (88, "(\"left\".to_string(), Type::Any),"),
+        (89, "(\"right\".to_string(), Type::Any),"),
         (
-            70,
+            99,
             "Signature::variadic(vec![(\"x\".to_string(), Type::Any)], Type::Nil),",
         ),
         (
-            120,
+            149,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::String),",
         ),
         (
-            147,
+            176,
             "Signature::new(vec![(\"x\".to_string(), Type::Any)], Type::Bool),",
         ),
     ] {
@@ -523,12 +530,12 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1551,
+            1576,
             "Type::Scalar(dtype) if dtype.is_float() => Type::Any,",
         ),
         ("src/mir/control/lower/state.rs", 1860, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1338, "Type::Any"),
-        ("src/typeck/hir_hm/expr/mod.rs", 1367, "return Type::Any;"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1355, "Type::Any"),
+        ("src/typeck/hir_hm/expr/mod.rs", 1384, "return Type::Any;"),
         ("src/typeck/hir_hm/expr/unpack.rs", 433, "Type::Any => {"),
         (
             "src/typeck/hir_hm/expr/unpack.rs",
@@ -542,7 +549,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/typeck/methods/registry/methods.rs",
-            1570,
+            1595,
             "if matches!(ret, Type::Any) || matches!(ret, Type::Unknown) {",
         ),
         (
@@ -639,11 +646,9 @@ fn default_and_custom_density_limits_emit_l3002_deterministically() {
         AnyDensityConfig::from_json(r#"{"schema_version":1,"default_max":0,"module_limits":{}}"#)
             .expect("tightened config");
     let diagnostics = census.lint(&tightened);
-    assert!(!diagnostics.is_empty());
     assert!(
-        diagnostics
-            .iter()
-            .all(|diagnostic| diagnostic.code == "L3002")
+        diagnostics.is_empty(),
+        "zero rule_gap census must emit no density warnings: {diagnostics:?}"
     );
     assert_eq!(diagnostics, census.lint(&tightened));
 }

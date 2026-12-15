@@ -47,8 +47,8 @@ impl Inferencer {
                     _ => Type::Unknown,
                 }
             }
-            // 旧 HM 对 Task/Closure/Builtin 值没有更精确结论，按 Any 处理。
-            Type::Closure | Type::Task | Type::Builtin => Type::Any,
+            // Task/Closure/Builtin 值没有静态签名：结果为待约束的新鲜元变量。
+            Type::Closure | Type::Task | Type::Builtin => self.hm.fresh_type_var(),
             other if is_covered_type(other) => {
                 // spawn 目标必须可调用：具体非函数类型是静态错误（旧 HM 同口径）。
                 self.push_hm_error(HmTypeError::UnificationFailure {
@@ -71,6 +71,7 @@ impl Inferencer {
         let Some(signature) = self.effect_signatures.get(effect).cloned() else {
             return self.hm.fresh_type_var();
         };
+        let signature = signature.instantiate(&mut self.hm);
         if signature.params.len() != args.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
                 expected: signature.params.len(),
@@ -167,9 +168,13 @@ impl Inferencer {
         span: Span,
     ) -> Type {
         let body_ty = self.infer_branch(body);
-        let mut effect_result = self
+        let instantiated_signature = self
             .effect_signatures
             .get(effect)
+            .cloned()
+            .map(|signature| signature.instantiate(&mut self.hm));
+        let mut effect_result = instantiated_signature
+            .as_ref()
             .map(|signature| signature.result.clone())
             .unwrap_or(Type::Unknown);
         if is_unknown_like(&effect_result)
@@ -194,7 +199,7 @@ impl Inferencer {
                 },
             );
         }
-        if let Some(signature) = self.effect_signatures.get(effect).cloned() {
+        if let Some(signature) = instantiated_signature {
             for (index, param_ty) in signature.params.iter().enumerate() {
                 self.bind_current(
                     format!("__arg{index}"),

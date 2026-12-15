@@ -31,6 +31,60 @@ fn union_nil(ty: Type) -> Type {
     Type::Union(vec![ty, Type::Nil])
 }
 
+fn profiler_events_expected() -> Type {
+    list(dict(
+        Type::String,
+        Type::Union(vec![
+            Type::String,
+            Type::Int,
+            Type::Float,
+            dict(Type::String, Type::String),
+        ]),
+    ))
+}
+
+fn cost_report_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Float,
+            Type::String,
+            list(dict(
+                Type::String,
+                Type::Union(vec![Type::Int, Type::Float, Type::String]),
+            )),
+        ]),
+    )
+}
+
+fn run_profiled_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::DynTensor,
+            Type::Int,
+            Type::Float,
+            Type::String,
+            profiler_events_expected(),
+        ]),
+    )
+}
+
+fn profiler_summary_expected() -> Type {
+    dict(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Bool,
+            Type::Float,
+            Type::String,
+            dict(Type::String, Type::Int),
+            dict(Type::String, Type::Float),
+        ]),
+    )
+}
+
 fn ext(receiver: &Type, method: &str) -> Option<Type> {
     ext_method_type(receiver, method, &mut HMInference::new())
 }
@@ -184,10 +238,7 @@ fn compute_dag_methods() {
     }
     assert_eq!(ext(&dag, "run"), Some(Type::any_tensor()));
     assert_eq!(ext(&dag, "run_multi"), Some(list(Type::any_tensor())));
-    assert_eq!(
-        ext(&dag, "run_profiled"),
-        Some(dict(Type::String, Type::Any))
-    );
+    assert_eq!(ext(&dag, "run_profiled"), Some(run_profiled_expected()));
     for method in ["node_count", "fused_count", "output_count"] {
         assert_eq!(ext(&dag, method), Some(Type::Int), "ComputeDag.{method}");
     }
@@ -203,10 +254,7 @@ fn compute_dag_methods() {
             "ComputeDag.{method}"
         );
     }
-    assert_eq!(
-        ext(&dag, "cost_report"),
-        Some(dict(Type::String, Type::Any))
-    );
+    assert_eq!(ext(&dag, "cost_report"), Some(cost_report_expected()));
     assert_eq!(
         ext(&dag, "backend_info"),
         Some(dict(Type::String, Type::String))
@@ -293,11 +341,8 @@ fn trace_profiler_methods() {
     }
     assert_eq!(ext(&prof, "is_active"), Some(Type::Bool));
     assert_eq!(ext(&prof, "now_ns"), Some(Type::Int));
-    assert_eq!(
-        ext(&prof, "events"),
-        Some(list(dict(Type::String, Type::Any)))
-    );
-    assert_eq!(ext(&prof, "summary"), Some(dict(Type::String, Type::Any)));
+    assert_eq!(ext(&prof, "events"), Some(profiler_events_expected()));
+    assert_eq!(ext(&prof, "summary"), Some(profiler_summary_expected()));
     assert_eq!(ext(&prof, "to_chrome_json"), Some(Type::String));
 }
 

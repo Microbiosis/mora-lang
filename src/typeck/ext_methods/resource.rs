@@ -11,8 +11,38 @@
 //! 本表只有「接收者 + 方法名」两个输入，实参校验（`alloc` 的形状、`write_kv` 的
 //! `k`/`v` 张量、`on_watermark` 的阈值范围与回调元数）不在这里表达。
 
-use super::{dict_of, list_of};
+use super::{dict_of, list_of, profiler_events_type};
 use crate::common::types::Type;
+
+/// Exact value union of `ComputeDag.cost_report()` keys produced at runtime.
+pub(crate) fn cost_report_type() -> Type {
+    dict_of(
+        Type::String,
+        Type::Union(vec![
+            Type::Int,
+            Type::Float,
+            Type::String,
+            list_of(dict_of(
+                Type::String,
+                Type::Union(vec![Type::Int, Type::Float, Type::String]),
+            )),
+        ]),
+    )
+}
+
+/// Exact `ComputeDag.run_profiled()` report dictionary type produced at runtime.
+pub(crate) fn run_profiled_type() -> Type {
+    dict_of(
+        Type::String,
+        Type::Union(vec![
+            Type::DynTensor,
+            Type::Int,
+            Type::Float,
+            Type::String,
+            profiler_events_type(),
+        ]),
+    )
+}
 
 /// `ComputeDag` 上的方法。
 pub(super) fn compute_dag_method_type(method: &str) -> Option<Type> {
@@ -29,13 +59,13 @@ pub(super) fn compute_dag_method_type(method: &str) -> Option<Type> {
         // 前向执行：单输出返回张量，多输出返回张量列表。
         "run" => Type::any_tensor(),
         "run_multi" => list_of(Type::any_tensor()),
-        "run_profiled" => dict_of(Type::String, Type::Any),
+        "run_profiled" => run_profiled_type(),
         "node_count" | "fused_count" | "output_count" => Type::Int,
         "is_fused" => Type::Bool,
         "op_names" => list_of(Type::String),
         "to_dot" | "cache_key" => Type::String,
         "memory_plan" | "cache_stats" => dict_of(Type::String, Type::Int),
-        "cost_report" => dict_of(Type::String, Type::Any),
+        "cost_report" => cost_report_type(),
         "backend_info" => dict_of(Type::String, Type::String),
         _ => return None,
     })

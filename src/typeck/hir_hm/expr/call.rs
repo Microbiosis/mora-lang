@@ -64,6 +64,10 @@ impl Inferencer {
             if !is_covered_type(param) {
                 continue;
             }
+            let param = self.hm.instantiate_if_forall(param);
+            if !is_covered_type(&param) {
+                continue;
+            }
             // `float(x)` / `int(x)` 允许任意 `dtype`-kinded 刚性标量参数（来自 `dtype D` 或 `unpack`），
             // 因为每个具体 `DType` 硬件标量在运行期都可无损转为 float/int。
             if matches!(name, "float" | "int") {
@@ -74,9 +78,10 @@ impl Inferencer {
                     continue;
                 }
             }
-            let _ = self.constrain_subtype(arg_ty, param.clone(), arg.span.span, None);
+            let _ = self.constrain_subtype(arg_ty, param, arg.span.span, None);
         }
-        let ret = self.hm.subst.apply(&spec.return_type);
+        let instantiated_ret = self.hm.instantiate_if_forall(&spec.return_type);
+        let ret = self.hm.subst.apply(&instantiated_ret);
         Some(ret)
     }
     /// 名义 Result/Option 枚举解包：返回 Ok/Some 载荷类型（按接收者泛型代换）。

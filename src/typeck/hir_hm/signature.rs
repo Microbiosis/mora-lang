@@ -124,7 +124,7 @@ impl Inferencer {
                     .type_hint
                     .as_ref()
                     .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty));
-                let dispatch_ty = declared.clone().unwrap_or(Type::Any);
+                let dispatch_ty = declared.clone().unwrap_or(Type::Unknown);
                 let work_ty = declared.unwrap_or_else(|| self.hm.fresh_type_var());
                 params.push(dispatch_ty);
                 param_names.push(param.name.clone());
@@ -134,7 +134,7 @@ impl Inferencer {
                 .return_type
                 .as_ref()
                 .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
-                .unwrap_or(Type::Any);
+                .unwrap_or(Type::Unknown);
             let work_ret = method
                 .return_type
                 .as_ref()
@@ -192,7 +192,7 @@ impl Inferencer {
                                 .map(|hint| {
                                     HMInference::substitute_self_type(hint.to_type(), &self_ty)
                                 })
-                                .unwrap_or(Type::Any),
+                                .unwrap_or(Type::Unknown),
                             param.default.is_some(),
                         )
                     })
@@ -201,7 +201,7 @@ impl Inferencer {
                     .return_type
                     .as_ref()
                     .map(|hint| HMInference::substitute_self_type(hint.to_type(), &self_ty))
-                    .unwrap_or(Type::Any);
+                    .unwrap_or(Type::Unknown);
                 crate::typeck::solver::TraitMethodTypeSig {
                     name: method.name.clone(),
                     type_params: method.type_params.clone(),
@@ -473,7 +473,7 @@ impl Inferencer {
                     None
                 };
                 let declared = declared.or(inherited);
-                let dispatch_ty = declared.clone().unwrap_or(Type::Any);
+                let dispatch_ty = declared.clone().unwrap_or(Type::Unknown);
                 let work_ty = declared.unwrap_or_else(|| self.hm.fresh_type_var());
                 params.push(dispatch_ty);
                 param_names.push(param.name.clone());
@@ -512,7 +512,7 @@ impl Inferencer {
                     ret.clone(),
                 ));
             }
-            let dispatch_ret = declared_ret.clone().unwrap_or(Type::Any);
+            let dispatch_ret = declared_ret.clone().unwrap_or(Type::Unknown);
             let work_ret = declared_ret.unwrap_or_else(|| self.hm.fresh_type_var());
             let mut all_type_params = type_params.clone();
             for param in &method.type_params {

@@ -114,9 +114,6 @@ fn builtin_signature_lookup_preserves_order_and_representative_signatures() {
         "Ok",
         "Err",
         "try_call",
-        "math",
-        "stats",
-        "linalg",
     ];
     let signatures = builtin_signatures();
     assert_eq!(

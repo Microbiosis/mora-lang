@@ -31,6 +31,9 @@ mod modules;
 mod resource;
 mod runtime;
 
+pub(crate) use resource::{cost_report_type, run_profiled_type};
+pub(crate) use runtime::{profiler_events_type, profiler_summary_type};
+
 /// 容器/运行时类型上的方法返回类型。
 ///
 /// 按接收者的类型变体分派；返回类型中依赖接收者类型参数的

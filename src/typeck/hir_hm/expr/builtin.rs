@@ -334,7 +334,7 @@ impl Inferencer {
             "grad" | "value_and_grad" | "jvp" => Type::Closure,
             "trace_dag" | "trace_value_and_grad_dag" => Type::ComputeDag,
             "try_call" => Type::Result_(Box::new(Type::Any), Box::new(Type::String)),
-            _ => Type::Any,
+            _ => Type::Unknown,
         }
     }
 }

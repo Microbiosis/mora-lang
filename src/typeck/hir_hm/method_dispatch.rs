@@ -39,8 +39,9 @@ impl Inferencer {
             return Some(Type::Unknown);
         };
         let Some(signature) = self.hm.effect_signatures.get(label).cloned() else {
-            return Some(Type::Any);
+            return Some(self.hm.fresh_type_var());
         };
+        let signature = signature.instantiate(&mut self.hm);
         if signature.params.len() != arg_types.len() {
             self.push_hm_error(HmTypeError::ArityMismatch {
                 expected: signature.params.len(),
@@ -1299,7 +1300,7 @@ impl Inferencer {
         // 显式 any 接收者上的方法：旧 HM 按动态值处理（结果 unknown/open），
         // 不报错。`dict<string, any>.get(...)` 这类 `any | nil` 并集落到同一条路径。
         if matches!(receiver, Type::Any) {
-            return Some(MethodResolution::External(Type::Any));
+            return Some(MethodResolution::External(self.hm.fresh_type_var()));
         }
         if let Type::Union(members) = receiver {
             // `nil` has no method surface. A union containing it must be narrowed
@@ -1352,8 +1353,8 @@ impl Inferencer {
                 }
             }
             if !saw_member {
-                // 并集成员全是 any / unknown：按动态值处理。
-                return Some(MethodResolution::External(Type::Any));
+                // 并集成员全是 any / unknown：按动态值处理，结果为待约束的新鲜元变量。
+                return Some(MethodResolution::External(self.hm.fresh_type_var()));
             }
             if let Some(signature) = registered {
                 return Some(MethodResolution::Registered(Box::new(signature)));

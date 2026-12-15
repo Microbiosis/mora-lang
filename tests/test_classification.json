@@ -1138,6 +1138,10 @@
       "class": "Contract",
       "note": "Contract tests for p6_omega_solver_and_shapes."
     },
+    "tests/p6_omega_shapes_and_fin.rs": {
+      "class": "Contract",
+      "note": "Contract tests for P6-3C/D dimension where guards, bounded fin<N>, and Tensor.split/chunk static shape arithmetic."
+    },
     "tests/p6_perceus_fbip_reuse.rs": {
       "class": "Contract",
       "note": "Contract tests for p6_perceus_fbip_reuse."

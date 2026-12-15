@@ -1337,6 +1337,8 @@ impl<'a> Parser<'a> {
     /// 形如 `(a: int, b: string)` 的括号组。
     fn type_group(&mut self, close: SyntaxKind) {
         self.start(SyntaxKind::TypeList);
+        let saved_stop = self.stop_type_at_effect_label;
+        self.stop_type_at_effect_label = false;
         self.bump();
         loop {
             self.flush_all();
@@ -1354,11 +1356,14 @@ impl<'a> Parser<'a> {
             }
         }
         self.eat(close);
+        self.stop_type_at_effect_label = saved_stop;
         self.finish();
     }
 
     fn generic_params(&mut self) {
         self.start(SyntaxKind::GenericArgs);
+        let saved_stop = self.stop_type_at_effect_label;
+        self.stop_type_at_effect_label = false;
         self.bump(); // <
         let mut depth = 1i32;
         while depth > 0 {
@@ -1411,6 +1416,7 @@ impl<'a> Parser<'a> {
         if depth > 0 {
             self.empty_error_node_with_message("expected '>' to close generic parameters");
         }
+        self.stop_type_at_effect_label = saved_stop;
         self.finish();
     }
 

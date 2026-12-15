@@ -6256,6 +6256,13 @@
       "added_kind": "new_coverage",
       "reason": "NominalId wiring: elaborated local struct/enum definitions retain interned NominalIds resolvable back to segment/symbol names.",
       "related_item": "Phase 6 NominalId wiring"
+    },
+    {
+      "test_name": "tests/p6_omega_shapes_and_fin.rs::p6_3c_tensor_split_and_chunk_shapes",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-3C static Tensor.split/chunk shape arithmetic (D / K, divisibility, axis bounds) with runtime chunking.",
+      "related_item": "P6-3C Tensor split/chunk shapes"
     }
   ]
 }

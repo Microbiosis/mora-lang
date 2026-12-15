@@ -412,6 +412,7 @@ pub fn tensor_method_rule(
             known(Type::String)
         }
         "reshape" => reshape_rule(&dtype, &shape, &device, args, span),
+        "split" | "chunk" => split_chunk_rule(&dtype, &shape, &device, method, args, span),
         "transpose" => transpose_rule(&dtype, &shape, &device, args, span),
         "index_select" => index_select_rule(&dtype, &shape, &device, args, span),
         "rope" => rope_rule(&dtype, &shape, &device, args, span),
@@ -566,6 +567,111 @@ fn reshape_unknown(dtype: &Type, device: &DeviceType) -> MethodOutcome {
         ShapeType::Unranked(None),
         device.clone(),
     ))
+}
+
+/// `split(axis, count)` / `chunk(axis, count)`: equal chunks along `axis`,
+/// requiring the static extent `D` to be divisible by `count` (`D / K`).
+fn split_chunk_rule(
+    dtype: &Type,
+    shape: &ShapeType,
+    device: &DeviceType,
+    method: &str,
+    args: &[MethodArg],
+    span: Span,
+) -> MethodOutcome {
+    if args.len() != 2 {
+        return arity(2, args.len(), span);
+    }
+    let count_dim = match &args[1].dim {
+        Some(dim) => dim.clone(),
+        None => match args[1].as_int() {
+            Some(count) if count > 0 => DimExpr::Known(count as usize),
+            Some(count) => {
+                return invalid(
+                    format!("positive chunk count for {method}()"),
+                    format!("{count}"),
+                    span,
+                );
+            }
+            None => {
+                return known(Type::List(Box::new(tensor(
+                    dtype.clone(),
+                    ShapeType::Unranked(None),
+                    device.clone(),
+                ))));
+            }
+        },
+    };
+    let count = match &count_dim {
+        DimExpr::Known(count) if *count > 0 => Some(*count),
+        DimExpr::Known(count) => {
+            return invalid(
+                format!("positive chunk count for {method}()"),
+                format!("{count}"),
+                span,
+            );
+        }
+        _ => None,
+    };
+    let ShapeType::Ranked(dims) = shape else {
+        return known(Type::List(Box::new(tensor(
+            dtype.clone(),
+            ShapeType::Unranked(None),
+            device.clone(),
+        ))));
+    };
+    let Some(raw_axis) = args[0].as_int() else {
+        return known(Type::List(Box::new(tensor(
+            dtype.clone(),
+            shape.clone(),
+            device.clone(),
+        ))));
+    };
+    let rank = dims.len() as i64;
+    let adjusted = if raw_axis < 0 {
+        raw_axis + rank
+    } else {
+        raw_axis
+    };
+    if adjusted < 0 || adjusted >= rank {
+        return MethodOutcome::Invalid(TypeError::UnsatisfiedDimConstraint {
+            constraint: format!("0 <= axis < {rank}"),
+            context: format!("{method} axis {raw_axis} is out of bounds for rank {rank}"),
+            span: Some(span),
+        });
+    }
+    let axis = adjusted as usize;
+    let out_dim = match (&dims[axis], count) {
+        (DimExpr::Known(dim), Some(count)) => {
+            if dim % count != 0 {
+                return MethodOutcome::Invalid(TypeError::UnsatisfiedDimConstraint {
+                    constraint: format!("{} % {count} == 0", dims[axis]),
+                    context: format!(
+                        "{method} along axis {axis} requires dimension {dim} divisible by {count}"
+                    ),
+                    span: Some(span),
+                });
+            }
+            DimExpr::Known(dim / count)
+        }
+        (other, _) => {
+            // A symbolic extent stays the exact quotient `D / K`; `where D % K == 0`
+            // guards are checked at the call/instantiation boundary.
+            DimExpr::BinOp(
+                DimOp::Div,
+                Box::new(other.clone()),
+                Box::new(count_dim.clone()),
+            )
+            .simplify()
+        }
+    };
+    let mut out_dims = dims.clone();
+    out_dims[axis] = out_dim;
+    known(Type::List(Box::new(tensor(
+        dtype.clone(),
+        ShapeType::Ranked(out_dims),
+        device.clone(),
+    ))))
 }
 
 /// `transpose`：秩 >= 2；轴是静态整数时精确交换两维。

@@ -3166,6 +3166,8 @@ pub(crate) fn call_tensor_method_fbip(
             | "with_grad"
             | "into_dyn"
             | "reshape"
+            | "split"
+            | "chunk"
             | "transpose"
             | "to_dtype"
             | "to_device"
@@ -3268,6 +3270,68 @@ pub(crate) fn call_tensor_method_fbip(
                 })));
             }
             Ok(Value::Tensor(out))
+        }
+        "split" | "chunk" => {
+            if args.len() != 2 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.{method}(axis, count) expects 2 arguments, got {}",
+                    args.len()
+                )));
+            }
+            let rank = t.shape.len();
+            let raw_axis = parse_num_arg(&args[0], "Tensor.split")?;
+            if !raw_axis.is_finite() || raw_axis.fract() != 0.0 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.{method}: axis must be an integer, got {raw_axis}"
+                )));
+            }
+            let raw_axis = raw_axis as isize;
+            let axis = if raw_axis < 0 {
+                raw_axis + rank as isize
+            } else {
+                raw_axis
+            };
+            if axis < 0 || axis as usize >= rank {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.{method}: axis {raw_axis} out of bounds for {rank}D tensor"
+                )));
+            }
+            let axis = axis as usize;
+            let raw_count = parse_num_arg(&args[1], "Tensor.split")?;
+            if !raw_count.is_finite() || raw_count.fract() != 0.0 || raw_count <= 0.0 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.{method}: count must be a positive integer, got {raw_count}"
+                )));
+            }
+            let count = raw_count as usize;
+            let dim = t.shape[axis];
+            if dim % count != 0 {
+                return Err(MoraError::Runtime(format!(
+                    "Tensor.{method}: dimension {dim} along axis {axis} is not divisible by {count}"
+                )));
+            }
+            let chunk_len = dim / count;
+            let mut chunks = Vec::with_capacity(count);
+            for k in 0..count {
+                let mut axes = Vec::with_capacity(rank);
+                for i in 0..rank {
+                    if i == axis {
+                        axes.push(RuntimeSliceAxis::Range {
+                            start: Some((k * chunk_len) as isize),
+                            stop: Some(((k + 1) * chunk_len) as isize),
+                            step: Some(1),
+                        });
+                    } else {
+                        axes.push(RuntimeSliceAxis::Range {
+                            start: None,
+                            stop: None,
+                            step: None,
+                        });
+                    }
+                }
+                chunks.push(t.slice_nd(&axes, autograd.as_deref_mut())?);
+            }
+            Ok(Value::List(chunks.into()))
         }
         "transpose" => {
             let rank = t.shape.len();

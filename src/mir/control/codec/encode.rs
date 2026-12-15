@@ -227,6 +227,7 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::BytesConcat => 55,
         BuiltinFnId::BytesFromHex => 56,
         BuiltinFnId::TryBytesFromHex => 57,
+        BuiltinFnId::Einsum => 58,
     }
 }
 

@@ -138,6 +138,13 @@ pub enum TypeError {
         span: Option<Span>,
     },
 
+    /// P6-5: malformed or inconsistent compile-time `einsum` specification.
+    InvalidEinsumSpec {
+        spec: String,
+        reason: String,
+        span: Option<Span>,
+    },
+
     /// Contextual hint attached by a constraint origin.
     WithHint {
         inner: Box<TypeError>,
@@ -168,7 +175,8 @@ impl TypeError {
             | Self::DictValueTypeMismatch { span, .. }
             | Self::ListElementTypeMismatch { span, .. }
             | Self::UnsatisfiedDimConstraint { span, .. }
-            | Self::ConflictingTraitOutParamImpl { span, .. } => *span,
+            | Self::ConflictingTraitOutParamImpl { span, .. }
+            | Self::InvalidEinsumSpec { span, .. } => *span,
             Self::DuplicateNominalType {
                 first, duplicate, ..
             } => duplicate.or(*first),
@@ -331,6 +339,14 @@ impl std::fmt::Display for TypeError {
                     "ConflictingTraitOutParamImpl: overlapping impls of trait `{trait_name}` \
                      disagree on out parameters ({first_out} vs {second_out})"
                 )?;
+                if let Some(s) = span {
+                    write!(f, " at line {}, column {}", s.line, s.column)
+                } else {
+                    Ok(())
+                }
+            }
+            TypeError::InvalidEinsumSpec { spec, reason, span } => {
+                write!(f, "InvalidEinsumSpec '{spec}': {reason}")?;
                 if let Some(s) = span {
                     write!(f, " at line {}, column {}", s.line, s.column)
                 } else {
@@ -509,6 +525,10 @@ pub fn to_external(err: TypeError) -> crate::common::type_error::TypeError {
                 )),
                 Some(second_out.clone()),
             )
+        }
+        TypeError::InvalidEinsumSpec { spec, reason, span } => {
+            let (l, c) = span.map(|s| (s.line, s.column)).unwrap_or((0, 0));
+            (l, c, Some(spec.clone()), Some(reason.clone()))
         }
         TypeError::WithHint { .. } => unreachable!("WithHint 已在函数开头处理"),
     };

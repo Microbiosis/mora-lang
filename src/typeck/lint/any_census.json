@@ -223,7 +223,7 @@
       "path": "src/mir/control/lower/state.rs",
       "constructor": "type_any",
       "snippet": "Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),",
-      "line": 1807,
+      "line": 1737,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Guard explicitly recognizes dynamic any as an open operand.",
@@ -233,7 +233,7 @@
       "path": "src/mir/control/lower/state.rs",
       "constructor": "type_any",
       "snippet": "Type::Any",
-      "line": 1914,
+      "line": 1844,
       "count": 1,
       "classification": "explicit_contract",
       "reason": "Predicate explicitly recognizes dynamic any as an open operand.",
@@ -371,7 +371,7 @@
     },
     {
       "path": "src/typeck/core/call.rs",
-      "line": 731,
+      "line": 788,
       "constructor": "type_any",
       "snippet": "Type::Dict(Box::new(Type::String), Box::new(Type::Any))",
       "count": 1,
@@ -1888,6 +1888,56 @@
       "classification": "explicit_contract",
       "reason": "Guard explicitly recognizes dynamic any as an open operand.",
       "baseline": true
+    },
+    {
+      "path": "src/typeck/tensor_rules/einsum.rs",
+      "line": 187,
+      "constructor": "type_any",
+      "snippet": "|| matches!(left, Type::Any | Type::Unknown)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "einsum accepts an explicit dynamic dtype as an unproven dtype operand while still requiring concrete matching across known operands.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/tensor_rules/einsum.rs",
+      "line": 188,
+      "constructor": "type_any",
+      "snippet": "|| matches!(right, Type::Any | Type::Unknown)",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "einsum accepts an explicit dynamic dtype as an unproven dtype operand while still requiring concrete matching across known operands.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/tensor_rules/einsum.rs",
+      "line": 192,
+      "constructor": "device_any",
+      "snippet": "left == right || matches!(left, DeviceType::Any) || matches!(right, DeviceType::Any)",
+      "count": 2,
+      "classification": "explicit_contract",
+      "reason": "einsum accepts the explicit dynamic device wildcard when aligning operand devices.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/tensor_rules/einsum.rs",
+      "line": 221,
+      "constructor": "type_any",
+      "snippet": "Type::Unknown | Type::Any => return Ok(Type::Unknown),",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "einsum defers output typing when an operand is explicitly dynamic instead of fabricating a rank.",
+      "baseline": false
+    },
+    {
+      "path": "src/typeck/tensor_rules/einsum.rs",
+      "line": 400,
+      "constructor": "device_any",
+      "snippet": "let device = device.unwrap_or(DeviceType::Any);",
+      "count": 1,
+      "classification": "explicit_contract",
+      "reason": "einsum output device defaults to the wildcard device when no operand device is available.",
+      "baseline": false
     },
     {
       "path": "src/typeck/tensor_rules/elementwise.rs",

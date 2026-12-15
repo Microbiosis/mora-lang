@@ -184,6 +184,11 @@ pub(crate) fn externalize_hm_error(error: HmTypeError) -> HmTypeError {
             second_out,
             span: span.map(external_span),
         },
+        InvalidEinsumSpec { spec, reason, span } => InvalidEinsumSpec {
+            spec,
+            reason,
+            span: span.map(external_span),
+        },
         WithHint { inner, hint } => WithHint {
             inner: Box::new(externalize_hm_error(*inner)),
             hint,

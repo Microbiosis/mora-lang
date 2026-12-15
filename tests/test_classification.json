@@ -1122,6 +1122,10 @@
       "class": "Contract",
       "note": "Contract tests for p6_bytes_and_byte_scan."
     },
+    "tests/p6_einsum.rs": {
+      "class": "Contract",
+      "note": "Contract tests for P6-5 compile-time einsum: shape/rank/dtype/device inference, execution, ellipsis and static specification rejections."
+    },
     "tests/p6_dtype_device_generics_and_unpack.rs": {
       "class": "Contract",
       "note": "Contract tests for p6_dtype_device_generics_and_unpack."

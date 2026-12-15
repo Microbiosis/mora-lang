@@ -416,6 +416,9 @@ impl Checker<'_> {
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         }
+        if name == "einsum" {
+            return self.infer_einsum_call(args, named_args, span);
+        }
         // Tensor 关联函数（`Tensor::ones` / `Tensor::cat` / 自由函数 `tensor`）：
         // 规则在 tensor_rules，本处只收集实参与可静态读出的字面量后消费规则结论。
         if name == "DynTensor::pack" || name == "dyn_tensor::pack" {
@@ -609,6 +612,60 @@ impl Checker<'_> {
             resolved
         } else {
             Type::Unknown
+        }
+    }
+
+    /// P6-5: compile-time `einsum("spec", tensor...)` inference.
+    fn infer_einsum_call(
+        &mut self,
+        args: &[HirExpr],
+        named_args: &[(String, HirExpr)],
+        span: Span,
+    ) -> Type {
+        if !named_args.is_empty() {
+            self.infer_call_arguments(args, named_args);
+            self.push_hm_error(HmTypeError::InvalidEinsumSpec {
+                spec: String::new(),
+                reason: "einsum does not accept named arguments".to_string(),
+                span: Some(span),
+            });
+            return Type::Unknown;
+        }
+        let Some(first) = args.first() else {
+            self.push_hm_error(HmTypeError::InvalidEinsumSpec {
+                spec: String::new(),
+                reason: "einsum(spec, tensor...) requires a specification string".to_string(),
+                span: Some(span),
+            });
+            return Type::Unknown;
+        };
+        let spec = match &first.kind {
+            HirExprKind::Literal(Literal::String(spec, _)) => spec.clone(),
+            _ => {
+                for arg in args {
+                    let _ = self.infer_or_recover(arg);
+                }
+                self.push_hm_error(HmTypeError::InvalidEinsumSpec {
+                    spec: String::new(),
+                    reason: "first einsum argument must be a string literal".to_string(),
+                    span: Some(first.span.span),
+                });
+                return Type::Unknown;
+            }
+        };
+        // Record a conclusion for the specification literal node as well: the
+        // coverage gate requires every expression in the HIR to be visited.
+        let _ = self.infer_or_recover(first);
+        let operand_types: Vec<Type> = args[1..]
+            .iter()
+            .map(|arg| self.infer_or_recover(arg))
+            .collect();
+        match crate::typeck::tensor_rules::infer_einsum(&spec, &operand_types, span) {
+            Ok(result) => result,
+            Err(error) => {
+                self.push_hm_error(error);
+                Type::Unknown
+            }
         }
     }
 

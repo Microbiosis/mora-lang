@@ -77,7 +77,8 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/builtins/bytes.rs", 994),
     ("src/runtime/builtins/exec.rs", 708),
     ("src/runtime/builtins/file.rs", 419),
-    ("src/runtime/builtins/impls.rs", 806),
+    // P6-5：编译期校验后的 `einsum` 运行期求值器（+222 行）。
+    ("src/runtime/builtins/impls.rs", 1028),
     ("src/runtime/builtins/linalg.rs", 388),
     ("src/runtime/builtins/math.rs", 356),
     ("src/runtime/builtins/method.rs", 724),

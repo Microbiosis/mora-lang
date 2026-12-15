@@ -74,6 +74,7 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::MergeWith => Some(call_builtin_merge_with_core(core, args)),
         BuiltinFnId::Gensym => Some(call_builtin_gensym_core(core, args)),
         BuiltinFnId::Tensor => Some(crate::runtime::value::tensor::call_builtin_tensor(args)),
+        BuiltinFnId::Einsum => Some(call_builtin_einsum(args)),
         BuiltinFnId::Grad => Some(call_builtin_grad(args, false)),
         BuiltinFnId::ValueAndGrad => Some(call_builtin_grad(args, true)),
         BuiltinFnId::Ok => Some(call_builtin_result_variant_owned("Ok", args)),
@@ -789,6 +790,252 @@ pub(crate) fn call_builtin_assert(args: &[Value]) -> MoraResult<Value> {
         }
         _ => Err(MoraError::Runtime("Assertion failed".to_string())),
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum EinsumSub {
+    Index(char),
+    Ellipsis,
+}
+
+pub(crate) fn call_builtin_einsum(args: &[Value]) -> MoraResult<Value> {
+    use crate::runtime::value::tensor::Tensor;
+    use std::collections::HashMap;
+
+    let spec = match args.first() {
+        Some(Value::String(text)) => text.clone(),
+        _ => {
+            return Err(MoraError::Runtime(
+                "einsum(spec, tensors...) expects a string literal specification".to_string(),
+            ));
+        }
+    };
+    let compact: String = spec.chars().filter(|ch| !ch.is_whitespace()).collect();
+    if compact.matches("->").count() != 1 {
+        return Err(MoraError::Runtime(format!(
+            "InvalidEinsumSpec '{spec}': expected exactly one '->'"
+        )));
+    }
+    let (lhs, rhs) = compact.split_once("->").expect("arrow counted above");
+    let parse_side = |text: &str, output: bool| -> MoraResult<Vec<EinsumSub>> {
+        let mut out = Vec::new();
+        let bytes = text.as_bytes();
+        let mut i = 0usize;
+        let mut ellipsis = false;
+        let mut seen = std::collections::HashSet::new();
+        while i < bytes.len() {
+            let byte = bytes[i];
+            if byte == b'.' {
+                if bytes.get(i..i + 3) != Some(b"...") {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': malformed ellipsis"
+                    )));
+                }
+                if ellipsis {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': repeated ellipsis"
+                    )));
+                }
+                ellipsis = true;
+                out.push(EinsumSub::Ellipsis);
+                i += 3;
+                if bytes.get(i) == Some(&b'.') {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': malformed ellipsis"
+                    )));
+                }
+                continue;
+            }
+            if !byte.is_ascii_alphabetic() {
+                return Err(MoraError::Runtime(format!(
+                    "InvalidEinsumSpec '{spec}': invalid subscript '{}'",
+                    byte as char
+                )));
+            }
+            let ch = byte as char;
+            if output && !seen.insert(ch) {
+                return Err(MoraError::Runtime(format!(
+                    "InvalidEinsumSpec '{spec}': repeated output index '{ch}'"
+                )));
+            }
+            out.push(EinsumSub::Index(ch));
+            i += 1;
+        }
+        Ok(out)
+    };
+    if lhs.is_empty() {
+        return Err(MoraError::Runtime(format!(
+            "InvalidEinsumSpec '{spec}': at least one operand required"
+        )));
+    }
+    let inputs: Vec<Vec<EinsumSub>> = lhs
+        .split(',')
+        .map(|part| parse_side(part, false))
+        .collect::<MoraResult<_>>()?;
+    let output = parse_side(rhs, true)?;
+    if inputs.len() != args.len().saturating_sub(1) {
+        return Err(MoraError::Runtime(format!(
+            "InvalidEinsumSpec '{spec}': operand count mismatch: expected {}, got {}",
+            inputs.len(),
+            args.len().saturating_sub(1)
+        )));
+    }
+    let mut tensors: Vec<&Arc<Tensor>> = Vec::with_capacity(inputs.len());
+    for value in &args[1..] {
+        match value {
+            Value::Tensor(tensor) => tensors.push(tensor),
+            _ => {
+                return Err(MoraError::Runtime(format!(
+                    "InvalidEinsumSpec '{spec}': operand must be a Tensor, got {}",
+                    crate::runtime::value_ops::type_name(value)
+                )));
+            }
+        }
+    }
+    let first = tensors[0];
+    let dtype = first.dtype;
+    let device = first.device.clone();
+    for tensor in &tensors[1..] {
+        if tensor.dtype != dtype || tensor.device != device {
+            return Err(MoraError::Runtime(format!(
+                "InvalidEinsumSpec '{spec}': operand dtype/device mismatch"
+            )));
+        }
+    }
+    let mut expanded: Vec<Vec<String>> = Vec::with_capacity(inputs.len());
+    let mut ellipsis_rank: Option<usize> = None;
+    for (operand_index, (subs, tensor)) in inputs.iter().zip(&tensors).enumerate() {
+        let named = subs
+            .iter()
+            .filter(|sub| matches!(sub, EinsumSub::Index(_)))
+            .count();
+        let has_ellipsis = subs.contains(&EinsumSub::Ellipsis);
+        if has_ellipsis {
+            if tensor.shape.len() < named {
+                return Err(MoraError::Runtime(format!(
+                    "InvalidEinsumSpec '{spec}': operand {} rank {} smaller than {named} indices",
+                    operand_index + 1,
+                    tensor.shape.len()
+                )));
+            }
+            let extra = tensor.shape.len() - named;
+            if let Some(expected) = ellipsis_rank {
+                if expected != extra {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': ellipsis rank mismatch"
+                    )));
+                }
+            } else {
+                ellipsis_rank = Some(extra);
+            }
+        } else if tensor.shape.len() != named {
+            return Err(MoraError::Runtime(format!(
+                "InvalidEinsumSpec '{spec}': operand {} rank {} does not match {named} indices",
+                operand_index + 1,
+                tensor.shape.len()
+            )));
+        }
+        let extra = if has_ellipsis {
+            tensor.shape.len() - named
+        } else {
+            0
+        };
+        let mut labels = Vec::with_capacity(tensor.shape.len());
+        for sub in subs {
+            match sub {
+                EinsumSub::Index(ch) => labels.push(ch.to_string()),
+                EinsumSub::Ellipsis => {
+                    for position in 0..extra {
+                        labels.push(format!("@{position}"));
+                    }
+                }
+            }
+        }
+        expanded.push(labels);
+    }
+    let mut dims: HashMap<String, usize> = HashMap::new();
+    for (labels, tensor) in expanded.iter().zip(&tensors) {
+        for (label, &dim) in labels.iter().zip(&tensor.shape) {
+            if let Some(existing) = dims.get(label) {
+                if *existing != dim {
+                    return Err(MoraError::Runtime(format!(
+                        "Unsatisfied dimension constraint 'einsum index {label}': {existing} vs {dim}"
+                    )));
+                }
+            } else {
+                dims.insert(label.clone(), dim);
+            }
+        }
+    }
+    let mut output_labels: Vec<String> = Vec::new();
+    for sub in &output {
+        match sub {
+            EinsumSub::Index(ch) => {
+                if !dims.contains_key(&ch.to_string()) {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': output index '{ch}' is not bound"
+                    )));
+                }
+                output_labels.push(ch.to_string());
+            }
+            EinsumSub::Ellipsis => {
+                let Some(rank) = ellipsis_rank else {
+                    return Err(MoraError::Runtime(format!(
+                        "InvalidEinsumSpec '{spec}': output ellipsis is not bound"
+                    )));
+                };
+                for position in 0..rank {
+                    output_labels.push(format!("@{position}"));
+                }
+            }
+        }
+    }
+    let mut sum_labels: Vec<String> = Vec::new();
+    for labels in &expanded {
+        for label in labels {
+            if !output_labels.contains(label) && !sum_labels.contains(label) {
+                sum_labels.push(label.clone());
+            }
+        }
+    }
+    let output_shape: Vec<usize> = output_labels.iter().map(|label| dims[label]).collect();
+    let out_numel: usize = output_shape.iter().product::<usize>().max(1);
+    let sum_shape: Vec<usize> = sum_labels.iter().map(|label| dims[label]).collect();
+    let sum_numel: usize = sum_shape.iter().product::<usize>().max(1);
+    let unravel = |mut index: usize, shape: &[usize]| -> Vec<usize> {
+        let mut coords = vec![0usize; shape.len()];
+        for position in (0..shape.len()).rev() {
+            let dim = shape[position].max(1);
+            coords[position] = index % dim;
+            index /= dim;
+        }
+        coords
+    };
+    let mut output_data = Vec::with_capacity(out_numel);
+    for out_linear in 0..out_numel {
+        let out_coords = unravel(out_linear, &output_shape);
+        let mut acc = 0.0f64;
+        for sum_linear in 0..sum_numel {
+            let sum_coords = unravel(sum_linear, &sum_shape);
+            let mut map: HashMap<&str, usize> =
+                HashMap::with_capacity(output_labels.len() + sum_labels.len());
+            for (label, coord) in output_labels.iter().zip(&out_coords) {
+                map.insert(label.as_str(), *coord);
+            }
+            for (label, coord) in sum_labels.iter().zip(&sum_coords) {
+                map.insert(label.as_str(), *coord);
+            }
+            let mut product = 1.0f64;
+            for (labels, tensor) in expanded.iter().zip(&tensors) {
+                let coords: Vec<usize> = labels.iter().map(|label| map[label.as_str()]).collect();
+                product *= tensor.get_at(&coords);
+            }
+            acc += product;
+        }
+        output_data.push(acc);
+    }
+    let result = Tensor::from_raw(output_data, output_shape, dtype, device, false)?;
+    Ok(Value::Tensor(result))
 }
 
 pub(crate) fn call_builtin_assert_eq(args: &[Value]) -> MoraResult<Value> {

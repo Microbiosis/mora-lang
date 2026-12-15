@@ -6312,6 +6312,27 @@
       "added_kind": "new_coverage",
       "reason": "P6-4 out parameters are compile-time-only and leave MORABC02 bytecode byte-identical.",
       "related_item": "P6-4 bytecode isolation"
+    },
+    {
+      "test_name": "tests/p6_einsum.rs::p6_5_einsum_infers_shapes_and_executes",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-5 compile-time einsum synthesizes exact static output shape and executes contract contractions.",
+      "related_item": "P6-5 compile-time einsum"
+    },
+    {
+      "test_name": "tests/p6_einsum.rs::p6_5_einsum_handles_batched_attention_and_diagonal",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-5 einsum handles batched attention contractions and repeated-index diagonals.",
+      "related_item": "P6-5 compile-time einsum"
+    },
+    {
+      "test_name": "tests/p6_einsum.rs::p6_5_einsum_ellipsis_and_static_rejections",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-5 einsum ellipsis expansion and static InvalidEinsumSpec / dimension rejections.",
+      "related_item": "P6-5 einsum static validation"
     }
   ]
 }

@@ -267,6 +267,7 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         55 => BuiltinFnId::BytesConcat,
         56 => BuiltinFnId::BytesFromHex,
         57 => BuiltinFnId::TryBytesFromHex,
+        58 => BuiltinFnId::Einsum,
         other => return Err(corrupt(format!("invalid BuiltinFnId tag {other}"))),
     })
 }

@@ -25,6 +25,7 @@
 mod assoc;
 mod container;
 mod dim;
+mod einsum;
 mod elementwise;
 mod matmul;
 mod method;
@@ -38,6 +39,7 @@ pub use assoc::{CallArg, StaticValue, tensor_assoc_violation};
 pub(crate) use container::list_binary_broadcast;
 pub use container::{promote_list_elem, promote_numeric};
 pub(crate) use dim::shape_violation;
+pub use einsum::infer_einsum;
 pub use method::{
     MethodArg, MethodOutcome, SliceAxisRule, tensor_cat_rule, tensor_embedding_rule,
     tensor_method_rule, tensor_rope_rule, tensor_slice_rule, to_list_type,

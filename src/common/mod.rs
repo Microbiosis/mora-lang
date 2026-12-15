@@ -6,6 +6,7 @@ pub mod builtins;
 pub mod diagnostic;
 pub mod dtype;
 pub(crate) mod dynlib;
+pub mod einsum;
 pub mod ids;
 pub mod impl_identity;
 pub mod json;

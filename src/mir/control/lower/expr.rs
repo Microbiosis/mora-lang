@@ -1210,6 +1210,12 @@ fn lower_call(
     named_args: &[(String, HirExpr)],
     in_tail: bool,
 ) -> LoweringResult<FlowState> {
+    if let HirCallee::Name(name) = callee
+        && name == "einsum"
+        && named_args.is_empty()
+    {
+        return lower_einsum_call(stack, prog, call, args, in_tail);
+    }
     // HirCallee::Method(obj, m)：args[0] 当接收者，或零实参时回落读取变量 obj
     //（与 typeck 侧口径一致）。
     if let HirCallee::Method(obj, method) = callee {
@@ -1572,6 +1578,53 @@ fn lower_call(
             Ok(FlowState::Active(dst))
         }
     }
+}
+
+fn lower_einsum_call(
+    stack: &mut ScopeStack,
+    prog: &mut ProgramLowerer<'_>,
+    _call: &HirExpr,
+    args: &[HirExpr],
+    _in_tail: bool,
+) -> LoweringResult<FlowState> {
+    let Some(first) = args.first() else {
+        return Err(LoweringError::Parse(
+            "einsum(spec, tensor...) requires a specification string".to_string(),
+        ));
+    };
+    let HirExprKind::Literal(crate::common::Literal::String(spec, _)) = &first.kind else {
+        return Err(LoweringError::Parse(
+            "einsum first argument must be a string literal".to_string(),
+        ));
+    };
+    let tokens = crate::common::einsum::encode_spec(spec)
+        .map_err(|reason| LoweringError::Parse(format!("einsum: {reason}")))?;
+    let mut operand_regs = Vec::with_capacity(args.len().saturating_sub(1));
+    for arg in &args[1..] {
+        match lower_expr(stack, prog, arg, false)? {
+            FlowState::Active(reg) => operand_regs.push(reg),
+            FlowState::Terminated => return Ok(FlowState::Terminated),
+        }
+    }
+    let mut token_regs = Vec::with_capacity(tokens.len());
+    for token in tokens {
+        token_regs.push(stack.current_mut().emit_const(ControlConst::Int(token)));
+    }
+    let plan_reg = stack.current_mut().alloc_reg();
+    stack
+        .current_mut()
+        .emit(ControlInst::ListLit(plan_reg, token_regs));
+    let mut call_args = Vec::with_capacity(operand_regs.len() + 1);
+    call_args.push(plan_reg);
+    call_args.extend(operand_regs);
+    let dst = stack.current_mut().alloc_reg();
+    stack.current_mut().emit(ControlInst::Call {
+        dst,
+        target: CalleeTarget::Builtin(BuiltinFnId::Einsum),
+        args: call_args,
+        named_args: Vec::new(),
+    });
+    Ok(FlowState::Active(dst))
 }
 
 fn lower_if(

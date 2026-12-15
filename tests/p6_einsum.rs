@@ -42,6 +42,50 @@ c.to_list()
             .into()
         )
     );
+
+    let ad_src = r#"
+let a = Tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "f64").reshape([2, 3])
+let b = Tensor::from_list([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], "f64").reshape([3, 2])
+let g = grad(fn(x: Tensor<f64, [2, 3], cpu>) { einsum("ij,jk->ik", x, b).sum() })(a)
+g.to_list()
+"#;
+    assert_eq!(
+        eval_checked(ad_src),
+        Value::List(
+            vec![
+                Value::List(vec![Value::Float(1.0), Value::Float(1.0), Value::Float(2.0)].into()),
+                Value::List(vec![Value::Float(1.0), Value::Float(1.0), Value::Float(2.0)].into()),
+            ]
+            .into()
+        )
+    );
+
+    let dag_src = r#"
+let a = Tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "f64").reshape([2, 3])
+let b = Tensor::from_list([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], "f64").reshape([3, 2])
+let fwd = trace_dag(fn(x: Tensor<f64, [2, 3], cpu>) { einsum("ij,jk->ik", x, b).sum() }, a).fuse()
+let joint = fwd.autodiff()
+let res = joint.run_multi(a)
+res[0].to_list()
+"#;
+    assert_eq!(eval_checked(dag_src), Value::Float(30.0));
+
+    let dot_src = r#"
+let a = Tensor::from_list([1.0, 2.0, 3.0, 4.0, 5.0, 6.0], "f64").reshape([2, 3])
+let b = Tensor::from_list([1.0, 0.0, 0.0, 1.0, 1.0, 1.0], "f64").reshape([3, 2])
+trace_dag(fn(x: Tensor<f64, [2, 3], cpu>) { einsum("ij,jk->ik", x, b).sum() }, a).to_dot()
+"#;
+    let Value::String(dot) = eval_checked(dot_src) else {
+        panic!("trace_dag dot report must be a string");
+    };
+    assert!(
+        dot.contains("MatMul"),
+        "einsum DAG must use canonical MatMul:\n{dot}"
+    );
+    assert!(
+        dot.contains("Sum"),
+        "einsum DAG must use canonical Sum:\n{dot}"
+    );
 }
 
 #[test]
@@ -67,6 +111,44 @@ let d: Tensor<f64, [3], cpu> = einsum("ii->i", diag)
             ]
             .into()
         )
+    );
+
+    let diag_ad = r#"
+let x = Tensor::from_list([1.0, 2.0, 3.0, 4.0], "f64").reshape([2, 2])
+grad(fn(d: Tensor<f64, [2, 2], cpu>) { einsum("ii->i", d).sum() })(x).to_list()
+"#;
+    assert_eq!(
+        eval_checked(diag_ad),
+        Value::List(
+            vec![
+                Value::List(vec![Value::Float(1.0), Value::Float(0.0)].into()),
+                Value::List(vec![Value::Float(0.0), Value::Float(1.0)].into()),
+            ]
+            .into()
+        )
+    );
+
+    let batched_dag = r#"
+let q = Tensor::ones([2, 3, 2, 4], "f64")
+let k = Tensor::ones([2, 5, 2, 4], "f64")
+trace_dag(
+  fn(a: Tensor<f64, [2, 3, 2, 4], cpu>, b: Tensor<f64, [2, 5, 2, 4], cpu>) {
+    einsum("bshd,bkhd->bhsk", a, b).sum()
+  },
+  q,
+  k
+).to_dot()
+"#;
+    let Value::String(dot) = eval_checked(batched_dag) else {
+        panic!("batched einsum trace_dag must return a dot string");
+    };
+    assert!(
+        dot.contains("Transpose"),
+        "batched einsum DAG must transpose:\n{dot}"
+    );
+    assert!(
+        dot.contains("MatMul"),
+        "batched einsum DAG must use MatMul:\n{dot}"
     );
 }
 

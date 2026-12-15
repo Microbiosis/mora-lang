@@ -278,6 +278,10 @@ impl<'a> Lower<'a> {
                     .as_ref()
                     .map(|clause| self.lower_generic_clause(clause))
                     .unwrap_or_default();
+                if !generics.out_params.is_empty() {
+                    self.trait_out_params
+                        .insert(name.clone(), generics.out_params.clone());
+                }
                 // 父 trait 链：supertrait 的默认方法在 dyn 分派/方法解析时可见。
                 let parents = shape.parents.clone();
                 let saved = self.replace_generics(generics.all_names());

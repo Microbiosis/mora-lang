@@ -13,6 +13,11 @@ use crate::typeck::model::is_empty_union;
 use super::traits::ImplRecord;
 
 pub(super) fn impls_overlap(left: &ImplRecord, right: &ImplRecord) -> bool {
+    heads_overlap(left, right, &[])
+}
+
+/// Overlap of impl heads `(Self, non-out trait params)`, ignoring `out` positions.
+pub(super) fn heads_overlap(left: &ImplRecord, right: &ImplRecord, out_indices: &[usize]) -> bool {
     if !left.trait_name.eq_ignore_ascii_case(&right.trait_name)
         || left.trait_generics.len() != right.trait_generics.len()
     {
@@ -36,13 +41,44 @@ pub(super) fn impls_overlap(left: &ImplRecord, right: &ImplRecord) -> bool {
         .collect::<Vec<_>>();
 
     let mut states = vec![PatternState::default()];
-    for (left, right) in left_generics.iter().zip(&right_generics) {
+    for (index, (left, right)) in left_generics.iter().zip(&right_generics).enumerate() {
+        if out_indices.contains(&index) {
+            continue;
+        }
         states = unify_states(states, left, right);
         if states.is_empty() {
             return false;
         }
     }
     !unify_states(states, &left_receiver, &right_receiver).is_empty()
+}
+
+/// Whether two overlapping impl heads synthesize different `out` arguments.
+pub(super) fn out_args_differ(
+    left: &ImplRecord,
+    right: &ImplRecord,
+    out_indices: &[usize],
+) -> bool {
+    let mut next_var = 0;
+    let left_binders = binder_ids(&left.binders, &mut next_var);
+    let right_binders = binder_ids(&right.binders, &mut next_var);
+    for index in out_indices {
+        let left_ty = left
+            .trait_generics
+            .get(*index)
+            .map(|ty| rename_type(ty, &left_binders));
+        let right_ty = right
+            .trait_generics
+            .get(*index)
+            .map(|ty| rename_type(ty, &right_binders));
+        match (left_ty, right_ty) {
+            (Some(left_ty), Some(right_ty)) if left_ty.name() != right_ty.name() => {
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
 }
 
 fn binder_ids(binders: &[String], next: &mut u32) -> HashMap<String, u32> {

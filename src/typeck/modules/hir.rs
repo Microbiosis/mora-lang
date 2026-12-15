@@ -509,6 +509,11 @@ fn project_module(
                     TraitTypeDef {
                         name: name.clone(),
                         type_params: type_params.clone(),
+                        out_params: program
+                            .trait_out_params
+                            .get(name)
+                            .cloned()
+                            .unwrap_or_default(),
                         parents: parents.clone(),
                         methods: projected_methods,
                     },

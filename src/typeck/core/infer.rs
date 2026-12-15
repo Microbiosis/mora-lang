@@ -1,6 +1,6 @@
 //! Synthesis rules for real owned HIR expressions and statements.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
 use crate::common::results::CastKind;
@@ -1149,9 +1149,10 @@ impl Checker<'_> {
             BinaryOp::Equal | BinaryOp::NotEqual => ("Eq", "eq"),
             _ => return None,
         };
-        let Type::Concrete { .. } = left else {
+        if is_unknown_like(left) || is_unknown_like(right) {
             return None;
-        };
+        }
+        let args = [right.clone()];
         let signature = self
             .trait_impl_methods
             .iter()
@@ -1162,6 +1163,7 @@ impl Checker<'_> {
                         self.trait_chain_contains(implemented, trait_name)
                     })
                     && impl_receiver_matches(&signature.receiver_ty, left)
+                    && operator_signature_accepts(signature, left, &args)
             })
             .min_by(|lhs, rhs| {
                 let left_rank =
@@ -1175,7 +1177,10 @@ impl Checker<'_> {
                     .then_with(|| lhs.impl_key.cmp(&rhs.impl_key))
             })
             .cloned()?;
-        Some(self.apply_operator_method_sig(&signature, left, std::slice::from_ref(right), &[span]))
+        if let Some(out_ty) = self.derive_operator_out_type(&signature, left, &args) {
+            return Some(out_ty);
+        }
+        Some(self.apply_operator_method_sig(&signature, left, &args, &[span]))
     }
 
     pub(super) fn infer_unary_operator_overload(
@@ -1778,4 +1783,215 @@ impl Checker<'_> {
         self.env.pop_scope();
         result
     }
+
+    /// P6-4: once the input head selects a unique impl, project its `out`
+    /// arguments through the matched generic bindings.
+    fn derive_operator_out_type(
+        &self,
+        signature: &MethodSignature,
+        receiver: &Type,
+        args: &[Type],
+    ) -> Option<Type> {
+        let trait_name = signature.trait_name.as_deref()?;
+        let def = self.inference.trait_defs.get(trait_name)?;
+        let out_indices: Vec<usize> = def
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(_, param)| def.out_params.contains(param))
+            .map(|(index, _)| index)
+            .collect();
+        if out_indices.is_empty() {
+            return None;
+        }
+        let record = self
+            .visible_impl_records
+            .iter()
+            .find(|record| record.key == signature.impl_key)?;
+        let mut binding = HashMap::new();
+        if !match_type_pattern(&record.receiver_ty, receiver, &mut binding) {
+            return None;
+        }
+        let non_out_indices: Vec<usize> = def
+            .type_params
+            .iter()
+            .enumerate()
+            .filter(|(index, _)| !out_indices.contains(index))
+            .map(|(index, _)| index)
+            .collect();
+        for (position, index) in non_out_indices.iter().enumerate() {
+            if let Some(actual) = args.get(position)
+                && !match_type_pattern(&record.trait_generics[*index], actual, &mut binding)
+            {
+                return None;
+            }
+        }
+        for (param, actual) in signature.params.iter().zip(args) {
+            let _ = match_type_pattern(param, actual, &mut binding);
+        }
+        let out_arg = record.trait_generics.get(*out_indices.first()?)?;
+        let substituted = substitute_type_params(out_arg, &binding);
+        let applied = self.apply(&substituted);
+        if is_unknown_like(&applied) || !is_covered_type(&applied) {
+            return None;
+        }
+        Some(applied)
+    }
+}
+
+fn operator_signature_accepts(signature: &MethodSignature, receiver: &Type, args: &[Type]) -> bool {
+    if signature.params.len() != args.len() {
+        return false;
+    }
+    let mut binding: HashMap<String, Type> = signature
+        .target_type_params
+        .iter()
+        .cloned()
+        .zip(receiver_type_generics(receiver))
+        .collect();
+    if !match_type_pattern(&signature.receiver_ty, receiver, &mut binding) {
+        return false;
+    }
+    signature
+        .params
+        .iter()
+        .zip(args)
+        .all(|(param, arg)| match_type_pattern(param, arg, &mut binding))
+}
+
+fn match_type_pattern(pattern: &Type, actual: &Type, binding: &mut HashMap<String, Type>) -> bool {
+    match pattern {
+        Type::TypeVar(TypeVarId::Rigid(name)) => {
+            if let Some(bound) = binding.get(name) {
+                return bound.name() == actual.name()
+                    || matches!(actual, Type::TypeVar(_) | Type::Any | Type::Unknown);
+            }
+            binding.insert(name.clone(), actual.clone());
+            true
+        }
+        Type::TypeVar(TypeVarId::Meta(_)) | Type::Any | Type::Unknown => true,
+        Type::ConstInt(left) => *left == actual_const_int(actual).unwrap_or(*left),
+        Type::List(left) => {
+            matches!(actual, Type::List(right) if match_type_pattern(left, right, binding))
+        }
+        Type::Channel(left) => {
+            matches!(actual, Type::Channel(right) if match_type_pattern(left, right, binding))
+        }
+        Type::TaskHandle(left) => {
+            matches!(actual, Type::TaskHandle(right) if match_type_pattern(left, right, binding))
+        }
+        Type::Dict(lk, lv) => match actual {
+            Type::Dict(rk, rv) => {
+                match_type_pattern(lk, rk, binding) && match_type_pattern(lv, rv, binding)
+            }
+            _ => false,
+        },
+        Type::Result_(lok, le) => match actual {
+            Type::Result_(rok, re) => {
+                match_type_pattern(lok, rok, binding) && match_type_pattern(le, re, binding)
+            }
+            _ => false,
+        },
+        Type::Tuple(left) => match actual {
+            Type::Tuple(right) if left.len() == right.len() => left
+                .iter()
+                .zip(right)
+                .all(|(l, r)| match_type_pattern(l, r, binding)),
+            _ => false,
+        },
+        Type::Concrete {
+            name: left_name,
+            generics: left_generics,
+            ..
+        } => match actual {
+            Type::Concrete {
+                name: right_name,
+                generics: right_generics,
+                ..
+            } => {
+                left_name.eq_ignore_ascii_case(right_name)
+                    && left_generics.len() == right_generics.len()
+                    && left_generics
+                        .iter()
+                        .zip(right_generics)
+                        .all(|(l, r)| match_type_pattern(l, r, binding))
+            }
+            _ => false,
+        },
+        Type::Tensor {
+            dtype: left_dtype,
+            shape: left_shape,
+            device: left_device,
+        } => match actual {
+            Type::Tensor {
+                dtype: right_dtype,
+                shape: right_shape,
+                device: right_device,
+            } => {
+                match_type_pattern(left_dtype, right_dtype, binding)
+                    && match_shape_pattern(left_shape, right_shape, binding)
+                    && match_device_pattern(left_device, right_device, binding)
+            }
+            _ => false,
+        },
+        _ => pattern.name() == actual.name(),
+    }
+}
+
+fn actual_const_int(actual: &Type) -> Option<i64> {
+    match actual {
+        Type::ConstInt(value) => Some(*value),
+        _ => None,
+    }
+}
+
+fn match_shape_pattern(
+    pattern: &ShapeType,
+    actual: &ShapeType,
+    binding: &mut HashMap<String, Type>,
+) -> bool {
+    match (pattern, actual) {
+        (ShapeType::Ranked(left), ShapeType::Ranked(right)) if left.len() == right.len() => left
+            .iter()
+            .zip(right)
+            .all(|(l, r)| match_dim_pattern(l, r, binding)),
+        (ShapeType::Unranked(left), ShapeType::Unranked(right)) => {
+            left.is_none() || right.is_none() || left == right
+        }
+        _ => pattern == actual,
+    }
+}
+
+fn match_dim_pattern(
+    pattern: &DimExpr,
+    actual: &DimExpr,
+    binding: &mut HashMap<String, Type>,
+) -> bool {
+    match pattern {
+        DimExpr::Symbolic(name) => {
+            let actual_ty = match actual {
+                DimExpr::Known(value) => Type::ConstInt(*value as i64),
+                DimExpr::Symbolic(sym) => Type::TypeVar(TypeVarId::Rigid(sym.clone())),
+                DimExpr::Var(id) => Type::TypeVar(TypeVarId::Meta(*id)),
+                _ => return false,
+            };
+            if let Some(bound) = binding.get(name) {
+                return bound.name() == actual_ty.name();
+            }
+            binding.insert(name.clone(), actual_ty);
+            true
+        }
+        DimExpr::Known(_) => pattern.simplify() == actual.simplify(),
+        _ => pattern.simplify() == actual.simplify(),
+    }
+}
+
+fn match_device_pattern(
+    pattern: &crate::common::types::DeviceType,
+    actual: &crate::common::types::DeviceType,
+    _binding: &mut HashMap<String, Type>,
+) -> bool {
+    pattern == actual
+        || matches!(pattern, crate::common::types::DeviceType::Any)
+        || matches!(actual, crate::common::types::DeviceType::Any)
 }

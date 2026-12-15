@@ -26,6 +26,8 @@ pub struct HirProgram {
     pub(crate) closure_exports: BTreeMap<String, String>,
     /// P6-3C: declaration-keyed dimension `where` guards (`fn:name`, `struct:name`, ...).
     pub(crate) where_predicates: BTreeMap<String, Vec<WherePredicate>>,
+    /// P6-4: trait name -> `out` generic parameter names (declaration order).
+    pub(crate) trait_out_params: BTreeMap<String, Vec<String>>,
     diagnostics: Vec<Diagnostic>,
 }
 
@@ -38,6 +40,7 @@ impl HirProgram {
             export_aliases: BTreeMap::new(),
             closure_exports: BTreeMap::new(),
             where_predicates: BTreeMap::new(),
+            trait_out_params: BTreeMap::new(),
             diagnostics: Vec::new(),
         }
     }

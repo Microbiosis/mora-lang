@@ -23,6 +23,16 @@ impl<'arena> Checker<'arena> {
         imported: &ImportedModuleSymbols,
     ) -> Self {
         let mut checker = Self::new_program(arena);
+        for (name, def) in &imported.trait_defs {
+            checker
+                .trait_out_params
+                .insert(name.clone(), def.out_params.clone());
+            checker
+                .inference
+                .trait_defs
+                .entry(name.clone())
+                .or_insert_with(|| def.clone());
+        }
         checker.imported_effect_rows = imported.fn_effect_rows.clone();
         checker.imported_method_effect_rows = imported.method_effect_rows.clone();
         checker.imported_impl_records = imported.impl_records.clone();
@@ -317,14 +327,59 @@ impl<'arena> Checker<'arena> {
         }
     }
 
+    fn out_param_indices(&self, program: &HirProgram) -> HashMap<String, Vec<usize>> {
+        let mut indices: HashMap<String, Vec<usize>> = HashMap::new();
+        for (name, def) in &self.inference.trait_defs {
+            let positions: Vec<usize> = def
+                .type_params
+                .iter()
+                .enumerate()
+                .filter(|(_, param)| def.out_params.contains(param))
+                .map(|(index, _)| index)
+                .collect();
+            if !positions.is_empty() {
+                indices.insert(name.to_ascii_lowercase(), positions);
+            }
+        }
+        walk_stmts(program, &mut |stmt| {
+            if let HirStmtKind::TraitDef {
+                name, type_params, ..
+            } = &stmt.kind
+            {
+                let Some(out_params) = self.trait_out_params.get(name) else {
+                    return;
+                };
+                let positions: Vec<usize> = type_params
+                    .iter()
+                    .enumerate()
+                    .filter(|(_, param)| out_params.contains(param))
+                    .map(|(index, _)| index)
+                    .collect();
+                if !positions.is_empty() {
+                    indices.insert(name.to_ascii_lowercase(), positions);
+                }
+            }
+        });
+        indices
+    }
+
     pub(super) fn check_impl_coherence(&mut self, program: &HirProgram) -> HashSet<String> {
         let local = crate::typeck::rules::traits::local_impl_records(program);
         self.visible_impl_records = self.imported_impl_records.clone();
         self.visible_impl_records.extend(local.iter().cloned());
         let duplicates = crate::typeck::rules::traits::duplicate_impls(
             local
-                .into_iter()
+                .iter()
+                .cloned()
                 .chain(self.imported_impl_records.iter().cloned()),
+        );
+        let out_indices = self.out_param_indices(program);
+        let out_conflicts = crate::typeck::rules::traits::conflicting_out_param_impls(
+            local
+                .iter()
+                .cloned()
+                .chain(self.imported_impl_records.iter().cloned()),
+            &out_indices,
         );
         let mut skipped = HashSet::new();
         for duplicate in duplicates {
@@ -337,6 +392,30 @@ impl<'arena> Checker<'arena> {
                 span: duplicate.second.span,
             });
             skipped.insert(duplicate.second.origin);
+        }
+        for conflict in out_conflicts {
+            if skipped.contains(&conflict.second.origin) {
+                continue;
+            }
+            let out_indices_list = out_indices
+                .get(&conflict.second.trait_name.to_ascii_lowercase())
+                .cloned()
+                .unwrap_or_default();
+            let render = |record: &crate::typeck::rules::traits::ImplRecord| {
+                out_indices_list
+                    .iter()
+                    .filter_map(|index| record.trait_generics.get(*index))
+                    .map(|ty| ty.name())
+                    .collect::<Vec<_>>()
+                    .join(", ")
+            };
+            self.push_hm_error(HmTypeError::ConflictingTraitOutParamImpl {
+                trait_name: conflict.second.trait_name.clone(),
+                first_out: render(&conflict.first),
+                second_out: render(&conflict.second),
+                span: conflict.second.span,
+            });
+            skipped.insert(conflict.second.origin);
         }
         skipped
     }
@@ -778,6 +857,17 @@ impl<'arena> Checker<'arena> {
             }
         }
 
+        let impl_trait_generics: HashMap<String, Vec<Type>> = self
+            .visible_impl_records
+            .iter()
+            .map(|record| (record.key.clone(), record.trait_generics.clone()))
+            .collect();
+        let trait_param_orders: HashMap<String, Vec<String>> = self
+            .inference
+            .trait_defs
+            .iter()
+            .map(|(name, def)| (name.clone(), def.type_params.clone()))
+            .collect();
         let impl_signatures = self.trait_impl_methods.clone();
         for impl_sig in impl_signatures {
             let Some(trait_name) = impl_sig.trait_name.as_deref() else {
@@ -821,14 +911,26 @@ impl<'arena> Checker<'arena> {
                 });
                 continue;
             }
+            let trait_mapping: HashMap<String, Type> = match (
+                trait_param_orders.get(trait_name),
+                impl_trait_generics.get(&impl_sig.impl_key),
+            ) {
+                (Some(params), Some(args)) => params
+                    .iter()
+                    .zip(args.iter())
+                    .map(|(param, arg)| (param.clone(), arg.clone()))
+                    .collect(),
+                _ => HashMap::new(),
+            };
             for (index, (trait_param, impl_param)) in
                 trait_sig.params.iter().zip(&impl_sig.params).enumerate()
             {
-                let trait_param = Self::instantiate_trait_contract_type(
+                let trait_param = Self::project_trait_contract_type(
                     trait_param,
                     trait_name,
                     &trait_sig,
                     &impl_sig.receiver_ty,
+                    &trait_mapping,
                 );
                 if Self::usable_contract_type(&trait_param)
                     && Self::usable_contract_type(impl_param)
@@ -846,11 +948,12 @@ impl<'arena> Checker<'arena> {
                     });
                 }
             }
-            let trait_ret = Self::instantiate_trait_contract_type(
+            let trait_ret = Self::project_trait_contract_type(
                 &trait_sig.ret,
                 trait_name,
                 &trait_sig,
                 &impl_sig.receiver_ty,
+                &trait_mapping,
             );
             if Self::usable_contract_type(&trait_ret)
                 && Self::usable_contract_type(&impl_sig.ret)

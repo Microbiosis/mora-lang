@@ -71,6 +71,8 @@ pub struct Lower<'a> {
     effect_names: HashSet<String>,
     /// P6-3C declaration-keyed `where` dimension guards.
     where_predicates: BTreeMap<String, Vec<WherePredicate>>,
+    /// P6-4: trait name -> `out` generic parameter names in declaration order.
+    trait_out_params: BTreeMap<String, Vec<String>>,
 }
 
 mod expr;
@@ -100,6 +102,7 @@ impl<'a> Lower<'a> {
             generic_params: Vec::new(),
             effect_names: HashSet::new(),
             where_predicates: BTreeMap::new(),
+            trait_out_params: BTreeMap::new(),
         }
     }
 
@@ -417,6 +420,7 @@ fn lower_hir_from_root(
     if lower.errors.is_empty() {
         let mut program = HirProgram::new(stmts);
         program.where_predicates = lower.where_predicates;
+        program.trait_out_params = lower.trait_out_params;
         for diagnostic in lower.diagnostics {
             program.push_diagnostic(diagnostic);
         }

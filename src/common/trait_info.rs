@@ -12,6 +12,8 @@
 pub struct TraitInfo {
     pub name: String,
     pub type_params: Vec<String>,
+    /// P6-4: trait generic parameters declared `out` (functional dependencies).
+    pub out_params: Vec<String>,
     pub parents: Vec<String>,
     pub methods: Vec<TraitMethodSig>,
 }

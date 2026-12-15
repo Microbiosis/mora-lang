@@ -173,6 +173,17 @@ pub(crate) fn externalize_hm_error(error: HmTypeError) -> HmTypeError {
             context,
             span: span.map(external_span),
         },
+        ConflictingTraitOutParamImpl {
+            trait_name,
+            first_out,
+            second_out,
+            span,
+        } => ConflictingTraitOutParamImpl {
+            trait_name,
+            first_out,
+            second_out,
+            span: span.map(external_span),
+        },
         WithHint { inner, hint } => WithHint {
             inner: Box::new(externalize_hm_error(*inner)),
             hint,

@@ -1,6 +1,6 @@
 //! Trait coherence and receiver-sensitive method-resolution rules.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 
 use crate::common::Span;
 use crate::common::method_dispatch::{
@@ -135,6 +135,45 @@ pub(crate) fn duplicate_impls(records: impl IntoIterator<Item = ImplRecord>) -> 
         });
     }
     duplicates
+}
+
+/// P6-4: reject impls whose `(Self, non-out params)` head overlaps while their
+/// `out` arguments differ. `out_indices` maps lower-case trait name to declaration
+/// indices of `out` parameters.
+pub(crate) fn conflicting_out_param_impls(
+    records: impl IntoIterator<Item = ImplRecord>,
+    out_indices: &HashMap<String, Vec<usize>>,
+) -> Vec<DuplicateImpl> {
+    let mut records = records.into_iter().collect::<Vec<_>>();
+    records.sort_by(|left, right| (&left.key, &left.origin).cmp(&(&right.key, &right.origin)));
+    let mut unique = Vec::new();
+    for record in records {
+        if unique.iter().any(|existing: &ImplRecord| {
+            existing.key == record.key && existing.origin == record.origin
+        }) {
+            continue;
+        }
+        unique.push(record);
+    }
+    let mut conflicts = Vec::new();
+    for (index, second) in unique.iter().enumerate() {
+        let Some(indices) = out_indices
+            .get(&second.trait_name.to_ascii_lowercase())
+            .filter(|indices| !indices.is_empty())
+        else {
+            continue;
+        };
+        if let Some(first) = unique[..index].iter().find(|first| {
+            super::trait_coherence::heads_overlap(first, second, indices)
+                && super::trait_coherence::out_args_differ(first, second, indices)
+        }) {
+            conflicts.push(DuplicateImpl {
+                first: first.clone(),
+                second: second.clone(),
+            });
+        }
+    }
+    conflicts
 }
 
 pub(crate) fn impl_receiver_type(target_type: &str, target_generics: &[TypeHint]) -> Type {

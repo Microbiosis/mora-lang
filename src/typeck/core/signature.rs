@@ -11,7 +11,9 @@ use crate::typeck::solver::error::TypeError as HmTypeError;
 use crate::typeck::solver::unify::{Constraint, SpannedConstraint, solve_spanned};
 use crate::typeck::solver::{HMInference, TraitMethodTypeSig, TraitTypeDef, env as hm_env};
 
-use super::type_util::{is_covered_type, receiver_target_key, substitute_type_params};
+use super::type_util::{
+    is_covered_type, receiver_target_key, receiver_type_generics, substitute_type_params,
+};
 use super::{Binding, Callable, Checker, FnSignature, MethodSignature};
 
 impl Checker<'_> {
@@ -189,6 +191,7 @@ impl Checker<'_> {
             TraitTypeDef {
                 name: name.clone(),
                 type_params: type_params.clone(),
+                out_params: self.trait_out_params.get(name).cloned().unwrap_or_default(),
                 parents: parents.clone(),
                 methods: trait_methods,
             },
@@ -198,6 +201,24 @@ impl Checker<'_> {
 
     pub(super) fn usable_contract_type(ty: &Type) -> bool {
         crate::hir::typed::is_user_presentable(ty)
+    }
+
+    pub(super) fn project_trait_contract_type(
+        ty: &Type,
+        trait_name: &str,
+        signature: &MethodSignature,
+        self_ty: &Type,
+        trait_param_mapping: &HashMap<String, Type>,
+    ) -> Type {
+        let replaced = Self::substitute_trait_self(ty, trait_name, self_ty);
+        let mut mapping: HashMap<String, Type> = signature
+            .target_type_params
+            .iter()
+            .cloned()
+            .zip(receiver_type_generics(self_ty))
+            .collect();
+        mapping.extend(trait_param_mapping.clone());
+        substitute_type_params(&replaced, &mapping)
     }
 
     fn substitute_trait_self(ty: &Type, trait_name: &str, self_ty: &Type) -> Type {
@@ -362,6 +383,26 @@ impl Checker<'_> {
             self.impl_trait_pairs
                 .push((trait_name.clone(), target_type.clone()));
         }
+        // P6-4: map trait generic parameters (including `out` functional
+        // dependencies) to the impl header's trait arguments.
+        let trait_param_mapping: HashMap<String, Type> = trait_name
+            .as_ref()
+            .and_then(|trait_name| self.inference.trait_defs.get(trait_name))
+            .map(|def| {
+                def.type_params
+                    .iter()
+                    .enumerate()
+                    .filter_map(|(index, param)| {
+                        trait_generics.get(index).map(|hint| {
+                            (
+                                param.clone(),
+                                self.inference.resolve_type_aliases(hint.to_type()),
+                            )
+                        })
+                    })
+                    .collect()
+            })
+            .unwrap_or_default();
         for method in methods {
             let duplicate = match trait_name {
                 Some(_) => self.trait_impl_methods.iter().any(|existing| {
@@ -412,13 +453,14 @@ impl Checker<'_> {
                             return None;
                         }
                         signature.work_params.get(index).map(|work_ty| {
-                            Self::instantiate_trait_contract_type(
+                            Self::project_trait_contract_type(
                                 work_ty,
                                 trait_name
                                     .as_deref()
                                     .expect("trait signature implies a trait name"),
                                 signature,
                                 &self_ty,
+                                &trait_param_mapping,
                             )
                         })
                     })
@@ -439,13 +481,14 @@ impl Checker<'_> {
                     if !Self::usable_contract_type(&signature.ret) {
                         return None;
                     }
-                    Some(Self::instantiate_trait_contract_type(
+                    Some(Self::project_trait_contract_type(
                         &signature.work_ret,
                         trait_name
                             .as_deref()
                             .expect("trait signature implies a trait name"),
                         signature,
                         &self_ty,
+                        &trait_param_mapping,
                     ))
                 })
             } else {

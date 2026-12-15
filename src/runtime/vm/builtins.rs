@@ -1578,28 +1578,211 @@ pub(crate) fn resolve_operator_impl(
     op_method: &str,
     mut rhs_args: Vec<Value>,
 ) -> Option<(Value, Vec<Value>)> {
-    let target_name = match receiver {
-        Value::StructInstance { def, .. } => def.name.as_str(),
-        Value::EnumVariant { enum_name, .. } => enum_name.as_str(),
-        Value::TraitObject { for_type, .. } => for_type.as_str(),
-        _ => return None,
-    };
-    let (func, has_self) = core
-        .registry
-        .trait_impls
+    let target_name = runtime_target_name(receiver)?;
+    let rhs_names: Vec<String> = rhs_args
         .iter()
-        .find(|((tr, tgt, m), (_, hs))| {
-            *hs && tr == op_trait
-                && m == op_method
-                && (tgt == target_name || tgt.eq_ignore_ascii_case(target_name))
-        })
-        .map(|(_, v)| v.clone())?;
+        .filter_map(runtime_value_type_name)
+        .collect();
+    let overload_key = (
+        op_trait.to_string(),
+        target_name.clone(),
+        op_method.to_string(),
+    );
+    type TraitOverloadEntry = (Vec<String>, Value, bool);
+    let selected = if let Some(overloads) = core.registry.trait_impl_overloads.get(&overload_key) {
+        let mut best: Option<(TraitOverloadEntry, usize)> = None;
+        for entry in overloads {
+            if !entry.2 {
+                continue;
+            }
+            if !trait_generics_match_inputs(&entry.0, &rhs_args, &rhs_names) {
+                continue;
+            }
+            let score = entry
+                .0
+                .iter()
+                .map(|part| part.chars().filter(|ch| !ch.is_whitespace()).count())
+                .sum::<usize>();
+            if best.as_ref().is_none_or(|(_, current)| score > *current) {
+                best = Some((entry.clone(), score));
+            }
+        }
+        best.map(|(entry, _)| entry)
+    } else {
+        core.registry
+            .trait_impls
+            .iter()
+            .find(|((tr, tgt, m), (_, hs))| {
+                *hs && tr == op_trait
+                    && m == op_method
+                    && (tgt == &target_name || tgt.eq_ignore_ascii_case(&target_name))
+            })
+            .map(|(_, (func, has_self))| (Vec::new(), func.clone(), *has_self))
+    }?;
+    let (_, func, has_self) = selected;
     let mut all_args = Vec::with_capacity(1 + rhs_args.len());
     if has_self {
         all_args.push(receiver.clone());
     }
     all_args.append(&mut rhs_args);
     Some((func, all_args))
+}
+
+fn runtime_target_name(receiver: &Value) -> Option<String> {
+    match receiver {
+        Value::StructInstance { def, .. } => Some(def.name.clone()),
+        Value::EnumVariant { enum_name, .. } => Some(enum_name.clone()),
+        Value::TraitObject { for_type, .. } => Some(for_type.clone()),
+        Value::Int(_) => Some("int".to_string()),
+        Value::Float(_) => Some("float".to_string()),
+        Value::Bool(_) => Some("bool".to_string()),
+        Value::String(_) => Some("string".to_string()),
+        Value::Char(_) => Some("char".to_string()),
+        Value::Bytes(_) => Some("bytes".to_string()),
+        Value::List(_) => Some("list".to_string()),
+        Value::Dict(_) => Some("dict".to_string()),
+        Value::Tensor(_) => Some("tensor".to_string()),
+        _ => None,
+    }
+}
+
+fn runtime_value_type_name(value: &Value) -> Option<String> {
+    match value {
+        Value::StructInstance {
+            def, const_args, ..
+        } => {
+            if const_args.is_empty() {
+                Some(def.name.clone())
+            } else {
+                Some(format!(
+                    "{}<{}>",
+                    def.name,
+                    const_args
+                        .iter()
+                        .map(|(_, value)| value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            }
+        }
+        Value::EnumVariant {
+            enum_name,
+            const_args,
+            ..
+        } => {
+            if const_args.is_empty() {
+                Some(enum_name.clone())
+            } else {
+                Some(format!(
+                    "{}<{}>",
+                    enum_name,
+                    const_args
+                        .iter()
+                        .map(|(_, value)| value.to_string())
+                        .collect::<Vec<_>>()
+                        .join(", ")
+                ))
+            }
+        }
+        _ => runtime_target_name(value),
+    }
+}
+
+fn trait_generics_match_inputs(
+    generics: &[String],
+    rhs_args: &[Value],
+    rhs_names: &[String],
+) -> bool {
+    if generics.is_empty() {
+        return true;
+    }
+    let mut bindings = std::collections::HashMap::new();
+    for (index, actual) in rhs_names.iter().enumerate() {
+        let Some(pattern) = generics.get(index) else {
+            break;
+        };
+        if !type_pattern_matches(pattern, actual, &mut bindings) {
+            return false;
+        }
+    }
+    if rhs_names.len() < rhs_args.len() {
+        for (index, arg) in rhs_args.iter().enumerate().skip(rhs_names.len()) {
+            let Some(pattern) = generics.get(index) else {
+                break;
+            };
+            let Some(actual) = runtime_value_type_name(arg) else {
+                return false;
+            };
+            if !type_pattern_matches(pattern, &actual, &mut bindings) {
+                return false;
+            }
+        }
+    }
+    true
+}
+
+fn type_pattern_matches(
+    pattern: &str,
+    actual: &str,
+    bindings: &mut std::collections::HashMap<String, String>,
+) -> bool {
+    let pattern = pattern.trim();
+    let actual = actual.trim();
+    if let Some(name) = pattern.strip_prefix('\'')
+        && !name.contains('<')
+    {
+        if let Some(bound) = bindings.get(name) {
+            return bound == actual || actual.starts_with('\'');
+        }
+        bindings.insert(name.to_string(), actual.to_string());
+        return true;
+    }
+    let (pattern_head, pattern_inner) = split_type_head(pattern);
+    let (actual_head, actual_inner) = split_type_head(actual);
+    if !pattern_head.eq_ignore_ascii_case(actual_head) {
+        return false;
+    }
+    match (pattern_inner, actual_inner) {
+        (Some(pattern_inner), Some(actual_inner)) => {
+            let pattern_parts = split_top_level_commas(pattern_inner);
+            let actual_parts = split_top_level_commas(actual_inner);
+            pattern_parts.len() == actual_parts.len()
+                && pattern_parts
+                    .iter()
+                    .zip(actual_parts.iter())
+                    .all(|(pattern, actual)| type_pattern_matches(pattern, actual, bindings))
+        }
+        (Some(_), None) => false,
+        (None, _) => true,
+    }
+}
+
+fn split_type_head(text: &str) -> (&str, Option<&str>) {
+    if let Some(index) = text.find('<')
+        && text.ends_with('>')
+    {
+        return (text[..index].trim(), Some(&text[index + 1..text.len() - 1]));
+    }
+    (text, None)
+}
+
+fn split_top_level_commas(text: &str) -> Vec<&str> {
+    let mut parts = Vec::new();
+    let mut depth = 0i32;
+    let mut start = 0usize;
+    for (index, ch) in text.char_indices() {
+        match ch {
+            '<' | '(' => depth += 1,
+            '>' | ')' => depth -= 1,
+            ',' if depth == 0 => {
+                parts.push(text[start..index].trim());
+                start = index + 1;
+            }
+            _ => {}
+        }
+    }
+    parts.push(text[start..].trim());
+    parts
 }
 
 /// 共享寄存器借用其堆值，独占寄存器直接交出值。两者共用同一方法解析顺序。

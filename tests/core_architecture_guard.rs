@@ -90,7 +90,8 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/compute_dag/autodiff.rs", 1228),
     ("src/runtime/compute_dag/checkpoint.rs", 327),
     ("src/runtime/compute_dag/flash_bwd.rs", 305),
-    ("src/runtime/core.rs", 400),
+    // P6-4：trait `out` 泛型实参重载表（+4 行）。
+    ("src/runtime/core.rs", 404),
     ("src/runtime/distributed.rs", 1644),
     ("src/runtime/effect_data.rs", 142),
     ("src/runtime/fbip.rs", 131),
@@ -130,7 +131,8 @@ const RUNTIME_BASELINE: &[(&str, usize)] = &[
     ("src/runtime/tls/pem.rs", 263),
     ("src/runtime/tls/schannel.rs", 1683),
     // Foundation #4: `DynTensor::pack` 零拷贝关联函数分发（+37 行）。
-    ("src/runtime/vm/builtins.rs", 5462),
+    // P6-4：按 trait 输入泛型实参选择重载的 `out` impl 分派（+116 行）。
+    ("src/runtime/vm/builtins.rs", 5578),
     ("src/runtime/vm/continuation.rs", 852),
     ("src/runtime/vm/engine.rs", 3982),
     ("src/runtime/vm/loans.rs", 187),

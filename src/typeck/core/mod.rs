@@ -492,6 +492,8 @@ pub struct Checker<'arena> {
     pub(super) span_sources: HashMap<(usize, usize), SourceSpan>,
     /// Declaration-keyed `where` dimension guards from the checked program.
     pub(super) where_predicates: BTreeMap<String, Vec<WherePredicate>>,
+    /// P6-4: trait name -> `out` generic parameter names from the checked program.
+    pub(super) trait_out_params: BTreeMap<String, Vec<String>>,
 }
 
 impl<'arena> Checker<'arena> {
@@ -578,6 +580,7 @@ impl<'arena> Checker<'arena> {
             diagnostics: Vec::new(),
             span_sources: HashMap::new(),
             where_predicates: BTreeMap::new(),
+            trait_out_params: BTreeMap::new(),
         };
         checker.enum_layouts.insert(
             "CastError".to_string(),
@@ -625,6 +628,8 @@ impl<'arena> Checker<'arena> {
     /// Index every HIR node's legacy `Span` to its source-aware byte range.
     fn seed_span_sources(&mut self, program: &HirProgram) {
         self.where_predicates = program.where_predicates.clone();
+        self.trait_out_params
+            .extend(program.trait_out_params.clone());
         let mut stack: Vec<HirChildRef<'_>> =
             program.stmts.iter().rev().map(HirChildRef::Stmt).collect();
         let mut buffer = Vec::new();

@@ -249,6 +249,7 @@ fn trait_machinery_exists_on_the_runtime_side() {
         TraitInfo {
             name: "T".to_string(),
             type_params: Vec::new(),
+            out_params: Vec::new(),
             parents: Vec::new(),
             methods: vec![TraitMethodSig {
                 name: "m".to_string(),

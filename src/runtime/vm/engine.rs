@@ -3294,6 +3294,7 @@ impl<'a> VmEngine<'a> {
                     TraitInfo {
                         name: n.clone(),
                         type_params: tp_names,
+                        out_params: Vec::new(),
                         parents: parent_names,
                         methods: method_sigs,
                     },
@@ -3335,6 +3336,7 @@ impl<'a> VmEngine<'a> {
                             mname.clone(),
                             task_val.clone(),
                             m.has_self,
+                            trait_generics.clone(),
                         );
                         let key = impl_method_key(
                             &tr_name,

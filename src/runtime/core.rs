@@ -82,6 +82,10 @@ impl Default for EngineShared {
 }
 
 type TraitImplMethodMap = HashMap<(String, String, String), (Value, bool)>;
+/// P6-4: overloaded trait impl candidates per `(trait, target, method)`.
+/// Each entry keeps the declared trait generic arguments so operators can pick
+/// the impl whose input dependency matches the runtime operand shape.
+type TraitImplOverloadMap = HashMap<(String, String, String), Vec<(Vec<String>, Value, bool)>>;
 type InherentMethodMap = HashMap<(String, String), (Value, bool)>;
 
 /// Single copy-on-write immutable metadata bundle shared across spawned fibers via one `Arc`.
@@ -97,6 +101,8 @@ pub struct TypeMetadataRegistry {
     pub(crate) inherent_methods: InherentMethodMap,
     /// Trait `impl Trait for TargetType` methods `(trait_name, target_type, method_name) -> (Value, has_self)`.
     pub(crate) trait_impls: TraitImplMethodMap,
+    /// P6-4: all trait impl overloads preserving trait generic arguments.
+    pub(crate) trait_impl_overloads: TraitImplOverloadMap,
     /// Registered `(trait_name, target_type)` impl pairs (supports empty default-only impls).
     pub(crate) trait_impl_pairs: BTreeSet<(String, String)>,
     /// Trait default method implementations `(trait_name, method_name) -> (Value, has_self)`.
@@ -335,12 +341,19 @@ impl CoreRuntime {
         method: String,
         func: Value,
         has_self: bool,
+        trait_generics: Vec<String>,
     ) {
         let reg = Arc::make_mut(&mut self.registry);
         reg.trait_impl_pairs
             .insert((trait_name.clone(), target_type.clone()));
-        reg.trait_impls
-            .insert((trait_name, target_type, method), (func, has_self));
+        reg.trait_impls.insert(
+            (trait_name.clone(), target_type.clone(), method.clone()),
+            (func.clone(), has_self),
+        );
+        reg.trait_impl_overloads
+            .entry((trait_name, target_type, method))
+            .or_default()
+            .push((trait_generics, func, has_self));
     }
 
     /// Register a trait default method body.
@@ -366,6 +379,7 @@ mod tests {
         TraitInfo {
             name: "T".to_string(),
             type_params: Vec::new(),
+            out_params: Vec::new(),
             parents: Vec::new(),
             methods: Vec::new(),
         }

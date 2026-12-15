@@ -6277,6 +6277,41 @@
       "added_kind": "new_coverage",
       "reason": "P6-3D bounded fin<N> refinement: checked literals, widening, fin_range, val(), and bounded tensor indexing.",
       "related_item": "P6-3D fin<N> bounded indices"
+    },
+    {
+      "test_name": "tests/p6_trait_out_params.rs::p6_4_heterogeneous_chained_matmul_synthesizes_outputs",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-4 out parameters synthesize chained heterogeneous Matrix/Vector output types without annotations.",
+      "related_item": "P6-4 trait out output synthesis"
+    },
+    {
+      "test_name": "tests/p6_trait_out_params.rs::p6_4_scalar_times_quant_block_synthesizes_out",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-4 heterogeneous scalar * QuantBlock operator dispatch derives its out type and executes end to end.",
+      "related_item": "P6-4 trait out operator dispatch"
+    },
+    {
+      "test_name": "tests/p6_trait_out_params.rs::p6_4_coherence_rejects_conflicting_out_param_impls",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-4 functional-dependency coherence rejects overlapping impls with conflicting out arguments.",
+      "related_item": "P6-4 ConflictingTraitOutParamImpl"
+    },
+    {
+      "test_name": "tests/p6_trait_out_params.rs::p6_4_out_syntax_formats_idempotently",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-4 CST formatter preserves out modifiers and where clauses idempotently.",
+      "related_item": "P6-4 formatter"
+    },
+    {
+      "test_name": "tests/p6_trait_out_params.rs::p6_4_bytecode_is_isolated_from_out_modifiers",
+      "category": "added",
+      "added_kind": "new_coverage",
+      "reason": "P6-4 out parameters are compile-time-only and leave MORABC02 bytecode byte-identical.",
+      "related_item": "P6-4 bytecode isolation"
     }
   ]
 }

@@ -90,12 +90,16 @@ impl<'a> Lower<'a> {
             }
         };
         for item in items {
-            let first_word = item
+            let out = item
+                .first()
+                .is_some_and(|token| token.kind() == SyntaxKind::Ident && token.text() == "out");
+            let body = if out { &item[1..] } else { &item[..] };
+            let first_word = body
                 .first()
                 .filter(|token| token.kind() == SyntaxKind::Ident)
                 .map(|token| token.text());
-            if first_word == Some("const") {
-                match item
+            let name = if first_word == Some("const") {
+                match body
                     .iter()
                     .skip(1)
                     .find(|token| token.kind() == SyntaxKind::Ident)
@@ -103,37 +107,58 @@ impl<'a> Lower<'a> {
                     Some(token) => {
                         let name = token.text().to_string();
                         parsed.const_params.push(name.clone());
-                        parsed.param_kinds.push((name, GenericParamKind::ConstInt));
+                        parsed
+                            .param_kinds
+                            .push((name.clone(), GenericParamKind::ConstInt));
+                        name
                     }
-                    None => self.fail(clause, "const 泛型参数缺少名字"),
+                    None => {
+                        self.fail(clause, "const 泛型参数缺少名字");
+                        continue;
+                    }
                 }
             } else if first_word == Some("dtype")
-                && let Some(token) = item
+                && let Some(token) = body
                     .iter()
                     .skip(1)
                     .find(|token| token.kind() == SyntaxKind::Ident)
             {
                 let name = token.text().to_string();
                 parsed.type_params.push(name.clone());
-                parsed.param_kinds.push((name, GenericParamKind::DType));
+                parsed
+                    .param_kinds
+                    .push((name.clone(), GenericParamKind::DType));
+                name
             } else if first_word == Some("device")
-                && let Some(token) = item
+                && let Some(token) = body
                     .iter()
                     .skip(1)
                     .find(|token| token.kind() == SyntaxKind::Ident)
             {
                 let name = token.text().to_string();
                 parsed.type_params.push(name.clone());
-                parsed.param_kinds.push((name, GenericParamKind::Device));
+                parsed
+                    .param_kinds
+                    .push((name.clone(), GenericParamKind::Device));
+                name
             } else {
-                match item.iter().find(|token| token.kind() == SyntaxKind::Ident) {
+                match body.iter().find(|token| token.kind() == SyntaxKind::Ident) {
                     Some(token) => {
                         let name = token.text().to_string();
                         parsed.type_params.push(name.clone());
-                        parsed.param_kinds.push((name, GenericParamKind::Type));
+                        parsed
+                            .param_kinds
+                            .push((name.clone(), GenericParamKind::Type));
+                        name
                     }
-                    None => self.fail(clause, "泛型参数子句缺少参数名"),
+                    None => {
+                        self.fail(clause, "泛型参数子句缺少参数名");
+                        continue;
+                    }
                 }
+            };
+            if out {
+                parsed.out_params.push(name);
             }
         }
         parsed
@@ -305,6 +330,7 @@ pub(super) fn collect_type_refs(node: &SyntaxNode, out: &mut Vec<SyntaxNode>) {
 pub(super) struct GenericClause {
     pub(super) type_params: Vec<String>,
     pub(super) const_params: Vec<String>,
+    pub(super) out_params: Vec<String>,
     pub(super) param_kinds: Vec<(String, crate::common::types::GenericParamKind)>,
 }
 

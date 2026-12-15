@@ -80,6 +80,8 @@ pub struct TraitMethodTypeSig {
 pub struct TraitTypeDef {
     pub name: String,
     pub type_params: Vec<String>,
+    /// P6-4: subset of `type_params` declared with `out` (functional dependencies).
+    pub out_params: Vec<String>,
     pub parents: Vec<String>,
     pub methods: Vec<TraitMethodTypeSig>,
 }

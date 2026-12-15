@@ -1142,6 +1142,10 @@
       "class": "Contract",
       "note": "Contract tests for P6-3C/D dimension where guards, bounded fin<N>, and Tensor.split/chunk static shape arithmetic."
     },
+    "tests/p6_trait_out_params.rs": {
+      "class": "Contract",
+      "note": "Contract tests for P6-4 trait out parameters: heterogeneous dispatch, output synthesis, coherence, formatting and bytecode isolation."
+    },
     "tests/p6_perceus_fbip_reuse.rs": {
       "class": "Contract",
       "note": "Contract tests for p6_perceus_fbip_reuse."

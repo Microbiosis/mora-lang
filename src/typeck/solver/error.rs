@@ -129,6 +129,15 @@ pub enum TypeError {
         span: Option<Span>,
     },
 
+    /// P6-4: two impls of one trait overlap on the input head `(Self, non-out params)`
+    /// while synthesizing different `out` arguments.
+    ConflictingTraitOutParamImpl {
+        trait_name: String,
+        first_out: String,
+        second_out: String,
+        span: Option<Span>,
+    },
+
     /// Contextual hint attached by a constraint origin.
     WithHint {
         inner: Box<TypeError>,
@@ -158,7 +167,8 @@ impl TypeError {
             | Self::EffectRowMismatch { span, .. }
             | Self::DictValueTypeMismatch { span, .. }
             | Self::ListElementTypeMismatch { span, .. }
-            | Self::UnsatisfiedDimConstraint { span, .. } => *span,
+            | Self::UnsatisfiedDimConstraint { span, .. }
+            | Self::ConflictingTraitOutParamImpl { span, .. } => *span,
             Self::DuplicateNominalType {
                 first, duplicate, ..
             } => duplicate.or(*first),
@@ -303,6 +313,23 @@ impl std::fmt::Display for TypeError {
                     f,
                     "Unsatisfied dimension constraint '{}': {}",
                     constraint, context
+                )?;
+                if let Some(s) = span {
+                    write!(f, " at line {}, column {}", s.line, s.column)
+                } else {
+                    Ok(())
+                }
+            }
+            TypeError::ConflictingTraitOutParamImpl {
+                trait_name,
+                first_out,
+                second_out,
+                span,
+            } => {
+                write!(
+                    f,
+                    "ConflictingTraitOutParamImpl: overlapping impls of trait `{trait_name}` \
+                     disagree on out parameters ({first_out} vs {second_out})"
                 )?;
                 if let Some(s) = span {
                     write!(f, " at line {}, column {}", s.line, s.column)
@@ -466,6 +493,22 @@ pub fn to_external(err: TypeError) -> crate::common::type_error::TypeError {
         } => {
             let (l, c) = span.map(|s| (s.line, s.column)).unwrap_or((0, 0));
             (l, c, Some(constraint.clone()), Some(context.clone()))
+        }
+        TypeError::ConflictingTraitOutParamImpl {
+            trait_name,
+            first_out,
+            second_out,
+            span,
+        } => {
+            let (l, c) = span.map(|s| (s.line, s.column)).unwrap_or((0, 0));
+            (
+                l,
+                c,
+                Some(format!(
+                    "consistent out parameters for trait `{trait_name}` (first: {first_out})"
+                )),
+                Some(second_out.clone()),
+            )
         }
         TypeError::WithHint { .. } => unreachable!("WithHint 已在函数开头处理"),
     };

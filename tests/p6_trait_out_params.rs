@@ -58,11 +58,13 @@ let lifted = w @ x
 let projected = w @ x @ v
 let check_lifted: Matrix<3, 5> = lifted
 let check_projected: Vec<3> = projected
+[lifted.data, projected.data]
 "#;
-    let errs = typecheck_errors(src);
-    assert!(
-        errs.is_empty(),
-        "heterogeneous chained @ must synthesize out types; got {errs:?}"
+    let value = eval_checked(src);
+    assert_eq!(
+        value,
+        Value::List(vec![Value::Int(3), Value::Int(6)].into()),
+        "heterogeneous chained @ must synthesize out types and dispatch at runtime"
     );
 }
 
@@ -93,6 +95,24 @@ result.payload
 "#;
     let value = eval_checked(src);
     assert_eq!(value, Value::Int(7));
+
+    // Built-in operator traits accept explicit input/out arguments without a
+    // user-declared `trait Mul` header.
+    let builtin_trait = r#"
+struct Block {
+  payload: int
+}
+
+impl Mul<Block, Block> for float {
+  fn mul(self, rhs: Block) -> Block {
+    return Block(payload = rhs.payload + 1)
+  }
+}
+
+let result = 2.0 * Block(payload = 4)
+result.payload
+"#;
+    assert_eq!(eval_checked(builtin_trait), Value::Int(5));
 }
 
 #[test]
@@ -209,5 +229,28 @@ impl Convert<A, float> for Sink {
         errs.iter()
             .any(|e| e.message.contains("ConflictingTraitOutParamImpl")),
         "expected conflicting out-param coherence error, got {errs:?}"
+    );
+
+    let const_out_src = r#"
+trait Fixed<out const N: int> {
+  fn size(self) -> int
+}
+
+struct Sink {}
+
+impl Fixed<4> for Sink {
+  fn size(self) -> int { return 4 }
+}
+
+impl Fixed<8> for Sink {
+  fn size(self) -> int { return 8 }
+}
+"#;
+    let const_errs = typecheck_errors(const_out_src);
+    assert!(
+        const_errs
+            .iter()
+            .any(|e| e.message.contains("ConflictingTraitOutParamImpl")),
+        "expected conflicting const out-param coherence error, got {const_errs:?}"
     );
 }

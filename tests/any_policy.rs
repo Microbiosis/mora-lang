@@ -535,7 +535,7 @@ fn builtin_dynamic_contracts_and_analogous_guards_are_explicit() {
         ),
         (
             "src/mir/control/lower/state.rs",
-            1693,
+            1792,
             "Type::Any | Type::Unknown | Type::TypeVar(crate::common::types::TypeVarId::Meta(_)),",
         ),
         ("src/typeck/core/infer.rs", 364, "Type::Any"),

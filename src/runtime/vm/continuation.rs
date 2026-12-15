@@ -153,7 +153,6 @@ impl ModuleGlobalsInner {
     pub(crate) fn insert_import(&self, name: String, val: Value) {
         self.imports.lock().insert(name, val);
     }
-
 }
 
 impl std::ops::Deref for ModuleGlobalsInner {

@@ -76,6 +76,8 @@ pub enum ControlInst {
         dst: VReg,
         target: CalleeTarget,
         const_args: Vec<(SymbolId, i64)>,
+        /// P6-4: dynamic const-generic arguments loaded from active const-param locals.
+        const_arg_regs: Vec<(SymbolId, VReg)>,
         args: Vec<VReg>,
         named_args: Vec<(SymbolId, VReg)>,
     },
@@ -357,9 +359,18 @@ impl ControlInst {
                 args,
                 named_args,
                 ..
+            } => {
+                let mut out = Vec::new();
+                if let CalleeTarget::Value(v) = target {
+                    out.push(*v);
+                }
+                out.extend_from_slice(args);
+                out.extend(named_args.iter().map(|(_, r)| *r));
+                out
             }
-            | Self::CallGeneric {
+            Self::CallGeneric {
                 target,
+                const_arg_regs,
                 args,
                 named_args,
                 ..
@@ -368,6 +379,7 @@ impl ControlInst {
                 if let CalleeTarget::Value(v) = target {
                     out.push(*v);
                 }
+                out.extend(const_arg_regs.iter().map(|(_, r)| *r));
                 out.extend_from_slice(args);
                 out.extend(named_args.iter().map(|(_, r)| *r));
                 out
@@ -547,10 +559,22 @@ impl ControlInst {
                 target,
                 args,
                 named_args,
+            } => {
+                *dst = f(*dst);
+                if let CalleeTarget::Value(v) = target {
+                    *v = f(*v);
+                }
+                for a in args {
+                    *a = f(*a);
+                }
+                for (_, a) in named_args {
+                    *a = f(*a);
+                }
             }
-            | Self::CallGeneric {
+            Self::CallGeneric {
                 dst,
                 target,
+                const_arg_regs,
                 args,
                 named_args,
                 ..
@@ -558,6 +582,9 @@ impl ControlInst {
                 *dst = f(*dst);
                 if let CalleeTarget::Value(v) = target {
                     *v = f(*v);
+                }
+                for (_, a) in const_arg_regs {
+                    *a = f(*a);
                 }
                 for a in args {
                     *a = f(*a);

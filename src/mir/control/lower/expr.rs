@@ -1375,15 +1375,29 @@ fn lower_call(
         }
         let base_type = name.split_once("::").map_or(name.as_str(), |(t, _)| t);
         let mut const_args: Vec<(SymbolId, i64)> = Vec::new();
+        let mut const_arg_regs: Vec<(SymbolId, VReg)> = Vec::new();
         if let Some((ordered_params, const_params)) = prog.struct_const_meta.get(base_type).cloned()
         {
             // 形参按声明头顺序排列（支持 `dtype` / `device` / `const` 任意交错）：
-            // 只有落在 const 参数位上的整数字面量才是运行期 const 实参。
+            // 整数字面量走静态 const_args；由外层 const 泛型参数绑定的名字走动态寄存器。
             for (param, arg_hint) in ordered_params.iter().zip(type_args.iter()) {
-                if const_params.contains(param)
-                    && let crate::common::types::Type::ConstInt(n) = arg_hint.to_type()
-                {
-                    const_args.push((prog.intern(param), *n));
+                if !const_params.contains(param) {
+                    continue;
+                }
+                match arg_hint.to_type() {
+                    crate::common::types::Type::ConstInt(n) => {
+                        const_args.push((prog.intern(param), *n));
+                    }
+                    crate::common::types::Type::TypeVar(
+                        crate::common::types::TypeVarId::Rigid(arg_name),
+                    ) if stack.has_const_param(arg_name) => {
+                        if let Some(binding) = stack.resolve_binding(prog, arg_name, false) {
+                            let reg =
+                                super::state::emit_load_binding(stack.current_mut(), prog, binding);
+                            const_arg_regs.push((prog.intern(param), reg));
+                        }
+                    }
+                    _ => {}
                 }
             }
         }
@@ -1413,6 +1427,7 @@ fn lower_call(
                 dst,
                 target,
                 const_args,
+                const_arg_regs,
                 args: arg_regs,
                 named_args: named_regs,
             });

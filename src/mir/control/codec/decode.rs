@@ -888,6 +888,11 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
             for _ in 0..n_ca {
                 const_args.push((r.read_sym()?, r.read_i64()?));
             }
+            let n_cr = r.read_len(MAX_COLLECTION_LEN)?;
+            let mut const_arg_regs = Vec::with_capacity(n_cr);
+            for _ in 0..n_cr {
+                const_arg_regs.push((r.read_sym()?, r.read_reg()?));
+            }
             let args = r.read_regs()?;
             let n_na = r.read_len(MAX_COLLECTION_LEN)?;
             let mut named_args = Vec::with_capacity(n_na);
@@ -898,6 +903,7 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
                 dst,
                 target,
                 const_args,
+                const_arg_regs,
                 args,
                 named_args,
             }

@@ -565,6 +565,7 @@ pub(super) fn lower_stmt(
                     &active_consts,
                     m.has_self,
                     Some(target_type.as_str()),
+                    target_generics,
                     &m.body,
                     None,
                     false,

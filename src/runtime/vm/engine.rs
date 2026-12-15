@@ -2301,6 +2301,7 @@ impl<'a> VmEngine<'a> {
                 dst,
                 target,
                 const_args,
+                const_arg_regs,
                 args,
                 named_args,
             } => {
@@ -2343,10 +2344,24 @@ impl<'a> VmEngine<'a> {
                         (frame.program.symbols.resolve(*sym).to_string(), v)
                     })
                     .collect();
-                let const_vals: Vec<(String, i64)> = const_args
+                let mut const_vals: Vec<(String, i64)> = const_args
                     .iter()
                     .map(|(sym, v)| (frame.program.symbols.resolve(*sym).to_string(), *v))
                     .collect();
+                for (sym, reg) in const_arg_regs {
+                    let value = frame.get_val(reg);
+                    let n = match value {
+                        Value::Int(n) => n,
+                        other => {
+                            return StepOutcome::Err(MoraError::Runtime(format!(
+                                "const generic argument '{}' must be int, got {}",
+                                frame.program.symbols.resolve(sym),
+                                crate::runtime::value_ops::type_name(&other)
+                            )));
+                        }
+                    };
+                    const_vals.push((frame.program.symbols.resolve(sym).to_string(), n));
+                }
                 let action = match &target {
                     CalleeTarget::Value(r) => {
                         match callee_val_opt.unwrap_or_else(|| frame.get_val(*r)) {

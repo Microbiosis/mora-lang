@@ -1120,6 +1120,15 @@ impl ScopeStack {
         self.frames.last_mut().expect("ScopeStack non-empty")
     }
 
+    /// Whether any active lexical frame binds `name` as a compile-time const
+    /// generic parameter materialized by the method/function prologue.
+    pub(super) fn has_const_param(&self, name: &str) -> bool {
+        self.frames
+            .iter()
+            .rev()
+            .any(|frame| frame.const_param_names.contains(name))
+    }
+
     /// 当前帧是否是模块顶层透明执行作用域。
     pub(super) fn is_module_top_level(&self) -> bool {
         self.frames
@@ -1181,6 +1190,7 @@ impl ScopeStack {
             &[],
             false,
             None,
+            &[],
             ChildBody::Stmt(body),
             handler_setup,
             capture_parent,
@@ -1205,6 +1215,7 @@ impl ScopeStack {
             &[],
             false,
             None,
+            &[],
             ChildBody::Expr(expr),
             None,
             capture_parent,
@@ -1222,6 +1233,7 @@ impl ScopeStack {
         const_params: &[String],
         has_self: bool,
         impl_self_struct: Option<&str>,
+        impl_self_generics: &[TypeHint],
         body: ChildBody<'_>,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
@@ -1265,28 +1277,33 @@ impl ScopeStack {
             }
         }
 
+        let const_bindings = const_param_bindings(
+            prog,
+            params,
+            const_params,
+            has_self,
+            impl_self_struct,
+            impl_self_generics,
+        );
         let emit_default_prologue =
             |stack: &mut ScopeStack, prog: &mut ProgramLowerer<'_>| -> LoweringResult<bool> {
-                // 从 self（LocalSlot(0)）绑定 const 泛型参数为真实局部量。
-                if has_self && !const_params.is_empty() {
-                    let r_self = stack.current_mut().alloc_reg();
+                for (cname, source_slot, key) in &const_bindings {
+                    let r_src = stack.current_mut().alloc_reg();
                     stack
                         .current_mut()
-                        .emit(ControlInst::LoadLocal(r_self, LocalSlot(0)));
-                    for cname in const_params {
-                        stack.current_mut().const_param_names.insert(cname.clone());
-                        let cslot = stack.current_mut().bind_let_local(cname, prog);
-                        let r_val = stack.current_mut().alloc_reg();
-                        let csym = prog.intern(cname);
-                        stack.current_mut().emit(ControlInst::GetConstGeneric {
-                            dst: r_val,
-                            src: r_self,
-                            name: csym,
-                        });
-                        stack
-                            .current_mut()
-                            .emit(ControlInst::StoreLocal(cslot, r_val));
-                    }
+                        .emit(ControlInst::LoadLocal(r_src, *source_slot));
+                    stack.current_mut().const_param_names.insert(cname.clone());
+                    let cslot = stack.current_mut().bind_let_local(cname, prog);
+                    let r_val = stack.current_mut().alloc_reg();
+                    let csym = prog.intern(key);
+                    stack.current_mut().emit(ControlInst::GetConstGeneric {
+                        dst: r_val,
+                        src: r_src,
+                        name: csym,
+                    });
+                    stack
+                        .current_mut()
+                        .emit(ControlInst::StoreLocal(cslot, r_val));
                 }
                 for (idx, param) in params.iter().enumerate() {
                     if let Some(default_expr) = &param.default {
@@ -1413,6 +1430,7 @@ impl ScopeStack {
         const_params: &[String],
         has_self: bool,
         impl_self_struct: Option<&str>,
+        impl_self_generics: &[TypeHint],
         body: &HirStmt,
         handler_setup: Option<(&str, usize)>,
         capture_parent: bool,
@@ -1426,11 +1444,92 @@ impl ScopeStack {
             const_params,
             has_self,
             impl_self_struct,
+            impl_self_generics,
             ChildBody::Stmt(body),
             handler_setup,
             capture_parent,
         )
     }
+}
+
+fn nominal_const_key(
+    prog: &ProgramLowerer<'_>,
+    type_name: &str,
+    generics: &[Type],
+    cname: &str,
+) -> Option<String> {
+    let (ordered, consts) = prog.struct_const_meta.get(type_name)?;
+    for (idx, arg) in generics.iter().enumerate() {
+        if let Type::TypeVar(crate::common::types::TypeVarId::Rigid(arg_name)) = arg
+            && arg_name.eq_ignore_ascii_case(cname)
+            && let Some(key) = ordered.get(idx)
+            && consts.contains(key)
+        {
+            return Some(key.clone());
+        }
+    }
+    None
+}
+
+fn type_hint_const_key(prog: &ProgramLowerer<'_>, ty: &Type, cname: &str) -> Option<String> {
+    match ty {
+        Type::Concrete { name, generics, .. } | Type::Trait { name, generics } => {
+            nominal_const_key(prog, name, generics, cname)
+        }
+        Type::List(inner) | Type::Channel(inner) | Type::TaskHandle(inner) => {
+            type_hint_const_key(prog, inner, cname)
+        }
+        Type::Dict(key, value) | Type::Result_(key, value) => type_hint_const_key(prog, key, cname)
+            .or_else(|| type_hint_const_key(prog, value, cname)),
+        Type::Tuple(items) => items
+            .iter()
+            .find_map(|item| type_hint_const_key(prog, item, cname)),
+        _ => None,
+    }
+}
+
+fn const_param_bindings(
+    prog: &ProgramLowerer<'_>,
+    params: &[HirParam],
+    const_params: &[String],
+    has_self: bool,
+    impl_self_struct: Option<&str>,
+    impl_self_generics: &[TypeHint],
+) -> Vec<(String, LocalSlot, String)> {
+    let mut out = Vec::new();
+    for cname in const_params {
+        let mut found = None;
+        if has_self && let Some(st) = impl_self_struct {
+            let self_generics: Vec<Type> = impl_self_generics
+                .iter()
+                .map(|hint| hint.to_type().clone())
+                .collect();
+            if let Some(key) = nominal_const_key(prog, st, &self_generics, cname) {
+                found = Some((LocalSlot(0), key));
+            } else if prog
+                .struct_const_meta
+                .get(st)
+                .is_some_and(|(_, consts)| consts.contains(cname))
+            {
+                found = Some((LocalSlot(0), cname.clone()));
+            }
+        }
+        if found.is_none() {
+            for (idx, param) in params.iter().enumerate() {
+                let Some(hint) = &param.type_hint else {
+                    continue;
+                };
+                if let Some(key) = type_hint_const_key(prog, hint.to_type(), cname) {
+                    found = Some((LocalSlot(idx as u16), key));
+                    break;
+                }
+            }
+        }
+        if let Some((slot, key)) = found {
+            out.push((cname.clone(), slot, key));
+        }
+    }
+    out
 }
 
 fn lower_child_body(

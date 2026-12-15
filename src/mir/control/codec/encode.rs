@@ -1076,6 +1076,7 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             dst,
             target,
             const_args,
+            const_arg_regs,
             args,
             named_args,
         } => {
@@ -1086,6 +1087,11 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             for &(sym, val) in const_args {
                 w.write_sym(sym);
                 w.write_i64(val);
+            }
+            w.write_len(const_arg_regs.len())?;
+            for &(sym, reg) in const_arg_regs {
+                w.write_sym(sym);
+                w.write_reg(reg);
             }
             w.write_regs(args)?;
             w.write_len(named_args.len())?;

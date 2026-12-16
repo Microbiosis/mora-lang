@@ -194,8 +194,8 @@ These are single numeric acceptance thresholds, measured on the host/toolchain a
 | `tight_loop.mora` median wall time | 786.0 ms | ≤ 628.8 ms (≥1.25× speedup) |
 | `tail_recursion.mora` median wall time | 72.5 ms | ≤ 58.0 ms (≥1.25× speedup) |
 | `method_dispatch.mora` median wall time | 378.4 ms | ≤ 302.7 ms (≥1.25× speedup) |
-| `f32_dag.mora` median wall time | 181.2 ms | ≤ 145.0 ms (≥1.25× speedup) |
-| Four-class geometric mean | 250.0 ms | ≤ 166.7 ms (≥1.50× speedup) |
+| `f32_dag.mora` median wall time | 181.2 ms | ≤ 144.9 ms (≥1.25× speedup) |
+| Four-class geometric mean | 250.0 ms | ≤ 166.6 ms (≥1.50× speedup) |
 | Release `mora` binary size | 13,071,360 bytes | ≤ 16,777,216 bytes (16 MiB) |
 | `mora build -o` single binary size | 13,074,060 bytes | ≤ 16,777,216 bytes (16 MiB) |
 | Peak process memory (six examples max) | 178,053,120 bytes | ≤ 268,435,456 bytes (256 MiB) |

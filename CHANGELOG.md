@@ -4,7 +4,28 @@ All notable changes to Mora will be documented in this file.
 
 ## [Unreleased]
 
-（暂无未发布变更；下一轮变更请记录于此。）
+### Phase M0：中端/后端改造立项与契约冻结（ADR-midend-backend-rewrite → Accepted）
+
+- **ADR 转 Accepted**：`docs/decisions/midend-backend-rewrite.md` 于 2026-12-16 由 Owner 批准（Approval 登记在 ADR 头部）。Supersedes `ADR-frontend-type-system-rewrite` §2.2 的「不实现原生机器码 AOT」——**统一零依赖原生机器码后端**纳入本期目标（W^X 内存直跑服务 `mora run`/`mora test`，原生 PE/ELF/Mach-O 输出服务 `mora build`）；Amends `AGENTS.md` §1.2、`docs/core-kernel-contract.md`、`docs/mora-spec.md` §19、`docs/architecture-diagram.md` 与架构守卫：新增第 13 逻辑层 `backend`，确立 Runtime 6 子层无环 DAG（`rt_data → rt_sys → rt_compute → rt_device → rt_builtins → rt_exec` + `rt_abi` 薄边界）。M2–M6 过渡期的旧解释器为 IR-following oracle，M7 删除并禁止第二执行循环/回退开关。
+- **M0 六个任务落盘（M0-1..M0-6）**：治理留痕、基线与阈值、契约定稿、白名单与守卫预演、探针/迁移台账与 D292、形式化门禁。新增三份 plans 产物：`docs/superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md`、`…-m0-report.md`、`…-midend-guard-shape.md`；文档口径一并收敛到 v0.113.0（`MORABC02` v8、P6-4/P6-5 状态、已删旧前端路径的注释残留）。
+- **M0-3 契约冻结**：ADR §3.1 冻结纯数据类型/re-export 清单、`MoraError`/`CompilerError` 精确拆分与 `mora_rt_program_load` 四参数签名（错误码、校验顺序、只读一次性装载）；§4.5 冻结完整 **v9 schema**（64 字节头、16 字节段目录、ModuleExports、MirTypeTable、ModuleMetadata、v9 opcode 与保留区间、DebugSpanTable、ModuleImageAbiDescriptor）；§5 追加 **M6c Linker Contract**；§8 重写为 CLI/API 终态与迁移路径表。两轮独立复核修掉的契约矛盾：残留的 3 参数 `mora_rt_program_load` 描述、`CompilerError::Spanned` 改 `Box<CompilerError>`、`f32_dag` 阈值与倍率说明对齐、`ModuleImage` 各段 `offset % 8 == 0` 与字段错误码归属。
+- **M0-4 守卫预演**：ADR §3.2 / 计划 §3.1 / Lean `Layers.layerDeps` 三处白名单零漂移（16 节点 = 13 永久层 + `mora-rt-common`/`mora-asm` 共享 crate + `interp` 过渡层）；14 条负例自测矩阵登记为 M4 实施时逐条验证；M0 不改 `tests/core_architecture_guard.rs`。
+- **M0-2 基线**（锚点 `3fe7120` = v0.113.0；rustc 1.100.0 / Windows 11）：release 构建 54.71 s → 13,071,360 bytes；6 个旗舰示例峰值最大 178,053,120 bytes；4 个微基准 fixture（`tight_loop` / `tail_recursion` / `method_dispatch` / `f32_dag`）×3 次，中位数 786.0 / 72.5 / 378.4 / 181.2 ms、几何平均 250.0158 ms；`scripts/measure_example_memory.ps1` 补齐 6 个旗舰示例并改为启动后立即采样；B18 单一数值阈值入计划（每项 ≥1.25× 加速、几何平均 ≥1.50× 加速、二进制 ≤16 MiB、内存 ≤256 MiB）。**全量 `cargo test --all-targets` 未跑、不声称通过**（磁盘余量 blocker 登记在基线 §4）。
+- **M0-6 形式化**：新增 `formal/mora_midend/`（Lean 4，无外部包）——13 层白名单、阶段/任务映射、保守效应分类、v9 verifier/codec、ModuleImage loader、W^X、Perceus 守卫、双寄存器 ABI 与 core `eval_sound`；`lake build` 29 jobs 零 `sorry`、`AxiomCheck.lean` 公理依赖仅 `propext` 或无公理、`check_coverage.py` 对齐 41 任务 / B1–B18 / 16 不变量。
+- **数字**（2026-12-17 本机 aarch64 复跑 `61a4a24f`）：`cargo build --release` 1m29s ✅；全量 **314 个 test target / 2177 passed / 6 failed target（7 个用例，全为无 GPU 的 Vulkan SPIR-V 编译失败）/ 0 挂死**；`cargo fmt --all -- --check` ✅；`lake build` 15 jobs ✅、`check_coverage.py` PASS；旗舰示例 `examples/lean_fbip_symbolic_ad_and_omega.mora` 跑通。
+
+### D292：JSON 数值拆成 `Int`/`Float` 并接线 LSP 整数字段
+
+- `src/common/json/{value,parser,serializer,tests}.rs`：删除 `Number(f64)`，新增 `Int(i64)` / `Float(f64)` 与 `as_f64`；解析时整数精确入 `Int`，超 i64 的有限值回退 `Float`，非有限报 overflow；Serializer 用 `Debug` 保住 Float 的小数点/指数，非有限输出 `null`。
+- LSP/整数接线：`src/lsp/providers/{position,folding,semantic,symbols,completion}.rs`、`src/lsp/server.rs`、`src/typeck/lint/any_density.rs` 的协议整数字段改用 `Int`，`json_usize` 只接受 `Int`。
+- 测试：`tests/json_serializers_disagree.rs` 从 Known-defect 转 Contract（两个测试改名 + 新增 1 个精度往返测试）、`tests/lsp_transport_and_json.rs` 的 d371 改名并断言 `Int(9007199254740993)` 精确往返；`tests/common_json_contract.rs`、`lsp_no_reparse`、`w2_5_closure_and_safety`、`lsp_negative_position`、`stage3b_tensor_and_static_checks` 同步。
+- **数字**（本机 aarch64 复跑）：`common_json_contract` 6、`json_serializers_disagree` 4、`lsp_transport_and_json` 9、`lsp_no_reparse` 12 全绿。
+
+### 缺陷探针 70 → 83 与中后端迁移台账
+
+- `tests/fixtures/defect_probes/manifest.json` 70 → 83 条：新增 13 个 `m0_*.mora` fixture（深非尾递归、GPU 全局越界、JIT 结构键、DAG 真实计时、epoll 兴趣切换、Tuple、嵌套左值、模块单次初始化、`fin`、`where`、数值转换、`CombinatorFrame` 消失、p4 抢占/取消），全部 `guard: static_only` + `static_contains` + 分类/移除条件。
+- 新增 `tests/midend_backend_rewrite_test_migration.json`（baseline `3fe7120`，11 条目）与 `tests/midend_backend_rewrite_test_migration.rs`（6 个测试：算术、Git 基线实时对账、负例、schema 规则、分类/前端台账联动、TempDir loader 负例）；`tests/frontend_rewrite_test_migration.rs` 的 `EXPECTED_NEW_PASSED` 2830 → 2837、`EXPECTED_ALL_NON_IGNORED` 2833 → 2840。
+- **数字**（本机 aarch64 复跑）：`defect_probe_gates` 16 passed / 1 ignored、`midend_backend_rewrite_test_migration` 6、`frontend_rewrite_test_migration` 8、`core_architecture_guard` 48、`agent_context_authority` 7、`doc_link_hygiene` 2 全绿。
 
 ## [0.113.0] — Phase P6 Lean 4 启发的纯函数零拷贝、符号计算图自动微分与可判定依赖形状
 

@@ -43,8 +43,8 @@
 
 | 既有 Normative 条款 | 现状文本 | 本 ADR 修订 |
 |---|---|---|
-| `ADR-frontend-type-system-rewrite` §2.2 | “不实现原生机器码 AOT” | **Supersedes**：统一零依赖原生机器码后端纳入本期；M7 退役 VM |
-| `ADR-frontend-type-system-rewrite` §13.1 #1 / `AGENTS.md` §1.2 / `docs/README.md` §0 / `README.md` Project definition #1 | 所有程序最终降至 `ControlProgram` 后由堆帧状态机 VM 执行 | **Amends**：最终态 `ControlProgram/MirType → backend → rt_abi/mora-rt`；过渡期（M2–M6）`rt_interp` 为功能冻结 + IR 跟随 oracle，仅作对拍与全量测试维护；M7 删除并禁止第二执行循环 |
+| `ADR-frontend-type-system-rewrite` §2.2 | “不实现原生机器码 AOT”；且“不重写 runtime VM 的堆帧执行内核、TaskScheduler、Reactor、TLS、GPU/设备后端” | **Supersedes**：统一零依赖原生机器码后端纳入本期；同时重写运行时结构（Runtime 6 子层 DAG、非阻塞 scheduler/reactor/TLS、DeviceBackend v2 与 GPU 设备栈）并退役解释器 VM：W^X 内存直跑服务 `mora run`/`mora test`，原生 PE/ELF/Mach-O 服务 `mora build`；M6 三方对拍后 M7 退役 VM |
+| `AGENTS.md` §1.2 / `docs/README.md` §0 / `README.md` Project definition #1 | 所有程序最终降至 `ControlProgram` 后由堆帧状态机 VM 执行 | **Amends**：最终态 `ControlProgram/MirType → backend → rt_abi/mora-rt`；过渡期（M2–M6）`rt_interp` 为功能冻结 + IR 跟随 oracle，仅作对拍与全量测试维护；M7 删除并禁止第二执行循环 |
 | `ADR-frontend-type-system-rewrite` §3.1 / `docs/core-kernel-contract.md` §4 | 12 逻辑层白名单；runtime 子层 DAG 未证明（§13.1 #12） | **Amends**：新增第 13 逻辑层 `backend`；确立 Runtime 6 子层无环 DAG 与 `rt_abi` 薄边界；关闭 §13.1 #12；新增 workspace crates 边界与完整 13 层白名单（ADR §3.2） |
 | `ADR-frontend-type-system-rewrite` §10 / §13.1 #6 | `MORABC02` 为执行字节码 v8 | **Amends**：`MORABC02` 升 v9，定位为模块级 IR/元数据确定性缓存；解码前拒绝 v6/v7/v8；M7 后不再直接解释执行 `.morac` |
 | `docs/core-kernel-contract.md` §1–§5、§7–§11（含 §5 单一事实源所有权表与 §9 验证命令）与 `tests/core_architecture_guard.rs` | 7 段管线末段 VM 执行；锁死签名含 `execute_program`/`run_main_task`；`REQUIRED_DOC_SECTIONS` 写死“## 2. 唯一执行管线（7 段 + owner）”；`LOCKED_SIGNATURES` 写死 `encode_package`/`decode_package`/`CompiledProgram` | **Amends**：M0 ADR 登记终态管线/入口签名；守卫支持 workspace 多 crate、13 逻辑层 + Runtime 6 子层；统一 ≤2000 有效行并退役 `RUNTIME_BASELINE`；更新 §5 owner 表与 §9 验证命令；M7 同步 `LOCKED_SIGNATURES`/`REQUIRED_DOC_SECTIONS` 与旧栈删除清单 |
@@ -192,6 +192,8 @@
 ## 5. 阶段路线图（M0–M7）与任务表
 
 > **执行规则**：每个 Phase 独立可编译、可全量 `cargo test` 通过、无临时兼容层。过渡期 `rt_interp` 采用**功能冻结 + IR 跟随 oracle**：不增加新语言特性/性能优化，但 M2–M5 必须随 v9 IR/元数据/landing-pad/CallingConv/静态图指令做最小适配，以维持全量测试与 `--opt=0/1/2` 语义对拍；M6 三方对拍 100% 后 M7 一次性硬切退役。本节的 41 个任务 ID 与 Lean `TaskId`（`formal/mora_midend/MoraMidend/Plan/TaskMapping.lean`）一一对应，由 `check_coverage.py` 强制一致。
+
+**阶段子标签映射**：M1a = M1-1…M1-3，M1b = M1-4；M2a = M2-1…M2-4，M2b = M2-5…M2-6，M2c = M2-7…M2-8；M6a = M6-1，M6b = M6-2，M6c = M6-3，M6 对拍 = M6-4；M6c-A = M6c（M6-3）采用的“用户侧 0 外部 C 工具链”路线；M0/M3/M4/M5/M7 直接以任务 ID M0-* / M3-* / M4-* / M5-* / M7-* 指代。Lean 的 Phase 枚举按 M0、M1、M2a、M2b、M2c、M3、M4、M5、M6a、M6b、M6c、M7 建模；M1a/M1b 是 Phase M1 内的工作流划分。
 
 ### Phase M0：契约立项、基线钉桩、探针扩充与 D292 收口
 

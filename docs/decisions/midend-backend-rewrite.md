@@ -12,7 +12,7 @@
 
 **Related**: `AGENTS.md`、`docs/README.md`、`README.md`、`docs/mora-spec.md`、`docs/core-kernel-contract.md`、`docs/architecture-diagram.md`、`docs/decisions/frontend-type-system-rewrite.md`、`docs/decisions/freeze-pseudo-bootstrapping.md`、`docs/decisions/runtime-value-shape.md`、`docs/decisions/strong-typing-policy.md`、`docs/midend-backend-rewrite-migration-plan.md`
 
-> **权威说明**：本 ADR 为 **Proposed**。分期、基线、任务表（41 项）、验收矩阵（B1–B18）、迁移台账与执行状态记录在 Descriptive 的 [midend-backend-rewrite-migration-plan.md](../midend-backend-rewrite-migration-plan.md)，不得反向修改本 ADR 的决策。Owner 已给出方向性选择，正式实现前须在 M0 将本 ADR 定稿并转 Accepted，同时同步修订下列既有 Normative 条款。
+> **权威说明**：本 ADR 为 **Proposed**。分期、基线、任务表（41 项）、验收矩阵（B1–B18）、迁移台账与执行状态记录在 Descriptive 的 [midend-backend-rewrite-migration-plan.md](../midend-backend-rewrite-migration-plan.md)，不得反向修改本 ADR 的决策。Owner 已给出方向性选择，正式实现前须在 M0 将本 ADR 定稿并转 Accepted，同时同步修订下列既有 Normative 条款。阶段子标签（M1a/M1b、M2a/M2b/M2c、M6a/M6b/M6c、M6c-A）与任务 ID 的对应见迁移计划 §5 开头的映射。
 
 ## Supersedes / Amends / 保持不动
 
@@ -20,14 +20,14 @@
 
 | 文档 / 条款 | 原决策 | 替代决策 |
 |---|---|---|
-| `ADR-frontend-type-system-rewrite` §2.2（“不实现原生机器码 AOT”） | 本轮不做原生机器码 AOT；后端止步字节码 VM | **Supersedes**：统一零依赖原生机器码后端纳入本期目标（W^X 内存直跑服务 `mora run`/`mora test`，原生 PE/ELF/Mach-O 输出服务 `mora build`）；M6 三方对拍达标后 M7 退役解释器 VM |
+| `ADR-frontend-type-system-rewrite` §2.2（“不实现原生机器码 AOT”；“不重写 runtime VM 的堆帧执行内核、TaskScheduler、Reactor、TLS、GPU/设备后端”） | 本轮不做原生机器码 AOT；后端止步字节码 VM；不重写 runtime VM/Scheduler/Reactor/TLS/GPU 设备后端 | **Supersedes**：统一零依赖原生机器码后端纳入本期目标（W^X 内存直跑服务 `mora run`/`mora test`，原生 PE/ELF/Mach-O 输出服务 `mora build`）；同时重写运行时结构（Runtime 6 子层 DAG、非阻塞 scheduler/reactor/TLS、DeviceBackend v2 与 GPU 设备栈）并退役解释器 VM；M6 三方对拍达标后 M7 退役 VM |
 
 ### Amends
 
 | 文档 / 条款 | 修订内容 |
 |---|---|
 | `ADR-frontend-type-system-rewrite` §3.1 / §13.1 #12 | 新增第 13 逻辑层 `backend`（`src/backend/**`）；确立 Runtime 6 子层无环 DAG（`rt_data→rt_sys→rt_compute→rt_device→rt_builtins→rt_exec`）与 `rt_abi` 薄边界；正式关闭“runtime 模块级 DAG 未证明”留白；补充 0 外部依赖 workspace crates 边界与完整 13 层白名单（§3.2） |
-| `ADR-frontend-type-system-rewrite` §13.1 #1 / `AGENTS.md` §1.2 / `docs/README.md` §0 / `README.md` Project definition #1 | 将“所有程序最终交由堆帧状态机 VM 执行”修订为：最终态唯一执行器为统一零依赖原生机器码后端（`ControlProgram/MirType → src/backend → rt_abi/mora-rt`）；M2–M6 过渡期旧解释器采用**功能冻结 + IR 跟随（IR-following oracle）**，仅为语义对拍与全量测试维护，M7 删除并禁止第二执行循环/回退开关 |
+| `AGENTS.md` §1.2 / `docs/README.md` §0 / `README.md` Project definition #1 | 将“所有程序最终交由堆帧状态机 VM 执行”修订为：最终态唯一执行器为统一零依赖原生机器码后端（`ControlProgram/MirType → src/backend → rt_abi/mora-rt`）；M2–M6 过渡期旧解释器采用**功能冻结 + IR 跟随（IR-following oracle）**，仅为语义对拍与全量测试维护，M7 删除并禁止第二执行循环/回退开关 |
 | `ADR-frontend-type-system-rewrite` §10 / §13.1 #6 | `MORABC02` 单次硬切 v8 → v9（解码前拒绝 v6/v7/v8），定位为模块级 IR/元数据确定性缓存；M7 后不再直接解释执行 `.morac` |
 | `docs/core-kernel-contract.md` §1–§5、§7–§11（含 §5 单一事实源所有权表、§9 验证命令）与 `tests/core_architecture_guard.rs` | 重写管线阶段（MIR → backend → rt_abi，过渡期保留 IR-following VM oracle）；更新锁死签名/终态入口；扩展完整 13 逻辑层 + Runtime 6 子层 + workspace 依赖白名单（见 §3.2）；更新 §5 owner 表（新增 `MirType`/布局规则/数值转换/AD owner）；统一 ≤2000 有效行并废止 `RUNTIME_BASELINE`；同步旧栈删除清单、`LOCKED_SIGNATURES`/`REQUIRED_DOC_SECTIONS`、版本常量与守卫文本 |
 | `docs/mora-spec.md` §19/CLI/部署/字节码 | 同步原生后端、`MORABC02` v9 模块 IR 缓存语义、`.morac`/`--emit-bc`/`mora a.morac`/`mora build`/默认优化级与 breaking 变更表 |

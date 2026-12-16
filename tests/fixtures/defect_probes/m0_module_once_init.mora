@@ -1,0 +1,6 @@
+// M0-5 probe: diamond module imports must initialize exactly once per ModuleId.
+// diamond: root -> mod_a -> mod_b, root -> mod_b
+import "helper/mod_a.mora"
+import "helper/mod_b.mora"
+let initialized = 1
+print(initialized)

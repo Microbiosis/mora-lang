@@ -1,0 +1,5 @@
+// M0-5 probe: omega dimension where guard in fn signature.
+fn tile<const S: int>(x: Tensor<f32, [S], cpu>) -> int where S % 4 == 0 {
+  return S
+}
+print(tile<4>(Tensor::ones([4], "f32", "cpu")))

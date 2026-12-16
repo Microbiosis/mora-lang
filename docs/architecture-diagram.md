@@ -2,7 +2,7 @@
 
 > **Status**: Descriptive
 >
-> **Last verified code commit**: `a9eb2df2f6e775b5139dd0b97a53ae32544e6aac`
+> **Last verified commit**: `a9eb2df2f6e775b5139dd0b97a53ae32544e6aac`
 >
 > **Verified by**: 2026-12-16 v0.113.0 P6 收口验收：`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` 均通过；`cargo test --all-targets -j 4 --no-fail-fast` 为 314 result blocks / 2830 passed / 0 failed / 2 ignored；release `lsp_smoke` 返回 `ALL E2E CHECKS PASSED`；`examples/lean_fbip_symbolic_ad_and_omega.mora` 运行输出 `P6 showcase PASS`。
 >

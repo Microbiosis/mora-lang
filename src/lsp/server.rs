@@ -291,7 +291,7 @@ impl Server {
         // textDocumentSync
         let mut tds = std::collections::BTreeMap::new();
         tds.insert("openClose".to_string(), Value::Bool(true));
-        tds.insert("change".to_string(), Value::Number(2.0));
+        tds.insert("change".to_string(), Value::Int(2));
         tds.insert("save".to_string(), Value::Bool(true));
         capabilities.insert("textDocumentSync".to_string(), Value::Object(tds));
 
@@ -440,8 +440,8 @@ impl Server {
                             "start".to_string(),
                             Value::Object({
                                 let mut p = std::collections::BTreeMap::new();
-                                p.insert("line".to_string(), Value::Number(d.line as f64));
-                                p.insert("character".to_string(), Value::Number(d.column as f64));
+                                p.insert("line".to_string(), Value::Int(d.line as i64));
+                                p.insert("character".to_string(), Value::Int(d.column as i64));
                                 p
                             }),
                         );
@@ -449,18 +449,15 @@ impl Server {
                             "end".to_string(),
                             Value::Object({
                                 let mut p = std::collections::BTreeMap::new();
-                                p.insert("line".to_string(), Value::Number(d.end_line as f64));
-                                p.insert(
-                                    "character".to_string(),
-                                    Value::Number(d.end_column as f64),
-                                );
+                                p.insert("line".to_string(), Value::Int(d.end_line as i64));
+                                p.insert("character".to_string(), Value::Int(d.end_column as i64));
                                 p
                             }),
                         );
                         r
                     }),
                 );
-                m.insert("severity".to_string(), Value::Number(d.severity as f64));
+                m.insert("severity".to_string(), Value::Int(d.severity as i64));
                 m.insert("source".to_string(), Value::String_(d.source.clone()));
                 m.insert("message".to_string(), Value::String_(d.message.clone()));
                 Value::Object(m)
@@ -495,7 +492,7 @@ impl Server {
             }
             (None, Some(e)) => {
                 let mut err_obj = std::collections::BTreeMap::new();
-                err_obj.insert("code".to_string(), Value::Number(-32603.0));
+                err_obj.insert("code".to_string(), Value::Int(-32603));
                 err_obj.insert(
                     "message".to_string(),
                     Value::String_(e.message().to_string()),
@@ -898,14 +895,14 @@ mod tests {
         Value::String_(text.to_string())
     }
 
-    fn num(value: f64) -> Value {
-        Value::Number(value)
+    fn num(value: i64) -> Value {
+        Value::Int(value)
     }
 
     fn request(id: i64, method: &str, params: Value) -> Value {
         obj(vec![
             ("jsonrpc", str_value("2.0")),
-            ("id", num(id as f64)),
+            ("id", num(id)),
             ("method", str_value(method)),
             ("params", params),
         ])
@@ -923,7 +920,7 @@ mod tests {
         let response = Parser::new(body).parse_value().expect("response JSON");
         let error = response.get("error").expect("JSON-RPC error");
         assert!(
-            matches!(error.get("code"), Some(Value::Number(code)) if *code == -32603.0),
+            matches!(error.get("code"), Some(Value::Int(code)) if *code == -32603),
             "unexpected JSON-RPC error code: {error:?}"
         );
         assert_eq!(
@@ -952,7 +949,7 @@ mod tests {
                     ),
                     (
                         "position",
-                        obj(vec![("line", num(0.0)), ("character", num(0.0))]),
+                        obj(vec![("line", num(0)), ("character", num(0))]),
                     ),
                 ]),
                 "document not found",
@@ -1046,7 +1043,7 @@ mod tests {
                     obj(vec![
                         ("uri", str_value(uri)),
                         ("languageId", str_value("mora")),
-                        ("version", num(1.0)),
+                        ("version", num(1)),
                         ("text", str_value(text)),
                     ]),
                 )]),
@@ -1126,7 +1123,7 @@ mod tests {
                     obj(vec![
                         ("uri", str_value(uri)),
                         ("languageId", str_value("mora")),
-                        ("version", num(1.0)),
+                        ("version", num(1)),
                         ("text", str_value(text)),
                     ]),
                 )]),
@@ -1138,7 +1135,7 @@ mod tests {
         assert_eq!(after_open.1, before.1 + 1, "didOpen 应翻译 HIR 一次");
         assert_eq!(after_open.2, before.2 + 1, "didOpen 应推断一次");
 
-        let position = obj(vec![("line", num(1.0)), ("character", num(4.0))]);
+        let position = obj(vec![("line", num(1)), ("character", num(4))]);
         let doc_ref = obj(vec![("uri", str_value(uri))]);
         let requests = vec![
             request(
@@ -1200,7 +1197,7 @@ mod tests {
                     (
                         "options",
                         obj(vec![
-                            ("tabSize", num(2.0)),
+                            ("tabSize", num(2)),
                             ("insertSpaces", Value::Bool(true)),
                         ]),
                     ),
@@ -1251,14 +1248,8 @@ mod tests {
         );
 
         let range = obj(vec![
-            (
-                "start",
-                obj(vec![("line", num(0.0)), ("character", num(0.0))]),
-            ),
-            (
-                "end",
-                obj(vec![("line", num(0.0)), ("character", num(100.0))]),
-            ),
+            ("start", obj(vec![("line", num(0)), ("character", num(0))])),
+            ("end", obj(vec![("line", num(0)), ("character", num(100))])),
         ]);
         let ranged = crate::lsp::providers::formatting(
             &docs,

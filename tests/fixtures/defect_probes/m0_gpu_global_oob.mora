@@ -1,0 +1,9 @@
+// M0-5 probe: GPU global buf<f32> out-of-bounds access.
+// M5-5 requires fail-closed global buffer bounds checks on CPU/PTX/SPIR-V/MSL:
+// global buffer length = 8, tid = 9 must produce a device-side fail-closed trap.
+fn oob_tid() -> int {
+  let len = 8
+  let tid = 9
+  return tid
+}
+print(oob_tid())

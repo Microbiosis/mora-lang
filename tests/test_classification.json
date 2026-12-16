@@ -483,7 +483,7 @@
     },
     "tests/defect_probe_gates.rs": {
       "class": "Contract",
-      "note": "Schema, coverage, platform, diagnostic, and contract/regression gates for the 70-probe defect corpus."
+      "note": "Schema, coverage, platform, diagnostic, and contract/regression gates for the 83-probe defect corpus (M0-5 adds 13 static-guarded coverage fixtures)."
     },
     "tests/depth_and_diagnostics.rs": {
       "class": "Contract",
@@ -734,9 +734,8 @@
       "note": "Contract tests for json_roundtrip_census."
     },
     "tests/json_serializers_disagree.rs": {
-      "class": "Known-defect",
-      "note": "Known defect recorded by json_serializers_disagree; remove after the documented fix.",
-      "removal_condition": "Unify Float serialization so integral floats keep a decimal point and remove the disagreement assertions."
+      "class": "Contract",
+      "note": "D292 closure contract: JsonValue::{Int,Float} preserves integer precision and keeps a decimal point for finite Float serialization so flow and common JSON serializers agree."
     },
     "tests/json_utf8_strings.rs": {
       "class": "Contract",
@@ -925,6 +924,10 @@
     "tests/method_group_min_arity_audit.rs": {
       "class": "Contract",
       "note": "Contract tests for method_group_min_arity_audit."
+    },
+    "tests/midend_backend_rewrite_test_migration.rs": {
+      "class": "Contract",
+      "note": "M0 midend/backend rewrite migration ledger guard: schema, Git baseline reconciliation, classification and frontend ledger linkage."
     },
     "tests/migrate_v2_skeleton.rs": {
       "class": "Contract",
@@ -1721,10 +1724,7 @@
       "class": "Regression",
       "note": "R1-6 Fix Round 3 proves incremental document edits update the v2 formatter CST consumed by LSP formatting."
     },
-    "tests/lsp_transport_and_json.rs::d371_big_integers_lose_precision_because_number_is_f64": {
-      "class": "Characterization",
-      "note": "Records the current f64 JSON number precision limit; not a language contract."
-    },
+
     "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths": {
       "class": "Regression",
       "note": "Task 65 regression for ignoring backticked tokens inside parenthetical Files annotations while still enforcing real paths."

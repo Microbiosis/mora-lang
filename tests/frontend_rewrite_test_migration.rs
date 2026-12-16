@@ -22,7 +22,7 @@ const BASELINE_COMMIT: &str = "31f481402081e9bfb46c610f456c04255259ebce";
 const BASELINE_PASSED: u64 = 2_173;
 const BASELINE_UNIX_ONLY: u64 = 3;
 const BASELINE_ALL_NON_IGNORED: u64 = BASELINE_PASSED + BASELINE_UNIX_ONLY;
-const EXPECTED_NEW_PASSED: u64 = 2830;
+const EXPECTED_NEW_PASSED: u64 = 2837;
 const EXPECTED_ALL_NON_IGNORED: u64 = EXPECTED_NEW_PASSED + BASELINE_UNIX_ONLY;
 const LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const NAMING_CONVENTION: &str = "<repo-relative-path>::[<nested-mod>::...]<fn_name>";
@@ -417,17 +417,7 @@ fn string_field(object: &BTreeMap<String, JsonValue>, key: &str) -> Result<Strin
 }
 
 fn json_i64(value: &JsonValue) -> Option<i64> {
-    let JsonValue::Number(number) = value else {
-        return None;
-    };
-    if !number.is_finite()
-        || number.fract() != 0.0
-        || *number < i64::MIN as f64
-        || *number >= 9_223_372_036_854_775_808.0
-    {
-        return None;
-    }
-    Some(*number as i64)
+    value.as_i64()
 }
 
 fn strip_comments_and_strings(src: &str) -> String {

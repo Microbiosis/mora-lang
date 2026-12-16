@@ -1,0 +1,6 @@
+// M0-5 probe: int()/float() and scalar/tensor/kernel conversion boundaries.
+let big = 9007199254740993i
+let as_float = float(big)
+let back = int(as_float)
+let c = 1e19 as int
+print(as_float, back, c)

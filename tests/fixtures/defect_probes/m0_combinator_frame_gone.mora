@@ -1,0 +1,5 @@
+// M0-5 probe: List.map/filter/reduce must lower to plain MIR CFG with CombinatorFrame == 0.
+let xs = [1, 2, 3]
+let ys = xs.map(fn(x) => x + 1).filter(fn(x) => x > 2)
+let total = ys.reduce(fn(a, b) => a + b, 0)
+print(total)

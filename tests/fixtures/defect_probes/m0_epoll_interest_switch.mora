@@ -1,0 +1,5 @@
+// M0-5 probe: Linux epoll per-fd interest switch must handle ADD/MOD/DEL.
+// Current reactor misses MOD and does not DEL cleared masks (M1-4).
+let listener = tcp_listen("127.0.0.1:0")
+let stream = tcp_connect(listener.addr())
+print(listener, stream)

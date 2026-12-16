@@ -1,0 +1,18 @@
+// M0-2 microbenchmark: method dispatch through a trait impl.
+struct Counter { value: int }
+trait Adder {
+  fn add(self, n: int) -> int
+}
+impl Adder for Counter {
+  fn add(self, n: int) -> int {
+    return self.value + n
+  }
+}
+let c = Counter(value = 1)
+let mut acc = 0i
+let mut i = 0i
+while i < 200000i {
+  acc = acc + c.add(i)
+  i = i + 1i
+}
+print("sum =", acc)

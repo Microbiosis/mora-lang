@@ -26,8 +26,8 @@ pub fn folding_range_v3(docs: &HashMap<String, DocumentState>, params: &Value) -
             .iter()
             .map(|(start, end)| {
                 let mut range = BTreeMap::new();
-                range.insert("startLine".to_string(), Value::Number(*start as f64));
-                range.insert("endLine".to_string(), Value::Number(*end as f64));
+                range.insert("startLine".to_string(), Value::Int(*start as i64));
+                range.insert("endLine".to_string(), Value::Int(*end as i64));
                 Value::Object(range)
             })
             .collect(),

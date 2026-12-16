@@ -769,18 +769,13 @@ fn json_string<'a>(value: &'a JsonValue, context: &str) -> Result<&'a str, AnyLi
 }
 
 fn json_usize(value: &JsonValue, context: &str) -> Result<usize, AnyLintError> {
-    let JsonValue::Number(number) = value else {
+    let JsonValue::Int(value) = value else {
         return Err(AnyLintError::from(format!(
             "{context} must be a nonnegative integer"
         )));
     };
-    if !number.is_finite() || number.fract() != 0.0 || *number < 0.0 || *number > usize::MAX as f64
-    {
-        return Err(AnyLintError::from(format!(
-            "{context} must be a nonnegative integer"
-        )));
-    }
-    Ok(*number as usize)
+    usize::try_from(*value)
+        .map_err(|_| AnyLintError::from(format!("{context} must be a nonnegative integer")))
 }
 
 fn required<'a>(

@@ -2,7 +2,7 @@
 
 > **Status**: Descriptive（实施计划，非契约）
 >
-> **Decision**: [ADR-midend-backend-rewrite](decisions/midend-backend-rewrite.md)（Status: Proposed；Owner 批准启动 M0 后转 Accepted）
+> **Decision**: [ADR-midend-backend-rewrite](decisions/midend-backend-rewrite.md)（Status: Accepted；2026-12-16 Owner 批准启动 M0）
 >
 > **Date**: 2026-12-16
 >
@@ -10,13 +10,13 @@
 >
 > **形式化验证**: `formal/mora_midend/`（Lean 4；`lake build` 全绿、零 `sorry`；任务 ID、验收项与不变量由 `check_coverage.py` 与计划文本对齐）
 >
-> **性质**: 本计划是经 Owner 方向性意见 DF / GH / GN / GC 四路只读审计交叉复核后整理成的单一文本计划；所有条款以 Owner 明确批准启动 M0 并将 ADR 转 Accepted 后生效。除本计划、Proposed ADR 与 `docs/README.md` 索引外，仓库尚未启动实现。
+> **性质**: 本计划是经 Owner 方向性意见 DF / GH / GN / GC 四路只读审计交叉复核后整理成的单一文本计划；Owner 已于 2026-12-16 明确批准启动 M0 并将 ADR 转 Accepted（批准证据见 ADR 头部 Approval），Phase M0 进入实施。
 
 ---
 
 ## 0. 决策（Proposed Locked Decisions）
 
-> **治理规则**：下表中的决策来自 Owner 给出的方向性意见，在 Owner 明确批准启动 M0 并记录批准证据前仍为 Proposed；任何 Descriptive 文档不得替 Owner 作已确认声明。
+> **治理规则**：下表中的决策来自 Owner 给出的方向性意见；批准前为 Proposed，Owner 于 2026-12-16 批准启动 M0 并记录批准证据后随 ADR 转 Accepted。任何 Descriptive 文档不得替 Owner 作已确认声明。
 
 | 编号 | 议题 | 结论 | 关键联动 |
 |---|---|---|---|
@@ -129,6 +129,7 @@
 - **workspace 与最小骨架时点**：M2a 先建立最小 0 外部依赖 workspace 骨架——`crates/mora-rt-common`（纯数据 + 最小共享叶子）与 `crates/mora-rt` 最小骨架（`rt_abi` 的 `mora_rt_program_load` + 最小 `rt_exec` 校验装载路径，`rlib+staticlib`），根 crate 改为 workspace member；M4 扩展 `crates/mora-rt-common` 其余共享叶子、新增 `crates/mora-asm`、完成 `crates/mora-rt` 6 子层拆分与最终物理布局，并把过渡解释器迁至 `src/interp/**`。
 - **装载合同**：backend 将只读 `ModuleImage`（含 metadata/MirType 表/VTable/Impl/Kernel/Dag 描述符/调试段）嵌入产物只读段；程序入口把 `(ptr, len, abi_version)` 交给 `rt_abi` 的 `mora_rt_program_load`；**`rt_exec` 是唯一装载者**，一次性校验 magic/ABI 版本/校验和/段边界/对齐并安装只读表与索引；运行期不做字符串解析、不持有 `mir::ControlProgram`。
 - **错误边界（MoraError 拆分）**：M2a–M3 期间 `src/error.rs` 维持现有编译器面向形态；**M4 执行拆分**：纯运行期/IO/任务/CLI 边界错误 `MoraError`/`MoraResult`（不含 `Diagnostic`/`TypeError`/`Span`）迁至 `crates/mora-rt-common`，`src/error.rs` 仅直接 re-export；编译器面向变体与方法（`TypeckDiagnostics`/`Spanned`/`from_type_error` 等）迁至根 `common` 的 `CompilerError`（`src/common/compiler_error.rs`）；迁移全部调用点并同步白名单（`error` 行在 M4 才切换到 `error`、`mora-rt-common`）。
+- **装载合同（M0 冻结）**：`rt_exec` 是唯一装载者，`rt_abi` 仅薄入口；精确签名 `pub extern "C" fn mora_rt_program_load(image: *const u8, len: usize, abi_version: u32, out_handle: *mut *const LoadedProgram) -> i32;`，返回 0 或稳定负码 `-1 AlreadyLoaded / -2 BadMagic / -3 BadAbi / -4 BadChecksum / -5 BadLength / -6 Misaligned / -7 Bounds`；校验顺序固定为已装载状态→空参/零长→magic（`0x4D52` = `MR`）→ABI（入参、镜像头与 `TargetAbiKey`）→FNV-1a 校验和→声明长度→对齐→段目录边界；成功一次性安装只读表、写 `out_handle`，失败不改状态，第二次装载必返 `AlreadyLoaded`，无卸载/重装。
 
 ---
 
@@ -143,6 +144,7 @@
 - 去糖与组合帧清除：M2b 将 `List.{map,filter,reduce}`、`Struct` 缺省字段求值、`!=` 展开为普通 MIR CFG/直接调用；`NoGrad`/AD tape/水位线回调降为显式 MIR 守卫/状态机；`CombinatorFrame` 清零；**严禁 Mora 闭包经 `rt_abi` C 栈帧穿越 `handle`/`perform`**。
 - `defer` 展开为 MIR normal/error 双路径 landing-pad，废除 `CallFrame::DeferDrain`；可失败函数采用固定双寄存器错误返回 ABI `(err_tag_or_ptr, payload)`；**严禁跨 `rt_abi` `extern "C"` 使用 Rust panic 栈展开**。
 - `MORABC02` `BYTECODE_VERSION = 9`（codec 与守卫双常量一致）；v6/v7/v8 在载荷解码前以稳定错误拒绝；确定性 LEB128 + FNV-1a；`.morac` 仅 v9 模块 IR 缓存；`encode_package`/`decode_package`/`CompiledProgram` 等终态签名与 CLI 语义在 M0 完成定义（§5 M0-3）中给出迁移或移除定义。
+- **完整 v9 schema（M0 冻结于 ADR §4.5）**：固定 64 字节头（`magic=MORABC02`、`version=9`、`flags=0`、`header_size=64`、`total_len`、`section_count`、16 字节 `TargetAbiKey`、`payload_checksum` FNV-1a 64、段目录偏移、`root_module_id`、保留 0）；段目录 6 个冻结 tag（`ModuleMetadata`/`MirTypeTable`/`FunctionBodies`/`DebugSpanTable`/`ModuleExports`/`ModuleImageAbiDescriptor`）；section 5 `ModuleExports` 用 `ModuleId`/`ExportSlot` 静态链接且无路径字符串解析；`MirTypeTable` 含布局/效应/CallingConv/静态张量；`ModuleMetadata` 含 `StructMeta`/`EnumMeta(EnumId,u16)`/`TraitMeta+VTableLayout`/`ImplTable`/`TypeAlias`/`KernelProgram`/`EinsumPlan`/`DagBlueprint`；`FunctionBodies` 冻结全部 v9 opcode/操作数/保留区间（新增 `MakeTuple`/`TupleProj`/`NumericCast`/`BinarySpec`/`CallStatic`/`CallBuiltinMethod`/`CallDynTrait`/`FieldAssignSlot`/`ProjectFieldSlot`/`EvalEinsum`/`ExecStaticDag`/`DebugSpan`/`DeferLandingPad`，删除旧动态/注册指令）；`DebugSpanTable` 与 `ModuleImageAbiDescriptor` 冻结；旧 `Call`/`ModuleCall`/`FieldAssign`/`ProjectField`/`PushDefer` 分别由 `CallStatic`/`CallBuiltinMethod`/`CallDynTrait`/`CallBuiltinModule`/`FieldAssignSlot`/`ProjectFieldSlot`/`DeferLandingPad` 取代且不保留旧 opcode。M2–M5 只实现/填充，改布局须 ADR amend。
 
 ### 4.2 效应状态机与调用约定
 
@@ -165,12 +167,16 @@
 - **规模与守卫**：`src/runtime/**` 与全核心/`backend`/`crates/**` 每文件有效行 ≤2000；删除扁平 `RUNTIME_BASELINE`；`core_architecture_guard` 扩展扫描 workspace、13 逻辑层、Runtime 6 子层、ABI 边界与 `target_file` 真实读取/`test_support` 隔离。
 - **并发/I/O**：runtime 核心非顶层 `scheduler.block_on == 0`；effectful builtin 全走 `CallAction::AwaitFuture`/`VmYield::AwaitFuture`；修复 `sleep` 被 `eval_pure_builtin` 抢先同步；阻塞任务走有界线程池；`epoll` 完整 `ADD/MOD/DEL` 状态机与 fd 级兴趣表；scheduler/poller/profiler 去进程级 `OnceLock`；`mora test --jobs` 注入独立实例；长算子接入 `TaskContext` 取消检查点。
 
-### 4.5 M6c Linker Contract（M0 ADR 冻结）
+### 4.5 M6c Linker Contract（M0 冻结于 ADR §5）
 
-- per-target 允许的系统动态库/import 白名单与最低版本（Windows Win32/ucrt、Linux libc/libm、macOS libSystem）；入口/CRT 由精简 stub 提供（`_start`/`mainCRTStartup`/`_main` 调用 `mora_program_entry`，初始化 OS/TLS/heap/scheduler 后调用 `mora_rt_program_load`）。
-- 明确 TLS 模型、支持的 relocation 种类（含 ASLR/base reloc）、展开表（Win x64 `.pdata`、SysV `.eh_frame`、Mach-O compact unwind/LSDA）以及 `StackMap`/`DebugLineTable` 的 Mora 栈回溯；macOS 明确 chained fixups 与 arm64 纯 Rust ad-hoc `LC_CODE_SIGNATURE`。
-- stub 由 `crates/mora-rt` 按目标/ABI 构建并随 `mora` 发布内嵌/配套分发；校验 target triple/ABI 版本/指针宽度/字节序/min OS；缺失或未知符号 fail closed。用户侧 0 外部 C 工具链；开发期系统链接器仅作对拍 oracle。
-- 平台分级：Tier 1 x86-64 Windows（本机可实跑）、Tier 2 x86-64 Linux、Tier 3 aarch64 Linux/macOS；Tier 2/3 无 runner 时标 `blocked-on-runner`，不得在 Windows 上宣称全格式绿灯。
+- **允许系统库/import 白名单与最低版本**：Tier 1 `windows-x86_64` 仅 `kernel32.dll`/`ucrtbase.dll`/`ws2_32.dll`/`bcrypt.dll`（≥ Windows 10 1809 `10.0.17763`）；Tier 2 `linux-x86_64` 与 Tier 3 `linux-aarch64` 仅 `libc.so.6`/`libm.so.6`（glibc ≥ 2.31，解释器分别为 `/lib64/ld-linux-x86-64.so.2`、`/lib/ld-linux-aarch64.so.1`）；Tier 3 `macos-aarch64` 仅 `libSystem.B.dylib`（≥ macOS 11.0，`LC_LOAD_DYLINKER=/usr/lib/dyld`）。每目标符号级白名单已逐项冻结在 ADR §5（`crates/mora-rt` 版本化数据表镜像该清单），表外符号/库/序号导入 fail closed；GPU 驱动只允许运行期白名单动态查找（`nvcuda.dll`/`vulkan-1.dll` 或 `libcuda.so.1`/`libvulkan.so.1` 或 Metal framework），非链接期导入。
+- **入口/CRT**：stub 提供 `mainCRTStartup`（PE 入口）/ `_start`（ELF x86-64、aarch64）/ `_main`（Mach-O `LC_MAIN`），统一初始化 OS/堆/TLS/scheduler 后调用 `mora_rt_program_load` 与 `mora_program_entry`；不依赖 `crt1.o`/`MSVCRT`。
+- **TLS 模型**：Windows x64 静态 `.tls` + `IMAGE_TLS_DIRECTORY64` 回调 + 动态 `TlsAlloc` 槽；Linux x64/aarch64 initial-exec `PT_TLS`；macOS aarch64 TLV（`__thread_vars`/`__thread_data`/`__thread_bss` + libSystem `tlv_get_addr`）。
+- **relocation（含 ASLR/base reloc）**：Windows x64 COFF `ABSOLUTE/ADDR64/ADDR32/ADDR32NB/SECREL/SECTION/REL32/REL32_1..5` + `.reloc DIR64/ABSOLUTE`（ASLR）；Linux x64 PIE `ET_DYN` 支持 `R_X86_64_{NONE,64,PC32,PLT32,GOTPCREL,GOTPCRELX,REX_GOTPCRELX,32,32S,16,PC16,8,PC8,COPY,GLOB_DAT,JUMP_SLOT,RELATIVE}`；Linux aarch64 PIE 支持 `R_AARCH64_{NONE,ABS64,ABS32,PREL32,ADR_PREL_PG_HI21,ADD_ABS_LO12_NC,LDST64_ABS_LO12_NC,JUMP26,CALL26,RELATIVE,GLOB_DAT,JUMP_SLOT}`；macOS aarch64 PIE 支持 `ARM64_RELOC_{UNSIGNED,BRANCH26,PAGE21,PAGEOFF12,GOT_LOAD_PAGE21,GOT_LOAD_PAGEOFF12}` + `LC_DYLD_CHAINED_FIXUPS`（`DYLD_CHAINED_PTR_64_OFFSET`）+ `LC_DYLD_EXPORTS_TRIE`。
+- **展开表与栈回溯**：Win x64 `.pdata`（`RUNTIME_FUNCTION`+`UNWIND_INFO`）；Linux x64/aarch64 `.eh_frame`+`.eh_frame_hdr`；macOS aarch64 `__TEXT,__unwind_info` compact unwind + LSDA（无 C++ 异常）；四种目标均由 `StackMap`+`DebugLineTable` 驱动 `MoraStackTrace`；不跨 `rt_abi` 使用 Rust panic 展开。
+- **macOS 签名**：aarch64 Mach-O 纯 Rust 生成 ad-hoc `LC_CODE_SIGNATURE` superblob（CodeDirectory、SHA-256、4 KiB 页哈希、`CS_ADHOC`、16 字节对齐）。
+- **stub 打包**：`crates/mora-rt` 按 `TargetAbiKey` 构建 stub；宿主内嵌进 `mora`，交叉目标放 `lib/mora/stubs/<target-abi-key>/mora_rt_stub.bin` 附 SHA-256 清单；校验 target/ABI/指针宽度/字节序/min OS/符号表哈希，缺失/未知/不匹配 fail closed；用户侧 0 外部 C 工具链；系统链接器仅 `MORA_LINKER_ORACLE=system` 测试 oracle。
+- **平台分级**：Tier 1 `windows-x86_64` 本机可实跑；Tier 2 `linux-x86_64`；Tier 3 `linux-aarch64`/`macos-aarch64`；无 runner 时标 `blocked-on-runner`，Windows 上不宣称全格式绿灯。
 
 ### 4.6 AI-Native 计算图与设备
 
@@ -179,13 +185,23 @@
 - `kernel_bounds` 扩展全局 `buf<T>`（omega 证明 + 未证点设备端 fail-closed trap，CPU/PTX/SPIR-V/MSL 四端一致）；CUDA 动态 SM target；launch 标量/dtype 不截断；`native_jit` 结构等价键 + 有界容量淘汰；`compute_dag` 真实逐节点/融合核计时；`fin<N>`/`where`/资源配额证明进入 IR/运行时守卫；`int()/float()`/tensor/kernel/distributed 标量统一 `common/numeric_cast`。
 - `std/nn/layers.mora` 去除 `DynTensor/unpack/assert` 静态边界；`std/nn/serving.mora` 应用协议迁出至 `std/serve` 或组合层（M7）；`std/{sync,io,os}.mora` 收紧 `any`；核心 0 HTTP/MCP 符号。
 
-### 4.7 CLI 与产物语义
+### 4.7 CLI 与产物语义（M0-3 冻结终态；规范正本 ADR §8）
 
-- `mora run`/`mora test`/`mora profile`/`mora bench` 默认 `OptLevel::Basic`；M7 后统一走原生 W^X，不再走字节码 VM。
-- `mora build -o` 默认 `OptLevel::Aggressive`；产出真原生 PE/ELF/Mach-O 可执行文件（自研绑定 + `mora_rt_stub`），0 `MORABC02TAIL`；不依赖系统 C 工具链。
-- `mora build --emit-bc` / `.morac` / `mora a.morac`：v9 仅作为模块级 IR/元数据确定性缓存；M7 后不再直接解释执行；存废与迁移方案在 M0-3 定案并写入 CHANGELOG/spec。
-- `execute_program`/`run_main_task`/`CompiledProgram`：过渡期仅作 IR-following VM oracle；终态为原生后端入口；M7 移除旧入口；测试经后端无关门面分批迁移。
-- `MORABC02` v8 及更早：载荷解码前拒绝；`Value::{Cons,Compose,Partial,Curry}`、`MergeStrategy`、`EvalAssert`/`Aggregate` 经 `mora-spec.md` 核定后清退/下沉 `std/testing`；`common::json::JsonValue` 拆 `Int(i64)`/`Float(f64)`；`runtime` 模块路径直接迁移不保留兼容 re-export。
+| 项目 | 单一终态决定 | 迁移路径 / 时点 |
+|---|---|---|
+| `mora run`/`mora test`/`mora profile`/`mora bench` | 默认 `OptLevel::Basic`；`--opt=0/1/2` 覆写；优先级 `--opt` > `MORA_OPT` > 命令默认；M7 后统一原生 W^X，不再走 VM | M3-4 接默认级；M6 W^X；M7 移除 VM 路径；同步文档 |
+| `mora build -o` | 默认 `OptLevel::Aggressive`；真原生 PE/ELF/Mach-O（自研绑定 + `mora_rt_stub`），0 `MORABC02TAIL`、0 前端/LSP/VM 符号、0 外部 C 工具链 | M6 原生绑定；M7 默认切换并删除旧字节码拼接 |
+| `mora build --emit-bc` / `.morac` / `mora a.morac` | `--emit-bc` 保留但仅输出 v9 非可执行 `.morac` 模块缓存；`--bytecode` 别名与 `mora a.morac` 直接执行 M7 移除（退出码 2 + 稳定提示 `MORABC02 v9 module cache is not directly executable; compile the source with mora run/build`） | M2a 切 v9；M2–M6 VM oracle 仅对拍读 v9；M7 移除直接执行；同步 spec/README/CHANGELOG |
+| `encode_package`/`decode_package`/`ModulePackage`/`CodecError` | `pub(crate) fn encode_package(pkg: &ModulePackage) -> Result<Vec<u8>, CodecError>;`、`pub(crate) fn decode_package(data: &[u8]) -> Result<ModulePackage, CodecError>;`；`ModulePackage { target_abi_key: TargetAbiKey, entry: ModuleId, modules: BTreeMap<ModuleId, ModuleIr> }`；`CodecError::{Serialization(String), Verify(VerifyError), UnsupportedVersion { found, expected }}`；v6/v7/v8 载荷解码前返 `UnsupportedVersion` | M2a 硬切 v9；`tests/bytecode_v7.rs`→`tests/bytecode_v9.rs`；M4 守卫双常量 9 |
+| `verify_program`/`verify_module_ir`/`VerifyError` | `pub fn verify_program(program: &LinkedPackage) -> Result<(), VerifyError>;`、`pub fn verify_module_ir(module: &ModuleIr) -> Result<(), VerifyError>;`；验证 CFG/SSA/MirType/Layout/Target/CallingConv/EffectRow/元数据/导出/Perceus/DebugSpan；`VerifyError` 前缀固定 `verify error: `、诊断类别 `verify` 非 `parse`、退出码 2 | M2 引入新验证器；旧 `ControlProgram` 校验改名 `verify_control_program` 仅 oracle；M7 删除并同步 `LOCKED_SIGNATURES` |
+| `CompiledProgram` / `backend::compile_program` | `pub struct CompiledProgram { pub program: LinkedPackage, pub debug_spans: DebugSpanTable, pub target_abi: TargetAbiKey }`；`src/backend/api.rs` 入口 `pub fn compile_program(program: &CompiledProgram, options: &BackendOptions) -> Result<BackendArtifact, BackendError>;`（`BackendOptions { mode: BackendOutputMode, opt: OptLevel }`，`BackendOutputMode::{WxMemory, NativeExecutable}`，`BackendArtifact` 提供代码/入口、`DebugLineTable`、`StackMapTable`）；`app`→`mir` 路径引用 0 | M2 改携带 `LinkedPackage`；M2–M6 interp 适配；M4-6 接 app→backend 并切守卫；M7 删除旧 `typed_hir`/`control`/`module_map`/`precompiled_modules` 入口 |
+| `execute_program`/`run_main_task` | 冻结原签名至 M7（`pub fn execute_program(prog: Arc<ControlProgram>, core: &mut CoreRuntime) -> MoraResult<(Value, ModuleGlobals)>;` 与 `pub fn run_main_task(prog: Arc<ControlProgram>, globals: ModuleGlobals, core: &mut CoreRuntime) -> MoraResult<Value>;`）；仅 IR-following VM oracle，终态由原生后端取代，M7 删除且无第二执行循环 | M4/M5 建后端无关测试门面并分批迁移固定 grep 判据测试面；M7 `LEGACY_SYMBOLS`/`LOCKED_SIGNATURES` 0 残留 |
+| `MORA_OPT`/`--opt` | `MORA_OPT` 仅无 `--opt` 时生效，仅接受 `0/1/2`（非法配置错误退出 2）；命令默认取代库默认环境回退；`mora --check` 固定 `OptLevel::None` | M3-4 CLI 显式 per-command 解析并更新测试 |
+| `MORA_DISABLE_NATIVE_JIT` | 仅关闭动态 `rt_compute::tensor_jit`；`1`/`true` 禁用，未设/`0`/`false` 启用，其他值配置错误退出 2；禁用时一次 stderr 告警走通用张量回退；不影响静态 W^X/AOT | M5-4 `tensor_jit` 拆分后接线并测试；同步文档 |
+| `MORA_ALLOW_GPU_EMULATION`/`--allow-cpu-emulation`/`emulated` | 默认严格 fail-closed（无真卡/驱动/不支持 dtype/device 直接报错）；仅 `MORA_ALLOW_GPU_EMULATION=1`、`--allow-cpu-emulation` 或显式 `emulated` 设备选择 CPU 仿真并一次 stderr 告警；旧 `MORA_FORCE_CPU_EMULATION` 删除 | M5-3/M5-5 实现 DeviceBackend v2 与四端边界并迁移测试；M5 删旧变量 |
+| `std/nn/serving.mora` | 应用协议迁出至 `std/serve` 或组合层，时点固定 M7 | M7 迁出并更新 `std/manifest.json`/测试 |
+
+- 其余冻结项：`MORABC02` v8 及更早载荷解码前拒绝；`Value::{Cons,Compose,Partial,Curry}`、`MergeStrategy`、`EvalAssert`/`Aggregate` 经 `mora-spec.md` 核定后清退/下沉 `std/testing`；`common::json::JsonValue` 拆 `Int(i64)`/`Float(f64)`（M0-5 完成）；`runtime` 模块路径直接迁移不保留兼容 re-export；`MoraError`/`CompilerError` 拆分见 §3.2 与 ADR §3.1。
 
 ---
 
@@ -198,7 +214,7 @@
 ### Phase M0：契约立项、基线钉桩、探针扩充与 D292 收口
 
 - **M0-1 治理留痕与 ADR 定稿**：记录 Owner 明确批准启动 M0 的证据后把 ADR 从 `Proposed` 转 `Accepted`；Descriptive 文档不得自行写“Owner 已确认”。
-- **M0-2 基线与阈值**：钉桩干净 `3fe7120`（或批准时指定 commit）的工具链/硬件/编译/全量测试/内存/体积/微基准；固定 grep 判据实测迁移面；钉死 B18 每类负载下界 + 几何平均 + 体积/内存上限的单一数值阈值。
+- **M0-2 基线与阈值**：基线实测已落盘 [2026-12-16-midend-backend-rewrite-baseline.md](superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md)（产品锚定 `3fe7120`、文档 HEAD `ebd8745`；含工具链/硬件/release 构建/六旗舰示例/单二进制/固定 grep 实测/四次微基准×3；全量 `--all-targets` 因 D 盘余量 62.7 GB 低于既有 ~104 GB pdb 风险且未获单独 Owner 同意，已如实登记为 blocker，不宣称全量通过）。B18 单一数值阈值已钉死：每类负载下界 `tight_loop ≤ 628.8 ms`、`tail_recursion ≤ 58.0 ms`、`method_dispatch ≤ 302.7 ms`、`f32_dag ≤ 145.0 ms`，四类几何平均 `≤ 166.7 ms`；`mora` release 二进制与 `mora build -o` 单二进制各 `≤ 16,777,216 bytes`；示例峰值内存 `≤ 268,435,456 bytes`；所有阈值须与正确性输出/退出码同时满足。
 - **M0-3 契约定稿**：逐条定案 §4.7 CLI/API 终态（含 `encode_package`/`decode_package`/`CompiledProgram`/`execute_program`/`run_main_task`/`verify_program` 与 `MORA_OPT`/`MORA_DISABLE_NATIVE_JIT`/`MORA_ALLOW_GPU_EMULATION` 口径）；冻结完整 v9 schema（含 `DebugSpanTable`/`ExecStaticDag`/`CallingConv`/`ModuleMetadata`/ABI 描述符/预留字段）；定案 §3.2 数据归属、`MoraError` 拆分方案与装载合同；冻结 M6c Linker Contract（§4.5）；`std/nn/serving.mora` 迁出时点固定为 M7。
 - **M0-4 白名单与守卫预演**：定稿 §3.1 完整 13 层 + 共享 crate + 过渡 `interp` 白名单表文本；产出守卫预演/负例清单（M0 仍按现行 12 层保持 `core_architecture_guard` 全绿；M4 切换并强制）。
 - **M0-5 探针、迁移台账与 D292**：扩充中后端探针 manifest（`p13`、算术 `v3_18`、深非尾递归、GPU 全局越界、JIT 结构键、DAG 真实计时、epoll 兴趣切换、`Tuple`/嵌套左值/模块单次初始化/`fin`/`where`/数值转换、`CombinatorFrame` 消失、`p4` 抢占/取消等）；建立 `tests/midend_backend_rewrite_test_migration.json` 并与 `test_classification.json`/`frontend_rewrite_test_migration.json` 联动；按 `LD-8` 扩展 `JsonValue::{Int,Float}`、更新 LSP 整数字段、清零 `D292`/`d371`；`p13` 仅在 M1b 关闭。
@@ -291,7 +307,7 @@
 | **B15** | 解释器 VM 彻底退役与单一原生后端守卫 | `tests/core_architecture_guard.rs` + 静态符号/路径扫描 | 根 crate rt_interp 与旧 bundle 彻底删除、crates/mora-rt 0 改动、唯一经 src/backend/** 执行、0 第二执行器/回退开关、LEGACY_* 0 残留、Normative 已修订 / 残留第二解释器或旧符号 |
 | **B16** | 错误诊断、原生 MoraStackTrace 与 Known-defect | `tests/runtime_stack_trace.rs` + `tests/json_serializers_disagree.rs` | 原生运行期错误精确 (file,line,col,fn)、D292 与 p13 归零、领域错误结构化、VerifyError 不误标 parse、defer 错误路径清理正确 / Known-defect 残留或误导前缀 |
 | **B17** | 全量门禁、零依赖与文档/台账同步 | fmt / clippy -D warnings / cargo test --all-targets -j 1 --no-fail-fast / lsp_smoke / core_architecture_guard / agent_context_authority / doc_link_hygiene / conformance_matrix / std_library_* | 全部 exit 0、0 failed/0 warning、Cargo.lock 0 外部 crate、核心 0 协议符号、新 ADR/计划/README/spec/contract/架构图/CHANGELOG/测试分类/迁移台账同步、伪自举冻结 / 任一门禁失败或漂移 |
-| **B18** | 性能、内存、体积与旗舰示例基线 | `scripts/measure_example_memory.ps1` + M0 微基准 + 6 个 examples/*.mora | 6 旗舰示例全 PASS；通用控制流/紧循环/尾递归/方法分派达到 M0 钉死单一数值阈值（每类负载下界 + 几何平均）；体积与峰值内存不超过 M0 固定上限 / 任一负载低于阈值或示例失败 |
+| **B18** | 性能、内存、体积与旗舰示例基线 | [M0-2 基线文档](superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md) + `scripts/measure_example_memory.ps1` + `tests/fixtures/midend_bench/*.mora` + 6 个 examples/*.mora | 6 旗舰示例全 PASS；四次微基准达单一数值下界：`tight_loop ≤ 628.8 ms`、`tail_recursion ≤ 58.0 ms`、`method_dispatch ≤ 302.7 ms`、`f32_dag ≤ 145.0 ms`，四类几何平均 `≤ 166.7 ms`；release `mora`/单二进制各 `≤ 16,777,216 bytes`；峰值内存 `≤ 268,435,456 bytes`；正确性输出/退出码一致 / 任一负载低于阈值、体积/内存超限或示例失败 |
 
 ---
 

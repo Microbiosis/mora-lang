@@ -1,0 +1,4 @@
+// M0-5 probe: fin<N> static bounds and widening into IR/runtime guards.
+let head: fin<4> = fin<4>(1)
+let wide: fin<8> = head
+print(head, wide)

@@ -1,0 +1,86 @@
+{
+  "schema_version": 2,
+  "baseline_commit": "3fe712064b3965f2d08cd5277130ca19cdd47aeb",
+  "naming_convention": "<repo-relative-path>::[<nested-mod>::...]<fn_name>",
+  "reset_date": "2026-12-16",
+  "reset_authority": "docs/midend-backend-rewrite-migration-plan.md §5 M0-5 (M0 baseline migration ledger against product baseline 3fe7120)",
+  "entries": [
+    {
+      "test_name": "tests/json_serializers_disagree.rs::d292_lsp_serializer_drops_the_decimal_point",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/json_serializers_disagree.rs::d292_lsp_serializer_keeps_the_decimal_point",
+      "reason": "M0-5 D292: common::json Float now keeps a decimal point; rename the test to assert the fixed contract.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/json_serializers_disagree.rs::d292_the_two_serializers_disagree_on_integral_float",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/json_serializers_disagree.rs::d292_the_two_serializers_agree_on_integral_float",
+      "reason": "M0-5 D292: flow::json and common::json now agree on 6.0 wire format; rename the test accordingly.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/lsp_transport_and_json.rs::d371_big_integers_lose_precision_because_number_is_f64",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/lsp_transport_and_json.rs::d371_big_integers_preserve_precision_with_int_variant",
+      "reason": "M0-5 D371: JsonValue::Int(i64) preserves big integers; rename the characterization into a precision-preserving contract test.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/json_serializers_disagree.rs::d292_int_and_float_round_trip_without_type_downgrade",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M0-5 D292: covers Int/Float round-trip, big integer precision, and non-finite Float serialization.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_arithmetic_matches_expected_counts",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: validates midend migration ledger arithmetic against fixed baseline counts.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_reconciles_live_tests_against_baseline",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: reconciles live repository tests against product baseline 3fe7120 through git.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_rejects_unregistered_changes",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: negative reconciliation cases reject unregistered additions, removals, and stale entries.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_validates_schema_and_entry_rules",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: validates ledger schema fields, duplicate detection, categories, added_kind, and replacement rules.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_links_classification_and_frontend_ledger",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: verifies linkage with test_classification.json and frontend_rewrite_test_migration.json.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/midend_backend_rewrite_test_migration.rs::midend_ledger_loader_rejects_invalid_inputs",
+      "category": "added",
+      "added_kind": "migration_test",
+      "reason": "M0-5: loader rejects malformed ledger schemas using TempDir fixtures.",
+      "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/defect_probe_gates.rs::probe_manifest_has_exactly_seventy_classified_entries",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/defect_probe_gates.rs::probe_manifest_has_exactly_eighty_three_classified_entries",
+      "reason": "M0-5: probe corpus expanded from 70 to 83 entries with static-guarded coverage fixtures.",
+      "related_item": "Task M0-5"
+    }
+  ]
+}

@@ -142,8 +142,8 @@ pub(crate) fn lsp_range(text: &str, range: ByteRange) -> JsonValue {
     let (end_line, end_character) = positions.position(range.end);
     let point = |line, character| {
         let mut value = BTreeMap::new();
-        value.insert("line".to_string(), JsonValue::Number(line as f64));
-        value.insert("character".to_string(), JsonValue::Number(character as f64));
+        value.insert("line".to_string(), JsonValue::Int(line as i64));
+        value.insert("character".to_string(), JsonValue::Int(character as i64));
         JsonValue::Object(value)
     };
     let mut value = BTreeMap::new();
@@ -184,10 +184,10 @@ pub fn char_to_utf16_col(line: &str, col: usize) -> usize {
 }
 
 /// 创建 LSP completion item。
-pub(crate) fn make_completion(label: &str, kind: f64, detail: Option<&str>) -> JsonValue {
+pub(crate) fn make_completion(label: &str, kind: i64, detail: Option<&str>) -> JsonValue {
     let mut m = BTreeMap::new();
     m.insert("label".to_string(), JsonValue::String_(label.to_string()));
-    m.insert("kind".to_string(), JsonValue::Number(kind));
+    m.insert("kind".to_string(), JsonValue::Int(kind));
     if let Some(d) = detail {
         m.insert("detail".to_string(), JsonValue::String_(d.to_string()));
     }

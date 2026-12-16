@@ -13,12 +13,20 @@ fn parser_preserves_primitives_numbers_and_accessors() {
     assert_eq!(parse("null").unwrap(), JsonValue::Null);
     assert_eq!(parse("true").unwrap(), JsonValue::Bool(true));
     assert_eq!(parse("false").unwrap(), JsonValue::Bool(false));
-    assert_eq!(parse("42").unwrap(), JsonValue::Number(42.0));
-    assert_eq!(parse("-1.5e2").unwrap(), JsonValue::Number(-150.0));
+    assert_eq!(parse("42").unwrap(), JsonValue::Int(42));
+    assert_eq!(parse("-1.5e2").unwrap(), JsonValue::Float(-150.0));
     assert_eq!(
         parse("9007199254740993").unwrap(),
-        JsonValue::Number(9_007_199_254_740_992.0)
+        JsonValue::Int(9_007_199_254_740_993)
     );
+    assert_eq!(
+        parse("9223372036854775808").unwrap(),
+        JsonValue::Float(9_223_372_036_854_775_808.0)
+    );
+    assert_eq!(parse("42").unwrap().as_i64(), Some(42));
+    assert_eq!(parse("42.0").unwrap().as_i64(), None);
+    assert_eq!(parse("42.0").unwrap().as_f64(), Some(42.0));
+    assert_eq!(parse("42").unwrap().as_f64(), None);
 
     let value = JsonParser::new(r#"{"a":[1,"x"]}"#).parse_value().unwrap();
     assert_eq!(
@@ -45,7 +53,7 @@ fn serializer_preserves_order_numbers_and_escaping() {
         JsonValue::Array(vec![
             JsonValue::Bool(true),
             JsonValue::Null,
-            JsonValue::Number(1.5),
+            JsonValue::Float(1.5),
         ]),
     );
     assert_eq!(
@@ -53,10 +61,17 @@ fn serializer_preserves_order_numbers_and_escaping() {
         r#"{"a":[true,null,1.5],"z":"\"\\\b\f\n\r\t\u0001"}"#
     );
     assert_eq!(escape_json_string("😀/"), "😀/");
-    assert_eq!(to_string(&JsonValue::Number(42.0)), "42");
-    assert_eq!(to_string(&JsonValue::Number(1.25)), "1.25");
-    assert_eq!(to_string(&JsonValue::Number(f64::NAN)), "null");
-    assert_eq!(to_string(&JsonValue::Number(f64::INFINITY)), "null");
+    assert_eq!(to_string(&JsonValue::Int(42)), "42");
+    assert_eq!(to_string(&JsonValue::Float(42.0)), "42.0");
+    assert_eq!(to_string(&JsonValue::Float(1.25)), "1.25");
+    assert_eq!(to_string(&JsonValue::Float(f64::NAN)), "null");
+    assert_eq!(to_string(&JsonValue::Float(f64::INFINITY)), "null");
+    let big = JsonValue::Int(9_007_199_254_740_993);
+    assert_eq!(to_string(&big), "9007199254740993");
+    assert_eq!(parse(&to_string(&big)).unwrap(), big);
+    let float = JsonValue::Float(6.0);
+    assert_eq!(to_string(&float), "6.0");
+    assert_eq!(parse(&to_string(&float)).unwrap(), float);
     assert_eq!(
         parse(r#"{"b":1,"a":2}"#).unwrap().to_string(),
         r#"{"a":2,"b":1}"#

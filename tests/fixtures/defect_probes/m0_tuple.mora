@@ -1,0 +1,6 @@
+// M0-5 probe: Tuple construction, projection, and multi-value return lowering.
+fn pair() -> (int, int) {
+  return (1, 2)
+}
+let (a, b) = pair()
+print(a, b)

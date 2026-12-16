@@ -58,7 +58,8 @@ fn def_params(line: i64, ch: i64) -> J {
 /// 递归收集出站 JSON 里的所有 `Number`。
 fn numbers(v: &J, out: &mut Vec<f64>) {
     match v {
-        J::Number(n) => out.push(*n),
+        J::Int(n) => out.push(*n as f64),
+        J::Float(n) => out.push(*n),
         J::Array(items) => items.iter().for_each(|i| numbers(i, out)),
         J::Object(m) => m.values().for_each(|i| numbers(i, out)),
         _ => {}

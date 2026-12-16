@@ -1,0 +1,7 @@
+// M0-5 probe: compute_dag must report real per-node/fused-kernel timing.
+// Current compute_dag divides time uniformly; M5-2/M5-5 replaces it with measured timing.
+let x = Tensor::ones([64, 64], "f32", "cpu")
+let y = x + x
+let dag = trace_dag(fn() => y)
+let out = dag.run()
+print(out)

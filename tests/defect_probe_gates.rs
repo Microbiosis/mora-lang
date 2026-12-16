@@ -183,13 +183,11 @@ impl ProbeEntry {
         let timeout_ms = match object.get("timeout_ms") {
             None => 5_000,
             Some(JsonValue::Null) => 5_000,
-            Some(JsonValue::Number(value)) => {
-                let raw =
-                    json_i64(&JsonValue::Number(*value)).ok_or("timeout_ms must be an integer")?;
-                if raw <= 0 {
+            Some(JsonValue::Int(raw)) => {
+                if *raw <= 0 {
                     return Err("timeout_ms must be positive".into());
                 }
-                raw as u64
+                *raw as u64
             }
             Some(_) => return Err("timeout_ms must be an integer".into()),
         };
@@ -324,17 +322,7 @@ impl ProbeEntry {
 }
 
 fn json_i64(value: &JsonValue) -> Option<i64> {
-    let JsonValue::Number(number) = value else {
-        return None;
-    };
-    if !number.is_finite()
-        || number.fract() != 0.0
-        || *number < i64::MIN as f64
-        || *number >= 9_223_372_036_854_775_808.0
-    {
-        return None;
-    }
-    Some(*number as i64)
+    value.as_i64()
 }
 
 fn require_keys(object: &BTreeMap<String, JsonValue>, keys: &[&str]) -> Result<(), String> {
@@ -374,11 +362,10 @@ fn optional_string(
 fn optional_i32(object: &BTreeMap<String, JsonValue>, key: &str) -> Result<Option<i32>, String> {
     match object.get(key) {
         None | Some(JsonValue::Null) => Ok(None),
-        Some(JsonValue::Number(value)) => json_i64(&JsonValue::Number(*value))
-            .and_then(|value| i32::try_from(value).ok())
+        Some(JsonValue::Int(value)) => i32::try_from(*value)
             .map(Some)
-            .ok_or_else(|| format!("field {key:?} must be an i32 or null")),
-        Some(_) => Err(format!("field {key:?} must be an integer or null")),
+            .map_err(|_| format!("field {key:?} must be an i32 or null")),
+        Some(_) => Err(format!("field {key:?} must be an i32 or null")),
     }
 }
 
@@ -1164,9 +1151,9 @@ fn run_subset(label: &str, predicate: impl Fn(&ProbeEntry) -> bool) -> GateCount
 }
 
 #[test]
-fn probe_manifest_has_exactly_seventy_classified_entries() {
+fn probe_manifest_has_exactly_eighty_three_classified_entries() {
     let manifest = ProbeManifest::load(MANIFEST_PATH).unwrap();
-    assert_eq!(manifest.probes.len(), 70);
+    assert_eq!(manifest.probes.len(), 83);
     assert!(manifest.probes.iter().all(|p| !p.classification.is_empty()));
     assert!(manifest.probes.iter().all(|p| p.expect.is_some()));
 }

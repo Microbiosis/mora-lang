@@ -154,15 +154,15 @@ fn d371_transport_accepts_lenient_header_forms() {
 /// **`lsp::json` 的标准形态解析**。
 #[test]
 fn d371_lsp_json_parses_standard_forms() {
-    assert_eq!(parse("42").unwrap(), Value::Number(42.0));
-    assert_eq!(parse("-7").unwrap(), Value::Number(-7.0));
+    assert_eq!(parse("42").unwrap(), Value::Int(42));
+    assert_eq!(parse("-7").unwrap(), Value::Int(-7));
     // ⚠ 浮点期望值**不能**用 π 的近似（`3.14` / `1.0e10`）——
     // clippy 的 `approx_constant` 会判为错误。用不接近 π 的值。
-    assert_eq!(parse("2.5").unwrap(), Value::Number(2.5));
+    assert_eq!(parse("2.5").unwrap(), Value::Float(2.5));
     // ⚠ 写成 `1.0e10` 会被 clippy 判为「approximate value of PI」——
     // 1e10 与 π/3 的 10 次方极其接近。改用普通字面量。
-    assert_eq!(parse("1e10").unwrap(), Value::Number(10_000_000_000.0));
-    assert_eq!(parse("1.5e-8").unwrap(), Value::Number(1.5e-8));
+    assert_eq!(parse("1e10").unwrap(), Value::Float(10_000_000_000.0));
+    assert_eq!(parse("1.5e-8").unwrap(), Value::Float(1.5e-8));
     assert_eq!(parse("true").unwrap(), Value::Bool(true));
     assert_eq!(parse("false").unwrap(), Value::Bool(false));
     assert_eq!(parse("null").unwrap(), Value::Null);
@@ -238,25 +238,26 @@ fn d371_lsp_and_flow_json_agree_on_malformed_numbers() {
     }
 }
 
-/// **已知限制：JSON 数字统一 f64，大整数丢精度。**
+/// **D371 收口：JSON 整数保留为 `Int(i64)`，大整数精确往返。**
 ///
-/// **判定不修**：LSP 的 `Position.line` / `Position.character` 都是小整数，
-/// 2^53 远超编辑器实际行数；`to_string` 往返对常规数值形式正常。
-/// 本条把现状**钉住**，将来若改 `Value` 枚举，本条会提醒同步。
+/// D292 拆 `JsonValue::{Int(i64), Float(f64)}` 后，无小数点/指数的整数不再经过
+/// f64，2^53 + 1 也能精确解析与往返；Float 字段则保持小数点不降级为 Int。
 #[test]
-fn d371_big_integers_lose_precision_because_number_is_f64() {
-    // 2^53 + 1 ⇒ 被舍入成 2^53
-    assert_eq!(
-        parse("9007199254740993").unwrap(),
-        Value::Number(9007199254740992.0),
-        "LSP 的 `Number` 是 f64 ⇒ 2^53 以上丢精度（已知限制，非缺陷）"
-    );
-    // 常规整数往返正常
+fn d371_big_integers_preserve_precision_with_int_variant() {
+    let big = parse("9007199254740993").unwrap();
+    assert_eq!(big, Value::Int(9_007_199_254_740_993));
+    assert_eq!(mora::common::json::to_string(&big), "9007199254740993");
+    // 常规整数往返正常，Float 仍保持小数点
     assert_eq!(mora::common::json::to_string(&parse("42").unwrap()), "42");
     assert_eq!(
         mora::common::json::to_string(&parse("3.14").unwrap()),
         "3.14"
     );
+    assert_eq!(
+        mora::common::json::to_string(&parse("42.0").unwrap()),
+        "42.0"
+    );
+    assert_eq!(parse("42.0").unwrap(), Value::Float(42.0));
     // object 的 key 排序是确定的（BTreeMap）
     assert_eq!(
         mora::common::json::to_string(&parse(r#"{"b":1,"a":2}"#).unwrap()),

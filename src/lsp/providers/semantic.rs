@@ -42,11 +42,11 @@ pub fn semantic_tokens_v3(docs: &HashMap<String, DocumentState>, params: &Value)
             (line as isize - last_line as isize, start as isize)
         };
         data.extend([
-            Value::Number(delta_line as f64),
-            Value::Number(delta_column as f64),
-            Value::Number(length as f64),
-            Value::Number(token.kind),
-            Value::Number(0.0),
+            Value::Int(delta_line as i64),
+            Value::Int(delta_column as i64),
+            Value::Int(length as i64),
+            Value::Int(token.kind as i64),
+            Value::Int(0),
         ]);
         last_line = line;
         last_column = start;

@@ -27,7 +27,7 @@ pub fn document_symbol_v3(docs: &HashMap<String, DocumentState>, params: &Value)
             .map(|symbol| {
                 let mut value = BTreeMap::new();
                 value.insert("name".to_string(), Value::String_(symbol.name.clone()));
-                value.insert("kind".to_string(), Value::Number(13.0));
+                value.insert("kind".to_string(), Value::Int(13));
                 value.insert(
                     "location".to_string(),
                     lsp_location(uri, &document.text, symbol.range),

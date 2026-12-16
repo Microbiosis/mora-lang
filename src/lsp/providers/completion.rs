@@ -226,7 +226,7 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
         if seen.insert(symbol.name.clone()) {
             items.push(make_completion(
                 &symbol.name,
-                6.0,
+                6,
                 Some(symbol.completion_detail.as_deref().unwrap_or("variable")),
             ));
         }
@@ -237,7 +237,7 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
             let detail = doc.tree.snapshot.builtin_type(builtin);
             items.push(make_completion(
                 builtin,
-                10.0,
+                10,
                 Some(detail.unwrap_or("builtin")),
             ));
         }
@@ -245,19 +245,19 @@ pub fn completion_v3(docs: &HashMap<String, DocumentState>, params: &Value) -> V
 
     for &(module_name, _) in crate::common::builtins::MODULE_OBJECTS {
         if seen.insert(module_name.to_string()) {
-            items.push(make_completion(module_name, 9.0, Some("module")));
+            items.push(make_completion(module_name, 9, Some("module")));
         }
     }
 
     for &(sym, detail) in STAGE3B_TYPES_AND_CTORS {
         if seen.insert(sym.to_string()) {
-            items.push(make_completion(sym, 7.0, Some(detail)));
+            items.push(make_completion(sym, 7, Some(detail)));
         }
     }
 
     for &kw in CANONICAL_KEYWORDS {
         if seen.insert(kw.to_string()) {
-            items.push(make_completion(kw, 14.0, Some("keyword")));
+            items.push(make_completion(kw, 14, Some("keyword")));
         }
     }
 

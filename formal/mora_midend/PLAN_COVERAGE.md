@@ -1,7 +1,7 @@
 # Plan → Lean Coverage Matrix
 
 Source plan: `docs/midend-backend-rewrite-migration-plan.md` (v3.0)
-Source ADR: `docs/decisions/midend-backend-rewrite.md` (Proposed)
+Source ADR: `docs/decisions/midend-backend-rewrite.md` (Accepted 2026-12-16)
 Lean entry: `MoraMidend.lean`
 
 ## 1. Condition classes

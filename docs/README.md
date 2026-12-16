@@ -22,9 +22,12 @@ Mora 是一门 **AI-native 静态/强类型语言**，首要服务对象是**大
 | [`architecture-diagram.md`](architecture-diagram.md) | 模块级架构图与职责导览（单一执行管线 + 正交前端树） | 当前事实源（cutover 阶段随管线切换同步更新） |
 | [`core-kernel-contract.md`](core-kernel-contract.md) | **内核一致性契约**——唯一管线、锁死签名、依赖方向、单一事实源所有者、范式矩阵、文件预算、立即删除清单 | 当前事实源（由 `tests/core_architecture_guard.rs` 强制） |
 | [`decisions/frontend-type-system-rewrite.md`](decisions/frontend-type-system-rewrite.md) | 前端与类型系统总体重写 Accepted ADR | Normative；按条目生效 |
-| [`decisions/midend-backend-rewrite.md`](decisions/midend-backend-rewrite.md) | 中端与后端贴合项目定义的改造 ADR（统一零依赖原生后端、MirType/v9、13 逻辑层 + Runtime 6 子层；Lean 4 形式化对应 `formal/mora_midend/`） | Proposed（待 Owner 批准后 Accepted；按条目生效） |
+| [`decisions/midend-backend-rewrite.md`](decisions/midend-backend-rewrite.md) | 中端与后端贴合项目定义的改造 ADR（统一零依赖原生后端、MirType/v9、13 逻辑层 + Runtime 6 子层；Lean 4 形式化对应 `formal/mora_midend/`） | Accepted（2026-12-16 Owner 批准启动 M0；按条目生效） |
 | [`frontend-type-system-rewrite-migration-plan.md`](frontend-type-system-rewrite-migration-plan.md) | 分期、基线、验收矩阵与执行状态 | Descriptive |
 | [`midend-backend-rewrite-migration-plan.md`](midend-backend-rewrite-migration-plan.md) | 中端与后端贴合项目定义的改造计划 v3.0（原生后端：阶段 M0–M7、41 任务、B1–B18 验收、Lean 4 形式化对应） | Descriptive（实施计划，非契约） |
+| [`superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md`](superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md) | Phase M0-2 基线实测、固定 grep 判据与 B18 单一数值阈值 | Descriptive 基线记录 |
+| [`superpowers/plans/2026-12-16-midend-guard-shape.md`](superpowers/plans/2026-12-16-midend-guard-shape.md) | Phase M0-4 守卫预演、M4/M7 清单与负例自测矩阵 | Descriptive 预演清单 |
+| [`superpowers/plans/2026-12-16-midend-backend-rewrite-m0-report.md`](superpowers/plans/2026-12-16-midend-backend-rewrite-m0-report.md) | Phase M0 实施报告、验证结果与未验证项 | Descriptive 实施报告 |
 | [`superpowers/plans/2026-12-04-frontend-type-system-rewrite.md`](superpowers/plans/2026-12-04-frontend-type-system-rewrite.md) | R0–R5 实施计划与 TDD 任务 | Descriptive 执行计划 |
 | [`tree_architecture_design_plan.md`](tree_architecture_design_plan.md) | 树架构设计方案与阶段状态（CST / Typed HIR / Kernel IR / 单一执行管线） | Descriptive 历史；前端契约已被 Accepted ADR 吸收 |
 | [`p6_v0113_master_plan.md`](p6_v0113_master_plan.md) | P6 版本主计划（Perceus/FBIP、符号 AD、omega、前端树收口） | Descriptive 历史/实施输入；P6-4/P6-5 前端工作已并入 Accepted ADR |

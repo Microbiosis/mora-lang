@@ -170,8 +170,9 @@ fn json_rejects_malformed_numbers_and_trailing_garbage_consistently() {
 fn json_preserves_flow_vs_lsp_number_wire_formats() {
     assert_eq!(value_to_json(&Value::Float(6.0)), "6.0");
     assert_eq!(value_to_json(&Value::Int(6)), "6");
-    assert_eq!(lsp_to_string(&LspJsonValue::Number(6.0)), "6");
-    assert_eq!(lsp_to_string(&LspJsonValue::Number(f64::NAN)), "null");
+    assert_eq!(lsp_to_string(&LspJsonValue::Float(6.0)), "6.0");
+    assert_eq!(lsp_to_string(&LspJsonValue::Int(6)), "6");
+    assert_eq!(lsp_to_string(&LspJsonValue::Float(f64::NAN)), "null");
 }
 
 // ─── 3. Cross-Module Import Typeck Closure ──────────────────────────────────────

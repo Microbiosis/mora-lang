@@ -8,7 +8,8 @@ use std::fmt;
 pub enum JsonValue {
     Null,
     Bool(bool),
-    Number(f64),
+    Int(i64),
+    Float(f64),
     String_(String),
     Array(Vec<JsonValue>),
     Object(BTreeMap<String, JsonValue>),
@@ -24,8 +25,16 @@ impl JsonValue {
     }
 
     pub fn as_i64(&self) -> Option<i64> {
-        if let Self::Number(number) = self {
-            Some(*number as i64)
+        if let Self::Int(value) = self {
+            Some(*value)
+        } else {
+            None
+        }
+    }
+
+    pub fn as_f64(&self) -> Option<f64> {
+        if let Self::Float(value) = self {
+            Some(*value)
         } else {
             None
         }

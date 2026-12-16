@@ -13,7 +13,9 @@ $Examples = @(
     'examples/llm_train_and_serve_e2e.mora',
     'examples/ai_compute_dag_and_autograd.mora',
     'examples/cloud_http_https_mcp.mora',
-    'examples/ml_weights_safetensors_gguf.mora'
+    'examples/ml_weights_safetensors_gguf.mora',
+    'examples/hm_basic_demo.mora',
+    'examples/lean_fbip_symbolic_ad_and_omega.mora'
 )
 
 function Write-Utf8File {
@@ -80,7 +82,14 @@ function Invoke-MeasuredProcess {
         }
 
         $observedPeak = [int64]0
-        while (-not $process.WaitForExit(100)) {
+        # Sample once immediately after launch so short-lived examples do not
+        # finish before the first WaitForExit slice and read zero after exit.
+        $process.Refresh()
+        $initialSample = [int64]$process.PeakWorkingSet64
+        if ($initialSample -gt $observedPeak) {
+            $observedPeak = $initialSample
+        }
+        while (-not $process.WaitForExit(10)) {
             $process.Refresh()
             $sample = [int64]$process.PeakWorkingSet64
             if ($sample -gt $observedPeak) {
@@ -240,7 +249,7 @@ $summaryLines.Add("- Binary SHA-256: $binaryHash")
 $summaryLines.Add('- Build command: `cargo build --release --bin mora`')
 $summaryLines.Add("- Build: exit $($build.ExitCode); wall $(Format-ElapsedSeconds $build.ElapsedSeconds)s; PeakWorkingSet64 $($build.PeakWorkingSet64) bytes")
 $summaryLines.Add("- Self-check: exit $($selfCheck.ExitCode); PeakWorkingSet64 $($selfCheck.PeakWorkingSet64) bytes")
-$summaryLines.Add('- Result: PASS; all four examples exited 0 and recorded non-zero PeakWorkingSet64.')
+$summaryLines.Add("- Result: PASS; all $($exampleRecords.Count) examples exited 0 and recorded non-zero PeakWorkingSet64.")
 $summaryLines.Add('')
 $summaryLines.Add('| Example | Exit | Wall (s) | PeakWorkingSet64 (bytes) | Peak (MiB) | Raw stdout | Raw stderr |')
 $summaryLines.Add('|---|---:|---:|---:|---:|---|---|')

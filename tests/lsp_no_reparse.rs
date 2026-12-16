@@ -38,10 +38,10 @@ fn positions(value: &JsonValue) -> Vec<(i64, i64)> {
                 if let Some(start) = object.get("start") {
                     visit(start, out);
                 } else {
-                    if let (Some(JsonValue::Number(line)), Some(JsonValue::Number(character))) =
+                    if let (Some(JsonValue::Int(line)), Some(JsonValue::Int(character))) =
                         (object.get("line"), object.get("character"))
                     {
-                        out.push((*line as i64, *character as i64));
+                        out.push((*line, *character));
                     }
                     object.values().for_each(|item| visit(item, out));
                 }
@@ -287,7 +287,7 @@ fn builtin_module_completion_uses_common_metadata() {
             .iter()
             .find(|item| item.get("label").and_then(JsonValue::as_str) == Some(*name))
             .unwrap_or_else(|| panic!("completion lost builtin module {name}"));
-        assert_eq!(item.get("kind"), Some(&JsonValue::Number(9.0)), "{name}");
+        assert_eq!(item.get("kind"), Some(&JsonValue::Int(9)), "{name}");
         assert_eq!(
             item.get("detail").and_then(JsonValue::as_str),
             Some("module"),

@@ -16,15 +16,15 @@ fn json_value_parse_primitives() {
     );
     assert_eq!(
         JsonParser::new("42").parse_value().unwrap(),
-        JsonValue::Number(42.0)
+        JsonValue::Int(42)
     );
     assert_eq!(
         JsonParser::new("1.5").parse_value().unwrap(),
-        JsonValue::Number(1.5)
+        JsonValue::Float(1.5)
     );
     assert_eq!(
         JsonParser::new("-1").parse_value().unwrap(),
-        JsonValue::Number(-1.0)
+        JsonValue::Int(-1)
     );
     assert_eq!(
         JsonParser::new("\"hi\"").parse_value().unwrap(),
@@ -38,16 +38,16 @@ fn json_value_parse_array_object_nested_and_roundtrip() {
     assert_eq!(
         array,
         JsonValue::Array(vec![
-            JsonValue::Number(1.0),
-            JsonValue::Number(2.0),
-            JsonValue::Number(3.0)
+            JsonValue::Int(1),
+            JsonValue::Int(2),
+            JsonValue::Int(3)
         ])
     );
     let object = JsonParser::new(r#"{"a": 1, "b": "x"}"#)
         .parse_value()
         .unwrap();
     if let JsonValue::Object(map) = object {
-        assert_eq!(map.get("a"), Some(&JsonValue::Number(1.0)));
+        assert_eq!(map.get("a"), Some(&JsonValue::Int(1)));
         assert_eq!(map.get("b"), Some(&JsonValue::String_("x".to_string())));
     } else {
         panic!("expected object");

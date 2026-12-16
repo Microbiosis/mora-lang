@@ -1,0 +1,8 @@
+// M0-2 microbenchmark: tight integer loop.
+let mut acc = 0i
+let mut i = 0i
+while i < 2000000i {
+  acc = acc + (i % 7i)
+  i = i + 1i
+}
+print("acc =", acc)

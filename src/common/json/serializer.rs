@@ -26,13 +26,14 @@ pub fn to_string(value: &JsonValue) -> String {
             Step::Value(current) => match current {
                 JsonValue::Null => output.push_str("null"),
                 JsonValue::Bool(value) => output.push_str(if *value { "true" } else { "false" }),
-                JsonValue::Number(number) => {
+                JsonValue::Int(value) => {
+                    let _ = write!(output, "{value}");
+                }
+                JsonValue::Float(number) => {
                     if number.is_finite() {
-                        if number.fract() == 0.0 && number.abs() < 1e15 {
-                            let _ = write!(output, "{}", *number as i64);
-                        } else {
-                            let _ = write!(output, "{}", number);
-                        }
+                        // Rust's Debug formatting always keeps a decimal point or an
+                        // exponent for finite floats, so `6.0` round-trips as Float.
+                        let _ = write!(output, "{number:?}");
                     } else {
                         output.push_str("null");
                     }

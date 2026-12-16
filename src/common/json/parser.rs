@@ -426,14 +426,20 @@ impl JsonBuilder for NeutralJsonBuilder {
         JsonValue::Bool(value)
     }
 
-    fn number(raw: &str, _has_decimal_or_exp: bool) -> Result<Self::Output, JsonError> {
+    fn number(raw: &str, has_decimal_or_exp: bool) -> Result<Self::Output, JsonError> {
+        // Integers without a decimal point/exponent stay exact in `Int(i64)`.
+        // Integer literals outside the i64 range fall back to a finite `Float`
+        // (lossy), while anything outside finite f64 range is rejected as overflow.
+        if !has_decimal_or_exp && let Ok(value) = raw.parse::<i64>() {
+            return Ok(JsonValue::Int(value));
+        }
         let number: f64 = raw
             .parse()
             .map_err(|_| JsonError::from(format!("Invalid number: {}", raw)))?;
         if !number.is_finite() {
             return Err(JsonError::from(format!("Number literal overflow: {}", raw)));
         }
-        Ok(JsonValue::Number(number))
+        Ok(JsonValue::Float(number))
     }
 
     fn string(value: String) -> Self::Output {

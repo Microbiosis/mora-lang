@@ -625,8 +625,8 @@ fn spanned_mora_error_and_lsp_tensor_support() {
     }
 
     let mut pos = std::collections::BTreeMap::new();
-    pos.insert("line".to_string(), JsonVal::Number(0.0));
-    pos.insert("character".to_string(), JsonVal::Number(4.0));
+    pos.insert("line".to_string(), JsonVal::Int(0));
+    pos.insert("character".to_string(), JsonVal::Int(4));
     params.insert("position".to_string(), JsonVal::Object(pos));
     let hov = hover_v3(&docs, &JsonVal::Object(params)).expect("hover result");
     let hov_text = hov.to_string();

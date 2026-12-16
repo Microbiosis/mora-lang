@@ -1,0 +1,12 @@
+// M0-2 microbenchmark: compiled f32 compute DAG over 128x128 tensors.
+let a = Tensor::ones([128, 128], "f32", "cpu")
+let b = Tensor::ones([128, 128], "f32", "cpu")
+let dag_fn = fn(x, y) { ((x + y) * y).gelu() }
+let compiled = trace_dag(dag_fn, a, b).compile()
+let mut i = 0i
+let mut last = a
+while i < 200i {
+  last = compiled.run(a, b)
+  i = i + 1i
+}
+print("dag sum =", last.sum())

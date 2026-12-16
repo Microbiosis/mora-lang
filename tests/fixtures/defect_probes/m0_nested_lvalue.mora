@@ -1,0 +1,8 @@
+// M0-5 probe: nested place assignment a.b.c = v and a[i].b[j] = v.
+struct Inner { v: int }
+struct Outer { inner: Inner }
+let mut outer = Outer { inner: Inner { v: 1 } }
+outer.inner.v = 2
+let mut arr = [Outer { inner: Inner { v: 3 } }]
+arr[0].inner.v = 4
+print(outer.inner.v, arr[0].inner.v)

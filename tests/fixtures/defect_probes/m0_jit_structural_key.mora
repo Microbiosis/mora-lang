@@ -1,0 +1,5 @@
+// M0-5 probe: dynamic tensor JIT cache keys must be structurally equivalent and bounded.
+// Current native_jit keys lack structural verification/eviction (M5-4).
+let a = Tensor::ones([2, 3], "f32", "cpu") + Tensor::ones([2, 3], "f32", "cpu")
+let b = Tensor::ones([2, 3], "f32", "cpu") + Tensor::ones([2, 3], "f32", "cpu")
+print(a, b)

@@ -1,0 +1,5 @@
+// M0-2 microbenchmark: 100k tail recursion.
+fn loop_tail(n: int, acc: int) -> int {
+  if n <= 0i { acc } else { loop_tail(n - 1i, acc + 1i) }
+}
+print("tail =", loop_tail(100000i, 0i))

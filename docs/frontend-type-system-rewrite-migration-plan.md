@@ -53,7 +53,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 |---|---|
 | 原始 phase 模型 | R0–R5 执行期曾使用唯一 `cutover` phase、空 `ALLOW` 与既有 `CUTOVER_COMPLETE` 基线状态；它们只用于迁移期编排 |
 | R0–R5 | 本 Descriptive 计划的执行子阶段 |
-| R5 收口 | 新栈接线、旧路径删除、守卫翻转、v7、文档提交戳与相位机制退役均已完成 |
+| R5 收口 | 新栈接线、旧路径删除、守卫翻转、v7（后由 OD-2 升级为 v8）、文档提交戳与相位机制退役均已完成 |
 | R5 相位退役 | R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE`；永久结构断言折叠为 `core_architecture_guard` 常驻断言，不引入替代进度机制 |
 | R5-4 Step 0 | 交互式 rebase 未获授权，明确跳过；R5 切面提交 `e5a7aa4`/`cdb4ac9`/`1cd8abe`/`83f7083`/`01475ee` 与后续依赖收敛/内存测量/记录恢复提交 `f3676ab`/`3d97116`/`8d05894`/`51e623c`/`df7569d` 保持独立并已登记为 ADR §13.1 偏离。另：分支此前存在一次未授权 R4-3 amend（`a2c59e8` → `5e08252`），已于 2026-12-13 经授权历史清理提交 `9c3764e` 彻底移除（见 §8） |
 
@@ -84,7 +84,7 @@ cargo test --all-targets -j 2 --no-fail-fast
 
 - ModuleGraph 与编译期卫生宏。
 - trait/effect/模块高级语义。
-- 删除 `SourceCompiler`、`eval`/REPL、未预编译模块依赖、运行期代码数据 builtin、`Value::Code` 与 `preserve_globals_at_exit`；runtime 仅消费预编译 `ControlProgram` v7。
+- 删除 `SourceCompiler`、`eval`/REPL、未预编译模块依赖、运行期代码数据 builtin、`Value::Code` 与 `preserve_globals_at_exit`；runtime 仅消费预编译 `ControlProgram` v8。
 - 实证范围：`std/**.mora`、`examples/`、`tests/conformance/` 对 `eval`/`quote`/`quasiquote` 的命中为 0；本次删除不迁移 `.mora` 语料，主要影响 Rust 测试与公开 API。
 
 ### 3.5 R4：AI-native 规则、LSP 与标准库
@@ -93,12 +93,12 @@ cargo test --all-targets -j 2 --no-fail-fast
 - LSP 全功能、增量确定性与坐标映射。
 - `std/`、`examples/`、conformance 全量迁移。
 
-### 3.6 R5：单次 cutover 与 v7
+### 3.6 R5：单次 cutover 与 v7（后由 OD-2 升级为 v8）
 
 - 迁移剩余测试与工具链。
 - 切换生产入口，删除旧 lexer/parser/typeck/formatter/运行期宏、`SourceCompiler`/动态代码 builtin、REPL、`Value::Code` 与 `preserve_globals_at_exit`。
-- `MORABC02` v7 与旧版本拒绝。
-- R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试已从相位断言改写为依赖方向、无 `SourceCompiler`、v7 拒绝旧版等常驻结构断言。
+- `MORABC02` v8 与旧版本拒绝。
+- R5-3 已删除 `CURRENT_PHASE`/`ALLOW`/`CUTOVER_COMPLETE` 相位机制；守卫测试已从相位断言改写为依赖方向、无 `SourceCompiler`、v8 拒绝旧版等常驻结构断言。
 - R5-4 已完成全量门禁、性能基线、四个旗舰示例与文档提交戳收口。
 - 2026-12-14 依赖白名单收敛（4c–9）已完成：宏层分离、MIR/LSP 本地错误、value/flow 折叠、CLI/pipeline 收敛与完整白名单守卫均已落地并达到 0 违规。
 - 由于交互式 rebase 未获授权，R5 实际经多个有序提交落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 与后续收敛/收口 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不予改写，该偏离已同步登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)，不影响已验收的生产架构或永久结构守卫。
@@ -176,7 +176,7 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 | A1 | 最终树结构与 frontend v2 依赖边 | PASS | `cargo test --test core_architecture_guard`：48 passed / 0 failed；`dependency_allowlist_edges_are_clean` 报告 0 未列生产边、0 未知层、0 生产 `test_support` 边、0 逻辑环；旧栈与退役物理路径 17/17 不存在；生产 ModuleGraph 仍先于根 CST/HIR；`mir/control` 不保留 `lower_typed` re-export。 |
 | A2 | 静态/运行期缺陷探针保留退出码契约 | PASS | `cargo test --test defect_probe_gates`：17 passed / 0 failed / 1 ignored helper；70/70 matched（36 Contract、10 Regression、23 Characterization、1 Known-defect；69 `any` + 1 `windows`，Windows 上 platform-skipped 0）。 |
 | A3 | 类型结论被消费，篡改 fail closed | PASS | `cargo test --test lowering_typed_results --test tensor_rules_v2 --test numeric_cast_result --test typeck_results_contract`：`lowering_typed_results` 25/25、`tensor_rules_v2` 10/10、`numeric_cast_result` 29/29、`typeck_results_contract` 16/16；method、trait、effect、tensor witness/plan 与 builtin signature 证据缺失或篡改时均 fail closed。 |
-| A4 | Any/Unknown/Error census 与边界政策 | PASS | `cargo test --test any_policy`（18/18）与 `cargo test --test hir_type_syntax`（5/5）通过：`src/typeck/lint/any_census.json` 196 groups / 217 occurrences / 42 files 全部 `explicit_contract`，`rule_gap == 0`；未审计新增、隐式插入与过期台账均 fail closed；公共签名与 LSP Unknown/Error 边界通过；`L3002` `AnyDensityConfig` 已通过 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（见 §8 Phase 6 收口）。 |
+| A4 | Any/Unknown/Error census 与边界政策 | PASS | `cargo test --test any_policy`（18/18）与 `cargo test --test hir_type_syntax`（5/5）通过：`src/typeck/lint/any_census.json` 206 groups / 228 occurrences / 43 files 全部 `explicit_contract`，`rule_gap == 0`；未审计新增、隐式插入与过期台账均 fail closed；公共签名与 LSP Unknown/Error 边界通过；`L3002` `AnyDensityConfig` 已通过 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（见 §8 Phase 6 收口）。 |
 | A5 | CST lossless/fmt 幂等、HIR 身份、增量复用 | PASS | `cargo test --test cst_lossless --test cst_format --test cst_incremental --test hir_identity --test hir_clone --test lsp_incremental --test lsp_no_reparse`：`cst_lossless` 7/7、`cst_format` 8/8、`cst_incremental` 6/6、`hir_identity` 6/6、`hir_clone` 6/6、`lsp_incremental` 7/7（含 partial 类型分析与 `L3001` warning 级别契约）、`lsp_no_reparse` 12/12。 |
 | A6 | 编译期卫生宏与预编译运行期 | PASS | `cargo test --test macro_hygiene --test runtime_precompiled_only`：`macro_hygiene` 34/34、`runtime_precompiled_only` 8/8；运行期宏/动态代码入口为 0。 |
 | A7 | ModuleGraph 闭包/可见性/库规则；运行期零源码读取 | PASS | `cargo test --test module_graph --test library_module_rules --test runtime_precompiled_only`：`module_graph` 28/28、`library_module_rules` 11/11、`runtime_precompiled_only` 8/8；缺失预编译模块 fail closed。 |
@@ -260,7 +260,7 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 | 风险 | 缓解 |
 |---|---|
 | 单次 cutover 放大回归 | 先完成 R0–R2 探针门禁、迁移器与首切片，再切换生产入口 |
-| 运行期动态代码破坏全程序静态保证 | 删除 `SourceCompiler`、`eval`、运行期代码数据 builtin 与未预编译模块依赖；runtime 仅消费预编译 `ControlProgram` v7 |
+| 运行期动态代码破坏全程序静态保证 | 删除 `SourceCompiler`、`eval`、运行期代码数据 builtin 与未预编译模块依赖；runtime 仅消费预编译 `ControlProgram` v8 |
 | 规则迁移不完整 | 每个领域规则必须有单一 owner、单元测试与 conformance 对拍 |
 | 类型结论仍被 lowering 忽略 | A3 反证测试：删除/篡改结论必须 fail closed |
 | `any`/`Unknown`/`Error` 扩散 | 干净 commit `31f4814` 上 301 处 / 46 文件 Any 基线审计（排除测试文件后 267 处 / 41 文件）、公开恢复值 census、模块密度 lint |
@@ -298,7 +298,7 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 | R2 类型系统与 lowering 首切片 | 已完成 |
 | R3 ModuleGraph/宏/高级语义/动态代码移除 | 已完成 |
 | R4 Tensor/LSP/标准库 | 已完成（含 R4-4 规范文档迁移） |
-| R5 cutover/v7/相位机制退役 | 已完成：R5-1 v7、R5-2 单次生产切换与旧栈删除、R5-3 相位退役与常驻结构守卫均已验收 |
+| R5 cutover/v7→v8/相位机制退役 | 已完成：R5-1 v7（后升级为 v8）、R5-2 单次生产切换与旧栈删除、R5-3 相位退役与常驻结构守卫均已验收 |
 | R5-4 全量验收/性能/示例/文档 | 已完成：A1–A12、全量串行套件、fmt、Clippy、文档/架构门禁、release、性能基线与四个旗舰示例通过 |
 | 规范、守卫与测试分类迁移 | 已完成：R4-4 规范文档、R5 守卫/分类收口与 2026-12-14 完整 ADR 依赖白名单收敛均已验收；最终违规数 0 |
 | 文档索引 | 已完成 |
@@ -309,11 +309,12 @@ R5-4 历史阶段验证代码基线为 `39e6ecfb442e0a891f77b5da66e14b65dc10e254
 - 总体架构决策：Accepted。
 - R0–R4：已完成；R4-4 已同步规范、内核契约、标准库规范、README、CHANGELOG、影响源与架构图，并登记文档守卫和 A10/分类。
 - R5：已完成；R5-1 的 `MORABC02` v7 在 Phase 6 P6-14（OD-2 Option A）升级为 v8，单一 v2 生产管线、旧栈删除、预编译运行期、相位机制退役与常驻结构守卫均已落地并通过 R5-4 复验。
-- Phase 6（P6-1..P6-19）：已完成。`src/typeck/core` 成为唯一生产双向类型检查器（`src/typeck/hir_hm/` 已删除）；`TypeArena`（`TypeId`/`ShapeId`/`DeviceId`/`EffectRowId`/`NominalId`）与 `SymbolTable`/`SymbolId` 接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM（`SymId` 与裸 IR 符号字符串为 0）；`any_census.json` `rule_gap == 0`（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 接入 pipeline/CLI/LSP；ADR §4.2 `ModuleParseError` 对齐。最终验收记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`。
+- Phase 6（P6-1..P6-19）：已完成。`src/typeck/core` 成为唯一生产双向类型检查器（`src/typeck/hir_hm/` 已删除）；`TypeArena`（`TypeId`/`ShapeId`/`DeviceId`/`EffectRowId`/`NominalId`）与 `SymbolTable`/`SymbolId` 接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM（`SymId` 与裸 IR 符号字符串为 0）；`any_census.json` `rule_gap == 0`（206 groups / 228 occurrences / 43 files 全为 `explicit_contract`）且 `L3002` 接入 pipeline/CLI/LSP；ADR §4.2 `ModuleParseError` 对齐。最终验收记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`。
 - R5-4 与 2026-12-14 计划一致性/怀疑审计复验：全量串行套件 311 result blocks / 2787 passed / 0 failed / 2 ignored；fmt、Clippy、`cargo check --all-targets`、架构/文档/authority/分类/A10/any_policy/conformance/stdlib/LSP 聚焦守卫均通过。Phase 6 P6-19 收口后全量串行套件 311 result blocks / 2814 passed / 0 failed / 2 ignored，A4 转为 PASS 且 §8 四项 ADR 缺口已全部闭环。
+- 2026-12-16 v0.113.0 P6 收口（含 trait `out`、编译期 `einsum` 与 enum/trait/impl `where` 守卫）：全量套件 314 result blocks / 2830 passed / 0 failed / 2 ignored；fmt/clippy 通过，release `lsp_smoke` 返回 `ALL E2E CHECKS PASSED`；`any_census.json` 更新为 206 groups / 228 occurrences / 43 files。
 - Final Review Fix Round 1 与依赖收敛（`8ac9357`..`df7569d`）：`src/mir/control/lower/**` 的 `crate::typeck` 引用已清零；中立数据/错误/JSON/numeric/builtin/version 契约迁入 `common`；宏层拆分至 `src/hir/macros/` 与 `src/macro/`；`value`/`flow` 折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`；永久白名单守卫达到 0 违规。
 - 生产代码：只有一条 v2 生产管线，不保留兼容层或双轨入口；生产类型检查只走 `src/typeck/core` 双向核心；运行期只消费预编译 `ControlProgram` v8。
 - Git 提交与偏离记录：R5 未按原 Step 0 交互式 rebase 压成单一提交，而是作为有序提交序列落地（切面 `e5a7aa4`、`cdb4ac9`、`1cd8abe`、`83f7083`、`01475ee` 及后续依赖收敛/内存测量/预合并记录恢复 `f3676ab`、`3d97116`、`8d05894`、`51e623c`、`df7569d`）；已发布 `main` 历史不改写，偏离已登记于 [ADR §13.1](decisions/frontend-type-system-rewrite.md#131-阶段模型与守卫映射)。此前分支上出现过一次未授权 R4-3 amend（`a2c59e8` 被 `5e08252` 替换），已于 2026-12-13 经授权历史清理提交 `9c3764e` 移除——当前 `main` 上 `a2c59e8` 是 `HEAD` 的祖先而 `5e08252` 不再位于分支历史中。
 - Concerns（区分**设计/范围边界**与**已闭环 ADR 架构缺口**，历史记录见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/suspicion-audit-report.md`）：
   - **已登记设计/范围边界**：(1) LSP 独立 partial 类型分析通道（Normative ADR §9 特性，实现于 `typeck::elaborate::{elaborate_for_lsp, analyze_for_lsp, analyze_graph_module_for_lsp}` + `AnalysisSnapshot::from_results`，语法/HIR 降级失败仍 fail-closed）；(2) 原路线图 P6-4 trait `out` 与 P6-5 编译期 `einsum` 已由 `v0.113.0` 实现（见 `docs/p6_v0113_master_plan.md` 与 `CHANGELOG.md`）；(3) 守卫证明边界（ADR §3.1 / §13.1 #12）：常驻守卫只证明逻辑层 DAG 无环与显式 runtime 边界，不宣称 runtime 模块级 DAG 已证明。
-  - **Phase 6 已闭环的 ADR 缺口（P6-1..P6-19，全部有常驻守卫）**：(1) `src/typeck/core/` 双向核心已接管生产 `elaborate.rs`/`modules/hir.rs`，`hir_hm` 已删除，`TypeArena`/`TypeId` 已写入 `TypeckResults`（ADR §4.1/§6.1/§6.2）；(2) `SymbolId`/`SymbolTable` 已接入符号表、lowering、`MORABC02` v8 字节码与 VM，`GlobalMeta`/`CompiledPattern` 不再含裸字符串（ADR §4.1/§10）；(3) `src/typeck/lint/any_census.json` `rule_gap == 0`（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（ADR §6.3/§13.1 #3）；(4) ADR §4.2 `ModuleParseError` 定义于 `src/typeck/modules/graph.rs`（携带结构化 `Diagnostic`）并经 `ModuleGraphError::Parse` 暴露，`ModuleSyntaxError` 在 `src/` 为 0（ADR §4.2，OD-1 Option A）。
+  - **Phase 6 已闭环的 ADR 缺口（P6-1..P6-19，全部有常驻守卫）**：(1) `src/typeck/core/` 双向核心已接管生产 `elaborate.rs`/`modules/hir.rs`，`hir_hm` 已删除，`TypeArena`/`TypeId` 已写入 `TypeckResults`（ADR §4.1/§6.1/§6.2）；(2) `SymbolId`/`SymbolTable` 已接入符号表、lowering、`MORABC02` v8 字节码与 VM，`GlobalMeta`/`CompiledPattern` 不再含裸字符串（ADR §4.1/§10）；(3) `src/typeck/lint/any_census.json` `rule_gap == 0`（206 groups / 228 occurrences / 43 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线（ADR §6.3/§13.1 #3）；(4) ADR §4.2 `ModuleParseError` 定义于 `src/typeck/modules/graph.rs`（携带结构化 `Diagnostic`）并经 `ModuleGraphError::Parse` 暴露，`ModuleSyntaxError` 在 `src/` 为 0（ADR §4.2，OD-1 Option A）。

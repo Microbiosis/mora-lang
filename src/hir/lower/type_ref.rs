@@ -37,7 +37,7 @@ impl<'a> Lower<'a> {
         // 注解里的泛型参数名按刚性类型变量解析（`T` → `TypeVar(Rigid("T"))`）。
         //
         // 已声明类型名集合暂不传入：`type_syntax` 把「已声明名字」归为 `Trait`
-        // （约束位语义，与旧 旧前端 一致），而注解位置的 struct/enum 是名义类型
+        // （约束位语义），而注解位置的 struct/enum 是名义类型
         // （`Concrete`）；传进来会让所有名义类型注解变成 `Trait`，与构造/字段访问得到的
         // `Concrete` 不再相等。该归类差异需要随 trait 约束语法一起迁移，不能靠这里改。
         let declared = std::collections::HashSet::new();
@@ -76,7 +76,7 @@ impl<'a> Lower<'a> {
 
     /// 解析声明头的泛型参数子句：类型参数与常量参数分开返回。
     ///
-    /// 与 `旧前端::parse_generic_clause_with_consts` 同一条语法：逗号分隔的条目，
+    /// 泛型子句语法：逗号分隔的条目，
     /// `const NAME: int` 记常量参数，其余记类型参数。无法解析的条目按翻译失败上报，
     /// 不猜名字（猜测会造出第二套语义）。
     pub(super) fn lower_generic_clause(&mut self, clause: &SyntaxNode) -> GenericClause {
@@ -550,7 +550,7 @@ pub(super) fn impl_header_shape(header: &SyntaxNode) -> HeaderShape {
 }
 
 /// 分解 `trait` 头部：名字之后、`:` 之前的第一个泛型子句是声明子句；
-/// `:` 之后的标识符序列（逗号分隔）是父 trait 链（对齐 旧前端 emit_trait_def_w）。
+/// `:` 之后的标识符序列（逗号分隔）是父 trait 链。
 pub(super) fn trait_header_shape(header: &SyntaxNode) -> HeaderShape {
     let mut shape = HeaderShape::default();
     let mut seen_name = false;

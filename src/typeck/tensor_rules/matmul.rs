@@ -3,9 +3,9 @@
 //! - [`tensor_matmul_rule`]：两侧都是 Tensor 时的缩并规则（dtype 一致、device 一致、
 //!   缩并内维一致；1D/2D/批量 ≥2D 的秩组合与批量广播），给出结果模板与待求解约束；
 //! - [`matmul_type`]：给静态检查器（HIR 检查）的入口，规则需要求解时返回 `None`；
-//!   两侧都不是 Tensor 时覆盖旧式 `list` 矩阵/向量乘。
+//!   两侧都不是 Tensor 时覆盖列表形式的 `list` 矩阵/向量乘。
 //!
-//! [`list_matmul_operand`] 是旧式 list 操作数形态的唯一判定，HM 推断的 list 矩阵乘
+//! [`list_matmul_operand`] 是列表形式 list 操作数形态的唯一判定，HM 推断的 list 矩阵乘
 //! 分支也使用它。
 
 use crate::common::types::{DimExpr, ShapeType, Type};
@@ -171,7 +171,7 @@ fn contract_dim_constraint(
     }
 }
 
-/// 旧式 list 矩阵/向量乘的静态结果。
+/// 列表形式 list 矩阵/向量乘的静态结果。
 fn list_matmul_type(lhs: &Type, rhs: &Type) -> Option<Type> {
     let (left_rank, left_elem) = list_matmul_operand(lhs)?;
     let (right_rank, right_elem) = list_matmul_operand(rhs)?;
@@ -184,7 +184,7 @@ fn list_matmul_type(lhs: &Type, rhs: &Type) -> Option<Type> {
     }
 }
 
-/// 旧式 list 矩阵/向量操作数的形态：`list<list<T>>` 是 2 阶，`list<T>` 是 1 阶。
+/// 列表形式 list 矩阵/向量操作数的形态：`list<list<T>>` 是 2 阶，`list<T>` 是 1 阶。
 pub(super) fn list_matmul_operand(ty: &Type) -> Option<(usize, Type)> {
     match ty {
         Type::List(inner) => match inner.as_ref() {

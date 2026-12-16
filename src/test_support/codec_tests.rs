@@ -14,7 +14,7 @@ use crate::runtime::vm::execute_program;
 /// 用测试侧单一管线辅助编译成 ControlProgram。
 ///
 /// codec 只关心「任意 ControlProgram 的字节码往返」，不关心类型诊断；类型错误
-/// 由宽松降低照常产出程序（与旧前端只解析+降低的测试口径一致）。
+/// 由宽松降低照常产出程序。
 fn compile_control(src: &str) -> ControlProgram {
     crate::test_support::pipeline::compile_with_opt(src, Some(OptLevel::Aggressive))
         .expect("compile program")
@@ -494,7 +494,7 @@ let out = dag.run_multi(x)
 }
 
 #[test]
-fn morabc02_v7_roundtrips_project_field_slots() {
+fn morabc02_v8_roundtrips_project_field_slots() {
     let src = r#"
 struct Pair {
   left: int
@@ -513,8 +513,8 @@ score(Pair(left = 30, right = "twelve"))
         entry: prog,
         modules: BTreeMap::new(),
     };
-    let encoded = encode_package(&pkg).expect("encode MORABC02 v7");
-    let decoded = decode_package(&encoded).expect("decode MORABC02 v7");
+    let encoded = encode_package(&pkg).expect("encode MORABC02 v8");
+    let decoded = decode_package(&encoded).expect("decode MORABC02 v8");
     let score_fn = decoded
         .entry
         .functions
@@ -535,9 +535,9 @@ score(Pair(left = 30, right = "twelve"))
     assert!(
         slots.contains(&("left".to_string(), Some(0)))
             && slots.contains(&("right".to_string(), Some(1))),
-        "expected preserved static slots in decoded v7 IR: {slots:?}"
+        "expected preserved static slots in decoded v8 IR: {slots:?}"
     );
     let mut core = crate::test_support::pipeline::runtime();
-    let (val, _) = execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v7");
+    let (val, _) = execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v8");
     assert_eq!(val, Value::Int(36));
 }

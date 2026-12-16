@@ -8,14 +8,14 @@
 > `runtime::vm`。旧栈（`parser_v3` / `mir::witness` / `typeck::check_mir` / `typeck::hm` /
 > `typeck::dispatch` / `lsp::providers::parsed_doc_v3`）与迁移期对照门禁测试已全部删除。
 > 下文 §2/§3 的诊断段落是**历史问题记录**（描述迁移前的旧结构），不再代表当前代码；
-> 现行契约以 `docs/core-kernel-contract.md` 为准。仍待完成的两项独立迁移：数据模型迁
-> `src/common/`、四个超大文件拆分（见契约 §11）。
+> 现行契约以 `docs/core-kernel-contract.md` 为准。数据模型迁移至 `src/common/` 与超大
+> 文件拆分均已完成（见契约 §6 / §11）。
 
 
 > **当前基线状态（2026-11-27 实测校准）**：
 > - **Git `main`**：`7a4f92e`（工作区干净）——已完成 P6-1（`c7046f6`）、P6-2（`d874eb9` + `e6bff62`）、P6-3A（`34efc5d`）、P6-3B（`13cd3ea`，全仓 **234 套件 / 1699 passed / 0 failed / 1 ignored**）以及**全仓 8 份现行文档向“单一执行管线 + 正交前端树 + 泛化云原生定位”新标准的全面校准**（`7a4f92e`，5 套规范/README 守卫测试 23/23 全通过）。
 > - **工具链与依赖**：`rustc 1.100.0` / `cargo 1.100.0`（Rust edition 2024），`Cargo.lock` 严格保持 **1 个包（零外部依赖）**。
-> - **关联路线图**：本文档负责 `v0.113.0`（Phase P6）的编译器前端与 Kernel IR 树底座（[p6_v0113_master_plan.md](file:///C:/Users/Weish/.gemini/antigravity/brain/52202aea-ea22-4475-89ca-c9a05b02f182/p6_v0113_master_plan.md)）；与运行时统一事件底座及底层通用传输栈 [unified_event_io_roadmap.md](file:///C:/Users/Weish/.gemini/antigravity/brain/52202aea-ea22-4475-89ca-c9a05b02f182/unified_event_io_roadmap.md)（Phase P7：E-1 → E-5）完全正交协同。
+> - **关联路线图**：本文档负责 `v0.113.0`（Phase P6）的编译器前端与 Kernel IR 树底座（[p6_v0113_master_plan.md](p6_v0113_master_plan.md)）；与运行时统一事件底座及底层通用传输栈 [unified_event_io_roadmap.md](archive/design-history/unified_event_io_roadmap.md)（Phase P7：E-1 → E-5）完全正交协同。
 >
 > **核心原则（已写入 [AGENTS.md](file:///d:/Github/mora-lang/AGENTS.md) §1.2 与 [docs/mora-spec.md](file:///d:/Github/mora-lang/docs/mora-spec.md#L349-L366)）**：
 > - ❌ **废止**：旧教条“单一 SSA 管线”，以及 v1 方案中用裸 `u32` Arena 套壳 `MirWitness` / `KernelProgram`、将编译期树不变量降级为运行期校验的错误做法。
@@ -31,7 +31,7 @@
 2. **编译期树不变量（`AGENTS.md` §0.5 #5）**：结构边使用 Rust **所有权树（`Box`/`Vec`）或不可变 `Arc` 红绿树**，编译期静态保证无环、单父节点、无悬空引用——绝不用裸 `u32` Arena 降级为运行期环校验。
 3. **编译期 `NodeId` 唯一性**：`NodeId` 内部字段私有、仅能由私有 `!Clone` 的 `NodeIdGen::alloc()` 产出；`HirExpr` / `HirStmt` / `HirProgram` **显式禁止实现 `Clone`**，编译期封死任何隐式复制 ID 的通道（详见 §3.2.2）。
 4. **严格零外部 Cargo 依赖**：`Cargo.lock` 保持 **1 个包（`mora`）**，纯 Rust 2024 实现。
-5. **零兼容层、直接收敛（§0.4 & §6）**：不保留 `MirWitness` 双轨，不保留旧版字节码解码桥（沿用 [codec.rs](file:///d:/Github/mora-lang/src/mir/control/codec.rs#L26-L33) 版本门禁直接递增 `BYTECODE_VERSION: 3 → 4`），不保留旧 token 流格式化器与过时的“保行数”拐杖测试。
+5. **零兼容层、直接收敛（§0.4 & §6）**：不保留 `MirWitness` 双轨，不保留旧版字节码解码桥（沿用 [codec/](file:///d:/Github/mora-lang/src/mir/control/codec) 版本门禁（历史 `BYTECODE_VERSION: 3 → 4`，现行已升至 v8）），不保留旧 token 流格式化器与过时的“保行数”拐杖测试。
 6. **O(1) 栈深度安全**：深层树析构与遍历全部采用显式堆栈迭代，在 Windows 默认 1 MiB 线程栈下免疫栈溢出。
 
 ---
@@ -97,7 +97,7 @@ flowchart LR
     HIR -->|"编译路径（按值消费，0错才产出）"| EComp["elaborate(HirProgram)\n→ Result<TypedHirProgram, Vec<TypeError>>"]
     EComp --> THIR["TypedHirProgram { hir, tables }\n(含 imported struct_defs / compiled_kernels)"]
     THIR --> LowerSSA["mir::control::lower_program(&TypedHirProgram)\n纯单向、零前端重入!"]
-    LowerSSA --> CP["ControlProgram (SSA CFG + FBIP + MORABC02 v4)"]
+    LowerSSA --> CP["ControlProgram (SSA CFG + FBIP + MORABC02 v8)"]
     CP --> VM["Stackful VM (唯一执行管线)"]
 
     EComp --> KIR["Tree 3: KernelProgram (src/common/kernel_ir.rs)\n所有权树 + SharedSiteId"]
@@ -123,7 +123,7 @@ pub(crate) struct SharedBoundsProofs {
 }
 ```
 - `KernelProgram::encode_bytes` / `decode_bytes` 序列化 `site_id: u32`，并在解码端校验 `SharedSiteId` 全局唯一性（重复即拒收畸形字节码）。
-- 彻底根除 `SharedBoundsProofs` `#[derive(Clone)]` 静默降级陷阱：克隆 `KernelProgram` 或经过 `MORABC02` v4 字节码往返后，`SharedSiteId` 100% 稳定命中，绝不静默回落 `NeedsRuntimeGuard`；未知/篡改 `SharedSiteId` 在 debug/release 下统一 fail-closed。
+- 彻底根除 `SharedBoundsProofs` `#[derive(Clone)]` 静默降级陷阱：克隆 `KernelProgram` 或经过当前 `MORABC02` v8 字节码往返后，`SharedSiteId` 100% 稳定命中，绝不静默回落 `NeedsRuntimeGuard`；未知/篡改 `SharedSiteId` 在 debug/release 下统一 fail-closed。
 - 沿用 [codec.rs](file:///d:/Github/mora-lang/src/mir/control/codec.rs#L26-L33) 魔数 `MORABC02`，直接递增 `BYTECODE_VERSION: 3 → 4`（拒绝 v3 产物，零旧格式解码桥）。
 
 #### 3.1.1 `MORABC02` 字节码版本表（三份路线文档的唯一真值）
@@ -397,7 +397,7 @@ pub struct DocumentState {
 | 阶段 | 状态 | 核心交付 | 不兼容变更（零兼容层） | 硬性验收门禁 |
 |---|---|---|---|---|
 | **前置文档校准** | ✅ 已提交（`7a4f92e`） | 8 份现行文档对齐新标准；`rustc 1.100.0`。 | 仅文档。 | 5 套规范/README 守卫测试 23/23 全通过。 |
-| **Stage A**（收口 P6-3B 静默降级陷阱） | ✅ **已落地**（`SharedSiteId` + 值语义证明表 + `MORABC02` v4；新增 3 项单测） | 1. `StoreShared`/`LoadShared` 加 `SharedSiteId(u32)`；<br>2. `SharedBoundsProofs` 去 `'a` 与 `*const`；<br>3. `codec.rs` 升 `BYTECODE_VERSION: 3 → 4`。 | `MORABC02` 版本 `3 → 4`（拒收 v3，零兼容桥）；`decode_bytes` 校验 `SharedSiteId` 唯一性。 | 1. **克隆/反序列化不得静默降级断言**：`program.clone()` + `proofs.clone()` 与字节码往返后 `ProvenInBounds` 100% 保持、三 GPU 后端仍免守卫；<br>2. 未知 `SharedSiteId` fail-closed；<br>3. `rustc 1.100.0` 下全仓 `fmt`/`clippy`/测试全绿。 |
+| **Stage A**（收口 P6-3B 静默降级陷阱） | ✅ **已落地**（`SharedSiteId` + 值语义证明表；当时字节码 v4，现行已升至 v8；新增 3 项单测） | 1. `StoreShared`/`LoadShared` 加 `SharedSiteId(u32)`；<br>2. `SharedBoundsProofs` 去 `'a` 与 `*const`；<br>3. `codec.rs` 升 `BYTECODE_VERSION: 3 → 4`。 | `MORABC02` 版本 `3 → 4`（后续 Phase 6 OD-2 升至 v8；拒收旧版本，零兼容桥）；`decode_bytes` 校验 `SharedSiteId` 唯一性。 | 1. **克隆/反序列化不得静默降级断言**：`program.clone()` + `proofs.clone()` 与字节码往返后 `ProvenInBounds` 100% 保持、三 GPU 后端仍免守卫；<br>2. 未知 `SharedSiteId` fail-closed；<br>3. `rustc 1.100.0` 下全仓 `fmt`/`clippy`/测试全绿。 |
 | **Stage B**（根治阶段倒置，解锁 P6-3C/4/5） | 🔨 **cutover 阶段（进行中）**：B1 ✅ 身份/溯源/卫生作用域/节点树（20k 层析构安全）；B2a ✅ 借用遍历器 + `clone_reidentified`（20k 层克隆安全）；B2b-1 ✅ CST 类型语法解析器（1704 个注解零 Unknown）；B2b-2a ✅ 字面量解码；B2b-2b ✅ CST→HIR 全量翻译（全仓零错误）；B3-1 ✅ `NominalRegistry`（成因追踪）；B3-2 ✅ `TypeckResults`；B3-3 ✅ 跨模块名义冲突升为类型错误；B4-1 ✅ `TypedHirProgram` + `AnalysisSnapshot`；B3-4 前置 ✅ `SpanIndex`（实测 18% 位置歧义 → 迁移必须由检查器直产 `NodeId`）。**计划修订（单一 cutover，取消多阶段共存）**：B5（elaborate 取代 witness 检查）与 B6（lower_typed + 删除旧栈）合并为当前 cutover 阶段；旧前端栈（parser_v3 / mir::witness / check_mir / typeck::hm / hir_check / dispatch / parsed_doc_v3）与迁移期对照门禁测试在本阶段内全部删除，不再保留后续阶段。 | 1. `src/hir/`：`HirProgram { stmts, expansions, macro_scopes }`（**无内嵌分配器**）+ 外部 `NodeIdGen` + `HirSpan` + 私有 `NodeId` + `!Clone` + `clone_reidentified` 自由函数；<br>2. `TypeckResults`（迁 4 张 `Span` 侧表 + 合并 `struct_defs`/`compiled_kernels`，消除 `lower.rs` 两次 std 重解析）；<br>3. 严格拆离 `elaborate -> Result<TypedHirProgram, _>` 与 `elaborate_for_lsp(&HirProgram) -> AnalysisSnapshot`，定义 `CompiledProgram`；<br>4. 删 `MirWitness` 与 `ParserV3::compile` 倒置入口。 | 删 `src/mir/witness.rs` 与 `ParserV3::compile`；`src/`（1,242 处）+ `tests/`（290 处）一次性迁移至新编译入口。用户 `.mora` 源码 100% 兼容。 | 1. **`.clone()` 调用点全量分类清零验收**：534 处 witness 消费文件 `.clone()` 经逐一分类处理（借用/Move > 侧表去重 > `clone_reidentified`，`typeck/` 与 `lower.rs` 中 `clone_reidentified` 严格 0 处）；<br>2. **双向 `NodeId` 唯一性测试**（同 `Span` 多节点零碰撞 + 多次展开全局无重复 + 重复 ID 负测试必拒收）；<br>3. **零前端重入验证**：`lower.rs` 0 处 `resolve_std_module` / parser 调用；<br>4. **名义类型唯一性**：`struct`/`enum`/`trait` 同名重复在 typeck 期报 `DuplicateNominalType`（含跨模块来源区分）；<br>5. 20,000 层深链 O(1) 栈析构；全仓 CI 全绿。 |
 | **Stage C**（增量 CST + 原子 LSP 缓存 + 真语义格式化） | ✅ **已落地（C1–C4）**：C1 无损词法+绿/红树、C2 容错解析器（全仓零 `ErrorNode`）、C3 CST 格式化器（退役 827 行 token 流实现）、C4 `incremental_reparse` + `textDocumentSync=2` + CST 缓存 | 1. `src/syntax/`：Red-Green CST + `incremental_reparse`；<br>2. 前端切换 `Source → CST → HIR`；<br>3. LSP `textDocumentSync.change = 2` + `DocumentState` 原子缓存 `CachedDocumentTree { cst, hir, snapshot }`；<br>4. CST 版 `mora fmt` 取代 `formatting.rs`。 | 删除 `src/lsp/providers/formatting.rs`；按 §3.3.2 显式清单重写 `lsp_formatting_fidelity.rs` 废除“保行数”拐杖。 | 1. 全仓 `.mora` `cst.to_text() == src` 无损测试；<br>2. **增量重解析复用验收**：200-item 文件单点编辑后 `incremental_root == full_parse(new_src)` 且 ≥ 99% 未改动顶层 `GreenNode` 满足 `Arc::ptr_eq`；<br>3. **LSP 零重算计数器验收**：单次 `hover` / `completion` / `definition` / `documentSymbol` 请求期间 `parse_count`、`hir_build_count`、`elaborate_count` 增量均严格为 **`0`**；<br>4. 未闭合语法 LSP 不瘫痪；格式化幂等 + 注释不丢 + 语义等价 + range 前后缀逐字节不变。 |
 

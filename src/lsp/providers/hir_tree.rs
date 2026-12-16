@@ -45,8 +45,8 @@ where
 
 /// 一个语句体（块）最后一层语句所在的行；非块就是它自己的 span 行。
 ///
-/// 只沿块结构下降（嵌套块展开），不进入表达式内部 —— 与旧 witness 路径的
-/// body_end_line 同口径：折叠范围结束在体内最后一条语句，而非最深子表达式。
+/// 只沿块结构下降（嵌套块展开），不进入表达式内部 —— 折叠范围结束在体内最后一条
+/// 语句，而非最深子表达式。
 pub fn body_end_line(root: &HirStmt) -> usize {
     let mut best = root.span.span.line;
     let mut stack: Vec<&HirStmt> = vec![root];

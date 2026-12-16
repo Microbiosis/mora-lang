@@ -83,7 +83,7 @@ RFC 8259 走，落适配库。
 
 - 编译器**已强制**这条规则（`ADR-library-declaration-only`，2026-12-04）：被 `import` 的模块
   若顶层出现可执行语句、私有顶层 `let`、非编译期常量的 `export let` 或入口 `task main`，
-  在**编译期**被拒，模块体不执行。判据单一事实源在 `src/typeck/modules/rules.rs`，三条
+  在**编译期**被拒，模块体不执行。判据单一事实源在 `src/typeck/modules/library_rules.rs`，三条
   import 路径（类型检查的 import 符号收集、`pipeline::compile_imports` 递归预编译、运行期
   `SourceCompileMode::Import` 注入闭包）共用。
 - 官方 `std/` 库全部合规，强制对官方库零影响；受影响的是**被 import 的测试夹具**：
@@ -101,7 +101,7 @@ RFC 8259 走，落适配库。
   - `tests/std_library_module_rules.rs` —— 顶层声明化（库顶层只允许声明 / 导出常量）；
   - `tests/std_library_tiers.rs` —— 分层、字段校验政策、依赖方向、**官方库只依赖官方库**。
 - **编译器（已落地，2026-12-04）**：被 `import` 的模块若违反 S3.1 / S3.2 / S3.3 / S3.4 / S2.2
-  → 编译期报错，模块体不执行。判据单一事实源 `src/typeck/modules/rules.rs`；契约测试
+  → 编译期报错，模块体不执行。判据单一事实源 `src/typeck/modules/library_rules.rs`；契约测试
   `tests/library_module_rules.rs`；夹具迁移见上面的现状快照。
 
 ---
@@ -219,7 +219,7 @@ RFC 8259 走，落适配库。
 ### 3.2 历史暴露的结构性问题与收口结论
 
 **问题 1（已收口）：宿主 `json.*` 与高层 `std/json` 曾被混装为同一库。**
-按 AGENTS.md §7「按做什么分类」核定：Rust 内建 `json.*`（`src/flow/json.rs`）承担字节级有界 RFC 8259 词法/语法解析与序列化；`std/json`（`std/json.mora`）承担基于 `Struct::tags()` 的编译期 `@tag(json=...)` 字段重命名、`omitempty` 与跳过映射。两者职责正交、上下分层（与 `file` ↔ `std/os`、`exec` ↔ `std/proc` 同构），已分别登记为 `json`（`builtin/json`）与 `std_json`（`std/json`），消除了 `json -> json` 自依赖与 E5.1 例外。
+按 AGENTS.md §7「按做什么分类」核定：Rust 内建 `json.*`（`src/common/json/`）承担字节级有界 RFC 8259 词法/语法解析与序列化；`std/json`（`std/json.mora`）承担基于 `Struct::tags()` 的编译期 `@tag(json=...)` 字段重命名、`omitempty` 与跳过映射。两者职责正交、上下分层（与 `file` ↔ `std/os`、`exec` ↔ `std/proc` 同构），已分别登记为 `json`（`builtin/json`）与 `std_json`（`std/json`），消除了 `json -> json` 自依赖与 E5.1 例外。
 
 **问题 2（复核正当）：特化库直接依赖适配库。** `std/nn/layers` → `std/nn/safetensors` +
 `std/nn/gguf`；`std/nn/serving` → `std/net/http` + `std/mcp` + `std/nn/tokenizer`。
@@ -275,7 +275,7 @@ Mora 当前采用单一执行管线（`ControlProgram` SSA IR → Rust 堆帧状
 2. **宿主原语层（Rust `MODULE_OBJECTS` 与运行时原语）长期保留并随编译器发版**：
    - 系统与 I/O 原语：`file`、`exec`、异步 TCP/TLS 反应器；
    - 数值与算子原语：`math`、`stats`、`linalg`、`random`、`Tensor`、`ComputeDag` 及 CPU/GPU/分布式后端；
-   - 字节密集型基础编解码：`json`（`src/flow/json.rs`）。
+   - 字节密集型基础编解码：`json`（`src/common/json/`）。
 3. **纯 Mora 库层（`std/**.mora`）专注高层语义组合**：只在利用 Mora 静态类型、编译期 `@tag` 反射、代数效应、并发原语或张量组合真正产生高层抽象价值的边界上编写，严禁为凑「纯 Mora 率」复制或替换宿主原语。
 4. **未来评估编译器前端自举的硬门槛**：在一等零拷贝 `bytes`、定长无装箱 `struct`/`enum` 值布局、编译期卫生宏（P6-5）、受控运行期形状存在解包以及原生机器码 AOT 后端全部落地冻结之前，不启动任何自举工程。
 

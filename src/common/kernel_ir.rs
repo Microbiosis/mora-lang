@@ -1,5 +1,5 @@
 //! Typed GPU kernel intermediate representation (`KernelProgram`) shared across
-//! `旧前端`, `typeck`, `mir::control` (`MORABC02` codec), `value`, and `runtime::gpu`.
+//! `hir`, `typeck`, `mir::control` (`MORABC02` codec), `runtime::value`, and `runtime::gpu`.
 //!
 //! Zero external dependencies; compiles directly to CUDA PTX ISA 7.0, Vulkan SPIR-V 1.0,
 //! Metal MSL, and parallel host CPU execution.
@@ -327,7 +327,7 @@ impl KernelBinOp {
 ///
 /// 取代 v0.112 的节点地址身份（`*const`）：地址随克隆、反序列化与重建全部改变，
 /// 会让已证明免守卫的访问点静默回落 `NeedsRuntimeGuard`。该 ID 在 lowering 期
-/// 单调分配，随 `MORABC02` v4 载荷持久化，因此证明表可脱离 `&KernelProgram`、
+/// 单调分配，随 `MORABC02` v8 载荷持久化，因此证明表可脱离 `&KernelProgram`、
 /// 跨 `clone()` 存活。
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct SharedSiteId(pub u32);
@@ -1037,7 +1037,7 @@ pub(crate) enum SharedAccessSafety {
 
 /// Value-semantic shared-memory bounds proof table keyed by [`SharedSiteId`].
 ///
-/// 不携带生命周期、不使用节点地址：克隆 `KernelProgram`、跨 `MORABC02` v4 往返或
+/// 不携带生命周期、不使用节点地址：克隆 `KernelProgram`、跨 `MORABC02` v8 往返或
 /// 重建程序后站点身份不变，已证明的 `ProvenInBounds` 命中率保持 100%；未知站点在
 /// debug 与 release 下统一 fail-closed 为 `NeedsRuntimeGuard`。
 #[derive(Debug, Clone, PartialEq, Eq)]

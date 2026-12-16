@@ -12,7 +12,7 @@ impl super::Parser<'_> {
     /// - `case default => body` → 单个路径 `Expr`。
     ///
     /// 臂体的两种历史形态都接受：表达式体（与 `->` / `=>` 同一行）与
-    /// `do … end` 块体（对齐 旧前端 的 `emit_select_arm_body`）。
+    /// `do … end` 块体。
     /// 花括号形态无 `end`（`select { … }`）。
     pub(super) fn select_stmt(&mut self) {
         self.start(SyntaxKind::SelectStmt);

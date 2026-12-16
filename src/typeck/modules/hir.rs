@@ -111,7 +111,7 @@ impl ModuleProducer for HirProducer {
 
     /// lowering 元信息：只投影声明头（名义 struct 字段布局与 task 返回类型名）。
     ///
-    /// 与旧 lowering 的 scan_imported_struct_meta 同口径：字段/返回的「基础类型名」
+    /// 与既有 lowering 约定 的 scan_imported_struct_meta 同口径：字段/返回的「基础类型名」
     /// 由声明的类型注解直接取（不经过推断），因此只在 lowering 的编译期字段投影与
     /// task 返回类型追踪里作为优化线索使用；缺失时 lowering 回落到动态路径。
     fn lowering_info(&self, program: &HirProgram) -> ImportedModuleInfo {

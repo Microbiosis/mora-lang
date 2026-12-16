@@ -52,7 +52,7 @@ Mora 是一门 **AI-native 静态类型语言**，核心定位是服务于**大�
 简单的事简单做，复杂的事可以做。
 ```
 
-- **单一执行管线（预编译 ControlProgram v7 + 堆帧 VM）+ 正交前端树**：绝不引入第二条执行器（无树遍历解释器）；编译前端按职责正交建树（ModuleGraph + 无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR），统一降级至唯一执行后端，通过类型系统、`omega` 约束求解、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
+- **单一执行管线（预编译 ControlProgram v8 + 堆帧 VM）+ 正交前端树**：绝不引入第二条执行器（无树遍历解释器）；编译前端按职责正交建树（ModuleGraph + 无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` Kernel IR），统一降级至唯一执行后端，通过类型系统、`omega` 约束求解、代数效果与 `FsPolicy` / `CheckedPath` 强制安全边界
 - **核心与库解耦**（v0.110.0 Wave 1）：编译器核心只保留语言原语与 7 个基础内建模块（`json`/`file`/`exec`/`math`/`stats`/`linalg`/`random`），扩展能力（如 `std/math/bigint`）下沉为独立标准库包
 - 借鉴：Rust 的类型安全、Go 的并发工程感、Lisp 的编译期宏卫生、APL/StreamIt 的向量表达
 
@@ -340,12 +340,12 @@ Int(i) ⊑ Float(f) ⟺ i =_exact f        （i 装不下 f64 时恒为 false）
 
 ### 3.7 一等 Tensor、5 项 AI-Native 静态检查、自动微分与计算图 (v0.110.0 Wave 3B/3C & Wave 4)
 
-1. **硬件位宽不擦除与 64 字节对齐存储**（`src/common/dtype.rs`、`src/value/tensor.rs`）：
+1. **硬件位宽不擦除与 64 字节对齐存储**（`src/common/dtype.rs`、`src/runtime/value/tensor.rs`）：
    - 原生支持 `f64`、`f32`、`f16`（IEEE 754 binary16）、`bf16`、`fp8` / `fp8_e4m3`、`fp8_e5m2`、`i64`、`i32`、`i16`、`i8`、`i4`（半字节 2 元素/字节紧凑打包）、`u64`、`u32`、`u16`、`u8`、`bool`。
    - 底层存储 `AlignedByteBuffer` 采用 64 字节缓存行对齐分配；支持零拷贝步幅视图（`transpose`、`reshape`、多维切片 `t[0..4, :, None, ::-1]`）。
 2. **编译期 5 项 AI-Native 静态检查**（`src/typeck/solver/`、`src/typeck/tensor_rules/`、`src/common/types/`）：
    - **DType 检查**：禁止不同精度张量隐式混算，算子输入满足硬件位宽契约。
-   - **Shape 检查**：符号维度合一（`[M, K] @ [K, N] -> [M, N]`）、广播兼容性、基于 Presburger 线性算术求解器（`src/common/omega.rs`）的 `Tensor::cat` / `reshape` 体积守恒与静态切片越界拦截，以及 GPU `kernel` 共享内存路径敏感边界证明与越界守卫消除（`src/common/kernel_bounds.rs`；按 32 位回绕 `i32` 语义逐算子校验无溢出侧条件并由运行时 `launch` 强制 `1 <= block_dim <= 65535`、`1 <= grid_dim <= i32::MAX`，证明结果按 Kernel IR 访问点身份直接绑定）。所有张量维度均满足 `dim >= 1` 域不变量（静态 `omega::positive_dim_context` 与运行时 `src/value/tensor.rs::checked_numel`、`Tensor::slice_nd` 互为依据；静态符号切片/下标检查为编译期精度增强，被接受的符号下标仍由 `Tensor::slice_nd` 运行时边界检查兜底）。
+   - **Shape 检查**：符号维度合一（`[M, K] @ [K, N] -> [M, N]`）、广播兼容性、基于 Presburger 线性算术求解器（`src/common/omega.rs`）的 `Tensor::cat` / `reshape` 体积守恒与静态切片越界拦截，以及 GPU `kernel` 共享内存路径敏感边界证明与越界守卫消除（`src/common/kernel_bounds.rs`；按 32 位回绕 `i32` 语义逐算子校验无溢出侧条件并由运行时 `launch` 强制 `1 <= block_dim <= 65535`、`1 <= grid_dim <= i32::MAX`，证明结果按 Kernel IR 访问点身份直接绑定）。所有张量维度均满足 `dim >= 1` 域不变量（静态 `omega::positive_dim_context` 与运行时 `src/runtime/value/tensor.rs::checked_numel`、`Tensor::slice_nd` 互为依据；静态符号切片/下标检查为编译期精度增强，被接受的符号下标仍由 `Tensor::slice_nd` 运行时边界检查兜底）。
    - **Device 检查**：静态追踪设备位置（`cpu`、`cuda:N`、`vulkan:N`、`metal:N`），禁止未显式 `.to_device(...)` 的跨设备混算。
    - **Resource 检查**：作用域资源配额与自动微分磁带期间的原位修改（`tensor_mutate`）/ 别名安全校验。
    - **Effect 检查**：封闭效果行包含校验，静态拦截对含原位变异或非纯副作用函数求导。
@@ -403,7 +403,7 @@ SourceProvider + ModuleGraph (编译期依赖闭合)
 
 **编译优化控制**：
 - CLI `--opt=0|1|2` 或环境变量 `MORA_OPT=0|1|2`（`0` = 关闭、`1` = Basic、`>=2` = Aggressive）
-- **零源码 `MORABC02` v7 预编译字节码与单二进制交付**（`src/mir/control/codec/`、`src/cli/bundle.rs`）：`mora build <file.mora> [-o <app>]` 与 `mora build <file.mora> --emit-bc [-o <out.morac>]` 在编译期完成主模块与传递 `mod` / `use` 闭包的解析、双向类型检查、结论驱动 SSA 优化，序列化为带 64 位 FNV-1a 校验和的 LEB128 二进制 `ControlProgram` v7 字节码，运行期零源码、零词法/语法/类型检查开销直接执行。v6 及更旧产物必须从源码重建。
+- **零源码 `MORABC02` v8 预编译字节码与单二进制交付**（`src/mir/control/codec/`、`src/cli/bundle.rs`）：`mora build <file.mora> [-o <app>]` 与 `mora build <file.mora> --emit-bc [-o <out.morac>]` 在编译期完成主模块与传递 `mod` / `use` 闭包的解析、双向类型检查、结论驱动 SSA 优化，序列化为带 64 位 FNV-1a 校验和的 LEB128 二进制 `ControlProgram` v8 字节码，运行期零源码、零词法/语法/类型检查开销直接执行。v7 及更旧产物必须从源码重建。
 
 ### 4.2 入口点
 
@@ -462,7 +462,7 @@ let y = false and bump()  // bump() 不执行
 
 Mora 使用 **引用计数 + 持久化结构 / 词法父链共享**：
 
-- `Value::List(List)` — 分块持久化向量（`src/value/list.rs`），值语义与结构共享
+- `Value::List(List)` — 分块持久化向量（`src/runtime/value/list.rs`），值语义与结构共享
 - `Value::Dict(HashMap<String, Value>)` — 值类型，深拷贝
 - `Value::Closure { env: Arc<Environment>, .. }` — 词法环境由扁平 `HashMap<String, Value>` + `Arc<Environment>` 父链构成（v0.110.0 Wave 2 移除了早期 HAMT `value/persistent.rs` 与 `VectorClock` 耦合）
 
@@ -957,7 +957,7 @@ when(x > 5, print("big"))
 
 ### 11.4 运行期边界
 
-Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。所有程序在执行前完成 ModuleGraph 解析、宏展开、类型检查、lowering、验证与优化；运行期只消费预编译 `ControlProgram` v7。
+Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。所有程序在执行前完成 ModuleGraph 解析、宏展开、类型检查、lowering、验证与优化；运行期只消费预编译 `ControlProgram` v8。
 
 ---
 
@@ -1459,7 +1459,7 @@ Mora 运行时内置显式文件系统边界隔离（`src/runtime/fs.rs`）：
 - `file.*` 内建在路径参数上执行显式 NUL 字节与 `FsPolicy` 边界校验
 - `exec.parallel` 基于 `std::process::Command` + 自研 `AsyncSemaphore` 异步受控执行，严格校验并发上限 `max_concurrent` 与超时参数 `timeout_ms` 为非负数（**历史**：v0.110.0 之前基于 `tokio::process::Command`）
 - JSON 与 LSP 传输层强制执行 `MAX_JSON_DEPTH = 256` 迭代解析上限与 `MAX_CONTENT_LENGTH = 16 MiB` 报文头上限
-- `MORABC02` v7 字节码加载器在载荷解码前检查版本，强制校验 64 位 FNV-1a 校验和、变长整数边界与 `verify_program` SSA 结构合法性；v6 及更旧产物明确拒绝
+- `MORABC02` v8 字节码加载器在载荷解码前检查版本，强制校验 64 位 FNV-1a 校验和、变长整数边界与 `verify_program` SSA 结构合法性；v7 及更旧产物明确拒绝
 - 所有模块依赖在编译期由 ModuleGraph 闭合；运行期只消费预编译 `ControlProgram`，缺失模块 fail closed，不读取或编译源码
 - 数值核心对精确 `Int` (`i64`) 与低位宽标量（`i8`..`u64`）运算溢出显式返回错误
 

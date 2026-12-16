@@ -98,7 +98,7 @@ fn finish_elaborate(
     let mut errors = output.errors;
     // 类型注解校验（在 HIR 上做，不另造类型解析器）：标注里的具名类型必须是
     // 本程序声明、导入模块导出，或内置类型名。幽灵类型（Tuple/HttpResponse/Task
-    // 等既不可构造也没有运行时值）在这里被拒，与旧前端的标注白名单同一边界。
+    // 等既不可构造也没有运行时值）在这里被拒，与标注白名单同一边界。
     errors.extend(validate_annotations(&hir, &output.known_named_types));
     errors.extend(validate_public_signatures(&hir, &output.results));
     if !errors.is_empty() {
@@ -441,7 +441,7 @@ fn export_kind(stmt: &HirStmt) -> ExportKind {
     }
 }
 
-/// 把 HIR 边界诊断映射到旧类型诊断通道，并保留完整结构化载荷。
+/// 把 HIR 边界诊断映射到统一类型诊断通道，并保留完整结构化载荷。
 fn hir_diagnostic_to_type_error(diagnostic: &Diagnostic) -> TypeError {
     TypeError::from_diagnostic(diagnostic.clone())
 }

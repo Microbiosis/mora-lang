@@ -84,7 +84,7 @@ impl ExpansionTable {
 /// 调用点由 `ExpansionTable::backtrace` 给出。
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HirSpan {
-    /// 旧管线的 0 基行列锚点；cutover 后由 `source_span` 取代。
+    /// 既有实现的 0 基行列锚点；cutover 后由 `source_span` 取代。
     pub span: Span,
     /// v2 中立来源身份与字节锚点。
     pub source_span: SourceSpan,

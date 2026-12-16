@@ -1,6 +1,6 @@
 //! 共享类型定义
 //!
-//! 被 旧前端、mir、typeck 和 runtime 共同引用的基础类型。
+//! 被 hir、mir、typeck 和 runtime 共同引用的基础类型。
 
 pub mod builtins;
 pub mod diagnostic;

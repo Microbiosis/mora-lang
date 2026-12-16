@@ -21,7 +21,7 @@
    - **宿主原语层（Rust 侧，随编译器发版，长期保留）**：
      - OS 与网络/安全系统原语：`file`、`exec`、`AsyncIoReactor`（epoll/kqueue/WSAPoll）、原生 TLS（Schannel/OpenSSL）；
      - 数值、张量、计算图与硬件算子内核：`math`、`stats`、`linalg`、`random`、`Tensor`、`AutogradTape`、`TensorComputeDag`、CPU SIMD / W^X JIT / CUDA / Vulkan / Metal / `ProcessGroup`；
-     - 字节密集型基础线格式编解码：`json`（`src/flow/json.rs` 有界 RFC 8259 字节级解析与序列化）。
+     - 字节密集型基础线格式编解码：`json`（`src/common/json/` 有界 RFC 8259 字节级解析与序列化）。
    - **纯 Mora 标准库层（`std/**.mora`）**：只在利用 Mora 类型系统、编译期 `@tag` 结构体反射、代数效应、`spawn`/`select`/`channel` 并发编排或张量算子组合能提供真实高层语义价值的边界上构建（例如：`std/json` 基于 `Struct::tags()` 与 `json.*` 提供 `@tag(json=...)` 映射；`std/proc`、`std/os`、`std/io`、`std/testing` 在 `exec`/`file`/`random` 之上提供声明式领域封装；`std/net/http`、`std/mcp`、`std/nn/*` 提供协议状态机与模型层组合）。**严禁**为了消除 Rust 内建而用解释态 `.mora` 重新实现上述宿主原语。
 3. **清零 `std/manifest.json` 的伪自举例外与自依赖**：
    - 按实际职责（AGENTS.md §7）将字节级 RFC 8259 宿主原语登记为 `json`（`builtin/json`，`modules: ["json"]`，`deps: {}`），将编译期 `@tag(json=...)` 模式投影模块登记为 `std_json`（`std/json`，`modules: ["std/json"]`，`deps: { "json": ">=0.1 <0.2" }`），消除 `json -> json` 自依赖与 E5.1 例外；

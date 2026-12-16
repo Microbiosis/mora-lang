@@ -44,7 +44,7 @@ impl Checker<'_> {
         for (param, param_ty) in params.iter().zip(param_types.iter()) {
             self.validate_type_annotation_kinds(param_ty, body.span.span);
             if let Some(default) = &param.default {
-                // 默认值类型必须与形参相容（旧 HM 同口径）。
+                // 默认值类型必须与形参相容（HM 同口径）。
                 let default_ty = self.infer_or_recover(default);
                 if !is_unknown_like(&default_ty)
                     && is_covered_type(&default_ty)
@@ -97,8 +97,8 @@ impl Checker<'_> {
 
     /// 推断一个 impl 声明的方法体（构造族 4）。
     ///
-    /// self 绑定到目标类型解析后的形态（与旧 HM infer_impl_def 同口径）；impl 头
-    /// 的 const 泛型参数在方法体里是 int 值（旧 HM 的 active_consts），必须先绑定
+    /// self 绑定到目标类型解析后的形态（与HM infer_impl_def 同口径）；impl 头
+    /// 的 const 泛型参数在方法体里是 int 值（HM 的 active_consts），必须先绑定
     /// 才能让 `return [IN, OUT]` 这类体不误报未绑定。每个方法体推断结束后按
     /// 注解有无回填调用点返回类型。
     pub(super) fn infer_impl_def(&mut self, stmt: &HirStmt) -> Type {
@@ -171,7 +171,7 @@ impl Checker<'_> {
                 &method.body,
                 &dim_params,
             );
-            // 与旧 HM 一致：有返回注解时回填注解（已应用当前替换），否则回填
+            // 与HM 一致：有返回注解时回填注解（已应用当前替换），否则回填
             // 体推断出的类型；Unknown 不回填，保持调用点签名的既有形态。
             let inferred = if method.return_type.is_some() {
                 self.inference.subst.apply(&signature.work_ret)
@@ -207,7 +207,7 @@ impl Checker<'_> {
     /// 推断一个 trait 声明的默认方法体（构造族 4）。
     ///
     /// self 绑定到 `dyn Trait`（含 trait 的刚性泛型参数），形参与返回里的
-    /// `Self` 已在预扫描代换。默认体的推断只做诊断，不回填方法表 —— 与旧 HM
+    /// `Self` 已在预扫描代换。默认体的推断只做诊断，不回填方法表 —— 与HM
     /// infer_trait_def 一致（trait 声明的返回类型仍按注解/Any 投影）。
     pub(super) fn infer_trait_def(&mut self, stmt: &HirStmt) -> Type {
         let HirStmtKind::TraitDef { name, methods, .. } = &stmt.kind else {
@@ -274,7 +274,7 @@ impl Checker<'_> {
             });
         }
         let Some(target) = self.return_targets.last().cloned() else {
-            // 程序顶层的 `return`：旧检查器拒绝（运行期它会静默终止程序、吞掉后续语句）。
+            // 程序顶层的 `return`：类型检查口径拒绝（运行期它会静默终止程序、吞掉后续语句）。
             self.push_hm_error(HmTypeError::UnificationFailure {
                 expected: "return inside a function body".to_string(),
                 got: "return at program top level".to_string(),
@@ -350,7 +350,7 @@ impl Checker<'_> {
             }
         } else {
             self.infer_place_indexes(target);
-            // 旧 HM 口径：`assign` 目标必须是已绑定名字，否则报未绑定。
+            // HM 口径：`assign` 目标必须是已绑定名字，否则报未绑定。
             self.push_hm_error(HmTypeError::UnboundVariable {
                 name: root.to_string(),
                 span: stmt.span.span,
@@ -450,7 +450,7 @@ impl Checker<'_> {
     }
 
     /// 循环变量的类型：list 取元素、string 取 char，其余（待推断/unknown/dict）
-    /// 用 fresh 元变量占位，让体里的用法自然约束它——与旧 HM 的循环口径一致。
+    /// 用 fresh 元变量占位，让体里的用法自然约束它——与HM 的循环口径一致。
     pub(super) fn loop_element_type(&mut self, iterable_ty: &Type) -> Type {
         let resolved = self.inference.subst.apply(iterable_ty);
         match &resolved {

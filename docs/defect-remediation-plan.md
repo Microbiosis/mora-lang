@@ -24,7 +24,7 @@ R2 是第一条端到端验收切片；后续模块、宏、LSP、语料与字�
 
 ## 3. Follow-up ADR checklist
 
-- `ADR-frontend-type-system-rewrite`：前端、类型系统、ModuleGraph、卫生宏、诊断、lowering、运行期边界与 v7 的总契约。
+- `ADR-frontend-type-system-rewrite`：前端、类型系统、ModuleGraph、卫生宏、诊断、lowering、运行期边界与 v8 的总契约。
 - `ADR-strong-typing-policy`：继续有效，并由 frontend ADR 修订 dict 未知方法与显式 `as` 条款。
 - `ADR-library-declaration-only`：库模块声明化政策，语法判定迁移到 `mod` / `use` / `pub` / `fn main`。
 - `ADR-macro-expansion-phase`：Superseded by `ADR-frontend-type-system-rewrite`；仅保留历史记录。

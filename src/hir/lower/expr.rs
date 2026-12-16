@@ -1,4 +1,4 @@
-//! HIR lowering 子模块（纯移动自原 `src/hir/lower.rs`，行为不变）。
+//! HIR lowering 子模块。
 //!
 //! 表达式 lowering：表达式链/字面量/调用/索引/切片/模式解析，
 //! 以及表达式侧的 quasiquote 与字面量辅助。
@@ -136,7 +136,7 @@ impl<'a> Lower<'a> {
                                         self.expr_node(offset, HirExprKind::Variable(combined));
                                     index += 1;
                                     // `Type::Variant` 没有实参表时也要按**零参构造调用**
-                                    // 求值（旧前端 emit_call_w 同口径）：零载荷枚举变体
+                                    // 求值：零载荷枚举变体
                                     // 的值只能由这条路径产生；裸名字会被当成未绑定全局
                                     // 读成 nil。
                                     let followed_by_call = matches!(
@@ -199,7 +199,7 @@ impl<'a> Lower<'a> {
             let Some(SyntaxElement::Token(token)) = elements.get(index) else {
                 break;
             };
-            // 数据管道 left |> right：右值是直接调用时按 旧前端 的折叠口径降成
+            // 数据管道 left |> right：右值是直接调用时按既有折叠规则降成
             // 方法调用（x |> f(2) → x.f(2)），其余右值保留 Pipe 形态，由类型检查
             // 决定它能否作为单参数可调用值。
             if token.kind() == SyntaxKind::PipeArrow {
@@ -411,7 +411,7 @@ impl<'a> Lower<'a> {
         let operand = self.lower_expr(&operand_node)?;
         match operator {
             SyntaxKind::Minus => {
-                // 数值字面量上的负号**折叠进字面量**：与旧管线的一元负号语义一致
+                // 数值字面量上的负号**折叠进字面量**：与既有实现的一元负号语义一致
                 // （`-1.5f32` 是 TypedFloat(-1.5) 而不是 `0 - 1.5f32` 的混合类型减法）。
                 if let Some(negated) = negate_numeric_literal(&operand, self.span(offset)) {
                     return Some(self.expr_node(offset, HirExprKind::Literal(negated)));
@@ -441,7 +441,7 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// `-<TypedIntLit>` 的 token 级带符号折叠（对齐旧前端 `check_lex_int_magnitude`）。
+    /// `-<TypedIntLit>` 的 token 级带符号折叠（与字面量 magnitude 检查一致）。
     ///
     /// 字面量解码按**正数**范围校验，而 `-8i4` / `-128i8` 是合法的最小值；这里
     /// 取幅度、加负号、按带符号范围校验。幅度越界（如 `-9i4`）时返回 None，交给
@@ -680,11 +680,11 @@ impl<'a> Lower<'a> {
 
     /// `object[...]` → 单下标 `Index` 或多轴张量切片 `TensorSlice`。
     ///
-    /// 轴的判定与 旧前端 的 emit_index_or_slice_w 同一份文法：
-    /// - 单轴且是纯下标 → `Index`（旧管线按 `[]` 调用降级，HIR 有专用变体）；
+    /// 轴的判定与索引/切片文法一致：
+    /// - 单轴且是纯下标 → `Index`（既有实现按 `[]` 调用降级，HIR 有专用变体）；
     /// - 任一轴带 `:` / `..` 区间、`...` 省略或 `None` 新轴，或存在多个轴 →
     ///   `TensorSlice`；
-    /// - 空下标 `[]` 按翻译失败上报（旧解析器同样报错）。
+    /// - 空下标 `[]` 按翻译失败上报（既有解析约定同样报错）。
     pub(super) fn lower_index(&mut self, node: &SyntaxNode, receiver: HirExpr) -> Option<HirExpr> {
         let offset = node.text_range().0;
         let mut axes = self.lower_slice_axes(node)?;
@@ -720,7 +720,7 @@ impl<'a> Lower<'a> {
         ))
     }
 
-    /// 解析 IndexExpr 的切片轴列表（文法见 旧前端::emit_index_or_slice_w）。
+    /// 解析 IndexExpr 的切片轴列表（索引/切片文法）。
     ///
     /// 下标节点的直属子元素按源码顺序排列：`Expr` 是轴上的表达式，`,` 结束一个轴，
     /// `:` / `::` / `..` / `...` 决定这个轴是纯下标还是区间。
@@ -807,7 +807,7 @@ impl<'a> Lower<'a> {
                 self.fail(node, "下标或切片的轴不能为空");
                 return None;
             };
-            // 整轴为 `None` 表示插入新轴（与 旧前端 同一判定）。
+            // 整轴为 `None` 表示插入新轴。
             if matches!(&expr.kind, HirExprKind::Variable(name) if name == "None") {
                 return Some(HirSliceAxis::NewAxis);
             }
@@ -1056,7 +1056,7 @@ impl<'a> Lower<'a> {
 
     /// 反引号 quasiquote 模板 → `HirExprKind::Quasiquote`。
     ///
-    /// 段编码与 旧前端 / typed lowering 一致：
+    /// 段编码与 typed lowering 一致：
     /// - 模板静态文本 → `Literal(String)`（按 token 偏移从源码切出，保留原始空白）；
     /// - 逗号后的表达式 → 该表达式节点（unquote）；
     /// - 双逗号再加一个 `Literal(Bool(true))` 标记位（unquote-splice）。
@@ -1072,7 +1072,7 @@ impl<'a> Lower<'a> {
             self.fail(node, "quasiquote 缺少开引号");
             return None;
         };
-        // 显式闭合写法以第二个反引号为界；行内模板写法（旧前端 的方言形态）
+        // 显式闭合写法以第二个反引号为界；行内模板写法（兼容的方言形态）
         // 没有闭合反引号，静态文本一直到节点末尾。
         let close = elements
             .iter()
@@ -1167,7 +1167,7 @@ impl<'a> Lower<'a> {
 
     /// `spawn <expr>` → `HirExprKind::Spawn`。
     ///
-    /// 目标按解析后的 HIR 形状分成三态（与 `旧前端` 的 `WitnessSpawnTarget` 同口径）：
+    /// 目标按解析后的 HIR 形状分成三态：
     /// 直接调用 → `Call`，方法调用 → `MethodCall`，其余（含闭包）→ `Expr`。
     pub(super) fn lower_spawn(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
         let offset = node.text_range().0;
@@ -1212,7 +1212,7 @@ impl<'a> Lower<'a> {
     /// `perform Effect(args)` → `HirExprKind::Perform`。
     ///
     /// effect 名是 `handle` / `perform` 之后那个标识符；实参表可省略。
-    /// `旧前端` 的 perform 实参只接受位置实参，具名实参在这里按翻译失败上报，
+    /// perform 实参只接受位置实参，具名实参在这里按翻译失败上报，
     /// 不猜一个默认顺序（猜出来的语义会是第二套）。
     pub(super) fn lower_perform(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
         let offset = node.text_range().0;
@@ -1245,7 +1245,7 @@ impl<'a> Lower<'a> {
     /// `handle Effect { body } { handler }` → `HirExprKind::Handle`。
     ///
     /// body / handler 是两个花括号语句块，各自 lowering 成块语句；
-    /// `k_param` 与 `旧前端::emit_handle_w` 一致固定为 `resume`。
+    /// `k_param` 固定为 `resume`。
     pub(super) fn lower_handle(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
         let offset = node.text_range().0;
         let mut effect = String::new();
@@ -1284,7 +1284,7 @@ impl<'a> Lower<'a> {
     /// PatternRef 结构子树 → `HirPattern`。
     ///
     /// CST 把模式保留成一棵 token 完整的 `PatternRef` 子树（Parser 文件头声明的
-    /// 「语义解析留给 Stage B」），这里按 旧前端::parse_pattern 的文法递归下降：
+    /// 「语义解析留给后续阶段」），这里按模式文法递归下降：
     /// 通配 / 绑定 / 字面量 / 元组 / 列表（含 `..rest`）/ dict / 类型标注 /
     /// 枚举变体 / 名义 struct 解构。token 必须恰好消费完，多余 token 按翻译失败上报。
     pub(super) fn lower_pattern(&mut self, node: &SyntaxNode) -> Option<HirPattern> {
@@ -1393,7 +1393,7 @@ impl<'a> Lower<'a> {
                 })
             }
             // 名义 struct 解构 `Point { x: a, y, .. }`。lowering 阶段没有已声明
-            // 类型名表，按 旧前端 的「首字母大写」判定；小写名义类型的同名模式
+            // 类型名表，按「首字母大写」判定；小写名义类型的同名模式
             // 与 dict 模式不可区分，会按翻译失败上报。
             Some(SyntaxKind::LBrace) if starts_uppercase(&name) => {
                 *pos += 2;
@@ -1786,7 +1786,7 @@ pub(super) fn is_literal_token(kind: SyntaxKind) -> bool {
 
 /// 模式里的名字是否以大写字母开头（名义类型 / 构造器的启发式判据）。
 ///
-/// 与 旧前端 的模式解析同一口径：lowering 阶段没有已声明类型名表，
+/// 模式解析口径：lowering 阶段没有已声明类型名表，
 /// 只能用首字母区分 struct 解构模式与 dict 模式。
 pub(super) fn starts_uppercase(name: &str) -> bool {
     name.chars().next().is_some_and(|ch| ch.is_uppercase())

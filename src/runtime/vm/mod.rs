@@ -2,8 +2,8 @@
 //!
 //! The single execution kernel of the language: one explicit `Vec<CallFrame>` engine running
 //! [`ControlProgram`] SSA IR, reached only through the single production path
-//! `旧前端::compile → 见证树 → mir::control::lower_typed → ControlProgram →
-//! elaborate → runtime::vm::execute_program`.
+//! `syntax → hir → macro → typeck::elaborate → mir::control::lower_typed → ControlProgram →
+//! runtime::vm::execute_program`.
 //! - Zero C-stack recursion across nested Mora calls, combinators (`map`/`filter`/`reduce`),
 //!   and precompiled module imports
 //! - True O(1)-frame tail call optimization (`ControlTerminator::TailCall`)

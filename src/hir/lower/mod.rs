@@ -43,9 +43,9 @@ use crate::syntax::red::{SyntaxElement, SyntaxNode, SyntaxToken};
 /// HIR 表达式的递归深度上限。
 ///
 /// 依据：HIR 比源码多一层 `Expr` 包装（`UnaryExpr -> Expr -> UnaryExpr ...`，
-/// 左结合二元/Pipe 链同理），实测**每个源码层约合 2 层 HIR 递归**。旧管线把
+/// 左结合二元/Pipe 链同理），实测**每个源码层约合 2 层 HIR 递归**。既有实现把
 /// 450 层一元表达式与 450 层加法链判为合法（`w2_3_continuations_and_tco`，
-/// 旧 `旧前端::MAX_NESTING_DEPTH = 512` 只数括号/token 层），而 2000 层
+/// 历史 `MAX_NESTING_DEPTH = 512` 只数括号/token 层），而 2000 层
 /// `|>` 管道必须得到清晰的编译期诊断（exit 2）。取 1200（实测：450 层一元≈900 HIR 层、450 层加法≈900 层；2000 层管道≈2000+ 层）：450 层（≈900 HIR
 /// 层）通过；2000 层（≈4000 HIR 层）在上限处报错。递归 HIR 翻译在该深度内需要
 /// 足够 OS 栈，CLI 因此在显式 16 MiB 栈工作线程上运行（见 `src/main.rs`）。
@@ -297,7 +297,7 @@ pub fn offset_to_span(source: &str, offset: usize) -> Span {
     Span::new(line, offset - line_start)
 }
 
-/// 二元运算符映射（与 旧前端 的 InfixOp 一致）。
+/// 二元运算符映射（与解析器的 InfixOp 一致）。
 pub fn binary_op(kind: SyntaxKind, _text: &str) -> Option<BinaryOp> {
     Some(match kind {
         SyntaxKind::Plus => BinaryOp::Add,

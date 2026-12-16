@@ -1660,7 +1660,7 @@ mod tests {
             SharedAccessSafety::ProvenInBounds
         );
 
-        // 跨 MORABC02 v4 往返后，旧证明表仍须命中解码出的新节点。
+        // 跨 MORABC02 v8 往返后，旧证明表仍须命中解码出的新节点。
         let decoded = KernelProgram::decode_bytes(&prog.encode_bytes()).expect("decode");
         assert_eq!(
             proofs.safety_for_store(&decoded.body[0]),

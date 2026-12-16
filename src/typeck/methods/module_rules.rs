@@ -1,6 +1,5 @@
 //! 模块方法（`math` / `linalg` / `stats`）在 Tensor / 硬件标量接收者上的类型规则。
 //!
-//! 事实来源是旧检查器 `hm/infer.rs::try_infer_module_tensor_method`：
 //! - `math`：一元函数保持张量三元组（bool dtype 拒绝），二元函数按逐元素规则；
 //!   低位宽标量保持同一 dtype；`abs`/`sign`/`floor`/`ceil`/`round`/`trunc` 是
 //!   类型保持族（返回实参类型，数值塔约束），这条对普通 int/float 也适用；
@@ -36,7 +35,7 @@ pub(crate) fn module_method_rule(
     span: Span,
     hm: &mut HMInference,
 ) -> Option<MethodOutcome> {
-    // math 类型保持族对普通数值同样成立（旧 HM 在方法签名路径之前短路）。
+    // math 类型保持族对普通数值同样成立（HM 在方法签名路径之前短路）。
     if module == "math"
         && MATH_PRESERVE.contains(&method)
         && arg_types.len() == 1

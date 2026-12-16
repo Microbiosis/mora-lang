@@ -1,8 +1,8 @@
 //! HIR 到 ControlProgram 的降低（C1 单一入口）。
 //!
-//! 本模块是旧 lowering 的 HIR 版本：SSA 构造逻辑（ProgramLowerer /
-//! FuncScope / 指令发射 / 基本块与终止符 / 捕获提升 / 尾调用 / 默认参数前导）
-//! 保持不变，只把遍历层换成 HIR，从而与前端解析器彻底解耦。
+//! 本模块执行 HIR 到 ControlProgram 的结论驱动 lowering：SSA 构造逻辑
+//! （ProgramLowerer / FuncScope / 指令发射 / 基本块与终止符 / 捕获提升 / 尾调用 /
+//! 默认参数前导）直接消费 TypedHirProgram 与 TypeckResults，从而与前端解析器彻底解耦。
 //!
 //! 三条硬约束：
 //! 1. 零前端重入：本模块不读取源码文件、不调用任何解析器入口，
@@ -35,8 +35,8 @@ use state::{FlowState, FuncScope, ProgramLowerer, ScopeStack};
 
 /// 唯一入口：把经类型检查的 HIR 降低为经 verify_program 校验的控制流 SSA 程序。
 ///
-/// 顶层语句序列按尾位降低：最后一条语句的值成为 main 的返回值，与旧
-/// 序列降低的 in_tail = true 语义一致。
+/// 顶层语句序列按尾位降低：最后一条语句的值成为 main 的返回值，与序列降低的
+/// `in_tail = true` 语义一致。
 pub fn lower_typed(
     typed: &TypedHirProgram,
     results: &TypeckResults,

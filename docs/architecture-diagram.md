@@ -2,13 +2,13 @@
 
 > **Status**: Descriptive
 >
-> **Last verified commit**: `492cf6a3b98f670cecfe7f5aa7c8874de93681f0`
+> **Last verified code commit**: `a9eb2df2f6e775b5139dd0b97a53ae32544e6aac`
 >
-> **Verified by**: 2026-12-15 Phase 6 P6-19 收口验收：`cargo fmt --all -- --check`、`cargo check --all-targets`、`cargo clippy --all-targets --all-features -- -D warnings` 全部 exit 0；串行全量套件 `cargo test --all-targets -j 1 --no-fail-fast` 为 311 result blocks / 2814 passed / 0 failed / 2 ignored；`scripts/measure_example_memory.ps1` exit 0 且四个旗舰示例均 exit 0（PeakWorkingSet64 非零）。详见 `.superpowers/sdd/2026-12-04-frontend-type-system-rewrite/phase-6-slice-p6-19-report.md`；历史 2026-12-14 依赖收敛/怀疑审计记录见 `suspicion-audit-report.md`
+> **Verified by**: 2026-12-16 v0.113.0 P6 收口验收：`cargo fmt --all -- --check`、`cargo clippy --all-targets --all-features -- -D warnings` 均通过；`cargo test --all-targets -j 4 --no-fail-fast` 为 314 result blocks / 2830 passed / 0 failed / 2 ignored；release `lsp_smoke` 返回 `ALL E2E CHECKS PASSED`；`examples/lean_fbip_symbolic_ad_and_omega.mora` 运行输出 `P6 showcase PASS`。
 >
 > **Authority**: 本文档描述当前实现，不构成语言契约；冲突按 [agent-context-authority.md](decisions/agent-context-authority.md) 处理。
 
-本文档描述已验证提交 `492cf6a3b98f670cecfe7f5aa7c8874de93681f0` 及其后续收口上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v8 → runtime）、预编译 `ControlProgram` v8 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
+本文档描述已验证代码提交 `a9eb2df2f6e775b5139dd0b97a53ae32544e6aac` 及其后续文档同步上的实际架构：**单一 v2 生产管线**（source provider → ModuleGraph → CST → HIR → macro → typeck → typed results → lowering → v8 → runtime）、预编译 `ControlProgram` v8 SSA IR + 堆帧状态机 VM、正交前端树（无损容错 Red-Green CST + 所有权 Typed HIR + 值语义 `SharedSiteId` GPU `KernelProgram`）、结构化 `common::TypeckResults` 与诊断，以及零外部 Cargo 依赖。ModuleGraph 先通过同一 v2 lexer 的顶层 `mod`/`use` 投影完成依赖发现与闭包，再解析导入模块；`mora build` 的 bundle 收集也通过 pipeline facade 使用同一词法投影预收集源码，不构造根 CST/HIR。根 CST/HIR 在图解析返回后由唯一生产解析路径构造并绑定。旧 lexer/parser/typeck/formatter/runtime macro 路径已删除；`value` 与 `flow` 已折叠为 `src/runtime/value/**` 与 `src/runtime/value_ops/**`，顶层兼容路径保持删除。phase/ALLOW 机制已退役，完整逻辑层白名单由 `core_architecture_guard` 常驻强制执行。版本化历史与路线图不在本文档维护。
 
 ---
 
@@ -37,7 +37,7 @@ flowchart TD
     subgraph TYPECK["静态类型检查层（单一求解器 + 单一检查入口）"]
         CHECK["typeck/elaborate.rs\nelaborate（唯一检查/装配入口）\n+ elaborate_for_lsp / analyze_for_lsp（独立 partial 快照）"]
         CORE["typeck/core/\n双向 check(expected) / infer() 核心\n（完整表达式/语句覆盖 + 效果行不动点）"]
-        SOLVER["typeck/solver/\n前端中立的求解内核：unify / generalize / env / error / row / omega"]
+        SOLVER["typeck/solver/\n前端中立的求解内核：unify / generalize / env / error / row"]
         METHODS["typeck/methods/\n内建/方法/模块签名数据（唯一事实源）"]
         MODULES["typeck/modules/\nModuleGraph + SourceProvider\n编译期依赖闭合、可见性、导出签名与库模块规则"]
     end
@@ -212,12 +212,11 @@ flowchart LR
 
 - **当前实现**：`mora build` 先由 `cli::bundle::collect_import_sources` 通过 `pipeline::discover_module_imports` 词法预收集传递 import 源码，再进入 `pipeline::compile_source`；后者由 `CompileTimeSourceProvider` 与 `ModuleGraph::resolve` 完成确定性依赖闭合，并在同一 CST/HIR 路径解析和校验导入模块。pipeline 按拓扑序调用顶层 `r#macro` 层准备导入模块模板，LSP 对分析快照执行相同编排。图解析返回后才由 `pipeline::parse_source_to_hir` 构造根 CST/HIR，由 `ModuleGraph::bind_root_program` 校验发现一致性并绑定根导出，随后走宏展开 → `typeck::elaborate` → `mir::control::lower::lower_typed` → `runtime::vm`。`tests/core_architecture_guard.rs::production_module_graph_precedes_root_cst_hir` 结构锁定 pipeline 与 bundle 生产入口的该顺序。语言类型数据模型位于 `src/common/types/`，中立 `TypeckResults` 容器位于 `src/common/results.rs`（`src/hir/results.rs` 仅作 `NodeIdRef` 特化），`omega` / `kernel_bounds` / `nominal` 位于 `common/` 中立层；旧栈已从源码树删除。
 - **运行期边界**：所有入口与传递模块在编译期成为预编译 `ControlProgram` v8；运行期不读取源码、不重新类型检查，缺失预编译模块立即 fail closed。
-- **尚未进入当前管线（非本次重写范围）**：trait `out` 参数（P6-4）与编译期 `einsum`（P6-5）仍属独立 P6 路线图，不得当作已实现能力。
+- **P6-4 / P6-5 已在当前管线落地**：trait `out` 参数与功能依赖分派由 `src/common/trait_info.rs`、`src/typeck/core/{signature,method_dispatch,infer}.rs` 与 `src/typeck/rules/{traits,trait_coherence}.rs` 实现；编译期 `einsum` 已由 `src/common/einsum.rs`、`src/typeck/tensor_rules/einsum.rs`、`src/mir/control/lower/expr.rs` 与 `src/runtime/builtins/impls.rs` 接通静态形状检查、规范张量算子执行、`trace_dag` 与符号自动微分。
 - **已知边界**：
   1. **LSP 独立 partial 分析通道（Normative ADR §9 设计特性）**：由 `typeck::elaborate::{elaborate_for_lsp, analyze_for_lsp, analyze_graph_module_for_lsp}` 与 `AnalysisSnapshot::from_results` 在类型分析层实现，跳过 `TypedHirProgram` 全覆盖门禁且不进入生产 lowering，在存在类型错误时仍保留其余合法绑定的只读快照并过滤恢复值；语法/HIR 降级失败（`parse_hir_from_cst` 返回 `Err`）仍 fail-closed 为空 HIR（保留诊断）。
-  2. **路线图未实现项**：trait `out` 与 `einsum` 尚未实现（见上）。
-  3. **守卫证明边界（ADR §3.1 / §13.1 #12）**：常驻守卫只证明 12 个逻辑层 DAG 无环与显式 runtime 边界，不宣称 runtime 模块级 DAG 已证明。
-- **Phase 6 收口状态**：生产类型检查只走 `src/typeck/core` 双向核心（`hir_hm` 已删除）；`TypeArena`/`TypeId` 与 `SymbolId` 已接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM；`src/typeck/lint/any_census.json` 的 `rule_gap` 为 0（196 groups / 217 occurrences / 42 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线；ADR §4.2 `ModuleParseError` 在 `src/typeck/modules/graph.rs` 定义并通过 `ModuleGraphError::Parse` 保留结构化 `Diagnostic`。当前管线无源码编译回退，phase/ALLOW 已退役，完整 ADR 依赖白名单守卫保持 0 违规。
+  2. **守卫证明边界（ADR §3.1 / §13.1 #12）**：常驻守卫只证明 12 个逻辑层 DAG 无环与显式 runtime 边界，不宣称 runtime 模块级 DAG 已证明。
+- **Phase 6 收口状态**：生产类型检查只走 `src/typeck/core` 双向核心（`hir_hm` 已删除）；`TypeArena`/`TypeId` 与 `SymbolId` 已接入 solver、`TypeckResults`、lowering、`MORABC02` v8 字节码与 VM；`src/typeck/lint/any_census.json` 的 `rule_gap` 为 0（206 groups / 228 occurrences / 43 files 全为 `explicit_contract`）且 `L3002` 经 `elaborate`/`pipeline`/CLI `--any-density-config`/LSP 接线；ADR §4.2 `ModuleParseError` 在 `src/typeck/modules/graph.rs` 定义并通过 `ModuleGraphError::Parse` 保留结构化 `Diagnostic`。当前管线无源码编译回退，phase/ALLOW 已退役，完整 ADR 依赖白名单守卫保持 0 违规。
 ---
 
 ## 三、LSP 架构（`mora-lsp`）

@@ -15,6 +15,8 @@
 > **权威**：本 ADR 为 Accepted，按 `docs/decisions/agent-context-authority.md` §2 属于 Normative。分期、基线、验收矩阵与执行状态另存于 Descriptive 的 [前端与类型系统重写迁移计划](../frontend-type-system-rewrite-migration-plan.md)，不得反向修改本 ADR 的决策。
 >
 > **依赖收敛完成（2026-12-14）**：4c–9 剩余阶段已作为单一变更集实现。宏模板数据迁入 HIR、展开算法迁入顶层 macro 层；MIR 与 LSP 使用本地错误；value/flow 折叠为 runtime 内部模块；CLI/main 经 pipeline facade 编排。常驻完整白名单守卫报告 0 未列生产边、0 未知层、0 生产 test_support 边、0 逻辑环，不再存在“依赖收敛未完成”的规范例外。
+>
+> **字节码版本说明（2026-12-16）**：本 ADR 成文时的 cutover 字节码为 `MORABC02` v7；Phase 6 的 OD-2 Option A 已将其升级为 v8（见 §10 与 §13.1 #6），v7 现与 v6 一同在载荷解码前拒绝。下文涉及 v7 的决策与验收条目按历史记录阅读，现行版本口径以 v8 为准。
 
 ## Supersedes / Amends
 
@@ -100,9 +102,9 @@ Bidirectional Type Checker + HM Generalization
   ↓
 TypedHirProgram + Structured TypeckResults
   ↓
-MIR Lowering → ControlProgram v7
+MIR Lowering → ControlProgram v8
   ↓
-Runtime VM（仅消费预编译 ControlProgram v7）
+Runtime VM（仅消费预编译 ControlProgram v8）
 ```
 
 LSP 独立消费：

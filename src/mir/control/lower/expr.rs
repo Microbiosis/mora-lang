@@ -1,8 +1,8 @@
 //! 表达式降低：表达式的 HIR 变体到 Control SSA 指令的映射。
 //!
-//! 由旧 lower.rs 的 lower_expr / lower_expr_chain / lower_expr_single 移植：
 //! 二元、短路、管道、方法调用链走显式堆栈的迭代实现（任意深度不爆线程栈），
-//! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 保持旧语义。
+//! 其余表达式逐变体降低；调用目标解析、if、match、spawn、select、effects 按现有
+//! HIR 语义处理。
 
 use crate::common::BinaryOp;
 use crate::common::results::{MethodMember, TensorLoweringOperation};
@@ -855,7 +855,7 @@ fn lower_expr_single(
     }
 }
 
-/// 字典字面量键还原为静态符号：HIR 里键是表达式节点（旧管道里是名字/字符串）。
+/// 字典字面量键还原为静态符号：HIR 里键是表达式节点（早期实现里是名字/字符串）。
 fn dict_key_symbol(prog: &mut ProgramLowerer<'_>, key: &HirExpr) -> LoweringResult<SymbolId> {
     match &key.kind {
         HirExprKind::Literal(crate::common::Literal::String(s, _)) => Ok(prog.intern(s)),

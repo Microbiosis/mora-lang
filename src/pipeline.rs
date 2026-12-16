@@ -1,5 +1,5 @@
 //! 单一 v2 生产管线：source provider → ModuleGraph → CST → HIR → macros →
-//! typeck → typed results → lowering → v7 → runtime。
+//! typeck → typed results → lowering → v8 → runtime。
 //!
 //! CLI、`mora test`/`bench`/`profile` 与 bundle 预编译只允许走本模块；不存在
 //! 兼容分支、第二套解析器、fallback interpreter 或运行期源码编译。

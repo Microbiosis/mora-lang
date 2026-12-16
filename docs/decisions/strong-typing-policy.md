@@ -5,7 +5,9 @@
 **Status**: Accepted（Amended by `ADR-frontend-type-system-rewrite`；dict 未知方法与显式 `as` 条款以该 ADR §6.4/§6.5 为准）
 **Decision ID**: ADR-strong-typing-policy
 **Related**: AGENTS.md §0 / §6、docs/core-kernel-contract.md §4（elaborate 入口）、docs/mora-spec.md
-（类型系统与数值塔章节）、src/typeck/hir_hm/**、src/typeck/methods/**、tests/strong_typing.rs
+（类型系统与数值塔章节）、src/typeck/core/**、src/typeck/rules/**、src/typeck/methods/**、tests/strong_typing.rs
+
+> **路径说明（2026-12-16）**：本文成文时 `src/typeck/hir_hm/` 尚存在；该目录已在 Phase 6 删除，现行生产检查器为 `src/typeck/core/`，方法/算子规则位于 `src/typeck/rules/` 与 `src/typeck/solver/`。下文历史论证中出现的 `hir_hm` 路径均按此对应。
 
 ## 0. ADR-frontend-type-system-rewrite 修订（2026-12-04）
 
@@ -91,7 +93,7 @@ tcp_listener / tcp_stream / tls_listener / tls_stream
 ### 2.3 `is_covered_type` 的边界（审计结论）
 
 `is_covered_type(ty)` 的唯一语义是：**整棵类型不含 `Unknown`/`Error`，可以施加子类型
-约束**。审计了 `src/typeck/hir_hm/` 全部调用点（81 处），结论：
+约束**。审计了当时 `src/typeck/hir_hm/` 全部调用点（81 处；现行对应 `src/typeck/core/`），结论：
 
 - `Any` 与 `TypeVar` 返回 true（可约束，参与子类型）；`Tensor` / `GpuKernel` / 名义类型 /
   箭头同样返回 true —— 注释里「Tensor 不在本判定内」的旧说法与实现不符，已删除；

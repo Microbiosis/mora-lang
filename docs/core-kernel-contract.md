@@ -339,7 +339,7 @@ tests/compile_differential.rs。
 | 数据模型定义处 | Type / ShapeType / DeviceType / EffectRow / TypeHint 各恰 1 处，全部在 src/common/types/ |
 | TypeckResults | 唯一中立容器 home 为 src/common/results.rs；拥有 TypeArena + SymbolTable，结论以 TypeId/EffectRowId 等 ID 侧表存储；lowering 缺失结论时 fail closed |
 | TypeArena / SymbolId | solver、TypeckResults、lowering、MORABC02 v8 字节码与 VM 消费 TypeId/SymbolId；SymId 与裸 IR 符号字符串为 0 |
-| any 审计与 L3002 | src/typeck/lint/any_census.json 196 groups / 217 occurrences / 42 files 全为 explicit_contract，rule_gap == 0；L3002 经 elaborate/pipeline/CLI --any-density-config/LSP 接线 |
+| any 审计与 L3002 | src/typeck/lint/any_census.json 206 groups / 228 occurrences / 43 files 全为 explicit_contract，rule_gap == 0；L3002 经 elaborate/pipeline/CLI --any-density-config/LSP 接线 |
 | 模块解析错误 | ADR §4.2 ModuleParseError 定义于 src/typeck/modules/graph.rs，ModuleGraphError::Parse 保留 Diagnostic/SourceSpan；src/ 中 ModuleSyntaxError 为 0 |
 | 完整依赖白名单 | 未列生产边、未知层、生产 test_support 边与逻辑环全部为 0 |
 | 旧栈符号/路径 | 符号 5 类严格 0；路径 17/17 不存在；迁移期门禁 9/9 不存在 |

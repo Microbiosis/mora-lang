@@ -12,7 +12,7 @@ use mora::common::type_error::format_error;
 fn main() {
     // 前端是递归树（CST -> HIR -> HM 推断），深度上限见 `hir::MAX_EXPR_NESTING = 512`。
     // Windows 主线程默认 OS 栈只有 1 MiB，450 层一元表达式的合法程序会在此超限；
-    // 旧管线靠迭代式 Pratt/unary 解析规避，新 HIR 前端需要显式栈预算。因此把 CLI
+    // 既有实现靠迭代式 Pratt/unary 解析规避，新 HIR 前端需要显式栈预算。因此把 CLI
     // 主体放到 16 MiB 栈的工作线程执行，深度上限仍由 HIR 层诊断兜底（超限 exit 2，
     // 不依赖栈溢出）。
     const CLI_STACK_BYTES: usize = 16 * 1024 * 1024;

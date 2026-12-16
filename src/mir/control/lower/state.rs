@@ -1,6 +1,6 @@
 //! 降低器的状态机：模块级程序状态、单函数作用域、词法绑定解析。
 //!
-//! 本文件由旧 lower.rs 的 SSA 构造函数移植而来（遍历层换成 HIR，构造逻辑不变）：
+//! 本文件持有 HIR lowering 的 SSA 构造状态：
 //! - ProgramLowerer 收集模块级全局槽、函数表、结构体/枚举元信息；
 //! - FuncScope 持有单个函数的已降低基本块、SSA 寄存器、局部槽与 upvalue 描述；
 //! - ScopeStack 维护跨函数帧的变量解析、捕获链与默认参数前导逻辑。
@@ -794,7 +794,7 @@ impl<'a> ProgramLowerer<'a> {
             HirStmtKind::While { body, .. } | HirStmtKind::Loop { body, .. } => {
                 self.pre_scan_stmt(body, true);
             }
-            // 语句位置的 if 在 HIR 里是 Expr(If)，与旧前端 If 语句等价地预扫描。
+            // 语句位置的 if 在 HIR 里是 Expr(If)，按语句等价地预扫描。
             HirStmtKind::Expr(expr) => self.pre_scan_expr(expr, in_loop),
             _ => {}
         }

@@ -103,7 +103,7 @@ fn tensor_tensor_rule(lhs: &Type, rhs: &Type) -> RuleOutcome {
 
 /// Tensor 与标量：dtype 与标量一致，结果保持 Tensor 的 shape/device。
 ///
-/// 标量分支没有 bool dtype 禁令：旧实现只在 Tensor-Tensor 分支检查（bool 标量在
+/// 标量分支没有 bool dtype 禁令：历史实现只在 Tensor-Tensor 分支检查（bool 标量在
 /// 标量操作数判定里已经被拒绝）。
 fn tensor_scalar_rule(lhs: &Type, rhs: &Type) -> RuleOutcome {
     let ((

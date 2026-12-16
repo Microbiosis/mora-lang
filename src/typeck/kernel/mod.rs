@@ -87,7 +87,7 @@ pub(crate) enum KernelArgExpectation {
     /// 载荷是 HM 的 dtype 类型而非 `DType`：f64 在 HM 里是 `float`（与
     /// `Tensor<f64, …>` 的 dtype 表示一致），其余低位宽/整型是 `Scalar(dtype)`。
     Buffer(Type),
-    /// 标量实参：可接受类型的并集（字面量 int 可进 f32/f64 槽，与旧 HM 同口径）。
+    /// 标量实参：可接受类型的并集（字面量 int 可进 f32/f64 槽，与HM 同口径）。
     Scalar(Vec<Type>),
 }
 
@@ -116,7 +116,7 @@ fn param_expectation(ty: KernelParamType) -> KernelArgExpectation {
         KernelParamType::BufU8 => Buffer(Type::Scalar(DType::U8)),
         KernelParamType::BufI32 => Buffer(Type::Scalar(DType::I32)),
         // 标量槽按数值塔放宽：kernel 内的 f32 槽接受 f32 / float / int 字面量
-        // （与旧 HM 的 KernelParamType 期望并集一致）。
+        // （与HM 的 KernelParamType 期望并集一致）。
         KernelParamType::F32 => Scalar(vec![Type::Scalar(DType::F32), Type::Float, Type::Int]),
         KernelParamType::F64 => Scalar(vec![Type::Float, Type::Int]),
         KernelParamType::I32 => Scalar(vec![Type::Int, Type::Scalar(DType::I32)]),

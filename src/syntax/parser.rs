@@ -1,8 +1,8 @@
 //! 容错解析器：把无损 token 流组织成结构化绿树。
 //!
 //! 原则：
-//! - **与编译器同源**：语句分派与运算符优先级直接对齐 `旧前端/emit.rs` 的
-//!   `emit_statement_w` 与 `InfixOp::precedence`，不另造一套文法。
+//! - **与编译器同源**：语句分派与运算符优先级与 `InfixOp::precedence` 保持同一份约定，
+//!   不另造一套文法。
 //! - **永不失败**：无法识别的 token 落入 `ErrorNode` 并前进，树总是完整、源码总是可达。
 //! - **结构先于语义**：类型与模式解析为保留全部 token 的结构子树（`TypeRef` / `PatternRef`），
 //!   语义解析留给 Stage B 的 HIR lowering。
@@ -259,7 +259,7 @@ impl<'a> Parser<'a> {
     }
 
     /// 语句列表内核。`shared_decls` 为真时，语句位置额外接受 kernel 体的
-    /// `shared name: [dtype; len]` 声明（旧前端 只在 kernel 体内识别该形式）。
+    /// `shared name: [dtype; len]` 声明（仅在 kernel 体内识别）。
     fn stmt_list_with(&mut self, stops: &[SyntaxKind], shared_decls: bool) {
         loop {
             self.flush_ws();
@@ -350,7 +350,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// 上下文关键字语句（与 旧前端 的 identifier 分派一致）。
+    /// 上下文关键字语句。
     fn ident_led_stmt(&mut self) {
         {
             let word = self.text_at(self.pos);
@@ -370,14 +370,13 @@ impl<'a> Parser<'a> {
             }
             match word {
                 "while" => return self.while_stmt(),
-                // trait / kernel 在词法层只是标识符；带前瞻守卫（对齐 旧前端 的
-                // is_trait_form / is_kernel_form），名为 trait / kernel 的变量赋值
-                // 仍走普通表达式语句。
+                // trait / kernel 在词法层只是标识符；带前瞻守卫，名为 trait / kernel
+                // 的变量赋值仍走普通表达式语句。
                 "trait" if self.is_trait_decl_form() => return self.trait_def(),
                 "impl" => return self.impl_def(),
                 "kernel" if self.is_kernel_decl_form() => return self.kernel_def(),
-                // effect 签名声明：`effect Name(Hint, ...): Hint`。前瞻守卫与
-                // 旧前端 相同（`effect Identifier(`），不抢名为 effect 的变量或调用。
+                // effect 签名声明：`effect Name(Hint, ...): Hint`。前瞻守卫仅匹配
+                // `effect Identifier(`，不抢名为 effect 的变量或调用。
                 "effect" if self.is_effect_form() => return self.effect_sig(),
                 // 三个上下文关键字与表达式位置共用同一实现（见 primary）。
                 // spawn 需要前瞻守卫：它也可能就是一个普通标识符。
@@ -385,9 +384,8 @@ impl<'a> Parser<'a> {
                 "unpack" if self.is_unpack_form() => return self.unpack_expr(),
                 "select" => return self.select_stmt(),
                 "defer" | "no_grad" => return self.block_stmt(),
-                // α.8 Eval 原语 / aggregate：语句位置的两个上下文关键字（旧 parser
-                // 的 emit_statement_expr_w 同样无条件分派）。表达式位置的 `eval(...)`
-                // 仍是普通内建调用（primary 走 PathExpr+CallExpr）。
+                // α.8 Eval 原语 / aggregate：语句位置的两个上下文关键字无条件分派。
+                // 表达式位置的 `eval(...)` 仍是普通内建调用（primary 走 PathExpr+CallExpr）。
                 "eval" => return self.eval_assert_stmt(),
                 "aggregate" => return self.aggregate_stmt(),
                 "handle" => return self.handle_expr(),
@@ -674,11 +672,10 @@ impl<'a> Parser<'a> {
         if !brace_form {
             self.eat(SyntaxKind::Newline);
         }
-        // kernel 体允许把 `shared` 声明放在任意语句位置（旧前端 的
-        // emit_kernel_def_w 在语句循环里逐个识别，不要求集中在体首）。
+        // kernel 体允许把 `shared` 声明放在任意语句位置（在语句循环里逐个识别，
+        // 不要求集中在体首）。
         // 下标赋值（`buf[i] = v`）只允许出现在 kernel 体内：普通程序里 list 等
-        // 值语义容器不可变，`xs[1] = 9` 必须仍是语法错误（与 旧前端 的
-        // in_kernel_body 守卫同口径）。
+        // 值语义容器不可变，`xs[1] = 9` 必须仍是语法错误。
         let saved_in_kernel_body = self.in_kernel_body;
         self.in_kernel_body = true;
         if brace_form {
@@ -697,7 +694,7 @@ impl<'a> Parser<'a> {
 
     /// `macro name(a, b) ... end`。
     ///
-    /// 形参表同样是结构子树：宏形参只有名字（与 旧前端 一致），
+    /// 形参表同样是结构子树：宏形参只有名字，
     /// HIR 侧用 `ParamList` 里的 `Param` 名字填充 `MacroDef.params`。
     fn macro_def(&mut self) {
         self.start(SyntaxKind::MacroDef);
@@ -913,7 +910,7 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    /// 循环体两种形态（对齐 旧前端 的 `emit_block_w`）：
+    /// 循环体两种形态：
     ///
     /// - `{ … }`：花括号块，**不消费 `end`**（`for i in xs { … }`）；
     /// - 换行 + 语句序列 + `end`：无括号块（`for i in xs` … `end`）。
@@ -929,7 +926,7 @@ impl<'a> Parser<'a> {
         }
     }
 
-    /// `if` 的三种分支形态（对齐 旧前端 `emit_if_w`）：
+    /// `if` 的三种分支形态：
     ///
     /// 1. `if cond then <块|单语句> [else …] end`；
     /// 2. `if cond \n … end`（无 then 的无括号块，向后兼容形态）；
@@ -997,7 +994,7 @@ impl<'a> Parser<'a> {
         self.eat(SyntaxKind::RBrace);
     }
 
-    /// `match` 的两种 arm 形态（对齐 旧前端 `emit_match_w`）：
+    /// `match` 的两种 arm 形态：
     ///
     /// 1. `match expr with … arm … end`；
     /// 2. `match expr { … arm … }`（**花括号形态，全部旧 fixture 使用**）。
@@ -1132,8 +1129,8 @@ impl<'a> Parser<'a> {
 
     /// `spawn <expr>`：表达式位置的并发任务构造（语句位置走同一实现）。
     ///
-    /// 目标形状对齐 `旧前端::emit_spawn_w`：
-    /// - `spawn do ... end` 与 `spawn { ... }` 在旧解析器里被包成零参闭包，
+    /// 目标形状：
+    /// - `spawn do ... end` 与 `spawn { ... }` 被包成零参闭包，
     ///   这里同样合成一个 `ClosureExpr` 目标（`do` / 花括号 token 属于该闭包节点）；
     /// - 其余形式解析完整表达式，调用/方法调用由 HIR lowering 再细分为三态目标。
     fn spawn_expr(&mut self) {
@@ -1162,7 +1159,7 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    /// `perform Effect(args)`：代数效果请求（对齐 `旧前端::emit_perform_w`）。
+    /// `perform Effect(args)`：代数效果请求。
     ///
     /// 形状：`PerformExpr[perform, PathExpr(Effect), ArgList?]`。
     /// effect 名是单个标识符；实参表可省略。
@@ -1182,7 +1179,7 @@ impl<'a> Parser<'a> {
 
     /// `eval ["name"] given[, expect...]` —— α.8 Eval 断言语句。
     ///
-    /// 与 `旧前端::emit_eval_w` 同形：首 token 为字符串字面量时作为断言名；
+    /// 首 token 为字符串字面量时作为断言名；
     /// `given` 与各 `expect` 是表达式；语句值 = given 的值（spec §14.2）。
     fn eval_assert_stmt(&mut self) {
         self.start(SyntaxKind::EvalAssertStmt);
@@ -1199,7 +1196,7 @@ impl<'a> Parser<'a> {
 
     /// `aggregate name, value` —— 聚合贡献语句。
     ///
-    /// 与 `旧前端::emit_aggregate_w` 同形：聚合器名是标识符（不求值），
+    /// 聚合器名是标识符（不求值），
     /// 逗号后是贡献值表达式；语句值 = 贡献值。
     fn aggregate_stmt(&mut self) {
         self.start(SyntaxKind::AggregateStmt);
@@ -1217,7 +1214,7 @@ impl<'a> Parser<'a> {
     /// `handle Effect { body } { handler }`：代数效果处理器。
     ///
     /// 形状：`HandleExpr[handle, PathExpr(Effect), HandleBody, HandleHandler]`。
-    /// 与 `旧前端::emit_handle_w` 一致：effect 名是单个标识符，body / handler
+    /// effect 名是单个标识符，body / handler
     /// 都是花括号包住的语句序列（不是 `end` 终止的块）。
     fn handle_expr(&mut self) {
         self.start(SyntaxKind::HandleExpr);
@@ -1246,7 +1243,7 @@ impl<'a> Parser<'a> {
 
     /// `effect Name(Hint, ...): Hint`：显式 effect 签名声明。
     ///
-    /// 形状对齐 `旧前端::emit_effect_sig_w`：`EffectSig[effect, Ident, TypeList?, Colon?, TypeRef?]`。
+    /// 形状：`EffectSig[effect, Ident, TypeList?, Colon?, TypeRef?]`。
     /// 形参表是纯类型列表（没有形参名），因此用 `TypeList` 承载而不是 `ParamList`；
     /// 结果类型可省略（省略即结果多态）。
     fn effect_sig(&mut self) {
@@ -1521,7 +1518,7 @@ impl<'a> Parser<'a> {
         self.finish();
     }
 
-    /// 中缀运算符及其优先级（对齐 `旧前端% B% 的 `InfixOp::precedence`）。
+    /// 中缀运算符及其优先级（`InfixOp::precedence`）。
     fn infix_op(&mut self) -> Option<(u8, bool)> {
         let kind = self.cur()?;
         // Removed `@tag` metadata must stop the default expression so the
@@ -1640,8 +1637,8 @@ impl<'a> Parser<'a> {
         let Some(kind) = self.cur() else { return };
         match kind {
             // 表达式位置的三个上下文关键字。`spawn` 带前瞻守卫（它也可能是普通
-            // 标识符）；`perform` / `handle` 与 `旧前端::emit_expr_w` 一样
-            // 无条件按构造解析，因为词法层没有为它们分配关键字。
+            // 标识符）；`perform` / `handle` 无条件按构造解析，因为词法层没有为
+            // 它们分配关键字。
             SyntaxKind::Ident if self.text_at(self.pos) == "spawn" && self.is_spawn_form() => {
                 self.spawn_expr()
             }
@@ -1654,8 +1651,7 @@ impl<'a> Parser<'a> {
             SyntaxKind::Ident if self.text_at(self.pos) == "perform" => self.perform_expr(),
             SyntaxKind::Ident if self.text_at(self.pos) == "handle" => self.handle_expr(),
             // 表达式位置的 no_grad 块（let y = no_grad \n … \n end）：与语句位置共用
-            // block_stmt；HIR 侧包成 Block(NoGrad)。旧前端 emit_primary_w 同样在
-            // 表达式分派里先识别 no_grad。
+            // block_stmt；HIR 侧包成 Block(NoGrad)。
             SyntaxKind::Ident if self.text_at(self.pos) == "no_grad" && self.is_no_grad_form() => {
                 self.block_stmt()
             }
@@ -1814,9 +1810,9 @@ impl<'a> Parser<'a> {
 
     /// 闭包表达式：fn [⟨T, …⟩] (params) ⟨体⟩。
     ///
-    /// 体有四种历史形态（对齐 旧前端 的 emit_primary_w 的 Fn 分支与 emit_block_w）：
+    /// 体有四种历史形态：
     /// 1. `=> expr` —— 显式表达式体；
-    /// 2. `expr [end]` —— 同行内联表达式体（旧前端 inline_closure_body_is_expr 白名单）；
+    /// 2. `expr [end]` —— 同行内联表达式体（`inline_closure_body_is_expr` 白名单）；
     /// 3. 同行语句序列 + end —— 语句体，如 `fn(x) return x * 2 end`；
     /// 4. 换行 + 语句序列 + end（或 `{ … }` 花括号块体）—— 块体。
     ///
@@ -1840,7 +1836,7 @@ impl<'a> Parser<'a> {
         if self.eat(SyntaxKind::FatArrow) {
             self.expr(0);
         } else if self.at(SyntaxKind::LBrace) {
-            // 花括号块体：语句直属 ClosureExpr 节点（与 旧前端 emit_block_w 同形）。
+            // 花括号块体：语句直属 ClosureExpr 节点。
             self.brace_stmt_block();
         } else if self.inline_closure_body_is_expr() {
             self.expr(0);
@@ -1895,7 +1891,7 @@ impl<'a> Parser<'a> {
         self.kind_at(index) == Some(SyntaxKind::LParen)
     }
 
-    /// 闭包体首 token 是否是**表达式起点**（对齐 旧前端 inline_closure_body_is_expr）。
+    /// 闭包体首 token 是否是**表达式起点**（`inline_closure_body_is_expr`）。
     ///
     /// 两个条件都必要：前一显著 token 是形参表的 `)`（同行），且体首 token 属于
     /// 表达式起点白名单。白名单方向是「漏一个只会退回语句体路径，行为不变」；
@@ -1942,7 +1938,7 @@ impl<'a> Parser<'a> {
 
     /// 闭包块体：`{ … }` 花括号形式，或「语句序列 + end」形式（end 可省略）。
     ///
-    /// 语句终止集合对齐 旧前端 emit_block_w：end / ) / } / , / EOF / else。
+    /// 语句终止集合：end / ) / } / , / EOF / else。
     /// 换行只作语句分隔，不结束块；因此同行语句体（fn(x) return x end）与
     /// 换行块体（fn(x) \n … \n end）走同一条循环。
     fn closure_block_body(&mut self) {
@@ -1980,7 +1976,7 @@ impl<'a> Parser<'a> {
     /// 模板里的静态文本逐 token 原样保留，只有顶层的 `,expr`（unquote）与
     /// ``,,expr``（unquote-splice）把后续表达式解析成结构子树。
     ///
-    /// 终止符与 旧前端 的 emit_quasiquote_w 一致：**深度 0 的换行**结束模板
+    /// 终止符：**深度 0 的换行**结束模板
     /// （方言里 quasiquote 是行内模板，见 tests/control_quasiquote_and_match.rs）；
     /// 同时接受显式反引号闭合的 `` `…` `` 写法。括号/花括号/尖括号内的换行与
     /// 逗号都是静态文本 —— 这是方言的既定设计，不能放宽成 Lisp 的处处插值。
@@ -2004,7 +2000,7 @@ impl<'a> Parser<'a> {
                     self.bump_raw();
                     break;
                 }
-                // 旧语法的实际终止符：深度 0 的换行（留给语句层作为分隔符）。
+                // 模板的实际终止符：深度 0 的换行（留给语句层作为分隔符）。
                 SyntaxKind::Newline if depth == 0 => break,
                 SyntaxKind::LParen
                 | SyntaxKind::LBracket

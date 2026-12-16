@@ -14,7 +14,7 @@
 //!
 //! - 逐元素二元运算的 dtype 一致、device 一致、shape 广播；
 //! - `@` 的 dtype/device 一致、缩并内维一致、1D/2D/批量 ≥2D 的秩组合与批量广播；
-//! - 旧式 `list<number>` / `list<list<number>>` 矩阵乘的操作数形态；
+//! - 列表形式 `list<number>` / `list<list<number>>` 矩阵乘的操作数形态；
 //! - `Tensor::*` 关联函数的静态结果类型（[assoc]）；
 //! - 上述规则的全部分支判定与诊断文案。
 //!
@@ -53,7 +53,7 @@ pub use rule::{
 ///
 /// 覆盖两侧都是 [`Type::Tensor`] 的缩并规则（1D 点积、2D 矩阵乘、矩阵/向量混合、
 /// 秩 ≥ 2 的批量广播缩并，以及任一侧 shape 为 `Unranked` 的回落），也覆盖两侧都是
-/// 旧式 list 矩阵/向量（`list<list<T>>`、`list<T>`）的规则。
+/// 列表形式 list 矩阵/向量（`list<list<T>>`、`list<T>`）的规则。
 pub fn matmul_type(lhs: &Type, rhs: &Type) -> Option<Type> {
     matmul::matmul_type(lhs, rhs)
 }
@@ -63,7 +63,7 @@ pub fn tensor_matmul_rule(lhs: &Type, rhs: &Type) -> RuleOutcome {
     matmul::tensor_matmul_rule(lhs, rhs)
 }
 
-/// 旧式 list 矩阵/向量操作数的形态：`list<list<T>>` 是 2 阶，`list<T>` 是 1 阶。
+/// 列表形式 list 矩阵/向量操作数的形态：`list<list<T>>` 是 2 阶，`list<T>` 是 1 阶。
 ///
 /// HM 推断的 list 矩阵乘分支与静态规则共用这一份形态判定。
 pub fn list_matmul_operand(ty: &Type) -> Option<(usize, Type)> {

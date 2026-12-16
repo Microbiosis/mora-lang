@@ -870,8 +870,8 @@
     {
       "test_name": "src/mir/control/codec/mod.rs::tests::morabc02_v6_roundtrips_project_field_slots",
       "category": "semantic_change_replacement",
-      "replacement": "src/test_support/codec_tests.rs::morabc02_v7_roundtrips_project_field_slots",
-      "reason": "R5-1 upgraded codec struct-slot round-trip test from MORABC02 v6 to v7; dependency convergence relocated it to codec_tests.rs.",
+      "replacement": "src/test_support/codec_tests.rs::morabc02_v8_roundtrips_project_field_slots",
+      "reason": "R5-1 upgraded codec struct-slot round-trip test from MORABC02 v6 to v7 (later OD-2 v8); dependency convergence relocated it to codec_tests.rs.",
       "related_item": "Task R5-1 / ADR-frontend-type-system-rewrite §10"
     },
     {

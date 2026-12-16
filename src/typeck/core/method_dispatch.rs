@@ -86,7 +86,7 @@ impl Checker<'_> {
         Some(self.inference.subst.apply(&signature.result))
     }
 
-    /// 原位修改/微分纯度检查用的资源标记更新（与旧 HM update_tensor_resource_flags 同口径）。
+    /// 原位修改/微分纯度检查用的资源标记更新（与HM update_tensor_resource_flags 同口径）。
     pub(super) fn update_tensor_resource_flags(&mut self, name: &str, value: &HirExpr) {
         if self.expr_produces_grad_tensor(value) {
             self.grad_tracked_tensors.insert(name.to_string());
@@ -539,7 +539,7 @@ impl Checker<'_> {
                 span,
             );
         }
-        // memory_pool 静态配额检查（旧 HM 同口径，字面量可判时拒绝超配额分配）。
+        // memory_pool 静态配额检查（HM 同口径，字面量可判时拒绝超配额分配）。
         if matches!(&resolved_receiver, Type::MemoryPool) {
             self.check_memory_pool_method_quota(receiver, method, args, span);
         }
@@ -950,7 +950,7 @@ impl Checker<'_> {
 
     /// GPU kernel 方法调用：规则来自 [`crate::typeck::kernel`]，本处只施加约束。
     ///
-    /// 顺序与旧 HM 一致：先校元数/方法名（规则直接给诊断），再约束维度槽位
+    /// 顺序与HM 一致：先校元数/方法名（规则直接给诊断），再约束维度槽位
     /// （`int | list<int>`），再按 kernel 形参种类约束实参（buffer 的 DType 精确
     /// 匹配 + 全部 buffer 共享同一设备元变量），最后按静态几何复验共享内存边界。
     #[allow(clippy::too_many_arguments)]
@@ -1388,7 +1388,7 @@ impl Checker<'_> {
 
     /// 对注册方法的实参施加约束，并求代换后的返回类型。
     ///
-    /// 代换两段（与旧 HM apply_impl_method_call 同口径）：
+    /// 代换两段（与HM apply_impl_method_call 同口径）：
     /// 1. 目标类型的类型参数 ← 接收者的泛型实参（不足时补 fresh 元变量，
     ///    例如 `Box(value = 1)` 的构造还没推出泛型实参）；
     /// 2. 方法自有的类型参数 ← fresh 元变量。

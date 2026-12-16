@@ -61,7 +61,7 @@ pub(crate) fn builtin_call_spec(
     if matches!(name, "math" | "stats" | "linalg") {
         return None;
     }
-    // `assert_eq(left, right[, msg])`：两侧必须同质（旧 HM 同口径）。
+    // `assert_eq(left, right[, msg])`：两侧必须同质（HM 同口径）。
     if name == "assert_eq" {
         let elem = fresh();
         return Some(BuiltinCallSpec {
@@ -232,7 +232,7 @@ pub(crate) struct MethodCallSpec {
 /// 方法签名的数据来源：仅 `dispatch::method_signature` / `module_method_signature`。
 ///
 /// 模块接收者（`Type::BuiltinModule` / `Type::RandomModule`）按模块名查，其余按接收者
-/// 类型查；`self` 位于 `params[0]`，这里统一剥掉并折算 arity（口径与旧 HM
+/// 类型查；`self` 位于 `params[0]`，这里统一剥掉并折算 arity（口径与HM
 /// `infer_method_call` 的 `user_arity` / `min_arity` 完全一致）。
 pub(crate) fn method_call_spec(receiver: &Type, method: &str) -> Option<MethodCallSpec> {
     let signature = match receiver {
@@ -276,7 +276,7 @@ pub(crate) fn method_call_spec(receiver: &Type, method: &str) -> Option<MethodCa
 }
 
 impl MethodCallSpec {
-    /// 实参个数检查（口径与旧 HM 一致：变参只查下界；固定元数允许尾部
+    /// 实参个数检查（口径与HM 一致：变参只查下界；固定元数允许尾部
     /// `dict` / `nil` 作为可配置额外实参）。返回 `Err((expected, actual))`。
     pub(crate) fn check_arity(
         &self,

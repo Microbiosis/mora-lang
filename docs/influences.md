@@ -6,7 +6,7 @@
 
 ## 1. Clojure — 默认不可变、持久化向量与软件事务内存（STM）
 
-**基因**：值语义 + 分块持久化向量（`src/value/list.rs`）+ 显式可变绑定；按 v2 契约，原子引用与事务能力下沉标准库，不属于编译器核心原语
+**基因**：值语义 + 分块持久化向量（`src/runtime/value/list.rs`）+ 显式可变绑定；按 v2 契约，原子引用与事务能力下沉标准库，不属于编译器核心原语
 
 ```clojure
 ;; Clojure: 所有数据结构默认不可变，状态变更通过 atom / dosync 显式进行
@@ -32,7 +32,7 @@ print(deref(counter))  // 1
 | Clojure 原则 | Mora 实现 |
 | :--- | :--- |
 | 默认不可变绑定 | `let` 默认不可变；`let mut` 声明可变绑定，`place = expr` 显式重新赋值 |
-| 持久化序列 | `Value::List` 采用分块持久化向量（`src/value/list.rs`），支持结构共享 |
+| 持久化序列 | `Value::List` 采用分块持久化向量（`src/runtime/value/list.rs`），支持结构共享 |
 | 受控共享可变状态 | 由标准库原子引用模块提供 `atom` / `swap` / `deref` 语义 |
 | 事务与补偿 | 由标准库事务模块提供，效果行使用 `stm` 标签 |
 

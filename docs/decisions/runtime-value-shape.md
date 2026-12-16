@@ -23,10 +23,10 @@ D1 把这个「scope 排除」升级为正式决策：记录两种表示、两�
 
 | 项 | 内容 |
 |---|---|
-| 表示 | `DimExpr`（`Known` / `Symbolic` / `Var` / `BinOp`，定义 `src/common/types/type_def.rs:28`）与 `ShapeType`（`src/common/types/shape.rs:7`，含 `Ranked` / `Unranked`） |
-| 入口 | `broadcast_shapes`（`src/typeck/tensor_rules/dim.rs:63`）、`contract_dim`（`dim.rs:163`）、`tensor_binary_rule`（`elementwise.rs:49`）、`tensor_matmul_rule`（`matmul.rs:28`）、`matmul_ranked`（`matmul.rs:86`） |
+| 表示 | `DimExpr`（`Known` / `Symbolic` / `Var` / `BinOp`，定义 `src/common/types/type_def.rs:41`）与 `ShapeType`（`src/common/types/shape.rs:7`，含 `Ranked` / `Unranked`） |
+| 入口 | `broadcast_shapes`（`src/typeck/tensor_rules/dim.rs:64`）、`contract_dim`（`dim.rs:175`）、`tensor_binary_rule`（`elementwise.rs:49`）、`tensor_matmul_rule`（`matmul.rs:28`）、`matmul_ranked`（`matmul.rs:86`） |
 | 产出 | 结果类型模板 + `RuleConstraint`（交给 HM 求解器合一；含元变量时最终维度由替换表决定） |
-| 消费方 | `typeck::hir_hm`、`elaborate`（静态检查与类型推断） |
+| 消费方 | `typeck::core`、`elaborate`（静态检查与类型推断） |
 | 依赖方向 | 依赖 `common::types` + `typeck::solver`；不得被 runtime 依赖 |
 | 失败语义 | 静态诊断（`TypeError` / `RuleViolation`） |
 
@@ -35,7 +35,7 @@ D1 把这个「scope 排除」升级为正式决策：记录两种表示、两�
 | 项 | 内容 |
 |---|---|
 | 表示 | `Vec<usize>` / `&[usize]` 具体运行期维度 |
-| 入口 | `broadcast_shapes_dag`（`src/runtime/compute_dag.rs:4488`）、`matmul_shape_dag`（`:4517`）、`sum_axis_shape_dag`（`:4534`）——均为模块私有函数 |
+| 入口 | `broadcast_shapes_dag`（`src/runtime/compute_dag.rs:4545`）、`matmul_shape_dag`（`:4574`）、`sum_axis_shape_dag`（`:4591`）——均为模块私有函数 |
 | 产出 | 实际输出形状 `Vec<usize>`，或 `MoraError::Runtime` |
 | 消费方 | `runtime::compute_dag` 的 DAG 构建、执行与反向图（autodiff） |
 | 依赖方向 | 依赖 `common` / `value`；不得依赖 `typeck` |
@@ -73,7 +73,7 @@ D1 把这个「scope 排除」升级为正式决策：记录两种表示、两�
 
 1. **类型层标记**：`broadcast_tensor_shapes` / `contract_dim` / `matmul_shape` 三个标记
    只允许出现在 `src/typeck/tensor_rules/`；扫描范围是 `src/` 中除 `src/runtime/`、
-   `src/value/` 之外的文件（即 syntax / hir / typeck / mir / common / lsp / cli）。
+   `src/runtime/value/` 之外的文件（即 syntax / hir / typeck / mir / common / lsp / cli）。
    runtime/value 被显式排除——它们出现的 `matmul_shape_dag` 等名字是值层函数，不是
    类型层标记。
 2. **值层唯一性**（D1 新增）：
@@ -81,7 +81,7 @@ D1 把这个「scope 排除」升级为正式决策：记录两种表示、两�
      恰 1 处定义，且定义文件必须是 `src/runtime/compute_dag.rs`；
    - 类型层入口 `fn broadcast_shapes(`、`fn contract_dim(`、`fn matmul_ranked(` 的定义
      必须全部在 `src/typeck/tensor_rules/`；
-   - `src/runtime/` 与 `src/value/` 的代码行（去行注释后）不得出现 `use crate::typeck`。
+   - `src/runtime/`（含 `src/runtime/value/`）的代码行（去行注释后）不得出现 `use crate::typeck`。
 
 以上规则与契约 §4 依赖矩阵互为双保险：依赖矩阵按 `use crate::` 边检查全部模块方向，
 值层唯一性断言按函数定义位置检查「同一份代码是否被复制到另一侧」。

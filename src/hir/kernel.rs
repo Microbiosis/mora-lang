@@ -25,7 +25,7 @@ struct KernelLowerCtx {
     shared_arrays: HashMap<String, (usize, KernelScalarType)>,
     locals: HashMap<String, KernelScalarType>,
     mutable_locals: HashSet<String>,
-    /// 本地单调分配的共享内存站点身份（随 MORABC02 v4 持久化）。
+    /// 本地单调分配的共享内存站点身份（随 MORABC02 v8 持久化）。
     /// 表达式降低走 &self（只读遍历），身份分配是唯一内部可变状态，故用 Cell。
     next_shared_site: std::cell::Cell<u32>,
 }
@@ -472,7 +472,7 @@ impl KernelLowerCtx {
                 self.lower_binary(left, *op, right, expected)
             }
             HirExprKind::Index { object, index } => {
-                // HIR 里 obj[idx] 是独立 Index 表达式（旧前端编码为 "[]" 调用）。
+                // HIR 里 obj[idx] 是独立 Index 表达式（不编码为 "[]" 调用）。
                 let HirExprKind::Variable(buf_name) = &object.kind else {
                     return Err(HirParseError::new(format!(
                         "kernel '{}': index target must be a buffer parameter or shared array",

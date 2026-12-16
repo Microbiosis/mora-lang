@@ -1,11 +1,11 @@
 //! 递归下降前哨：在构造 CST 之前用 O(n) 迭代扫描拦下两类输入。
 //!
 //! 1. **深嵌套**：CST 解析器是递归下降，5000 层括号会在 2 MiB 测试线程栈上
-//!    直接爆栈（进程 abort，无诊断、无退出码）。旧前端用 `token_bracket_depth`
-//!    在递归之前拦；新前端把同一判据放在这里。
+//!    直接爆栈（进程 abort，无诊断、无退出码）。本模块在递归之前用
+//!    `token_bracket_depth` 同一判据拦截。
 //! 2. **超长单行语句**：`1+1+…` / `s[0][0]…` / `s.len().len()…` 的括号深度恒为 1，
-//!    但解析产物是线性深度 n 的树，下游遍历同样会爆栈；旧前端用
-//!    `max_statement_tokens` 兜住。
+//!    但解析产物是线性深度 n 的树，下游遍历同样会爆栈；这里用
+//!    `MAX_STATEMENT_TOKENS` 兜住。
 //!
 //! 另外把新词法器记录的**精确词法原因**（未闭合字符串、多字符字符字面量等）
 //! 投影成带行列的诊断文本——否则它们只能退化成「Unexpected character」。
@@ -16,10 +16,10 @@ use super::green::{GreenChild, GreenNode, GreenToken};
 use super::kind::SyntaxKind;
 use super::lexer::{LosslessLexeme, tokenize_with_errors};
 
-/// 括号 / 方括号 / 花括号的最大嵌套深度（与旧前端 `MAX_NESTING_DEPTH` 对齐）。
+/// 括号 / 方括号 / 花括号的最大嵌套深度。
 pub const MAX_NESTING_DEPTH: usize = 512;
 
-/// 单行语句的最大非 trivia token 数（与旧前端 `MAX_STATEMENT_TOKENS` 对齐）。
+/// 单行语句的最大非 trivia token 数。
 pub const MAX_STATEMENT_TOKENS: usize = 1024;
 
 /// 在构造绿树之前收集全部「前置」诊断：词法错误 + 规模超限。

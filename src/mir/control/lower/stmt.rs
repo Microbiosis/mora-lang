@@ -1,7 +1,6 @@
 //! 语句降低：HIR 语句变体到 Control SSA 指令/终止符的映射。
 //!
-//! 由旧 lower.rs 的声明/控制流分支移植。语句的"值"口径与旧 lowering 一致：
-//! Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
+//! 语句的值口径：Block 取最后一条语句的值，声明类语句取 Nil，if 语句取合并值。
 
 use crate::common::impl_identity::{impl_binders, impl_key};
 use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};

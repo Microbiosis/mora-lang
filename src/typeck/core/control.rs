@@ -7,7 +7,7 @@ use super::*;
 impl Checker<'_> {
     /// `spawn <target>`：目标按 HIR 三态推断，结果为 `task_handle<T>`。
     ///
-    /// 与旧 HM 同口径：Call/MethodCall 的结果类型是目标调用的返回值；Expr 目标
+    /// 与HM 同口径：Call/MethodCall 的结果类型是目标调用的返回值；Expr 目标
     /// 若是箭头值则取其输出位。T 不可判定（Unknown/Error）时整体保持 Unknown。
     pub(super) fn infer_spawn(
         &mut self,
@@ -49,12 +49,12 @@ impl Checker<'_> {
                     _ => Type::Unknown,
                 }
             }
-            // 旧 HM 对 Task/Closure/Builtin 值没有更精确结论，按 Any 处理。
+            // HM 对 Task/Closure/Builtin 值没有更精确结论，按 Any 处理。
             // A bare closure/task/builtin target carries no static result type:
             // leave one open metavariable instead of reporting `task_handle<any>`.
             Type::Closure | Type::Task | Type::Builtin => self.fresh_meta(),
             other if is_covered_type(other) => {
-                // spawn 目标必须可调用：具体非函数类型是静态错误（旧 HM 同口径）。
+                // spawn 目标必须可调用：具体非函数类型是静态错误（HM 同口径）。
                 self.push_hm_error(HmTypeError::UnificationFailure {
                     expected: "callable closure or function for spawn".to_string(),
                     got: other.name(),
@@ -68,7 +68,7 @@ impl Checker<'_> {
 
     /// `perform Effect(args)`：推断全部实参；结果类型取 effect 签名声明。
     ///
-    /// 有签名时按签名检查实参数目（旧 HM 同口径）；无签名（内建/未投影的跨模块
+    /// 有签名时按签名检查实参数目（HM 同口径）；无签名（内建/未投影的跨模块
     /// effect）时结果用 fresh 元变量占位，交给 handler 侧约束。
     pub(super) fn infer_perform(&mut self, effect: &str, args: &[HirExpr]) -> Type {
         let arg_types: Vec<Type> = args.iter().map(|arg| self.infer_or_recover(arg)).collect();
@@ -202,7 +202,7 @@ impl Checker<'_> {
     }
 
     /// body 里第一次 `perform effect(...)` 的推断结果类型（无 effect 签名时
-    /// 用它给 resume 形参定型，旧 HM 对位点结果按需要推断同一口径）。
+    /// 用它给 resume 形参定型，HM 对位点结果按需要推断同一口径）。
     pub(super) fn find_perform_result_type(&self, root: &HirStmt, effect: &str) -> Option<Type> {
         let mut stack: Vec<HirChildRef<'_>> = vec![HirChildRef::Stmt(root)];
         let mut expr_children = Vec::new();
@@ -326,7 +326,7 @@ impl Checker<'_> {
         Ok(body_ty)
     }
 
-    /// `expr?`：按旧 HM 的四种可判定形态解包。
+    /// `expr?`：按HM 的四种可判定形态解包。
     ///
     /// 1) `result<T, E>`：返回 T，并把 E 约束到外层函数返回的 error 位；
     /// 2) 名义 Result/Option 枚举（Ok+Err / Some+None 变体）：返回载荷类型；
@@ -465,7 +465,7 @@ impl Checker<'_> {
     }
 
     /// `select` 语句：逐臂推断通道/发送值/超时表达式与臂体，recv 绑定名按 fresh
-    /// 元变量登记。语句本身无值（nil）；臂体结果类型不合并（旧 HM 合并的结论
+    /// 元变量登记。语句本身无值（nil）；臂体结果类型不合并（HM 合并的结论
     /// 在 HIR 侧没有消费方）。
     pub(super) fn infer_select(&mut self, arms: &[HirSelectArm]) -> Type {
         let mut arm_types: Vec<Type> = Vec::with_capacity(arms.len());
@@ -480,7 +480,7 @@ impl Checker<'_> {
                     let raw_channel_ty = self.infer_or_recover(channel);
                     let channel_ty = self.inference.subst.apply(&raw_channel_ty);
                     if let Some(name) = binding {
-                        // 接收绑定取 channel 的元素类型（旧 HM 同口径）。
+                        // 接收绑定取 channel 的元素类型（HM 同口径）。
                         let ty = match &channel_ty {
                             Type::Channel(element) => (**element).clone(),
                             _ => self.inference.fresh_type_var(),
@@ -530,9 +530,9 @@ impl Checker<'_> {
         merge_arm_types(arm_types)
     }
 
-    /// 合并一个 match 臂的结果类型（与旧 HM 的 merge_arm_result_type 同向）。
+    /// 合并一个 match 臂的结果类型（与HM 的 merge_arm_result_type 同向）。
     ///
-    /// 调用方保证两个类型都可判定；数值提升与单向子类型规则直接复刻旧实现，
+    /// 调用方保证两个类型都可判定；数值提升与单向子类型规则沿用既有语义，
     /// 其余情形用 Subtype 约束统一。
     pub(super) fn merge_match_arm(&mut self, previous: Type, arm_ty: Type, span: Span) -> Type {
         if matches!(

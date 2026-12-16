@@ -143,7 +143,7 @@ impl<'a> Lower<'a> {
                     .let_annotation(node)
                     .and_then(|ty| self.lower_type_opt(&ty));
                 let value = self.first_expr_child(node);
-                // `let x: dyn Trait = v`：与 旧前端 一致，值侧自动包一层 DynTrait
+                // `let x: dyn Trait = v`：值侧自动包一层 DynTrait
                 // coercion，否则 dyn 分派在运行时拿不到 trait object。
                 let value = match (value, type_hint.as_ref()) {
                     (Some(value), Some(hint)) => Some(self.coerce_dyn_from_hint(value, hint)),
@@ -733,7 +733,7 @@ impl<'a> Lower<'a> {
         None
     }
 
-    /// `let x: dyn Trait = v` 的旧管线语义：值侧包一层 DynTrait coercion。
+    /// `let x: dyn Trait = v` 的既有实现语义：值侧包一层 DynTrait coercion。
     pub(super) fn coerce_dyn_from_hint(&mut self, value: HirExpr, hint: &TypeHint) -> HirExpr {
         if let crate::common::types::Type::TraitObject {
             trait_name,
@@ -768,7 +768,7 @@ impl<'a> Lower<'a> {
 
     /// select 语句 → `HirStmtKind::Select`。
     ///
-    /// `eval ["name"] given[, expect...]` → `HirStmtKind::Eval`（旧 α.8 Eval 原语）。
+    /// `eval ["name"] given[, expect...]` → `HirStmtKind::Eval`（α.8 Eval 原语）。
     ///
     /// 断言名是**直属 StringLit token**（不是表达式）；given 与其后各 Expr 子节点
     /// 依次是 given 与 expects。语句值 = given（typed lowering 保证）。
@@ -823,7 +823,7 @@ impl<'a> Lower<'a> {
     /// `aggregate name, value` → `HirStmtKind::Aggregate`。
     ///
     /// 聚合器名是声明位上的标识符（不求值）；贡献值表达式是唯一的 Expr 子节点，
-    /// typed lowering 求值它并以值为语句值（与旧 `WitnessKind::Aggregate` 同语义）。
+    /// typed lowering 求值它并以值为语句值（聚合贡献语义）。
     pub(super) fn lower_aggregate(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
         let offset = node.text_range().0;
         let name = self.declared_name(node, "aggregate");
@@ -972,7 +972,7 @@ impl<'a> Lower<'a> {
     /// `effect Name(Hint, ...): Hint` → `HirStmtKind::EffectSig`。
     ///
     /// 形参表是 `TypeList`，其中每个 `TypeRef` 是一项提示类型；结果类型是 `:`
-    /// 之后的直接 `TypeRef`。省略结果类型时保留 `None`（与 旧前端 的
+    /// 之后的直接 `TypeRef`。省略结果类型时保留 `None`（与既有声明约定
     /// 「缺省 = 结果多态」一致），不填 `Any` 假类型。
     pub(super) fn lower_effect_sig(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
         let offset = node.text_range().0;
@@ -1017,7 +1017,7 @@ impl<'a> Lower<'a> {
 
     /// 宏形参表 → 形参名列表（顺序与源码一致）。
     ///
-    /// 宏形参只有名字（与 `旧前端::emit_macro_def_w` 一致的严格声明位），
+    /// 宏形参只有名字（严格声明位），
     /// 因此这里不读类型注解；空名字按翻译失败上报。
     pub(super) fn lower_macro_params(&mut self, node: &SyntaxNode) -> Option<Vec<String>> {
         let mut params: Vec<String> = Vec::new();
@@ -1043,7 +1043,7 @@ impl<'a> Lower<'a> {
     /// kernel 形参表 → `KernelParam` 列表（名字 + 参数种类）。
     ///
     /// 参数种类从形参的 `TypeRef` 结构子树读出，映射与
-    /// `旧前端::parse_kernel_param_type` 同一份：标量 `f32/f64/i32`，
+    /// kernel 参数类型表：标量 `f32/f64/i32`，
     /// 缓冲区 `buf<dtype>` / `tensor<dtype, ...>`。无法归类的类型按翻译失败
     /// 上报，不猜一个默认种类。
     pub(super) fn lower_kernel_params(&mut self, node: &SyntaxNode) -> Option<Vec<KernelParam>> {
@@ -1085,7 +1085,7 @@ impl<'a> Lower<'a> {
     /// kernel 体内的 `shared name: [dtype; len]` 声明 → KernelSharedArray 列表。
     ///
     /// shared 声明只在内核体语句位置合法（CST 侧 stmt_list_with(shared_decls)
-    /// 已经保证这一点）；这里按源码顺序收集直接子节点，并做与 旧前端 相同的
+    /// 已经保证这一点）；这里按源码顺序收集直接子节点，并做同样的
     /// 重名检查：不得与形参或其他 shared 数组同名。无法解析的 [dtype; len] 按
     /// 翻译失败上报，不猜一个默认 dtype / 长度。
     pub(super) fn lower_kernel_shared(
@@ -1248,9 +1248,9 @@ pub(super) fn param_lists(node: &SyntaxNode) -> Vec<SyntaxNode> {
 
 /// 从 kernel 形参的类型结构子树读出参数种类。
 ///
-/// 与 `旧前端::parse_kernel_param_type` 同一份映射：标量名直接对应；
+/// kernel 参数类型映射：标量名直接对应；
 /// `buf<dtype>` / `tensor<dtype, ...>` 取泛型实参里的第一个标识符作为元素类型。
-/// `tensor` 不带泛型实参时按 `buf<f32>` 处理（与旧解析器一致），其余一律不猜。
+/// `tensor` 不带泛型实参时按 `buf<f32>` 处理（与既有解析约定一致），其余一律不猜。
 pub(super) fn kernel_param_type(type_ref: &SyntaxNode) -> Option<KernelParamType> {
     let base = type_ref
         .descendant_tokens()
@@ -1324,7 +1324,7 @@ pub(super) fn shared_decl_name(decl: &SyntaxNode) -> Option<String> {
 
 /// 从 [dtype; len] 的类型结构子树读出元素类型与长度。
 ///
-/// 与 旧前端 的 kernel shared 语法同一份：dtype 取 f32 / f64(float) /
+/// kernel shared 语法：dtype 取 f32 / f64(float) /
 /// i32(int)，长度是 1..=65536 的整数字面量。类型子树必须是恰好
 /// [、dtype、;、整数、] 五个 token；其余形状一律不猜。
 pub(super) fn kernel_shared_type(type_ref: &SyntaxNode) -> Option<(KernelScalarType, u32)> {
@@ -1406,7 +1406,7 @@ pub(super) fn export_names(stmt: &HirStmt) -> Vec<String> {
         | HirStmtKind::TraitDef { name, .. }
         | HirStmtKind::TypeAlias { name, .. }
         | HirStmtKind::Let { name, .. }
-        // 与 旧前端::exported_names_of 同一份可导出名字集合：impl 没有可引用名字。
+        // 可导出名字集合：impl 没有可引用名字。
         | HirStmtKind::MacroDef { name, .. }
         | HirStmtKind::KernelDef { name, .. } => vec![name.clone()],
         _ => Vec::new(),

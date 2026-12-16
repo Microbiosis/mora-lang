@@ -464,7 +464,7 @@ fn ambient_builtin_name_is_not_unbound() {
 fn effect_constructs_are_not_treated_as_variables() {
     // spawn / perform / handle 现在由 CST 与 HIR lowering 建成专门节点，
     // 不再是「裸标识符」。**行为变化（C2a）**：程序边界的未处理 `perform`
-    // 现在按旧 HM 同口径报 EffectRowMismatch（旧检查器同样在根边界拒绝
+    // 现在按HM 同口径报 EffectRowMismatch（类型检查口径同样在根边界拒绝
     // 裸 perform，见 `hm::infer_program` 的 unhandled-effect 分支）。因此本
     // 断言拆成两条：① 不得出现「未绑定变量」误报；② 边界诊断只针对 Eff。
     let source =
@@ -654,7 +654,7 @@ fn export_wrapped_fn_body_is_inferred() {
 
 #[test]
 fn incompatible_list_elements_report_mismatch() {
-    // **行为变化（C2a）**：不同质 list 字面量恢复旧检查器口径 —— 旧 HM
+    // **行为变化（C2a）**：不同质 list 字面量恢复类型检查口径 —— HM
     // (`hm/infer.rs` list 字面量分支) 报 ListElementTypeMismatch。迁移期这里曾是
     // 未检查的已知缺口，C2a 切换生产入口时已补齐（否则非法程序会静默通过）。
     let (output, program) = infer("let a = [1, \"s\"]\n");
@@ -811,7 +811,7 @@ fn inferred_parameter_type_is_checked_at_call_site() {
 
 #[test]
 fn recursive_function_body_is_inferred() {
-    // 递归调用走预扫描 scheme 的实例化（与旧 HM 一致）；体推断覆盖 if 与
+    // 递归调用走预扫描 scheme 的实例化（与HM 一致）；体推断覆盖 if 与
     // return，递归名不会把 body 的元变量带进重新泛化的自由变量集合。
     let source = "fn fact(n: int) -> int {\nif n <= 1 {\nreturn 1\n}\nreturn n * fact(n - 1)\n}\nlet r = fact(5)\n";
     let (output, program) = infer(source);
@@ -861,7 +861,7 @@ fn for_loop_binds_element_type() {
 #[test]
 fn unknown_body_value_is_guarded() {
     // 未覆盖构造（方法调用）返回 Unknown：Return 不得对返回注解施加约束，
-    // 否则合法程序会被误报。这里旧检查器判合法，新推断器也必须沉默。
+    // 否则合法程序会被误报。这里类型检查口径判合法，新推断器也必须沉默。
     let source = "fn f() -> int {\nreturn \"abc\".len()\n}\n";
     let (output, _program) = infer(source);
     assert!(
@@ -894,7 +894,7 @@ fn nested_blocks_in_body_use_lexical_scopes() {
 fn logic_operators_and_unary_not_are_covered() {
     let source = "fn f(a: bool, b: bool) -> bool {\nreturn a and b\n}\nfn g(a: bool) -> bool {\nreturn not_marker or !a\n}\n";
     let (output, _program) = infer(source);
-    // not_marker 是未绑定变量：旧检查器同样报错；这里只要求 ! 的布尔约束成立。
+    // not_marker 是未绑定变量：类型检查口径同样报错；这里只要求 ! 的布尔约束成立。
     assert!(
         output
             .errors
@@ -907,7 +907,7 @@ fn logic_operators_and_unary_not_are_covered() {
     assert!(!bad.0.errors.is_empty(), "! 作用于 int 必须报错");
 }
 
-/// `Try` 的 `result<T, E>` 解包路径（旧 HM 口径）：绑定一个 result 类型的
+/// `Try` 的 `result<T, E>` 解包路径（HM 口径）：绑定一个 result 类型的
 /// 词法变量，在返回目标同为 result 的函数体上下文里解包，应得到 ok 位类型。
 #[test]
 fn try_unwraps_result_type_per_old_hm() {
@@ -940,7 +940,7 @@ fn try_unwraps_result_type_per_old_hm() {
 }
 
 /// `Try` 的名义 Option 枚举解包路径：`Some(T)` / `None` 变体，按接收者泛型
-/// 实参代换载荷类型（旧 HM 的 nominal Option-like 分支）。
+/// 实参代换载荷类型（HM 的 nominal Option-like 分支）。
 #[test]
 fn try_unwraps_nominal_option_enum() {
     let mut ids = NodeIdGen::new();

@@ -7,7 +7,7 @@
 use crate::syntax::SyntaxKind;
 
 impl super::Parser<'_> {
-    /// `spawn` 形状的前瞻判定（对齐 旧前端 is_spawn_form）：
+    /// `spawn` 形状的前瞻判定：
     ///
     /// `spawn` 在词法层只是标识符，只有后接一个表达式起点时才是上下文关键字。
     /// 后一个有效 token 若是赋值/后缀/中缀运算符或语句分隔符，`spawn` 退回普通标识符。
@@ -50,7 +50,7 @@ impl super::Parser<'_> {
         )
     }
 
-    /// `select` 形式的前瞻判定（对齐 旧前端 的 is_select_form）。
+    /// `select` 形式的前瞻判定。
     ///
     /// `select` 在词法层只是标识符：只有后面（可跨换行）紧跟 `{`、标识符
     /// （arms 的 `case` 绑定 / `default`）或 `(` 时才是 select 构造，
@@ -68,7 +68,7 @@ impl super::Parser<'_> {
         )
     }
 
-    /// `no_grad` 形式的前瞻判定（对齐 旧前端 is_no_grad_form）：
+    /// `no_grad` 形式的前瞻判定：
     /// 后面（跳过同一行的空白/注释）紧跟换行、`do` 或 `{` 才是块构造，
     /// 否则 `no_grad` 仍是普通标识符。
     pub(super) fn is_no_grad_form(&self) -> bool {
@@ -145,7 +145,7 @@ impl super::Parser<'_> {
         )
     }
 
-    /// `effect Name(` 形式的前瞻判定（对齐 旧前端 的 `effect` 守卫）。
+    /// `effect Name(` 形式的前瞻判定。
     ///
     /// `effect` 在词法层只是标识符：只有后面紧跟「标识符 + 左括号」时才是
     /// 上下文关键字，否则退回普通标识符（`effect = 1` / `effect(x)`）。
@@ -162,13 +162,13 @@ impl super::Parser<'_> {
         self.kind_at(paren) == Some(SyntaxKind::LParen)
     }
 
-    /// `trait Name` 形式的前瞻判定（对齐 旧前端 is_trait_form）。
+    /// `trait Name` 形式的前瞻判定。
     pub(super) fn is_trait_decl_form(&self) -> bool {
         self.next_sig_same_line(self.pos + 1)
             .is_some_and(|index| self.kind_at(index) == Some(SyntaxKind::Ident))
     }
 
-    /// `kernel Name(` 形式的前瞻判定（对齐 旧前端 is_kernel_form）。
+    /// `kernel Name(` 形式的前瞻判定。
     pub(super) fn is_kernel_decl_form(&self) -> bool {
         let Some(name) = self.next_sig_same_line(self.pos + 1) else {
             return false;
@@ -182,7 +182,7 @@ impl super::Parser<'_> {
         self.kind_at(paren) == Some(SyntaxKind::LParen)
     }
 
-    /// `shared name:` 形式的前瞻判定（对齐 旧前端 的 is_shared_decl）：
+    /// `shared name:` 形式的前瞻判定：
     /// `shared` 后紧跟一个标识符、再紧跟冒号才是共享内存声明；否则
     /// `shared` 仍按普通标识符参与表达式语句。
     pub(super) fn is_shared_decl_form(&self) -> bool {

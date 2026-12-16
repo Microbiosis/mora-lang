@@ -4,7 +4,7 @@ use super::prelude::*;
 use super::*;
 
 impl Checker<'_> {
-    /// 算术运算：约束种类与旧 HM 的口径一致（+ 允许字符串拼接），
+    /// 算术运算：约束种类与HM 的口径一致（+ 允许字符串拼接），
     /// 数值提升与拒绝规则全部交给现有 Numeric 约束求解器。
     /// 内建自由函数调用：按 [`crate::typeck::methods::builtin_call_spec`] 检查元数，
     /// 并把实参类型约束到签名形参上；返回签名声明的结果类型。
@@ -250,10 +250,10 @@ impl Checker<'_> {
     /// 直接调用：处理 HirCallee::Name 在预扫描签名表里的函数调用，以及程序内
     /// struct 的构造（构造结果需要标成名义类型，字段访问才有来源）。
     ///
-    /// 实参**总是**遍历登记结论（旧检查器同样会推断每个实参），只有形参可判定
+    /// 实参**总是**遍历登记结论（类型检查口径同样会推断每个实参），只有形参可判定
     /// 的位置才施加子类型约束。callee 无法归约到本程序签名时（内建、import、
     /// 枚举构造器、宏、闭包值等）返回 Unknown 但不报错：本推断器的词法环境是
-    /// 旧检查器环境的子集，报「未绑定 callee」会误报。
+    /// 类型检查口径环境的子集，报「未绑定 callee」会误报。
     pub(super) fn infer_direct_call(
         &mut self,
         callee: &HirCallee,
@@ -327,7 +327,7 @@ impl Checker<'_> {
             return Type::Unknown;
         }
         if let HirCallee::Builtin(HirBuiltinOp::Not) = callee {
-            // 一元 `!`：操作数约束为 bool、结果 bool（与旧 HM 的 ApplyUnaryNot 同向）。
+            // 一元 `!`：操作数约束为 bool、结果 bool（与HM 的 ApplyUnaryNot 同向）。
             if let Some((arg, [])) = args.split_first().filter(|(_, rest)| rest.is_empty()) {
                 let arg_ty = self.infer_or_recover(arg);
                 if !is_unknown_like(&arg_ty) && is_covered_type(&arg_ty) {
@@ -375,7 +375,7 @@ impl Checker<'_> {
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         }
-        // 旧式 `(类型, 方法)` 调用目标没有接收者表达式，无法解析成员：按畸形 HIR 拒绝。
+        // 无接收者的 `(类型, 方法)` 调用目标无法解析成员：按畸形 HIR 拒绝。
         if let HirCallee::Method(owner, member) = callee {
             self.infer_call_arguments(args, named_args);
             self.push_hm_error(HmTypeError::UnificationFailure {
@@ -400,7 +400,7 @@ impl Checker<'_> {
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         };
-        // `merge_with(strategy=...)` 的非法策略名在编译期拒绝（旧 HM 同口径）。
+        // `merge_with(strategy=...)` 的非法策略名在编译期拒绝（HM 同口径）。
         if name == "merge_with"
             && let Some(HirExpr {
                 kind: HirExprKind::Literal(Literal::String(strategy, _)),
@@ -432,7 +432,7 @@ impl Checker<'_> {
                 return result;
             }
             // 前缀已确定是 Tensor 命名空间：未登记的关联函数名是未定义函数，
-            // 与旧 HM 同口径报 UnboundVariable，而不是静默 Unknown。
+            // 与HM 同口径报 UnboundVariable，而不是静默 Unknown。
             self.infer_call_arguments(args, named_args);
             self.push_hm_error(HmTypeError::UnboundVariable {
                 name: name.clone(),

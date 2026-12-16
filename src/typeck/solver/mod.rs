@@ -141,7 +141,7 @@ pub struct FnParamSpec {
 /// HM 推断状态：类型变量铸造、替换表、let 泛化约束与名义类型登记。
 ///
 /// 这些状态由 HIR 推断（typeck::core）持有并驱动；本结构不知道任何前端 AST，
-/// 也不知道任何旧 witness 顺序。
+/// 也不依赖固定的 witness 顺序。
 #[derive(Default)]
 pub struct HMInference {
     pub env: TypeEnv,

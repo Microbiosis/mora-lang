@@ -612,17 +612,14 @@ impl Drop for TempFile {
 
 /// 测试侧对**单一编译管线**的薄封装。
 ///
-/// 旧栈删除后，测试不再有 `旧前端 compile`（解析 + 旧 lowering）与
-/// `旧类型检查器`（旧 witness 类型检查）。本模块让测试仍能表达
-/// 「解析 + 类型检查 + lowering」这件事，但走的是生产用的同一条管线
-/// （`pipeline::compile_source_with_diagnostics`）。
+/// 本模块让测试通过生产用的同一条管线（`pipeline::compile_source_with_diagnostics`）
+/// 表达「解析 + 类型检查 + lowering」。
 ///
-/// 与旧 API 的语义对应：
-/// - 旧前端的解析 + 降低入口只做语法与结构，**不**做类型检查；这里类型错误也会
-///   返回 `Ok((占位 ControlProgram, 诊断))`，让「先编译、再单独看诊断」的测试
-///   写法保持成立；
-/// - 旧类型检查器返回诊断列表；这里用
-///   [`pipeline::errors_of`] 投影（诊断在第一次 `compile` 时已算好，不重复推断）。
+/// 行为约定：
+/// - 解析 + 降低入口只做语法与结构，**不**做类型检查；这里类型错误也会返回
+///   `Ok((占位 ControlProgram, 诊断))`，让「先编译、再单独看诊断」的测试写法保持成立；
+/// - 类型检查诊断由 [`pipeline::errors_of`] 投影（诊断在第一次 `compile` 时已算好，
+///   不重复推断）。
 pub mod pipeline {
     use crate::common::type_error::TypeError;
     use crate::error::{MoraError, MoraResult};
@@ -673,9 +670,9 @@ pub mod pipeline {
     /// 单一管线编译：成功给 (ControlProgram, 空诊断)；有类型诊断时给
     /// (尽力降低出的 ControlProgram, 诊断)。
     ///
-    /// 与旧前端 compile 的语义对应：旧前端只解析 + 降低、不跑类型检查，因此
-    /// 「先编译、后单独看诊断（或直接执行）」的测试写法必须仍能拿到可执行的程序。
-    /// 这里在类型检查失败后再做一次**宽松降低**（错误节点按 Type::Error 占位），
+    /// 语义约定：解析 + 降低不跑类型检查，因此「先编译、后单独看诊断（或直接执行）」
+    /// 的测试写法必须仍能拿到可执行的程序。这里在类型检查失败后再做一次**宽松降低**
+    /// （错误节点按 Type::Error 占位），
     /// 让执行路径与负例诊断路径互不干扰。
     ///
     /// 语法错误与 lowering 失败仍返回 Err（语法上不可编译的程序不应被当成
@@ -803,7 +800,7 @@ pub mod pipeline {
         compile_with_opt(src, None)
     }
 
-    /// 与旧 `mora::pipeline::compile_source(src, opt)` 同形状：测试里用于指定优化等级。
+    /// 用于指定优化等级：与 `mora::pipeline::compile_source(src, opt)` 同形状。
     pub fn compile_and_opt(
         src: &str,
         opt: Option<OptLevel>,
@@ -816,17 +813,17 @@ pub mod pipeline {
         compile(src).map(|(control, _)| control)
     }
 
-    /// 编译并返回诊断（旧类型检查器的直接替代）。
+    /// 编译并返回诊断。
     pub fn type_errors(src: &str) -> MoraResult<Vec<TypeError>> {
         compile(src).map(|(_, errors)| errors)
     }
 
-    /// 旧前端的 witness 解析入口的直接替代：返回诊断列表（不重复推断）。
+    /// 解析入口返回诊断列表（不重复推断）。
     pub fn parse_errors(src: &str) -> MoraResult<Vec<TypeError>> {
         type_errors(src)
     }
 
-    /// 已算好的诊断列表（旧 旧类型检查器(&witnesses) 的直接替代）。
+    /// 已算好的诊断列表。
     pub fn errors_of(errors: &[TypeError]) -> Vec<TypeError> {
         errors.to_vec()
     }
@@ -845,7 +842,7 @@ pub mod pipeline {
         })
     }
 
-    /// 顶层 let / fn 绑定名 → 推断类型（旧 infer_program_types 的投影）。
+    /// 顶层 let / fn 绑定名 → 推断类型（`elaborate_for_lsp` 的投影）。
     pub fn binding_types(src: &str) -> MoraResult<Vec<(String, crate::common::types::Type)>> {
         let hir = parse(src)?;
         let snapshot = crate::typeck::elaborate::elaborate_for_lsp(&hir, None);
@@ -856,7 +853,7 @@ pub mod pipeline {
             .collect())
     }
 
-    /// 命名函数 / task 的推断效果行（旧 HM 环境里函数箭头上的 row）。
+    /// 命名函数 / task 的推断效果行（HM 环境里函数箭头上的 row）。
     pub fn fn_effect_rows(
         src: &str,
     ) -> MoraResult<std::collections::HashMap<String, crate::common::types::EffectRow>> {

@@ -1,6 +1,6 @@
 //! CLI 共享编译与路径辅助。
 //!
-//! 所有源码执行入口只调用 `pipeline` 的 v2 编译产物；CLI 不保留旧解析器、
+//! 所有源码执行入口只调用 `pipeline` 的 v2 编译产物；CLI 不保留既有解析约定、
 //! REPL、动态 eval 或运行期源码编译路径。main.rs 保留 dispatch + 执行入口。
 
 pub mod bench;

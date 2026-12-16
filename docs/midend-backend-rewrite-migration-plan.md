@@ -383,6 +383,6 @@ python check_coverage.py        # 计划任务 ID / B1-B18 / 不变量 / Lean �
 
 ## 10. 下一步
 
-1. **Owner 审阅与放行**：审阅本 v3.0 计划与 [ADR-midend-backend-rewrite](decisions/midend-backend-rewrite.md)，给出“批准启动 M0”的明确指令；批准前不改动仓库源码/测试/配置，不启动实现 worker。
-2. **M0**：按 §5 Phase M0 完成任务 M0-1…M0-6（含 §9 形式化同步门禁），将 ADR 转 Accepted，完成 §1.2 规范修订留痕与完整 v9 schema / Linker Contract / 白名单表冻结。
-3. **M1–M7**：按 §5 逐阶段 TDD 交付并满足各阶段退出门禁；每阶段保持 §9 形式化模型与计划任务 ID 的同步校验。
+1. **M0 执行状态**：Owner 已批准启动 Phase M0，[ADR-midend-backend-rewrite](decisions/midend-backend-rewrite.md) 已转 Accepted；M0-1…M0-6 产物、基线实测、守卫预演与验证记录见 [M0 报告](superpowers/plans/2026-12-16-midend-backend-rewrite-m0-report.md)、[基线文档](superpowers/plans/2026-12-16-midend-backend-rewrite-baseline.md) 与 [守卫预演](superpowers/plans/2026-12-16-midend-guard-shape.md)。
+2. **M1–M7**：按 §5 逐阶段 TDD 交付并满足各阶段退出门禁；每阶段进入前展开该阶段详细规划，并保持 §9 形式化模型与计划任务 ID 的同步校验。
+3. **冻结输入**：M0 冻结的 v9 schema、CLI/API 终态、数据归属/装载/错误边界与 M6c Linker Contract 是 M2/M4/M6 的唯一输入；守卫预演是 M4 切换 13 层守卫的输入；后续阶段不得静默改动已冻结布局（确需变更须走 ADR amend）。

@@ -51,6 +51,7 @@
 ### 独立验证后修正（ce30d30 之后）
 - 独立 verifier 复核 `ce30d30` 发现 M0-3 冻结文本两处阻塞矛盾并已修正：① ADR §5 仍残留旧 3 参数 `mora_rt_program_load(...) -> handle/err` 描述，已改为引用 §3.1 的唯一 4 参数签名/错误码合同并删除重复旧摘要；② `CompilerError::Spanned { source: Box<MoraError> }` 无法包裹已迁入 `CompilerError` 的 `Parse`/`Typeck`/`TypeckDiagnostics`，已改为 `Box<CompilerError>` 并补 `From<MoraError>` 边界转换。
 - 同轮补齐非阻塞项：冻结 `ModuleImage` 64 字节头 + 16 字节段目录二进制布局（ADR §3.1，计划 §3.2 同步）；清理计划 §0 旧标题与 M0 完成时措辞；将 `f32_dag` 阈值改为 `≤ 144.9 ms`、几何平均阈值改为 `≤ 166.6 ms`，使 `≥1.25×`/`≥1.50×` 的倍率说明精确成立（计划与基线同步）。
+- 第二轮独立复核发现并清理的残留：ADR §3.1 装载流程句仍用旧 3 参数 `(ptr, len, abi_version)`（已统一为 4 参数并指向精确签名）；计划 §10 仍写批准前流程（已更新为 M0 已启动/后续阶段输入）；`ModuleImage` 装载校验明确仅要求各段 `offset % 8 == 0`，并冻结各字段错误的稳定错误码归属（ADR §3.1）。
 
 ## 3. 验证命令与结果
 

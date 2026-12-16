@@ -137,6 +137,11 @@ theorem runtimeSublayerDag_acyclic (a : RtSublayer) : ¬ RtReach a a := by
   intro h
   exact Nat.lt_irrefl (rtRank a) (rtReach_rank h)
 
+def sixRtLayers : List RtSublayer :=
+  [.data, .sys, .compute, .device, .builtins, .exec]
+
+theorem sixRtLayers_length : sixRtLayers.length = 6 := rfl
+
 theorem rt_layers_length :
     ([RtSublayer.data, .sys, .compute, .device, .builtins, .exec, .abi] : List RtSublayer).length = 7 := rfl
 

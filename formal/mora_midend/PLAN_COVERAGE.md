@@ -30,7 +30,7 @@ Lean entry: `MoraMidend.lean`
 | M2-4 | `VerifierBaseEvidence.Valid` | verifier 基础与 interp 基础适配 |
 | M2-5 | `SpecializationEvidence.Valid` | 结论驱动特化、去糖与 landing-pad |
 | M2-6 | `CleanupEvidence.Valid` | 删旧指令/状态与 interp 特化适配 |
-| M2-7 | `LinkEvidence.Valid` | 跨模块链接与 app→backend |
+| M2-7 | `LinkEvidence.Valid` | 跨模块链接、Import{path} 删除与静态模块入口 |
 | M2-8 | `LinkInterpEvidence.Valid` | interp 链接适配与守卫/台账 |
 | M3-1 | `OptCoreEvidence.Valid` | 优化核心 |
 | M3-2 | `MonomorphEvidence.Valid` | 单态化/ThinLTO 与 Perceus |
@@ -41,7 +41,7 @@ Lean entry: `MoraMidend.lean`
 | M4-3 | `ExecSeparationEvidence.Valid` | 永久执行底座与临时 interp 分离 |
 | M4-4 | `RuntimeDagEvidence.Valid ∧ runtimeSublayerDag_acyclic` | Runtime 6 子层 DAG 与规模预算 |
 | M4-5 | `PackageEvidence.Valid` | libmora_rt 打包 |
-| M4-6 | `TestFacadeEvidence.Valid` | 测试门面、装载落地与守卫切换 |
+| M4-6 | `TestFacadeEvidence.Valid` | 测试门面、完整装载、app→backend 与守卫切换 |
 | M5-1 | `StaticDagEvidence.Valid` | 静态张量区域 |
 | M5-2 | `UnifiedOpEvidence.Valid` | 统一 op registry 与 AD |
 | M5-3 | `DeviceBackendEvidence.Valid` | DeviceBackend v2 |
@@ -110,7 +110,7 @@ Lean entry: `MoraMidend.lean`
 
 ## 5. Machine-checked theorems
 
-- Plan structure: `layerDag_acyclic`, `runtimeSublayerDag_acyclic`, `usesSatisfied`, `usesOk_true`, `m2a_does_not_use_moraErrorBoundary`, `m2a_does_not_use_compilerError`, `planComplete_implies_acceptance`, `planComplete_implies_invariants`, `planComplete_implies_m2a_availability`, `planComplete_implies_semantic_corollaries`.
+- Plan structure: `layerDag_acyclic`, `runtimeSublayerDag_acyclic`, `sixRtLayers_length`, `usesSatisfied`, `usesOk_true`, `m2a_does_not_use_moraErrorBoundary`, `m2a_does_not_use_compilerError`, `planComplete_implies_acceptance`, `planComplete_implies_invariants`, `planComplete_implies_m2a_availability`, `planComplete_implies_semantic_corollaries`.
 - Types/layout: `layoutOf_wellFormed`, `tensor_size_positive`, `dtype_byteWidth_pos`.
 - Effects: `classify_native_iff`, `nativeStack_no_risky`, `nativeStack_no_perform`, `nativeStack_no_multishot`, `merge_requires_left`, `merge_requires_right`, `callee_forces_state_machine`, `caller_risk_forces_state_machine`.
 - IR/codec: `verified_no_register`, `verified_no_legacy`, `verified_metadata_readonly`, `verified_method_call_dyn_zero`, `codec_roundtrip`, `codec_rejects_old`.

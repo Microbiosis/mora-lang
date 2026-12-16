@@ -324,10 +324,11 @@ structure CleanupEvidence where
   stringParserRemoved : Bool
   shadowTablesRemoved : Bool
   loadDynRemoved : Bool
-  importPathRemoved : Bool
+  exportDynRemoved : Bool
+  dynGlobalRemoved : Bool
+  pipeRemoved : Bool
   enumVariantIds : Bool
   traitObjectVTableId : Bool
-  importsExportSlot : Bool
   continuationEffectId : Bool
   interpSpecializedAdapted : Bool
   interpParityGreen : Bool
@@ -338,10 +339,11 @@ def CleanupEvidence.Valid (e : CleanupEvidence) : Prop :=
   e.stringParserRemoved = true ∧
   e.shadowTablesRemoved = true ∧
   e.loadDynRemoved = true ∧
-  e.importPathRemoved = true ∧
+  e.exportDynRemoved = true ∧
+  e.dynGlobalRemoved = true ∧
+  e.pipeRemoved = true ∧
   e.enumVariantIds = true ∧
   e.traitObjectVTableId = true ∧
-  e.importsExportSlot = true ∧
   e.continuationEffectId = true ∧
   e.interpSpecializedAdapted = true ∧
   e.interpParityGreen = true
@@ -349,17 +351,17 @@ def CleanupEvidence.Valid (e : CleanupEvidence) : Prop :=
 structure LinkEvidence where
   moduleIrLinkedPackage : Bool
   moduleOnceInit : Bool
-  appBackendFacade : Bool
-  appNoMirReference : Bool
   exportSlotIndex : Bool
+  importPathRemoved : Bool
+  moduleEntryStatic : Bool
   deriving Repr
 
 def LinkEvidence.Valid (e : LinkEvidence) : Prop :=
   e.moduleIrLinkedPackage = true ∧
   e.moduleOnceInit = true ∧
-  e.appBackendFacade = true ∧
-  e.appNoMirReference = true ∧
-  e.exportSlotIndex = true
+  e.exportSlotIndex = true ∧
+  e.importPathRemoved = true ∧
+  e.moduleEntryStatic = true
 
 structure LinkInterpEvidence where
   interpLinkAdapted : Bool
@@ -523,6 +525,8 @@ structure TestFacadeEvidence where
   guardThirteenLayer : Bool
   guardRuntimeSix : Bool
   moduleImageLoader : Bool
+  appBackendFacade : Bool
+  appNoMirReference : Bool
   deriving Repr
 
 def TestFacadeEvidence.Valid (e : TestFacadeEvidence) : Prop :=
@@ -530,7 +534,9 @@ def TestFacadeEvidence.Valid (e : TestFacadeEvidence) : Prop :=
   e.testsMigratedBatch = true ∧
   e.guardThirteenLayer = true ∧
   e.guardRuntimeSix = true ∧
-  e.moduleImageLoader = true
+  e.moduleImageLoader = true ∧
+  e.appBackendFacade = true ∧
+  e.appNoMirReference = true
 
 structure StaticDagEvidence where
   blueprintGenerated : Bool

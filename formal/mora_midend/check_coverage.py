@@ -46,6 +46,13 @@ if "allInvariants_length : allInvariants.length = 16" not in accept_text:
 if accept_text.count("structure InvariantsEvidence") != 1:
     fail("missing InvariantsEvidence structure")
 
+# 3b. Every slice label used in the plan must be defined in the mapping line
+slice_labels = set(re.findall(r"\bM[0-7][a-c]\b", plan_text))
+mapping_line = next((l for l in plan_text.splitlines() if "阶段子标签映射" in l), "")
+for label in sorted(slice_labels):
+    if not re.search(rf"{label}\s*=", mapping_line):
+        fail(f"slice label used but not defined in mapping line: {label}")
+
 # 4. No revision-marker residue in plan/ADR
 banned_regex = re.compile(r"(?<![A-Za-z0-9_])(F(?:[1-9]|1[01])|N[1-9]|v2\.[234])(?![A-Za-z0-9_])")
 for label, text in (("plan", plan_text), ("adr", adr_text)):

@@ -105,7 +105,7 @@
 |---|---|---|
 | `app` | `src/lib.rs`、`src/main.rs`、`src/cli/**`、`src/bin/**` | `app`、`common`、`error`、`lsp`、`pipeline`、`backend`、`runtime`、`interp`(仅过渡) |
 | `common` | `src/common/**` | `common`、`mora-rt-common`（仅 re-export 纯数据类型） |
-| `error` | `src/error.rs` | `error`、`mora-rt-common`（直接 re-export 纯边界 `MoraError`/`MoraResult`；M4 完成拆分后生效） |
+| `error` | `src/error.rs` | `error`、`mora-rt-common`（直接 re-export 纯边界 `MoraError`/`MoraResult`；M4 拆分完成后生效） |
 | `syntax` | `src/syntax/**` | `syntax`、`common` |
 | `hir` | `src/hir/**` | `hir`、`syntax`、`common` |
 | `macro` | `src/macro/**` | `macro`、`hir`、`common` |
@@ -115,7 +115,7 @@
 | `lsp` | `src/lsp/**` | `lsp`、`syntax`、`hir`、`typeck`、`macro`、`common` |
 | `pipeline` | `src/pipeline.rs`、`src/pipeline/**` | `pipeline`、`common`、`syntax`、`hir`、`macro`、`typeck`、`mir`、`mir/lower` |
 | `backend`（新增） | `src/backend/**` | `backend`、`common`、`mir`、`mora-asm` |
-| `runtime` | `crates/mora-rt/**`（6 子层 + `rt_abi`；M2a 最小装载骨架，M4 完整拆分） | `runtime` 子层白名单、`mora-rt-common`、`mora-asm`；禁 root `common`/`mir`/frontend/backend |
+| `runtime` | `crates/mora-rt/**`（6 子层 + `rt_abi`；M2a 最小装载骨架，M4 完整拆分） | `runtime` 子层白名单、`mora-rt-common`（含纯边界 `MoraError`/纯数据类型）、`mora-asm`；禁 root `common`/`mir`/frontend/backend |
 | `mora-rt-common` | `crates/mora-rt-common/**`（M2a 建最小 crate，M4 扩展） | `mora-rt-common` |
 | `mora-asm` | `crates/mora-asm/**` | `mora-asm`、`mora-rt-common` |
 | `interp`（过渡，M7 删除） | 根 crate 过渡解释器文件（M4 起 `src/interp/**`） | `interp`、`common`、`error`、`mir`、`mora-rt-common`、`runtime`（经 `mora-rt` 公共 API） |
@@ -146,7 +146,7 @@
 
 ### 4.2 效应状态机与调用约定
 
-- `CallingConv::NativeStack`：仅当由 `MirType`/`EffectRow` 与调用图**证明**无 `Perform`、无多发续延、无 `AwaitFuture`/纤程挂起、无可被 `handle` 拦截的 ambient 效应（含 `random.*` 等），且所有可达被调目标（闭包、`dyn Trait`、函数值、高阶内建）均证明安全；否则一律 `CallingConv::StateMachineFrame`（可克隆堆帧，承载多发续延）。
+- `CallingConv::NativeStack`：仅当由 `MirType`/`EffectRow` 与调用图**证明**无 `Perform`、无多发续延、无 `AwaitFuture`/纤程挂起、无可被 `handle` 拦截的 ambient 效应（含 `random.*` 等），且所有可达被调目标（闭包、`dyn Trait`、函数值、`any`、高阶内建）均证明安全；否则一律 `CallingConv::StateMachineFrame`（可克隆堆帧，承载多发续延）。
 - 纯函数紧循环协作式抢占/取消：`NativeStack` 必须在循环回边与递归序言插入低开销 `fuel/cancel` 安全点，保持 `p4_unboxed_vm_and_fibers` 的 `preemptions > 0` 与 `TaskContext` 取消语义（与多发续延帧克隆解耦）。
 - `MirType::Fn` 显式 `CallingConv`；effect-subtyping 向上转型点（如 `pure` 函数传给期望 `E/async` 的高阶参数）生成零分配 ABI 适配 Thunk；禁止原生栈拷贝/栈指针重定位。
 - `verify_program` 独立验证 CFG/SSA、`MirType`/Layout/Target、`CallingConv`/EffectRow/调用图完备、元数据/跨模块导出、Perceus、DebugSpan；每次 pass/encode/decode 后验证；不复用优化器唯一 liveness 结论作为真值。
@@ -215,15 +215,15 @@
 
 ### Phase M2：Typed MIR、静态元数据、LinkedPackage、去糖与 MORABC02 v9 硬切
 
-- **M2-1 最小 workspace 骨架**：创建 `crates/mora-rt-common`（纯共享叶子 + 纯数据类型 `DType`/`DeviceType`/`ShapeType`/`DimExpr`/`ResolvedEffectRow`/纯 ID/`MirType`/`LayoutSpec`/`ModuleMetadata`/`ModuleImage`）与 `crates/mora-rt` 最小骨架（`rt_abi` 的 `mora_rt_program_load` + 最小 `rt_exec` 校验装载路径，`rlib+staticlib`）；根 crate 改为 workspace member；`Cargo.lock` 保持 0 外部 crate；根 `common` 对应模块 re-export，根 `error` 在本阶段不动。
-- **M2-2 Typed MIR 类型与元数据**：实现 `MirType` 语义/布局描述/`TargetLayout`/已解析 EffectRow/共享纯 DType/Shape/Device；`MirType::Fn` 显式 `CallingConv`；v9 缓存 target/ABI key；`DebugSpanTable`；`ModuleMetadata`（`StructMeta`/`EnumMeta(EnumId,u16)`/`TraitMeta`+`VTableLayout`/`ImplTable`/`TypeAlias`/`KernelProgram`/`EinsumPlan`/`DagBlueprint` 槽位）。
+- **M2-1 最小 workspace 骨架**：创建 `crates/mora-rt-common`（纯共享叶子 + 纯数据类型 `DType`/`DeviceType`/`ShapeType`/`DimExpr`/`ResolvedEffectRow`/纯 ID/`MirType`/`LayoutSpec`/`ModuleMetadata`/`ModuleImage`）与 `crates/mora-rt` 最小骨架（`rt_abi` 的 `mora_rt_program_load` + 最小 `rt_exec` 校验装载路径及其单测，`rlib+staticlib`）；根 crate 改为 workspace member；`Cargo.lock` 保持 0 外部 crate；根 `common` 对应模块 re-export，根 `error` 在本阶段不动。
+- **M2-2 Typed MIR 类型与元数据**：实现 `MirType`/`LayoutSpec` 语义与布局描述/`TargetLayout`/已解析 EffectRow/共享纯 DType/Shape/Device；`MirType::Fn` 显式 `CallingConv`；v9 缓存 target/ABI key；`DebugSpanTable`；`ModuleMetadata`（`StructMeta`/`EnumMeta(EnumId,u16)`/`TraitMeta`+`VTableLayout`/`ImplTable`/`TypeAlias`/`KernelProgram`/`EinsumPlan`/`DagBlueprint` 槽位）；`ModuleImage` 只读描述符。
 - **M2-3 v9 codec 与 bytecode_v9**：在 codec 落地 `MORABC02` 完整 v9 schema（v6/v7/v8 载荷解码前拒绝）；`tests/bytecode_v7.rs` 改名为 `tests/bytecode_v9.rs` 并改写为 v9 往返/拒旧契约。
 - **M2-4 verifier 基础与 interp 基础适配**：`verify_program` 基础校验（`MirType`/Layout/Target/Metadata/DebugSpan）与负例；`rt_interp` 消费 v9 基础指令/元数据/`DebugSpanTable` 并保持全量既有测试绿灯。
 - **M2-5 结论驱动特化、去糖与 landing-pad**：`NumericCast(CastPlan)`、`BinarySpec`、`CallStatic`/`CallBuiltinMethod`/`CallDynTrait`、`FieldAssignSlot`/静态 `ProjectField.slot`、`EvalEinsum(PlanId)`、已知 `Bool` 消除 `Truthy`、`MethodCallDyn` 仅显式 `any`/动态 `dict`；`MakeDynTrait` 静态生成 `(ConcreteMirType, Trait)` 拆箱/装箱 VTable Shim；`Tuple` 类型化表示/验证与专化；去糖 `List.{map,filter,reduce}`/`Struct` 缺省字段/`!=`，`NoGrad`/AD tape/水位线降 MIR 守卫/状态机，`CombinatorFrame` 清零；`defer` MIR normal/error landing-pad（废除 `CallFrame::DeferDrain`）。
-- **M2-6 删旧指令/状态与 interp 特化适配**：删除 7 条 `Register*`、运行期字符串泛型解析器、5 张 `state.rs` 影子表、`LoadDyn`/`ExportDyn`/`DynGlobal`/`Import{path}`/`Pipe`、伪转换字符串方法；`EnumVariant`→`(EnumId,u16)`、`TraitObject`→`VTableId`、`ModuleGlobals.imports`→`ExportSlot` 索引、`CapturedContinuation.effect_name`→`EffectId`；`rt_interp` 执行新增特化指令/去糖 CFG/landing-pad/只读元数据，保持全量测试与 `--opt=0` 语义对拍绿灯。
-- **M2-7 跨模块链接与 app→backend**：`src/mir/control/link.rs` 增量 `ModuleIr` + `LinkedPackage`（`ModuleId`/`ExportSlot`/`CallExtern`/`LoadModuleExport`/`InitModule`，零 `control.clone()`）；`ModuleInstanceTable` 单次初始化；打通 `app→backend`（`app` 0 `mir` 引用）与 `backend` facade/中立产物句柄。
+- **M2-6 删旧指令/状态与 interp 特化适配**：删除 7 条 `Register*`、运行期字符串泛型解析器、5 张 `state.rs` 影子表、`LoadDyn`/`ExportDyn`/`DynGlobal`/`Pipe`、伪转换字符串方法；`EnumVariant`→`(EnumId,u16)`、`TraitObject`→`VTableId`、`CapturedContinuation.effect_name`→`EffectId`；`rt_interp` 执行新增特化指令/去糖 CFG/landing-pad/只读元数据，保持全量测试与 `--opt=0` 语义对拍绿灯。
+- **M2-7 跨模块链接与静态模块入口**：`src/mir/control/link.rs` 增量 `ModuleIr` + `LinkedPackage`（`ModuleId`/`ExportSlot`/`CallExtern`/`LoadModuleExport`/`InitModule`，零 `control.clone()`）；`ModuleInstanceTable` 单次初始化；删除 `Import{path}` 并将 `ModuleGlobals.imports` 改为 `ExportSlot` 索引，以 `LoadModuleExport`/`InitModule` 承载静态模块入口。
 - **M2-8 interp 链接适配与守卫/台账**：`rt_interp` 按 `ModuleId`/`ExportSlot` 执行链接与单次初始化，保持全量测试绿灯；清理残留影子状态与链接测试；更新迁移台账与 guard 断言。
-- **退出门禁**：最小 workspace 骨架可构建（0 外部 crate，`mora-rt-common` + 最小 `crates/mora-rt` 骨架存在）；v9 确定性与拒旧全绿；`tests/bytecode_v9.rs` 替换完成并登记；0 `Register*`/字符串泛型解析/影子表/`CombinatorFrame`；静态已知 `MethodCallDyn==0`；verifier 负例 100% 拒绝；跨模块链接/一次初始化/可见性负例全过；`app` 对 `mir` 引用为 0；`rt_interp` 全量测试与对拍绿灯；`state.rs` 远低 2000；guard/迁移台账同步。
+- **退出门禁**：最小 workspace 骨架可构建（0 外部 crate，`mora-rt-common` + 最小 `crates/mora-rt` 骨架存在）；v9 确定性与拒旧全绿；`tests/bytecode_v9.rs` 替换完成并登记；0 `Register*`/字符串泛型解析/影子表/`CombinatorFrame`；静态已知 `MethodCallDyn==0`；verifier 负例 100% 拒绝；跨模块链接/单次初始化/可见性负例全过；`rt_interp` 全量测试与对拍绿灯；`state.rs` 远低 2000；guard/迁移台账同步。
 
 ### Phase M3：优化引擎、单态化/ThinLTO、效应状态机 Lowering 与 ABI 成型
 
@@ -235,13 +235,13 @@
 
 ### Phase M4：Runtime 6 子层 DAG、mora-asm、完整 workspace 物理拆分、rt_exec/rt_abi、测试门面
 
-- **M4-1 完整 workspace 物理拆分**：在 M2a 最小骨架之上扩展 `crates/mora-rt-common` 其余共享叶子/纯数据迁移；新增 `crates/mora-asm`（W^X + ISA 编码器叶子）；把永久运行时拆入 `crates/mora-rt` 完整 6 子层 + `rt_abi`（`rlib+staticlib`，0 前端/mir/backend/omega）；根 `mora` crate 保留编译器/backend/LSP/CLI，过渡解释器迁至 `src/interp/**`；M2a 最小 `rt_exec` 装载路径扩展为完整运行时。
-- **M4-2 错误层与 common 拆分**：按 §3.2 把纯数据类型与纯边界 `MoraError`/`MoraResult`（不含 `Diagnostic`/`TypeError`/`Span`）迁至 `crates/mora-rt-common`；在根 `common` 建立 `CompilerError` 承接编译器面向变体/方法（`TypeckDiagnostics`/`Spanned`/`from_type_error` 等）；迁移引用点；`src/error.rs` 直接 re-export 纯边界错误；白名单 `error` 行在 M4 切换为 `error`、`mora-rt-common`；`source.rs`/`TypeckResults`/`Diagnostic`/`type_error`/求解器/算法类型（`Type`/`TypeArena`/`TypeVar`/推理 `EffectRow`/`NominalRegistry`/`TypeHint`/`omega`）留根 crate；runtime 的 11 处 `crate::mir::control::*` 导入替换为 `mora-rt-common`/运行时中立数据；GPU kernel bounds/omega 证明提前到编译期，`mora-rt` 不携带 Presburger 求解器。
+- **M4-1 完整 workspace 物理拆分**：在 M2a 最小骨架之上扩展 `crates/mora-rt-common` 其余共享叶子（纯数据类型已在 M2a 迁入，本阶段不重复迁移）；新增 `crates/mora-asm`（W^X + ISA 编码器叶子）；把永久运行时拆入 `crates/mora-rt` 完整 6 子层 + `rt_abi`（`rlib+staticlib`，0 前端/mir/backend/omega）；根 `mora` crate 保留编译器/backend/LSP/CLI，过渡解释器迁至 `src/interp/**`；M2a 最小 `rt_exec` 装载路径扩展为完整运行时。
+- **M4-2 错误层与 common 拆分**：按 §3.2 把纯边界 `MoraError`/`MoraResult`（不含 `Diagnostic`/`TypeError`/`Span`）迁至 `crates/mora-rt-common`（纯数据类型已在 M2a 迁入）；在根 `common` 建立 `CompilerError` 承接编译器面向变体/方法（`TypeckDiagnostics`/`Spanned`/`from_type_error` 等）；迁移引用点；`src/error.rs` 直接 re-export 纯边界错误；白名单 `error` 行在 M4 切换为 `error`、`mora-rt-common`；`source.rs`/`TypeckResults`/`Diagnostic`/`type_error`/求解器/算法类型（`Type`/`TypeArena`/`TypeVar`/推理 `EffectRow`/`NominalRegistry`/`TypeHint`/`omega`）留根 crate；runtime 的 11 处 `crate::mir::control::*` 导入替换为 `mora-rt-common`/运行时中立数据；GPU kernel bounds/omega 证明提前到编译期，`mora-rt` 不携带 Presburger 求解器。
 - **M4-3 永久执行底座与临时 interp 分离**：`RegSlot`/`BorrowArg` 下沉 `rt_data`；`UpvalueCell`/`HandleBarrierState`/`CapturedContinuation`/`FiberDriver`/`StateMachineFrame`/`value_ops`/`CoreRuntime`/`ExecSession`/`ModuleInstanceTable` 与 `vm/builtins.rs` 异步/资源分发器归 `crates/mora-rt` 的 `rt_data`/`rt_exec`/`rt_builtins`；断 `rt_builtins→rt_vm` 逆边；`rt_abi` 导出 `extern "C" fn mora_rt_*`（Perceus/FBIP、状态机帧/续延、调度 yield/await/spawn、OS/IO/TLS/FS、张量/DAG/GPU、错误/`MoraStackTrace` 钩子），0 `mir` 依赖。
 - **M4-4 Runtime 6 子层 DAG 与规模预算**：落地 `rt_data → rt_sys → rt_compute → rt_device → rt_builtins → rt_exec` + `rt_abi` 无环 DAG；封闭 `Value::Resource` 切断 11+ 子系统回边；`tensor.rs` 三刀破环（`DeviceVramBuffer` trait + `TapeNodeId` 下沉 `rt_data`；可微/随机包装上移 `rt_compute`；随机仅收 `&mut RandomState`）；`FiberRunner` 注入 `rt_sys`；`DeviceBackend` 定义在 `rt_compute`；拆 12 个超 2000 行文件；合并 `vm/builtins.rs` 与 `runtime/builtins/*` 按域模块；退役 `RUNTIME_BASELINE`，全仓 core/`backend`/`runtime` 每文件 ≤2000 有效行。
 - **M4-5 libmora_rt 打包**：`crates/mora-rt` 产出 `staticlib` 及可嵌入/预置目标匹配 runtime stub/object（不含前端/LSP/解释器）；ABI 版本/symbol 校验；`mora build` 最终由 M6c 自研绑定器直接合成原生可执行文件。
-- **M4-6 测试门面、装载落地与守卫切换**：引入后端无关测试执行门面 `mora::test_support::exec::run_program`（过渡期转发 IR-following VM/原生），按 M0 固定 grep 判据实测集合分批迁移测试；`rt_interp` 过渡文件映射为 `interp` 层 `src/interp/**`；`mora_rt_program_load`/`ModuleImage` 装载在 `rt_exec` 落地；`core_architecture_guard` 在 M4 切换并强制 13 逻辑层 + Runtime 6 子层 + 共享 crate + 过渡 `interp` 边界（含 `app→backend` 且 `app→mir` 为 0、全仓 ≤2000、0 `mir` 依赖 runtime、`target_file` 真实读取、`test_support` 隔离）。
-- **退出门禁**：guard 报告 workspace/13 层/Runtime 6 子层 0 违规/0 环、19 双环→0、`crates/mora-rt/**` 无 >2000 文件、`crates/mora-rt` 0 依赖 frontend/mir/backend/omega/source.rs；`rt_abi` ABI 布局/版本单测；`mora-rt` 可独立构建且符号清单不含编译器/前端；测试门面已迁移关键批次；全量测试通过。
+- **M4-6 测试门面、装载扩展与守卫切换**：引入后端无关测试执行门面 `mora::test_support::exec::run_program`（过渡期转发 IR-following VM/原生），按 M0 固定 grep 判据实测集合分批迁移测试；`rt_interp` 过渡文件映射为 `interp` 层 `src/interp/**`；将 M2a 的最小校验装载路径扩展为 `rt_exec` 的完整 `ModuleImage` 装载（全段校验与只读表索引）；打通 `app→backend`（`app` 0 `mir` 引用）与 `backend` facade/中立产物句柄；`core_architecture_guard` 在 M4 切换并强制 13 逻辑层 + Runtime 6 子层 + 共享 crate + 过渡 `interp` 边界（含 `app→backend` 且 `app→mir` 为 0、全仓 ≤2000、0 `mir` 依赖 runtime、`target_file` 真实读取、`test_support` 隔离）。
+- **退出门禁**：guard 报告 workspace/13 层/Runtime 6 子层 0 违规/0 环、19 双环→0、`crates/mora-rt/**` 无 >2000 文件、`crates/mora-rt` 0 依赖 frontend/mir/backend/omega/source.rs；`app` 对 `mir` 引用为 0；`rt_abi` ABI 布局/版本单测；`mora-rt` 可独立构建且符号清单不含编译器/前端；测试门面已迁移关键批次；全量测试通过。
 
 ### Phase M5：AI-Native 静态张量区域、统一 AD 与生产零容忍设备后端
 
@@ -343,7 +343,7 @@ python check_coverage.py        # 计划任务 ID / B1-B18 / 不变量 / Lean �
 
 | 领域 | Lean 入口 | 定理 |
 |---|---|---|
-| 13 层白名单 | `Plan/Layers.lean` | `layerDag_acyclic`（非平凡依赖边严格降秩，无环）；`permanentLayers_length = 13`；`runtimeSublayerDag_acyclic`（`rt_data→…→rt_abi` 无环）；`app_no_direct_mir`、`pipeline_no_direct_backend`、`backend_no_direct_runtime`、`runtime_no_direct_mir`；`runtime_deps_spec`/`error_deps_spec`/`common_deps_spec` |
+| 13 层白名单 | `Plan/Layers.lean` | `layerDag_acyclic`（非平凡依赖边严格降秩，无环）；`permanentLayers_length = 13`；`runtimeSublayerDag_acyclic`（`rt_data→…→rt_abi` 无环）；`sixRtLayers_length = 6`（6 子层，`rt_abi` 为薄边界）；`app_no_direct_mir`、`pipeline_no_direct_backend`、`backend_no_direct_runtime`、`runtime_no_direct_mir`；`runtime_deps_spec`/`error_deps_spec`/`common_deps_spec` |
 | 阶段与产物时点 | `Plan/Phases.lean` | `usesSatisfied`（任何阶段都不消费早于其产出阶段的产物）；`m2a_does_not_use_moraErrorBoundary`、`m2a_does_not_use_compilerError`；`m2a_produces_workspace_skeleton`、`m2a_produces_program_load` |
 | 任务与验收闭合 | `Plan/TaskMapping.lean`、`Plan/Acceptance.lean` | `allTasks_length = 41`、`allTasks_nodup`；`planComplete_implies_acceptance`；`planComplete_implies_invariants`；`planComplete_implies_m2a_availability`；`planComplete_implies_semantic_corollaries`；`allInvariants_length = 16` |
 | 类型与布局 | `Semantics/Types.lean` | `layoutOf_wellFormed`；`dtype_byteWidth_pos`；`tensor_size_positive` |

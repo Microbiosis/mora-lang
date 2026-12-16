@@ -1,0 +1,8 @@
+name = "mora-midend"
+
+defaultTargets = ["MoraMidend"]
+
+[[lean_lib]]
+name = "MoraMidend"
+srcDir = "."
+roots = ["MoraMidend"]

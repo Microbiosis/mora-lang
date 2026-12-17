@@ -49,6 +49,7 @@ impl std::fmt::Display for Value {
                 }
                 write!(f, "]")
             }
+            Value::Tuple(items) => fmt_tuple(f, items, 1),
             Value::Dict(map) => {
                 // 按 key 排序保证输出可复现；JSON 值的序列化内核统一由 `runtime::value::json::value_to_json` 承载。
                 write!(f, "{{")?;
@@ -79,23 +80,6 @@ impl std::fmt::Display for Value {
                     for_type, trait_name, data
                 )
             }
-            Value::Compose(funcs) => {
-                write!(f, "<compose({} funcs)>", funcs.len())
-            }
-            Value::Partial(_, _) => {
-                write!(f, "<partial>")
-            }
-            // v0.86: Curry — 显示为可调用值，包含已绑定参数数量。
-            Value::Curry {
-                arity, bound_args, ..
-            } => {
-                write!(f, "<curry arity={} bound={}>", arity, bound_args.len())
-            }
-            // v0.86: Cons — 显示为 Lisp 风格的 (car . cdr)。
-            Value::Cons { car, cdr } => match cdr.as_ref() {
-                Value::Nil => write!(f, "({})", car),
-                _ => write!(f, "({} . {})", car, cdr),
-            },
             Value::Continuation(_) => write!(f, "<continuation>"),
             Value::External(obj) => obj.display(f),
             Value::Channel(ch) => {
@@ -263,6 +247,17 @@ impl std::fmt::Display for Value {
 /// 判据 `tests/display_atom_and_depth.rs` 持续验证自引用 `Atom` 的终止性与 `<locked>` 输出。
 const DISPLAY_MAX_DEPTH: usize = 16;
 
+fn fmt_tuple(f: &mut std::fmt::Formatter<'_>, items: &[Value], depth: usize) -> std::fmt::Result {
+    write!(f, "(")?;
+    for (i, child) in items.iter().enumerate() {
+        if i > 0 {
+            write!(f, ", ")?;
+        }
+        fmt_inner(f, child, depth)?;
+    }
+    write!(f, ")")
+}
+
 fn fmt_inner(f: &mut std::fmt::Formatter<'_>, v: &Value, depth: usize) -> std::fmt::Result {
     if depth > DISPLAY_MAX_DEPTH {
         return f.write_str("…");
@@ -278,6 +273,7 @@ fn fmt_inner(f: &mut std::fmt::Formatter<'_>, v: &Value, depth: usize) -> std::f
             }
             write!(f, "]")
         }
+        Value::Tuple(items) => fmt_tuple(f, items, depth + 1),
         Value::Dict(map) => {
             write!(f, "{{")?;
             // v0.104.6 可复现性修复：同上方浅层分支，按 key 排序。

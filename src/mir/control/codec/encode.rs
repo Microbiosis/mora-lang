@@ -178,10 +178,8 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Car => 3,
         BuiltinFnId::Cdr => 4,
         BuiltinFnId::Channel => 5,
-        BuiltinFnId::Compose => 6,
         BuiltinFnId::Cons => 7,
         BuiltinFnId::Context => 8,
-        BuiltinFnId::Curry => 9,
         BuiltinFnId::Float => 12,
         BuiltinFnId::Gensym => 13,
         BuiltinFnId::Grad => 14,
@@ -192,9 +190,7 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::KvAllocator => 19,
         BuiltinFnId::Len => 20,
         BuiltinFnId::MemoryPool => 22,
-        BuiltinFnId::MergeWith => 23,
         BuiltinFnId::MethodsOf => 24,
-        BuiltinFnId::Partial => 25,
         BuiltinFnId::Print => 26,
         BuiltinFnId::Range => 28,
         BuiltinFnId::Sleep => 30,
@@ -205,7 +201,6 @@ pub(super) fn encode_builtin_fn_id(id: BuiltinFnId) -> u8 {
         BuiltinFnId::Tensor => 36,
         BuiltinFnId::TraceDag => 37,
         BuiltinFnId::TypeOf => 38,
-        BuiltinFnId::Uncurry => 39,
         BuiltinFnId::ValueAndGrad => 40,
         BuiltinFnId::TlsConnect => 41,
         BuiltinFnId::TlsListen => 42,
@@ -592,6 +587,17 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             w.write_reg(*d);
             w.write_regs(items)?;
         }
+        ControlInst::MakeTuple(d, items) => {
+            w.write_u8(62);
+            w.write_reg(*d);
+            w.write_regs(items)?;
+        }
+        ControlInst::TupleProj(d, tuple, index) => {
+            w.write_u8(63);
+            w.write_reg(*d);
+            w.write_reg(*tuple);
+            w.write_len(*index)?;
+        }
         ControlInst::DictLit(d, pairs) => {
             w.write_u8(5);
             w.write_reg(*d);
@@ -661,17 +667,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             w.write_u8(16);
             w.write_reg(*d);
             w.write_sym(*sym);
-        }
-        ControlInst::DefineDyn(sym, v, exported) => {
-            w.write_u8(17);
-            w.write_sym(*sym);
-            w.write_reg(*v);
-            w.write_bool(*exported);
-        }
-        ControlInst::AssignDyn(sym, v) => {
-            w.write_u8(18);
-            w.write_sym(*sym);
-            w.write_reg(*v);
         }
         ControlInst::ExportGlobal(s) => {
             w.write_u8(19);
@@ -759,12 +754,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
             w.write_sym(*method);
             w.write_regs(args)?;
             w.write_named_regs(named_args)?;
-        }
-        ControlInst::Pipe { dst, lhs, rhs } => {
-            w.write_u8(27);
-            w.write_reg(*dst);
-            w.write_reg(*lhs);
-            w.write_reg(*rhs);
         }
         ControlInst::MatchPattern {
             dst_ok,
@@ -887,26 +876,6 @@ pub(super) fn write_inst(w: &mut ByteWriter, inst: &ControlInst) -> CodecResult<
         ControlInst::Import { path } => {
             w.write_u8(35);
             w.write_str(path)?;
-        }
-        ControlInst::EvalAssert {
-            name,
-            given,
-            expects,
-            tolerance,
-            replay_path,
-        } => {
-            w.write_u8(36);
-            w.write_sym(*name);
-            w.write_reg(*given);
-            w.write_regs(expects)?;
-            match tolerance {
-                None => w.write_u8(0),
-                Some(t) => {
-                    w.write_u8(1);
-                    w.write_f64(*t);
-                }
-            }
-            w.write_opt_str(replay_path.as_deref())?;
         }
         ControlInst::Assert(d, cond) => {
             w.write_u8(37);
@@ -1262,6 +1231,7 @@ pub(super) fn write_program(w: &mut ByteWriter, prog: &ControlProgram) -> CodecR
         w.write_sym(g.sym);
         w.write_sym(g.name_sym);
         w.write_bool(g.exported);
+        w.write_bool(g.mutable);
         match g.kind {
             GlobalKind::Var => w.write_u8(0),
             GlobalKind::Task(fid) => {

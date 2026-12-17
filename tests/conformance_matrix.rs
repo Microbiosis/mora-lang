@@ -237,7 +237,7 @@ const REQUIRED_FAIL_CLOSED_TABLES: &[(&str, &[&str])] = &[
     ("modules_visibility", &[]),
     (
         "kernels_shared",
-        &["method_resolutions", "tensor_witnesses"],
+        &["method_resolutions", "tensor_witnesses", "compiled_kernels"],
     ),
 ];
 
@@ -498,8 +498,6 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::MacroDef { .. } => "MacroDef",
         HirStmtKind::EffectSig { .. } => "EffectSig",
         HirStmtKind::Public { .. } => "Public",
-        HirStmtKind::Eval { .. } => "Eval",
-        HirStmtKind::Aggregate { .. } => "Aggregate",
         HirStmtKind::Select { .. } => "Select",
         HirStmtKind::Expr(_) => "Expr",
     }
@@ -712,7 +710,9 @@ fn conformance_matrix_parse_lower_and_type_coverage() {
             Err(error) => {
                 let message = error.message();
                 if !message.contains("internal error")
-                    || (!message.contains("expr_types") && !message.contains("method_effect_rows"))
+                    || (!message.contains("expr_types")
+                        && !message.contains("method_effect_rows")
+                        && !message.contains("compiled_kernels"))
                 {
                     failures.push(format!(
                         "{fixture}: 缺失全部类型结论时错误不匹配 fail-closed 契约: {message}"

@@ -9,4 +9,5 @@ import MoraMidend.Semantics.Perceus
 import MoraMidend.Semantics.Abi
 import MoraMidend.Semantics.Core
 import MoraMidend.Plan.Acceptance
+import MoraMidend.Plan.Consistency
 import MoraMidend.Plan.TaskMapping

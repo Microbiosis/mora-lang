@@ -73,6 +73,8 @@ pub struct Lower<'a> {
     where_predicates: BTreeMap<String, Vec<WherePredicate>>,
     /// P6-4: trait name -> `out` generic parameter names in declaration order.
     trait_out_params: BTreeMap<String, Vec<String>>,
+    /// M1-1: synthetic binding counter for tuple destructuring desugaring.
+    desugar_counter: usize,
 }
 
 mod expr;
@@ -103,6 +105,7 @@ impl<'a> Lower<'a> {
             effect_names: HashSet::new(),
             where_predicates: BTreeMap::new(),
             trait_out_params: BTreeMap::new(),
+            desugar_counter: 0,
         }
     }
 

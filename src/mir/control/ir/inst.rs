@@ -10,6 +10,8 @@ pub enum ControlInst {
     Unary(VReg, UnaryOp, VReg),
     Binary(VReg, VReg, BinaryOp, VReg),
     ListLit(VReg, Vec<VReg>),
+    MakeTuple(VReg, Vec<VReg>),
+    TupleProj(VReg, VReg, usize),
     DictLit(VReg, Vec<(SymbolId, VReg)>),
     MakeClosure {
         dst: VReg,
@@ -49,8 +51,6 @@ pub enum ControlInst {
     MoveGlobal(VReg, GlobalSlot),
     StoreGlobal(GlobalSlot, VReg),
     LoadDyn(VReg, SymbolId),
-    DefineDyn(SymbolId, VReg, bool),
-    AssignDyn(SymbolId, VReg),
     ExportGlobal(GlobalSlot),
     ExportDyn(SymbolId),
 
@@ -111,11 +111,6 @@ pub enum ControlInst {
         field: SymbolId,
         slot: Option<u32>,
     },
-    Pipe {
-        dst: VReg,
-        lhs: VReg,
-        rhs: VReg,
-    },
     MatchPattern {
         dst_ok: VReg,
         val: VReg,
@@ -158,13 +153,6 @@ pub enum ControlInst {
     },
     Import {
         path: String,
-    },
-    EvalAssert {
-        name: SymbolId,
-        given: VReg,
-        expects: Vec<VReg>,
-        tolerance: Option<f64>,
-        replay_path: Option<String>,
     },
     Assert(VReg, VReg),
     RegisterTypeAlias {
@@ -227,6 +215,8 @@ impl ControlInst {
             | Self::Unary(d, _, _)
             | Self::Binary(d, _, _, _)
             | Self::ListLit(d, _)
+            | Self::MakeTuple(d, _)
+            | Self::TupleProj(d, _, _)
             | Self::DictLit(d, _)
             | Self::MakeClosure { dst: d, .. }
             | Self::MakeDynTrait { dst: d, .. }
@@ -248,7 +238,6 @@ impl ControlInst {
             | Self::ModuleCall { dst: d, .. }
             | Self::MethodCall { dst: d, .. }
             | Self::ProjectField { dst: d, .. }
-            | Self::Pipe { dst: d, .. }
             | Self::MatchPattern { dst_ok: d, .. }
             | Self::Handle { dst: d, .. }
             | Self::Spawn { dst: d, .. }
@@ -264,12 +253,9 @@ impl ControlInst {
             | Self::PushDefer { .. }
             | Self::StoreUpvalue(..)
             | Self::StoreGlobal(..)
-            | Self::DefineDyn(..)
-            | Self::AssignDyn(..)
             | Self::ExportGlobal(..)
             | Self::ExportDyn(..)
             | Self::Import { .. }
-            | Self::EvalAssert { .. }
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }
@@ -320,12 +306,10 @@ impl ControlInst {
             | Self::StoreLocal(_, s)
             | Self::StoreUpvalue(_, s)
             | Self::StoreGlobal(_, s)
-            | Self::DefineDyn(_, s, _)
-            | Self::AssignDyn(_, s)
             | Self::MatchPattern { val: s, .. }
             | Self::Assert(_, s)
             | Self::KeepAlive(s) => vec![*s],
-            Self::Binary(_, l, _, r) | Self::Index(_, l, r) | Self::Pipe { lhs: l, rhs: r, .. } => {
+            Self::Binary(_, l, _, r) | Self::Index(_, l, r) => {
                 vec![*l, *r]
             }
             Self::IndexAssign(_, obj, idx, val) | Self::FieldAssign(_, obj, idx, val) => {
@@ -353,6 +337,8 @@ impl ControlInst {
                 out
             }
             Self::ListLit(_, items) => items.clone(),
+            Self::MakeTuple(_, items) => items.clone(),
+            Self::TupleProj(_, tuple, _) => vec![*tuple],
             Self::DictLit(_, pairs) => pairs.iter().map(|(_, r)| *r).collect(),
             Self::Call {
                 target,
@@ -400,11 +386,6 @@ impl ControlInst {
                 let mut out = vec![*receiver];
                 out.extend_from_slice(args);
                 out.extend(named_args.iter().map(|(_, r)| *r));
-                out
-            }
-            Self::EvalAssert { given, expects, .. } => {
-                let mut out = vec![*given];
-                out.extend_from_slice(expects);
                 out
             }
             Self::Spawn { target, .. } => {
@@ -483,12 +464,7 @@ impl ControlInst {
                 *d = f(*d);
                 *s = f(*s);
             }
-            Self::Binary(d, l, _, r)
-            | Self::Pipe {
-                dst: d,
-                lhs: l,
-                rhs: r,
-            } => {
+            Self::Binary(d, l, _, r) => {
                 *d = f(*d);
                 *l = f(*l);
                 *r = f(*r);
@@ -525,11 +501,15 @@ impl ControlInst {
                     }
                 }
             }
-            Self::ListLit(d, items) => {
+            Self::ListLit(d, items) | Self::MakeTuple(d, items) => {
                 *d = f(*d);
                 for item in items {
                     *item = f(*item);
                 }
+            }
+            Self::TupleProj(d, tuple, _) => {
+                *d = f(*d);
+                *tuple = f(*tuple);
             }
             Self::DictLit(d, pairs) => {
                 *d = f(*d);
@@ -541,8 +521,6 @@ impl ControlInst {
             | Self::DropReg(s)
             | Self::StoreUpvalue(_, s)
             | Self::StoreGlobal(_, s)
-            | Self::DefineDyn(_, s, _)
-            | Self::AssignDyn(_, s)
             | Self::KeepAlive(s) => {
                 *s = f(*s);
             }
@@ -623,12 +601,6 @@ impl ControlInst {
                     *a = f(*a);
                 }
             }
-            Self::EvalAssert { given, expects, .. } => {
-                *given = f(*given);
-                for e in expects {
-                    *e = f(*e);
-                }
-            }
             Self::Spawn { dst, target } => {
                 *dst = f(*dst);
                 match target {
@@ -701,6 +673,7 @@ impl ControlInst {
             | Self::Copy(..)
             | Self::Unary(_, UnaryOp::Truthy | UnaryOp::Not, _)
             | Self::ListLit(..)
+            | Self::MakeTuple(..)
             | Self::DictLit(..)
             | Self::MakeDynTrait { .. } => Purity::Pure,
             Self::Unary(_, UnaryOp::Neg, _) => Purity::Fallible,
@@ -709,6 +682,7 @@ impl ControlInst {
                 _ => Purity::Fallible,
             },
             Self::Index(..)
+            | Self::TupleProj(..)
             | Self::IndexAssign(..)
             | Self::FieldAssign(..)
             | Self::TensorSlice { .. }
@@ -732,22 +706,18 @@ impl ControlInst {
             | Self::MoveGlobal(..)
             | Self::StoreGlobal(..)
             | Self::LoadDyn(..)
-            | Self::DefineDyn(..)
-            | Self::AssignDyn(..)
             | Self::ExportGlobal(..)
             | Self::ExportDyn(..)
             | Self::Call { .. }
             | Self::ModuleCall { .. }
             | Self::MethodCall { .. }
             | Self::ProjectField { .. }
-            | Self::Pipe { .. }
             | Self::Handle { .. }
             | Self::Spawn { .. }
             | Self::Select { .. }
             | Self::NoGrad { .. }
             | Self::PushDefer { .. }
             | Self::Import { .. }
-            | Self::EvalAssert { .. }
             | Self::RegisterTypeAlias { .. }
             | Self::RegisterEnum { .. }
             | Self::RegisterStruct { .. }

@@ -25,7 +25,7 @@ impl VerifyError {
 
 impl fmt::Display for VerifyError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "parse error: {}", self.0)
+        write!(f, "verify error: {}", self.0)
     }
 }
 
@@ -133,10 +133,10 @@ mod tests {
     fn mir_errors_preserve_messages_categories_and_prefixes() {
         let verify = VerifyError::new("bad CFG");
         assert_eq!(verify.message(), "bad CFG");
-        assert_eq!(verify.to_string(), "parse error: bad CFG");
+        assert_eq!(verify.to_string(), "verify error: bad CFG");
         assert_eq!(
             verify.with_prefix("ctx: ").to_string(),
-            "parse error: ctx: bad CFG"
+            "verify error: ctx: bad CFG"
         );
 
         let codec = CodecError::serialization("corrupt payload");
@@ -147,7 +147,7 @@ mod tests {
         );
         assert_eq!(
             CodecError::Verify(verify.clone()).to_string(),
-            "parse error: bad CFG"
+            "verify error: bad CFG"
         );
 
         for (error, expected, prefixed) in [

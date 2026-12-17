@@ -32,8 +32,6 @@ fn kind_name(stmt: &HirStmt) -> &'static str {
         HirStmtKind::Continue { .. } => "continue",
         HirStmtKind::NoGrad { .. } => "no_grad",
         HirStmtKind::Defer { .. } => "defer",
-        HirStmtKind::Eval { .. } => "eval",
-        HirStmtKind::Aggregate { .. } => "aggregate",
         HirStmtKind::Select { .. } => "select",
         HirStmtKind::Expr(_) => "表达式语句",
         _ => "其他",

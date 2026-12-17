@@ -431,25 +431,15 @@ pub fn values_equal(a: &Value, b: &Value) -> bool {
         (Value::Bool(a), Value::Bool(b)) => a == b,
         // v0.104.6 D391：容器比较必须把**元素**交回 `container_elem_eq`，
         // 不能退回 `Value::eq`（`List::eq` / `HashMap::eq` 内部就是这么比的）。
-        //
-        // 修前实测（真实 CLI，值取自 `json.parse` —— typeck 的列表同质性
-        // 规则使**字面量**造不出混比列表，只有解析出来的值才有 Int 元素）：
-        //
-        // ```text
-        // j[0]     == 1.0   → true    ← 标量走数值塔
-        // j        == [1.0, 2.0] → false   ← 容器丢掉数值塔
-        // d.get("a") == 1.0 → true
-        // d        == {"a": 1.0} → false
-        // ```
-        //
-        // ⇒ 同一个值**单独相等、放进容器就不等**。这正是 v0.103 / D20 / D199
-        // 一路在标量侧修掉的那个洞，只是当时只改了标量臂，容器臂漏了。
         (Value::List(a), Value::List(b)) => {
             a.len() == b.len()
                 && (0..a.len()).all(|i| match (a.get(i), b.get(i)) {
                     (Some(x), Some(y)) => container_elem_eq(x, y),
                     _ => false,
                 })
+        }
+        (Value::Tuple(a), Value::Tuple(b)) => {
+            a.len() == b.len() && a.iter().zip(b.iter()).all(|(x, y)| container_elem_eq(x, y))
         }
         (Value::Dict(a), Value::Dict(b)) => {
             a.len() == b.len()
@@ -632,17 +622,12 @@ pub fn type_name(value: &Value) -> &'static str {
         Value::Bool(_) => "bool",
         Value::Nil => "nil",
         Value::List(_) => "list",
+        Value::Tuple(_) => "tuple",
         Value::Dict(_) => "dict",
         Value::Task { .. } => "task",
         Value::Closure { .. } => "closure",
         Value::Builtin(_) => "builtin",
         Value::TraitObject { .. } => "trait_object",
-        Value::Compose(_) => "compose",
-        Value::Partial(_, _) => "partial",
-        // v0.86: Curry — 柯里化函数值
-        Value::Curry { .. } => "curry",
-        // v0.86: Cons — Lisp 链式列表单元
-        Value::Cons { .. } => "cons",
         Value::Continuation(_) => "continuation",
         Value::External(obj) => obj.type_name(),
         Value::Channel(_) => "channel",

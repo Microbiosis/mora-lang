@@ -823,7 +823,7 @@ impl<'a> Lower<'a> {
     pub(super) fn lower_if(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
         let offset = node.text_range().0;
         let mut cond = None;
-        let mut then_stmts = Vec::new();
+        let mut then_elements = Vec::new();
         let mut else_branch = None;
         for element in node.children() {
             let SyntaxElement::Node(child) = element else {
@@ -836,13 +836,12 @@ impl<'a> Lower<'a> {
                     else_branch = Some(Box::new(self.block(child.text_range().0, stmts)));
                 }
                 _ => {
-                    if let Some(stmt) = self.lower_stmt(&child) {
-                        then_stmts.push(stmt);
-                    }
+                    then_elements.push(SyntaxElement::Node(child));
                 }
             }
         }
         let cond = cond?;
+        let then_stmts = self.lower_stmt_elements(&then_elements);
         let then_branch = Box::new(self.block(offset, then_stmts));
         Some(self.expr_node(
             offset,
@@ -857,7 +856,7 @@ impl<'a> Lower<'a> {
     pub(super) fn lower_unpack(&mut self, node: &SyntaxNode) -> Option<HirExpr> {
         let offset = node.text_range().0;
         let mut bindings = Vec::new();
-        let mut body_stmts = Vec::new();
+        let mut body_elements = Vec::new();
         let mut else_branch = None;
         let mut saw_in = false;
         for element in node.children() {
@@ -924,9 +923,7 @@ impl<'a> Lower<'a> {
                         self.fail(&child, "unpack 表达式存在语法错误");
                     }
                     _ if saw_in => {
-                        if let Some(stmt) = self.lower_stmt(&child) {
-                            body_stmts.push(stmt);
-                        }
+                        body_elements.push(SyntaxElement::Node(child));
                     }
                     _ => {}
                 },
@@ -936,6 +933,7 @@ impl<'a> Lower<'a> {
             self.fail(node, "unpack 缺少解包绑定");
             return None;
         }
+        let body_stmts = self.lower_stmt_elements(&body_elements);
         let body = Box::new(self.block(offset, body_stmts));
         Some(self.expr_node(
             offset,
@@ -960,7 +958,7 @@ impl<'a> Lower<'a> {
                 SyntaxKind::MatchArm => {
                     let mut pattern_node = None;
                     let mut guard: Option<HirExpr> = None;
-                    let mut body_stmts: Vec<HirStmt> = Vec::new();
+                    let mut body_elements: Vec<SyntaxElement> = Vec::new();
                     let mut saw_arrow = false;
                     for inner in child.children() {
                         match inner {
@@ -978,14 +976,13 @@ impl<'a> Lower<'a> {
                                     guard = self.first_expr_child(&inner);
                                 }
                                 _ if saw_arrow => {
-                                    if let Some(stmt) = self.lower_stmt(&inner) {
-                                        body_stmts.push(stmt);
-                                    }
+                                    body_elements.push(SyntaxElement::Node(inner));
                                 }
                                 _ => {}
                             },
                         }
                     }
+                    let body_stmts = self.lower_stmt_elements(&body_elements);
                     let pattern = match pattern_node {
                         Some(pattern_node) => self.lower_pattern(&pattern_node)?,
                         None => {

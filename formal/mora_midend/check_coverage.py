@@ -95,6 +95,9 @@ for thm in (
     "reuse_requires_barrier_guard",
     "success_tag_zero",
     "eval_sound",
+    "frozen_compiled_program_api_unsatisfiable",
+    "frozen_opcode_table_conflicts_with_static_link",
+    "v9_header_never_matches_legacy_head",
 ):
     if thm not in all_lean:
         fail(f"missing theorem: {thm}")

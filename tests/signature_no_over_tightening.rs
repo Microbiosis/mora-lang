@@ -79,20 +79,16 @@ fn zero_arg_builtins_still_reject_extra_arguments() {
     );
 }
 
-/// `compose` / `partial` 是**无上界**变参（spec §12 只写 `...`）。
-/// D80 曾用「2 层 slack」实现，被本测试的思路扫出回归；现在走
-/// `Signature::variadic`，实参个数与声明无关。
+/// `print` 是**无上界**变参（`Signature::variadic`），实参个数与声明无关。
 #[test]
 fn unbounded_variadics_accept_any_arity() {
     for n in [1usize, 3, 5, 8, 12] {
         let args: Vec<String> = (1..=n).map(|i| i.to_string()).collect();
         let joined = args.join(", ");
-        for call in [format!("compose({joined})"), format!("partial({joined})")] {
-            let src = format!("let v: any = {call}\nprint(1)\n");
-            assert!(
-                typeck(&src).is_ok(),
-                "无上界变参：传 {n} 个实参必须放行\n  src={src:?}"
-            );
-        }
+        let src = format!("print({joined})\n");
+        assert!(
+            typeck(&src).is_ok(),
+            "无上界变参：传 {n} 个实参必须放行\n  src={src:?}"
+        );
     }
 }

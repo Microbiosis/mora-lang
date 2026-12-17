@@ -3773,9 +3773,6 @@ fn is_callable_value(v: &Value) -> bool {
         Value::Closure { .. }
             | Value::Task { .. }
             | Value::Builtin(_)
-            | Value::Compose(_)
-            | Value::Partial(_, _)
-            | Value::Curry { .. }
             | Value::GradFn { .. }
             | Value::Continuation(_)
     )
@@ -4750,7 +4747,7 @@ fn resolve_trace_profiler_method(
     }
 }
 
-/// Resolve an arbitrary runtime callable [`Value`] iteratively across Partial/Curry/Compose wrappers.
+/// Resolve an arbitrary runtime callable [`Value`].
 pub fn resolve_value_call(
     callee: Value,
     args: Vec<Value>,
@@ -4814,175 +4811,125 @@ pub(crate) fn resolve_value_call_slots_named<'a>(
 
 /// Resolve an arbitrary runtime callable [`Value`] with optional named keyword arguments.
 pub fn resolve_value_call_named(
-    mut callee: Value,
-    mut args: Vec<Value>,
+    callee: Value,
+    args: Vec<Value>,
     mut named_args: Vec<(String, Value)>,
     core: &mut CoreRuntime,
 ) -> MoraResult<CallAction> {
-    loop {
-        match callee {
-            Value::Task {
+    match callee {
+        Value::Task {
+            program,
+            fn_id,
+            globals,
+            ..
+        } => {
+            let frame = materialize_frame_named(
                 program,
                 fn_id,
                 globals,
-                ..
-            } => {
-                let frame = materialize_frame_named(
-                    program,
-                    fn_id,
-                    globals,
-                    Arc::new(Vec::new()),
-                    &args,
-                    &named_args,
-                )?;
-                return Ok(CallAction::PushFrame {
-                    frame,
-                    error_prefix: None,
-                });
+                Arc::new(Vec::new()),
+                &args,
+                &named_args,
+            )?;
+            Ok(CallAction::PushFrame {
+                frame,
+                error_prefix: None,
+            })
+        }
+        Value::Closure {
+            program,
+            fn_id,
+            globals,
+            upvalues,
+            ..
+        } => {
+            let frame =
+                materialize_frame_named(program, fn_id, globals, upvalues, &args, &named_args)?;
+            Ok(CallAction::PushFrame {
+                frame,
+                error_prefix: None,
+            })
+        }
+        Value::StructType(def) => construct_struct_instance(def, args, named_args),
+        Value::GradFn {
+            func,
+            argnums,
+            return_value,
+        } => {
+            if !named_args.is_empty() {
+                return Err(MoraError::Runtime(
+                    "grad() callable expects positional arguments when differentiating".to_string(),
+                ));
             }
-            Value::Closure {
-                program,
-                fn_id,
-                globals,
-                upvalues,
-                ..
-            } => {
-                let frame =
-                    materialize_frame_named(program, fn_id, globals, upvalues, &args, &named_args)?;
-                return Ok(CallAction::PushFrame {
-                    frame,
-                    error_prefix: None,
-                });
-            }
-            Value::StructType(def) => {
-                return construct_struct_instance(def, args, named_args);
-            }
-            Value::GradFn {
-                func,
-                argnums,
-                return_value,
-            } => {
-                if !named_args.is_empty() {
-                    return Err(MoraError::Runtime(
-                        "grad() callable expects positional arguments when differentiating"
-                            .to_string(),
-                    ));
-                }
-                for &idx in &argnums {
-                    if idx >= args.len() {
-                        return Err(MoraError::Runtime(format!(
-                            "grad: argnum {idx} out of bounds for call with {} argument(s)",
-                            args.len()
-                        )));
-                    }
-                }
-                let tape_id = core.session.autograd.push_tape();
-                let mut leaf_nodes: Vec<usize> = Vec::with_capacity(argnums.len());
-                let mut tree_specs: Vec<crate::runtime::vm::continuation::GradTreeSpec> =
-                    Vec::with_capacity(argnums.len());
-                let mut tracked_args = args;
-
-                for &idx in &argnums {
-                    match register_grad_tree(
-                        core,
-                        tape_id,
-                        idx,
-                        tracked_args[idx].clone(),
-                        &mut leaf_nodes,
-                    ) {
-                        Ok((tracked, spec)) => {
-                            tracked_args[idx] = tracked;
-                            tree_specs.push(spec);
-                        }
-                        Err(err) => {
-                            core.session.autograd.pop_tape(tape_id);
-                            return Err(err);
-                        }
-                    }
-                }
-
-                return Ok(CallAction::PushCombinator {
-                    combinator: Box::new(CombinatorFrame::AutogradEval {
-                        tape_id,
-                        leaf_nodes,
-                        tree_specs,
-                        return_value,
-                    }),
-                    callee: *func,
-                    args: tracked_args,
-                });
-            }
-            Value::Continuation(cont) => {
-                if args.len() > 1 || !named_args.is_empty() {
+            for &idx in &argnums {
+                if idx >= args.len() {
                     return Err(MoraError::Runtime(format!(
-                        "continuation expects 1 arg, got {}",
+                        "grad: argnum {idx} out of bounds for call with {} argument(s)",
                         args.len()
                     )));
                 }
-                let val = args.into_iter().next().unwrap_or(Value::Nil);
-                return Ok(CallAction::ResumeContinuation { cont, val });
             }
-            Value::Partial(inner, bound) => {
-                let mut combined = bound;
-                combined.extend(args);
-                callee = *inner;
-                args = combined;
+            let tape_id = core.session.autograd.push_tape();
+            let mut leaf_nodes: Vec<usize> = Vec::with_capacity(argnums.len());
+            let mut tree_specs: Vec<crate::runtime::vm::continuation::GradTreeSpec> =
+                Vec::with_capacity(argnums.len());
+            let mut tracked_args = args;
+
+            for &idx in &argnums {
+                match register_grad_tree(
+                    core,
+                    tape_id,
+                    idx,
+                    tracked_args[idx].clone(),
+                    &mut leaf_nodes,
+                ) {
+                    Ok((tracked, spec)) => {
+                        tracked_args[idx] = tracked;
+                        tree_specs.push(spec);
+                    }
+                    Err(err) => {
+                        core.session.autograd.pop_tape(tape_id);
+                        return Err(err);
+                    }
+                }
             }
-            Value::Curry {
-                func,
-                arity,
-                mut bound_args,
-            } => {
-                bound_args.extend(args);
-                if bound_args.len() < arity {
-                    return Ok(CallAction::Done(Value::Curry {
-                        func,
-                        arity,
-                        bound_args,
-                    }));
-                }
-                callee = *func;
-                args = bound_args;
-            }
-            Value::Compose(funcs) => {
-                if funcs.is_empty() {
-                    return Ok(CallAction::Done(
-                        args.into_iter().next().unwrap_or(Value::Nil),
-                    ));
-                }
-                if funcs.len() == 1 {
-                    callee = funcs.into_iter().next().expect("non-empty compose vec");
-                    continue;
-                }
-                let first = funcs[0].clone();
-                return Ok(CallAction::PushCombinator {
-                    combinator: Box::new(CombinatorFrame::Compose { funcs, next_idx: 1 }),
-                    callee: first,
-                    args,
-                });
-            }
-            Value::Builtin(kind) => {
-                if let Some(id) = builtin_kind_to_fn_id(kind) {
-                    return resolve_builtin_call_named(
-                        id,
-                        core,
-                        args,
-                        std::mem::take(&mut named_args),
-                    );
-                }
-                let prefix = kind.to_string();
+
+            Ok(CallAction::PushCombinator {
+                combinator: Box::new(CombinatorFrame::AutogradEval {
+                    tape_id,
+                    leaf_nodes,
+                    tree_specs,
+                    return_value,
+                }),
+                callee: *func,
+                args: tracked_args,
+            })
+        }
+        Value::Continuation(cont) => {
+            if args.len() > 1 || !named_args.is_empty() {
                 return Err(MoraError::Runtime(format!(
+                    "continuation expects 1 arg, got {}",
+                    args.len()
+                )));
+            }
+            let val = args.into_iter().next().unwrap_or(Value::Nil);
+            Ok(CallAction::ResumeContinuation { cont, val })
+        }
+        Value::Builtin(kind) => {
+            if let Some(id) = builtin_kind_to_fn_id(kind) {
+                resolve_builtin_call_named(id, core, args, std::mem::take(&mut named_args))
+            } else {
+                let prefix = kind.to_string();
+                Err(MoraError::Runtime(format!(
                     "'{prefix}' is a module, not a function — call a method on it \
                      (e.g. {prefix}.<method>(...)), not {prefix}(...)"
-                )));
-            }
-            other => {
-                return Err(MoraError::Runtime(format!(
-                    "Cannot call value of type {}",
-                    crate::runtime::value_ops::dynamic_type_name(&other)
-                )));
+                )))
             }
         }
+        other => Err(MoraError::Runtime(format!(
+            "Cannot call value of type {}",
+            crate::runtime::value_ops::dynamic_type_name(&other)
+        ))),
     }
 }
 
@@ -5132,7 +5079,7 @@ pub fn resolve_dyn_call_named(
         if let Some(target_sym) = prog.symbols.lookup(name) {
             for (idx, meta) in prog.globals.iter().enumerate() {
                 if meta.name_sym == target_sym {
-                    let val = globals[idx].lock().0.clone();
+                    let val = globals[idx].load();
                     return dispatch_named_callable(name, val, args, named_args, core);
                 }
             }
@@ -5187,9 +5134,6 @@ fn dispatch_named_callable(
         Value::Task { .. }
         | Value::Closure { .. }
         | Value::Continuation(_)
-        | Value::Compose(_)
-        | Value::Partial(_, _)
-        | Value::Curry { .. }
         | Value::StructType(_)
         | Value::GradFn { .. } => resolve_value_call_named(val, args, named_args, core),
         Value::Builtin(kind) => {

@@ -341,15 +341,6 @@ fn walk_stmt(
                 }
             }
         }
-        HirStmtKind::Eval { given, expects, .. } => {
-            walk_expr(given, results, trusted, diagnostics);
-            for expect in expects {
-                walk_expr(expect, results, trusted, diagnostics);
-            }
-        }
-        HirStmtKind::Aggregate { value, .. } => {
-            walk_expr(value, results, trusted, diagnostics);
-        }
         HirStmtKind::KernelDef { .. }
         | HirStmtKind::TypeAlias { .. }
         | HirStmtKind::EnumDef { .. }

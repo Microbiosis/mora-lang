@@ -102,6 +102,258 @@
       "added_kind": "regression_test",
       "reason": "M1-4: sleep resolves to CallAction::AwaitFuture instead of eval_pure_builtin synchronous block_on and honors TaskContext cancellation.",
       "related_item": "Task M1-4"
+    },
+    {
+      "test_name": "tests/m1_1_tuple.rs::m1_1_tuple_construction_projection_multi_return_and_pattern_match",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-1: tuple construction, tuple projection, multi-value return and let destructuring desugaring execute through the production pipeline and VM.",
+      "related_item": "Task M1-1"
+    },
+    {
+      "test_name": "src/test_support/codec_tests.rs::morabc02_v8_roundtrips_tuple_opcodes_62_63",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-1: MORABC02 v8 round-trip and decoded execution of MakeTuple/TupleProj opcodes 62/63.",
+      "related_item": "Task M1-1"
+    },
+    {
+      "test_name": "tests/nested_place_assign.rs::nested_place_assignment_preserves_parents_and_updates_nested_leaves",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-2: nested place assignment a.b.c = v and a[0].b.c = v rewrites every ancestor and preserves sibling/root values.",
+      "related_item": "Task M1-2"
+    },
+    {
+      "test_name": "tests/module_once_init.rs::module_instance_table_is_idempotent_by_module_id_and_shared_across_clones",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-2: ModuleInstanceTable initializes each ModuleId at most once, shares instances across clones/runtime forks and concurrent callers.",
+      "related_item": "Task M1-2"
+    },
+    {
+      "test_name": "tests/compiled_kernels_consumption.rs::kernel_def_lowering_consumes_typeck_compiled_kernel_and_fails_closed",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-2: KernelDef lowering consumes TypeckResults.compiled_kernels and fails closed when the conclusion table is missing.",
+      "related_item": "Task M1-2"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_add_ints",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_legacy_control_inst_and_value_variants_are_removed",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_add_floats",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_pipe_lowers_to_value_call_and_executes",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_append_lists",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_load_dyn_missing_symbol_fails_closed",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_append_strings",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_list_int_index_rejects_large_i64_without_f64_rounding",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_dict_union",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_string_int_index_rejects_large_i64_exactly",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_lww_is_child_wins",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_index_assign_rejects_large_i64_without_rounding",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_fallback_to_lww",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_verify_error_uses_verify_prefix_and_category",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_grow_only_set_lists",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_exhaustive_match_all_terminating_arms_emit_unreachable",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_grow_only_set_dicts",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_global_meta_marks_mutability_and_immutable_slots_use_once_lock",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::merge_grow_only_set_fallback_lww",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_mutable_global_reassignment_uses_mutable_slot",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::env_merge_with_grow_only_set_strategy",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_eval_and_aggregate_statements_are_retired",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::env_merge_from_new_bindings",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_legacy_callable_and_merge_builtins_are_unbound",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::env_merge_from_conflict_uses_strategy",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_cons_car_cdr_use_list_semantics_and_apply_still_works",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/value/mod.rs::tests::env_merge_with_per_key_strategies",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/m1_3_midend_cleanup.rs::m1_3_closure_invocation_and_display_work_without_param_names",
+      "reason": "M1-3: Value::merge/MergeStrategy retirement removes the merge unit tests; replaced with M1-3 midend cleanup regression coverage.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/builtins/registry.rs::tests::merge_with_accumulates_multiple_keys",
+      "category": "semantic_change_replacement",
+      "replacement": "src/runtime/builtins/registry.rs::tests::retired_functional_builtins_are_not_resolvable",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/builtins/registry.rs::tests::merge_with_builtin_sets_per_key_strategy",
+      "category": "semantic_change_replacement",
+      "replacement": "src/runtime/builtins/registry.rs::tests::legacy_merge_with_builtin_is_not_registered",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "src/runtime/builtins/registry.rs::tests::merge_with_unknown_strategy_errors",
+      "category": "semantic_change_replacement",
+      "replacement": "src/runtime/builtins/registry.rs::tests::cons_car_cdr_are_resolved_on_list_values",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/functional_builtins_signatures.rs::compose_and_partial_accept_unbounded_arities",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/functional_builtins_signatures.rs::compose_and_partial_are_rejected_at_every_arity",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/functional_builtins_signatures.rs::compose_and_partial_return_types_are_enforced",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/functional_builtins_signatures.rs::compose_and_partial_are_rejected_as_unbound_builtins",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/functional_builtins_signatures.rs::compose_and_partial_still_have_precise_return_types",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/functional_builtins_signatures.rs::compose_and_partial_never_typecheck_after_retirement",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/functional_builtins_signatures.rs::curry_family_still_usable",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/functional_builtins_signatures.rs::apply_and_cons_family_still_usable",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/higher_order_arity_matrix.rs::d328_curry_partial_application_works_via_stepwise_let",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/higher_order_arity_matrix.rs::d328_curry_and_partial_are_rejected_after_retirement",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::aggregate_statement_cst_and_hir",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/hir_lowering_regression.rs::aggregate_statement_is_retired",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::eval_assert_statement_cst_and_hir",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/hir_lowering_regression.rs::eval_assert_statement_is_retired",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/hir_lowering_regression.rs::eval_assert_statement_without_name",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/hir_lowering_regression.rs::eval_call_expression_is_unbound",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/saturating_cast_sweep.rs::d148_normal_curry_arity_still_works",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/saturating_cast_sweep.rs::d148_curry_retirement_rejects_previously_valid_calls",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/tier0_replacement.rs::merge_with_grow_only_set_merges_worker_outputs",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/tier0_replacement.rs::merge_with_is_retired_and_worker_blocks_remain_rejected",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/tier1_typeck_mir.rs::merge_with_builtin_typechecks",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/tier1_typeck_mir.rs::merge_with_builtin_is_rejected_as_unbound",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/tier1_typeck_mir.rs::merge_with_dynamic_strategy_passes_typecheck",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/tier1_typeck_mir.rs::merge_with_dynamic_strategy_is_rejected_as_unbound",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/tier2_mir_expr_pipeline.rs::v3_pipeline_eval_assertion_runs",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/tier2_mir_expr_pipeline.rs::v3_pipeline_eval_assertion_is_rejected",
+      "reason": "M1-3: retired compose/partial/curry/uncurry/merge_with and eval/aggregate; rewrite the baseline test as a retirement/regression assertion.",
+      "related_item": "Task M1-3"
+    },
+    {
+      "test_name": "tests/common_builtins.rs::merge_strategy_parsing_preserves_aliases_and_rejects_unknown_names",
+      "category": "semantic_change_replacement",
+      "replacement": "tests/common_builtins.rs::retired_merge_strategy_and_functional_builtins_are_absent_from_metadata",
+      "reason": "M1-3: builtin metadata no longer exposes MergeStrategy or retired compose/partial/curry/uncurry/merge_with names.",
+      "related_item": "Task M1-3"
     }
   ]
 }

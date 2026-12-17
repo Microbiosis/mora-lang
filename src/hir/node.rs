@@ -501,17 +501,6 @@ pub enum HirStmtKind {
         names: Vec<String>,
         decl: Box<HirStmt>,
     },
-    Eval {
-        name: String,
-        given: HirExpr,
-        expects: Vec<HirExpr>,
-        tolerance: Option<f64>,
-        replay_path: Option<String>,
-    },
-    Aggregate {
-        name: String,
-        value: HirExpr,
-    },
     Select {
         arms: Vec<HirSelectArm>,
     },
@@ -593,11 +582,6 @@ impl HirStmt {
             | HirStmtKind::Defer { body }
             | HirStmtKind::MacroDef { body, .. } => out.push(Work::Stmt(*body)),
             HirStmtKind::Public { decl, .. } => out.push(Work::Stmt(*decl)),
-            HirStmtKind::Eval { given, expects, .. } => {
-                out.push(Work::Expr(given));
-                out.extend(expects.into_iter().map(Work::Expr));
-            }
-            HirStmtKind::Aggregate { value, .. } => out.push(Work::Expr(value)),
             HirStmtKind::Select { arms } => {
                 for arm in arms {
                     match arm {

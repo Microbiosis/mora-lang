@@ -400,22 +400,6 @@ impl Checker<'_> {
             self.infer_call_arguments(args, named_args);
             return Type::Unknown;
         };
-        // `merge_with(strategy=...)` 的非法策略名在编译期拒绝（HM 同口径）。
-        if name == "merge_with"
-            && let Some(HirExpr {
-                kind: HirExprKind::Literal(Literal::String(strategy, _)),
-                ..
-            }) = args.get(1)
-            && crate::common::builtins::MergeStrategy::from_name(strategy).is_none()
-        {
-            self.push_hm_error(HmTypeError::InvalidLiteral {
-                what: "merge_with strategy".to_string(),
-                value: strategy.clone(),
-                span: Some(span),
-            });
-            self.infer_call_arguments(args, named_args);
-            return Type::Unknown;
-        }
         if name == "einsum" {
             return self.infer_einsum_call(args, named_args, span);
         }

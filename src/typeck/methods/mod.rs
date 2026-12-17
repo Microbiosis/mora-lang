@@ -115,10 +115,10 @@ pub(crate) fn builtin_call_spec(
             let head = fresh();
             let tail = fresh();
             Some(BuiltinCallSpec {
-                params: vec![head.clone(), tail.clone()],
+                params: vec![head.clone(), tail],
                 min_arity: 2,
                 variadic: false,
-                return_type: Type::Cons(Box::new(head), Box::new(tail)),
+                return_type: Type::List(Box::new(head)),
             })
         }
         "tail" => {
@@ -129,17 +129,6 @@ pub(crate) fn builtin_call_spec(
                 min_arity: 2,
                 variadic: false,
                 return_type: Type::String,
-            })
-        }
-        "curry" => {
-            let function = fresh();
-            let arity = fresh();
-            let partial_application = fresh();
-            Some(BuiltinCallSpec {
-                params: vec![function, arity],
-                min_arity: 1,
-                variadic: false,
-                return_type: partial_application,
             })
         }
         "apply" => {
@@ -153,7 +142,7 @@ pub(crate) fn builtin_call_spec(
                 return_type: ret,
             })
         }
-        "car" | "cdr" | "uncurry" => {
+        "car" | "cdr" => {
             let arg = fresh();
             let ret = fresh();
             Some(BuiltinCallSpec {

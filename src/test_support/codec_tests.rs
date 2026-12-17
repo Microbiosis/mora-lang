@@ -541,3 +541,46 @@ score(Pair(left = 30, right = "twelve"))
     let (val, _) = execute_program(Arc::new(decoded.entry), &mut core).expect("execute decoded v8");
     assert_eq!(val, Value::Int(36));
 }
+
+#[test]
+fn morabc02_v8_roundtrips_tuple_opcodes_62_63() {
+    let src = r#"
+fn pair() -> (int, int) {
+  return (1, 2)
+}
+let p = pair()
+p[0] * 10 + p[1]
+"#;
+    let prog = crate::test_support::pipeline::compile_with_opt(src, Some(OptLevel::None))
+        .expect("compile tuple program")
+        .0;
+    let insts: Vec<&ControlInst> = prog
+        .functions
+        .iter()
+        .flat_map(|f| f.blocks.iter())
+        .flat_map(|b| b.insts.iter())
+        .collect();
+    assert!(
+        insts
+            .iter()
+            .any(|i| matches!(i, ControlInst::MakeTuple(..))),
+        "expected ControlInst::MakeTuple before encoding"
+    );
+    assert!(
+        insts
+            .iter()
+            .any(|i| matches!(i, ControlInst::TupleProj(..))),
+        "expected ControlInst::TupleProj before encoding"
+    );
+    let pkg = CompiledPackage {
+        opt_level: 0,
+        entry: prog,
+        modules: BTreeMap::new(),
+    };
+    let encoded = encode_package(&pkg).expect("encode MORABC02 with tuple opcodes 62/63");
+    let decoded = decode_package(&encoded).expect("decode MORABC02 with tuple opcodes 62/63");
+    let mut core = crate::test_support::pipeline::runtime();
+    let (val, _) = execute_program(Arc::new(decoded.entry), &mut core)
+        .expect("execute decoded tuple bytecode");
+    assert_eq!(val, Value::Int(12));
+}

@@ -322,6 +322,13 @@ fn v3_pipeline_match_with_literal_runs() {
 }
 
 #[test]
-fn v3_pipeline_eval_assertion_runs() {
-    run_v3_pipeline("eval \"sanity\" 2 + 2, 4\nprint(\"ok\")").expect("eval assertion should run");
+fn v3_pipeline_eval_assertion_is_rejected() {
+    assert!(
+        run_v3_pipeline("eval \"sanity\" 2 + 2, 4\nprint(\"ok\")").is_err(),
+        "retired eval statement must be rejected"
+    );
+    assert!(
+        run_v3_pipeline("aggregate acc, 1\n").is_err(),
+        "retired aggregate statement must be rejected"
+    );
 }

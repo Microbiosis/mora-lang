@@ -153,6 +153,8 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::Unary(..)
         | ControlInst::Binary(..)
         | ControlInst::ListLit(..)
+        | ControlInst::MakeTuple(..)
+        | ControlInst::TupleProj(..)
         | ControlInst::DictLit(..)
         | ControlInst::MakeDynTrait { .. }
         | ControlInst::StoreLocal(..)
@@ -165,8 +167,6 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::MoveGlobal(..)
         | ControlInst::StoreGlobal(..)
         | ControlInst::LoadDyn(..)
-        | ControlInst::DefineDyn(..)
-        | ControlInst::AssignDyn(..)
         | ControlInst::ExportGlobal(..)
         | ControlInst::ExportDyn(..)
         | ControlInst::Index(..)
@@ -179,13 +179,11 @@ pub(crate) fn inst_local_uses(inst: &ControlInst) -> Vec<LocalSlot> {
         | ControlInst::ModuleCall { .. }
         | ControlInst::MethodCall { .. }
         | ControlInst::ProjectField { .. }
-        | ControlInst::Pipe { .. }
         | ControlInst::MatchPattern { .. }
         | ControlInst::Spawn { .. }
         | ControlInst::TryProbe(..)
         | ControlInst::TryUnwrap(..)
         | ControlInst::Import { .. }
-        | ControlInst::EvalAssert { .. }
         | ControlInst::Assert(..)
         | ControlInst::RegisterTypeAlias { .. }
         | ControlInst::RegisterEnum { .. }

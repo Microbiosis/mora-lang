@@ -51,10 +51,6 @@ pub enum SyntaxKind {
     ContinueStmt,
     BlockStmt,
     SelectStmt,
-    /// `eval ["name"] given[, expect...]` 断言语句（α.8 Eval 原语，语句值=given）。
-    EvalAssertStmt,
-    /// `aggregate name, value` 聚合贡献语句（贡献值表达式即语句值）。
-    AggregateStmt,
     EffectSig,
     DeferStmt,
     NoGradStmt,

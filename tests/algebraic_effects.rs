@@ -227,7 +227,6 @@ fn handle_result_binding_is_self_consistent() {
         .expect("应产出 Handle 指令");
     let written_by_define = main_fn.blocks.iter().flat_map(|b| b.insts.iter()).any(|i| {
         matches!(i, mora::mir::control::ControlInst::StoreGlobal(_, r) if *r == handle_dst)
-            || matches!(i, mora::mir::control::ControlInst::DefineDyn(_, r, _) if *r == handle_dst)
             || matches!(i, mora::mir::control::ControlInst::StoreLocal(_, r) if *r == handle_dst)
             || matches!(i, mora::mir::control::ControlInst::Binary(_, l, _, _) if *l == handle_dst)
     });

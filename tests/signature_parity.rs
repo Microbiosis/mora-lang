@@ -106,7 +106,6 @@ fn declared_type_string(t: &mora::common::types::Type) -> String {
 /// （domain prefix 无独立返回语义）。
 fn call_for(name: &str) -> Option<&'static str> {
     Some(match name {
-        "merge_with" => "merge_with(\"k\", \"lww\")",
         "print" => "print(1)",
         "range" => "range(0, 3)",
         "len" => "len([1,2])",
@@ -116,11 +115,6 @@ fn call_for(name: &str) -> Option<&'static str> {
         "int" => "int(\"1\")",
         "float" => "float(\"1\")",
         "bool" => "bool(1)",
-        // v0.104.6 D80：登记进 `builtin_signatures` 的 `compose` / `partial`
-        // （走 `Signature::variadic` 分支，见 dispatch.rs 里的说明）。它们是
-        // 无上界变参，这里各给一个最小实参数的对拍调用。
-        "compose" => "compose(fn(x) { x })",
-        "partial" => "partial(fn(x) { x })",
         "channel" => "channel(1)",
         "context" => "context()",
         "sleep" => "sleep(1)",

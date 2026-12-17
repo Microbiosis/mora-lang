@@ -23,6 +23,8 @@ pub type MoraResult<T> = Result<T, MoraError>;
 pub enum MoraError {
     /// Lexical, parse, or MIR lowering failure.
     Parse(String),
+    /// MIR structural verification failure.
+    Verify(String),
     /// Typechecker internal or constraint error.
     Typeck(String),
     /// Typechecker failure that retains structured frontend diagnostics.
@@ -126,6 +128,7 @@ impl MoraError {
     pub fn kind_name(&self) -> &'static str {
         match self {
             Self::Parse(_) => "parse",
+            Self::Verify(_) => "verify",
             Self::Typeck(_) | Self::TypeckDiagnostics { .. } => "typeck",
             Self::Runtime(_) => "runtime",
             Self::Task(_) => "task",
@@ -143,6 +146,7 @@ impl MoraError {
     pub fn message(&self) -> &str {
         match self {
             Self::Parse(msg)
+            | Self::Verify(msg)
             | Self::Typeck(msg)
             | Self::TypeckDiagnostics { message: msg, .. }
             | Self::Runtime(msg)
@@ -178,6 +182,7 @@ impl MoraError {
                 let prefixed = format!("{prefix}{}", self.message());
                 match self {
                     Self::Parse(_) => Self::Parse(prefixed),
+                    Self::Verify(_) => Self::Verify(prefixed),
                     Self::Typeck(_) => Self::Typeck(prefixed),
                     Self::TypeckDiagnostics { diagnostics, .. } => Self::TypeckDiagnostics {
                         message: prefixed,
@@ -218,6 +223,7 @@ impl fmt::Display for MoraError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Self::Parse(msg) => write!(f, "parse error: {}", msg),
+            Self::Verify(msg) => write!(f, "verify error: {}", msg),
             Self::Typeck(msg) => write!(f, "typeck error: {}", msg),
             Self::TypeckDiagnostics { message, .. } => write!(f, "typeck error: {}", message),
             Self::Runtime(msg) => write!(f, "{}", msg),

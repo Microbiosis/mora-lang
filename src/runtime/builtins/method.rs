@@ -466,12 +466,9 @@ pub(crate) fn call_method_dict_fbip(
         _ => {
             if let Some(val) = map.get(method) {
                 match val {
-                    Value::Task { .. }
-                    | Value::Closure { .. }
-                    | Value::Continuation(_)
-                    | Value::Compose(_)
-                    | Value::Partial(_, _)
-                    | Value::Curry { .. } => return None,
+                    Value::Task { .. } | Value::Closure { .. } | Value::Continuation(_) => {
+                        return None;
+                    }
                     _ => {
                         if args.is_empty() {
                             return Some(Ok(val.clone()));

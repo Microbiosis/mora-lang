@@ -11,18 +11,19 @@
 //!    直接返回错误（例如无运行时表示的 Tuple），不静默降级成 Nil/Unknown。
 //! 3. 只消费已类型检查的程序：入口只接受 TypedHirProgram。
 //!
-//! 模块划分：scope.rs（状态机与绑定解析）、expr.rs（表达式）、stmt.rs（语句与
-//! 控制流）、pattern.rs（模式）、kernel.rs（GPU kernel 单次降级）。
+//! 模块划分：state.rs（状态机与绑定解析）、validate.rs（结论校验）、analysis.rs（标识符扫描）、
+//! expr.rs（表达式）、stmt.rs（语句与控制流）、pattern.rs（模式）。
 
+mod analysis;
 pub(super) mod exports;
 pub(super) mod expr;
 pub(super) mod function_kind;
-pub(super) mod kernel;
 pub(super) mod pattern;
 pub(super) mod state;
 pub(super) mod stmt;
 pub(super) mod tensor;
 pub(super) mod unpack;
+mod validate;
 
 use crate::hir::TypedHirProgram;
 use crate::hir::results::TypeckResults;
@@ -77,6 +78,6 @@ pub fn lower_typed(
         entry: main_id,
         globals: prog.globals,
     };
-    verify_program(&out).map_err(|error| LoweringError::Parse(error.message().to_string()))?;
+    verify_program(&out).map_err(|error| LoweringError::Other(error.to_string()))?;
     Ok(out)
 }

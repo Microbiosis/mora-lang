@@ -382,21 +382,18 @@ fn brace_loop_bodies_execute_end_to_end() {
     assert_eq!(int_value(run_value(source)), 3, "while 花括号体计数");
 }
 
-/// `eval` 断言 / `aggregate` 贡献：语句值 = given / value（spec §14.2）。
+/// M1-3：旧 `eval` / `aggregate` 语句已清退，端到端必须被拒。
 #[test]
 fn eval_assert_and_aggregate_statements_end_to_end() {
-    // eval 断言通过：语句值取 given，但整体末值取最后的表达式。
-    let source = "eval \"sum\" 1 + 2, 3\naggregate acc, 7\n41\n";
-    assert_eq!(int_value(run_value(source)), 41);
-    // eval 断言失败：given 与 expect 不等必须报运行期错误。
-    let error = compile_and_run("eval \"bad\" 1 + 1, 3\n").expect_err("不一致的 eval 断言必须失败");
-    assert!(
-        error.to_lowercase().contains("eval"),
-        "eval 断言失败应点名 eval: {error}"
-    );
-    // aggregate 是语句：贡献值表达式被求值后继续执行（语句值不通过赋值捕获）。
-    let source = "aggregate acc, 7\n41\n";
-    assert_eq!(int_value(run_value(source)), 41);
+    for source in ["eval \"sum\" 1 + 2, 3\n", "aggregate acc, 7\n41\n"] {
+        let error = compile_and_run(source).expect_err("retired eval/aggregate must fail");
+        assert!(
+            error.contains("parse error"),
+            "retired syntax must be rejected at parse: {error}"
+        );
+    }
+    let error = compile_and_run("eval(1 + 1)\n").expect_err("retired eval call must fail");
+    assert!(error.contains("compile:"), "unexpected error: {error}");
 }
 
 /// 正常深链（200 层一元负号）仍能编译；超限深链给出清晰诊断且不崩溃。

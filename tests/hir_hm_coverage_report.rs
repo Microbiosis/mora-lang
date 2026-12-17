@@ -70,8 +70,6 @@ fn stmt_kind_name(kind: &HirStmtKind) -> &'static str {
         HirStmtKind::MacroDef { .. } => "MacroDef",
         HirStmtKind::EffectSig { .. } => "EffectSig",
         HirStmtKind::Public { .. } => "Public",
-        HirStmtKind::Eval { .. } => "Eval",
-        HirStmtKind::Aggregate { .. } => "Aggregate",
         HirStmtKind::Select { .. } => "Select",
         HirStmtKind::Expr(_) => "Expr",
     }

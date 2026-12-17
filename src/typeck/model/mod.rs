@@ -50,8 +50,6 @@ pub fn is_known_type(name: &str) -> bool {
             | "closure"
             | "result"
             | "casterror"
-            | "compose"
-            | "partial"
             | "macro"
             | "any"
     ) || lower.starts_with("list<")

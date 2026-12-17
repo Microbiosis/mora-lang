@@ -29,8 +29,8 @@ pub use builtins::{
     resolve_method_call_named, resolve_value_call, resolve_value_call_named,
 };
 pub use continuation::{
-    CallFrame, CapturedContinuation, CapturedFrames, ModuleGlobals, RegSlot, UpvalueValue,
-    init_globals, materialize_frame,
+    CallFrame, CapturedContinuation, CapturedFrames, GlobalCell, ModuleGlobals,
+    ModuleInstanceTable, RegSlot, UpvalueValue, init_globals, materialize_frame,
 };
 pub use engine::{VmEngine, VmOutcome, VmYield};
 pub use value_ops::{index_assign_value, index_value};
@@ -45,7 +45,7 @@ pub fn execute_program(
     core: &mut CoreRuntime,
 ) -> MoraResult<(Value, ModuleGlobals)> {
     crate::mir::control::verify_program(&prog)
-        .map_err(|error| crate::error::MoraError::Parse(error.message().to_string()))?;
+        .map_err(|error| crate::error::MoraError::Verify(error.message().to_string()))?;
     let globals = init_globals(&prog);
     let entry = prog.entry;
     let frame = materialize_frame(prog, entry, Arc::clone(&globals), Arc::new(Vec::new()), &[])?;

@@ -98,10 +98,8 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
     "car",
     "cdr",
     "channel",
-    "compose",
     "cons",
     "context",
-    "curry",
     "Err",
     "fbip_reset_stats",
     "fbip_stats",
@@ -115,10 +113,8 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
     "kv_allocator",
     "len",
     "memory_pool",
-    "merge_with",
     "methods_of",
     "Ok",
-    "partial",
     "print",
     "process_group",
     "profiler",
@@ -137,7 +133,6 @@ pub const RUNTIME_BUILTIN_NAMES: &[&str] = &[
     "try_bytes_from_hex",
     "try_call",
     "type_of",
-    "uncurry",
     "value_and_grad",
 ];
 
@@ -213,41 +208,5 @@ impl Signature {
         let mut sig = Self::new(params, return_type);
         sig.variadic = true;
         sig
-    }
-}
-
-// ─── Merge Strategy ─────────────────────────────────────────
-/// v0.59: CRDT-inspired merge strategies for concurrent state.
-///
-/// When two environments (or state channels) write to the same key,
-/// the merge strategy determines how the values are combined.
-#[derive(Debug, Clone, PartialEq)]
-pub enum MergeStrategy {
-    /// Child overwrites parent (classic last-write-wins).
-    LastWriteWins,
-    /// List: concatenate. String: concatenate. Other: LWW.
-    Append,
-    /// Int/Float: numeric addition. Other: LWW.
-    Add,
-    /// Dict: key-level merge (child keys win on conflict).
-    DictUnion,
-    /// v0.75.5: G-Set（grow-only set）— List: 并集（只加新元素）；
-    /// Dict: key 级并集（child 的 key 仅在 parent 缺失时插入）；其他 LWW。
-    GrowOnlySet,
-}
-
-impl MergeStrategy {
-    /// v0.75.24: 策略名 → 枚举的单一事实来源（替代运行时/typeck 各自的
-    /// 硬编码字符串 match）。`merge_with(key, strategy)` 的运行时解析与
-    /// typeck 字面量校验都走这里。
-    pub fn from_name(name: &str) -> Option<Self> {
-        match name {
-            "lww" | "last_write_wins" => Some(Self::LastWriteWins),
-            "append" => Some(Self::Append),
-            "add" => Some(Self::Add),
-            "dict_union" => Some(Self::DictUnion),
-            "grow_only_set" => Some(Self::GrowOnlySet),
-            _ => None,
-        }
     }
 }

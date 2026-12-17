@@ -246,13 +246,6 @@ impl Hygiene {
             }
             HirStmtKind::NoGrad { body } | HirStmtKind::Defer { body } => self.stmt(body),
             HirStmtKind::Public { decl, .. } => self.stmt(decl),
-            HirStmtKind::Eval { given, expects, .. } => {
-                self.expr(given);
-                for expected in expects {
-                    self.expr(expected);
-                }
-            }
-            HirStmtKind::Aggregate { value, .. } => self.expr(value),
             HirStmtKind::Select { arms } => {
                 for arm in arms {
                     self.select_arm(arm);

@@ -479,13 +479,9 @@ fn validate_type(hint: &TypeHint, span: Span, known: &HashSet<String>, out: &mut
                 traits,
             } => {
                 let starts_uppercase = name.chars().next().is_some_and(|ch| ch.is_uppercase());
-                // 关键字别名（`task` / `macro` / `compose` / `partial` / `atom` /
-                // `closure`）只是上下文关键字的名字，不是可写类型名：它们的大小写
-                // 变体没有对应的运行时值种类，按幽灵类型处理。
-                let keyword_alias = matches!(
-                    name.as_str(),
-                    "Task" | "Macro" | "Compose" | "Partial" | "Atom" | "Closure"
-                );
+                // 关键字别名（`task` / `macro` / `atom` / `closure`）只是上下文关键字的名字，
+                // 不是可写类型名：它们的大小写变体没有对应的运行时值种类，按幽灵类型处理。
+                let keyword_alias = matches!(name.as_str(), "Task" | "Macro" | "Atom" | "Closure");
                 if starts_uppercase
                     && !known.contains(name)
                     && name != "Self"

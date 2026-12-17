@@ -377,8 +377,9 @@ fn pipe_keeps_call_callee_name() {
 }
 
 #[test]
-fn merge_with_builtin_typechecks() {
-    assert!(typecheck("merge_with(\"x\", \"grow_only_set\")").is_empty());
+fn merge_with_builtin_is_rejected_as_unbound() {
+    let errs = typecheck("merge_with(\"x\", \"grow_only_set\")");
+    assert!(!errs.is_empty(), "retired merge_with must not typecheck");
 }
 
 #[test]
@@ -388,6 +389,7 @@ fn merge_with_invalid_strategy_literal_rejected_at_compile_time() {
 }
 
 #[test]
-fn merge_with_dynamic_strategy_passes_typecheck() {
-    assert!(typecheck("let s = \"append\"\nmerge_with(\"x\", s)").is_empty());
+fn merge_with_dynamic_strategy_is_rejected_as_unbound() {
+    let errs = typecheck("let s = \"append\"\nmerge_with(\"x\", s)");
+    assert!(!errs.is_empty(), "retired merge_with must not typecheck");
 }

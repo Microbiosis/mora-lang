@@ -1222,62 +1222,48 @@ fn brace_for_and_while_bodies_are_direct_statements() {
     assert_eq!(block_stmts(body).len(), 1, "while 花括号体应有一条打印语句");
 }
 
-// ── 语句原始语：eval 断言 / aggregate 贡献（C2a 补齐 HIR 通道） ──
+// ── M1-3：eval 断言 / aggregate 贡献已清退 ──
 
-/// `eval "name" given, expect...`：CST 是 EvalAssertStmt，HIR 是 HirStmtKind::Eval。
+/// `eval "name" given, expect...` 语句已从语法与 HIR 清退。
 #[test]
-fn eval_assert_statement_cst_and_hir() {
+fn eval_assert_statement_is_retired() {
     let source = "eval \"sum\" 1 + 2, 3, 3\n";
-    let root = parse_cst(source);
-    assert_eq!(nodes_of_kind(&root, SyntaxKind::EvalAssertStmt).len(), 1);
-    let program = lower(source);
-    let HirStmtKind::Eval {
-        name,
-        given,
-        expects,
-        tolerance,
-        replay_path,
-    } = &program.stmts[0].kind
-    else {
-        panic!("应是 Eval 语句: {:?}", program.stmts[0].kind);
-    };
-    assert_eq!(name, "sum");
     assert!(
-        matches!(&given.kind, HirExprKind::Binary { .. }),
-        "given 应是二元加法: {:?}",
-        given.kind
+        !mora::pipeline::syntax_errors(source).is_empty(),
+        "retired eval statement must fail syntax"
     );
-    assert_eq!(expects.len(), 2, "应有两个 expect 表达式");
-    assert_eq!(*tolerance, None);
-    assert_eq!(*replay_path, None);
+    let mut ids = NodeIdGen::new();
+    assert!(parse_hir(source, &mut ids).is_err());
 }
 
-/// `eval(1 + 1)`（语句位、无名字）：同样降为 Eval，given 是括号内表达式。
+/// 语句位的 `eval(1 + 1)` 只剩普通调用形态；`eval` 不再是内置且应被类型检查拒绝。
 #[test]
-fn eval_assert_statement_without_name() {
+fn eval_call_expression_is_unbound() {
     let source = "eval(1 + 1)\n";
     let program = lower(source);
-    let HirStmtKind::Eval { name, expects, .. } = &program.stmts[0].kind else {
-        panic!("应是 Eval 语句: {:?}", program.stmts[0].kind);
+    let HirStmtKind::Expr(expr) = &program.stmts[0].kind else {
+        panic!("应是表达式语句: {:?}", program.stmts[0].kind);
     };
-    assert_eq!(name, "");
-    assert!(expects.is_empty());
+    let HirExprKind::Call { callee, .. } = &expr.kind else {
+        panic!("应是调用表达式: {:?}", expr.kind);
+    };
+    assert!(matches!(callee, HirCallee::Name(name) if name == "eval"));
+    let (_, witnesses) =
+        mora::test_support::pipeline::compile(source).expect("syntax still parses");
+    assert!(
+        !mora::test_support::pipeline::errors_of(&witnesses).is_empty(),
+        "retired eval call must fail type checking"
+    );
 }
 
-/// `aggregate name, value`：聚合器名不求值，value 是贡献值表达式。
+/// `aggregate name, value` 语句已从语法与 HIR 清退。
 #[test]
-fn aggregate_statement_cst_and_hir() {
+fn aggregate_statement_is_retired() {
     let source = "aggregate acc, 1 + 2\n";
-    let root = parse_cst(source);
-    assert_eq!(nodes_of_kind(&root, SyntaxKind::AggregateStmt).len(), 1);
-    let program = lower(source);
-    let HirStmtKind::Aggregate { name, value } = &program.stmts[0].kind else {
-        panic!("应是 Aggregate 语句: {:?}", program.stmts[0].kind);
-    };
-    assert_eq!(name, "acc");
     assert!(
-        matches!(&value.kind, HirExprKind::Binary { .. }),
-        "aggregate 的 value 应是二元加法: {:?}",
-        value.kind
+        !mora::pipeline::syntax_errors(source).is_empty(),
+        "retired aggregate statement must fail syntax"
     );
+    let mut ids = NodeIdGen::new();
+    assert!(parse_hir(source, &mut ids).is_err());
 }

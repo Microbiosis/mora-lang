@@ -158,91 +158,61 @@ fn d328_higher_order_methods_reject_wrong_arity_and_non_closures() {
     }
 }
 
-/// **`curry` 正常**：部分应用经多步 `let` 可用。
-///
-/// 钉它是因为本轮我**连续三次**把它误判为失效（传错 arity / 只试内联 /
-/// 只看 1 元闭包对照组）。本条把三个容易踩空的正确用法都钉住。
+/// M1-3 退役回归：curry / uncurry 已清退，所有既有调用形态都必须报错。
 #[test]
-fn d328_curry_partial_application_works_via_stepwise_let() {
+fn d328_curry_and_partial_are_rejected_after_retirement() {
     let f2 = "fn(a, b) { a + b }";
     let f3 = "fn(a, b, c) { a + b + c }";
-    for (tag, src, want) in [
+    for (tag, src) in [
         (
             "2元全应用",
-            format!("let c = curry({f2}, 2)\nlet v = c(1,2)\nprint(v)\n"),
-            "3",
+            format!("let c = curry({f2}, 2)\nprint(c(1,2))\n"),
         ),
         (
             "2元分两步",
-            format!("let c = curry({f2}, 2)\nlet c1 = c(1)\nlet v = c1(2)\nprint(v)\n"),
-            "3",
+            format!("let c = curry({f2}, 2)\nlet c1 = c(1)\nprint(c1(2))\n"),
         ),
         (
             "3元分三步",
-            format!(
-                "let c = curry({f3}, 3)\nlet c1 = c(1)\nlet c2 = c1(2)\nlet v = c2(3)\nprint(v)\n"
-            ),
-            "6",
-        ),
-        (
-            "3元分两步",
-            format!("let c = curry({f3}, 3)\nlet c1 = c(1)\nlet v = c1(2,3)\nprint(v)\n"),
-            "6",
+            format!("let c = curry({f3}, 3)\nlet c1 = c(1)\nlet c2 = c1(2)\nprint(c2(3))\n"),
         ),
         (
             "uncurry 取回",
-            format!("let c = curry({f2}, 2)\nlet f = uncurry(c)\nlet v = f(3,4)\nprint(v)\n"),
-            "7",
+            format!("let c = curry({f2}, 2)\nlet f = uncurry(c)\nprint(f(3,4))\n"),
         ),
         (
-            "1元对照组（既有判据覆盖的那格）",
-            "let c = curry(fn(x) { x + 1 }, 1)\nlet v = c(1)\nprint(v)\n".to_string(),
-            "2",
+            "1元",
+            "let c = curry(fn(x) { x + 1 }, 1)\nprint(c(1))\n".to_string(),
+        ),
+        (
+            "partial",
+            "let p = partial(fn(a,b) { a + b }, 1)\nprint(p(2))\n".to_string(),
+        ),
+        (
+            "compose",
+            "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nprint(c(3))\n".to_string(),
         ),
     ] {
-        let (code, got) = run(&src, &format!("curry_{tag}"));
-        assert_eq!(code, 0, "[{tag}] 应成功; 实得 exit={code} out={got}");
-        assert_eq!(got, want, "[{tag}] 应得 `{want}`; 实得 `{got}`");
+        let (code, got) = run(&src, &format!("retired_{tag}"));
+        assert_ne!(
+            code, 0,
+            "[{tag}] 已清退内建必须报错; 实得 exit={code} out={got}"
+        );
     }
 }
 
-/// **Stage 3A-2 统一类型检查器下**：`partial` / `compose` 的合法应用畅通运行，
-/// 而错误元数的调用仍在运行期明确报错。
+/// `partial` / `compose` / `curry` 任何调用都无法再通过编译或运行。
 #[test]
 fn d328_status_quo_partial_and_compose_results_are_unappliable() {
-    for (src, want) in [
-        (
-            "let p = partial(fn(a,b) { a + b }, 1)\nlet v = p(2)\nprint(v)\n",
-            "3",
-        ),
-        (
-            "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c(3)\nprint(v)\n",
-            "8",
-        ),
-    ] {
-        let (code, got) = run(src, "ok_case");
-        assert_eq!(
-            code, 0,
-            "`{src}` 应合法运行并产出 {want}; 实得 exit={code} out={got}"
-        );
-        assert_eq!(got, want);
-    }
+    let f = "fn(x) { x + 1 }";
     for src in [
-        "let p = partial(fn(x) { x + 1 }, 1)\nlet v = p(2)\nprint(v)\n",
-        "let p = partial(fn(x) { x + 1 }, 1)\nlet p1 = p(2)\nlet v = p1(3)\nprint(v)\n",
-        "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c(1,2,3)\nprint(v)\n",
-        "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nlet v = c()\nprint(v)\n",
+        format!("let p = partial({f}, 1)\nlet v = p(2)\nprint(v)\n"),
+        format!("let c = compose({f}, {f})\nlet v = c(3)\nprint(v)\n"),
+        "let p = partial(fn(x) { x + 1 }, 1)\nprint(p(2))\n".to_string(),
+        "let c = compose(fn(x) { x+1 }, fn(x) { x*2 })\nprint(c(1,2,3))\n".to_string(),
+        "print(curry(fn(x) { x+1 }, 1)(2))\n".to_string(),
     ] {
-        let (code, got) = run(src, "arity_err");
-        assert_ne!(
-            code, 0,
-            "错元数调用必须在运行期报错; 实得 exit={code} out={got}"
-        );
+        let (code, got) = run(&src, "retired_call");
+        assert_ne!(code, 0, "`{src}` 必须报错; 实得 exit={code} out={got}");
     }
-    let (code, got) = run("print(curry(fn(x) { x+1 }, 1)(2))\n", "curry_inline");
-    assert_eq!(
-        (code, got.as_str()),
-        (0, "3"),
-        "内联 `curry(...)(...)` 应可用且取值为 3; 实得 exit={code} out={got}"
-    );
 }

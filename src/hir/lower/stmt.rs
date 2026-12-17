@@ -85,6 +85,14 @@ impl<'a> Lower<'a> {
                     continue;
                 }
             }
+            if child.kind() == SyntaxKind::LetStmt
+                && self.direct_child(&child, SyntaxKind::PatternRef).is_some()
+            {
+                if let Some(stmts) = self.lower_tuple_let_block(&child, &elements[index + 1..]) {
+                    out.extend(stmts);
+                }
+                return out;
+            }
             if let Some(stmt) = self.lower_stmt(&child) {
                 out.push(stmt);
             }
@@ -120,6 +128,70 @@ impl<'a> Lower<'a> {
         }
         let stmts = self.lower_stmt_elements(&elements);
         self.block(offset, stmts)
+    }
+
+    fn fresh_desugar_name(&mut self) -> String {
+        let n = self.desugar_counter;
+        self.desugar_counter += 1;
+        format!("__mora_desugar_{n}__")
+    }
+
+    fn lower_tuple_let_block(
+        &mut self,
+        node: &SyntaxNode,
+        rest_elements: &[SyntaxElement],
+    ) -> Option<Vec<HirStmt>> {
+        let offset = node.text_range().0;
+        let pattern_node = self.direct_child(node, SyntaxKind::PatternRef)?;
+        let pattern = self.lower_pattern(&pattern_node)?;
+        if !matches!(pattern, HirPattern::Tuple(_)) {
+            self.fail(node, "let 不支持该解构模式（仅支持元组模式）");
+            return None;
+        }
+        let mutable = node.children().into_iter().any(|element| {
+            matches!(element, SyntaxElement::Token(token) if token.kind() == SyntaxKind::MutKw)
+        });
+        if mutable {
+            self.fail(node, "let mut 不支持解构模式");
+            return None;
+        }
+        let value = self.first_expr_child(node)?;
+        let type_hint = self
+            .let_annotation(node)
+            .and_then(|ty| self.lower_type_opt(&ty));
+        let rest = self.lower_stmt_elements(rest_elements);
+        let body = self.block(offset, rest);
+        let mut out = Vec::new();
+        let scrutinee = if let Some(hint) = type_hint {
+            let value = self.coerce_dyn_from_hint(value, &hint);
+            let temp = self.fresh_desugar_name();
+            out.push(self.stmt_node(
+                offset,
+                HirStmtKind::Let {
+                    name: temp.clone(),
+                    mutable: false,
+                    type_hint: Some(hint),
+                    value: Some(value),
+                    init_body: None,
+                },
+            ));
+            self.expr_node(offset, HirExprKind::Variable(temp))
+        } else {
+            value
+        };
+        let match_expr = self.expr_node(
+            offset,
+            HirExprKind::Match {
+                scrutinee: Box::new(scrutinee),
+                arms: vec![HirMatchArm {
+                    pattern,
+                    guard: None,
+                    body,
+                }],
+            },
+        );
+        out.push(self.stmt_node(offset, HirStmtKind::Expr(match_expr)));
+        Some(out)
     }
 
     pub(super) fn lower_stmt(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
@@ -419,8 +491,6 @@ impl<'a> Lower<'a> {
             }
             SyntaxKind::BlockStmt => self.lower_block_stmt(node),
             SyntaxKind::SelectStmt => self.lower_select(node),
-            SyntaxKind::EvalAssertStmt => self.lower_eval_assert(node),
-            SyntaxKind::AggregateStmt => self.lower_aggregate(node),
             _ => {
                 let expr = self.lower_expr(node)?;
                 Some(self.stmt_node(offset, HirStmtKind::Expr(expr)))
@@ -768,72 +838,6 @@ impl<'a> Lower<'a> {
 
     /// select 语句 → `HirStmtKind::Select`。
     ///
-    /// `eval ["name"] given[, expect...]` → `HirStmtKind::Eval`（α.8 Eval 原语）。
-    ///
-    /// 断言名是**直属 StringLit token**（不是表达式）；given 与其后各 Expr 子节点
-    /// 依次是 given 与 expects。语句值 = given（typed lowering 保证）。
-    pub(super) fn lower_eval_assert(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
-        let offset = node.text_range().0;
-        let mut name = String::new();
-        let mut given: Option<HirExpr> = None;
-        let mut expects: Vec<HirExpr> = Vec::new();
-        for element in node.children() {
-            match element {
-                SyntaxElement::Token(token) if token.kind() == SyntaxKind::StringLit => {
-                    let span = self.span(token.offset());
-                    match crate::hir::literal_syntax::parse_literal(
-                        token.kind(),
-                        token.text(),
-                        span,
-                    ) {
-                        Ok(Literal::String(value, _)) => name = value,
-                        Ok(_) => {}
-                        Err(error) => self.fail_at(token.offset(), error.message()),
-                    }
-                }
-                SyntaxElement::Node(child) if child.kind() == SyntaxKind::Expr => {
-                    let Some(expr) = self.lower_expr(&child) else {
-                        continue;
-                    };
-                    if given.is_none() {
-                        given = Some(expr);
-                    } else {
-                        expects.push(expr);
-                    }
-                }
-                _ => {}
-            }
-        }
-        let Some(given) = given else {
-            self.fail(node, "eval 断言缺少 given 表达式");
-            return None;
-        };
-        Some(self.stmt_node(
-            offset,
-            HirStmtKind::Eval {
-                name,
-                given,
-                expects,
-                tolerance: None,
-                replay_path: None,
-            },
-        ))
-    }
-
-    /// `aggregate name, value` → `HirStmtKind::Aggregate`。
-    ///
-    /// 聚合器名是声明位上的标识符（不求值）；贡献值表达式是唯一的 Expr 子节点，
-    /// typed lowering 求值它并以值为语句值（聚合贡献语义）。
-    pub(super) fn lower_aggregate(&mut self, node: &SyntaxNode) -> Option<HirStmt> {
-        let offset = node.text_range().0;
-        let name = self.declared_name(node, "aggregate");
-        if name.is_empty() {
-            self.fail(node, "aggregate 缺少聚合器名");
-            return None;
-        }
-        let value = self.first_expr_child(node)?;
-        Some(self.stmt_node(offset, HirStmtKind::Aggregate { name, value }))
-    }
     /// 每个 MatchArm 的直属子元素按箭头分成条件与臂体：条件侧按结构判定臂种类
     /// （绑定 recv / 无绑定 recv / send / timeout / default），臂体 lowering 成块。
     /// 无法归类的条件按翻译失败上报，不猜臂种类。
@@ -850,7 +854,7 @@ impl<'a> Lower<'a> {
             let arm_offset = arm.text_range().0;
             let mut left: Option<HirExpr> = None;
             let mut bound_channel: Option<HirExpr> = None;
-            let mut body_stmts: Vec<HirStmt> = Vec::new();
+            let mut body_elements: Vec<SyntaxElement> = Vec::new();
             let mut saw_assign = false;
             let mut saw_arrow = false;
             for child in arm.children() {
@@ -862,9 +866,7 @@ impl<'a> Lower<'a> {
                     },
                     SyntaxElement::Node(inner) => {
                         if saw_arrow {
-                            if let Some(stmt) = self.lower_stmt(&inner) {
-                                body_stmts.push(stmt);
-                            }
+                            body_elements.push(SyntaxElement::Node(inner));
                         } else if left.is_none() {
                             left = self.lower_expr(&inner);
                         } else {
@@ -873,6 +875,7 @@ impl<'a> Lower<'a> {
                     }
                 }
             }
+            let body_stmts = self.lower_stmt_elements(&body_elements);
             let mut left = left?;
             if saw_assign {
                 let Some(mut bound) = bound_channel else {

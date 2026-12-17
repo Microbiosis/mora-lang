@@ -1,8 +1,8 @@
 //! Contract tests for neutral builtin metadata shared by runtime, MIR, typeck, and LSP.
 
 use mora::common::builtins::{
-    BuiltinKind, MODULE_OBJECTS, MergeStrategy, RUNTIME_BUILTIN_NAMES, Signature,
-    builtin_signatures, lookup_builtin, module_method_names, module_method_signature,
+    BuiltinKind, MODULE_OBJECTS, RUNTIME_BUILTIN_NAMES, Signature, builtin_signatures,
+    lookup_builtin, module_method_names, module_method_signature,
 };
 use mora::common::types::Type;
 
@@ -56,28 +56,24 @@ fn module_objects_preserve_registration_order_and_lookup() {
 }
 
 #[test]
-fn merge_strategy_parsing_preserves_aliases_and_rejects_unknown_names() {
-    for (name, expected) in [
-        ("lww", MergeStrategy::LastWriteWins),
-        ("last_write_wins", MergeStrategy::LastWriteWins),
-        ("append", MergeStrategy::Append),
-        ("add", MergeStrategy::Add),
-        ("dict_union", MergeStrategy::DictUnion),
-        ("grow_only_set", MergeStrategy::GrowOnlySet),
-    ] {
-        assert_eq!(MergeStrategy::from_name(name), Some(expected), "{name}");
-    }
-    for name in ["", "Append", "grow-only-set", "unknown"] {
-        assert_eq!(MergeStrategy::from_name(name), None, "{name}");
+fn retired_merge_strategy_and_functional_builtins_are_absent_from_metadata() {
+    for name in ["compose", "partial", "curry", "uncurry", "merge_with"] {
+        assert!(
+            !RUNTIME_BUILTIN_NAMES.contains(&name),
+            "retired builtin {name} still in RUNTIME_BUILTIN_NAMES"
+        );
+        assert!(
+            builtin_signatures()
+                .iter()
+                .all(|(registered, _)| registered != name),
+            "retired builtin {name} still has a signature"
+        );
     }
 }
 
 #[test]
 fn builtin_signature_lookup_preserves_order_and_representative_signatures() {
     let expected_names = [
-        "compose",
-        "partial",
-        "merge_with",
         "assert",
         "assert_eq",
         "print",
@@ -184,10 +180,8 @@ fn runtime_builtin_names_preserve_registry_order() {
             "car",
             "cdr",
             "channel",
-            "compose",
             "cons",
             "context",
-            "curry",
             "Err",
             "fbip_reset_stats",
             "fbip_stats",
@@ -201,10 +195,8 @@ fn runtime_builtin_names_preserve_registry_order() {
             "kv_allocator",
             "len",
             "memory_pool",
-            "merge_with",
             "methods_of",
             "Ok",
-            "partial",
             "print",
             "process_group",
             "profiler",
@@ -223,7 +215,6 @@ fn runtime_builtin_names_preserve_registry_order() {
             "try_bytes_from_hex",
             "try_call",
             "type_of",
-            "uncurry",
             "value_and_grad",
         ]
     );

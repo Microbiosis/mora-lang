@@ -112,10 +112,6 @@ pub enum Type {
         trait_name: String,
         generics: Vec<Type>,
     },
-    /// v0.17: Compose pipeline (arity = number of functions)
-    Compose,
-    /// v0.18: Partial application (boxed origin + how many args applied)
-    Partial,
     /// v0.20: Macro definition (name + params shape)
     Macro,
     /// HM type variable (meta-variable or rigid generic parameter).

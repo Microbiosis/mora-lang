@@ -1,4 +1,3 @@
-//! 模式先检查整个结构，成功后沿同一组投影收集绑定。只有独占的字段允许移动。
 use std::sync::Arc;
 
 use crate::mir::control::{CompiledPattern, PatternTarget, SymbolId, SymbolTable};
@@ -16,21 +15,18 @@ enum Field<'a> {
     List(usize),
     Payload(usize),
     Named(&'a str),
-    Car,
-    Cdr,
 }
 
 impl Field<'_> {
     fn read(self, value: &Value) -> Option<&Value> {
         match (self, value) {
             (Self::List(i), Value::List(list)) => list.get(i),
+            (Self::List(i), Value::Tuple(items)) => items.get(i),
             (Self::Payload(i), Value::EnumVariant { payload, .. }) => payload.get(i),
             (Self::Named(key), Value::Dict(fields)) => fields.get(key),
             (Self::Named(key), Value::StructInstance { fields, def, .. }) => {
                 fields.get_by_name(def, key)
             }
-            (Self::Car, Value::Cons { car, .. }) => Some(car),
-            (Self::Cdr, Value::Cons { cdr, .. }) => Some(cdr),
             _ => None,
         }
     }
@@ -38,13 +34,12 @@ impl Field<'_> {
     fn exclusive(self, value: &mut Value) -> Option<&mut Value> {
         match (self, value) {
             (Self::List(i), Value::List(list)) => list.get_mut_if_unique(i),
+            (Self::List(i), Value::Tuple(items)) => Arc::get_mut(items)?.get_mut(i),
             (Self::Payload(i), Value::EnumVariant { payload, .. }) => payload.get_mut(i),
             (Self::Named(key), Value::Dict(fields)) => fields.get_mut_if_unique(key),
             (Self::Named(key), Value::StructInstance { fields, def, .. }) => {
                 fields.get_mut_by_name_if_unique(def, key)
             }
-            (Self::Car, Value::Cons { car, .. }) => Some(car),
-            (Self::Cdr, Value::Cons { cdr, .. }) => Some(cdr),
             _ => None,
         }
     }
@@ -71,7 +66,6 @@ impl Subject<'_> {
                 Self::Exclusive(value) => std::mem::replace(value, Value::Nil),
             };
         }
-        // start 非零仅出现在列表尾模式，且只有实际绑定尾列表时才会物化。
         match self {
             Self::Shared(Value::List(list)) => Value::List(list.slice(start, list.len())),
             Self::Exclusive(Value::List(list)) => {
@@ -147,14 +141,16 @@ fn visit(
         P::String(s) => matches!(subject.value(), Value::String(v) if v == s),
         P::Bytes(b) => matches!(subject.value(), Value::Bytes(v) if v.as_slice() == b.as_slice()),
         P::Tuple(elements) | P::ListVec { elements, .. } => {
-            let Value::List(list) = subject.value() else {
-                return false;
+            let len = match (pattern, subject.value()) {
+                (P::Tuple(_), Value::Tuple(items)) if start == 0 => items.len(),
+                (P::ListVec { .. }, Value::List(list)) => list.len(),
+                _ => return false,
             };
             let rest = match pattern {
                 P::ListVec { rest, .. } => rest.as_deref(),
                 _ => None,
             };
-            let available = list.len() - start;
+            let available = len - start;
             if elements.len() > available || (rest.is_none() && elements.len() != available) {
                 return false;
             }
@@ -165,10 +161,6 @@ fn visit(
                 && rest.is_none_or(|pat| visit(subject, start + elements.len(), pat, ctx))
         }
         P::ListCons { head, tail } => match subject.value() {
-            Value::Cons { .. } => {
-                subject.visit_field(Field::Car, head, ctx)
-                    && subject.visit_field(Field::Cdr, tail, ctx)
-            }
             Value::List(list) if start < list.len() => {
                 subject.visit_field(Field::List(start), head, ctx)
                     && visit(subject, start + 1, tail, ctx)
@@ -236,7 +228,6 @@ fn match_value(
     Some(out)
 }
 
-/// 借用匹配：仅为成功匹配的实际绑定构造值。
 pub fn match_pattern(
     value: &Value,
     pattern: &CompiledPattern,

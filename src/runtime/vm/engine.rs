@@ -7,9 +7,7 @@
 //!   stack frame, so nesting depth is bounded by heap memory, not by the C stack.
 //! - A tail call reuses the current frame in place (`ControlTerminator::TailCall`), so a
 //!   self-recursive tail-call loop keeps the frame stack length constant.
-//! - `parallel` worker batches run on the shared zero-dependency `TaskScheduler`; worker
-//!   environments, module globals, and shared closure cells are merged back in
-//!   deterministic declaration order under the configured [`MergeStrategy`].
+//! - `parallel` worker batches run on the shared zero-dependency `TaskScheduler`.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -41,7 +39,7 @@ use super::continuation::{
     materialize_handler_frame, resolve_captures,
 };
 use super::loans::{CallArg, PendingArg};
-use super::value_ops::{eval_assert, index_value_tracked, make_dyn_trait, match_pattern_slot};
+use super::value_ops::{index_value_tracked, make_dyn_trait, match_pattern_slot};
 
 /// P4-2: Reason why a cooperative M:N VM execution suspended and yielded its heap call stack.
 pub enum VmYield {
@@ -364,13 +362,13 @@ impl<'a> VmEngine<'a> {
                 } => {
                     let mut exports: Vec<(String, Value)> = Vec::new();
                     for (idx, meta) in child_program.globals.iter().enumerate() {
-                        let guard = child_globals[idx].lock();
-                        if guard.1 {
+                        if child_globals.is_exported(idx) {
+                            let value = child_globals[idx].load();
                             let primary_name = child_program.symbols.resolve(meta.name_sym);
-                            exports.push((primary_name.to_string(), guard.0.clone()));
+                            exports.push((primary_name.to_string(), value.clone()));
                             if meta.sym != meta.name_sym {
                                 let symbol_name = child_program.symbols.resolve(meta.sym);
-                                exports.push((symbol_name.to_string(), guard.0.clone()));
+                                exports.push((symbol_name.to_string(), value));
                             }
                         }
                     }
@@ -410,20 +408,6 @@ impl<'a> VmEngine<'a> {
         reply: Value,
     ) -> MoraResult<Option<Value>> {
         match comb {
-            CombinatorFrame::Compose { funcs, next_idx } => {
-                if next_idx >= funcs.len() {
-                    return Ok(Some(reply));
-                }
-                let next_fn = funcs[next_idx].clone();
-                self.frames
-                    .push(CallFrame::Combinator(CombinatorFrame::Compose {
-                        funcs,
-                        next_idx: next_idx + 1,
-                    }));
-                let action = resolve_value_call(next_fn, vec![reply], self.core)?;
-                self.apply_action_chained(action)?;
-                Ok(None)
-            }
             CombinatorFrame::ListMap {
                 func,
                 items,
@@ -1043,7 +1027,7 @@ impl<'a> VmEngine<'a> {
             if let Some(target_sym) = caller.program.symbols.lookup(name) {
                 for (idx, meta) in caller.program.globals.iter().enumerate() {
                     if meta.name_sym == target_sym {
-                        return Some(caller.globals[idx].lock().0.clone());
+                        return Some(caller.globals[idx].load());
                     }
                 }
             }
@@ -1906,6 +1890,38 @@ impl<'a> VmEngine<'a> {
                 frame.set_val(dst, Value::List(list));
                 StepOutcome::NextInst
             }
+            ControlInst::MakeTuple(dst, items) => {
+                let tuple: Arc<[Value]> = items
+                    .into_iter()
+                    .enumerate()
+                    .map(|(i, r)| {
+                        frame.read_or_take_val(r, kill(i), can_move, &self.core.session.fbip_stats)
+                    })
+                    .collect::<Vec<_>>()
+                    .into();
+                frame.set_val(dst, Value::Tuple(tuple));
+                StepOutcome::NextInst
+            }
+            ControlInst::TupleProj(dst, src, index) => {
+                let value =
+                    frame.read_or_take_val(src, kill(0), can_move, &self.core.session.fbip_stats);
+                match value {
+                    Value::Tuple(items) => match items.get(index).cloned() {
+                        Some(value) => {
+                            frame.set_val(dst, value);
+                            StepOutcome::NextInst
+                        }
+                        None => StepOutcome::Err(MoraError::Runtime(format!(
+                            "tuple index {index} out of bounds (len {})",
+                            items.len()
+                        ))),
+                    },
+                    other => StepOutcome::Err(MoraError::Runtime(format!(
+                        "tuple projection expects a tuple, got {}",
+                        crate::runtime::value_ops::type_name(&other)
+                    ))),
+                }
+            }
             ControlInst::DictLit(dst, pairs) => {
                 let mut map = HashMap::with_capacity(pairs.len());
                 for (i, (sym, r)) in pairs.into_iter().enumerate() {
@@ -1925,15 +1941,9 @@ impl<'a> VmEngine<'a> {
                 let child_func = frame.program.func(fn_id);
                 let upvalues =
                     resolve_captures(&captures, &frame.locals, &frame.upvalues, child_func);
-                let params: Vec<String> = child_func
-                    .params
-                    .iter()
-                    .map(|s| frame.program.symbols.resolve(*s).to_string())
-                    .collect();
                 frame.set_val(
                     dst,
                     Value::Closure {
-                        params,
                         program: Arc::clone(&frame.program),
                         fn_id,
                         globals: Arc::clone(&frame.globals),
@@ -2029,56 +2039,41 @@ impl<'a> VmEngine<'a> {
                 }
             }
             ControlInst::LoadGlobal(dst, slot) => {
-                let val = frame.globals[slot.0 as usize].lock().0.clone();
+                let val = frame.globals[slot.0 as usize].load();
                 frame.set_val(dst, val);
                 StepOutcome::NextInst
             }
             ControlInst::MoveGlobal(dst, slot) => {
-                let val = if can_move {
-                    std::mem::replace(&mut frame.globals[slot.0 as usize].lock().0, Value::Nil)
-                } else {
-                    let g = frame.globals[slot.0 as usize].lock();
-                    if matches!(g.0, Value::Dict(_) | Value::List(_) | Value::Tensor(_)) {
-                        self.core.session.fbip_stats.on_continuation_copy_fallback();
-                    }
-                    g.0.clone()
-                };
+                let val = frame.globals[slot.0 as usize]
+                    .take(can_move, Some(&self.core.session.fbip_stats));
                 frame.set_val(dst, val);
                 StepOutcome::NextInst
             }
             ControlInst::StoreGlobal(slot, src) => {
                 let val =
                     frame.read_or_take_val(src, kill(0), can_move, &self.core.session.fbip_stats);
-                frame.globals[slot.0 as usize].lock().0 = val;
-                StepOutcome::NextInst
+                match frame.globals[slot.0 as usize].store(val) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::LoadDyn(dst, sym) => {
                 let name = frame.program.symbols.resolve(sym);
-                let val = frame
+                let Some(val) = frame
                     .globals
                     .get_import(name)
                     .or_else(|| self.core.environment.get(name))
                     .or_else(|| BuiltinKind::from_name(name).map(Value::Builtin))
-                    .unwrap_or(Value::Nil);
+                else {
+                    return StepOutcome::Err(MoraError::Runtime(format!(
+                        "undefined symbol: {name}"
+                    )));
+                };
                 frame.set_val(dst, val);
                 StepOutcome::NextInst
             }
-            ControlInst::DefineDyn(sym, src, exported) => {
-                let name = frame.program.symbols.resolve(sym).to_string();
-                let val =
-                    frame.read_or_take_val(src, kill(0), can_move, &self.core.session.fbip_stats);
-                self.core.environment.define(name, val, exported);
-                StepOutcome::NextInst
-            }
-            ControlInst::AssignDyn(sym, src) => {
-                let name = frame.program.symbols.resolve(sym).to_string();
-                let val =
-                    frame.read_or_take_val(src, kill(0), can_move, &self.core.session.fbip_stats);
-                let _ = self.core.environment.assign(&name, val);
-                StepOutcome::NextInst
-            }
             ControlInst::ExportGlobal(slot) => {
-                frame.globals[slot.0 as usize].lock().1 = true;
+                frame.globals.mark_exported(slot.0 as usize);
                 StepOutcome::NextInst
             }
             ControlInst::ExportDyn(sym) => {
@@ -2650,16 +2645,6 @@ impl<'a> VmEngine<'a> {
                     Err(e) => StepOutcome::Err(e),
                 }
             }
-            ControlInst::Pipe { dst, lhs, rhs } => {
-                let l =
-                    frame.read_or_take_val(lhs, kill(0), can_move, &self.core.session.fbip_stats);
-                let r =
-                    frame.read_or_take_val(rhs, kill(1), can_move, &self.core.session.fbip_stats);
-                match resolve_value_call(r, vec![l], self.core) {
-                    Ok(action) => self.suspend_and_dispatch(frame, dst, action),
-                    Err(e) => StepOutcome::Err(e),
-                }
-            }
             ControlInst::MatchPattern {
                 dst_ok,
                 val,
@@ -2708,7 +2693,9 @@ impl<'a> VmEngine<'a> {
                             frame.locals[slot.0 as usize].set(bound_val);
                         }
                         PatternTarget::Global(slot) => {
-                            frame.globals[slot.0 as usize].lock().0 = bound_val;
+                            if let Err(e) = frame.globals[slot.0 as usize].store(bound_val) {
+                                return StepOutcome::Err(e);
+                            }
                         }
                         PatternTarget::Dyn(sym) => {
                             let name = frame.program.symbols.resolve(sym).to_string();
@@ -2836,33 +2823,6 @@ impl<'a> VmEngine<'a> {
                 self.frames.push(CallFrame::Script(Box::new(child_frame)));
                 StepOutcome::Yielded
             }
-            ControlInst::EvalAssert {
-                name,
-                given,
-                expects,
-                tolerance,
-                replay_path: _,
-            } => {
-                let given_val =
-                    frame.read_or_take_val(given, kill(0), can_move, &self.core.session.fbip_stats);
-                let expect_vals: Vec<Value> = expects
-                    .iter()
-                    .enumerate()
-                    .map(|(i, r)| {
-                        frame.read_or_take_val(
-                            *r,
-                            kill(1 + i),
-                            can_move,
-                            &self.core.session.fbip_stats,
-                        )
-                    })
-                    .collect();
-                let name_str = frame.program.symbols.resolve(name);
-                match eval_assert(name_str, &given_val, &expect_vals, tolerance) {
-                    Ok(()) => StepOutcome::NextInst,
-                    Err(e) => StepOutcome::Err(e),
-                }
-            }
             ControlInst::Assert(cond, msg) => {
                 if frame.regs[cond.0 as usize].is_truthy() {
                     StepOutcome::NextInst
@@ -2876,8 +2836,10 @@ impl<'a> VmEngine<'a> {
             ControlInst::RegisterTypeAlias { name, target, dst } => {
                 let n = frame.program.symbols.resolve(name).to_string();
                 let v = Value::String(target);
-                self.store_registered_decl(frame, dst, n, v);
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, v) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::RegisterEnum {
                 name,
@@ -2921,8 +2883,10 @@ impl<'a> VmEngine<'a> {
                     variants: evs,
                 });
                 self.core.register_enum_def(Arc::clone(&def));
-                self.store_registered_decl(frame, dst, n, Value::EnumType(def));
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, Value::EnumType(def)) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::RegisterStruct {
                 name,
@@ -2966,8 +2930,10 @@ impl<'a> VmEngine<'a> {
                     globals: Arc::clone(&frame.globals),
                 });
                 self.core.register_struct_def(Arc::clone(&def));
-                self.store_registered_decl(frame, dst, n, Value::StructType(def));
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, Value::StructType(def)) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::RegisterTrait {
                 name,
@@ -3037,8 +3003,10 @@ impl<'a> VmEngine<'a> {
                     },
                 );
                 let v = Value::String(format!("<trait {n}>"));
-                self.store_registered_decl(frame, dst, n, v);
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, v) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::RegisterImpl {
                 trait_name,
@@ -3128,8 +3096,10 @@ impl<'a> VmEngine<'a> {
                     fn_id,
                     globals: Arc::clone(&frame.globals),
                 };
-                self.store_registered_decl(frame, dst, n, v);
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, v) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
             ControlInst::KeepAlive(_) => StepOutcome::NextInst,
             ControlInst::TryProbe(dst, src) => {
@@ -3185,8 +3155,10 @@ impl<'a> VmEngine<'a> {
                 let compiled = Arc::new(
                     crate::runtime::gpu::kernel_compiler::CompiledGpuKernel::from_program(*program),
                 );
-                self.store_registered_decl(frame, dst, n, Value::GpuKernel(compiled));
-                StepOutcome::NextInst
+                match self.store_registered_decl(frame, dst, n, Value::GpuKernel(compiled)) {
+                    Ok(()) => StepOutcome::NextInst,
+                    Err(e) => StepOutcome::Err(e),
+                }
             }
         }
     }
@@ -3462,12 +3434,13 @@ impl<'a> VmEngine<'a> {
         dst: Option<crate::mir::control::GlobalSlot>,
         name: String,
         val: Value,
-    ) {
+    ) -> crate::error::MoraResult<()> {
         if let Some(slot) = dst {
-            frame.globals[slot.0 as usize].lock().0 = val;
+            frame.globals[slot.0 as usize].store(val)?;
         } else {
             self.core.environment.define(name, val, false);
         }
+        Ok(())
     }
 }
 

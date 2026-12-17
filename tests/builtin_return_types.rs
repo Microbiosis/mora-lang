@@ -134,10 +134,6 @@ fn pre_existing_builtins_unaffected() {
     // 多传实参仍被拒（`builtin_declared_ret` 只在实参用尽后兜底，
     // 不能把「多传」也一起放过）
     assert!(
-        typeck("let v: String = merge_with(\"k\", \"append\", 1)\nprint(1)\n").is_err(),
-        "多传实参仍应被拒（merge_with 声明 2 参）"
-    );
-    assert!(
         typeck("let v: String = range(0, 3, 1, 5)\nprint(1)\n").is_err(),
         "多传实参仍应被拒（range 声明 3 参）"
     );

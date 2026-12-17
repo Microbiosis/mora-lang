@@ -256,11 +256,6 @@ pub fn children_of_stmt<'a>(stmt: &'a HirStmt, out: &mut Vec<HirChildRef<'a>>) {
         | HirStmtKind::Defer { body }
         | HirStmtKind::MacroDef { body, .. } => out.push(HirChildRef::Stmt(body)),
         HirStmtKind::Public { decl, .. } => out.push(HirChildRef::Stmt(decl)),
-        HirStmtKind::Eval { given, expects, .. } => {
-            out.push(HirChildRef::Expr(given));
-            out.extend(expects.iter().map(HirChildRef::Expr));
-        }
-        HirStmtKind::Aggregate { value, .. } => out.push(HirChildRef::Expr(value)),
         HirStmtKind::Select { arms } => {
             for arm in arms {
                 match arm {

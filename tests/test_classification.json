@@ -569,6 +569,22 @@
       "class": "Contract",
       "note": "Contract tests for equality_container_numeric_tower."
     },
+    "tests/compiled_kernels_consumption.rs": {
+      "class": "Regression",
+      "note": "M1-2: KernelDef lowering consumes TypeckResults.compiled_kernels and fails closed when missing."
+    },
+    "tests/module_once_init.rs": {
+      "class": "Regression",
+      "note": "M1-2: ModuleInstanceTable idempotent initialization keyed by ModuleId."
+    },
+    "tests/nested_place_assign.rs": {
+      "class": "Regression",
+      "note": "M1-2: nested lvalue place assignment updates leaves and writes back ancestors."
+    },
+    "tests/m1_1_tuple.rs": {
+      "class": "Regression",
+      "note": "M1-1: tuple construction, tuple projection, multi-value return and destructuring."
+    },
     "tests/equivalent_spellings.rs": {
       "class": "Contract",
       "note": "Contract tests for equivalent_spellings."
@@ -1524,6 +1540,10 @@
     "tests/w4_std_http_and_mcp.rs": {
       "class": "Contract",
       "note": "Contract tests for w4_std_http_and_mcp."
+    },
+    "tests/m1_3_midend_cleanup.rs": {
+      "class": "Regression",
+      "note": "M1-3: legacy dyn/value/builtin retirement, Pipe desugaring, LoadDyn fail-closed, exact integer indexing, verify error category, unreachable match dead path and lock-free immutable globals."
     }
   },
   "overrides": {
@@ -1724,7 +1744,6 @@
       "class": "Regression",
       "note": "R1-6 Fix Round 3 proves incremental document edits update the v2 formatter CST consumed by LSP formatting."
     },
-
     "tests/plan_task_gate.rs::annotated_file_entries_ignore_parenthetical_tokens_and_require_real_paths": {
       "class": "Regression",
       "note": "Task 65 regression for ignoring backticked tokens inside parenthetical Files annotations while still enforcing real paths."

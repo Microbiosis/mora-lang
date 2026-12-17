@@ -7,9 +7,9 @@ mod tests {
     use crate::runtime::vm::execute_named;
 
     #[test]
-    fn merge_with_builtin_sets_per_key_strategy() {
+    fn legacy_merge_with_builtin_is_not_registered() {
         let mut core = crate::test_support::pipeline::runtime();
-        execute_named(
+        let err = execute_named(
             "merge_with",
             vec![
                 Value::String("x".to_string()),
@@ -17,55 +17,44 @@ mod tests {
             ],
             &mut core,
         )
-        .expect("merge_with should succeed");
-        let strategies = core.environment.merge_strategies().expect("strategies set");
-        assert_eq!(
-            strategies.get("x"),
-            Some(&crate::common::builtins::MergeStrategy::GrowOnlySet)
-        );
+        .expect_err("retired merge_with must not resolve");
+        assert!(err.to_string().contains("merge_with"), "got: {err}");
     }
 
     #[test]
-    fn merge_with_accumulates_multiple_keys() {
+    fn retired_functional_builtins_are_not_resolvable() {
         let mut core = crate::test_support::pipeline::runtime();
-        for (k, s) in [
-            ("a", "append"),
-            ("b", "add"),
-            ("c", "dict_union"),
-            ("d", "lww"),
-        ] {
-            execute_named(
-                "merge_with",
-                vec![Value::String(k.to_string()), Value::String(s.to_string())],
-                &mut core,
-            )
-            .expect("merge_with should succeed");
+        for name in ["compose", "partial", "curry", "uncurry", "merge_with"] {
+            let err = execute_named(name, vec![Value::Int(1)], &mut core)
+                .expect_err("retired functional builtin must not resolve");
+            assert!(err.to_string().contains(name), "{name}: {err}");
         }
-        let strategies = core.environment.merge_strategies().expect("strategies set");
-        assert_eq!(strategies.len(), 4, "多次调用应累积 per-key 策略");
-        assert_eq!(
-            strategies.get("a"),
-            Some(&crate::common::builtins::MergeStrategy::Append)
-        );
-        assert_eq!(
-            strategies.get("b"),
-            Some(&crate::common::builtins::MergeStrategy::Add)
-        );
     }
 
     #[test]
-    fn merge_with_unknown_strategy_errors() {
+    fn cons_car_cdr_are_resolved_on_list_values() {
         let mut core = crate::test_support::pipeline::runtime();
-        let err = execute_named(
-            "merge_with",
+        let cell = execute_named(
+            "cons",
             vec![
-                Value::String("x".to_string()),
-                Value::String("bogus".to_string()),
+                Value::Int(1),
+                Value::List(vec![Value::Int(2), Value::Int(3)].into()),
             ],
             &mut core,
         )
-        .unwrap_err();
-        assert!(err.to_string().contains("unknown strategy"), "got: {}", err);
+        .expect("cons on list");
+        assert_eq!(
+            cell,
+            Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)].into())
+        );
+        assert_eq!(
+            execute_named("car", vec![cell.clone()], &mut core).expect("car"),
+            Value::Int(1)
+        );
+        assert_eq!(
+            execute_named("cdr", vec![cell], &mut core).expect("cdr"),
+            Value::List(vec![Value::Int(2), Value::Int(3)].into())
+        );
     }
 
     #[test]
@@ -77,12 +66,13 @@ mod tests {
         assert_eq!(n, Value::Int(2));
         let n = execute_named("len", vec![Value::Dict(Default::default())], &mut core).unwrap();
         assert_eq!(n, Value::Int(0));
-        execute_named(
-            "merge_with",
-            vec![Value::String("k".into()), Value::String("append".into())],
+        let cell = execute_named(
+            "cons",
+            vec![Value::Int(1), Value::List(vec![Value::Int(2)].into())],
             &mut core,
         )
-        .expect("merge_with should succeed");
+        .expect("cons should succeed");
+        assert_eq!(cell, Value::List(vec![Value::Int(1), Value::Int(2)].into()));
     }
 
     /// BuiltinKind::from_name 覆盖检查 —— 内建自由函数名与模块前缀全可查，

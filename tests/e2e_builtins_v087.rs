@@ -13,8 +13,15 @@
 //! - v0.84 JSON 对称性：2 + 3 结果为 Float(5.0)（+ 操作语义升级），用字符串比较断言
 
 use mora::runtime::value::Value;
-use mora::runtime::vm::{execute_program, run_main_task};
+use mora::runtime::vm::{GlobalCell, execute_program, run_main_task};
 use std::sync::Arc;
+
+fn global_value(cell: &GlobalCell) -> Value {
+    match cell {
+        GlobalCell::Immutable(slot) => slot.get().cloned().unwrap_or(Value::Nil),
+        GlobalCell::Mutable(slot) => slot.lock().clone(),
+    }
+}
 
 fn run_mora(source: &str) -> Result<Value, String> {
     let (prog, _witnesses) = mora::test_support::pipeline::compile(source)
@@ -29,7 +36,7 @@ fn run_mora(source: &str) -> Result<Value, String> {
         .globals
         .iter()
         .position(|g| prog_arc.symbols.resolve(g.name_sym) == "__result")
-        .map(|i| globals[i].lock().0.clone())
+        .map(|i| global_value(&globals.slots[i]))
         .ok_or_else(|| "result variable '__result' not found".to_string())
 }
 

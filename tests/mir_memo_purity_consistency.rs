@@ -70,7 +70,6 @@ const PROVABLY_EFFECTFUL: &[&str] = &[
     "Call",
     "ModuleCall",
     "MethodCall",
-    "Pipe",
     "LoadLocal",
     "StoreLocal",
     "LoadUpvalue",
@@ -78,8 +77,6 @@ const PROVABLY_EFFECTFUL: &[&str] = &[
     "LoadGlobal",
     "StoreGlobal",
     "LoadDyn",
-    "DefineDyn",
-    "AssignDyn",
     "ExportGlobal",
     "ExportDyn",
     "IndexAssign",
@@ -89,7 +86,6 @@ const PROVABLY_EFFECTFUL: &[&str] = &[
     "Transaction",
     "Parallel",
     "Import",
-    "EvalAssert",
     "Commit",
     "Rollback",
 ];
@@ -136,9 +132,10 @@ fn d253_whitelist_contents_are_pinned() {
             "DictLit",
             "ListLit",
             "MakeDynTrait",
+            "MakeTuple",
             "Unary",
         ],
-        "Purity::Pure 白名单内容变了 —— 若是有意的，请在此处留痕并说明理由"
+        "Purity::Pure 白名单内容变了 —— 若是有意的，请在此处留痕并说明理由（M1-1 的 MakeTuple 是纯构造）"
     );
     assert_eq!(
         cse_variants(),

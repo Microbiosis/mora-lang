@@ -13,8 +13,10 @@
 
 use super::loans::{CallArg, FrameLoans};
 use std::collections::HashMap;
-use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 
+use crate::common::ids::ModuleId;
 use crate::common::sync::Mutex;
 
 use crate::error::{MoraError, MoraResult};
@@ -26,18 +28,9 @@ use crate::runtime::value::{Environment, Value};
 
 /// P4-2 + P6-1: Safe 16-byte hybrid unboxed VM register slot replacing full `Value` in
 /// `ScriptFrame.regs` and unshared `LocalCell`s.
-///
-/// Primitives (`Nil`, `Bool`, `Int`, `Float`) live completely inline inside the 16-byte slot
-/// with zero heap allocations on hot numeric, comparison, and control-flow paths; heap-backed
-/// values (`String`, `List`, `Dict`, `Tensor`, `StructInstance`, closures, etc.) are stored
-/// behind an 8-byte `Arc<Value>` pointer:
-/// - `BorrowLocal` 指向帧内本地槽，读取期间不增加强引用。
-/// - `LoadLocal` / `Copy` clone only the outer `Arc<Value>` (**0 heap allocations**,
-///   **0 inner `Tensor` / `Dict` / `List` refcount bumps**, **0 `unsafe`**, automatic `Send + Sync`
-///   across M:N fibers, `parallel` workers, and multi-shot `CapturedContinuation`s).
-/// - At last-use consumption (`take_value`), `Arc::unwrap_or_clone` unwraps `Value` in $O(1)$
-///   when uniquely owned (`Arc::strong_count == 1`), preserving `Arc::strong_count == 1` on the
-///   inner `Tensor` / `Dict` / `List` / `String` for FBIP in-place mutation.
+/// Primitives live inline with zero heap allocation; heap-backed values sit behind an
+/// 8-byte `Arc<Value>` (borrow without refcount bump, `take_value` unwraps via
+/// `Arc::unwrap_or_clone` when uniquely owned, preserving FBIP in-place mutation).
 #[derive(Debug)]
 pub enum RegSlot {
     Nil,
@@ -131,17 +124,69 @@ impl RegSlot {
 /// (`perform`/`handle`) and cooperative M:N VM fiber suspensions (`VmYield`).
 pub type CapturedFrames = Vec<CallFrame>;
 
-/// Shared cell holding a module-top static global binding `(value, is_exported)`.
-pub type GlobalCell = Arc<Mutex<(Value, bool)>>;
+/// Shared cell holding a module-top static global binding.
+#[derive(Debug)]
+pub enum GlobalCell {
+    Immutable(OnceLock<Value>),
+    Mutable(Mutex<Value>),
+}
+
+impl GlobalCell {
+    pub(crate) fn new(mutable: bool) -> Self {
+        if mutable {
+            Self::Mutable(Mutex::new(Value::Nil))
+        } else {
+            Self::Immutable(OnceLock::new())
+        }
+    }
+
+    pub(crate) fn load(&self) -> Value {
+        match self {
+            Self::Immutable(slot) => slot.get().cloned().unwrap_or(Value::Nil),
+            Self::Mutable(slot) => slot.lock().clone(),
+        }
+    }
+
+    pub(crate) fn store(&self, value: Value) -> MoraResult<()> {
+        match self {
+            Self::Immutable(slot) => slot.set(value).map_err(|_| {
+                MoraError::Runtime("immutable global slot already initialized".to_string())
+            }),
+            Self::Mutable(slot) => {
+                *slot.lock() = value;
+                Ok(())
+            }
+        }
+    }
+
+    pub(crate) fn take(
+        &self,
+        can_move: bool,
+        fbip_stats: Option<&crate::runtime::fbip::FbipCounters>,
+    ) -> Value {
+        match self {
+            Self::Immutable(slot) => slot.get().cloned().unwrap_or(Value::Nil),
+            Self::Mutable(slot) if can_move => std::mem::replace(&mut *slot.lock(), Value::Nil),
+            Self::Mutable(slot) => {
+                let guard = slot.lock();
+                if matches!(*guard, Value::Dict(_) | Value::List(_) | Value::Tensor(_))
+                    && let Some(stats) = fbip_stats
+                {
+                    stats.on_continuation_copy_fallback();
+                }
+                guard.clone()
+            }
+        }
+    }
+}
 
 /// Per-module runtime global state: static global slots plus lexically scoped module imports.
-///
-/// Storing imported bindings alongside each module's global cells guarantees true lexical
-/// module scoping: tasks, closures, `impl` methods, and `spawn`ed fibers defined in module `M`
-/// always resolve `M`'s transitive `import`s even after `M`'s `ImportFinalize` returns to callers.
+/// Tasks, closures, `impl` methods and `spawn`ed fibers defined in module `M` resolve `M`'s
+/// transitive `import`s even after `M`'s `ImportFinalize` returns to callers.
 #[derive(Debug)]
 pub struct ModuleGlobalsInner {
     pub slots: Vec<GlobalCell>,
+    pub exported: Vec<AtomicBool>,
     pub imports: Mutex<HashMap<String, Value>>,
 }
 
@@ -152,6 +197,14 @@ impl ModuleGlobalsInner {
 
     pub(crate) fn insert_import(&self, name: String, val: Value) {
         self.imports.lock().insert(name, val);
+    }
+
+    pub(crate) fn mark_exported(&self, idx: usize) {
+        self.exported[idx].store(true, Ordering::Release);
+    }
+
+    pub(crate) fn is_exported(&self, idx: usize) -> bool {
+        self.exported[idx].load(Ordering::Acquire)
     }
 }
 
@@ -166,6 +219,70 @@ impl std::ops::Deref for ModuleGlobalsInner {
 
 /// Per-module global slot & lexical import storage handle.
 pub type ModuleGlobals = Arc<ModuleGlobalsInner>;
+
+/// Runtime-scoped module instance table keyed by [`ModuleId`].
+///
+/// Each module id initializes its [`ModuleGlobals`] at most once, including under
+/// concurrent fibers; clones share the same table and initialized instances.
+#[derive(Clone, Default)]
+pub struct ModuleInstanceTable {
+    instances: Arc<Mutex<HashMap<ModuleId, Arc<OnceLock<ModuleGlobals>>>>>,
+}
+
+impl ModuleInstanceTable {
+    /// Create an empty module instance table.
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Return the initialized globals for `id`, if initialization has completed.
+    pub fn get(&self, id: ModuleId) -> Option<ModuleGlobals> {
+        let cell = {
+            let instances = self.instances.lock();
+            instances.get(&id).cloned()?
+        };
+        cell.get().cloned()
+    }
+
+    /// Return whether `id` has completed initialization.
+    pub fn contains(&self, id: ModuleId) -> bool {
+        self.get(id).is_some()
+    }
+
+    /// Number of modules with completed initialization.
+    pub fn len(&self) -> usize {
+        let instances = self.instances.lock();
+        instances
+            .values()
+            .filter(|cell| cell.get().is_some())
+            .count()
+    }
+
+    /// Return whether no module has completed initialization.
+    pub fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Initialize `id` at most once and return its shared module globals.
+    pub fn get_or_init(&self, id: ModuleId, init: impl FnOnce() -> ModuleGlobals) -> ModuleGlobals {
+        let cell = {
+            let mut instances = self.instances.lock();
+            Arc::clone(
+                instances
+                    .entry(id)
+                    .or_insert_with(|| Arc::new(OnceLock::new())),
+            )
+        };
+        cell.get_or_init(init).clone()
+    }
+}
+
+impl crate::runtime::CoreRuntime {
+    /// Borrow this runtime's idempotent module instance table (keyed by [`ModuleId`]).
+    pub fn module_instances(&self) -> &ModuleInstanceTable {
+        &self.module_instances
+    }
+}
 
 /// Interior-mutable heap cell backing locals captured by closures and mutated across boundaries.
 pub type UpvalueCell = Arc<Mutex<Value>>;
@@ -461,8 +578,6 @@ pub enum GradTreeSpec {
 /// Iterative state machine frames for higher-order builtins and collection methods.
 #[derive(Debug, Clone)]
 pub enum CombinatorFrame {
-    /// Left-to-right `compose(f1, f2, ...)` invocation.
-    Compose { funcs: Vec<Value>, next_idx: usize },
     /// `list.map(f)` accumulation state.
     ListMap {
         func: Value,
@@ -575,10 +690,16 @@ pub fn init_globals(prog: &ControlProgram) -> ModuleGlobals {
     let slots = prog
         .globals
         .iter()
-        .map(|meta| Arc::new(Mutex::new((Value::Nil, meta.exported))))
+        .map(|meta| GlobalCell::new(meta.mutable))
+        .collect();
+    let exported = prog
+        .globals
+        .iter()
+        .map(|meta| AtomicBool::new(meta.exported))
         .collect();
     Arc::new(ModuleGlobalsInner {
         slots,
+        exported,
         imports: Mutex::new(HashMap::new()),
     })
 }

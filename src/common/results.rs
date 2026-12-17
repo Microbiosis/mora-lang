@@ -881,6 +881,7 @@ impl<K: Eq + Hash> TypeckResults<K> {
             "tensor_lowering_plans" => self.tensor_lowering_plans.clear(),
             "expr_effects" => self.expr_effects.clear(),
             "method_effect_rows" => self.method_effect_rows.clear(),
+            "compiled_kernels" => self.compiled_kernels.clear(),
             _ => panic!("unknown TypeckResults table '{table}'"),
         }
     }

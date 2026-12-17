@@ -57,20 +57,15 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::BytesConcat => Some(super::bytes::builtin_bytes_concat(args)),
         BuiltinFnId::BytesFromHex => Some(super::bytes::builtin_bytes_from_hex(args)),
         BuiltinFnId::TryBytesFromHex => Some(super::bytes::builtin_try_bytes_from_hex(args)),
-        BuiltinFnId::Compose => Some(call_builtin_compose(args)),
-        BuiltinFnId::Partial => Some(call_builtin_partial(args)),
         BuiltinFnId::TypeOf => Some(call_builtin_type_of(args)),
         BuiltinFnId::IsInstance => Some(call_builtin_is_instance(args)),
         BuiltinFnId::MethodsOf => Some(call_builtin_methods_of(args)),
         BuiltinFnId::Tail => Some(call_builtin_tail(args)),
-        BuiltinFnId::Curry => Some(call_builtin_curry(args)),
-        BuiltinFnId::Uncurry => Some(call_builtin_uncurry(args)),
         BuiltinFnId::Cons => Some(call_builtin_cons_owned(args)),
         BuiltinFnId::Car => Some(call_builtin_car(args)),
         BuiltinFnId::Cdr => Some(call_builtin_cdr(args)),
         BuiltinFnId::Channel => Some(call_builtin_channel(args)),
         BuiltinFnId::Context => Some(call_builtin_context(args)),
-        BuiltinFnId::MergeWith => Some(call_builtin_merge_with_core(core, args)),
         BuiltinFnId::Gensym => Some(call_builtin_gensym_core(core, args)),
         BuiltinFnId::Tensor => Some(crate::runtime::value::tensor::call_builtin_tensor(args)),
         BuiltinFnId::Einsum => Some(call_builtin_einsum(core, args)),
@@ -177,45 +172,6 @@ fn call_builtin_result_variant_owned(variant: &str, args: &mut Vec<Value>) -> Mo
         payload,
         const_args: Vec::new(),
     })
-}
-
-pub(crate) fn call_builtin_merge_with_core(
-    core: &mut CoreRuntime,
-    args: &[Value],
-) -> MoraResult<Value> {
-    let key = match args.first() {
-        Some(Value::String(s)) => {
-            testcase!(true, "merge_with: string key");
-            s.clone()
-        }
-        _ => {
-            return Err(MoraError::Runtime(
-                "merge_with(key, strategy) expects string key".to_string(),
-            ));
-        }
-    };
-    let strat = match args.get(1) {
-        Some(Value::String(s)) => {
-            testcase!(true, "merge_with: string strategy");
-            s.as_str()
-        }
-        _ => {
-            return Err(MoraError::Runtime(
-                "merge_with(key, strategy) expects string strategy".to_string(),
-            ));
-        }
-    };
-    let ms = match crate::common::builtins::MergeStrategy::from_name(strat) {
-        Some(s) => s,
-        None => {
-            return Err(MoraError::Runtime(format!(
-                "merge_with: unknown strategy '{}' (append/add/dict_union/grow_only_set/lww)",
-                strat
-            )));
-        }
-    };
-    core.environment.set_merge_strategy(key, ms);
-    Ok(Value::Nil)
 }
 
 pub(crate) fn call_builtin_print(args: &[Value]) -> MoraResult<Value> {
@@ -413,26 +369,6 @@ pub(crate) fn call_builtin_bool(args: &[Value]) -> MoraResult<Value> {
     Ok(Value::Bool(crate::runtime::value_ops::is_truthy(v)))
 }
 
-pub(crate) fn call_builtin_compose(args: &[Value]) -> MoraResult<Value> {
-    if args.is_empty() {
-        return Err(MoraError::Runtime(
-            "compose() requires at least 1 argument".to_string(),
-        ));
-    }
-    Ok(Value::Compose(args.to_vec()))
-}
-
-pub(crate) fn call_builtin_partial(args: &[Value]) -> MoraResult<Value> {
-    if args.is_empty() {
-        return Err(MoraError::Runtime(
-            "partial() requires at least 1 argument (the function)".to_string(),
-        ));
-    }
-    let func = args[0].clone();
-    let partial_args: Vec<Value> = args[1..].to_vec();
-    Ok(Value::Partial(Box::new(func), partial_args))
-}
-
 pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResult<Value> {
     let fname = if return_value {
         "value_and_grad"
@@ -446,13 +382,7 @@ pub(crate) fn call_builtin_grad(args: &[Value], return_value: bool) -> MoraResul
     })?;
     let is_callable = matches!(
         func,
-        Value::Task { .. }
-            | Value::Closure { .. }
-            | Value::Compose(_)
-            | Value::Partial(_, _)
-            | Value::Curry { .. }
-            | Value::Builtin(_)
-            | Value::GradFn { .. }
+        Value::Task { .. } | Value::Closure { .. } | Value::Builtin(_) | Value::GradFn { .. }
     );
     if !is_callable {
         return Err(MoraError::Runtime(format!(
@@ -583,67 +513,28 @@ pub(crate) fn call_builtin_tail(args: &[Value]) -> MoraResult<Value> {
     Ok(Value::String(lines[start..].join("\n")))
 }
 
-pub(crate) fn call_builtin_curry(args: &[Value]) -> MoraResult<Value> {
-    if args.len() < 2 {
-        return Err(MoraError::Runtime(
-            "curry(fn, arity) expects fn and arity".to_string(),
-        ));
-    }
-    let fn_val = args[0].clone();
-    let arity = match &args[1] {
-        Value::Int(n) if *n < 0 => {
-            return Err(MoraError::Runtime(format!(
-                "curry: arity 不能为负数（得到 {n}）"
-            )));
-        }
-        Value::Float(n) if *n < 0.0 => {
-            return Err(MoraError::Runtime(format!(
-                "curry: arity 不能为负数（得到 {n}）"
-            )));
-        }
-        Value::Int(n) => *n as usize,
-        Value::Float(n) => *n as usize,
-        _ => {
-            return Err(MoraError::Runtime(
-                "curry: arity must be an integer".to_string(),
-            ));
-        }
-    };
-    if arity == 0 {
-        return Err(MoraError::Runtime("curry: arity must be > 0".to_string()));
-    }
-    Ok(Value::Curry {
-        func: Box::new(fn_val),
-        arity,
-        bound_args: Vec::new(),
-    })
-}
-
-pub(crate) fn call_builtin_uncurry(args: &[Value]) -> MoraResult<Value> {
-    if args.is_empty() {
-        return Err(MoraError::Runtime(
-            "uncurry(fn) expects a function argument".to_string(),
-        ));
-    }
-    match &args[0] {
-        Value::Curry { func, .. } => Ok((**func).clone()),
-        _ => Ok(args[0].clone()),
-    }
-}
-
 fn call_builtin_cons_owned(args: &mut Vec<Value>) -> MoraResult<Value> {
     if args.len() < 2 {
         return Err(MoraError::Runtime(
-            "cons(car, cdr) expects 2 arguments".to_string(),
+            "cons(head, tail) expects 2 arguments".to_string(),
         ));
     }
     let mut it = args.drain(..2);
-    let car = it.next().unwrap_or(Value::Nil);
-    let cdr = it.next().unwrap_or(Value::Nil);
-    Ok(Value::Cons {
-        car: Box::new(car),
-        cdr: Box::new(cdr),
-    })
+    let head = it.next().unwrap_or(Value::Nil);
+    let tail = it.next().unwrap_or(Value::Nil);
+    let mut items = Vec::new();
+    items.push(head);
+    match tail {
+        Value::List(list) => items.extend(list.iter().cloned()),
+        Value::Nil => {}
+        other => {
+            return Err(MoraError::Runtime(format!(
+                "cons: tail must be a list or nil, got {}",
+                crate::runtime::value_ops::type_name(&other)
+            )));
+        }
+    }
+    Ok(Value::List(items.into()))
 }
 
 pub(crate) fn call_builtin_car(args: &[Value]) -> MoraResult<Value> {
@@ -653,7 +544,6 @@ pub(crate) fn call_builtin_car(args: &[Value]) -> MoraResult<Value> {
         ));
     }
     match &args[0] {
-        Value::Cons { car, .. } => Ok((**car).clone()),
         Value::List(items) => items
             .first()
             .cloned()
@@ -675,7 +565,6 @@ pub(crate) fn call_builtin_cdr(args: &[Value]) -> MoraResult<Value> {
         ));
     }
     match &args[0] {
-        Value::Cons { cdr, .. } => Ok((**cdr).clone()),
         Value::List(items) => Ok(Value::List(items.slice(1, items.len()))),
         Value::Nil => Err(MoraError::Runtime(
             "cdr: cannot take cdr of Nil".to_string(),

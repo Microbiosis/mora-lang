@@ -709,23 +709,6 @@ fn rebuild_stmt(src: &HirStmt, mut kids: Kids, ctx: &mut CloneCtx<'_>) -> HirStm
             names: names.clone(),
             decl: kids.stmt_box(),
         },
-        HirStmtKind::Eval {
-            name,
-            tolerance,
-            replay_path,
-            expects,
-            ..
-        } => HirStmtKind::Eval {
-            name: name.clone(),
-            given: kids.expr(),
-            expects: (0..expects.len()).map(|_| kids.expr()).collect(),
-            tolerance: *tolerance,
-            replay_path: replay_path.clone(),
-        },
-        HirStmtKind::Aggregate { name, .. } => HirStmtKind::Aggregate {
-            name: name.clone(),
-            value: kids.expr(),
-        },
         HirStmtKind::Select { arms } => HirStmtKind::Select {
             arms: rebuild_select_arms(arms, &mut kids),
         },

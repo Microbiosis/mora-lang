@@ -384,10 +384,6 @@ impl<'a> Parser<'a> {
                 "unpack" if self.is_unpack_form() => return self.unpack_expr(),
                 "select" => return self.select_stmt(),
                 "defer" | "no_grad" => return self.block_stmt(),
-                // α.8 Eval 原语 / aggregate：语句位置的两个上下文关键字无条件分派。
-                // 表达式位置的 `eval(...)` 仍是普通内建调用（primary 走 PathExpr+CallExpr）。
-                "eval" => return self.eval_assert_stmt(),
-                "aggregate" => return self.aggregate_stmt(),
                 "handle" => return self.handle_expr(),
                 "perform" => return self.perform_expr(),
                 _ => {}
@@ -1174,40 +1170,6 @@ impl<'a> Parser<'a> {
         if self.at(SyntaxKind::LParen) {
             self.call_args();
         }
-        self.finish();
-    }
-
-    /// `eval ["name"] given[, expect...]` —— α.8 Eval 断言语句。
-    ///
-    /// 首 token 为字符串字面量时作为断言名；
-    /// `given` 与各 `expect` 是表达式；语句值 = given 的值（spec §14.2）。
-    fn eval_assert_stmt(&mut self) {
-        self.start(SyntaxKind::EvalAssertStmt);
-        self.bump(); // eval
-        if self.at(SyntaxKind::StringLit) {
-            self.bump(); // 断言名（HIR 侧解出字符串值）
-        }
-        self.expr(0);
-        while self.eat(SyntaxKind::Comma) {
-            self.expr(0);
-        }
-        self.finish();
-    }
-
-    /// `aggregate name, value` —— 聚合贡献语句。
-    ///
-    /// 聚合器名是标识符（不求值），
-    /// 逗号后是贡献值表达式；语句值 = 贡献值。
-    fn aggregate_stmt(&mut self) {
-        self.start(SyntaxKind::AggregateStmt);
-        self.bump(); // aggregate
-        if self.at(SyntaxKind::Ident) {
-            self.bump(); // 聚合器名
-        } else {
-            self.error_node();
-        }
-        self.eat(SyntaxKind::Comma);
-        self.expr(0);
         self.finish();
     }
 

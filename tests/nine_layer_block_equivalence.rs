@@ -50,8 +50,12 @@ const CASES: &[(&str, &str, &str)] = &[
     ("struct", "struct P {\n  x: number\n}\n1\n", "1"),
     ("enum", "enum E {\n  A\n  B\n}\n1\n", "1"),
     ("if", "let mut v = 0\nif true {\n  v = 42\n}\nv\n", "42"),
-    // ── 对照组：D92b 判为「通过」 ──
-    ("eval", "eval(1 + 1)\n", "2"),
+    // ── 对照组：match 表达式（eval 语句已按 M1-3 清退） ──
+    (
+        "match",
+        "let v = match 1 {\n  1 -> 2\n  _ -> 3\n}\nv\n",
+        "2",
+    ),
 ];
 
 /// **主判据**：每个用例的 `last_expr` 必须是钉死的期望值。

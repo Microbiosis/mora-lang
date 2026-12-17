@@ -166,16 +166,24 @@ fn tier1_public_api_is_stable() {
     ) = (execute_program, run_main_task);
 }
 
-// ─── 6. per-key CRDT 合并策略（v0.75.23）────────────────────────────
-// merge_with(key, strategy) 写 current_merge_strategies；parallel worker 的
-// merge 阶段按 key 查找合并策略（无策略 fallback LWW）。
-// GrowOnlySet 下两个 worker 写同一 key 的 List → 并集去重（LWW 会覆盖）。
+// ─── 6. M1-3：merge_with 与 core parallel 均已清退 ─────────────────────
 
 #[test]
-fn merge_with_grow_only_set_merges_worker_outputs() {
-    let src = "merge_with(\"x\", \"grow_only_set\")\nlet mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
+fn merge_with_is_retired_and_worker_blocks_remain_rejected() {
+    let (_, errors) =
+        mora::test_support::pipeline::compile_and_opt("merge_with(\"x\", \"grow_only_set\")", None)
+            .expect("retired merge_with parses with type errors");
     assert!(
-        mora::test_support::pipeline::compile(src).is_err(),
+        !mora::test_support::pipeline::errors_of(&errors).is_empty(),
+        "retired merge_with must not typecheck"
+    );
+    let src = "let mut x = []\nparallel {\n  worker w1 {\n    x = [1.0, 2.0]\n  }\n  worker w2 {\n    x = [2.0, 3.0]\n  }\n}\nx\n";
+    let rejected = match mora::test_support::pipeline::compile_and_opt(src, None) {
+        Err(_) => true,
+        Ok((_, errors)) => !mora::test_support::pipeline::errors_of(&errors).is_empty(),
+    };
+    assert!(
+        rejected,
         "core `parallel`/`worker` blocks must be rejected after sinking to std/sync"
     );
 }

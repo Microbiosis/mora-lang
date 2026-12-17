@@ -1714,17 +1714,6 @@ impl Checker<'_> {
                 self.defer_frames.pop();
                 Ok(Type::Nil)
             }
-            HirStmtKind::Eval { given, expects, .. } => {
-                let _ = self.infer_or_recover(given);
-                for expected in expects {
-                    let _ = self.infer_or_recover(expected);
-                }
-                Ok(Type::Nil)
-            }
-            HirStmtKind::Aggregate { value, .. } => {
-                let _ = self.infer_or_recover(value);
-                Ok(Type::Nil)
-            }
             HirStmtKind::Select { arms } => Ok(self.infer_select(arms)),
             HirStmtKind::TypeAlias { .. }
             | HirStmtKind::EnumDef { .. }

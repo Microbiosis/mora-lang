@@ -28,8 +28,8 @@
 //! 每条期望值都来自**语义推导 + 真实 CLI 实测**双向确认，不是「把当前输出
 //! 抄下来」—— 凡与推导不符的，以推导为准并修实现。
 //!
-//! R3-4 后，运行期 quasiquote / 动态 eval 不再属于正例；本表用拒绝契约钉住
-//! 其移除，语句位静态 `eval` 断言仍保留。
+//! R3-4 后，运行期 quasiquote / 动态 eval 不再属于正例；M1-3 进一步清退
+//! `aggregate` 与语句位 `eval` 断言，本表用拒绝契约钉住其移除。
 
 use mora::test_support::TempDir;
 use std::process::Command;
@@ -41,8 +41,6 @@ enum Expect {
     Out(&'static str),
     /// 编译期**类型错误**（退出码 2），stderr 含给定子串。
     TypeErr(&'static str),
-    /// 运行期错误（退出码 1），stderr 含给定子串。
-    RuntimeErr(&'static str),
 }
 
 /// 构造清单 —— 覆盖 spec §14.2 的 statement 产生式 + TEA 独立声明 +
@@ -90,8 +88,8 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     (
         "aggregate",
         "aggregate acc, 1\n",
-        // 聚合器只在 Pregel/BSP 运行期有意义；普通程序里是**纯生产者** no-op。
-        Expect::Out(""),
+        // M1-3 清退 aggregate 语句：语法位不再接受。
+        Expect::TypeErr("parse error"),
     ),
     (
         "commit",
@@ -129,15 +127,14 @@ const CONSTRUCTS: &[(&str, &str, Expect)] = &[
     (
         "eval_bare",
         "eval(1 + 1)\n",
-        // 语句形态的 `eval` 是**断言原语**（`h_eval`）：given 与 expects 比对。
-        // 无 expects ⇒ 恒通过，「eval '': PASSED」走 stderr，stdout 为空。
-        Expect::Out(""),
+        // 表达式位动态 eval 与语句断言均已清退；普通调用落到未绑定变量。
+        Expect::TypeErr("Unbound variable"),
     ),
     (
         "eval_stmt",
         "eval \"n\" 1, 2\n",
-        // given=1 与 expects=[2] 不等 ⇒ 断言失败（运行期错误）。
-        Expect::RuntimeErr("assertion failed"),
+        // 语法位 eval 语句已清退：在解析阶段失败。
+        Expect::TypeErr("parse error"),
     ),
     (
         "quasiquote",
@@ -292,7 +289,6 @@ fn every_construct_produces_its_expected_output() {
         let ok = match expect {
             Expect::Out(want) => code == 0 && got == *want,
             Expect::TypeErr(want) => code == 2 && stderr.contains(want),
-            Expect::RuntimeErr(want) => code == 1 && stderr.contains(want),
         };
         if !ok {
             failures.push(format!(

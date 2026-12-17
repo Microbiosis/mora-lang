@@ -5,7 +5,7 @@
 //! HIR 语义处理。
 
 use crate::common::BinaryOp;
-use crate::common::results::{MethodMember, TensorLoweringOperation};
+use crate::common::results::{ConstantValue, MethodMember, TensorLoweringOperation};
 use crate::common::types::Type;
 use crate::hir::{
     HirBuiltinOp, HirCallee, HirExpr, HirExprKind, HirMatchArm, HirSelectArm, HirSliceAxis,
@@ -17,12 +17,14 @@ use crate::mir::control::ir::{
     ControlSliceAxis, ControlSpawnTarget, ControlTerminator, FunctionKind, SymbolId, UnaryOp, VReg,
 };
 
+use super::analysis::{scan_max_handler_arg, uses_identifier};
 use super::function_kind::expr_function_kind;
 use super::pattern::compile_pattern;
 use super::state::{
     ChildBody, FlowState, ProgramLowerer, ScopeStack, VarBinding, constant_to_const,
-    missing_conclusion, module_object_by_name, scan_max_handler_arg, uses_identifier,
+    module_object_by_name,
 };
+use super::validate::missing_conclusion;
 
 /// 依据返回值类型做统一调度：链式构造走迭代实现，其余逐变体降低。
 pub(super) fn lower_expr(
@@ -70,7 +72,7 @@ fn lower_expr_chain(
             op: BinaryOp,
             tensor_operation: Option<TensorLoweringOperation>,
         },
-        EmitPipe,
+        EmitValueCall,
         EmitModuleCall {
             kind: BuiltinKind,
             method: SymbolId,
@@ -237,7 +239,7 @@ fn lower_expr_chain(
                         tasks.push(ChainTask::Eval(left));
                     }
                     HirExprKind::Pipe { left, right } => {
-                        tasks.push(ChainTask::EmitPipe);
+                        tasks.push(ChainTask::EmitValueCall);
                         tasks.push(ChainTask::Eval(right));
                         tasks.push(ChainTask::Eval(left));
                     }
@@ -302,13 +304,16 @@ fn lower_expr_chain(
                     .emit(ControlInst::Binary(dst, lhs, op, rhs));
                 vals.push(dst);
             }
-            ChainTask::EmitPipe => {
+            ChainTask::EmitValueCall => {
                 let rhs = vals.pop().expect("pipe rhs reg present");
                 let lhs = vals.pop().expect("pipe lhs reg present");
                 let dst = stack.current_mut().alloc_reg();
-                stack
-                    .current_mut()
-                    .emit(ControlInst::Pipe { dst, lhs, rhs });
+                stack.current_mut().emit(ControlInst::Call {
+                    dst,
+                    target: CalleeTarget::Value(rhs),
+                    args: vec![lhs],
+                    named_args: Vec::new(),
+                });
                 vals.push(dst);
             }
             ChainTask::EmitModuleCall {
@@ -506,6 +511,30 @@ fn lower_expr_single(
                 FlowState::Active(r) => r,
                 FlowState::Terminated => return Ok(FlowState::Terminated),
             };
+            let tuple_index = match prog
+                .results
+                .expr_type_id(object.id())
+                .map(|ty_id| prog.results.resolve_type(ty_id))
+            {
+                Some(Type::Tuple(elements)) => match prog
+                    .results
+                    .constant_conclusion(index.id())
+                    .map(|conclusion| &conclusion.value)
+                {
+                    Some(ConstantValue::Int(i)) if *i >= 0 && (*i as usize) < elements.len() => {
+                        Some(*i as usize)
+                    }
+                    _ => None,
+                },
+                _ => None,
+            };
+            if let Some(index) = tuple_index {
+                let dst = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::TupleProj(dst, obj, index));
+                return Ok(FlowState::Active(dst));
+            }
             let idx = match lower_expr(stack, prog, index, false)? {
                 FlowState::Active(r) => r,
                 FlowState::Terminated => return Ok(FlowState::Terminated),
@@ -849,9 +878,18 @@ fn lower_expr_single(
 
         HirExprKind::Spawn { target } => lower_spawn(stack, prog, expr, target),
 
-        HirExprKind::Tuple(_) => Err(LoweringError::Parse(
-            "元组表达式没有运行时表示，无法降低到 ControlProgram".to_string(),
-        )),
+        HirExprKind::Tuple(items) => {
+            let mut regs = Vec::with_capacity(items.len());
+            for item in items {
+                match lower_expr(stack, prog, item, false)? {
+                    FlowState::Active(r) => regs.push(r),
+                    FlowState::Terminated => return Ok(FlowState::Terminated),
+                }
+            }
+            let dst = stack.current_mut().alloc_reg();
+            stack.current_mut().emit(ControlInst::MakeTuple(dst, regs));
+            Ok(FlowState::Active(dst))
+        }
     }
 }
 
@@ -1788,12 +1826,10 @@ fn lower_match(
 
     stack.current_mut().branch_depth -= 1;
 
-    // 所有臂都不匹配时落到 Nil（与 parser 恢复契约一致）。
-    let nil_r = stack.current_mut().emit_nil();
-    stack.current_mut().terminate(ControlTerminator::Jump {
-        target: merge_bb,
-        args: vec![nil_r],
-    });
+    // 类型检查已保证 match 穷尽；所有臂都不匹配的死路直接终止为 Unreachable。
+    stack
+        .current_mut()
+        .terminate(ControlTerminator::Unreachable);
 
     stack.current_mut().switch_to(merge_bb);
     Ok(FlowState::Active(merge_reg))

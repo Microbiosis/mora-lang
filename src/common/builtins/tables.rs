@@ -37,38 +37,6 @@ fn tls_config_type() -> Type {
 
 pub fn builtin_signatures() -> Vec<(String, Signature)> {
     vec![
-        (
-            "compose".to_string(),
-            Signature {
-                params: vec![("f".to_string(), forall(&["F"], rigid("F")))],
-                raw_params: vec![None],
-                return_type: Type::Compose,
-                raw_return_type: None,
-                variadic: true,
-                min_arity: None,
-            },
-        ),
-        (
-            "partial".to_string(),
-            Signature {
-                params: vec![("f".to_string(), forall(&["F"], rigid("F")))],
-                raw_params: vec![None],
-                return_type: Type::Partial,
-                raw_return_type: None,
-                variadic: true,
-                min_arity: None,
-            },
-        ),
-        (
-            "merge_with".to_string(),
-            Signature::new(
-                vec![
-                    ("key".to_string(), Type::String),
-                    ("strategy".to_string(), Type::String),
-                ],
-                Type::Nil,
-            ),
-        ),
         // v0.110.1: First-class runtime assertions for `mora test` and scripts.
         (
             "assert".to_string(),

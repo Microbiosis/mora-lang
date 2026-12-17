@@ -1,7 +1,7 @@
 //! v0.110.0: 运行时核心值表示（`Value`）、词法环境（`Environment`）、一等张量（`tensor`）、
 //! 分块持久化列表（`list`）与外部宿主对象契约（`HostObject`）。
 
-use crate::common::builtins::{BuiltinKind, MODULE_OBJECTS, MergeStrategy};
+use crate::common::builtins::{BuiltinKind, MODULE_OBJECTS};
 use crate::common::sync::Mutex;
 use crate::common::{CastError, CastPlan, DType, NumericValue, ScalarValue, apply_cast_plan};
 use crate::error::{MoraError, MoraResult};
@@ -191,6 +191,8 @@ pub enum Value {
     Bool(bool),
     Nil,
     List(list::List),
+    /// M1-1: 一等定长元组值（`(a, b)` 与多元返回）。
+    Tuple(Arc<[Value]>),
     Dict(dict::Dict),
     Task {
         name: String,
@@ -200,7 +202,6 @@ pub enum Value {
         globals: crate::runtime::vm::ModuleGlobals,
     },
     Closure {
-        params: Vec<String>,
         program: std::sync::Arc<crate::mir::control::ControlProgram>,
         fn_id: crate::mir::control::FnId,
         globals: crate::runtime::vm::ModuleGlobals,
@@ -213,21 +214,6 @@ pub enum Value {
         for_type: String,
         trait_name: String,
         data: Box<Value>,
-    },
-    // v0.17: Compose 组合函数
-    Compose(Vec<Value>),
-    // v0.18: Partial 部分应用
-    Partial(Box<Value>, Vec<Value>),
-    // v0.86: Curry — 函数柯里化
-    Curry {
-        func: Box<Value>,
-        arity: usize,
-        bound_args: Vec<Value>,
-    },
-    // v0.86: Cons — Lisp 链式列表原语
-    Cons {
-        car: Box<Value>,
-        cdr: Box<Value>,
     },
     /// W2.3: 一等定界续延（multi-shot handler resume）
     Continuation(std::sync::Arc<crate::runtime::vm::CapturedContinuation>),
@@ -306,23 +292,9 @@ impl PartialEq for Value {
             (Value::Char(a), Value::Char(b)) => a == b,
             (Value::Bool(a), Value::Bool(b)) => a == b,
             (Value::List(a), Value::List(b)) => a == b,
+            (Value::Tuple(a), Value::Tuple(b)) => a == b,
             (Value::Dict(a), Value::Dict(b)) => a == b,
             (Value::Builtin(a), Value::Builtin(b)) => a == b,
-            (
-                Value::Curry {
-                    func: a,
-                    arity: aa,
-                    bound_args: ba,
-                },
-                Value::Curry {
-                    func: b,
-                    arity: ab,
-                    bound_args: bb,
-                },
-            ) => a == b && aa == ab && ba == bb,
-            (Value::Cons { car: a1, cdr: a2 }, Value::Cons { car: b1, cdr: b2 }) => {
-                a1 == b1 && a2 == b2
-            }
             (Value::External(a), Value::External(b)) => Arc::ptr_eq(a, b) || a.dyn_eq(b.as_ref()),
             (Value::Channel(a), Value::Channel(b)) => Arc::ptr_eq(a, b),
             (Value::TaskHandle(a), Value::TaskHandle(b)) => Arc::ptr_eq(a, b),
@@ -933,61 +905,6 @@ impl Value {
         };
         names.iter().map(|s| s.to_string()).collect()
     }
-
-    /// Merge two values using the given strategy.
-    /// Falls back to `LastWriteWins` if the strategy doesn't apply
-    /// to the value types.
-    pub fn merge(parent: Value, child: Value, strategy: &MergeStrategy) -> Value {
-        match strategy {
-            MergeStrategy::LastWriteWins => child,
-            MergeStrategy::Append => match (parent, child) {
-                // v0.104.6：List 不可变，拼接走「取回 Vec → extend → 装回」
-                (Value::List(a), Value::List(b)) => {
-                    let mut merged = a.to_vec();
-                    merged.extend(b.iter().cloned());
-                    Value::List(merged.into())
-                }
-                (Value::String(a), Value::String(b)) => Value::String(a + &b),
-                (Value::Bytes(a), Value::Bytes(b)) => Value::Bytes(a.extend_owned(b.as_slice()).0),
-                (_, child) => child, // fallback: LWW
-            },
-            MergeStrategy::Add => match (parent, child) {
-                (Value::Int(a), Value::Int(b)) => Value::Int(a + b),
-                (Value::Float(a), Value::Float(b)) => Value::Float(a + b),
-                (_, child) => child,
-            },
-            MergeStrategy::DictUnion => match (parent, child) {
-                (Value::Dict(mut a), Value::Dict(b)) => {
-                    let map = a.make_mut();
-                    for (k, v) in b {
-                        map.insert(k, v);
-                    }
-                    Value::Dict(a)
-                }
-                (_, child) => child,
-            },
-            MergeStrategy::GrowOnlySet => match (parent, child) {
-                // v0.104.6：同上，List 不可变
-                (Value::List(a), Value::List(b)) => {
-                    let mut acc = a.to_vec();
-                    for item in b.iter() {
-                        if !acc.contains(item) {
-                            acc.push(item.clone());
-                        }
-                    }
-                    Value::List(acc.into())
-                }
-                (Value::Dict(mut a), Value::Dict(b)) => {
-                    let map = a.make_mut();
-                    for (k, v) in b {
-                        map.entry(k).or_insert(v);
-                    }
-                    Value::Dict(a)
-                }
-                (_, child) => child, // fallback: LWW
-            },
-        }
-    }
 }
 
 // ─── Environment ─────────────────────────────────────────
@@ -1007,8 +924,6 @@ pub struct Environment {
     /// 2. `ControlInst::ExportGlobal` / `ControlInst::ExportDyn` 指令
     ///    （`export <decl>` 的运行时落点，见 `mir::control::ir` 与 `runtime::vm::engine`）。
     pub exports: std::collections::HashSet<String>,
-    /// Per-key CRDT merge strategies configured via `merge_with(key, strategy)` for parallel worker merges.
-    pub(crate) merge_strategies: Option<HashMap<String, MergeStrategy>>,
 }
 
 impl Default for Environment {
@@ -1023,7 +938,6 @@ impl Environment {
             values: HashMap::new(),
             parent: None,
             exports: std::collections::HashSet::new(),
-            merge_strategies: None,
         }
     }
 
@@ -1032,21 +946,7 @@ impl Environment {
             values: HashMap::new(),
             parent: Some(parent),
             exports: std::collections::HashSet::new(),
-            merge_strategies: None,
         }
-    }
-
-    /// Record a per-key parallel worker merge strategy in this lexical environment.
-    pub(crate) fn set_merge_strategy(&mut self, key: String, strategy: MergeStrategy) {
-        self.merge_strategies
-            .get_or_insert_with(HashMap::new)
-            .insert(key, strategy);
-    }
-
-    /// Read configured per-key parallel worker merge strategies, if any.
-    #[cfg(test)]
-    pub(crate) fn merge_strategies(&self) -> Option<&HashMap<String, MergeStrategy>> {
-        self.merge_strategies.as_ref()
     }
 
     /// 捕获当前作用域与共享父链的独立快照。
@@ -1114,42 +1014,6 @@ impl Environment {
             .iter()
             .map(|(k, v)| (k.clone(), v.clone()))
             .collect()
-    }
-
-    /// Merge bindings from a child environment into this one using `strategy`.
-    pub fn merge_from(&mut self, child: &Environment, strategy: &MergeStrategy) {
-        for (name, child_val) in &child.values {
-            match self.values.get(name).cloned() {
-                Some(parent_val) => {
-                    let merged = Value::merge(parent_val, child_val.clone(), strategy);
-                    self.values.insert(name.clone(), merged);
-                }
-                None => {
-                    self.define(name.clone(), child_val.clone(), false);
-                }
-            }
-        }
-    }
-
-    /// Merge bindings with per-key strategies, falling back to `default`.
-    pub fn merge_from_with_strategies(
-        &mut self,
-        child: &Environment,
-        strategies: &HashMap<String, MergeStrategy>,
-        default: &MergeStrategy,
-    ) {
-        for (name, child_val) in &child.values {
-            let strategy = strategies.get(name).unwrap_or(default);
-            match self.values.get(name).cloned() {
-                Some(parent_val) => {
-                    let merged = Value::merge(parent_val, child_val.clone(), strategy);
-                    self.values.insert(name.clone(), merged);
-                }
-                None => {
-                    self.define(name.clone(), child_val.clone(), false);
-                }
-            }
-        }
     }
 }
 
@@ -1237,169 +1101,6 @@ mod tests {
         let v = Value::Float(42.5);
         let s = format!("{}", v);
         assert_eq!(s, "42.5");
-    }
-
-    // ─── Merge tests ──────────────────────────────────────────
-
-    #[test]
-    fn merge_add_ints() {
-        assert_eq!(
-            Value::merge(Value::Int(5), Value::Int(3), &MergeStrategy::Add),
-            Value::Int(8)
-        );
-    }
-
-    #[test]
-    fn merge_add_floats() {
-        assert_eq!(
-            Value::merge(Value::Float(1.5), Value::Float(2.5), &MergeStrategy::Add),
-            Value::Float(4.0)
-        );
-    }
-
-    #[test]
-    fn merge_append_lists() {
-        assert_eq!(
-            Value::merge(
-                Value::List(vec![Value::Int(1)].into()),
-                Value::List(vec![Value::Int(2)].into()),
-                &MergeStrategy::Append
-            ),
-            Value::List(vec![Value::Int(1), Value::Int(2)].into())
-        );
-    }
-
-    #[test]
-    fn merge_append_strings() {
-        assert_eq!(
-            Value::merge(
-                Value::String("a".into()),
-                Value::String("b".into()),
-                &MergeStrategy::Append
-            ),
-            Value::String("ab".into())
-        );
-    }
-
-    #[test]
-    fn merge_dict_union() {
-        let mut a = HashMap::new();
-        a.insert("x".into(), Value::Int(1));
-        let mut b = HashMap::new();
-        b.insert("y".into(), Value::Int(2));
-        let mut expected = HashMap::new();
-        expected.insert("x".into(), Value::Int(1));
-        expected.insert("y".into(), Value::Int(2));
-        assert_eq!(
-            Value::merge(
-                Value::Dict(a.into()),
-                Value::Dict(b.into()),
-                &MergeStrategy::DictUnion
-            ),
-            Value::Dict(expected.into())
-        );
-    }
-
-    #[test]
-    fn merge_lww_is_child_wins() {
-        assert_eq!(
-            Value::merge(Value::Int(1), Value::Int(99), &MergeStrategy::LastWriteWins),
-            Value::Int(99)
-        );
-    }
-
-    #[test]
-    fn merge_fallback_to_lww() {
-        // String + Int with Add strategy — can't add, falls back to child
-        assert_eq!(
-            Value::merge(
-                Value::String("x".into()),
-                Value::Int(42),
-                &MergeStrategy::Add
-            ),
-            Value::Int(42)
-        );
-    }
-
-    // ─── v0.75.5: G-Set（grow-only set）───
-
-    #[test]
-    fn merge_grow_only_set_lists() {
-        // 并集：parent ∪ child，只加新元素
-        assert_eq!(
-            Value::merge(
-                Value::List(vec![Value::Int(1), Value::Int(2)].into()),
-                Value::List(vec![Value::Int(2), Value::Int(3)].into()),
-                &MergeStrategy::GrowOnlySet
-            ),
-            Value::List(vec![Value::Int(1), Value::Int(2), Value::Int(3)].into())
-        );
-    }
-
-    #[test]
-    fn merge_grow_only_set_dicts() {
-        // key 级并集：child 的 key 仅在 parent 缺失时插入，不覆盖已存在 key
-        let parent = Value::Dict([("a".to_string(), Value::Int(1))].into_iter().collect());
-        let child = Value::Dict(
-            [
-                ("a".to_string(), Value::Int(99)),
-                ("b".to_string(), Value::Int(2)),
-            ]
-            .into_iter()
-            .collect(),
-        );
-        let merged = Value::merge(parent, child, &MergeStrategy::GrowOnlySet);
-        let map = match merged {
-            Value::Dict(m) => m,
-            _ => panic!("expected dict"),
-        };
-        assert_eq!(map.get("a"), Some(&Value::Int(1)), "已存在 key 不被覆盖");
-        assert_eq!(map.get("b"), Some(&Value::Int(2)));
-    }
-
-    #[test]
-    fn merge_grow_only_set_fallback_lww() {
-        // 非 List/Dict 走 child（与 Append/Add 的 fallback 模式一致）
-        assert_eq!(
-            Value::merge(Value::Int(1), Value::Int(42), &MergeStrategy::GrowOnlySet),
-            Value::Int(42)
-        );
-    }
-
-    #[test]
-    fn env_merge_with_grow_only_set_strategy() {
-        let mut parent = Environment::new();
-        parent.define(
-            "tags".into(),
-            Value::List(vec![Value::String("a".into())].into()),
-            false,
-        );
-        let mut child = Environment::new();
-        child.define(
-            "tags".into(),
-            Value::List(vec![Value::String("a".into()), Value::String("b".into())].into()),
-            false,
-        );
-        let mut strategies = HashMap::new();
-        strategies.insert("tags".to_string(), MergeStrategy::GrowOnlySet);
-        parent.merge_from_with_strategies(&child, &strategies, &MergeStrategy::LastWriteWins);
-        assert_eq!(
-            parent.get("tags"),
-            Some(Value::List(
-                vec![Value::String("a".into()), Value::String("b".into())].into()
-            ))
-        );
-    }
-
-    #[test]
-    fn env_merge_from_new_bindings() {
-        let mut parent = Environment::new();
-        parent.define("a".into(), Value::Int(1), false);
-        let mut child = Environment::new();
-        child.define("b".into(), Value::Int(2), false);
-        parent.merge_from(&child, &MergeStrategy::LastWriteWins);
-        assert_eq!(parent.get("a"), Some(Value::Int(1)));
-        assert_eq!(parent.get("b"), Some(Value::Int(2)));
     }
 
     #[test]
@@ -1492,52 +1193,5 @@ mod tests {
             let (_, v) = h.join().expect("thread join");
             assert_eq!(v, Value::Int(42));
         }
-    }
-
-    #[test]
-    fn env_merge_from_conflict_uses_strategy() {
-        let mut parent = Environment::new();
-        parent.define("x".into(), Value::Int(5), false);
-        let mut child = Environment::new();
-        child.define("x".into(), Value::Int(3), false);
-        parent.merge_from(&child, &MergeStrategy::Add);
-        assert_eq!(parent.get("x"), Some(Value::Int(8)));
-    }
-
-    #[test]
-    fn env_merge_with_per_key_strategies() {
-        let mut parent = Environment::new();
-        parent.define("counter".into(), Value::Int(100), false);
-        parent.define("log".into(), Value::List(vec![].into()), false);
-        parent.define("name".into(), Value::String("alice".into()), false);
-
-        let mut child = Environment::new();
-        child.define("counter".into(), Value::Int(5), false);
-        child.define(
-            "log".into(),
-            Value::List(vec![Value::String("msg1".into())].into()),
-            false,
-        );
-        child.define("name".into(), Value::String("bob".into()), false);
-        child.define("new_key".into(), Value::Int(42), false);
-
-        let mut strategies: HashMap<String, MergeStrategy> = HashMap::new();
-        strategies.insert("counter".into(), MergeStrategy::Add);
-        strategies.insert("log".into(), MergeStrategy::Append);
-        // "name" not in strategies → uses default (LWW)
-
-        parent.merge_from_with_strategies(&child, &strategies, &MergeStrategy::LastWriteWins);
-
-        // counter: 100 + 5 = 105 (Add strategy)
-        assert_eq!(parent.get("counter"), Some(Value::Int(105)));
-        // log: [] ++ ["msg1"] = ["msg1"] (Append strategy)
-        assert_eq!(
-            parent.get("log"),
-            Some(Value::List(vec![Value::String("msg1".into())].into()))
-        );
-        // name: LWW → child wins (not in strategies map)
-        assert_eq!(parent.get("name"), Some(Value::String("bob".into())));
-        // new_key: new binding, defined directly
-        assert_eq!(parent.get("new_key"), Some(Value::Int(42)));
     }
 }

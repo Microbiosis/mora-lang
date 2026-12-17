@@ -1,5 +1,4 @@
-//! v0.110.0: Pure value helpers for indexing, compiled pattern matching, trait boxing,
-//! and `eval` assertions.
+//! v0.110.0: Pure value helpers for indexing, compiled pattern matching, and trait boxing.
 //!
 //! These helpers never push VM frames and never touch the runtime environment: the only
 //! optional side effect is recording onto the autograd tape the caller passes in.
@@ -12,10 +11,25 @@ pub(crate) use pattern::match_pattern_slot;
 use crate::error::{MoraError, MoraResult};
 use crate::runtime::autograd::AutogradContext;
 use crate::runtime::value::Value;
-use crate::runtime::value_ops::{dynamic_type_name, type_name, values_equal};
+use crate::runtime::value_ops::{dynamic_type_name, type_name};
 
-/// Validate and truncate an index into `0..len` using exact source-facing error contracts.
-fn checked_index(n: f64, len: usize, what: &str) -> MoraResult<usize> {
+/// Validate an exact integer index into `0..len` without any f64 round-trip.
+fn checked_int_index(n: i64, len: usize, what: &str) -> MoraResult<usize> {
+    if n < 0 {
+        return Err(MoraError::Runtime(format!("negative {what}: {n}")));
+    }
+    let index = usize::try_from(n)
+        .map_err(|_| MoraError::Runtime(format!("{what} {n} out of bounds (len {len})")))?;
+    if index >= len {
+        return Err(MoraError::Runtime(format!(
+            "{what} {n} out of bounds (len {len})"
+        )));
+    }
+    Ok(index)
+}
+
+/// Validate and truncate a floating-point index into `0..len`.
+fn checked_float_index(n: f64, len: usize, what: &str) -> MoraResult<usize> {
     if n.is_nan() {
         return Err(MoraError::Runtime(format!(
             "{what}: NaN is not a valid index"
@@ -55,30 +69,37 @@ pub fn index_value_tracked(
 ) -> MoraResult<Value> {
     match (obj, idx) {
         (Value::List(list), Value::Int(i)) => {
-            let i = checked_index(*i as f64, list.len(), "index")?;
+            let i = checked_int_index(*i, list.len(), "index")?;
             list.get(i).cloned().ok_or_else(|| {
                 MoraError::Runtime(format!("index {} out of bounds (len {})", i, list.len()))
             })
         }
+        (Value::Tuple(items), Value::Int(i)) => {
+            let i = usize::try_from(*i)
+                .map_err(|_| MoraError::Runtime(format!("negative index: {i}")))?;
+            items.get(i).cloned().ok_or_else(|| {
+                MoraError::Runtime(format!("index {i} out of bounds (len {})", items.len()))
+            })
+        }
         (Value::List(list), Value::Float(n)) => {
-            let i = checked_index(*n, list.len(), "index")?;
+            let i = checked_float_index(*n, list.len(), "index")?;
             list.get(i).cloned().ok_or_else(|| {
                 MoraError::Runtime(format!("index {} out of bounds (len {})", i, list.len()))
             })
         }
         (Value::List(list), Value::Scalar(s)) => {
-            let i = checked_index(s.as_f64(), list.len(), "index")?;
+            let i = checked_float_index(s.as_f64(), list.len(), "index")?;
             list.get(i).cloned().ok_or_else(|| {
                 MoraError::Runtime(format!("index {} out of bounds (len {})", i, list.len()))
             })
         }
         (Value::Dict(map), Value::String(key)) => Ok(map.get(key).cloned().unwrap_or(Value::Nil)),
         (Value::String(s), Value::Int(i)) => {
-            let i = checked_index(*i as f64, s.chars().count(), "string index")?;
+            let i = checked_int_index(*i, s.chars().count(), "string index")?;
             char_at(s, i)
         }
         (Value::String(s), Value::Float(n)) => {
-            let i = checked_index(*n, s.chars().count(), "string index")?;
+            let i = checked_float_index(*n, s.chars().count(), "string index")?;
             char_at(s, i)
         }
         (Value::Bytes(b), idx) => crate::runtime::builtins::bytes::index_bytes_value(b, idx),
@@ -139,7 +160,7 @@ pub fn index_assign_value_fbip(
 ) -> MoraResult<()> {
     match (obj, idx) {
         (Value::List(list), Value::Int(i)) => {
-            let i = checked_index(*i as f64, list.len(), "index")?;
+            let i = checked_int_index(*i, list.len(), "index")?;
             if i >= list.len() {
                 Err(MoraError::Runtime(format!(
                     "index {} out of bounds (len {})",
@@ -157,7 +178,7 @@ pub fn index_assign_value_fbip(
             }
         }
         (Value::List(list), Value::Float(n)) => {
-            let i = checked_index(*n, list.len(), "index")?;
+            let i = checked_float_index(*n, list.len(), "index")?;
             if i >= list.len() {
                 Err(MoraError::Runtime(format!(
                     "index {} out of bounds (len {})",
@@ -200,34 +221,4 @@ pub fn make_dyn_trait(val: Value, trait_name: &str, generics: &[String]) -> Valu
         trait_name: trait_name.to_string(),
         data: Box::new(val),
     }
-}
-
-/// Evaluate `eval "..." given: expr expect: expr1, ...` assertions.
-pub fn eval_assert(
-    name: &str,
-    given_val: &Value,
-    expect_vals: &[Value],
-    tolerance: Option<f64>,
-) -> MoraResult<()> {
-    for expect_val in expect_vals {
-        let pass = if let Some(tol) = tolerance {
-            match (given_val, expect_val) {
-                (Value::Float(g), Value::Float(e)) => (g - e).abs() <= tol,
-                (Value::Int(g), Value::Int(e)) => (*g as f64 - *e as f64).abs() <= tol,
-                (Value::Int(g), Value::Float(e)) => (*g as f64 - *e).abs() <= tol,
-                (Value::Float(g), Value::Int(e)) => (*g - *e as f64).abs() <= tol,
-                _ => values_equal(given_val, expect_val),
-            }
-        } else {
-            values_equal(given_val, expect_val)
-        };
-        if !pass {
-            return Err(MoraError::Runtime(format!(
-                "eval '{}': assertion failed: given {:?}, expected {:?}",
-                name, given_val, expect_val
-            )));
-        }
-    }
-    eprintln!("eval '{}': PASSED", name);
-    Ok(())
 }

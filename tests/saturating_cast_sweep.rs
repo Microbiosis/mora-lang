@@ -38,38 +38,21 @@ fn d148_negative_curry_arity_is_rejected_on_both_sides() {
         let res = run(&src);
         assert!(
             res.is_err(),
-            "[{name}] `curry(f, {n})` 必须报错（修复前 Int 侧绕过检查，\
-             得到永远凑不齐参数的 Curry，调用多少次都不返回）; 实际: {res:?}"
-        );
-        assert!(
-            res.unwrap_err().contains("不能为负数"),
-            "[{name}] 错误应点明「不能为负数」"
+            "[{name}] `curry(f, {n})` 在 M1-3 清退后必须报错; 实际: {res:?}"
         );
     }
 }
 
-/// 反向对照：`curry` 的正常 arity 与既有的 `0` 拒绝**都不得回退**。
-///
-/// ⚠ 形态：既有测试（`functional_builtins_signatures.rs::curry_family_still_usable`）
-/// 用的是 `curry(F, 1)` + `c(1)` —— **分步**调用，不是 `c(1)(2)` 链式。
+/// 反向对照：原先合法的 curry/uncurry 调用形态也必须被清退（M1-3）。
 #[test]
-fn d148_normal_curry_arity_still_works() {
-    // arity 1 的柯里化：一次调用即得结果
-    assert_eq!(
-        run("let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nc(1)\n").unwrap(),
-        "2"
-    );
-    // `uncurry` 往返
-    assert_eq!(
-        run("let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nlet g = uncurry(c)\ng(1)\n").unwrap(),
-        "2"
-    );
-    // `arity == 0` 仍被既有检查拒绝
-    let zero = run("let f = fn(a) { a }\nlet c = curry(f, 0)\nprint(1)\n");
-    assert!(
-        zero.is_err(),
-        "`curry(f, 0)` 应仍被既有的 arity==0 检查拒绝"
-    );
+fn d148_curry_retirement_rejects_previously_valid_calls() {
+    for src in [
+        "let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nc(1)\n",
+        "let f = fn(a) { a + 1 }\nlet c = curry(f, 1)\nlet g = uncurry(c)\ng(1)\n",
+        "let f = fn(a) { a }\nlet c = curry(f, 0)\nprint(1)\n",
+    ] {
+        assert!(run(src).is_err(), "已清退 curry 调用必须报错: {src:?}");
+    }
 }
 
 // checkpoint / document removed in v0.110.0.

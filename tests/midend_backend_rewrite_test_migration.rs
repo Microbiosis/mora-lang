@@ -22,15 +22,16 @@ const BASELINE_COMMIT: &str = "3fe712064b3965f2d08cd5277130ca19cdd47aeb";
 const BASELINE_PASSED: u64 = 2_830;
 const BASELINE_UNIX_ONLY: u64 = 3;
 const BASELINE_ALL_NON_IGNORED: u64 = BASELINE_PASSED + BASELINE_UNIX_ONLY;
-const EXPECTED_NEW_PASSED: u64 = 2_840;
+const EXPECTED_NEW_PASSED: u64 = 2_845;
 const EXPECTED_ALL_NON_IGNORED: u64 = EXPECTED_NEW_PASSED + BASELINE_UNIX_ONLY;
 const LEDGER_PATH: &str = "tests/midend_backend_rewrite_test_migration.json";
 const FRONTEND_LEDGER_PATH: &str = "tests/frontend_rewrite_test_migration.json";
 const CLASSIFICATION_PATH: &str = "tests/test_classification.json";
 const NAMING_CONVENTION: &str = "<repo-relative-path>::[<nested-mod>::...]<fn_name>";
-const CATEGORIES: [&str; 5] = [
+const CATEGORIES: [&str; 6] = [
     "eval_removed",
     "repl_removed",
+    "legacy_removed",
     "migrated_to_new_frontend",
     "semantic_change_replacement",
     "added",
@@ -213,7 +214,12 @@ impl TestMigrationLedger {
     fn removed_count(&self) -> u64 {
         self.entries
             .iter()
-            .filter(|entry| matches!(entry.category.as_str(), "eval_removed" | "repl_removed"))
+            .filter(|entry| {
+                matches!(
+                    entry.category.as_str(),
+                    "eval_removed" | "repl_removed" | "legacy_removed"
+                )
+            })
             .count() as u64
     }
 

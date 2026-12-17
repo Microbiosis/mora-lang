@@ -1131,13 +1131,6 @@ fn push_stmt_children<'a>(
         | HirStmtKind::Defer { body }
         | HirStmtKind::MacroDef { body, .. } => stack.push((NodeMut::Stmt(body), depth)),
         HirStmtKind::Public { decl, .. } => stack.push((NodeMut::Stmt(decl), depth)),
-        HirStmtKind::Eval { given, expects, .. } => {
-            for expected in expects.iter_mut().rev() {
-                stack.push((NodeMut::Expr(expected), depth));
-            }
-            stack.push((NodeMut::Expr(given), depth));
-        }
-        HirStmtKind::Aggregate { value, .. } => stack.push((NodeMut::Expr(value), depth)),
         HirStmtKind::Select { arms } => {
             for arm in arms.iter_mut().rev() {
                 match arm {

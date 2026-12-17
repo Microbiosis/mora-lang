@@ -36,14 +36,14 @@ fn pipeline_error_to_mora(error: PipelineError) -> MoraError {
             crate::pipeline::LoweringError::Runtime(message) => MoraError::Runtime(message),
             crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
         },
-        PipelineError::Verify(error) => MoraError::Parse(error.message().to_string()),
+        PipelineError::Verify(error) => MoraError::Verify(error.message().to_string()),
     }
 }
 
 fn codec_error_to_mora(error: CodecError) -> MoraError {
     match error {
         CodecError::Serialization(message) => MoraError::Serialization(message),
-        CodecError::Verify(error) => MoraError::Parse(error.message().to_string()),
+        CodecError::Verify(error) => MoraError::Verify(error.message().to_string()),
     }
 }
 

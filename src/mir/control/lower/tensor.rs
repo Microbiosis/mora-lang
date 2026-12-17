@@ -9,7 +9,8 @@ use crate::common::types::TypeId;
 use crate::hir::{HirCallee, HirExpr, HirExprKind};
 use crate::mir::control::error::LoweringResult;
 
-use super::state::{ProgramLowerer, inconsistent_conclusion, missing_conclusion};
+use super::state::ProgramLowerer;
+use super::validate::{inconsistent_conclusion, missing_conclusion};
 
 fn lowering_operation(expr: &HirExpr) -> TensorLoweringOperation {
     match &expr.kind {

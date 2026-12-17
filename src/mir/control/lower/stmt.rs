@@ -7,14 +7,15 @@ use crate::hir::{HirExpr, HirParam, HirPlace, HirStmt, HirStmtKind, LabelId};
 use crate::mir::control::error::{LoweringError, LoweringResult};
 use crate::mir::control::ir::{
     BlockId, CalleeTarget, ControlConst, ControlImplMethod, ControlInst, ControlStructField,
-    ControlTerminator, ControlTraitMethod, GlobalKind, VReg,
+    ControlTerminator, ControlTraitMethod, GlobalKind, SymbolId, VReg,
 };
 
 use super::function_kind::stmt_function_kind;
 use super::state::{
-    FlowState, LoopTargets, ProgramLowerer, ScopeStack, emit_load_binding, emit_store_binding,
-    hint_base_type_name,
+    FlowState, LoopTargets, ProgramLowerer, ScopeStack, binding_needs_mutable_slot,
+    emit_load_binding, emit_store_binding, hint_base_type_name,
 };
+use super::validate::missing_conclusion_stmt;
 
 /// 一组语句（模块体 / 块体）的降低：最后一条语句处在尾位时允许尾调用。
 pub(super) fn lower_stmt_list(
@@ -86,7 +87,35 @@ fn resolve_loop_target(
     })
 }
 
-/// 逐变体降低单条语句，返回该语句的值（声明类语句为 Nil）。
+/// 左值路径的一步投影，按从根到叶的顺序收集。
+enum PlaceStep<'a> {
+    Field(&'a str),
+    Index(&'a HirExpr),
+}
+
+/// 已求值的投影操作数：字段名同时保留符号身份与运行期字符串寄存器。
+enum PlaceOperand {
+    Field { symbol: SymbolId, reg: VReg },
+    Index(VReg),
+}
+
+fn collect_place_steps<'a>(place: &'a HirPlace, steps: &mut Vec<PlaceStep<'a>>) -> &'a str {
+    match place {
+        HirPlace::Local(name) => name.as_str(),
+        HirPlace::Field { object, field } => {
+            let root = collect_place_steps(object, steps);
+            steps.push(PlaceStep::Field(field.as_str()));
+            root
+        }
+        HirPlace::Index { object, index } => {
+            let root = collect_place_steps(object, steps);
+            steps.push(PlaceStep::Index(index));
+            root
+        }
+    }
+}
+
+/// 逐变体降低单条赋值语句，返回写入后的根绑定值。
 pub(super) fn lower_place_store(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
@@ -94,12 +123,13 @@ pub(super) fn lower_place_store(
     value: VReg,
 ) -> LoweringResult<VReg> {
     let HirPlace::Local(name) = place else {
-        let root = place.root_name();
+        let mut steps = Vec::new();
+        let root = collect_place_steps(place, &mut steps);
         let binding = stack
             .resolve_binding(prog, root, true)
             .ok_or_else(|| LoweringError::Runtime(format!("unbound assignment target '{root}'")))?;
         let root_reg = emit_load_binding(stack.current_mut(), prog, binding);
-        let updated = lower_place_update(stack, prog, place, root_reg, value)?;
+        let updated = lower_place_update(stack, prog, &steps, root_reg, value)?;
         emit_store_binding(stack.current_mut(), prog, binding, updated);
         return Ok(updated);
     };
@@ -110,45 +140,91 @@ pub(super) fn lower_place_store(
     Ok(value)
 }
 
+/// 嵌套左值更新：路径操作数各求值一次，自根向下读取容器、自叶向上写回。
 fn lower_place_update(
     stack: &mut ScopeStack,
     prog: &mut ProgramLowerer<'_>,
-    place: &HirPlace,
-    object: VReg,
+    steps: &[PlaceStep<'_>],
+    root: VReg,
     value: VReg,
 ) -> LoweringResult<VReg> {
-    match place {
-        HirPlace::Local(_) => Ok(object),
-        HirPlace::Field {
-            object: parent,
-            field,
-        } => {
-            let parent = lower_place_update(stack, prog, parent, object, value)?;
-            let field_reg = stack
-                .current_mut()
-                .emit_const(ControlConst::String(field.clone()));
-            let dst = stack.current_mut().alloc_reg();
-            stack
-                .current_mut()
-                .emit(ControlInst::FieldAssign(dst, parent, field_reg, value));
-            Ok(dst)
-        }
-        HirPlace::Index {
-            object: parent,
-            index,
-        } => {
-            let parent = lower_place_update(stack, prog, parent, object, value)?;
-            let FlowState::Active(index_reg) = super::expr::lower_expr(stack, prog, index, false)?
-            else {
-                return Ok(parent);
-            };
-            let dst = stack.current_mut().alloc_reg();
-            stack
-                .current_mut()
-                .emit(ControlInst::IndexAssign(dst, parent, index_reg, value));
-            Ok(dst)
+    if steps.is_empty() {
+        return Ok(value);
+    }
+    let mut operands = Vec::with_capacity(steps.len());
+    for step in steps {
+        match step {
+            PlaceStep::Field(field) => {
+                let symbol = prog.intern(field);
+                let reg = stack
+                    .current_mut()
+                    .emit_const(ControlConst::String((*field).to_string()));
+                operands.push(PlaceOperand::Field { symbol, reg });
+            }
+            PlaceStep::Index(index) => {
+                let index_reg = match super::expr::lower_expr(stack, prog, index, false)? {
+                    FlowState::Active(reg) => reg,
+                    FlowState::Terminated => return Ok(root),
+                };
+                operands.push(PlaceOperand::Index(index_reg));
+            }
         }
     }
+    let temp_slot = if operands.len() > 1 {
+        let sym = prog.intern("__mora_place_container");
+        Some(stack.current_mut().alloc_temp_local(sym))
+    } else {
+        None
+    };
+    let mut containers = Vec::with_capacity(operands.len());
+    containers.push(root);
+    for operand in &operands[..operands.len() - 1] {
+        let receiver = *containers.last().expect("place container");
+        let child = stack.current_mut().alloc_reg();
+        match operand {
+            PlaceOperand::Field { symbol, .. } => {
+                let temp = temp_slot.expect("temp local for nested field read");
+                let recv_copy = stack.current_mut().alloc_reg();
+                stack
+                    .current_mut()
+                    .emit(ControlInst::StoreLocal(temp, receiver));
+                stack
+                    .current_mut()
+                    .emit(ControlInst::LoadLocal(recv_copy, temp));
+                stack.current_mut().emit(ControlInst::ProjectField {
+                    dst: child,
+                    receiver: recv_copy,
+                    field: *symbol,
+                    slot: None,
+                });
+            }
+            PlaceOperand::Index(index_reg) => {
+                stack
+                    .current_mut()
+                    .emit(ControlInst::Index(child, receiver, *index_reg));
+            }
+        }
+        containers.push(child);
+    }
+    let mut updated = value;
+    for (depth, operand) in operands.iter().enumerate().rev() {
+        let container = containers[depth];
+        let dst = stack.current_mut().alloc_reg();
+        match operand {
+            PlaceOperand::Field { reg, .. } => {
+                stack
+                    .current_mut()
+                    .emit(ControlInst::FieldAssign(dst, container, *reg, updated));
+            }
+            PlaceOperand::Index(index_reg) => {
+                stack.current_mut().emit(ControlInst::IndexAssign(
+                    dst, container, *index_reg, updated,
+                ));
+            }
+        }
+        updated = dst;
+    }
+    Ok(updated)
 }
 
 pub(super) fn lower_stmt(
@@ -223,6 +299,13 @@ pub(super) fn lower_stmt(
                     .emit(ControlInst::StoreLocal(slot, val_reg));
             } else if stack.is_module_top_level() {
                 let g_slot = prog.alloc_global(name, GlobalKind::Var);
+                let heap_capable = value.as_ref().is_some_and(|v| {
+                    prog.results
+                        .expr_type(v.id())
+                        .is_some_and(binding_needs_mutable_slot)
+                });
+                let in_loop = stack.current_mut().loop_depth > 0;
+                prog.note_global_store(g_slot, *mutable || heap_capable, in_loop);
                 if let Some(st) = inferred_sty {
                     prog.global_struct_ty.insert(g_slot, st);
                 } else {
@@ -585,14 +668,15 @@ pub(super) fn lower_stmt(
             Ok(FlowState::Active(stack.current_mut().emit_nil()))
         }
 
-        HirStmtKind::KernelDef {
-            name,
-            params,
-            shared,
-            body,
-        } => {
-            // 单次降级：HIR kernel 体直接降为带 SharedSiteId 的 KernelProgram。
-            let kprog = super::kernel::lower_hir_kernel(name, params, shared, body)?;
+        HirStmtKind::KernelDef { name, .. } => {
+            // M1-2：强制消费 typeck 已产出的 KernelProgram；缺失即 fail closed，禁止重降。
+            let kprog = prog
+                .results
+                .compiled_kernel(stmt.id())
+                .map(|program| (**program).clone())
+                .ok_or_else(|| {
+                    missing_conclusion_stmt(stmt, "compiled_kernels", "kernel program")
+                })?;
             let sym = prog.intern(name);
             let slot = if stack.current_mut().kind == crate::mir::control::ir::FunctionKind::Main {
                 Some(prog.alloc_global(name, GlobalKind::Kernel))
@@ -665,40 +749,6 @@ pub(super) fn lower_stmt(
                 FlowState::Active(_) => Ok(FlowState::Active(stack.current_mut().emit_nil())),
                 FlowState::Terminated => Ok(FlowState::Terminated),
             }
-        }
-
-        HirStmtKind::Eval {
-            name,
-            given,
-            expects,
-            tolerance,
-            replay_path,
-        } => {
-            let given_reg = match super::expr::lower_expr(stack, prog, given, false)? {
-                FlowState::Active(r) => r,
-                FlowState::Terminated => return Ok(FlowState::Terminated),
-            };
-            let mut expect_regs = Vec::with_capacity(expects.len());
-            for e in expects {
-                match super::expr::lower_expr(stack, prog, e, false)? {
-                    FlowState::Active(r) => expect_regs.push(r),
-                    FlowState::Terminated => return Ok(FlowState::Terminated),
-                }
-            }
-            let sym = prog.intern(name);
-            stack.current_mut().emit(ControlInst::EvalAssert {
-                name: sym,
-                given: given_reg,
-                expects: expect_regs,
-                tolerance: *tolerance,
-                replay_path: replay_path.clone(),
-            });
-            // spec §14.2：eval 语句的值等于 given。
-            Ok(FlowState::Active(given_reg))
-        }
-
-        HirStmtKind::Aggregate { name: _, value } => {
-            super::expr::lower_expr(stack, prog, value, false)
         }
 
         HirStmtKind::Select { arms } => {

@@ -73,9 +73,9 @@ fn macroexpand_is_variadic() {
     }
 }
 
-/// `compose` 的结果类型只能宽松（回调返回值），但必须仍然可用。
+/// 结果类型由调用决定的内建（回调/返回值）必须仍可用。
 #[test]
 fn unconstrained_builtins_remain_usable() {
-    let src = "let f = compose(fn(x) { x + 1 }, fn(y) { y + 2 })\nlet v: any = f\nprint(1)\n";
-    assert!(typeck(src).is_ok(), "[compose] must remain usable");
+    let src = "let f = apply(fn(x) { x + 1 }, [1])\nlet v: any = f\nprint(1)\n";
+    assert!(typeck(src).is_ok(), "[apply] must remain usable");
 }

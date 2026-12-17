@@ -29,6 +29,7 @@ python check_coverage.py        # plan-task / B1-B18 / invariant / Lean alignmen
 | `MoraMidend/Semantics/Core.lean` | Typed core expression language + big-step evaluation + `eval_sound` (type preservation) |
 | `MoraMidend/Plan/Acceptance.lean` | B1-B18 evidence predicates, 16 invariants evidence, final single-executor model, `semantic_corollaries` |
 | `MoraMidend/Plan/TaskMapping.lean` | 41 plan tasks (M0-1..M7-4) mapped to evidence or semantic theorems; `PlanComplete` closure theorems |
+| `MoraMidend/Plan/Consistency.lean` | Machine-checked architecture conflict audit: frozen `CompiledProgram` API vs. backend whitelist; frozen v9 opcode table vs. required static-link instructions; `CodecV9` old-version model boundary vs. frozen header |
 | `PLAN_COVERAGE.md` | Task/B/invariant/theorem coverage matrix |
 | `check_coverage.py` | Automated consistency check between docs and Lean declarations |
 | `AxiomCheck.lean` | `#print axioms` for key theorems |
@@ -36,6 +37,7 @@ python check_coverage.py        # plan-task / B1-B18 / invariant / Lean alignmen
 ## What is proved
 
 - Layer/reachability DAG acyclicity, exact dependency specs, forbidden direct edges.
+- Architecture conflict audit (`Consistency.lean`): no model satisfies both the frozen `CompiledProgram` backend API and the backend whitelist; the frozen v9 opcode table cannot encode the required `LoadModuleExport`/`InitModule` instructions; the `CodecV9.rejectOld` first-byte premise is incompatible with the frozen `MORABC02` header magic.
 - Phase/artifact ordering: no phase consumes an artifact before its producing phase; M2a workspace skeleton and loader are produced in M2a; MoraError boundary split artifacts are produced only in M4.
 - Task count 41, no duplicates; `PlanComplete` implies acceptance evidence, invariants evidence, M2a availability, and `semantic_corollaries`.
 - `MirType` layout well-formedness and positive sizes.

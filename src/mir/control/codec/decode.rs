@@ -218,10 +218,8 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         3 => BuiltinFnId::Car,
         4 => BuiltinFnId::Cdr,
         5 => BuiltinFnId::Channel,
-        6 => BuiltinFnId::Compose,
         7 => BuiltinFnId::Cons,
         8 => BuiltinFnId::Context,
-        9 => BuiltinFnId::Curry,
         12 => BuiltinFnId::Float,
         13 => BuiltinFnId::Gensym,
         14 => BuiltinFnId::Grad,
@@ -232,9 +230,7 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         19 => BuiltinFnId::KvAllocator,
         20 => BuiltinFnId::Len,
         22 => BuiltinFnId::MemoryPool,
-        23 => BuiltinFnId::MergeWith,
         24 => BuiltinFnId::MethodsOf,
-        25 => BuiltinFnId::Partial,
         26 => BuiltinFnId::Print,
         28 => BuiltinFnId::Range,
         30 => BuiltinFnId::Sleep,
@@ -245,7 +241,6 @@ pub(super) fn decode_builtin_fn_id(tag: u8) -> CodecResult<BuiltinFnId> {
         36 => BuiltinFnId::Tensor,
         37 => BuiltinFnId::TraceDag,
         38 => BuiltinFnId::TypeOf,
-        39 => BuiltinFnId::Uncurry,
         40 => BuiltinFnId::ValueAndGrad,
         41 => BuiltinFnId::TlsConnect,
         42 => BuiltinFnId::TlsListen,
@@ -526,6 +521,12 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
         ),
         4 => ControlInst::ListLit(r.read_reg()?, r.read_regs()?),
         5 => ControlInst::DictLit(r.read_reg()?, r.read_named_regs()?),
+        62 => ControlInst::MakeTuple(r.read_reg()?, r.read_regs()?),
+        63 => ControlInst::TupleProj(
+            r.read_reg()?,
+            r.read_reg()?,
+            r.read_len(MAX_COLLECTION_LEN)?,
+        ),
         7 => ControlInst::MakeClosure {
             dst: r.read_reg()?,
             fn_id: r.read_fn()?,
@@ -555,8 +556,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
         14 => ControlInst::LoadGlobal(r.read_reg()?, r.read_global()?),
         15 => ControlInst::StoreGlobal(r.read_global()?, r.read_reg()?),
         16 => ControlInst::LoadDyn(r.read_reg()?, r.read_sym()?),
-        17 => ControlInst::DefineDyn(r.read_sym()?, r.read_reg()?, r.read_bool()?),
-        18 => ControlInst::AssignDyn(r.read_sym()?, r.read_reg()?),
         19 => ControlInst::ExportGlobal(r.read_global()?),
         20 => ControlInst::ExportDyn(r.read_sym()?),
         21 => ControlInst::Index(r.read_reg()?, r.read_reg()?, r.read_reg()?),
@@ -600,11 +599,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
             method: r.read_sym()?,
             args: r.read_regs()?,
             named_args: r.read_named_regs()?,
-        },
-        27 => ControlInst::Pipe {
-            dst: r.read_reg()?,
-            lhs: r.read_reg()?,
-            rhs: r.read_reg()?,
         },
         28 => ControlInst::MatchPattern {
             dst_ok: r.read_reg()?,
@@ -679,24 +673,6 @@ pub(super) fn read_inst(r: &mut ByteReader<'_>) -> CodecResult<ControlInst> {
         35 => ControlInst::Import {
             path: r.read_str()?,
         },
-        36 => {
-            let name = r.read_sym()?;
-            let given = r.read_reg()?;
-            let expects = r.read_regs()?;
-            let tolerance = match r.read_u8()? {
-                0 => None,
-                1 => Some(r.read_f64()?),
-                other => return Err(corrupt(format!("invalid tolerance tag {other}"))),
-            };
-            let replay_path = r.read_opt_str()?;
-            ControlInst::EvalAssert {
-                name,
-                given,
-                expects,
-                tolerance,
-                replay_path,
-            }
-        }
         37 => ControlInst::Assert(r.read_reg()?, r.read_reg()?),
         40 => ControlInst::RegisterTypeAlias {
             name: r.read_sym()?,
@@ -1024,6 +1000,7 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram
         let sym = r.read_sym()?;
         let name_sym = r.read_sym()?;
         let exported = r.read_bool()?;
+        let mutable = r.read_bool()?;
         let kind = match r.read_u8()? {
             0 => GlobalKind::Var,
             1 => GlobalKind::Task(r.read_fn()?),
@@ -1038,6 +1015,7 @@ pub(super) fn read_program(r: &mut ByteReader<'_>) -> CodecResult<ControlProgram
             sym,
             name_sym,
             exported,
+            mutable,
             kind,
         });
     }

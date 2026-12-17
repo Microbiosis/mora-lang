@@ -1,16 +1,11 @@
-//! v0.112.0: `CoreRuntime` — 彻底拆离为只读共享底座 [`EngineShared`]、
-//! 写时复制类型元数据注册表 [`TypeMetadataRegistry`] 与轻量纤程会话 [`ExecSession`]。
+//! v0.112.0: `CoreRuntime` — 只读共享底座 [`EngineShared`]、写时复制类型元数据注册表
+//! [`TypeMetadataRegistry`]、轻量纤程会话 [`ExecSession`] 与模块实例表 `ModuleInstanceTable`。
 //!
 //! 架构分层：
-//! 1. [`EngineShared`]（`Arc` 共享）：进程级不可变运行时底座（`TaskScheduler` /
-//!    `AsyncIoReactor` / `DagPlanCache`）。
-//! 2. [`TypeMetadataRegistry`]（单一 `Arc` + CoW）：编译期/模块加载期产生的
-//!    trait / struct / enum 描述符、方法分派表与 `mora build` 预编译模块缓存；
-//!    `spawn` 派发纤程仅做一次 `Arc::clone`（不再逐项克隆 8 个独立 `Arc`）。
-//! 3. [`ExecSession`]（轻量按纤程独立持有）：每条纤程的可变执行会话（`gensym_counter` /
-//!    `random_state` / `task_context` / `fs_context` / `autograd`），通过
-//!    [`CoreRuntime::fork_for_fiber`] O(1) 隔离出新纤程并重置独立 `AutogradContext`。
-//! 4. `environment: Environment`：模块导出与宿主动态调用使用的符号边界。
+//! 1. [`EngineShared`]（`Arc` 共享）：`TaskScheduler` / `AsyncIoReactor` / `DagPlanCache`。
+//! 2. [`TypeMetadataRegistry`]（单一 `Arc` + CoW）：trait / struct / enum 描述符、方法分派表与预编译模块缓存。
+//! 3. [`ExecSession`]（按纤程独立）：`gensym` / `random` / `task_context` / `fs_context` / `autograd`。
+//! 4. `environment`：模块导出与宿主动态调用符号边界。
 
 use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
@@ -24,6 +19,7 @@ use crate::runtime::fs::FsContext;
 use crate::runtime::reactor::AsyncIoReactor;
 use crate::runtime::scheduler::{TaskContext, TaskScheduler};
 use crate::runtime::value::{EnumDefRuntime, Environment, StructDefRuntime, Value};
+use crate::runtime::vm::continuation::ModuleInstanceTable;
 
 /// Shared immutable process-level services across tasks and spawned VM workers.
 pub struct EngineShared {
@@ -169,6 +165,8 @@ pub struct CoreRuntime {
     pub(crate) session: ExecSession,
     /// Module export and host-invocation symbol boundary.
     pub(crate) environment: Environment,
+    /// Runtime-scoped idempotent module instance table keyed by `ModuleId`.
+    pub(crate) module_instances: ModuleInstanceTable,
 }
 
 fn default_environment() -> Environment {
@@ -211,6 +209,7 @@ impl Default for CoreRuntime {
             registry: Arc::new(TypeMetadataRegistry::default()),
             session: ExecSession::default(),
             environment: default_environment(),
+            module_instances: ModuleInstanceTable::default(),
         }
     }
 }
@@ -224,6 +223,7 @@ impl CoreRuntime {
             registry: Arc::clone(&self.registry),
             session: self.session.fork_for_fiber(),
             environment: self.environment.clone(),
+            module_instances: self.module_instances.clone(),
         }
     }
 

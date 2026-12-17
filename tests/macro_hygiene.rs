@@ -506,7 +506,11 @@ fn exported_offset_name_survives_caller_deconfliction() {
     let mut runtime = mora::test_support::pipeline::runtime().with_precompiled_modules(modules);
     let (_, globals) = execute_program(Arc::new(entry), &mut runtime)
         .expect("program with a deconflicted export must run");
-    assert_eq!(globals[offset_slot].lock().0, Value::Int(100));
+    let stored = match &globals.slots[offset_slot] {
+        mora::runtime::vm::GlobalCell::Immutable(slot) => slot.get().cloned().unwrap_or(Value::Nil),
+        mora::runtime::vm::GlobalCell::Mutable(slot) => slot.lock().clone(),
+    };
+    assert_eq!(stored, Value::Int(100));
 }
 
 #[test]

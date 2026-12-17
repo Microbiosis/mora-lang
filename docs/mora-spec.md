@@ -134,8 +134,6 @@ x = 20    // 显式修改
 | | `task_handle<T>` | `spawn expr`（协变任务句柄） |
 | | `context` | `context()`（分层协作取消上下文） |
 | | `tcp_listener` / `tcp_stream` | `tcp_listen(addr)` / `tcp_connect(addr)`（非阻塞异步 TCP） |
-| | `compose` | `compose(f, g)` |
-| | `partial` | `partial(fn, args)` |
 | | `macro` | `macro name(...) { ... }`（编译期卫生宏） |
 | **代数效果与宿主** (v0.80+) | `effect` | `perform E(arg)` |
 | | `handler` | `handle E { body } { handler }` |
@@ -970,8 +968,6 @@ Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。
 | `print(x)` | `any -> nil` | 输出到 stdout |
 | `range(start, end, step)` | `number, number, number -> list<number>` | 生成数值列表 |
 | `len(x)` | `string \| list \| dict -> number` | 长度 |
-| `compose(f1, f2, ...)` | `...closure -> compose` | 组合函数 (v0.18) |
-| `partial(fn, args...)` | `closure, ...any -> partial` | 部分应用 (v0.18) |
 | `type_of(value)` | `any -> string` | 返回类型名 (v0.20) |
 | `is_instance(value, type)` | `any, string -> bool` | 类型检查 (v0.20) |
 | `methods_of(value)` | `any -> list<string>` | 返回方法列表 (v0.20) |
@@ -979,6 +975,8 @@ Mora 不提供动态源码编译、交互式 REPL 或一等运行期代码值。
 | `car(list)` | `list -> any` | 取列表首元素 (v0.86) |
 | `cdr(list)` | `list -> list` | 取列表尾部 (v0.86) |
 | `cons(head, tail)` | `any, list -> list` | 构造列表 (v0.86) |
+
+> `compose`、`partial`、`curry`、`uncurry` 与 `merge_with` 不属于 Mora 的规范内建面，已从语言核心清退。
 
 ### 12.1.0 math.* 模块 (v0.91)
 
@@ -1622,7 +1620,7 @@ f16 bf16 fp8 fp8_e4m3 fp8_e5m2 f32 f64 i4 i8 i16 i32 i64 u8 u16 u32 u64
 list dict tensor compute_dag kv_allocator memory_pool
 closure fn Result any
 channel task_handle context tcp_listener tcp_stream continuation external
-struct enum trait concrete union compose partial macro arrow effect handler
+struct enum trait concrete union macro arrow effect handler
 ```
 
 ### C. 运算符优先级

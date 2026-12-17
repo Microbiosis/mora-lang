@@ -700,7 +700,7 @@ pub mod pipeline {
                 crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
             }),
             Err(crate::pipeline::PipelineError::Verify(error)) => {
-                Err(MoraError::Parse(error.message().to_string()))
+                Err(MoraError::Verify(error.message().to_string()))
             }
         }
     }
@@ -734,7 +734,7 @@ pub mod pipeline {
             })?;
         crate::mir::control::optimize_program(&mut control, opt);
         crate::mir::control::verify_program(&control)
-            .map_err(|error| MoraError::Parse(error.message().to_string()))?;
+            .map_err(|error| MoraError::Verify(error.message().to_string()))?;
         Ok(control)
     }
 
@@ -748,7 +748,7 @@ pub mod pipeline {
                 crate::pipeline::LoweringError::Other(message) => MoraError::Other(message),
             },
             crate::pipeline::PipelineError::Verify(error) => {
-                MoraError::Parse(error.message().to_string())
+                MoraError::Verify(error.message().to_string())
             }
         }
     }

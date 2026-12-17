@@ -157,30 +157,29 @@ fn d391_nan_stays_unequal() {
 
 // ── ③ 不收窄：`values_equal` 未覆盖但 `Value::eq` 覆盖的类型必须保持相等 ──
 
-/// **`Cons` 元素仍按结构相等** —— 这是「不能改成纯 `values_equal` 递归」的理由。
+/// **`Builtin` 元素仍按结构相等** —— 这是「不能改成纯 `values_equal` 递归」的理由。
 ///
-/// `values_equal` 没有 `Cons` 臂（落 `_ => false`），`Value::eq` 有。
+/// `values_equal` 没有 `Builtin` 臂（落 `_ => false`），`Value::eq` 有。
 /// 若容器改走纯 `values_equal` 递归，本条会从 true 变 false ⇒ 引入新缺陷。
 #[test]
 fn d391_structural_element_equality_is_not_narrowed() {
-    let mk = |n: i64| Value::Cons {
-        car: Box::new(Value::Int(n)),
-        cdr: Box::new(Value::Nil),
-    };
-    let a = list_of(mk(1));
-    let b = list_of(mk(1));
+    use mora::common::builtins::BuiltinKind;
+    let mk = |kind: BuiltinKind| Value::Builtin(kind);
+    let a = list_of(mk(BuiltinKind::Print));
+    let b = list_of(mk(BuiltinKind::Print));
     assert!(
         values_equal(&a, &b),
-        "Cons 元素应仍按结构相等（不得因改数值塔而被收窄）"
+        "Builtin 元素应仍按结构相等（不得因改数值塔而被收窄）"
     );
-    assert!(!values_equal(&a, &list_of(mk(2))), "Cons 内容不同仍应不等");
-    // 裸 Cons 之间（不经容器）：`values_equal` **从来没有** Cons 臂，
-    // 恒落 `_ => false` —— 这是**既有行为**，本轮不改变它。
-    // 真正需要守住的是上面两条：**容器内**的 Cons 元素仍按结构相等。
     assert!(
-        !values_equal(&mk(7), &mk(7)),
-        "裸 Cons 之间本就不由 `values_equal` 判定（无 Cons 臂）—— \
-         若本条变红，说明有人给 `values_equal` 加了 Cons 臂，需重新评估"
+        !values_equal(&a, &list_of(mk(BuiltinKind::Range))),
+        "Builtin 内容不同仍应不等"
+    );
+    // 裸 Builtin 之间（不经容器）：`values_equal` 没有 Builtin 臂，
+    // 恒落 `_ => false` —— 这是既有行为；容器内仍必须按结构相等。
+    assert!(
+        !values_equal(&mk(BuiltinKind::Print), &mk(BuiltinKind::Print)),
+        "裸 Builtin 之间本就不由 `values_equal` 判定（无 Builtin 臂）"
     );
 }
 

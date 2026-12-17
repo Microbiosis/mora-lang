@@ -105,8 +105,7 @@ fn probe_source(name: &str) -> Option<&'static str> {
         "Err" => "let v: string = Err(\"bad\")\n",
         "try_call" => "let v: string = try_call(fn() { 1 })\n",
         // 返回类型随回调/元素变化 ⇒ 无法用固定探针判「被拒」，见 LOOSE。
-        "car" | "cdr" | "cons" | "uncurry" | "apply" | "into" | "compose" | "partial"
-        | "merge_with" | "tail" | "curry" => "let v = NAME_PLACEHOLDER\n",
+        "car" | "cdr" | "cons" | "apply" | "into" | "tail" => "let v = NAME_PLACEHOLDER\n",
         _ => return None,
     })
 }
@@ -167,13 +166,8 @@ fn call_expr(name: &str) -> String {
     match name {
         "car" | "cdr" => format!("{name}([1, 2, 3])"),
         "cons" => "cons(1, [2])".to_string(),
-        "uncurry" => "uncurry(fn(x) x)".to_string(),
         "apply" => "apply(fn(x) x, [1])".to_string(),
         "into" => "into([1], fn(x) x)".to_string(),
-        "curry" => "curry(fn(x) x, 1)".to_string(),
-        "compose" => "compose(fn(x) x, fn(y) y)".to_string(),
-        "partial" => "partial(fn(x) x, 1)".to_string(),
-        "merge_with" => "merge_with(\"k\", \"s\")".to_string(),
         "tail" => "tail(\"p\", 1)".to_string(),
         other => other.to_string(),
     }

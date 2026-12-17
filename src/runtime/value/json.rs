@@ -158,11 +158,7 @@ pub fn value_to_json(value: &Value) -> String {
                 }
                 Value::Bool(true) => out.push_str("true"),
                 Value::Bool(false) => out.push_str("false"),
-                Value::Nil
-                | Value::Compose(_)
-                | Value::Partial(_, _)
-                | Value::Curry { .. }
-                | Value::Cons { .. } => out.push_str("null"),
+                Value::Nil => out.push_str("null"),
                 Value::Task { name, .. } => {
                     out.push_str("\"<task ");
                     write_escaped_json_string(&mut out, name);
@@ -202,7 +198,7 @@ pub fn value_to_json(value: &Value) -> String {
                         out.push_str(">\"");
                     }
                 },
-                Value::List(_) => {
+                Value::List(_) | Value::Tuple(_) => {
                     out.push('[');
                     stack.push(SerStep::Raw("]"));
                     let children: Vec<_> = match cow {
@@ -210,6 +206,12 @@ pub fn value_to_json(value: &Value) -> String {
                             items.iter().map(Cow::Borrowed).collect()
                         }
                         Cow::Owned(Value::List(items)) => {
+                            items.iter().cloned().map(Cow::Owned).collect()
+                        }
+                        Cow::Borrowed(Value::Tuple(items)) => {
+                            items.iter().map(Cow::Borrowed).collect()
+                        }
+                        Cow::Owned(Value::Tuple(items)) => {
                             items.iter().cloned().map(Cow::Owned).collect()
                         }
                         _ => unreachable!(),

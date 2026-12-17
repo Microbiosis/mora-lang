@@ -299,3 +299,51 @@ fn d337_result_shape_and_errors_unchanged() {
         "应记录 exit_code 3; 实得: {got}"
     );
 }
+
+/// **M1-4 饱和回归**：64 个 spawn 任务同时调用 `exec.parallel` 不得挂起。
+///
+/// 修复前 `exec.parallel` 在 worker 线程上 `scheduler.block_on`，子任务只能由同一池
+/// worker 执行，池饱和即死锁（p13 探针 60s 超时无输出）。修复后方法返回
+/// `CallAction::AwaitFuture`，VM fiber 在等待时让出 worker，p13 必须正常完成。
+#[test]
+fn m1_4_p13_saturated_exec_parallel_completes_without_hang() {
+    let fixture = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures/defect_probes/p13_exec_saturation.mora");
+    let mut child = Command::new(env!("CARGO_BIN_EXE_mora"))
+        .arg(&fixture)
+        .current_dir(env!("CARGO_MANIFEST_DIR"))
+        .stdin(std::process::Stdio::null())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("spawn mora for the p13 saturation regression");
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    loop {
+        match child.try_wait().expect("poll p13 saturation child") {
+            Some(_) => break,
+            None if std::time::Instant::now() >= deadline => {
+                let _ = child.kill();
+                let _ = child.wait();
+                panic!(
+                    "p13 exec.parallel saturation hung for more than 60s; \
+                     exec.parallel must yield cooperatively instead of block_on"
+                );
+            }
+            None => std::thread::sleep(std::time::Duration::from_millis(20)),
+        }
+    }
+    let output = child
+        .wait_with_output()
+        .expect("collect p13 saturation output");
+    let stdout = String::from_utf8_lossy(&output.stdout);
+    let stderr = String::from_utf8_lossy(&output.stderr);
+    assert!(
+        output.status.success(),
+        "p13 saturation must exit 0; status={:?}\nstdout={stdout}\nstderr={stderr}",
+        output.status
+    );
+    assert!(
+        stdout.contains("全部完成，任务数 =") && stdout.contains("64"),
+        "p13 saturation must complete all 64 tasks; stdout={stdout}\nstderr={stderr}"
+    );
+}

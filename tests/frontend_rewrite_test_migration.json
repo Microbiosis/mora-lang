@@ -6403,6 +6403,13 @@
       "added_kind": "migration_test",
       "reason": "M0-5: loader rejects malformed ledger schemas using TempDir fixtures.",
       "related_item": "Task M0-5"
+    },
+    {
+      "test_name": "tests/exec_parallel_arity_and_validation.rs::m1_4_p13_saturated_exec_parallel_completes_without_hang",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-4: saturated exec.parallel (p13 fixture, 64 spawned tasks) completes within bounded time after switching to AwaitFuture cooperative scheduling.",
+      "related_item": "Task M1-4"
     }
   ]
 }

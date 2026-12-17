@@ -150,21 +150,24 @@ fn d338_every_min_arity_ge2_method_rejects_one_fewer_arg_at_runtime() {
 fn d338_exec_parallel_min_arity_is_one_after_d337_fix() {
     let mut core = mora::test_support::pipeline::runtime();
     // 单参（缺 cmds）必须报错 —— 但那是因为**一个都不给**
-    let err = call_exec_method(&mut core, "parallel", &[])
-        .expect_err("一个实参都不给必须报错")
-        .to_string();
+    let err = match call_exec_method(&mut core, "parallel", &[]) {
+        Ok(_) => panic!("一个实参都不给必须报错"),
+        Err(error) => error.to_string(),
+    };
     assert!(
         err.contains("at least 1 arg"),
         "`exec.parallel()` 无参应报「at least 1 arg」; 实际: {err}"
     );
 
     // 三个实参仍放行（**上限**侧，D81 的契约）
-    let r = call_exec_method(
+    let future = call_exec_method(
         &mut core,
         "parallel",
         &[l(vec![s("echo a")]), f(1.0), Value::Nil],
     )
     .expect("三参应放行");
+    let sched = std::sync::Arc::clone(core.scheduler());
+    let r = sched.block_on(future).expect("exec.parallel future");
     assert!(matches!(r, Value::List(_)), "应返回 List");
 }
 

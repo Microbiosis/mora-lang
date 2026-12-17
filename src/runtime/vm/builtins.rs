@@ -2291,7 +2291,8 @@ fn dispatch_owned_method(
             crate::runtime::builtins::call_file_method(core, method, &args).map(CallAction::Done)
         }
         Value::Builtin(BuiltinKind::Exec) => {
-            crate::runtime::builtins::call_exec_method(core, method, &args).map(CallAction::Done)
+            let future = crate::runtime::builtins::call_exec_method(core, method, &args)?;
+            Ok(CallAction::AwaitFuture(future))
         }
         Value::Builtin(BuiltinKind::Random) => {
             let Some(label) = ambient::random_label_for_method(method) else {

@@ -1,11 +1,11 @@
-//! `exec.*` builtin implementation — zero-dependency native async process runner
-//! built on `std::process::Command`, `TaskScheduler`, `TaskGroup`, and a native
-//! `AsyncSemaphore`, honoring `FsContext::cwd()`, `TaskContext` cooperative cancellation,
-//! per-command timeout, and process-group teardown.
+//! `exec.*` builtin implementation — zero-dependency native async process runner over `std::process::Command`,
+//! `TaskScheduler`/`TaskGroup`/`AsyncSemaphore`, honoring `FsContext::cwd()`, cooperative cancellation, timeout and process-group teardown.
 
 use std::collections::{HashMap, VecDeque};
+use std::future::Future;
 use std::io::Read;
 use std::path::PathBuf;
+use std::pin::Pin;
 use std::process::{Command, Stdio};
 use std::sync::Arc;
 use std::task::{Poll, Waker};
@@ -181,8 +181,11 @@ impl Drop for ActivePidsGuard {
     }
 }
 
+/// Cooperative `exec.*` method future driven by the VM as `CallAction::AwaitFuture`.
+pub type ExecFuture = Pin<Box<dyn Future<Output = MoraResult<Value>> + Send>>;
+
 /// `exec.parallel(cmds, max_concurrent?, timeout_ms?)` driven by `TaskScheduler` and `AsyncSemaphore`.
-fn exec_parallel(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<Value> {
+fn exec_parallel(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<ExecFuture> {
     if args.is_empty() {
         return Err(MoraError::Runtime(
             "exec.parallel: requires at least 1 arg (cmds list)".to_string(),
@@ -250,20 +253,16 @@ fn exec_parallel(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<Value> {
         c.status()?;
     }
 
-    if cmds.is_empty() {
-        return Ok(Value::List(Vec::new().into()));
-    }
-
     let cwd = core.fs_context().cwd().to_path_buf();
     let sched = Arc::clone(core.reactor().scheduler());
-    sched.block_on(exec_parallel_async(
-        sched.clone(),
+    Ok(Box::pin(exec_parallel_async(
+        sched,
         cmds,
         max_concurrent,
         timeout,
         cwd,
         task_ctx,
-    ))
+    )))
 }
 
 async fn exec_parallel_async(
@@ -494,7 +493,11 @@ fn kill_process_group_sync(pid: u32) {
         .status();
 }
 
-pub fn call_exec_method(core: &mut CoreRuntime, method: &str, args: &[Value]) -> MoraResult<Value> {
+pub fn call_exec_method(
+    core: &mut CoreRuntime,
+    method: &str,
+    args: &[Value],
+) -> MoraResult<ExecFuture> {
     match method {
         "parallel" => exec_parallel(core, args),
         _ => Err(MoraError::Runtime(format!(
@@ -511,7 +514,8 @@ mod tests_v043_exec {
 
     fn call_exec(method: &str, args: &[Value]) -> MoraResult<Value> {
         let mut core = crate::test_support::pipeline::runtime();
-        call_exec_method(&mut core, method, args)
+        let sched = Arc::clone(core.reactor().scheduler());
+        sched.block_on(call_exec_method(&mut core, method, args)?)
     }
 
     fn cmd(s: &str) -> Value {

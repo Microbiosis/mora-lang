@@ -31,7 +31,9 @@ use mora::runtime::value::Value;
 
 fn exec(args: &[Value]) -> Result<Value, String> {
     let mut core = mora::test_support::pipeline::runtime();
-    call_exec_method(&mut core, "parallel", args).map_err(|e| e.to_string())
+    let sched = std::sync::Arc::clone(core.scheduler());
+    let future = call_exec_method(&mut core, "parallel", args).map_err(|e| e.to_string())?;
+    sched.block_on(future).map_err(|e| e.to_string())
 }
 
 fn cmds() -> Value {

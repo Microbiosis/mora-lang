@@ -88,6 +88,13 @@
       "added_kind": "regression_test",
       "reason": "M1-4: saturated exec.parallel (p13 fixture, 64 spawned tasks) completes within bounded time after switching to AwaitFuture cooperative scheduling.",
       "related_item": "Task M1-4"
+    },
+    {
+      "test_name": "tests/g6_std_os_io_and_checked_path.rs::m1_4_file_io_returns_await_future_without_blocking_before_poll",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-4: file.write_text resolves to FileMethodResult::Await without touching disk before polling, and pure file.cwd remains Ready.",
+      "related_item": "Task M1-4"
     }
   ]
 }

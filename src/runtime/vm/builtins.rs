@@ -2286,9 +2286,28 @@ fn dispatch_owned_method(
                 }
             }
         }
-        Value::External(obj) => obj.call_method(method, &args, core).map(CallAction::Done),
+        Value::External(obj) => {
+            if let Some(checked) = obj
+                .as_any()
+                .downcast_ref::<crate::runtime::fs::CheckedPath>()
+                && let Some(result) = crate::runtime::builtins::file::call_checked_path_io_method(
+                    core, checked, method, &args,
+                )?
+            {
+                use crate::runtime::builtins::file::FileMethodResult;
+                return match result {
+                    FileMethodResult::Ready(v) => Ok(CallAction::Done(v)),
+                    FileMethodResult::Await(f) => Ok(CallAction::AwaitFuture(f)),
+                };
+            }
+            obj.call_method(method, &args, core).map(CallAction::Done)
+        }
         Value::Builtin(BuiltinKind::File) => {
-            crate::runtime::builtins::call_file_method(core, method, &args).map(CallAction::Done)
+            use crate::runtime::builtins::file::FileMethodResult;
+            match crate::runtime::builtins::call_file_method(core, method, &args)? {
+                FileMethodResult::Ready(v) => Ok(CallAction::Done(v)),
+                FileMethodResult::Await(f) => Ok(CallAction::AwaitFuture(f)),
+            }
         }
         Value::Builtin(BuiltinKind::Exec) => {
             let future = crate::runtime::builtins::call_exec_method(core, method, &args)?;

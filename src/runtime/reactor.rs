@@ -586,13 +586,13 @@ impl AsyncIoReactor {
         }
     }
 
-    /// Synchronous bridge for executing blocking filesystem I/O onto [`Self::run_blocking_io`].
-    pub fn run_fs<T, F>(&self, ctx: Option<&TaskContext>, op: F) -> MoraResult<T>
+    /// Execute blocking filesystem I/O cooperatively on [`Self::run_blocking_io`].
+    pub async fn run_fs<T, F>(&self, ctx: Option<&TaskContext>, op: F) -> MoraResult<T>
     where
         T: Send + 'static,
         F: FnOnce() -> MoraResult<T> + Send + 'static,
     {
-        self.scheduler.block_on(self.run_blocking_io(ctx, op))
+        self.run_blocking_io(ctx, op).await
     }
 
     /// Bound an arbitrary async operation by `duration`, mapping expiration to [`MoraError::Timeout`].

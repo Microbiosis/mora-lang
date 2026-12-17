@@ -8,6 +8,7 @@
 use std::sync::Arc;
 
 use mora::runtime::CoreRuntime;
+use mora::runtime::builtins::{call_file_method, file::FileMethodResult};
 use mora::runtime::value::Value;
 use mora::runtime::vm::execute_program;
 use mora::test_support::TempDir;
@@ -273,4 +274,39 @@ let m = [[1, 2], [3, 4]] @ [[5, 6], [7, 8]]
     assert_eq!(out[0], "15");
     assert_eq!(out[1], "30");
     assert_eq!(out[2], "[[19, 22], [43, 50]]");
+}
+
+/// **M1-4 回归**：`file.*` 阻塞 I/O 不得在解析调用时同步执行/阻塞 worker，
+/// 必须返回由 VM `CallAction::AwaitFuture` 驱动的 `FileMethodResult::Await`。
+#[test]
+fn m1_4_file_io_returns_await_future_without_blocking_before_poll() {
+    let tmp = TempDir::new("m1_4_file_future");
+    let mut core = mora::test_support::pipeline::runtime()
+        .with_fs_root(tmp.path())
+        .expect("confined runtime");
+    let target = tmp.join("pending.txt");
+    let args = [
+        Value::String("pending.txt".to_string()),
+        Value::String("hello".to_string()),
+    ];
+    let result = call_file_method(&mut core, "write_text", &args).expect("write_text resolves");
+    let future = match result {
+        FileMethodResult::Await(future) => future,
+        FileMethodResult::Ready(_) => panic!("blocking file.write_text must return Await future"),
+    };
+    assert!(
+        !target.exists(),
+        "resolving file.write_text must not perform blocking I/O before polling"
+    );
+    let sched = std::sync::Arc::clone(core.scheduler());
+    let value = sched.block_on(future).expect("write_text completes");
+    assert_eq!(value, Value::Nil);
+    assert_eq!(
+        std::fs::read_to_string(&target).expect("read back"),
+        "hello"
+    );
+    assert!(matches!(
+        call_file_method(&mut core, "cwd", &[]).expect("cwd resolves"),
+        FileMethodResult::Ready(Value::String(_))
+    ));
 }

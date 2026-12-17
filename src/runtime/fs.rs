@@ -150,9 +150,9 @@ impl HostObject for CheckedPath {
                 let next = core.fs_context().resolve_path(&raw, "checked_path.join")?;
                 Ok(Value::External(Arc::new(next)))
             }
-            _ => crate::runtime::builtins::file::call_file_method_on_checked(
-                core, self, method, args,
-            ),
+            _ => Err(MoraError::Runtime(format!(
+                "checked_path.{method}: I/O methods must be dispatched asynchronously by the VM"
+            ))),
         }
     }
 

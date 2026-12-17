@@ -389,9 +389,10 @@ fn fs_reactor_and_file_builtin_honor_task_context_cancellation() {
         .expect("confine")
         .with_task_context(ctx.clone());
 
-    let reactor_err = core
-        .reactor()
-        .run_fs(Some(&ctx), || Ok(1usize))
+    let reactor = core.reactor().clone();
+    let sched = std::sync::Arc::clone(core.scheduler());
+    let reactor_err = sched
+        .block_on(reactor.run_fs(Some(&ctx), || Ok(1usize)))
         .expect_err("cancelled TaskContext must abort reactor.run_fs");
     assert_eq!(reactor_err.kind_name(), "cancelled");
     assert!(matches!(reactor_err, MoraError::Cancelled(_)));

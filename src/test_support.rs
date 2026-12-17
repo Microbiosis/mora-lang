@@ -73,6 +73,11 @@ mod codec_tests;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+/// Drive a future on the shared scheduler for unit tests that exercise async runtime APIs.
+pub fn drive_async<F: std::future::Future>(future: F) -> F::Output {
+    crate::runtime::scheduler::TaskScheduler::shared().block_on(future)
+}
+
 /// Shared syntax projection for integration tests that exercise `ModuleGraph`.
 pub struct TestModuleSyntaxProjection;
 

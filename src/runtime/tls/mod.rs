@@ -435,7 +435,6 @@ impl MoraTlsStream {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::runtime::scheduler::TaskScheduler;
     use std::io::{Read, Write};
     use std::net::TcpStream as StdTcpStream;
     use std::sync::mpsc;
@@ -566,9 +565,8 @@ mod tests {
     #[test]
     fn stream_coalesced_handshake_appdata_fragmented_readline_and_close_notify() {
         let (cert_pem, key_pem, ca_pem) = load_test_tls_material();
-        let sched = TaskScheduler::shared();
 
-        sched.block_on(async move {
+        crate::test_support::drive_async(async move {
             let ctx = TaskContext::root().with_timeout(Duration::from_secs(5));
             let listener = MoraTlsListener::bind(
                 "127.0.0.1:0",

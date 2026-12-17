@@ -6417,6 +6417,13 @@
       "added_kind": "regression_test",
       "reason": "M1-4: file.write_text resolves to FileMethodResult::Await without touching disk before polling, and pure file.cwd remains Ready.",
       "related_item": "Task M1-4"
+    },
+    {
+      "test_name": "tests/w2_5_closure_and_safety.rs::m1_4_sleep_builtin_is_non_blocking_await_future",
+      "category": "added",
+      "added_kind": "regression_test",
+      "reason": "M1-4: sleep resolves to CallAction::AwaitFuture instead of eval_pure_builtin synchronous block_on and honors TaskContext cancellation.",
+      "related_item": "Task M1-4"
     }
   ]
 }

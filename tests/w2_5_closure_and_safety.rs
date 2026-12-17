@@ -403,6 +403,48 @@ fn fs_reactor_and_file_builtin_honor_task_context_cancellation() {
     assert!(matches!(file_err, MoraError::Cancelled(_)));
 }
 
+/// **M1-4 回归**：`sleep` 不得再被 `eval_pure_builtin` 抢跑同步 `block_on`，
+/// 必须返回 `CallAction::AwaitFuture` 并保持 TaskContext 取消语义。
+#[test]
+fn m1_4_sleep_builtin_is_non_blocking_await_future() {
+    let mut core = mora::test_support::pipeline::runtime();
+    let sched = Arc::clone(core.scheduler());
+    let action = mora::runtime::vm::builtins::resolve_builtin_call_named(
+        mora::mir::control::BuiltinFnId::Sleep,
+        &mut core,
+        vec![Value::Int(1)],
+        Vec::new(),
+    )
+    .expect("sleep(1) resolves");
+    let future = match action {
+        mora::runtime::vm::builtins::CallAction::AwaitFuture(future) => future,
+        _ => panic!(
+            "sleep must return CallAction::AwaitFuture instead of blocking in eval_pure_builtin"
+        ),
+    };
+    sched.block_on(future).expect("sleep completes");
+
+    let ctx = TaskContext::root();
+    ctx.cancel("stop sleep");
+    let mut cancelled = mora::test_support::pipeline::runtime().with_task_context(ctx);
+    let sched = Arc::clone(cancelled.scheduler());
+    let future = match mora::runtime::vm::builtins::resolve_builtin_call_named(
+        mora::mir::control::BuiltinFnId::Sleep,
+        &mut cancelled,
+        vec![Value::Int(5000)],
+        Vec::new(),
+    )
+    .expect("cancelled sleep resolves")
+    {
+        mora::runtime::vm::builtins::CallAction::AwaitFuture(future) => future,
+        _ => panic!("sleep must still return AwaitFuture with a TaskContext"),
+    };
+    let err = sched
+        .block_on(future)
+        .expect_err("cancelled context aborts sleep");
+    assert_eq!(err.kind_name(), "cancelled");
+}
+
 // ─── 5. HostObject Extension Mechanism ──────────────────────────────────────────
 
 #[derive(Debug)]

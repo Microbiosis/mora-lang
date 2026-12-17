@@ -70,7 +70,6 @@ pub(crate) fn eval_pure_builtin(
         BuiltinFnId::Cdr => Some(call_builtin_cdr(args)),
         BuiltinFnId::Channel => Some(call_builtin_channel(args)),
         BuiltinFnId::Context => Some(call_builtin_context(args)),
-        BuiltinFnId::Sleep => Some(call_builtin_sleep_core(core, args)),
         BuiltinFnId::MergeWith => Some(call_builtin_merge_with_core(core, args)),
         BuiltinFnId::Gensym => Some(call_builtin_gensym_core(core, args)),
         BuiltinFnId::Tensor => Some(crate::runtime::value::tensor::call_builtin_tensor(args)),
@@ -83,6 +82,7 @@ pub(crate) fn eval_pure_builtin(
         | BuiltinFnId::Apply
         | BuiltinFnId::TcpConnect
         | BuiltinFnId::TcpListen
+        | BuiltinFnId::Sleep
         | BuiltinFnId::TlsConnect
         | BuiltinFnId::TlsListen
         | BuiltinFnId::Jvp
@@ -725,20 +725,6 @@ pub(crate) fn call_builtin_context(args: &[Value]) -> MoraResult<Value> {
     Ok(Value::Context(
         crate::runtime::scheduler::TaskContext::root(),
     ))
-}
-
-pub(crate) fn call_builtin_sleep_core(core: &mut CoreRuntime, args: &[Value]) -> MoraResult<Value> {
-    let Some(ms_val) = args.first() else {
-        return Err(MoraError::Runtime(
-            "sleep(ms) requires 1 numeric argument".to_string(),
-        ));
-    };
-    let duration = crate::runtime::builtins::duration_from_ms(ms_val, "sleep")?;
-    core.scheduler().block_on(
-        core.reactor()
-            .sleep(duration, core.session.task_context.as_ref()),
-    )?;
-    Ok(Value::Nil)
 }
 
 pub(crate) fn call_builtin_assert(args: &[Value]) -> MoraResult<Value> {
